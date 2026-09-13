@@ -14,6 +14,7 @@ import {
   type PermissionFeature,
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
+import { errorKind } from '../utils/log-safe.js';
 import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
@@ -477,7 +478,7 @@ export class GoogleWorkspaceService {
 
       return decodeServiceAccountKey(result.rows[0].service_account_key);
     } catch (error) {
-      logger.error('Failed to get credentials', { organizationId, error });
+      logger.error('Failed to get credentials', { organizationId, error: errorKind(error) });
       return null;
     }
   }

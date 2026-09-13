@@ -31,6 +31,7 @@ import {
   isRelayEnforcing,
   type RelayAuditRecord,
 } from '../services/relay/enforce.js';
+import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { directResourceKey, isDeletedListing } from './proxy-paths.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
@@ -551,7 +552,7 @@ async function getGoogleCredentials(organizationId?: string): Promise<GoogleCred
       domain: result.rows[0].domain
     };
   } catch (error) {
-    logger.error('Failed to get Google credentials', { organizationId, error });
+    logger.error('Failed to get Google credentials', { organizationId, error: errorKind(error) });
     return null;
   }
 }
