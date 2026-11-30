@@ -9,12 +9,13 @@ import { fileURLToPath } from 'url';
 
 const query = jest.fn<(...args: any[]) => Promise<any>>();
 const fetchReportActivities = jest.fn<(...args: any[]) => Promise<any>>();
+const getOrgUnits = jest.fn<(...args: any[]) => Promise<any>>();
 const warn = jest.fn();
 const isEnabled = jest.fn<(key: string) => Promise<boolean>>();
 
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn, error: jest.fn() } }));
-jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: { fetchReportActivities } }));
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: { fetchReportActivities, getOrgUnits } }));
 jest.unstable_mockModule('../services/feature-flags.service.js', () => ({ featureFlagsService: { isEnabled } }));
 
 const { AppAccessActivitySyncService, computeAppAccessWindow, APP_ACCESS_FIRST_PULL_MS, APP_ACCESS_REREAD_MS } =
@@ -144,5 +145,24 @@ describe('pullIfDue', () => {
     await svc.pullIfDue('org-1', NOW);
     expect(await svc.pullIfDue('org-1', new Date(NOW.getTime() + 30 * 60 * 1000))).toBeNull();
     expect(await svc.pullIfDue('org-1', new Date(NOW.getTime() + 61 * 60 * 1000))).not.toBeNull();
+  });
+});
+
+describe('loadChildOrgUnitNames', () => {
+  it('asks Google again when a named org unit is missing from the cached list', async () => {
+    getOrgUnits.mockReset()
+      .mockResolvedValueOnce({ success: true, data: { orgUnits: [{ name: 'Sales' }] } })
+      .mockResolvedValueOnce({ success: true, data: { orgUnits: [{ name: 'Sales' }, { name: 'Contractors' }] } });
+    const svc = new AppAccessActivitySyncService();
+    expect(await svc.loadChildOrgUnitNames('org-1', 1000)).toEqual(['Sales']);
+    expect(await svc.loadChildOrgUnitNames('org-1', 2000, ['Sales'])).toEqual(['Sales']);
+    expect(getOrgUnits).toHaveBeenCalledTimes(1);
+    expect(await svc.loadChildOrgUnitNames('org-1', 3000, ['Contractors'])).toEqual(['Sales', 'Contractors']);
+    expect(getOrgUnits).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns null when Google cannot be asked', async () => {
+    getOrgUnits.mockReset().mockResolvedValue({ success: false, error: 'denied' });
+    expect(await new AppAccessActivitySyncService().loadChildOrgUnitNames('org-1')).toBeNull();
   });
 });

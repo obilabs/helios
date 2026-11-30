@@ -117,8 +117,17 @@ function toDecision(e: StoredEvent): AppDecision {
 export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now: Date = new Date(), opts: RegisterOptions = {}): RegisterSummary {
   const of = (name: string) => events.filter((e) => e.eventName === name);
   const children = opts.childOrgUnits ?? null;
-  const scopeOf = (orgUnit: string | null): 'workspace' | 'org_unit' | 'unknown' =>
-    children === null || orgUnit === null ? 'unknown' : children.includes(orgUnit) ? 'org_unit' : 'workspace';
+  // The top level is the one org unit name in the log that is not a sub-unit.
+  // More than one such name (a deleted or renamed unit) means Helios cannot tell
+  // which is the top level, so none is taken as the whole workspace.
+  const settingUnits = new Set(of('CHANGE_UNCONFIGURED_APPS_ACCESS').map((e) => e.orgUnit).filter((u): u is string => !!u));
+  const notChildren = children === null ? [] : [...settingUnits].filter((u) => !children.includes(u));
+  const topLevel = notChildren.length === 1 ? notChildren[0] : null;
+  const scopeOf = (orgUnit: string | null): 'workspace' | 'org_unit' | 'unknown' => {
+    if (children === null || orgUnit === null) return 'unknown';
+    if (children.includes(orgUnit)) return 'org_unit';
+    return orgUnit === topLevel ? 'workspace' : 'unknown';
+  };
 
   // Posture: the latest value per org unit.
   const settings = [...latestBy(of('CHANGE_UNCONFIGURED_APPS_ACCESS'), (e) => e.orgUnit ?? '').values()]

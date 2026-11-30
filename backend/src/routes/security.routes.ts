@@ -669,12 +669,17 @@ router.get('/app-access/summary', requireAdmin, async (req: Request, res: Respon
     if (!organizationId) {
       return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
     }
-    const [events, pull, denyGroups, childOrgUnits] = await Promise.all([
+    const [events, pull, denyGroups] = await Promise.all([
       appAccessActivitySync.loadEvents(organizationId),
       appAccessActivitySync.loadPullState(organizationId),
       appAccessActivitySync.loadDenyGroups(organizationId),
-      appAccessActivitySync.loadChildOrgUnitNames(organizationId),
     ]);
+    // Org units named in setting changes; a name missing from the cached list
+    // makes the service ask Google again.
+    const named = [...new Set(events
+      .filter((e: any) => e.eventName === 'CHANGE_UNCONFIGURED_APPS_ACCESS' && e.orgUnit)
+      .map((e: any) => e.orgUnit as string))];
+    const childOrgUnits = await appAccessActivitySync.loadChildOrgUnitNames(organizationId, Date.now(), named);
     successResponse(res, {
       ...buildRegisterSummary(events, pull, new Date(), { childOrgUnits, denyGroups }),
       links: APP_ACCESS_LINKS,

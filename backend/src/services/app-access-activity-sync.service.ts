@@ -246,9 +246,11 @@ export class AppAccessActivitySyncService {
    * Names of every org unit except the top level, cached for an hour; null when
    * Google could not be asked (then the register does not claim the whole workspace).
    */
-  async loadChildOrgUnitNames(organizationId: string, now: number = Date.now()): Promise<string[] | null> {
+  async loadChildOrgUnitNames(organizationId: string, now: number = Date.now(), mustInclude: string[] = []): Promise<string[] | null> {
     const cached = this.orgUnitCache.get(organizationId);
-    if (cached && now - cached.at < ORG_UNIT_CACHE_MS) return cached.names;
+    // A name the cached list lacks may be a sub-unit created since: ask Google again.
+    const fresh = cached && now - cached.at < ORG_UNIT_CACHE_MS && mustInclude.every((n) => cached.names.includes(n));
+    if (cached && fresh) return cached.names;
     try {
       const res = await googleWorkspaceService.getOrgUnits(organizationId);
       if (!res?.success) return null;

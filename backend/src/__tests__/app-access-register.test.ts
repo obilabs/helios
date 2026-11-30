@@ -58,6 +58,12 @@ describe('workspace posture', () => {
     expect(s.posture.byOrgUnit[0].scope).toBe('workspace');
   });
 
+  it('does not pick a top level when two names are not sub-units', () => {
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow"), setting('2026-11-02T00:00:00Z', "Don't Allow", 'Old Unit')], PULLED, NOW, { childOrgUnits: ['Sales'] });
+    expect(s.posture.rootConfirmed).toBe(false);
+    expect(s.posture.byOrgUnit.map((o) => o.scope)).toEqual(['unknown', 'unknown']);
+  });
+
   it('does not confirm the whole workspace when the org unit list could not be read', () => {
     const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow")], PULLED, NOW, { childOrgUnits: null });
     expect(s.posture).toMatchObject({ status: 'block', rootConfirmed: false });
