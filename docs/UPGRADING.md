@@ -144,10 +144,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   Helios default otherwise (`backend/src/lib/oauth-access-level.ts`). The
   app's name no longer affects it, and the level reflects every person's
   grant, not the last one synced. The permissions listed for an app are now
-  the ones people currently grant it, the same list the level comes from. Expect levels to change on the first token
-  sync after upgrading: an app that only signs people in becomes low, and an
-  app holding a permission Helios does not know shows as unknown for you to
-  review.
+  the ones people currently grant it, the same list the level comes from.
+  Expect levels to change on the first token sync after upgrading: an app
+  that only signs people in becomes low, and an app holding a permission
+  Helios does not know shows as unknown for you to review.
+- **Revoking a connected app is recorded in the audit log.** Each revoke now
+  writes two entries: `security.bulk.revoke.requested` (or
+  `security.token.revoke.requested` for one person) before the revoke, and
+  `security.bulk.revoke` / `security.token.revoke` afterwards with the real
+  outcome (success, partial or failure) and how many people were revoked. Both
+  entries name the app by its client ID and share one request ID. If the first
+  entry cannot be written, the revoke is refused and nothing changes. When a
+  revoke from all users fails for some people, the OAuth Apps page now says how
+  many could not be revoked. Nothing to do.
 - **Login data is collected by the backend.** The Home "Login Locations" block
   now reads only what is stored; opening Home no longer asks Google. The
   backend pulls login events right after Google is connected, at start-up, and
@@ -164,9 +173,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   carries no login data. Nothing else to do. To turn the download off, set
   `GEOIP_DATABASE_AUTO_DOWNLOAD=false` and place the file yourself (see
   `docs/guides/login-locations.md`). Until a file is present, sign-ins are
-  still counted and the block says locations are unavailable. Sign-ins
-  stored earlier as "Private Network" keep that label; city is no longer
-  recorded for new sign-ins. Allow about 120 MB more memory for the backend.
+  still counted and the block says locations are unavailable. Migration
+  `110_login_locations_local_only.sql` clears the location of sign-ins that
+  were located by the outside service used before, including the city,
+  network provider and time zone it stored, and the next login pull works
+  out their country and state/province again from the local database. City,
+  network provider and time zone are no longer kept for any sign-in. Sign-ins
+  from private addresses, labelled "Private Network" before, now have no
+  location, like new ones. The refill needs the location database file: if
+  the download is turned off or fails, those sign-ins stay without a location
+  until the file is in place, and an address the file does not cover stays
+  without one. Allow about 120 MB more memory for the backend.
   Login pulls now read every page of Google's report (up to 20 pages of 1,000
   events), so a busy workspace's first 7-day pull is no longer cut short.
 - **The Login Locations map shows a real world outline.** The placeholder
