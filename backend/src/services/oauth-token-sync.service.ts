@@ -47,6 +47,8 @@ interface BulkRevokeResult {
   revokedCount: number;
   failedCount: number;
   errors: string[];
+  /** Revoked at Google, but Helios's own copy could not be updated. */
+  cleanupErrors: string[];
 }
 
 // Known safe apps for risk classification
@@ -476,7 +478,7 @@ export class OAuthTokenSyncService {
     organizationId: string,
     userEmail: string,
     clientId: string
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<{ success: boolean; error?: string; cleanupError?: string }> {
     try {
       const clientInfo = await this.getAdminClient(organizationId);
       if (!clientInfo) {
@@ -490,7 +492,21 @@ export class OAuthTokenSyncService {
         userKey: userEmail,
         clientId: clientId
       });
+    } catch (error: any) {
+      logger.error('Failed to revoke OAuth token', {
+        organizationId,
+        userEmail,
+        clientId,
+        error: error.message
+      });
 
+      return { success: false, error: error.message };
+    }
+
+    // The grant is gone at Google from here on. A failure to update Helios's
+    // own copy is reported separately; the next token sync drops the grant
+    // from the copy.
+    try {
       // Remove from our database
       await db.query(`
         DELETE FROM user_oauth_tokens
@@ -513,14 +529,14 @@ export class OAuthTokenSyncService {
       return { success: true };
 
     } catch (error: any) {
-      logger.error('Failed to revoke OAuth token', {
+      logger.error('Revoked OAuth token at Google but could not update the local copy', {
         organizationId,
         userEmail,
         clientId,
         error: error.message
       });
 
-      return { success: false, error: error.message };
+      return { success: true, cleanupError: error.message };
     }
   }
 
@@ -532,6 +548,7 @@ export class OAuthTokenSyncService {
     clientId: string
   ): Promise<BulkRevokeResult> {
     const errors: string[] = [];
+    const cleanupErrors: string[] = [];
     let revokedCount = 0;
     let failedCount = 0;
 
@@ -548,6 +565,7 @@ export class OAuthTokenSyncService {
         const result = await this.revokeToken(organizationId, user.user_email, clientId);
         if (result.success) {
           revokedCount++;
+          if (result.cleanupError) cleanupErrors.push(`${user.user_email}: ${result.cleanupError}`);
         } else {
           failedCount++;
           errors.push(`${user.user_email}: ${result.error}`);
@@ -556,10 +574,14 @@ export class OAuthTokenSyncService {
 
       // If all tokens were revoked, remove the app entry
       if (failedCount === 0) {
-        await db.query(`
-          DELETE FROM oauth_apps
-          WHERE organization_id = $1 AND client_id = $2
-        `, [organizationId, clientId]);
+        try {
+          await db.query(`
+            DELETE FROM oauth_apps
+            WHERE organization_id = $1 AND client_id = $2
+          `, [organizationId, clientId]);
+        } catch (error: any) {
+          cleanupErrors.push(`app record: ${error.message}`);
+        }
       }
 
       logger.info('Bulk revoked OAuth app', {
@@ -573,7 +595,8 @@ export class OAuthTokenSyncService {
         success: failedCount === 0,
         revokedCount,
         failedCount,
-        errors
+        errors,
+        cleanupErrors
       };
 
     } catch (error: any) {
@@ -587,7 +610,8 @@ export class OAuthTokenSyncService {
         success: false,
         revokedCount,
         failedCount,
-        errors: [error.message]
+        errors: [error.message],
+        cleanupErrors
       };
     }
   }

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { randomUUID } from 'crypto';
 import { isAdminRole } from '../utils/roles.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
@@ -549,17 +550,18 @@ router.delete('/oauth-apps/:clientId', requireAdmin, async (req: Request, res: R
 
     const { clientId } = req.params;
 
-    // D-072 tier 1: a revocation must not happen without a record. The revoke
-    // happens at Google, outside any database transaction, so the request is
-    // recorded first and the revoke is refused if that write fails. The app is
-    // named by target_identifier: its client id is not a uuid, and putting it in
-    // target_id made every write fail.
+    // A revocation must not happen without a record. The revoke happens at
+    // Google, outside any database transaction, so the request is recorded
+    // first and the revoke is refused if that write fails. Both entries carry
+    // the same request id. The app is named by its client id in
+    // target_identifier (target_id holds uuids only).
     const audit = {
       organizationId,
       actorId: req.user?.userId,
       actorEmail: req.user?.email || 'unknown',
       targetType: 'oauth_app',
       targetIdentifier: clientId,
+      requestId: req.requestId || randomUUID(),
     };
     try {
       await securityAudit.logRequired({
@@ -579,11 +581,12 @@ router.delete('/oauth-apps/:clientId', requireAdmin, async (req: Request, res: R
     await securityAudit.log({
       ...audit,
       action: AuditActions.SECURITY_BULK_REVOKE,
-      outcome: result.failedCount === 0 ? 'success' : result.revokedCount > 0 ? 'partial' : 'failure',
+      outcome: result.success ? 'success' : result.revokedCount > 0 ? 'partial' : 'failure',
       changesAfter: {
         revokedCount: result.revokedCount,
         failedCount: result.failedCount,
         ...(result.errors.length > 0 ? { errors: result.errors } : {}),
+        ...(result.cleanupErrors?.length > 0 ? { cleanupErrors: result.cleanupErrors } : {}),
       },
     });
 
@@ -721,9 +724,9 @@ router.delete('/users/:email/oauth-tokens/:clientId', requireAdmin, async (req: 
 
     const { email, clientId } = req.params;
 
-    // D-072 tier 1, as for the all-users revoke above: record the request first
-    // (refuse if that fails), revoke, then record the real outcome. The record
-    // names the app as well as the person.
+    // As for the all-users revoke above: record the request first (refuse if
+    // that fails), revoke, then record the real outcome under the same request
+    // id. The record names the app as well as the person.
     const audit = {
       organizationId,
       actorId: req.user?.userId,
@@ -731,6 +734,7 @@ router.delete('/users/:email/oauth-tokens/:clientId', requireAdmin, async (req: 
       targetType: 'oauth_token',
       targetIdentifier: email,
       changesBefore: { clientId },
+      requestId: req.requestId || randomUUID(),
     };
     try {
       await securityAudit.logRequired({
@@ -750,6 +754,7 @@ router.delete('/users/:email/oauth-tokens/:clientId', requireAdmin, async (req: 
       action: AuditActions.SECURITY_TOKEN_REVOKE,
       outcome: result.success ? 'success' : 'failure',
       ...(result.success ? {} : { errorMessage: result.error }),
+      ...(result.cleanupError ? { changesAfter: { cleanupError: result.cleanupError } } : {}),
     });
 
     if (!result.success) {

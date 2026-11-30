@@ -1,15 +1,12 @@
 /**
- * Revoking third-party app access is recorded in the audit log (D-072 tier 1).
- *
- * Found on a real tenant 2026-11-28: revoking an app from all users succeeded at
- * Google but left no audit record (the client id was written to a uuid column, so
- * the insert failed), and both revoke routes wrote "success" before acting.
+ * Revoking third-party app access is recorded in the audit log.
  *
  * The act happens at Google, which a database transaction cannot include, so:
  *   1. a "revoke requested" row is written first and MUST succeed, or nothing is
  *      revoked (no act without a record);
  *   2. the revoke runs;
- *   3. an outcome row records success / partial / failure and the counts.
+ *   3. an outcome row records success / partial / failure and the counts, under
+ *      the same request id as the requested row.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -64,7 +61,7 @@ beforeEach(() => {
   logRequired.mockReset().mockImplementation(async (e) => { order.push(`required:${e.action}`); return 'row'; });
   revokeAppFromAll.mockReset().mockImplementation(async () => {
     order.push('revoke');
-    return { success: true, revokedCount: 2, failedCount: 0, errors: [] };
+    return { success: true, revokedCount: 2, failedCount: 0, errors: [], cleanupErrors: [] };
   });
   revokeToken.mockReset().mockImplementation(async () => { order.push('revoke'); return { success: true }; });
 });
@@ -94,7 +91,8 @@ describe('revoke an app from all users', () => {
     const res = await del();
     expect(res.status).toBe(500);
     expect(revokeAppFromAll).not.toHaveBeenCalled();
-    expect(res.body.error?.message || res.body.message).toMatch(/not revoked/i);
+    // errorResponse nests the message; the frontend reads error.message.
+    expect(res.body.error.message).toMatch(/not revoked/i);
   });
 
   it('records the real outcome and counts after revoking', async () => {
@@ -107,7 +105,7 @@ describe('revoke an app from all users', () => {
   });
 
   it('records a partial revoke as partial, with who failed', async () => {
-    revokeAppFromAll.mockResolvedValueOnce({ success: false, revokedCount: 1, failedCount: 1, errors: ['b@corp.test: denied'] });
+    revokeAppFromAll.mockResolvedValueOnce({ success: false, revokedCount: 1, failedCount: 1, errors: ['b@corp.test: denied'], cleanupErrors: [] });
     await del();
     expect(log.mock.calls[0][0]).toMatchObject({
       outcome: 'partial', changesAfter: { revokedCount: 1, failedCount: 1, errors: ['b@corp.test: denied'] },
@@ -115,9 +113,40 @@ describe('revoke an app from all users', () => {
   });
 
   it('records a revoke where nobody was revoked as a failure', async () => {
-    revokeAppFromAll.mockResolvedValueOnce({ success: false, revokedCount: 0, failedCount: 2, errors: ['x', 'y'] });
+    revokeAppFromAll.mockResolvedValueOnce({ success: false, revokedCount: 0, failedCount: 2, errors: ['x', 'y'], cleanupErrors: [] });
     await del();
     expect(log.mock.calls[0][0]).toMatchObject({ outcome: 'failure' });
+  });
+
+  it('records a revoke that failed before anyone was revoked as a failure', async () => {
+    // e.g. the list of people could not be read: nothing ran, no one failed.
+    revokeAppFromAll.mockResolvedValueOnce({ success: false, revokedCount: 0, failedCount: 0, errors: ['db down'], cleanupErrors: [] });
+    await del();
+    expect(log.mock.calls[0][0]).toMatchObject({ outcome: 'failure', changesAfter: { errors: ['db down'] } });
+  });
+
+  it('records a revoke done at Google as a success, noting a local clean-up failure', async () => {
+    revokeAppFromAll.mockResolvedValueOnce({ success: true, revokedCount: 1, failedCount: 0, errors: [], cleanupErrors: ['pat@corp.test: db down'] });
+    await del();
+    expect(log.mock.calls[0][0]).toMatchObject({
+      outcome: 'success', changesAfter: { revokedCount: 1, cleanupErrors: ['pat@corp.test: db down'] },
+    });
+  });
+
+  it('links the requested and outcome rows by one request id', async () => {
+    await del();
+    const requested = logRequired.mock.calls[0][0];
+    const outcome = log.mock.calls[0][0];
+    expect(typeof requested.requestId).toBe('string');
+    expect(requested.requestId.length).toBeGreaterThan(0);
+    expect(outcome.requestId).toBe(requested.requestId);
+  });
+
+  it('still reports the revoke when the outcome row cannot be written', async () => {
+    log.mockResolvedValueOnce(null);
+    const res = await del();
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ revokedCount: 2 });
   });
 
   it('keeps the response the frontend reads', async () => {
@@ -145,6 +174,18 @@ describe('revoke one person\'s access to an app', () => {
     const res = await del();
     expect(res.status).toBe(500);
     expect(revokeToken).not.toHaveBeenCalled();
+  });
+
+  it('links both rows by one request id', async () => {
+    await del();
+    expect(log.mock.calls[0][0].requestId).toBe(logRequired.mock.calls[0][0].requestId);
+  });
+
+  it('records a revoke done at Google as a success, noting a local clean-up failure', async () => {
+    revokeToken.mockResolvedValueOnce({ success: true, cleanupError: 'db down' });
+    const res = await del();
+    expect(res.status).toBe(200);
+    expect(log.mock.calls[0][0]).toMatchObject({ outcome: 'success', changesAfter: { cleanupError: 'db down' } });
   });
 
   it('records a failed revoke as a failure, not a success', async () => {

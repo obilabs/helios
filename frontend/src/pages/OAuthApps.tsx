@@ -140,13 +140,19 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
       );
       if (response.ok) {
         const data = await response.json();
-        showSuccess(`Revoked ${selectedApp.displayName || 'app'} from ${data.data.revokedCount} users`);
+        const { revokedCount = 0, failedCount = 0 } = data.data || {};
+        const name = selectedApp.displayName || 'app';
+        if (failedCount > 0) {
+          showError(`Revoked ${name} from ${revokedCount} of ${revokedCount + failedCount} users; ${failedCount} could not be revoked`);
+        } else {
+          showSuccess(`Revoked ${name} from ${revokedCount} users`);
+        }
         setShowRevokeConfirm(false);
         setSelectedApp(null);
         fetchApps();
       } else {
         const error = await response.json();
-        showError(error.message || 'Failed to revoke app');
+        showError(error.error?.message || error.message || 'Failed to revoke app');
       }
     } catch (error) {
       showError('Failed to revoke app');
