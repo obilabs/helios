@@ -394,7 +394,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         fetchSecurityData(); // Refresh the list
       } else {
         const errorData = await response.json();
-        showError(errorData.message || 'Failed to revoke token');
+        showError(errorData.error?.message || errorData.message || 'Failed to revoke token');
       }
     } catch (error: any) {
       showError(error.message || 'Failed to revoke token');
