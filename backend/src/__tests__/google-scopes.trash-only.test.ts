@@ -50,12 +50,25 @@ describe('mail removal is trash-only', () => {
     }
   });
 
+  // The one file allowed to name the full mail scope: the table that rates
+  // third-party apps by the permissions THEY hold. Naming a scope there to
+  // classify it requests nothing; the next test keeps that file unable to build
+  // a Google client.
+  const CLASSIFICATION_TABLE = join('lib', 'oauth-access-level.ts');
+
   it('no backend source builds a client with the full mail scope', () => {
     // Catches a service that hard-codes its own JWT scopes (as the Vault client
     // does for ediscovery) and so would bypass the canonical scope module.
     const offenders = sourceFiles(SRC)
       .filter((f) => readFileSync(f, 'utf8').includes(FULL_MAIL))
-      .map((f) => relative(SRC, f));
+      .map((f) => relative(SRC, f))
+      .filter((f) => f !== CLASSIFICATION_TABLE);
     expect(offenders).toEqual([]);
+  });
+
+  it('the app classification table cannot build a Google client', () => {
+    const table = readFileSync(join(SRC, CLASSIFICATION_TABLE), 'utf8');
+    expect(table).not.toMatch(/^\s*import\s/m);
+    expect(table).not.toMatch(/\brequire\(|\bnew\s+JWT\b|\bimport\(/);
   });
 });
