@@ -143,7 +143,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   using Google's published classes where Google publishes one and a stated
   Helios default otherwise (`backend/src/lib/oauth-access-level.ts`). The
   app's name no longer affects it, and the level reflects every person's
-  grant, not the last one synced. Expect levels to change on the first token
+  grant, not the last one synced. The permissions listed for an app are now
+  the ones people currently grant it, the same list the level comes from. Expect levels to change on the first token
   sync after upgrading: an app that only signs people in becomes low, and an
   app holding a permission Helios does not know shows as unknown for you to
   review.

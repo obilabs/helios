@@ -301,32 +301,34 @@ export class OAuthTokenSyncService {
   }
 
   /**
-   * Set each app's access level from the union of the permissions every person
-   * currently grants it (an app nobody holds keeps its stored permissions).
-   * Returns how many apps changed level.
+   * Set each app's access level, and its listed permissions, from the union of
+   * the permissions every person currently grants it, so the level and the list
+   * shown beside it always agree. An app nobody holds keeps its stored list.
+   * Returns how many apps changed.
    */
   async rerateApps(organizationId: string): Promise<number> {
     const result = await db.query(`
-      SELECT a.client_id, a.risk_level,
-             COALESCE(
-               (SELECT array_agg(DISTINCT s)
-                  FROM user_oauth_tokens t, unnest(t.scopes) AS s
-                 WHERE t.organization_id = a.organization_id
-                   AND t.client_id = a.client_id),
-               a.scopes
-             ) AS scopes
+      SELECT a.client_id, a.risk_level, a.scopes AS stored_scopes,
+             (SELECT array_agg(DISTINCT s ORDER BY s)
+                FROM user_oauth_tokens t, unnest(t.scopes) AS s
+               WHERE t.organization_id = a.organization_id
+                 AND t.client_id = a.client_id) AS granted_scopes
         FROM oauth_apps a
        WHERE a.organization_id = $1
     `, [organizationId]);
 
     let changed = 0;
     for (const row of result.rows) {
-      const level = computeAccessLevel(row.scopes || []);
-      if (level !== row.risk_level) {
+      const stored: string[] = row.stored_scopes || [];
+      const granted: string[] | null = row.granted_scopes;
+      const scopes = granted ?? stored;
+      const level = computeAccessLevel(scopes);
+      const sameList = [...stored].sort().join('\n') === [...scopes].sort().join('\n');
+      if (level !== row.risk_level || !sameList) {
         await db.query(`
-          UPDATE oauth_apps SET risk_level = $3, updated_at = NOW()
+          UPDATE oauth_apps SET risk_level = $3, scopes = $4, updated_at = NOW()
           WHERE organization_id = $1 AND client_id = $2
-        `, [organizationId, row.client_id, level]);
+        `, [organizationId, row.client_id, level, scopes]);
         changed++;
       }
     }

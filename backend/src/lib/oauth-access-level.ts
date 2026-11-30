@@ -4,10 +4,13 @@
  *
  * Every rating says where it comes from:
  * - google-restricted / google-sensitive / google-non-sensitive: the class Google
- *   publishes for that permission. Sources (checked 2026-11-29):
+ *   publishes for that permission. Sources (checked 2026-11-29/30):
  *     https://support.google.com/cloud/answer/13464325  (restricted list)
  *     https://developers.google.com/workspace/gmail/api/auth/scopes
  *     https://developers.google.com/workspace/drive/api/guides/api-specific-auth
+ *     https://developers.google.com/workspace/sheets/api/scopes
+ *     https://developers.google.com/workspace/docs/api/auth
+ *     https://developers.google.com/workspace/slides/api/scopes
  * - helios-default: Google does not publish a class for these permissions (it
  *   shows the class only in the app developer's Cloud console), so Helios sets one
  *   and says so.
@@ -81,6 +84,12 @@ export const SCOPE_CLASSES: Readonly<Record<string, ScopeClass>> = Object.freeze
         `${G}gmail.addons.current.message.readonly`,
         `${G}gmail.send`,
         `${G}drive.apps.readonly`,
+        `${G}spreadsheets`,
+        `${G}spreadsheets.readonly`,
+        `${G}documents`,
+        `${G}documents.readonly`,
+        `${G}presentations`,
+        `${G}presentations.readonly`,
       ],
       SENSITIVE,
     ),
@@ -99,8 +108,34 @@ export const SCOPE_CLASSES: Readonly<Record<string, ScopeClass>> = Object.freeze
     ),
     // Helios default: sign-in only (who the person is, nothing in their data)
     ...entries(
-      ['openid', 'email', 'profile', `${G}userinfo.email`, `${G}userinfo.profile`],
+      [
+        'openid',
+        'email',
+        'profile',
+        `${G}userinfo.email`,
+        `${G}userinfo.profile`,
+        `${G}userinfo#email`,
+        `${G}plus.me`,
+      ],
       SIGN_IN,
+    ),
+    // Helios default: base scopes of families Google does not classify publicly.
+    ...entries(
+      [`${G}calendar`, `${G}contacts`, `${G}directory.readonly`],
+      { level: 'medium', source: 'helios-default' },
+    ),
+    // Helios default: older spellings of the same access.
+    ...entries(
+      [
+        'https://www.google.com/m8/feeds', // contacts
+        'https://www.google.com/calendar/feeds', // calendar
+        'https://spreadsheets.google.com/feeds', // all spreadsheets
+      ],
+      { level: 'medium', source: 'helios-default' },
+    ),
+    ...entries(
+      ['https://docs.google.com/feeds'], // all documents, like full Drive
+      { level: 'high', source: 'helios-default' },
     ),
   ]),
 );
@@ -119,19 +154,22 @@ const FAMILY_DEFAULTS: ReadonlyArray<{ prefix: string; cls: ScopeClass }> = [
   { prefix: `${G}photosambient.`, cls: { level: 'high', source: 'helios-default' } },
   // Admin permissions manage the whole workspace.
   { prefix: `${G}admin.`, cls: { level: 'high', source: 'helios-default' } },
-  { prefix: `${G}calendar`, cls: { level: 'medium', source: 'helios-default' } },
-  { prefix: `${G}contacts`, cls: { level: 'medium', source: 'helios-default' } },
-  { prefix: `${G}directory.readonly`, cls: { level: 'medium', source: 'helios-default' } },
-  { prefix: `${G}spreadsheets`, cls: { level: 'medium', source: 'helios-default' } },
-  { prefix: `${G}documents`, cls: { level: 'medium', source: 'helios-default' } },
-  { prefix: `${G}presentations`, cls: { level: 'medium', source: 'helios-default' } },
+  // Sub-scopes of calendar, contacts and the document APIs. Each prefix ends at
+  // a dot so it cannot catch a different API whose name merely starts the same.
+  { prefix: `${G}calendar.`, cls: { level: 'medium', source: 'helios-default' } },
+  { prefix: `${G}contacts.`, cls: { level: 'medium', source: 'helios-default' } },
+  { prefix: `${G}spreadsheets.`, cls: { level: 'medium', source: 'helios-default' } },
+  { prefix: `${G}documents.`, cls: { level: 'medium', source: 'helios-default' } },
+  { prefix: `${G}presentations.`, cls: { level: 'medium', source: 'helios-default' } },
 ];
 
 /** The class of one permission, or null when Helios does not know it. */
 export function classifyScope(scope: string): ScopeClass | null {
   const s = scope.trim();
   if (!s) return null;
-  const exact = SCOPE_CLASSES[s];
+  // A trailing slash is not meaningful: https://mail.google.com and
+  // https://mail.google.com/ are the same permission.
+  const exact = SCOPE_CLASSES[s] ?? SCOPE_CLASSES[s.endsWith('/') ? s.slice(0, -1) : `${s}/`];
   if (exact) return exact;
   const family = FAMILY_DEFAULTS.find((f) => s.startsWith(f.prefix));
   return family ? family.cls : null;

@@ -1354,8 +1354,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', '  No OAuth tokens found for this user');
         } else {
           for (const token of tokens) {
+            // Only a known low level is shown as fine; unknown is not.
             const riskColor = token.risk_level === 'high' ? 'error' :
-                              token.risk_level === 'medium' ? 'info' : 'success';
+                              token.risk_level === 'low' ? 'success' : 'info';
             addOutput('info', `  ${token.display_text || token.client_id}`);
             addOutput(riskColor, `    Risk: ${token.risk_level?.toUpperCase() || 'UNKNOWN'}`);
             addOutput('info', `    Scopes: ${token.scopes?.slice(0, 3).join(', ')}${token.scopes?.length > 3 ? '...' : ''}`);
@@ -1408,7 +1409,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
           for (const app of filteredApps.slice(0, 30)) { // Limit to 30
             const riskColor = app.risk_level === 'high' ? 'error' :
-                              app.risk_level === 'medium' ? 'info' : 'success';
+                              app.risk_level === 'low' ? 'success' : 'info';
             const appName = (app.display_text || app.client_id).substring(0, 40);
             addOutput('info', `  ${appName.padEnd(42)} ${String(app.user_count).padStart(3)} users`);
             addOutput(riskColor, `    Risk: ${app.risk_level?.toUpperCase() || 'UNKNOWN'}`);

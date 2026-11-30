@@ -30,7 +30,30 @@ describe('classifyScope', () => {
     expect(classifyScope('https://www.googleapis.com/auth/admin.directory.user')).toEqual({ level: 'high', source: 'helios-default' });
     expect(classifyScope('https://www.googleapis.com/auth/calendar.readonly')).toEqual({ level: 'medium', source: 'helios-default' });
     expect(classifyScope('https://www.googleapis.com/auth/contacts')?.level).toBe('medium');
-    expect(classifyScope('https://www.googleapis.com/auth/spreadsheets')?.level).toBe('medium');
+  });
+
+  it('uses Google’s sensitive class for Sheets, Docs and Slides', () => {
+    for (const api of ['spreadsheets', 'documents', 'presentations']) {
+      expect(classifyScope(`https://www.googleapis.com/auth/${api}`)).toEqual({ level: 'medium', source: 'google-sensitive' });
+      expect(classifyScope(`https://www.googleapis.com/auth/${api}.readonly`)?.source).toBe('google-sensitive');
+    }
+  });
+
+  it('treats a trailing slash as the same permission', () => {
+    expect(classifyScope('https://mail.google.com')?.level).toBe('high');
+  });
+
+  it('knows older spellings of the same access', () => {
+    expect(classifyScope('https://www.google.com/m8/feeds')?.level).toBe('medium');
+    expect(classifyScope('https://www.google.com/calendar/feeds')?.level).toBe('medium');
+    expect(classifyScope('https://docs.google.com/feeds')?.level).toBe('high');
+    expect(classifyScope('https://www.googleapis.com/auth/plus.me')?.level).toBe('low');
+  });
+
+  it('family rules stop at a dot, so they cannot catch another API', () => {
+    expect(classifyScope('https://www.googleapis.com/auth/calendar.events')?.level).toBe('medium');
+    expect(classifyScope('https://www.googleapis.com/auth/calendarfoo')).toBeNull();
+    expect(classifyScope('https://www.googleapis.com/auth/contactsync')).toBeNull();
   });
 
   it('does not let a Helios default override a class Google publishes', () => {
