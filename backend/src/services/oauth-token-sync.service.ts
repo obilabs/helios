@@ -3,6 +3,7 @@ import { JWT } from 'google-auth-library';
 import { db } from '../database/connection.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
+import { computeAccessLevel, type AppAccessLevel } from '../lib/oauth-access-level.js';
 
 interface OAuthToken {
   clientId: string;
@@ -17,7 +18,7 @@ interface OAuthApp {
   clientId: string;
   displayName: string | null;
   scopes: string[];
-  riskLevel: 'low' | 'medium' | 'high' | 'unknown';
+  riskLevel: AppAccessLevel;
   userCount: number;
   firstSeenAt: Date;
   lastSeenAt: Date;
@@ -51,51 +52,7 @@ interface BulkRevokeResult {
   cleanupErrors: string[];
 }
 
-// Known safe apps for risk classification
-const KNOWN_SAFE_APPS = [
-  'slack', 'zoom', 'microsoft', 'dropbox', 'asana',
-  'trello', 'notion', 'calendly', 'hubspot', 'salesforce',
-  'google', 'atlassian', 'jira', 'confluence', 'github',
-  'gitlab', 'figma', 'canva', 'adobe', 'docusign',
-  'zapier', 'monday', 'clickup', 'linear', 'intercom'
-];
-
-// Sensitive scopes that indicate higher risk
-const SENSITIVE_SCOPES = [
-  'gmail', 'mail', 'drive', 'admin', 'calendar.events',
-  'contacts', 'spreadsheets', 'docs', 'presentations'
-];
-
 export class OAuthTokenSyncService {
-  /**
-   * Classify risk level based on app name and scopes
-   */
-  private classifyRiskLevel(displayName: string | null, scopes: string[]): 'low' | 'medium' | 'high' | 'unknown' {
-    const appName = displayName?.toLowerCase() || '';
-    const isKnownApp = KNOWN_SAFE_APPS.some(safe => appName.includes(safe));
-
-    const hasSensitiveScope = scopes.some(scope =>
-      SENSITIVE_SCOPES.some(sensitive => scope.toLowerCase().includes(sensitive))
-    );
-
-    // High risk: Unknown app with sensitive scopes
-    if (!isKnownApp && hasSensitiveScope) {
-      return 'high';
-    }
-
-    // Medium risk: Broad scopes but known app
-    if (hasSensitiveScope) {
-      return 'medium';
-    }
-
-    // Low risk: Known app or minimal scopes
-    if (isKnownApp || scopes.length <= 2) {
-      return 'low';
-    }
-
-    return 'unknown';
-  }
-
   /**
    * Get Google Admin SDK client for tokens operations
    */
@@ -159,7 +116,9 @@ export class OAuthTokenSyncService {
 
         for (const token of tokens) {
           const scopes = token.scopes || [];
-          const riskLevel = this.classifyRiskLevel(token.displayText, scopes);
+          // First sight only: the app's level is set from everyone's permissions
+          // by rerateApps() at the end of the sync.
+          const riskLevel = computeAccessLevel(scopes);
 
           // Upsert into oauth_apps (aggregate table)
           await db.query(`
@@ -174,7 +133,6 @@ export class OAuthTokenSyncService {
                 THEN EXCLUDED.scopes
                 ELSE oauth_apps.scopes
               END,
-              risk_level = EXCLUDED.risk_level,
               last_seen_at = NOW(),
               updated_at = NOW()
           `, [
@@ -296,6 +254,15 @@ export class OAuthTokenSyncService {
         }
       }
 
+      // Rate every app from all the permissions people currently grant it.
+      // A failure here keeps the previous levels and does not fail the sync.
+      try {
+        await this.rerateApps(organizationId);
+      } catch (error: any) {
+        errors++;
+        logger.error('Failed to rate OAuth apps', { organizationId, error: error.message });
+      }
+
       // Get unique apps count
       const appsResult = await db.query(`
         SELECT COUNT(*) as count FROM oauth_apps WHERE organization_id = $1
@@ -333,6 +300,44 @@ export class OAuthTokenSyncService {
         error: error.message
       };
     }
+  }
+
+  /**
+   * Set each app's access level, and its listed permissions, from the union of
+   * the permissions every person currently grants it, so the level and the list
+   * shown beside it always agree. An app nobody holds keeps its stored list.
+   * Returns how many apps changed.
+   */
+  async rerateApps(organizationId: string): Promise<number> {
+    const result = await db.query(`
+      SELECT a.client_id, a.risk_level, a.scopes AS stored_scopes,
+             (SELECT array_agg(DISTINCT s ORDER BY s)
+                FROM user_oauth_tokens t, unnest(t.scopes) AS s
+               WHERE t.organization_id = a.organization_id
+                 AND t.client_id = a.client_id) AS granted_scopes
+        FROM oauth_apps a
+       WHERE a.organization_id = $1
+    `, [organizationId]);
+
+    let changed = 0;
+    for (const row of result.rows) {
+      const stored: string[] = row.stored_scopes || [];
+      const granted: string[] | null = row.granted_scopes;
+      const scopes = granted ?? stored;
+      const level = computeAccessLevel(scopes);
+      const sameList = [...stored].sort().join('\n') === [...scopes].sort().join('\n');
+      if (level !== row.risk_level || !sameList) {
+        await db.query(`
+          UPDATE oauth_apps SET risk_level = $3, scopes = $4, updated_at = NOW()
+          WHERE organization_id = $1 AND client_id = $2
+        `, [organizationId, row.client_id, level, scopes]);
+        changed++;
+      }
+    }
+    if (changed > 0) {
+      logger.info('OAuth app access levels updated', { organizationId, changed });
+    }
+    return changed;
   }
 
   /**

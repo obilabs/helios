@@ -138,6 +138,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Connected apps are rated by the permissions they hold.** An app's level on
+  the OAuth Apps page now comes only from the permissions people granted it,
+  using Google's published classes where Google publishes one and a stated
+  Helios default otherwise (`backend/src/lib/oauth-access-level.ts`). The
+  app's name no longer affects it, and the level reflects every person's
+  grant, not the last one synced. The permissions listed for an app are now
+  the ones people currently grant it, the same list the level comes from.
+  Expect levels to change on the first token sync after upgrading: an app
+  that only signs people in becomes low, and an app holding a permission
+  Helios does not know shows as unknown for you to review.
 - **Revoking a connected app is recorded in the audit log.** Each revoke now
   writes two entries: `security.bulk.revoke.requested` (or
   `security.token.revoke.requested` for one person) before the revoke, and
