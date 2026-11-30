@@ -3534,6 +3534,49 @@ export class GoogleWorkspaceService {
   }
 
   /**
+   * Fetch one event type from a Reports API application (e.g. `token` /
+   * `request`, `admin` / `CHANGE_APP_ACCESS`) over a window, all pages up to
+   * `maxPages`. Returns the raw report items. Never throws.
+   */
+  async fetchReportActivities(
+    organizationId: string,
+    applicationName: string,
+    eventName: string,
+    window: { startTime: Date; endTime: Date },
+    maxPages = 20
+  ): Promise<{ success: boolean; items: any[]; truncated: boolean; error?: string }> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      if (!credentials) return { success: false, items: [], truncated: false, error: 'No credentials found' };
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!adminEmail) return { success: false, items: [], truncated: false, error: 'No admin email configured' };
+
+      const reportsClient = this.createReportsClient(credentials, adminEmail);
+      const items: any[] = [];
+      let pageToken: string | undefined;
+      let pages = 0;
+      do {
+        const response = await reportsClient.activities.list({
+          userKey: 'all',
+          applicationName,
+          eventName,
+          startTime: window.startTime.toISOString(),
+          endTime: window.endTime.toISOString(),
+          maxResults: 1000,
+          ...(pageToken ? { pageToken } : {})
+        });
+        items.push(...(response.data.items || []));
+        pageToken = response.data.nextPageToken || undefined;
+        pages++;
+      } while (pageToken && pages < maxPages);
+
+      return { success: true, items, truncated: !!pageToken };
+    } catch (error: any) {
+      return { success: false, items: [], truncated: false, error: error.message };
+    }
+  }
+
+  /**
    * Fetch login activity from Google Workspace Reports API
    * Returns login events from the last 24 hours by default, all pages up to
    * LOGIN_ACTIVITY_MAX_PAGES

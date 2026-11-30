@@ -1,0 +1,78 @@
+{
+  "_note": "Shapes of Google Reports API items as returned on a test tenant (2026-11-30). Emails, organisation, IP, network details, etags and client ids replaced.",
+  "request": {
+    "kind": "admin#reports#activity",
+    "id": { "time": "2026-11-30T10:26:38.789Z", "uniqueQualifier": "-5161806832894649618", "applicationName": "token", "customerId": "C00example" },
+    "actor": { "callerType": "USER", "email": "pat@example.test", "profileId": "100000000000000000001" },
+    "ipAddress": "192.0.2.10",
+    "events": [{
+      "type": "auth", "name": "request",
+      "parameters": [
+        { "name": "app_name", "value": "Example Meetings" },
+        { "name": "client_id", "value": "100000000001-example.apps.googleusercontent.com" },
+        { "name": "client_type", "value": "WEB" },
+        { "name": "scope", "multiValue": ["https://www.googleapis.com/auth/userinfo.profile", "https://www.googleapis.com/auth/userinfo.email"] },
+        { "name": "scope_data", "multiMessageValue": [
+          { "parameter": [{ "name": "product_bucket", "multiValue": ["IDENTITY"] }, { "name": "scope_risk", "value": "LOW" }, { "name": "scope_name", "value": "https://www.googleapis.com/auth/userinfo.profile" }] },
+          { "parameter": [{ "name": "product_bucket", "multiValue": ["IDENTITY"] }, { "name": "scope_risk", "value": "LOW" }, { "name": "scope_name", "value": "https://www.googleapis.com/auth/userinfo.email" }] }
+        ] }
+      ]
+    }]
+  },
+  "deny": {
+    "kind": "admin#reports#activity",
+    "id": { "time": "2026-11-30T10:26:03.522Z", "uniqueQualifier": "-54349177412883927", "applicationName": "token", "customerId": "C00example" },
+    "actor": { "callerType": "USER", "email": "pat@example.test", "profileId": "100000000000000000001" },
+    "ipAddress": "192.0.2.10",
+    "events": [{
+      "type": "auth", "name": "deny",
+      "parameters": [
+        { "name": "app_name", "value": "Example Meetings" },
+        { "name": "client_id", "value": "100000000001-example.apps.googleusercontent.com" },
+        { "name": "scope", "multiValue": ["https://www.googleapis.com/auth/userinfo.profile", "https://www.googleapis.com/auth/userinfo.email"] },
+        { "name": "scope_data", "multiMessageValue": [
+          { "parameter": [{ "name": "scope_name", "value": "https://www.googleapis.com/auth/userinfo.profile" }] },
+          { "parameter": [{ "name": "scope_name", "value": "https://www.googleapis.com/auth/userinfo.email" }] }
+        ] },
+        { "name": "client_type", "value": "WEB" },
+        { "name": "rejection_type", "value": "SCOPE_BLOCK" }
+      ]
+    }]
+  },
+  "changeAppAccess": {
+    "kind": "admin#reports#activity",
+    "id": { "time": "2026-11-30T11:16:06.037Z", "uniqueQualifier": "-2312785144443151459", "applicationName": "admin", "customerId": "C00example" },
+    "actor": { "email": "admin@example.test", "profileId": "100000000000000000002" },
+    "ipAddress": "192.0.2.10",
+    "events": [
+      { "type": "SECURITY_SETTINGS", "name": "ADD_TO_LIMITED_OAUTH2_APPS", "parameters": [
+        { "name": "ORG_UNIT_NAME", "value": "Example Org" },
+        { "name": "OAUTH2_APP_NAME", "value": "Example Meetings" },
+        { "name": "OAUTH2_APP_ID", "value": "100000000001-example.apps.googleusercontent.com" },
+        { "name": "OAUTH2_APP_TYPE", "value": "WEB_CLIENT" }
+      ] },
+      { "type": "SECURITY_SETTINGS", "name": "CHANGE_APP_ACCESS", "parameters": [
+        { "name": "OAUTH2_APP_NAME", "value": "Example Meetings" },
+        { "name": "OLD_VALUE", "value": "Unconfigured" },
+        { "name": "NEW_VALUE", "value": "Limited" },
+        { "name": "OAUTH2_APP_TYPE", "value": "WEB_CLIENT" },
+        { "name": "OAUTH2_APP_ID", "value": "100000000001-example.apps.googleusercontent.com" },
+        { "name": "ORG_UNIT_NAME", "value": "Example Org" }
+      ] }
+    ]
+  },
+  "changeUnconfigured": {
+    "kind": "admin#reports#activity",
+    "id": { "time": "2026-11-30T10:28:26.282Z", "uniqueQualifier": "-3568735612333604561", "applicationName": "admin", "customerId": "C00example" },
+    "actor": { "email": "admin@example.test", "profileId": "100000000000000000002" },
+    "ipAddress": "192.0.2.10",
+    "events": [
+      { "type": "SECURITY_SETTINGS", "name": "UNBLOCK_ALL_THIRD_PARTY_API_ACCESS", "parameters": [{ "name": "ORG_UNIT_NAME", "value": "Example Org" }] },
+      { "type": "SECURITY_SETTINGS", "name": "CHANGE_UNCONFIGURED_APPS_ACCESS", "parameters": [
+        { "name": "OLD_VALUE", "value": "Don't Allow" },
+        { "name": "NEW_VALUE", "value": "Allow" },
+        { "name": "ORG_UNIT_NAME", "value": "Example Org" }
+      ] }
+    ]
+  }
+}

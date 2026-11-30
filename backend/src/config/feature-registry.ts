@@ -78,6 +78,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   // ── Security ───────────────────────────────────────────────────────────────
   { key: 'security.events', name: 'Security events', description: 'Security event feed', category: 'security', maturity: 'stable' },
   { key: 'security.oauth_apps', name: 'OAuth apps', description: 'Third-party apps with access to the workspace', category: 'security', maturity: 'stable' },
+  { key: 'security.app_register', name: 'App register', description: 'Access requests, refused sign-ins and app decisions read from Google, with the workspace setting for unconfigured apps', category: 'security', maturity: 'preview' },
   { key: 'security.external_sharing', name: 'External sharing', description: 'Files shared outside the organization', category: 'security', maturity: 'stable' },
   { key: 'security.audit_log', name: 'Audit log', description: 'Administrative audit trail', category: 'security', maturity: 'stable' },
   { key: 'security.mail_search', name: 'Mail Search', description: 'Search mail across the workspace', category: 'security', maturity: 'preview' },

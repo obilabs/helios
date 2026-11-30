@@ -9,6 +9,7 @@ import { microsoftSyncService } from './microsoft-sync.service.js';
 import { fieldDriftService } from './field-drift.service.js';
 import { purposeFromGoogle } from '../lib/account-purpose.js';
 import { loginActivitySync } from './login-activity-sync.service.js';
+import { appAccessActivitySync } from './app-access-activity-sync.service.js';
 
 interface SyncConfig {
   minInterval: number; // Platform minimum in seconds
@@ -89,6 +90,10 @@ export class SyncSchedulerService {
     // Login events for the Login Locations block, at most once an hour. Not
     // awaited, so it never delays the rest of the tick; it never throws.
     this.pullLoginActivity(organizationId);
+    // App access events for the app register, at most once an hour, same rules.
+    appAccessActivitySync.pullIfDue(organizationId).catch((error: any) =>
+      logger.warn('App access pull failed', { organizationId, reason: error?.message }),
+    );
     try {
       const ms = await db.query(
         'SELECT 1 FROM ms_credentials WHERE organization_id = $1 AND is_active = true',
