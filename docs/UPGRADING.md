@@ -161,7 +161,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   out their country and state/province again from the local database. City,
   network provider and time zone are no longer kept for any sign-in. Sign-ins
   from private addresses, labelled "Private Network" before, now have no
-  location, like new ones. Allow about 120 MB more memory for the backend.
+  location, like new ones. The refill needs the location database file: if
+  the download is turned off or fails, those sign-ins stay without a location
+  until the file is in place, and an address the file does not cover stays
+  without one. Allow about 120 MB more memory for the backend.
   Login pulls now read every page of Google's report (up to 20 pages of 1,000
   events), so a busy workspace's first 7-day pull is no longer cut short.
 - **The Login Locations map shows a real world outline.** The placeholder
