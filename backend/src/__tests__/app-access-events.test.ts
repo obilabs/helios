@@ -98,6 +98,7 @@ describe('mapUnconfiguredAppsValue', () => {
   it('reads the values Google writes', () => {
     expect(mapUnconfiguredAppsValue('Allow')).toBe('allow');
     expect(mapUnconfiguredAppsValue("Don't Allow")).toBe('block');
+    expect(mapUnconfiguredAppsValue('Allow Sign in with Google only')).toBe('sign_in_only');
   });
 
   it('does not guess a value it has not seen', () => {

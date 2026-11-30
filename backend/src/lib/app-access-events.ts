@@ -128,7 +128,7 @@ export function mapReportItem(source: AppAccessSource, item: any): AppAccessEven
   return rows;
 }
 
-export type UnconfiguredAppsValue = 'allow' | 'block' | 'other';
+export type UnconfiguredAppsValue = 'allow' | 'sign_in_only' | 'block' | 'other';
 
 /**
  * The workspace setting for unconfigured apps, from the value Google writes in
@@ -137,6 +137,9 @@ export type UnconfiguredAppsValue = 'allow' | 'block' | 'other';
  */
 export function mapUnconfiguredAppsValue(value: string | null | undefined): UnconfiguredAppsValue {
   if (value === 'Allow') return 'allow';
+  // Seen on a real tenant 2026-11-30 for "Allow users to access third-party apps
+  // that only request basic info needed for Sign in with Google".
+  if (value === 'Allow Sign in with Google only') return 'sign_in_only';
   if (value === "Don't Allow") return 'block';
   return 'other';
 }

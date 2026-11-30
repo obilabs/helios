@@ -34,6 +34,13 @@ describe('postureText', () => {
     expect(unconfirmed.title).toBe('Only approved apps in Contractors');
   });
 
+  it('treats sign-in only at the top level as closed for anything beyond sign-in', () => {
+    const top = { orgUnit: 'Example Org', scope: 'workspace' as const, value: 'sign_in_only' as const, rawValue: 'Allow Sign in with Google only', changedBy: 'admin@example.test', changedAt: '2026-11-30T14:00:00Z' };
+    const t = postureText('sign_in_only', [top], null, null, true);
+    expect(t).toMatchObject({ tone: 'ok', title: 'Only sign-in apps connect without approval' });
+    expect(postureText('sign_in_only', [top], null, null, false).tone).toBe('neutral');
+  });
+
   it('warns when only some org units were changed', () => {
     const t = postureText('partial', [{ ...ou('block', "Don't Allow", 'Contractors'), scope: 'org_unit' as const }], null, null);
     expect(t.tone).toBe('warning');

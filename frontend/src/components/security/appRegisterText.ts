@@ -4,14 +4,14 @@
  * says so, and values Helios has not seen are shown as Google wrote them.
  */
 
-export type PostureStatus = 'not_checked' | 'not_confirmed' | 'allow' | 'block' | 'other' | 'mixed' | 'partial';
+export type PostureStatus = 'not_checked' | 'not_confirmed' | 'allow' | 'sign_in_only' | 'block' | 'other' | 'mixed' | 'partial';
 export type Tone = 'ok' | 'warning' | 'neutral';
 
 export interface PostureOrgUnit {
   orgUnit: string | null;
   /** 'workspace': the top level; 'org_unit': a sub-unit; 'unknown': Helios could not tell. */
   scope?: 'workspace' | 'org_unit' | 'unknown';
-  value: 'allow' | 'block' | 'other';
+  value: 'allow' | 'sign_in_only' | 'block' | 'other';
   rawValue: string | null;
   changedBy: string | null;
   changedAt: string;
@@ -77,6 +77,14 @@ export function postureText(
         tone: 'ok',
         title: 'Only apps you approve can connect',
         detail: `Set to "${first?.rawValue ?? "Don't Allow"}" in ${orgUnitName(first?.orgUnit ?? null)} by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}.`,
+      };
+    case 'sign_in_only':
+      return {
+        tone: rootConfirmed ? 'ok' : 'neutral',
+        title: rootConfirmed
+          ? 'Only sign-in apps connect without approval'
+          : `Only sign-in apps without approval in ${orgUnitName(first?.orgUnit ?? null)}`,
+        detail: `Set to "${first?.rawValue ?? 'Allow Sign in with Google only'}" ${rootConfirmed ? `in ${orgUnitName(first?.orgUnit ?? null)} ` : ''}by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}. Apps that ask for more than a name, email and picture need an admin's approval.${rootConfirmed ? '' : ' Helios could not confirm this covers the whole workspace; check in Google.'}`,
       };
     case 'partial':
       return {
