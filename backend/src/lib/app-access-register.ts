@@ -55,11 +55,28 @@ export interface AppDecision {
   at: string;
 }
 
+export type BlockedAttempt = { clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; firstAt: string; lastAt: string };
+
+export interface RegisterOptions {
+  /**
+   * Names of every org unit except the top level (Google's org unit list never
+   * includes the top level). A setting change in an org unit not in this list is
+   * taken as the whole workspace. Null when the list could not be read: then no
+   * change is taken as covering the whole workspace.
+   */
+  childOrgUnits?: string[] | null;
+  /** Refused sign-ins already grouped (by the database); otherwise grouped from `events`. */
+  denyGroups?: BlockedAttempt[];
+}
+
 export interface RegisterSummary {
   posture: {
-    status: 'not_checked' | 'not_confirmed' | UnconfiguredAppsValue | 'mixed';
+    /** 'partial': only sub-units were changed; the top level follows Google's default as far as the log shows. */
+    status: 'not_checked' | 'not_confirmed' | UnconfiguredAppsValue | 'mixed' | 'partial';
+    /** True only when a change at the top level is in the log and Helios could tell it was the top level. */
+    rootConfirmed: boolean;
     checkedFrom: string | null;
-    byOrgUnit: Array<{ orgUnit: string | null; value: UnconfiguredAppsValue; rawValue: string | null; changedBy: string | null; changedAt: string }>;
+    byOrgUnit: Array<{ orgUnit: string | null; scope: 'workspace' | 'org_unit' | 'unknown'; value: UnconfiguredAppsValue; rawValue: string | null; changedBy: string | null; changedAt: string }>;
   };
   requests: Array<{
     clientId: string;
@@ -73,7 +90,7 @@ export interface RegisterSummary {
     /** The app's most recent decision in Google, in any org unit. */
     current: AppDecision | null;
   }>;
-  blockedAttempts: Array<{ clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; firstAt: string; lastAt: string }>;
+  blockedAttempts: BlockedAttempt[];
   appDecisions: AppDecision[];
   pull: PullState;
 }
@@ -97,18 +114,24 @@ function toDecision(e: StoredEvent): AppDecision {
     rawValue: e.newValue, by: e.actorEmail, at: iso(e.occurredAt) };
 }
 
-export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now: Date = new Date()): RegisterSummary {
+export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now: Date = new Date(), opts: RegisterOptions = {}): RegisterSummary {
   const of = (name: string) => events.filter((e) => e.eventName === name);
+  const children = opts.childOrgUnits ?? null;
+  const scopeOf = (orgUnit: string | null): 'workspace' | 'org_unit' | 'unknown' =>
+    children === null || orgUnit === null ? 'unknown' : children.includes(orgUnit) ? 'org_unit' : 'workspace';
 
   // Posture: the latest value per org unit.
   const settings = [...latestBy(of('CHANGE_UNCONFIGURED_APPS_ACCESS'), (e) => e.orgUnit ?? '').values()]
     .sort((a, b) => (a.orgUnit ?? '').localeCompare(b.orgUnit ?? ''))
-    .map((e) => ({ orgUnit: e.orgUnit, value: mapUnconfiguredAppsValue(e.newValue), rawValue: e.newValue, changedBy: e.actorEmail, changedAt: iso(e.occurredAt) }));
+    .map((e) => ({ orgUnit: e.orgUnit, scope: scopeOf(e.orgUnit), value: mapUnconfiguredAppsValue(e.newValue), rawValue: e.newValue, changedBy: e.actorEmail, changedAt: iso(e.occurredAt) }));
+  const rootSetting = settings.find((s) => s.scope === 'workspace');
   let status: RegisterSummary['posture']['status'];
   if (!pull.lastSuccessAt) status = 'not_checked';
   else if (settings.length === 0) status = 'not_confirmed';
   else if (new Set(settings.map((s) => s.value)).size > 1) status = 'mixed';
+  else if (children !== null && !rootSetting) status = 'partial';
   else status = settings[0].value;
+  const rootConfirmed = !!pull.lastSuccessAt && !!rootSetting;
 
   // Decisions: the latest per app per org unit.
   const decisionEvents = of('CHANGE_APP_ACCESS').filter((e) => e.clientId);
@@ -141,7 +164,7 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
     });
 
   // Refused sign-ins: grouped by app, person and reason, most recent first.
-  const groups = new Map<string, RegisterSummary['blockedAttempts'][number]>();
+  const groups = new Map<string, BlockedAttempt>();
   for (const e of of('deny')) {
     const k = `${e.clientId ?? ''}\u0000${e.actorEmail ?? ''}\u0000${e.newValue ?? ''}`;
     const g = groups.get(k);
@@ -153,10 +176,10 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
       if (at > g.lastAt) g.lastAt = at;
     }
   }
-  const blockedAttempts = [...groups.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  const blockedAttempts = (opts.denyGroups ?? [...groups.values()]).slice().sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 
   return {
-    posture: { status, checkedFrom: pull.coveredFrom, byOrgUnit: settings },
+    posture: { status, rootConfirmed, checkedFrom: pull.coveredFrom, byOrgUnit: settings },
     requests,
     blockedAttempts,
     appDecisions,

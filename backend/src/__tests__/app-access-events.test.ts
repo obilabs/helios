@@ -34,7 +34,7 @@ describe('mapReportItem', () => {
         'https://www.googleapis.com/auth/userinfo.email': 'LOW',
       },
       googleEventKey: 'token:2026-11-30T10:26:38.789Z:-5161806832894649618:request',
-      raw: F.request,
+      raw: (({ ipAddress: _i, networkInfo: _n, etag: _e, ...rest }) => rest)(F.request),
     }]);
   });
 
@@ -74,6 +74,18 @@ describe('mapReportItem', () => {
     // A filtered read can return the item with fewer events; the key must not move.
     const alone = { ...F.changeAppAccess, events: [F.changeAppAccess.events[1]] };
     expect(mapReportItem('admin', alone)[0].googleEventKey).toBe(mapReportItem('admin', F.changeAppAccess)[0].googleEventKey);
+  });
+
+  it('does not keep the caller’s IP address or network details', () => {
+    const [row] = mapReportItem('token', { ...F.request, networkInfo: { ipAsn: [1] } });
+    expect(JSON.stringify(row.raw)).not.toMatch(/ipAddress|networkInfo|192\.0\.2\.10/);
+  });
+
+  it('cuts a value too long for its column instead of failing', () => {
+    const long = 'x'.repeat(400);
+    const ev = F.changeAppAccess.events[1];
+    const item = { ...F.changeAppAccess, events: [{ ...ev, parameters: [...ev.parameters.filter((p: any) => p.name !== 'ORG_UNIT_NAME'), { name: 'ORG_UNIT_NAME', value: long }] }] };
+    expect(mapReportItem('admin', item)[0].orgUnit).toHaveLength(255);
   });
 
   it('keeps a row when Google gives no actor email', () => {

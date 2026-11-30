@@ -3,22 +3,23 @@ import { ExternalLink, RefreshCw, Loader2, BookOpen, ShieldAlert, ShieldCheck, S
 import { authFetch } from '../../config/api';
 import { Modal } from '../ui/Modal';
 import {
-  postureText, requestStatusText, rejectionText, accessText, riskSummary, formatDate, who,
+  postureText, requestStatusText, rejectionText, accessText, riskSummary, formatDate, who, plural,
   type PostureStatus, type PostureOrgUnit, type AppDecision,
 } from './appRegisterText';
 import './AppRegisterPanel.css';
 
 interface Summary {
-  posture: { status: PostureStatus; checkedFrom: string | null; byOrgUnit: PostureOrgUnit[] };
+  posture: { status: PostureStatus; rootConfirmed: boolean; checkedFrom: string | null; byOrgUnit: PostureOrgUnit[] };
   requests: Array<{ clientId: string; appName: string | null; requester: string | null; requestedAt: string; ageDays: number;
     scopes: string[]; scopeRisk: Record<string, string> | null; status: 'waiting' | 'decided' | 'asked_again'; current: AppDecision | null }>;
   blockedAttempts: Array<{ clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; lastAt: string }>;
   appDecisions: AppDecision[];
-  pull: { lastSuccessAt: string | null; lastError: string | null; truncated: boolean };
+  pull: { lastSuccessAt: string | null; lastAttemptAt: string | null; lastError: string | null; truncated: boolean };
   links: { googleSettings: string; pendingReview: string; guideId: string };
 }
 
 const BASE = '/api/v1/organization/security/app-access';
+const STALE_MS = 24 * 60 * 60 * 1000;
 
 /** Renders a guide's plain text with **bold** spans, without injecting HTML. */
 function GuideText({ text }: { text: string }) {
@@ -43,6 +44,7 @@ export function AppRegisterPanel() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
   const [guide, setGuide] = useState<{ title: string; content: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   const load = async () => {
     try {
@@ -61,9 +63,16 @@ export function AppRegisterPanel() {
 
   const pullNow = async () => {
     setPulling(true);
+    setMessage(null);
     try {
-      await authFetch(`${BASE}/sync`, { method: 'POST' });
+      const res = await authFetch(`${BASE}/sync`, { method: 'POST' });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.success || body?.data?.success === false) {
+        setMessage(`Reading Google's log failed: ${body?.data?.error || body?.error?.message || 'unknown error'}. What is shown is from the last successful read.`);
+      }
       await load();
+    } catch {
+      setMessage("Reading Google's log failed. What is shown is from the last successful read.");
     } finally {
       setPulling(false);
     }
@@ -76,17 +85,29 @@ export function AppRegisterPanel() {
       const body = await res.json();
       const a = body.data?.article || body.data;
       if (a?.content) setGuide({ title: a.title, content: a.content });
-    } catch { /* the Google link stays available */ }
+      else setMessage('The guide could not be opened. The link to Google\'s setting still works.');
+    } catch {
+      setMessage('The guide could not be opened. The link to Google\'s setting still works.');
+    }
   };
 
   if (loading) {
-    return <div className="app-register-card app-register-loading"><Loader2 size={16} className="animate-spin" /> Loading the app register</div>;
+    return (
+      <div className="app-register-card app-register-loading" role="status">
+        <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading the app register
+      </div>
+    );
   }
   if (loadError || !summary) {
     return <div className="app-register-card">{loadError}</div>;
   }
 
-  const p = postureText(summary.posture.status, summary.posture.byOrgUnit, summary.posture.checkedFrom, summary.pull.lastError);
+  const p = postureText(summary.posture.status, summary.posture.byOrgUnit, summary.posture.checkedFrom, summary.pull.lastError, summary.posture.rootConfirmed);
+  const read = !!summary.pull.lastSuccessAt;
+  const lastFailed = !!summary.pull.lastError && !!summary.pull.lastAttemptAt &&
+    (!summary.pull.lastSuccessAt || summary.pull.lastAttemptAt > summary.pull.lastSuccessAt);
+  const stale = read && Date.now() - new Date(summary.pull.lastSuccessAt as string).getTime() > STALE_MS;
+  const notRead = "Not read from Google's log yet.";
   const PostureIcon = p.tone === 'ok' ? ShieldCheck : p.tone === 'warning' ? ShieldAlert : ShieldQuestion;
 
   return (
@@ -118,7 +139,7 @@ export function AppRegisterPanel() {
           <h2>Access requests</h2>
           <a href={summary.links.pendingReview} target="_blank" rel="noopener noreferrer">Review in Google <ExternalLink size={12} aria-hidden="true" /></a>
         </div>
-        {summary.requests.length === 0 ? (
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.requests.length === 0 ? (
           <p className="app-register-empty">No requests in Google's log. People can ask for an app only when the workspace does not allow every app.</p>
         ) : (
           <div className="responsive-table">
@@ -129,7 +150,7 @@ export function AppRegisterPanel() {
                   <tr key={`${r.clientId}-${r.requester}`}>
                     <td>{r.appName || r.clientId}</td>
                     <td>{who(r.requester)}</td>
-                    <td>{formatDate(r.requestedAt)}{r.status === 'waiting' && r.ageDays > 0 ? ` (${r.ageDays} days ago)` : ''}</td>
+                    <td>{formatDate(r.requestedAt)}{r.status === 'waiting' && r.ageDays > 0 ? ` (${plural(r.ageDays, 'day', 'days')} ago)` : ''}</td>
                     <td>{riskSummary(r.scopeRisk) || `${r.scopes.length} permissions`}</td>
                     <td className={`status-${r.status}`}>{requestStatusText(r.status, r.current)}</td>
                   </tr>
@@ -142,7 +163,7 @@ export function AppRegisterPanel() {
 
       <div className="app-register-card">
         <div className="app-register-head"><h2>Refused sign-ins</h2></div>
-        {summary.blockedAttempts.length === 0 ? (
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.blockedAttempts.length === 0 ? (
           <p className="app-register-empty">Google refused no sign-ins in its log.</p>
         ) : (
           <div className="responsive-table">
@@ -166,7 +187,7 @@ export function AppRegisterPanel() {
 
       <div className="app-register-card">
         <div className="app-register-head"><h2>Decisions in Google</h2></div>
-        {summary.appDecisions.length === 0 ? (
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.appDecisions.length === 0 ? (
           <p className="app-register-empty">No app has an access setting in Google's log.</p>
         ) : (
           <div className="responsive-table">
@@ -188,13 +209,21 @@ export function AppRegisterPanel() {
         )}
       </div>
 
+      {(message || lastFailed || stale) && (
+        <div className="app-register-card app-register-notice" role="status">
+          {message || (lastFailed
+            ? `The last read of Google's log failed${summary.pull.lastAttemptAt ? ` (${formatDate(summary.pull.lastAttemptAt)})` : ''}: ${summary.pull.lastError}. What is shown is from the last successful read.`
+            : "Google's log has not been read for over a day; what is shown may be out of date.")}
+        </div>
+      )}
+
       <div className="app-register-foot">
         <span>
-          {summary.pull.lastSuccessAt ? `Read from Google's log ${formatDate(summary.pull.lastSuccessAt)}` : "Not read from Google's log yet"}
-          {summary.pull.truncated ? '. The last read stopped early; some events may be missing.' : ''}
+          {read ? `Read from Google's log ${formatDate(summary.pull.lastSuccessAt)}` : notRead}
+          {summary.pull.truncated ? ' The last read stopped early; older events may be missing.' : ''}
         </span>
-        <button type="button" className="btn-secondary" onClick={pullNow} disabled={pulling}>
-          {pulling ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} aria-hidden="true" />} Read now
+        <button type="button" className="btn-secondary" onClick={pullNow} disabled={pulling} aria-busy={pulling}>
+          {pulling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />} Read now
         </button>
       </div>
 

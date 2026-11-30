@@ -4,11 +4,13 @@
  * says so, and values Helios has not seen are shown as Google wrote them.
  */
 
-export type PostureStatus = 'not_checked' | 'not_confirmed' | 'allow' | 'block' | 'other' | 'mixed';
+export type PostureStatus = 'not_checked' | 'not_confirmed' | 'allow' | 'block' | 'other' | 'mixed' | 'partial';
 export type Tone = 'ok' | 'warning' | 'neutral';
 
 export interface PostureOrgUnit {
   orgUnit: string | null;
+  /** 'workspace': the top level; 'org_unit': a sub-unit; 'unknown': Helios could not tell. */
+  scope?: 'workspace' | 'org_unit' | 'unknown';
   value: 'allow' | 'block' | 'other';
   rawValue: string | null;
   changedBy: string | null;
@@ -32,8 +34,16 @@ export const who = (email: string | null): string => email || 'Unknown or system
 
 const orgUnitName = (o: string | null) => o || 'an org unit';
 
-export function postureText(status: PostureStatus, byOrgUnit: PostureOrgUnit[], checkedFrom: string | null, lastError: string | null): { tone: Tone; title: string; detail: string } {
-  const first = byOrgUnit[0];
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function postureText(
+  status: PostureStatus,
+  byOrgUnit: PostureOrgUnit[],
+  checkedFrom: string | null,
+  lastError: string | null,
+  rootConfirmed = false,
+): { tone: Tone; title: string; detail: string } {
+  const first = byOrgUnit.find((o) => o.scope === 'workspace') ?? byOrgUnit[0];
   switch (status) {
     case 'not_checked':
       return {
@@ -56,10 +66,23 @@ export function postureText(status: PostureStatus, byOrgUnit: PostureOrgUnit[], 
         detail: `Set to "${first?.rawValue ?? 'Allow'}" in ${orgUnitName(first?.orgUnit ?? null)} by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}.`,
       };
     case 'block':
+      if (!rootConfirmed) {
+        return {
+          tone: 'neutral',
+          title: `Only approved apps in ${orgUnitName(first?.orgUnit ?? null)}`,
+          detail: `Set to "${first?.rawValue ?? "Don't Allow"}" by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}. Helios could not confirm this covers the whole workspace; check in Google.`,
+        };
+      }
       return {
         tone: 'ok',
         title: 'Only apps you approve can connect',
         detail: `Set to "${first?.rawValue ?? "Don't Allow"}" in ${orgUnitName(first?.orgUnit ?? null)} by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}.`,
+      };
+    case 'partial':
+      return {
+        tone: 'warning',
+        title: 'Changed only in some org units',
+        detail: `${byOrgUnit.map((o) => `${orgUnitName(o.orgUnit)}: "${o.rawValue ?? 'unknown'}"`).join('; ')}. Google's log shows no change for the rest of the workspace, which keeps Google's default: any app can connect.`,
       };
     case 'other':
       return {

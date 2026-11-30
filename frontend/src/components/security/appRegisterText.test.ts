@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { postureText, requestStatusText, rejectionText, accessText, riskSummary, who } from './appRegisterText';
+import { postureText, requestStatusText, rejectionText, accessText, riskSummary, who, plural } from './appRegisterText';
 
 const ou = (value: 'allow' | 'block' | 'other', rawValue: string, orgUnit = 'Example Org') =>
   ({ orgUnit, value, rawValue, changedBy: 'admin@example.test', changedAt: '2026-11-30T10:28:26Z' });
@@ -20,10 +20,24 @@ describe('postureText', () => {
 
   it('names who opened or closed it and where', () => {
     expect(postureText('allow', [ou('allow', 'Allow')], null, null)).toMatchObject({ tone: 'warning', title: 'Any third-party app can connect' });
-    const closed = postureText('block', [ou('block', "Don't Allow")], null, null);
+    const closed = postureText('block', [{ ...ou('block', "Don't Allow"), scope: 'workspace' as const }], null, null, true);
     expect(closed.tone).toBe('ok');
     expect(closed.detail).toContain('Example Org');
     expect(closed.detail).toContain('admin@example.test');
+  });
+
+  it('is green only when the whole workspace is confirmed closed', () => {
+    const top = { ...ou('block', "Don't Allow"), scope: 'workspace' as const };
+    expect(postureText('block', [top], null, null, true).tone).toBe('ok');
+    const unconfirmed = postureText('block', [ou('block', "Don't Allow", 'Contractors')], null, null, false);
+    expect(unconfirmed.tone).toBe('neutral');
+    expect(unconfirmed.title).toBe('Only approved apps in Contractors');
+  });
+
+  it('warns when only some org units were changed', () => {
+    const t = postureText('partial', [{ ...ou('block', "Don't Allow", 'Contractors'), scope: 'org_unit' as const }], null, null);
+    expect(t.tone).toBe('warning');
+    expect(t.detail).toContain("Google's default");
   });
 
   it('shows an unrecognised value as Google wrote it, and mixed org units as a warning', () => {
@@ -57,6 +71,10 @@ describe('small labels', () => {
   it('summarises Google’s risk for the permissions requested', () => {
     expect(riskSummary({ a: 'LOW', b: 'LOW', c: 'HIGH' })).toBe('2 low, 1 high');
     expect(riskSummary(null)).toBe('');
+  });
+  it('counts in words that agree', () => {
+    expect(plural(1, 'day', 'days')).toBe('1 day');
+    expect(plural(3, 'day', 'days')).toBe('3 days');
   });
   it('says so when Google gives no actor', () => {
     expect(who(null)).toBe('Unknown or system');

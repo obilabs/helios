@@ -90,8 +90,9 @@ export class SyncSchedulerService {
     // Login events for the Login Locations block, at most once an hour. Not
     // awaited, so it never delays the rest of the tick; it never throws.
     this.pullLoginActivity(organizationId);
-    // App access events for the app register, at most once an hour, same rules.
-    appAccessActivitySync.pullIfDue(organizationId).catch((error: any) =>
+    // App access events for the app register: only while the register is
+    // switched on, at most once an hour. Never throws.
+    appAccessActivitySync.pullIfEnabledAndDue(organizationId).catch((error: any) =>
       logger.warn('App access pull failed', { organizationId, reason: error?.message }),
     );
     try {

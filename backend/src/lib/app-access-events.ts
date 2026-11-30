@@ -46,9 +46,19 @@ function param(params: Param[] | undefined, name: string): Param | undefined {
   return (params || []).find((p) => p.name === name);
 }
 
+/** Stored columns hold up to 255 characters; a longer value is cut rather than failing every later pull. */
+export const MAX_TEXT = 255;
+const cut = (v: string | null): string | null => (v && v.length > MAX_TEXT ? v.slice(0, MAX_TEXT) : v);
+
 function text(params: Param[] | undefined, name: string): string | null {
   const v = param(params, name)?.value;
-  return typeof v === 'string' && v.length > 0 ? v : null;
+  return typeof v === 'string' && v.length > 0 ? cut(v) : null;
+}
+
+/** The report item without the caller's IP address and network details, which Helios does not keep. */
+function withoutNetwork(item: any): unknown {
+  const { ipAddress: _ip, networkInfo: _net, etag: _etag, ...rest } = item || {};
+  return rest;
 }
 
 function scopeRiskOf(params: Param[] | undefined): Record<string, string> | null {
@@ -67,9 +77,10 @@ export function mapReportItem(source: AppAccessSource, item: any): AppAccessEven
   const time: string | undefined = item?.id?.time;
   const qualifier = item?.id?.uniqueQualifier;
   if (!time || qualifier === undefined || qualifier === null) return [];
-  const actorEmail: string | null = item?.actor?.email || null;
-  const actorProfileId: string | null = item?.actor?.profileId || null;
-  const actorCallerType: string | null = item?.actor?.callerType || null;
+  const actorEmail: string | null = cut(item?.actor?.email || null);
+  const actorProfileId: string | null = cut(item?.actor?.profileId || null);
+  const actorCallerType: string | null = cut(item?.actor?.callerType || null);
+  const raw = withoutNetwork(item);
   const kept = KEPT_EVENTS[source];
   const rows: AppAccessEventRow[] = [];
 
@@ -87,7 +98,7 @@ export function mapReportItem(source: AppAccessSource, item: any): AppAccessEven
       // Not the event's position in the item: that can differ between filtered
       // and unfiltered reads of the same item.
       googleEventKey: `${source}:${time}:${qualifier}:${name}`,
-      raw: item,
+      raw,
     };
     if (source === 'token') {
       const scopes = param(p, 'scope')?.multiValue;

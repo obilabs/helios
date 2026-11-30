@@ -669,11 +669,16 @@ router.get('/app-access/summary', requireAdmin, async (req: Request, res: Respon
     if (!organizationId) {
       return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
     }
-    const [events, pull] = await Promise.all([
+    const [events, pull, denyGroups, childOrgUnits] = await Promise.all([
       appAccessActivitySync.loadEvents(organizationId),
       appAccessActivitySync.loadPullState(organizationId),
+      appAccessActivitySync.loadDenyGroups(organizationId),
+      appAccessActivitySync.loadChildOrgUnitNames(organizationId),
     ]);
-    successResponse(res, { ...buildRegisterSummary(events, pull), links: APP_ACCESS_LINKS });
+    successResponse(res, {
+      ...buildRegisterSummary(events, pull, new Date(), { childOrgUnits, denyGroups }),
+      links: APP_ACCESS_LINKS,
+    });
   } catch (error: any) {
     logger.error('Failed to build app register summary', { error: error.message });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load the app register');

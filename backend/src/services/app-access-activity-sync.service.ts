@@ -16,8 +16,12 @@
  */
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import { featureFlagsService } from './feature-flags.service.js';
 import { logger } from '../utils/logger.js';
 import { KEPT_EVENTS, mapReportItem, type AppAccessSource, type AppAccessEventRow } from '../lib/app-access-events.js';
+import type { BlockedAttempt } from '../lib/app-access-register.js';
+
+export const APP_REGISTER_FLAG = 'security.app_register';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -25,6 +29,9 @@ const DAY_MS = 24 * HOUR_MS;
 export const APP_ACCESS_FIRST_PULL_MS = 180 * DAY_MS;
 export const APP_ACCESS_REREAD_MS = 7 * DAY_MS;
 export const APP_ACCESS_MIN_INTERVAL_MS = HOUR_MS;
+/** Re-read this much before the last successful read, so nothing that arrived late is skipped. */
+export const APP_ACCESS_OVERLAP_MS = 2 * HOUR_MS;
+const ORG_UNIT_CACHE_MS = HOUR_MS;
 
 export interface AppAccessPullResult {
   success: boolean;
@@ -35,10 +42,17 @@ export interface AppAccessPullResult {
   window: { startTime: Date; endTime: Date };
 }
 
-/** `lastSuccessAt`: when a pull last succeeded, or null if none has. */
+/**
+ * `lastSuccessAt`: when a pull last succeeded, or null if none has. Later pulls
+ * re-read at least 7 days, and further back when the last success is older
+ * (downtime, failing pulls), never more than Google's 180 days.
+ */
 export function computeAppAccessWindow(lastSuccessAt: string | Date | null, now: Date): { startTime: Date; endTime: Date } {
-  const span = lastSuccessAt ? APP_ACCESS_REREAD_MS : APP_ACCESS_FIRST_PULL_MS;
-  return { startTime: new Date(now.getTime() - span), endTime: now };
+  const earliest = now.getTime() - APP_ACCESS_FIRST_PULL_MS;
+  const last = lastSuccessAt ? new Date(lastSuccessAt).getTime() : NaN;
+  if (Number.isNaN(last)) return { startTime: new Date(earliest), endTime: now };
+  const start = Math.max(earliest, Math.min(now.getTime() - APP_ACCESS_REREAD_MS, last - APP_ACCESS_OVERLAP_MS));
+  return { startTime: new Date(start), endTime: now };
 }
 
 function isScopeNotAuthorized(message: string | undefined): boolean {
@@ -53,6 +67,14 @@ export class AppAccessActivitySyncService {
   private lastPullAt: Map<string, number> = new Map();
   private inFlight: Map<string, Promise<AppAccessPullResult>> = new Map();
   private scopeWarned: Set<string> = new Set();
+  private orgUnitCache: Map<string, { at: number; names: string[] }> = new Map();
+
+  /** The scheduled pull runs only when the app register is switched on. Never throws. */
+  async pullIfEnabledAndDue(organizationId: string, now: Date = new Date()): Promise<AppAccessPullResult | null> {
+    const on = await featureFlagsService.isEnabled(APP_REGISTER_FLAG).catch((): boolean => false);
+    if (!on) return null;
+    return this.pullIfDue(organizationId, now);
+  }
 
   async pull(organizationId: string, now: Date = new Date()): Promise<AppAccessPullResult> {
     const running = this.inFlight.get(organizationId);
@@ -81,6 +103,9 @@ export class AppAccessActivitySyncService {
       let fetched = 0;
       let stored = 0;
       let truncated = false;
+      // Google returns newest first, so a pull cut short misses the oldest events:
+      // coverage then starts at the oldest event actually read.
+      let coveredFrom = window.startTime;
       for (const source of Object.keys(KEPT_EVENTS) as AppAccessSource[]) {
         for (const eventName of KEPT_EVENTS[source]) {
           const res = await googleWorkspaceService.fetchReportActivities(organizationId, source, eventName, window);
@@ -88,7 +113,11 @@ export class AppAccessActivitySyncService {
             await this.recordFailure(organizationId, now, res.error);
             return { success: false, fetched, stored, truncated, error: res.error, window };
           }
-          truncated = truncated || res.truncated;
+          if (res.truncated) {
+            truncated = true;
+            const times = res.items.map((i: any) => new Date(i?.id?.time).getTime()).filter((t: number) => !Number.isNaN(t));
+            if (times.length > 0) coveredFrom = new Date(Math.max(coveredFrom.getTime(), Math.min(...times)));
+          }
           for (const item of res.items) {
             for (const row of mapReportItem(source, item)) {
               if (row.eventName !== eventName) continue;
@@ -110,7 +139,7 @@ export class AppAccessActivitySyncService {
            covered_from = LEAST(app_access_pull_state.covered_from, EXCLUDED.covered_from),
            truncated = EXCLUDED.truncated,
            updated_at = NOW()`,
-        [organizationId, now, now, null, window.startTime, truncated],
+        [organizationId, now, now, null, coveredFrom, truncated],
       );
       if (truncated) {
         logger.warn('App access pull stopped at the page limit; some events in the window were not read', { organizationId });
@@ -166,15 +195,26 @@ export class AppAccessActivitySyncService {
     logger.warn('App access pull failed', { organizationId, reason: reason || 'unknown' });
   }
 
-  /** Events for the register, newest first, within Google's reach. */
+  /**
+   * Events for the register. Settings and decisions are few and always loaded in
+   * full (dropping an old one would change what the register says); requests are
+   * the newest 5,000; refused sign-ins are grouped by the database (loadDenyGroups).
+   */
   async loadEvents(organizationId: string): Promise<any[]> {
     const res = await db.query(
-      `SELECT id, source, event_name, occurred_at, actor_email, client_id, app_name, org_unit,
-              old_value, new_value, scopes, scope_risk
-         FROM app_access_events
-        WHERE organization_id = $1
-        ORDER BY occurred_at DESC
-        LIMIT 5000`,
+      `(SELECT id, source, event_name, occurred_at, actor_email, client_id, app_name, org_unit,
+               old_value, new_value, scopes, scope_risk, google_event_key
+          FROM app_access_events
+         WHERE organization_id = $1
+           AND event_name IN ('CHANGE_APP_ACCESS', 'CHANGE_UNCONFIGURED_APPS_ACCESS'))
+       UNION ALL
+       (SELECT id, source, event_name, occurred_at, actor_email, client_id, app_name, org_unit,
+               old_value, new_value, scopes, scope_risk, google_event_key
+          FROM app_access_events
+         WHERE organization_id = $1 AND event_name = 'request'
+         ORDER BY occurred_at DESC
+         LIMIT 5000)
+       ORDER BY occurred_at DESC, google_event_key DESC`,
       [organizationId],
     );
     return res.rows.map((r: any) => ({
@@ -182,6 +222,42 @@ export class AppAccessActivitySyncService {
       clientId: r.client_id, appName: r.app_name, orgUnit: r.org_unit, oldValue: r.old_value, newValue: r.new_value,
       scopes: r.scopes, scopeRisk: r.scope_risk,
     }));
+  }
+
+  /** Refused sign-ins grouped by app, person and reason. */
+  async loadDenyGroups(organizationId: string): Promise<BlockedAttempt[]> {
+    const res = await db.query(
+      `SELECT client_id, MAX(app_name) AS app_name, actor_email, new_value AS reason,
+              COUNT(*)::int AS count, MIN(occurred_at) AS first_at, MAX(occurred_at) AS last_at
+         FROM app_access_events
+        WHERE organization_id = $1 AND event_name = 'deny'
+        GROUP BY client_id, actor_email, new_value
+        ORDER BY MAX(occurred_at) DESC
+        LIMIT 500`,
+      [organizationId],
+    );
+    return res.rows.map((r: any) => ({
+      clientId: r.client_id, appName: r.app_name, user: r.actor_email, reason: r.reason, count: Number(r.count),
+      firstAt: new Date(r.first_at).toISOString(), lastAt: new Date(r.last_at).toISOString(),
+    }));
+  }
+
+  /**
+   * Names of every org unit except the top level, cached for an hour; null when
+   * Google could not be asked (then the register does not claim the whole workspace).
+   */
+  async loadChildOrgUnitNames(organizationId: string, now: number = Date.now()): Promise<string[] | null> {
+    const cached = this.orgUnitCache.get(organizationId);
+    if (cached && now - cached.at < ORG_UNIT_CACHE_MS) return cached.names;
+    try {
+      const res = await googleWorkspaceService.getOrgUnits(organizationId);
+      if (!res?.success) return null;
+      const names: string[] = (res.data?.orgUnits || []).map((u: any) => u.name).filter(Boolean);
+      this.orgUnitCache.set(organizationId, { at: now, names });
+      return names;
+    } catch {
+      return null;
+    }
   }
 
   async loadPullState(organizationId: string): Promise<{ lastSuccessAt: string | null; lastAttemptAt: string | null; lastError: string | null; coveredFrom: string | null; truncated: boolean }> {

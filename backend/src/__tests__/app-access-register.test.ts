@@ -46,6 +46,29 @@ describe('workspace posture', () => {
     expect(s.posture.byOrgUnit.map((o) => [o.orgUnit, o.value])).toEqual([['Example Org', 'block'], ['Sales', 'allow']]);
   });
 
+  it('never takes a sub-unit’s change as the whole workspace', () => {
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow", 'Contractors')], PULLED, NOW, { childOrgUnits: ['Contractors', 'Sales'] });
+    expect(s.posture).toMatchObject({ status: 'partial', rootConfirmed: false });
+    expect(s.posture.byOrgUnit[0].scope).toBe('org_unit');
+  });
+
+  it('confirms the whole workspace only from a top-level change', () => {
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow")], PULLED, NOW, { childOrgUnits: ['Sales'] });
+    expect(s.posture).toMatchObject({ status: 'block', rootConfirmed: true });
+    expect(s.posture.byOrgUnit[0].scope).toBe('workspace');
+  });
+
+  it('does not confirm the whole workspace when the org unit list could not be read', () => {
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow")], PULLED, NOW, { childOrgUnits: null });
+    expect(s.posture).toMatchObject({ status: 'block', rootConfirmed: false });
+    expect(s.posture.byOrgUnit[0].scope).toBe('unknown');
+  });
+
+  it('uses refused sign-ins already grouped by the database when given', () => {
+    const groups = [{ clientId: 'app-1', appName: 'A', user: 'pat@example.test', reason: 'SCOPE_BLOCK', count: 7000, firstAt: '2026-11-01T00:00:00.000Z', lastAt: '2026-11-30T00:00:00.000Z' }];
+    expect(buildRegisterSummary([], PULLED, NOW, { denyGroups: groups }).blockedAttempts).toEqual(groups);
+  });
+
   it('shows a value it does not recognise as Google wrote it', () => {
     const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', 'Allow Sign-in Only')], PULLED, NOW);
     expect(s.posture.status).toBe('other');

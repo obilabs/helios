@@ -10,10 +10,12 @@ import { fileURLToPath } from 'url';
 const query = jest.fn<(...args: any[]) => Promise<any>>();
 const fetchReportActivities = jest.fn<(...args: any[]) => Promise<any>>();
 const warn = jest.fn();
+const isEnabled = jest.fn<(key: string) => Promise<boolean>>();
 
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn, error: jest.fn() } }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: { fetchReportActivities } }));
+jest.unstable_mockModule('../services/feature-flags.service.js', () => ({ featureFlagsService: { isEnabled } }));
 
 const { AppAccessActivitySyncService, computeAppAccessWindow, APP_ACCESS_FIRST_PULL_MS, APP_ACCESS_REREAD_MS } =
   await import('../services/app-access-activity-sync.service.js');
@@ -39,6 +41,7 @@ beforeEach(() => {
     return { success: true, items: [item], truncated: false };
   });
   warn.mockReset();
+  isEnabled.mockReset().mockResolvedValue(true);
 });
 
 describe('computeAppAccessWindow', () => {
@@ -49,6 +52,16 @@ describe('computeAppAccessWindow', () => {
   it('re-reads a fixed span afterwards, because token events can arrive hours late', () => {
     const w = computeAppAccessWindow('2026-11-30T11:00:00Z', NOW);
     expect(w.startTime).toEqual(new Date(NOW.getTime() - APP_ACCESS_REREAD_MS));
+  });
+
+  it('reaches back past a gap longer than the re-read span', () => {
+    const w = computeAppAccessWindow('2026-11-18T12:00:00Z', NOW);
+    expect(w.startTime).toEqual(new Date('2026-11-18T10:00:00Z'));
+  });
+
+  it('never asks for more than Google keeps', () => {
+    const w = computeAppAccessWindow('2026-01-01T00:00:00Z', NOW);
+    expect(w.startTime).toEqual(new Date(NOW.getTime() - APP_ACCESS_FIRST_PULL_MS));
   });
 });
 
@@ -91,12 +104,13 @@ describe('pull', () => {
     expect(params).toEqual(['org-1', expect.any(Date), 'unauthorized_client']);
   });
 
-  it('marks the pull truncated when Google had more pages', async () => {
+  it('marks the pull truncated and records coverage only from the oldest event read', async () => {
     stateRow(null);
     fetchReportActivities.mockResolvedValue({ success: true, items: [F.request], truncated: true });
     await new AppAccessActivitySyncService().pull('org-1', NOW);
     const [, params] = calls('INSERT INTO app_access_pull_state').at(-1)!;
     expect(params[5]).toBe(true);
+    expect(params[4]).toEqual(new Date(F.request.id.time));
   });
 
   it('skips quietly when Google is not connected', async () => {
@@ -105,6 +119,21 @@ describe('pull', () => {
     const r = await new AppAccessActivitySyncService().pull('org-1', NOW);
     expect(r.success).toBe(false);
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('pullIfEnabledAndDue', () => {
+  it('reads nothing while the app register is switched off', async () => {
+    stateRow(null);
+    isEnabled.mockResolvedValue(false);
+    expect(await new AppAccessActivitySyncService().pullIfEnabledAndDue('org-1', NOW)).toBeNull();
+    expect(fetchReportActivities).not.toHaveBeenCalled();
+  });
+
+  it('reads when it is on', async () => {
+    stateRow(null);
+    expect(await new AppAccessActivitySyncService().pullIfEnabledAndDue('org-1', NOW)).not.toBeNull();
+    expect(isEnabled).toHaveBeenCalledWith('security.app_register');
   });
 });
 
