@@ -679,9 +679,9 @@ router.get('/app-access/summary', requireAdmin, async (req: Request, res: Respon
     const named = [...new Set(events
       .filter((e: any) => e.eventName === 'CHANGE_UNCONFIGURED_APPS_ACCESS' && e.orgUnit)
       .map((e: any) => e.orgUnit as string))];
-    const childOrgUnits = await appAccessActivitySync.loadChildOrgUnitNames(organizationId, Date.now(), named);
+    const orgUnits = await appAccessActivitySync.loadOrgUnitTree(organizationId, Date.now(), named);
     successResponse(res, {
-      ...buildRegisterSummary(events, pull, new Date(), { childOrgUnits, denyGroups }),
+      ...buildRegisterSummary(events, pull, new Date(), { orgUnits, denyGroups }),
       links: APP_ACCESS_LINKS,
     });
   } catch (error: any) {

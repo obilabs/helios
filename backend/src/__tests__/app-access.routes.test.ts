@@ -10,7 +10,7 @@ const loadEvents = jest.fn<(org: string) => Promise<any[]>>();
 const loadPullState = jest.fn<(org: string) => Promise<any>>();
 const pull = jest.fn<(org: string) => Promise<any>>();
 const loadDenyGroups = jest.fn<(org: string) => Promise<any[]>>();
-const loadChildOrgUnitNames = jest.fn<(org: string) => Promise<string[] | null>>();
+const loadOrgUnitTree = jest.fn<(...args: any[]) => Promise<any>>();
 let role = 'admin';
 
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
@@ -18,7 +18,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => { req.user = { userId: 'u1', email: 'someone@corp.test', organizationId: 'org-1', role }; next(); },
   requireAdmin: (req: any, res: any, next: any) => (req.user.role === 'admin' ? next() : res.status(403).json({ success: false })),
 }));
-jest.unstable_mockModule('../services/app-access-activity-sync.service.js', () => ({ appAccessActivitySync: { loadEvents, loadPullState, pull, loadDenyGroups, loadChildOrgUnitNames } }));
+jest.unstable_mockModule('../services/app-access-activity-sync.service.js', () => ({ appAccessActivitySync: { loadEvents, loadPullState, pull, loadDenyGroups, loadOrgUnitTree } }));
 jest.unstable_mockModule('../services/oauth-token-sync.service.js', () => ({ oauthTokenSyncService: {} }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({ securityAudit: {}, AuditActions: {} }));
 
@@ -37,7 +37,7 @@ beforeEach(() => {
   loadPullState.mockReset().mockResolvedValue({ lastSuccessAt: null, lastAttemptAt: null, lastError: null, coveredFrom: null, truncated: false });
   pull.mockReset().mockResolvedValue({ success: true, fetched: 3, stored: 1, truncated: false, window: {} });
   loadDenyGroups.mockReset().mockResolvedValue([]);
-  loadChildOrgUnitNames.mockReset().mockResolvedValue(null);
+  loadOrgUnitTree.mockReset().mockResolvedValue(null);
 });
 
 describe('GET /app-access/summary', () => {

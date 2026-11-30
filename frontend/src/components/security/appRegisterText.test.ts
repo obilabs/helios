@@ -47,6 +47,16 @@ describe('postureText', () => {
     expect(t.detail).toContain("Google's default");
   });
 
+  it('marks a unit Google no longer has', () => {
+    const t = postureText('mixed', [
+      { ...ou('allow', 'Allow'), scope: 'workspace' as const },
+      { ...ou('block', "Don't Allow", 'Sales'), scope: 'org_unit' as const },
+      { ...ou('block', "Don't Allow", 'Old Unit'), scope: 'unknown' as const },
+    ], null, null, true);
+    expect(t.detail).toContain('Old Unit (no longer in Google)');
+    expect(t.detail).not.toContain('Sales (no longer');
+  });
+
   it('shows an unrecognised value as Google wrote it, and mixed org units as a warning', () => {
     expect(postureText('other', [ou('other', 'Sign-in only')], null, null).title).toBe('Set to "Sign-in only"');
     const mixed = postureText('mixed', [ou('block', "Don't Allow"), ou('allow', 'Allow', 'Sales')], null, null);

@@ -19,7 +19,7 @@ import { googleWorkspaceService } from './google-workspace.service.js';
 import { featureFlagsService } from './feature-flags.service.js';
 import { logger } from '../utils/logger.js';
 import { KEPT_EVENTS, mapReportItem, type AppAccessSource, type AppAccessEventRow } from '../lib/app-access-events.js';
-import type { BlockedAttempt } from '../lib/app-access-register.js';
+import type { BlockedAttempt, OrgUnitTree } from '../lib/app-access-register.js';
 
 export const APP_REGISTER_FLAG = 'security.app_register';
 
@@ -67,7 +67,7 @@ export class AppAccessActivitySyncService {
   private lastPullAt: Map<string, number> = new Map();
   private inFlight: Map<string, Promise<AppAccessPullResult>> = new Map();
   private scopeWarned: Set<string> = new Set();
-  private orgUnitCache: Map<string, { at: number; names: string[] }> = new Map();
+  private orgUnitCache: Map<string, { at: number; tree: OrgUnitTree }> = new Map();
 
   /** The scheduled pull runs only when the app register is switched on. Never throws. */
   async pullIfEnabledAndDue(organizationId: string, now: Date = new Date()): Promise<AppAccessPullResult | null> {
@@ -243,20 +243,21 @@ export class AppAccessActivitySyncService {
   }
 
   /**
-   * Names of every org unit except the top level, cached for an hour; null when
-   * Google could not be asked (then the register does not claim the whole workspace).
+   * The workspace's org units (top level and the rest), cached for an hour; null
+   * when Google could not be asked (then the register does not claim the whole
+   * workspace). A name in `mustInclude` that the cached tree lacks may be a unit
+   * created since, so Google is asked again.
    */
-  async loadChildOrgUnitNames(organizationId: string, now: number = Date.now(), mustInclude: string[] = []): Promise<string[] | null> {
+  async loadOrgUnitTree(organizationId: string, now: number = Date.now(), mustInclude: string[] = []): Promise<OrgUnitTree | null> {
     const cached = this.orgUnitCache.get(organizationId);
-    // A name the cached list lacks may be a sub-unit created since: ask Google again.
-    const fresh = cached && now - cached.at < ORG_UNIT_CACHE_MS && mustInclude.every((n) => cached.names.includes(n));
-    if (cached && fresh) return cached.names;
+    const known = (n: string, t: OrgUnitTree) => n === t.rootName || t.childNames.includes(n);
+    if (cached && now - cached.at < ORG_UNIT_CACHE_MS && mustInclude.every((n) => known(n, cached.tree))) return cached.tree;
     try {
-      const res = await googleWorkspaceService.getOrgUnits(organizationId);
+      const res = await googleWorkspaceService.getOrgUnitTree(organizationId);
       if (!res?.success) return null;
-      const names: string[] = (res.data?.orgUnits || []).map((u: any) => u.name).filter(Boolean);
-      this.orgUnitCache.set(organizationId, { at: now, names });
-      return names;
+      const tree: OrgUnitTree = { rootName: res.rootName, childNames: res.childNames };
+      this.orgUnitCache.set(organizationId, { at: now, tree });
+      return tree;
     } catch {
       return null;
     }

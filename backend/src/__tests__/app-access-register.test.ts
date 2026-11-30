@@ -47,25 +47,41 @@ describe('workspace posture', () => {
   });
 
   it('never takes a sub-unit’s change as the whole workspace', () => {
-    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow", 'Contractors')], PULLED, NOW, { childOrgUnits: ['Contractors', 'Sales'] });
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow", 'Contractors')], PULLED, NOW, { orgUnits: { rootName: 'Example Org', childNames: ['Contractors', 'Sales'] } });
     expect(s.posture).toMatchObject({ status: 'partial', rootConfirmed: false });
     expect(s.posture.byOrgUnit[0].scope).toBe('org_unit');
   });
 
   it('confirms the whole workspace only from a top-level change', () => {
-    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow")], PULLED, NOW, { childOrgUnits: ['Sales'] });
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow")], PULLED, NOW, { orgUnits: { rootName: 'Example Org', childNames: ['Sales'] } });
     expect(s.posture).toMatchObject({ status: 'block', rootConfirmed: true });
     expect(s.posture.byOrgUnit[0].scope).toBe('workspace');
   });
 
-  it('does not pick a top level when two names are not sub-units', () => {
-    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow"), setting('2026-11-02T00:00:00Z', "Don't Allow", 'Old Unit')], PULLED, NOW, { childOrgUnits: ['Sales'] });
-    expect(s.posture.rootConfirmed).toBe(false);
-    expect(s.posture.byOrgUnit.map((o) => o.scope)).toEqual(['unknown', 'unknown']);
+  it('ignores a deleted unit for the verdict but still lists it (seen on the trial: test unit deleted)', () => {
+    const s = buildRegisterSummary([
+      setting('2026-11-30T13:53:00Z', 'Allow'),
+      setting('2026-11-30T14:28:12Z', "Don't Allow", 'Helios Test'),
+    ], PULLED, NOW, { orgUnits: { rootName: 'Example Org', childNames: ['Workspace Guests', 'Staff'] } });
+    expect(s.posture).toMatchObject({ status: 'allow', rootConfirmed: true });
+    expect(s.posture.byOrgUnit.map((o) => [o.orgUnit, o.scope])).toEqual([['Example Org', 'workspace'], ['Helios Test', 'unknown']]);
+  });
+
+  it('reports a live sub-unit set differently as mixed (seen on the trial)', () => {
+    const s = buildRegisterSummary([
+      setting('2026-11-30T13:53:00Z', 'Allow'),
+      setting('2026-11-30T14:28:12Z', "Don't Allow", 'Helios Test'),
+    ], PULLED, NOW, { orgUnits: { rootName: 'Example Org', childNames: ['Helios Test'] } });
+    expect(s.posture.status).toBe('mixed');
+  });
+
+  it('says not confirmed when only units that no longer exist were changed', () => {
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow", 'Gone')], PULLED, NOW, { orgUnits: { rootName: 'Example Org', childNames: [] } });
+    expect(s.posture.status).toBe('not_confirmed');
   });
 
   it('does not confirm the whole workspace when the org unit list could not be read', () => {
-    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow")], PULLED, NOW, { childOrgUnits: null });
+    const s = buildRegisterSummary([setting('2026-11-01T00:00:00Z', "Don't Allow")], PULLED, NOW, { orgUnits: null });
     expect(s.posture).toMatchObject({ status: 'block', rootConfirmed: false });
     expect(s.posture.byOrgUnit[0].scope).toBe('unknown');
   });

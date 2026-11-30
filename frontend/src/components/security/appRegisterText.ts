@@ -34,6 +34,14 @@ export const who = (email: string | null): string => email || 'Unknown or system
 
 const orgUnitName = (o: string | null) => o || 'an org unit';
 
+/** Lists org units for the mixed/partial messages; a unit Google no longer has is marked. */
+function unitList(units: PostureOrgUnit[]): string {
+  const treeKnown = units.some((o) => o.scope === 'workspace' || o.scope === 'org_unit');
+  return units
+    .map((o) => `${orgUnitName(o.orgUnit)}${treeKnown && o.scope === 'unknown' ? ' (no longer in Google)' : ''}: "${o.rawValue ?? 'unknown'}"`)
+    .join('; ');
+}
+
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function postureText(
@@ -90,7 +98,7 @@ export function postureText(
       return {
         tone: 'warning',
         title: 'Changed only in some org units',
-        detail: `${byOrgUnit.map((o) => `${orgUnitName(o.orgUnit)}: "${o.rawValue ?? 'unknown'}"`).join('; ')}. Google's log shows no change for the rest of the workspace, which keeps Google's default: any app can connect.`,
+        detail: `${unitList(byOrgUnit)}. Google's log shows no change for the rest of the workspace, which keeps Google's default: any app can connect.`,
       };
     case 'other':
       return {
@@ -102,7 +110,7 @@ export function postureText(
       return {
         tone: 'warning',
         title: 'Org units are set differently',
-        detail: byOrgUnit.map((o) => `${orgUnitName(o.orgUnit)}: "${o.rawValue ?? 'unknown'}"`).join('; '),
+        detail: unitList(byOrgUnit),
       };
   }
 }

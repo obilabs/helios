@@ -3534,6 +3534,39 @@ export class GoogleWorkspaceService {
   }
 
   /**
+   * The workspace's org units: the top level's name and every other unit's name.
+   * Google's list never includes the top level; its id is the parent id of the
+   * units directly under it, and looking that id up returns its name. Never throws.
+   */
+  async getOrgUnitTree(organizationId: string): Promise<{ success: boolean; rootName: string | null; childNames: string[]; error?: string }> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      if (!credentials) return { success: false, rootName: null, childNames: [], error: 'No credentials found' };
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!adminEmail) return { success: false, rootName: null, childNames: [], error: 'No admin email configured' };
+      const auth = new JWT({
+        email: credentials.client_email,
+        key: credentials.private_key,
+        scopes: ['https://www.googleapis.com/auth/admin.directory.orgunit'],
+        subject: adminEmail,
+      });
+      const admin = google.admin({ version: 'directory_v1', auth });
+      const list = await admin.orgunits.list({ customerId: 'my_customer', type: 'all' });
+      const units: any[] = list.data.organizationUnits || [];
+      const childNames = units.map((u) => u.name).filter(Boolean);
+      const rootId = units.find((u) => u.parentOrgUnitPath === '/')?.parentOrgUnitId;
+      let rootName: string | null = null;
+      if (rootId) {
+        const root = await admin.orgunits.get({ customerId: 'my_customer', orgUnitPath: rootId });
+        rootName = root.data.name || null;
+      }
+      return { success: true, rootName, childNames };
+    } catch (error: any) {
+      return { success: false, rootName: null, childNames: [], error: error.message };
+    }
+  }
+
+  /**
    * Fetch one event type from a Reports API application (e.g. `token` /
    * `request`, `admin` / `CHANGE_APP_ACCESS`) over a window, all pages up to
    * `maxPages`. Returns the raw report items. Never throws.

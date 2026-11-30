@@ -57,14 +57,21 @@ export interface AppDecision {
 
 export type BlockedAttempt = { clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; firstAt: string; lastAt: string };
 
+export interface OrgUnitTree {
+  /** The top-level org unit's name, as Google returns it; null if it could not be read. */
+  rootName: string | null;
+  /** Names of every other org unit that exists now. */
+  childNames: string[];
+}
+
 export interface RegisterOptions {
   /**
-   * Names of every org unit except the top level (Google's org unit list never
-   * includes the top level). A setting change in an org unit not in this list is
-   * taken as the whole workspace. Null when the list could not be read: then no
-   * change is taken as covering the whole workspace.
+   * The workspace's org units, from Google. A change in the named top level
+   * covers the whole workspace; a change in a unit that no longer exists
+   * (deleted or renamed) is shown but does not decide the verdict. Null when
+   * Google could not be asked: then no change is taken as the whole workspace.
    */
-  childOrgUnits?: string[] | null;
+  orgUnits?: OrgUnitTree | null;
   /** Refused sign-ins already grouped (by the database); otherwise grouped from `events`. */
   denyGroups?: BlockedAttempt[];
 }
@@ -116,30 +123,28 @@ function toDecision(e: StoredEvent): AppDecision {
 
 export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now: Date = new Date(), opts: RegisterOptions = {}): RegisterSummary {
   const of = (name: string) => events.filter((e) => e.eventName === name);
-  const children = opts.childOrgUnits ?? null;
-  // The top level is the one org unit name in the log that is not a sub-unit.
-  // More than one such name (a deleted or renamed unit) means Helios cannot tell
-  // which is the top level, so none is taken as the whole workspace.
-  const settingUnits = new Set(of('CHANGE_UNCONFIGURED_APPS_ACCESS').map((e) => e.orgUnit).filter((u): u is string => !!u));
-  const notChildren = children === null ? [] : [...settingUnits].filter((u) => !children.includes(u));
-  const topLevel = notChildren.length === 1 ? notChildren[0] : null;
+  const tree = opts.orgUnits ?? null;
+  const rootKnown = !!tree?.rootName;
   const scopeOf = (orgUnit: string | null): 'workspace' | 'org_unit' | 'unknown' => {
-    if (children === null || orgUnit === null) return 'unknown';
-    if (children.includes(orgUnit)) return 'org_unit';
-    return orgUnit === topLevel ? 'workspace' : 'unknown';
+    if (!tree || orgUnit === null) return 'unknown';
+    if (tree.rootName && orgUnit === tree.rootName) return 'workspace';
+    if (tree.childNames.includes(orgUnit)) return 'org_unit';
+    return 'unknown'; // deleted or renamed since the change
   };
 
   // Posture: the latest value per org unit.
   const settings = [...latestBy(of('CHANGE_UNCONFIGURED_APPS_ACCESS'), (e) => e.orgUnit ?? '').values()]
     .sort((a, b) => (a.orgUnit ?? '').localeCompare(b.orgUnit ?? ''))
     .map((e) => ({ orgUnit: e.orgUnit, scope: scopeOf(e.orgUnit), value: mapUnconfiguredAppsValue(e.newValue), rawValue: e.newValue, changedBy: e.actorEmail, changedAt: iso(e.occurredAt) }));
-  const rootSetting = settings.find((s) => s.scope === 'workspace');
+  // With the top level known, units that no longer exist do not decide the verdict.
+  const relevant = rootKnown ? settings.filter((s) => s.scope !== 'unknown') : settings;
+  const rootSetting = relevant.find((s) => s.scope === 'workspace');
   let status: RegisterSummary['posture']['status'];
   if (!pull.lastSuccessAt) status = 'not_checked';
-  else if (settings.length === 0) status = 'not_confirmed';
-  else if (new Set(settings.map((s) => s.value)).size > 1) status = 'mixed';
-  else if (children !== null && !rootSetting) status = 'partial';
-  else status = settings[0].value;
+  else if (relevant.length === 0) status = 'not_confirmed';
+  else if (new Set(relevant.map((s) => s.value)).size > 1) status = 'mixed';
+  else if (rootKnown && !rootSetting) status = 'partial';
+  else status = relevant[0].value;
   const rootConfirmed = !!pull.lastSuccessAt && !!rootSetting;
 
   // Decisions: the latest per app per org unit.
