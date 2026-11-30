@@ -5,6 +5,8 @@ import { logger } from '../utils/logger.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { oauthTokenSyncService } from '../services/oauth-token-sync.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { appAccessActivitySync } from '../services/app-access-activity-sync.service.js';
+import { buildRegisterSummary } from '../lib/app-access-register.js';
 import {
   successResponse,
   errorResponse,
@@ -636,6 +638,87 @@ router.post('/oauth-apps/sync', requireAdmin, async (req: Request, res: Response
   } catch (error: any) {
     logger.error('Failed to sync OAuth tokens', { error: error.message });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to sync OAuth tokens');
+  }
+});
+
+/** Google pages the app register links to (Google Admin console). */
+export const APP_ACCESS_LINKS = {
+  googleSettings: 'https://admin.google.com/ac/owl/settings',
+  pendingReview: 'https://admin.google.com/ac/owl/list?tab=pendingReviewApps',
+  accessedApps: 'https://admin.google.com/ac/owl/list?tab=apps',
+  configuredApps: 'https://admin.google.com/ac/owl/list?tab=configuredApps',
+  guideId: 'guide-app-access-safeguard',
+} as const;
+
+/**
+ * @openapi
+ * /organization/security/app-access/summary:
+ *   get:
+ *     summary: App register summary (workspace posture, access requests, refused sign-ins, app decisions)
+ *     description: Read from Google's report events stored by the app access pull. Admin only.
+ *     tags: [Security]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Register summary
+ */
+router.get('/app-access/summary', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+    }
+    const [events, pull, denyGroups] = await Promise.all([
+      appAccessActivitySync.loadEvents(organizationId),
+      appAccessActivitySync.loadPullState(organizationId),
+      appAccessActivitySync.loadDenyGroups(organizationId),
+    ]);
+    // Org units named in setting changes; a name missing from the cached list
+    // makes the service ask Google again.
+    const named = [...new Set(events
+      .filter((e: any) => e.eventName === 'CHANGE_UNCONFIGURED_APPS_ACCESS' && e.orgUnit)
+      .map((e: any) => e.orgUnit as string))];
+    const orgUnits = await appAccessActivitySync.loadOrgUnitTree(organizationId, Date.now(), named);
+    successResponse(res, {
+      ...buildRegisterSummary(events, pull, new Date(), { orgUnits, denyGroups }),
+      links: APP_ACCESS_LINKS,
+    });
+  } catch (error: any) {
+    logger.error('Failed to build app register summary', { error: error.message });
+    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load the app register');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/security/app-access/sync:
+ *   post:
+ *     summary: Read Google's app access events now
+ *     tags: [Security]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Pull result
+ */
+router.post('/app-access/sync', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+    }
+    const result = await appAccessActivitySync.pull(organizationId);
+    successResponse(res, {
+      success: result.success,
+      fetched: result.fetched,
+      stored: result.stored,
+      truncated: result.truncated,
+      ...(result.error ? { error: result.error } : {}),
+    });
+  } catch (error: any) {
+    logger.error('Failed to pull app access events', { error: error.message });
+    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to read app access events');
   }
 });
 

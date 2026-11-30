@@ -1,0 +1,235 @@
+import { useEffect, useState } from 'react';
+import { ExternalLink, RefreshCw, Loader2, BookOpen, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { authFetch } from '../../config/api';
+import { Modal } from '../ui/Modal';
+import {
+  postureText, requestStatusText, rejectionText, accessText, riskSummary, formatDate, who, plural,
+  type PostureStatus, type PostureOrgUnit, type AppDecision,
+} from './appRegisterText';
+import './AppRegisterPanel.css';
+
+interface Summary {
+  posture: { status: PostureStatus; rootConfirmed: boolean; checkedFrom: string | null; byOrgUnit: PostureOrgUnit[] };
+  requests: Array<{ clientId: string; appName: string | null; requester: string | null; requestedAt: string; ageDays: number;
+    scopes: string[]; scopeRisk: Record<string, string> | null; status: 'waiting' | 'decided' | 'asked_again'; current: AppDecision | null }>;
+  blockedAttempts: Array<{ clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; lastAt: string }>;
+  appDecisions: AppDecision[];
+  pull: { lastSuccessAt: string | null; lastAttemptAt: string | null; lastError: string | null; truncated: boolean };
+  links: { googleSettings: string; pendingReview: string; guideId: string };
+}
+
+const BASE = '/api/v1/organization/security/app-access';
+const STALE_MS = 24 * 60 * 60 * 1000;
+
+/** Renders a guide's plain text with **bold** spans, without injecting HTML. */
+function GuideText({ text }: { text: string }) {
+  return (
+    <div className="app-register-guide">
+      {text.split('\n\n').map((para, i) => (
+        <p key={i}>
+          {para.split('**').map((part, j) => (j % 2 === 1 ? <strong key={j}>{part}</strong> : <span key={j}>{part}</span>))}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The app register (preview): what Google's own logs say about third-party app
+ * access. Helios reads and explains; changes are made in Google.
+ */
+export function AppRegisterPanel() {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
+  const [guide, setGuide] = useState<{ title: string; content: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const load = async () => {
+    try {
+      const res = await authFetch(`${BASE}/summary`);
+      const body = await res.json();
+      if (res.ok && body.success) { setSummary(body.data); setLoadError(null); }
+      else setLoadError(body.error?.message || 'Could not load the app register');
+    } catch {
+      setLoadError('Could not load the app register');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const pullNow = async () => {
+    setPulling(true);
+    setMessage(null);
+    try {
+      const res = await authFetch(`${BASE}/sync`, { method: 'POST' });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.success || body?.data?.success === false) {
+        setMessage(`Reading Google's log failed: ${body?.data?.error || body?.error?.message || 'unknown error'}. What is shown is from the last successful read.`);
+      }
+      await load();
+    } catch {
+      setMessage("Reading Google's log failed. What is shown is from the last successful read.");
+    } finally {
+      setPulling(false);
+    }
+  };
+
+  const openGuide = async () => {
+    if (!summary) return;
+    try {
+      const res = await authFetch(`/api/v1/help/article/${encodeURIComponent(summary.links.guideId)}`);
+      const body = await res.json();
+      const a = body.data?.article || body.data;
+      if (a?.content) setGuide({ title: a.title, content: a.content });
+      else setMessage('The guide could not be opened. The link to Google\'s setting still works.');
+    } catch {
+      setMessage('The guide could not be opened. The link to Google\'s setting still works.');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="app-register-card app-register-loading" role="status">
+        <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading the app register
+      </div>
+    );
+  }
+  if (loadError || !summary) {
+    return <div className="app-register-card">{loadError}</div>;
+  }
+
+  const p = postureText(summary.posture.status, summary.posture.byOrgUnit, summary.posture.checkedFrom, summary.pull.lastError, summary.posture.rootConfirmed);
+  const read = !!summary.pull.lastSuccessAt;
+  const lastFailed = !!summary.pull.lastError && !!summary.pull.lastAttemptAt &&
+    (!summary.pull.lastSuccessAt || summary.pull.lastAttemptAt > summary.pull.lastSuccessAt);
+  const stale = read && Date.now() - new Date(summary.pull.lastSuccessAt as string).getTime() > STALE_MS;
+  const notRead = "Not read from Google's log yet.";
+  const PostureIcon = p.tone === 'ok' ? ShieldCheck : p.tone === 'warning' ? ShieldAlert : ShieldQuestion;
+
+  return (
+    <section className="app-register" aria-label="App register">
+      <div className={`app-register-card app-register-posture tone-${p.tone}`}>
+        <PostureIcon size={16} aria-hidden="true" />
+        <div className="app-register-posture-text">
+          <strong>{p.title}</strong>
+          <span>{p.detail}</span>
+          {p.tone !== 'ok' && (
+            <span className="app-register-why">
+              With Google's default, any app can ask your people for their Google data. Only allowing apps you approve means every app is
+              requested, decided and recorded.
+            </span>
+          )}
+        </div>
+        <div className="app-register-actions">
+          <a className="btn-secondary" href={summary.links.googleSettings} target="_blank" rel="noopener noreferrer">
+            Open Google's setting <ExternalLink size={14} aria-hidden="true" />
+          </a>
+          <button type="button" className="btn-secondary" onClick={openGuide}>
+            <BookOpen size={14} aria-hidden="true" /> Read the guide
+          </button>
+        </div>
+      </div>
+
+      <div className="app-register-card">
+        <div className="app-register-head">
+          <h2>Access requests</h2>
+          <a href={summary.links.pendingReview} target="_blank" rel="noopener noreferrer">Review in Google <ExternalLink size={12} aria-hidden="true" /></a>
+        </div>
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.requests.length === 0 ? (
+          <p className="app-register-empty">No requests in Google's log. People can ask for an app only when the workspace does not allow every app.</p>
+        ) : (
+          <div className="responsive-table">
+            <table className="app-register-table">
+              <thead><tr><th>App</th><th>Requested by</th><th>When</th><th>Google's risk</th><th>Status</th></tr></thead>
+              <tbody>
+                {summary.requests.map((r) => (
+                  <tr key={`${r.clientId}-${r.requester}`}>
+                    <td>{r.appName || r.clientId}</td>
+                    <td>{who(r.requester)}</td>
+                    <td>{formatDate(r.requestedAt)}{r.status === 'waiting' && r.ageDays > 0 ? ` (${plural(r.ageDays, 'day', 'days')} ago)` : ''}</td>
+                    <td>{riskSummary(r.scopeRisk) || `${r.scopes.length} permissions`}</td>
+                    <td className={`status-${r.status}`}>{requestStatusText(r.status, r.current)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="app-register-card">
+        <div className="app-register-head"><h2>Refused sign-ins</h2></div>
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.blockedAttempts.length === 0 ? (
+          <p className="app-register-empty">Google refused no sign-ins in its log.</p>
+        ) : (
+          <div className="responsive-table">
+            <table className="app-register-table">
+              <thead><tr><th>App</th><th>Person</th><th>Reason</th><th>Times</th><th>Last</th></tr></thead>
+              <tbody>
+                {summary.blockedAttempts.map((b) => (
+                  <tr key={`${b.clientId}-${b.user}-${b.reason}`}>
+                    <td>{b.appName || b.clientId}</td>
+                    <td>{who(b.user)}</td>
+                    <td>{rejectionText(b.reason)}</td>
+                    <td>{b.count}</td>
+                    <td>{formatDate(b.lastAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="app-register-card">
+        <div className="app-register-head"><h2>Decisions in Google</h2></div>
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.appDecisions.length === 0 ? (
+          <p className="app-register-empty">No app has an access setting in Google's log.</p>
+        ) : (
+          <div className="responsive-table">
+            <table className="app-register-table">
+              <thead><tr><th>App</th><th>Access</th><th>Org unit</th><th>By</th><th>When</th></tr></thead>
+              <tbody>
+                {summary.appDecisions.map((d) => (
+                  <tr key={`${d.clientId}-${d.orgUnit}`}>
+                    <td>{d.appName || d.clientId}</td>
+                    <td className={`access-${d.access}`}>{accessText(d)}</td>
+                    <td>{d.orgUnit || ''}</td>
+                    <td>{who(d.by)}</td>
+                    <td>{formatDate(d.at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {(message || lastFailed || stale) && (
+        <div className="app-register-card app-register-notice" role="status">
+          {message || (lastFailed
+            ? `The last read of Google's log failed${summary.pull.lastAttemptAt ? ` (${formatDate(summary.pull.lastAttemptAt)})` : ''}: ${summary.pull.lastError}. What is shown is from the last successful read.`
+            : "Google's log has not been read for over a day; what is shown may be out of date.")}
+        </div>
+      )}
+
+      <div className="app-register-foot">
+        <span>
+          {read ? `Read from Google's log ${formatDate(summary.pull.lastSuccessAt)}` : notRead}
+          {summary.pull.truncated ? ' The last read stopped early; older events may be missing.' : ''}
+        </span>
+        <button type="button" className="btn-secondary" onClick={pullNow} disabled={pulling} aria-busy={pulling}>
+          {pulling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />} Read now
+        </button>
+      </div>
+
+      <Modal isOpen={!!guide} onClose={() => setGuide(null)} title={guide?.title} size="large">
+        {guide && <GuideText text={guide.content} />}
+      </Modal>
+    </section>
+  );
+}

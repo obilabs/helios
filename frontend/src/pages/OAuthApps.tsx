@@ -5,6 +5,8 @@ import { useToast } from '../contexts/ToastContext';
 import { DataTable, createColumnHelper } from '../components/ui/DataTable';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Modal } from '../components/ui/Modal';
+import { AppRegisterPanel } from '../components/security/AppRegisterPanel';
+import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import './Pages.css';
 
 interface OAuthApp {
@@ -51,6 +53,8 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
   const [totalApps, setTotalApps] = useState(0);
   const [totalGrants, setTotalGrants] = useState(0);
   const { showSuccess, showError } = useToast();
+  const { isEnabled } = useFeatureFlags();
+  const registerOn = isEnabled('security.app_register');
 
   // Modal states
   const [selectedApp, setSelectedApp] = useState<OAuthApp | null>(null);
@@ -317,6 +321,8 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
           <div style={{ color: '#6b7280', fontSize: '14px' }}>High Risk Apps</div>
         </div>
       </div>
+
+      {registerOn && <AppRegisterPanel />}
 
       {/* Filters */}
       <div className="filters-bar">

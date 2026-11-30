@@ -138,6 +138,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **App register, first part (preview).** Migration
+  `111_app_access_events.sql` adds two tables. The backend now reads Google's
+  report events about third-party app access, at most once an hour beside the
+  login pull: access requests, sign-ins Google refused, an admin's access
+  decision on an app, and changes to the setting for unconfigured apps. The
+  first read covers the last 180 days; later reads re-read 7 days. It uses the
+  existing `admin.reports.audit.readonly` scope. Admins can read the result at
+  `GET /api/v1/organization/security/app-access/summary`. The screens are
+  behind the `security.app_register` preview flag. A help guide, "Configure app
+  access to safeguard your workspace", is added.
 - **Connected apps are rated by the permissions they hold.** An app's level on
   the OAuth Apps page now comes only from the permissions people granted it,
   using Google's published classes where Google publishes one and a stated

@@ -821,6 +821,38 @@
         "guide-user-offboarding"
       ],
       "lastUpdated": "2026-09-15T00:00:00Z"
+    },
+    {
+      "id": "guide-app-access-safeguard",
+      "type": "guide",
+      "title": "Configure app access to safeguard your workspace",
+      "category": "security",
+      "subcategory": "third-party-apps",
+      "summary": "Close Google's open default for third-party apps, approve the apps you use, and review requests",
+      "content": "Google Workspace lets any third-party app ask your people for access to their Google data, unless you change one setting. Closing it means an app works only after an admin approves it, and every request and decision is recorded.\n\n**Where the setting is:** Google Admin console > Security > Access and data control > API controls > Settings > **Unconfigured third-party apps** (admin.google.com/ac/owl/settings).\n\n**The three choices Google offers:**\n1. **Allow users to access any third-party apps** (Google's default). Any app can ask for any data.\n2. **Allow users to access third-party apps that only request basic info needed for Sign in with Google** (name, email, profile picture). Apps that ask for more are refused until you configure them.\n3. **Don't allow users to access any third-party apps.** Every app is refused until you configure it.\n\n**Recommended:** choice 2 or 3, after approving the apps your organisation already relies on.\n\n**Before you switch, approve the apps people use.** In API controls > App access control > Accessed apps, open each app you want to keep and set its access to **Trusted** (all Google data), **Limited** (unrestricted Google data only) or **Specific Google data**. Google asks you to re-enter your password before it saves. Apps you leave unconfigured are refused after the switch; people already signed in to them may keep their current access until you revoke it.\n\n**Let people ask.** Keep **User requests to access unconfigured apps** set to allow requests. A refused person sees \"Request access\"; the request appears under **Apps pending review** (admin.google.com/ac/owl/list?tab=pendingReviewApps), where you approve or block it.\n\n**Identify an app by its client ID, not its name.** Many apps share a name. Google shows each app's client ID, whether it is Verified, and roughly how many organisations use it.\n\n**What Helios shows you:**\n- whether this setting lets any app connect, read from Google's admin audit log;\n- access requests, with what each app asked for and Google's risk rating for each permission;\n- sign-ins Google refused, and why;\n- each app's access setting in Google, with who changed it and when.\n\nHelios does not change these settings. Google enforces them; Helios reads Google's records and shows you what to look at.",
+      "keywords": [
+        "third-party apps",
+        "oauth",
+        "app access",
+        "unconfigured apps",
+        "api controls",
+        "approve app",
+        "block app",
+        "access request",
+        "trusted",
+        "limited",
+        "allow list"
+      ],
+      "aliases": [
+        "block all apps",
+        "allow only approved apps",
+        "app allowlist",
+        "app access control",
+        "pending review"
+      ],
+      "examples": [],
+      "relatedIds": [],
+      "lastUpdated": "2026-11-30T00:00:00Z"
     }
   ]
 }
