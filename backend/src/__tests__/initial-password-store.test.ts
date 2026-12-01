@@ -1,7 +1,7 @@
 /**
  * The shared initial-password store: what the routes and onboarding both use.
  * A round trip proves a password stored by onboarding can be revealed by the
- * Show initial password route (same key, same format).
+ * Reveal Initial Password route (same key, same format).
  */
 import { jest, describe, it, expect } from '@jest/globals';
 

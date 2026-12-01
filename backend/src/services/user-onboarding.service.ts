@@ -626,7 +626,7 @@ class UserOnboardingService {
       // Step 8b: Keep the first password so an admin can hand it over. Helios
       // cannot send email yet, and the generated password was otherwise lost
       // (nobody could sign in). Stored encrypted; the admin reveals it once from
-      // the person's page (Settings > Show initial password).
+      // the person's page (Settings > Reveal Initial Password).
       if (config.tempPassword && result.userId) {
         try {
           await storeInitialPassword(organizationId, config.email, config.tempPassword, logOptions.triggeredByUserId ?? null);
@@ -647,7 +647,7 @@ class UserOnboardingService {
           organizationId,
           'onboard',
           'send_welcome_email',
-          "Helios does not send email yet: no welcome email was sent. The first password is kept for you: open the person's page, Settings, Show initial password.",
+          "Helios does not send email yet: no welcome email was sent. The first password is kept for you: open the person's page, Settings, Reveal Initial Password.",
           { ...logOptions, userId: result.userId, stepOrder }
         );
         result.stepsSkipped.push('send_welcome_email');

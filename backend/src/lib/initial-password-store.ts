@@ -1,6 +1,6 @@
 /**
  * The one place a person's initial password is encrypted, stored and read.
- * Used by the initial-passwords routes (Add User, Show initial password) and
+ * Used by the initial-passwords routes (Add User, Reveal Initial Password) and
  * by onboarding, so an admin can hand the first sign-in to a new person while
  * Helios cannot send email.
  *

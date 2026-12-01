@@ -1266,7 +1266,7 @@
       "title": "gw users initial-password <email>",
       "category": "developer-console",
       "subcategory": "google-workspace",
-      "summary": "Show initial password for a newly created user",
+      "summary": "Reveal Initial Password for a newly created user",
       "content": "Reveals the initial password that was generated when a user was created. Passwords are stored temporarily and cleared after viewing or after 24 hours.",
       "keywords": ["password", "initial", "user", "google", "reveal"],
       "aliases": ["show initial password", "get initial password"],

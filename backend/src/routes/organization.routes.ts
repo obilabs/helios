@@ -3138,7 +3138,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
     return res.status(501).json({
       success: false,
       error:
-        "Helios cannot send password reset emails yet. Use Show initial password for a new person, or reset the password in the Google Admin console (Users > the person > Reset password).",
+        "Helios cannot send password reset emails yet. Use Reveal Initial Password for a new person, or reset the password in the Google Admin console (Users > the person > Reset password).",
     });
 
   } catch (error: any) {

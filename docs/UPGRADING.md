@@ -149,7 +149,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   signature preview's person list, groups in the header search, and the email
   tracking settings routes. Onboarding also sends the manager to Google and keeps
   the first password encrypted so you can reveal it once from the person's page
-  (Settings > Show initial password).
+  (Settings > Reveal Initial Password).
 - **Offboarding with "release the address" now suspends the account.** After the
   rename, the suspend looked up the old address and left the account active.
   The group on the old address is now only reported as created when it exists,

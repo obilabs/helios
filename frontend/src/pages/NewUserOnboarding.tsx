@@ -365,7 +365,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
           {customizations.sendWelcomeEmail && (
             <p className="success-email">
               Helios does not send email yet, so no welcome email was sent. Give {userData.firstName} their
-              first password yourself: open their page, then Settings, then Show initial password.
+              first password yourself: open their page, then Settings, then Reveal Initial Password.
             </p>
           )}
           <div className="success-actions">
