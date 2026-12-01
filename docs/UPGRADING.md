@@ -147,7 +147,23 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   the result screen says to give the new person their sign-in details yourself.
   Also fixed: signature Resync in the user panel, campaign banner upload, the
   signature preview's person list, groups in the header search, and the email
-  tracking settings routes.
+  tracking settings routes. Onboarding also sends the manager to Google and keeps
+  the first password encrypted so you can reveal it once from the person's page
+  (Settings > Show initial password).
+- **Offboarding with "release the address" now suspends the account.** After the
+  rename, the suspend looked up the old address and left the account active.
+  The group on the old address is now only reported as created when it exists,
+  and the auto-reply's {{first_name}}, {{last_name}}, {{company_name}} and
+  {{manager_email}} are filled in. If you offboarded someone with "release the
+  address" before upgrading, check in Google that the renamed account is
+  suspended and that the old address has a group.
+- **Group sync keeps group ids.** "Sync Groups" used to delete and re-create every
+  Google group with a new id, which emptied onboarding templates' groups and
+  removed API relay rules tied to groups. Open each onboarding template and save
+  it once: groups that no longer exist are named and dropped. Re-create any API
+  relay rule that targeted a group.
+- **Send Password Reset Email** now says Helios cannot send it yet (it reported
+  "sent" without sending).
 - **Google APIs by feature.** Migration `114_google_api_status.sql` adds one
   table. A permission granted in domain-wide delegation does nothing while its
   Google API is off in the service account's Cloud project, and the token check
