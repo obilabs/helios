@@ -6,6 +6,7 @@ import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import { RolesManagement } from './RolesManagement';
 import { ThemeSelector } from './ThemeSelector';
 import GoogleWorkspaceWizard from './modules/GoogleWorkspaceWizard';
+import { GooglePermissionsPanel } from './modules/GooglePermissionsPanel';
 import Microsoft365Wizard from './modules/Microsoft365Wizard';
 import { AISettings } from './settings/AISettings';
 import { ApiKeyList } from './integrations/ApiKeyList';
@@ -547,6 +548,7 @@ export function Settings({ organizationName, domain, organizationId, showPasswor
                         ))}
                       </div>
                     )}
+                    {googleWorkspaceStatus.isEnabled && <GooglePermissionsPanel />}
                     {googleWorkspaceStatus.isEnabled && (
                       <div style={{ marginTop: '12px', padding: '12px', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px' }}>
                         <div style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: '600', marginBottom: '6px' }}>

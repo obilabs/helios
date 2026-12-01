@@ -1,0 +1,116 @@
+.gperm-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gperm-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-card);
+  min-width: 0;
+}
+
+.gperm-item.is-off {
+  border-color: var(--color-warning);
+  background: var(--color-warning-light);
+}
+
+.gperm-item input[type='checkbox'] {
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+
+.gperm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.gperm-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.gperm-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.gperm-badge.is-on {
+  border-color: var(--color-success);
+  background: var(--color-success-light);
+  color: var(--color-text-primary);
+}
+
+.gperm-badge.is-off {
+  border-color: var(--color-warning);
+  background: var(--color-warning-light);
+  color: var(--color-text-primary);
+}
+
+.gperm-does,
+.gperm-note {
+  color: var(--color-text-secondary);
+}
+
+.gperm-scopes {
+  margin-top: 2px;
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.gperm-summary {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.gperm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gperm-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-card);
+}
+
+.gperm-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gperm-panel-head h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text-primary);
+}
