@@ -9,13 +9,24 @@ export type Tone = 'ok' | 'warning' | 'neutral';
 
 export interface PostureOrgUnit {
   orgUnit: string | null;
-  /** 'workspace': the top level; 'org_unit': a sub-unit; 'unknown': Helios could not tell. */
-  scope?: 'workspace' | 'org_unit' | 'unknown';
+  /** 'workspace': the top level; 'org_unit': a sub-unit; 'group' / 'conditional': a group or some users only; 'unknown': Helios could not tell. */
+  scope?: 'workspace' | 'org_unit' | 'group' | 'conditional' | 'unknown';
   value: 'allow' | 'sign_in_only' | 'block' | 'other';
   rawValue: string | null;
+  /** Google's default, not a choice anyone made (only known from Google's settings). */
+  isDefault?: boolean;
   changedBy: string | null;
-  changedAt: string;
+  /** Null when Google's settings show the value but the log has no change for it. */
+  changedAt: string | null;
 }
+
+/** Where the posture came from: Google's settings (Policy API) or Google's admin log only. */
+export interface PostureSource {
+  source: 'policy' | 'log';
+  readAt: string | null;
+}
+
+export type PolicyCheckStatus = 'ok' | 'not_read' | 'scope_missing' | 'api_disabled' | 'not_connected' | 'error';
 
 export interface AppDecision {
   clientId: string;
@@ -37,9 +48,18 @@ const orgUnitName = (o: string | null) => o || 'an org unit';
 /** Lists org units for the mixed/partial messages; a unit Google no longer has is marked. */
 function unitList(units: PostureOrgUnit[]): string {
   const treeKnown = units.some((o) => o.scope === 'workspace' || o.scope === 'org_unit');
+  const mark = (o: PostureOrgUnit) =>
+    o.scope === 'group' ? ' (group)'
+      : o.scope === 'conditional' ? ' (some users only)'
+        : treeKnown && o.scope === 'unknown' ? ' (no longer in Google)' : '';
   return units
-    .map((o) => `${orgUnitName(o.orgUnit)}${treeKnown && o.scope === 'unknown' ? ' (no longer in Google)' : ''}: "${o.rawValue ?? 'unknown'}"`)
+    .map((o) => `${orgUnitName(o.orgUnit)}${mark(o)}: "${o.rawValue ?? 'unknown'}"${o.isDefault ? " (Google's default)" : ''}`)
     .join('; ');
+}
+
+/** " by X on Y" when the log says who changed it; otherwise nothing (never an empty "on"). */
+function setBy(o: PostureOrgUnit | undefined): string {
+  return o?.changedAt ? ` by ${who(o.changedBy)} on ${formatDate(o.changedAt)}` : '';
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -50,8 +70,13 @@ export function postureText(
   checkedFrom: string | null,
   lastError: string | null,
   rootConfirmed = false,
+  from: PostureSource = { source: 'log', readAt: null },
 ): { tone: Tone; title: string; detail: string } {
   const first = byOrgUnit.find((o) => o.scope === 'workspace') ?? byOrgUnit[0];
+  const fromSettings = from.source === 'policy';
+  // Read from Google's settings: say when, so a stale read is visible.
+  const readNote = fromSettings && from.readAt ? ` Read from Google's settings on ${formatDate(from.readAt)}.` : '';
+  const where = orgUnitName(first?.orgUnit ?? null);
   switch (status) {
     case 'not_checked':
       return {
@@ -68,50 +93,103 @@ export function postureText(
         detail: `Google's default lets any third-party app connect. Helios found no change to this setting in Google's log${checkedFrom ? ` since ${formatDate(checkedFrom)}` : ''}. Check it in Google to be sure.`,
       };
     case 'allow':
+      if (fromSettings && first?.isDefault) {
+        return {
+          tone: 'warning',
+          title: 'Any third-party app can connect',
+          detail: `This is Google's default and it has not been changed.${readNote}`,
+        };
+      }
       return {
         tone: 'warning',
         title: 'Any third-party app can connect',
-        detail: `Set to "${first?.rawValue ?? 'Allow'}" in ${orgUnitName(first?.orgUnit ?? null)} by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}.`,
+        detail: `Set to "${first?.rawValue ?? 'Allow'}" in ${where}${setBy(first)}.${readNote}`,
       };
     case 'block':
       if (!rootConfirmed) {
         return {
           tone: 'neutral',
-          title: `Only approved apps in ${orgUnitName(first?.orgUnit ?? null)}`,
-          detail: `Set to "${first?.rawValue ?? "Don't Allow"}" by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}. Helios could not confirm this covers the whole workspace; check in Google.`,
+          title: `Only approved apps in ${where}`,
+          detail: `Set to "${first?.rawValue ?? "Don't Allow"}"${setBy(first)}. Helios could not confirm this covers the whole workspace; check in Google.`,
         };
       }
       return {
         tone: 'ok',
         title: 'Only apps you approve can connect',
-        detail: `Set to "${first?.rawValue ?? "Don't Allow"}" in ${orgUnitName(first?.orgUnit ?? null)} by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}.`,
+        detail: `Set to "${first?.rawValue ?? "Don't Allow"}" in ${where}${setBy(first)}.${readNote}`,
       };
-    case 'sign_in_only':
+    case 'sign_in_only': {
+      const label = `"${first?.rawValue ?? 'Allow Sign in with Google only'}"`;
       return {
         tone: rootConfirmed ? 'ok' : 'neutral',
         title: rootConfirmed
           ? 'Only sign-in apps connect without approval'
-          : `Only sign-in apps without approval in ${orgUnitName(first?.orgUnit ?? null)}`,
-        detail: `Set to "${first?.rawValue ?? 'Allow Sign in with Google only'}" ${rootConfirmed ? `in ${orgUnitName(first?.orgUnit ?? null)} ` : ''}by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}. Apps that ask for more than a name, email and picture need an admin's approval.${rootConfirmed ? '' : ' Helios could not confirm this covers the whole workspace; check in Google.'}`,
+          : `Only sign-in apps without approval in ${where}`,
+        detail: rootConfirmed
+          ? `Set to ${label} in ${where}${setBy(first)}. Apps that ask for more than a name, email and picture need an admin's approval.${readNote}`
+          : `Set to ${label}${setBy(first)}. Apps that ask for more than a name, email and picture need an admin's approval. Helios could not confirm this covers the whole workspace; check in Google.`,
       };
-    case 'partial':
+    }
+    case 'partial': {
+      const changed = fromSettings ? byOrgUnit.filter((o) => o.scope !== 'workspace') : byOrgUnit;
       return {
         tone: 'warning',
         title: 'Changed only in some org units',
-        detail: `${unitList(byOrgUnit)}. Google's log shows no change for the rest of the workspace, which keeps Google's default: any app can connect.`,
+        detail: fromSettings
+          ? `${unitList(changed)}. The rest of the workspace keeps Google's default: any app can connect.${readNote}`
+          : `${unitList(changed)}. Google's log shows no change for the rest of the workspace, which keeps Google's default: any app can connect.`,
       };
+    }
     case 'other':
       return {
         tone: 'neutral',
         title: `Set to "${first?.rawValue ?? 'unknown'}"`,
-        detail: `In ${orgUnitName(first?.orgUnit ?? null)} by ${who(first?.changedBy ?? null)} on ${formatDate(first?.changedAt ?? null)}. Check in Google what this allows.`,
+        detail: `In ${where}${setBy(first)}. Check in Google what this allows.${readNote}`,
       };
     case 'mixed':
       return {
         tone: 'warning',
         title: 'Org units are set differently',
-        detail: unitList(byOrgUnit),
+        detail: fromSettings ? `${unitList(byOrgUnit)}.${readNote}` : unitList(byOrgUnit),
       };
+  }
+}
+
+/**
+ * What to tell the admin about Helios's own read of the setting (Policy API).
+ * Null when there is nothing to fix. The register still works from Google's
+ * admin log without it, but the log cannot show a setting nobody changed.
+ */
+export function policyCheckText(
+  status: PolicyCheckStatus,
+  error: string | null,
+  source: 'policy' | 'log',
+  readAt: string | null,
+): { kind: 'scope' | 'api' | 'error'; title: string; detail: string } | null {
+  const fallback = source === 'policy' && readAt
+    ? ` The register shows the last read, from ${formatDate(readAt)}.`
+    : " Until then the register works from Google's admin log, which shows only changes.";
+  switch (status) {
+    case 'scope_missing':
+      return {
+        kind: 'scope',
+        title: 'Helios cannot read this setting directly yet',
+        detail: `To read it, add the read-only scope below to Helios in Google's domain-wide delegation.${fallback}`,
+      };
+    case 'api_disabled':
+      return {
+        kind: 'api',
+        title: 'Helios cannot read this setting directly yet',
+        detail: `Turn on the Cloud Identity API in the Google Cloud project that holds Helios's service account.${fallback}`,
+      };
+    case 'error':
+      return {
+        kind: 'error',
+        title: 'Reading this setting from Google failed',
+        detail: `${error ? `Google said: ${error}. ` : ''}Helios tries again within the hour.${fallback}`,
+      };
+    default:
+      return null;
   }
 }
 

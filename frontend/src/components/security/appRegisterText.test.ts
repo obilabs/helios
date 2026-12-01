@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { postureText, requestStatusText, rejectionText, accessText, riskSummary, who, plural } from './appRegisterText';
+import { postureText, policyCheckText, requestStatusText, rejectionText, accessText, riskSummary, who, plural } from './appRegisterText';
 
 const ou = (value: 'allow' | 'block' | 'other', rawValue: string, orgUnit = 'Example Org') =>
   ({ orgUnit, value, rawValue, changedBy: 'admin@example.test', changedAt: '2026-11-30T10:28:26Z' });
@@ -95,5 +95,74 @@ describe('small labels', () => {
   });
   it('says so when Google gives no actor', () => {
     expect(who(null)).toBe('Unknown or system');
+  });
+});
+
+describe("postureText from Google's settings (Policy API)", () => {
+  const FROM = { source: 'policy' as const, readAt: '2026-12-01T11:55:00Z' };
+  const top = (value: 'allow' | 'block' | 'sign_in_only', rawValue: string, extra: object = {}) =>
+    ({ orgUnit: 'Example Org', scope: 'workspace' as const, value, rawValue, changedBy: null, changedAt: null, ...extra });
+
+  it("says plainly that Google's default lets any app connect, and when it was read", () => {
+    const t = postureText('allow', [top('allow', 'Allow', { isDefault: true })], null, null, true, FROM);
+    expect(t).toMatchObject({ tone: 'warning', title: 'Any third-party app can connect' });
+    expect(t.detail).toContain("Google's default");
+    expect(t.detail).toContain("Read from Google's settings on");
+    expect(t.detail).not.toMatch(/probably|check it in google/i);
+  });
+
+  it('never prints an empty "by ... on" when the log has no change for the setting', () => {
+    const t = postureText('block', [top('block', "Don't Allow")], null, null, true, FROM);
+    expect(t.tone).toBe('ok');
+    expect(t.detail).not.toContain('Unknown or system');
+    expect(t.detail).not.toMatch(/ on \./);
+    expect(t.detail).toContain('Example Org');
+  });
+
+  it('names who changed it when the log agrees', () => {
+    const t = postureText('block', [top('block', "Don't Allow", { changedBy: 'admin@example.test', changedAt: '2026-11-30T10:26:00Z' })], null, null, true, FROM);
+    expect(t.detail).toContain('admin@example.test');
+  });
+
+  it('lists the units set differently, marking groups, partial coverage and the default', () => {
+    const units = [
+      top('allow', 'Allow', { isDefault: true }),
+      { orgUnit: 'Staff', scope: 'org_unit' as const, value: 'block' as const, rawValue: "Don't Allow", changedBy: null, changedAt: null },
+      { orgUnit: 'Group 01abc', scope: 'group' as const, value: 'block' as const, rawValue: "Don't Allow", changedBy: null, changedAt: null },
+    ];
+    const partial = postureText('partial', units, null, null, true, FROM);
+    expect(partial.tone).toBe('warning');
+    expect(partial.detail).toContain(`Staff: "Don't Allow"`);
+    expect(partial.detail).toContain('Group 01abc (group)');
+    expect(partial.detail).not.toContain('Example Org');
+    expect(partial.detail).not.toMatch(/log shows no change/);
+    const mixed = postureText('mixed', units, null, null, true, FROM);
+    expect(mixed.detail).toContain("Example Org: \"Allow\" (Google's default)");
+  });
+});
+
+describe('policyCheckText', () => {
+  it('says nothing when the read is fine or was never tried', () => {
+    expect(policyCheckText('ok', null, 'policy', '2026-12-01T11:55:00Z')).toBeNull();
+    expect(policyCheckText('not_read', null, 'log', null)).toBeNull();
+    expect(policyCheckText('not_connected', null, 'log', null)).toBeNull();
+  });
+
+  it('asks for the scope, and says the register falls back to the log meanwhile', () => {
+    const t = policyCheckText('scope_missing', 'unauthorized_client', 'log', null);
+    expect(t).toMatchObject({ kind: 'scope' });
+    expect(t?.detail).toMatch(/domain-wide delegation/);
+    expect(t?.detail).toMatch(/admin log, which shows only changes/);
+  });
+
+  it('points at the Cloud Identity API when it is off', () => {
+    expect(policyCheckText('api_disabled', null, 'log', null)?.detail).toMatch(/Cloud Identity API/);
+  });
+
+  it('says a failed read shows the last good one', () => {
+    const t = policyCheckText('error', 'Backend Error', 'policy', '2026-12-01T10:55:00Z');
+    expect(t).toMatchObject({ kind: 'error' });
+    expect(t?.detail).toContain('Google said: Backend Error');
+    expect(t?.detail).toMatch(/shows the last read/);
   });
 });
