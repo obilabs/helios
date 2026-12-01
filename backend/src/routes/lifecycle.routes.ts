@@ -19,6 +19,7 @@ import { timelineGeneratorService } from '../services/timeline-generator.service
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
+import { isBeforeToday } from '../lib/date-only.js';
 
 const router = Router();
 
@@ -2044,7 +2045,7 @@ router.get('/dashboard/active-onboardings', async (req: Request, res: Response) 
         const totalTasks = tasks.length;
         const completedTasks = tasks.filter((t: any) => t.status === 'completed' || t.status === 'skipped').length;
         const overdueTasks = tasks.filter(
-          (t: any) => t.status !== 'completed' && t.status !== 'skipped' && t.due_date && new Date(t.due_date) < new Date()
+          (t: any) => t.status !== 'completed' && t.status !== 'skipped' && isBeforeToday(t.due_date)
         ).length;
         const progressPercentage = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
@@ -2052,7 +2053,7 @@ router.get('/dashboard/active-onboardings', async (req: Request, res: Response) 
         let status: 'on_track' | 'at_risk' | 'overdue' = 'on_track';
         if (overdueTasks > 0) {
           status = 'overdue';
-        } else if (progressPercentage < 50 && request.start_date && new Date(request.start_date) < new Date()) {
+        } else if (progressPercentage < 50 && isBeforeToday(request.start_date)) {
           status = 'at_risk';
         }
 
@@ -2208,7 +2209,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
 
     // Calculate metrics
     const overdueMyTasks = myTasks.filter(
-      (t: any) => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'completed' && t.status !== 'skipped'
+      (t: any) => isBeforeToday(t.due_date) && t.status !== 'completed' && t.status !== 'skipped'
     );
 
     res.json({
