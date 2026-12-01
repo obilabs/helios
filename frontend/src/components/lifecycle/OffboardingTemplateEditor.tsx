@@ -134,7 +134,8 @@ const defaultTemplate: OffboardingTemplate = {
   emailAutoReplyMessage: `Thank you for your email. {{first_name}} {{last_name}} is no longer with {{company_name}}. For assistance, please contact {{manager_email}}.`,
   emailAutoReplySubject: 'Out of Office',
   emailAutoReplyEnabled: false,
-  emailDelegateEnabled: true,
+  // Off by default: the default account action suspends at once, which ends delegation.
+  emailDelegateEnabled: false,
   emailReleaseAddress: false,
   emailReleasePrefix: 'deprovisioned',
   emailReleaseGroupEnabled: true,
@@ -595,6 +596,9 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                     <span>Also give the forwarding target delegate access to the mailbox (read and reply to old mail)</span>
                   </label>
                   <p className="form-hint">Delegated access only works while the departed account stays active. Suspending the account ends it.</p>
+                  {template.emailDelegateEnabled && template.accountAction === 'suspend_immediately' && (
+                    <p className="form-hint warning-text">This template also suspends the account immediately, so delegate access ends at once. Choose a later suspension, or rely on forwarding.</p>
+                  )}
                 </div>
               )}
 

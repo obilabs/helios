@@ -72,7 +72,7 @@ import { LoginMapWidget } from './components/widgets/LoginMapWidget'
 import { getWidgetData } from './utils/widget-data'
 import { getEnabledWidgets, type WidgetId } from './config/widgets'
 import { UserPlus, UserCheck, UserMinus, AppWindow, Upload, RefreshCw, AlertCircle, Info, Edit3, Building, Building2, HelpCircle, Search, Users as UsersIcon, Loader2, MessageSquare, User, Network, Settings as SettingsIcon, Menu, X } from 'lucide-react'
-import { getPageFromPath, getPageDef, getPathForPage, pathAfterSignIn } from './config/navigation'
+import { getPageFromPath, getPageDef, getPathForPage, pathAfterSignIn, adminPathForShortPath } from './config/navigation'
 import { FeatureNotEnabled } from './components/FeatureNotEnabled'
 import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
@@ -173,6 +173,11 @@ function AppContent() {
 
   // Derive current page from URL path
   const currentPage = getPageFromPath(location.pathname);
+  // /onboarding-templates and the like: go to the admin page of that name.
+  useEffect(() => {
+    const target = adminPathForShortPath(location.pathname);
+    if (target) navigate(target + location.search, { replace: true });
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Navigation helper that uses React Router - routes based on current view
   const setCurrentPage = (page: string) => {

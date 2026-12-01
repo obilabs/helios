@@ -155,6 +155,18 @@ export function getPageFromPath(pathname: string): string {
   return best ? best.page : NOT_FOUND_PAGE;
 }
 
+/**
+ * A short path typed without the /admin prefix (/onboarding-templates) goes to
+ * the admin page of that name instead of "Page Not Found". Null when the path is
+ * a page already, or no admin page has that name.
+ */
+export function adminPathForShortPath(pathname: string): string | null {
+  if (getPageFromPath(pathname) !== NOT_FOUND_PAGE) return null;
+  if (pathname.startsWith('/admin')) return null;
+  const candidate = `/admin${pathname.length > 1 ? pathname.replace(/\/+$/, '') : ''}`;
+  return getPageFromPath(candidate) !== NOT_FOUND_PAGE ? candidate : null;
+}
+
 /** Where to send the browser for a page, preferring the current view's route. */
 export function getPathForPage(page: string, view: 'admin' | 'user'): string | undefined {
   const def = getPageDef(page);

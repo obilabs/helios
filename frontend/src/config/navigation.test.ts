@@ -8,6 +8,7 @@ import {
   getPageFromPath,
   getPathForPage,
   pathAfterSignIn,
+  adminPathForShortPath,
   type NavSectionDef,
   type PageDef,
 } from './navigation';
@@ -180,5 +181,17 @@ describe('pathAfterSignIn', () => {
   it('keeps a deep link', () => {
     expect(pathAfterSignIn('/my-profile', false)).toBeNull();
     expect(pathAfterSignIn('/admin/groups', true)).toBeNull();
+  });
+});
+
+describe('adminPathForShortPath', () => {
+  it('sends a short admin path to the admin page (the trial typed /onboarding-templates)', () => {
+    expect(adminPathForShortPath('/onboarding-templates')).toBe('/admin/onboarding-templates');
+  });
+  it('leaves a real page alone', () => {
+    expect(adminPathForShortPath('/admin/onboarding-templates')).toBeNull();
+  });
+  it('leaves an unknown path to Page Not Found', () => {
+    expect(adminPathForShortPath('/no-such-page')).toBeNull();
   });
 });
