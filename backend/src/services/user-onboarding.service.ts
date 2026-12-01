@@ -972,7 +972,9 @@ class UserOnboardingService {
         );
 
         if (groupResult.rows.length === 0) {
-          failed.push(groupId);
+          // A group the template names that Helios no longer has (deleted in
+          // Google, or an id a group sync used to reissue). Say so in words.
+          failed.push(`a group in the template that no longer exists (${groupId}); edit the template to remove it`);
           continue;
         }
 
