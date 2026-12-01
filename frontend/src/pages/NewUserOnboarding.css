@@ -149,6 +149,17 @@
   border-radius: 8px;
 }
 
+.success-warnings {
+  margin: 0;
+  padding: 12px 20px 12px 36px;
+  max-width: 560px;
+  text-align: left;
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-gray-100);
+  border-radius: 8px;
+  color: var(--color-gray-700);
+}
+
 .success-actions {
   display: flex;
   gap: 12px;

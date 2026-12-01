@@ -14,7 +14,7 @@ import {
   type PermissionFeature,
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
-import { googleStatusOf } from '../lib/google-licence-errors.js';
+import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
 export const LOGIN_ACTIVITY_MAX_PAGES = 20;
@@ -4362,6 +4362,11 @@ export class GoogleWorkspaceService {
       logger.info('Google licence assigned', { userEmail, skuId });
       return { success: true, action: 'assigned' };
     } catch (error: any) {
+      if (isAlreadyLicensed(error?.message)) {
+        // Automatic licensing assigned it between our check and the insert.
+        logger.info('Google licence already held', { userEmail, skuId });
+        return { success: true, action: 'unchanged' };
+      }
       logger.error('Failed to assign Google licence', { userEmail, skuId, error: error.message });
       return { success: false, error: error.message, googleStatus: googleStatusOf(error) };
     }

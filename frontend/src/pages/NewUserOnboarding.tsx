@@ -108,6 +108,9 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // Steps that failed after the account was created: shown on the result
+  // screen, never as a form error (resubmitting would create the person twice).
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [customizations, setCustomizations] = useState<{
     groupIds: string[];
     sendWelcomeEmail: boolean;
@@ -279,12 +282,18 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       // That is still a 2xx, so it must be checked here or a partly failed
       // onboarding is shown as a success.
       if (data.success === false) {
-        const reasons = Array.isArray(data.errors)
+        const list: string[] = Array.isArray(data.errors)
           ? data.errors
               .map((e: any) => (typeof e === 'string' ? e : e?.error || e?.message || e?.step))
               .filter(Boolean)
-              .join('; ')
-          : '';
+          : [];
+        if (data.data?.userId) {
+          // The person exists; show what did not finish on the result screen.
+          setWarnings(list.length > 0 ? list : ['Some steps did not finish. Check the audit log.']);
+          setSuccess(true);
+          return;
+        }
+        const reasons = list.join('; ');
         throw new Error(
           reasons
             ? `Onboarding did not complete: ${reasons}`
@@ -341,7 +350,12 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
           <div className="success-icon">
             <CheckCircle size={64} />
           </div>
-          <h2>User Onboarding Initiated</h2>
+          <h2>{warnings.length > 0 ? 'User created, with steps to finish' : 'User Onboarding Initiated'}</h2>
+          {warnings.length > 0 && (
+            <ul className="success-warnings" role="alert">
+              {warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          )}
           <p>
             {customizations.scheduleFor === 'now'
               ? `${userData.firstName} ${userData.lastName} is being set up now.`
