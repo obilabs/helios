@@ -32,6 +32,7 @@ export function MyProfile({ organizationId: _organizationId }: MyProfileProps) {
     lastName: '',
     bio: '',
     pronouns: '',
+    professionalDesignation: '',
     currentStatus: '',
     mobilePhone: '',
     workPhone: '',
@@ -68,6 +69,7 @@ export function MyProfile({ organizationId: _organizationId }: MyProfileProps) {
         lastName: data.profile.lastName || '',
         bio: data.profile.bio || '',
         pronouns: data.profile.pronouns || '',
+        professionalDesignation: data.profile.professionalDesignation || '',
         currentStatus: data.profile.currentStatus || '',
         mobilePhone: data.profile.mobilePhone || '',
         workPhone: data.profile.workPhone || '',
@@ -351,6 +353,18 @@ export function MyProfile({ organizationId: _organizationId }: MyProfileProps) {
                   <option value="She/They">She/They</option>
                   <option value="Other">Other</option>
                 </select>
+              </div>
+              <div className="form-group">
+                <label htmlFor="professional-designation">Professional designation</label>
+                <input
+                  id="professional-designation"
+                  type="text"
+                  maxLength={50}
+                  value={formData.professionalDesignation}
+                  onChange={(e) => handleInputChange('professionalDesignation', e.target.value)}
+                  placeholder="For example PhD, CPA, P.Eng."
+                />
+                <span className="form-hint">Shown after your name in your email signature.</span>
               </div>
             </div>
 

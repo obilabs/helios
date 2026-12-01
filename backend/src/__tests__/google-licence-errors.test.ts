@@ -2,6 +2,7 @@ import { describe, it, expect } from '@jest/globals';
 import {
   explainLicenceRefusal,
   isAutomaticLicensingRefusal,
+  isAlreadyLicensed,
   googleStatusOf,
   AUTOMATIC_LICENSING_PATH,
 } from '../lib/google-licence-errors.js';
@@ -26,6 +27,18 @@ describe('isAutomaticLicensingRefusal', () => {
       expect(isAutomaticLicensingRefusal(text as any)).toBe(false);
     }
   );
+});
+
+describe('isAlreadyLicensed', () => {
+  it("recognises Google's answer when the person already holds that licence (real tenant, 2026-12-01)", () => {
+    expect(isAlreadyLicensed('User already has a license for the specified product and SKU')).toBe(true);
+  });
+
+  it('does not claim other licence errors', () => {
+    expect(isAlreadyLicensed(REAL)).toBe(false);
+    expect(isAlreadyLicensed('User does not have a license for specified sku and product')).toBe(false);
+    expect(isAlreadyLicensed(undefined)).toBe(false);
+  });
 });
 
 describe('explainLicenceRefusal', () => {

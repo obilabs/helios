@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import './CampaignEditor.css';
+import { ASSET_UPLOAD_PATH } from '../../config/apiPaths';
 
 interface SignatureTemplate {
   id: string;
@@ -303,16 +304,16 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     try {
       const formDataUpload = new FormData();
       formDataUpload.append('file', file);
-      formDataUpload.append('type', 'campaign-banner');
+      formDataUpload.append('category', 'campaign-banner');
 
-      const response = await authFetch('/api/media/upload', {
+      const response = await authFetch(ASSET_UPLOAD_PATH, {
         method: 'POST',
         body: formDataUpload,
       });
 
       const data = await response.json();
       if (data.success) {
-        setFormData(prev => ({ ...prev, banner_url: data.data.url }));
+        setFormData(prev => ({ ...prev, banner_url: data.data.publicUrl }));
       } else {
         setError(data.error || 'Failed to upload banner');
       }

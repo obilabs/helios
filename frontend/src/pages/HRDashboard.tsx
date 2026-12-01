@@ -33,7 +33,7 @@ interface DashboardMetrics {
   overdueTasksCount: number;
   myTasksCount: number;
   completedThisMonth: number;
-  avgOnboardingDays: number;
+  avgOnboardingDays: number | null;
 }
 
 interface PendingRequest {
@@ -86,7 +86,7 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
     overdueTasksCount: 0,
     myTasksCount: 0,
     completedThisMonth: 0,
-    avgOnboardingDays: 0,
+    avgOnboardingDays: null,
   });
   const [pendingRequests, setPendingRequests] = useState<PendingRequest[]>([]);
   const [activeOnboardings, setActiveOnboardings] = useState<ActiveOnboarding[]>([]);
@@ -289,12 +289,14 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
             <strong>{metrics.completedThisMonth}</strong> completed this month
           </span>
         </div>
-        <div className="secondary-metric">
-          <Calendar size={16} />
-          <span>
-            <strong>{metrics.avgOnboardingDays}</strong> avg. days to complete
-          </span>
-        </div>
+        {metrics.avgOnboardingDays != null && (
+          <div className="secondary-metric">
+            <Calendar size={16} />
+            <span>
+              <strong>{metrics.avgOnboardingDays}</strong> avg. days to complete
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Main Content Grid */}

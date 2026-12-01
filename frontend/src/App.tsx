@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
+import { GROUPS_LIST_PATH } from './config/apiPaths';
 import { authFetch } from './config/api'
 import { signOut, getSession } from './lib/auth-client'
 import './App.css'
@@ -71,7 +72,7 @@ import { LoginMapWidget } from './components/widgets/LoginMapWidget'
 import { getWidgetData } from './utils/widget-data'
 import { getEnabledWidgets, type WidgetId } from './config/widgets'
 import { UserPlus, UserCheck, UserMinus, AppWindow, Upload, RefreshCw, AlertCircle, Info, Edit3, Building, Building2, HelpCircle, Search, Users as UsersIcon, Loader2, MessageSquare, User, Network, Settings as SettingsIcon, Menu, X } from 'lucide-react'
-import { getPageFromPath, getPageDef, getPathForPage } from './config/navigation'
+import { getPageFromPath, getPageDef, getPathForPage, pathAfterSignIn } from './config/navigation'
 import { FeatureNotEnabled } from './components/FeatureNotEnabled'
 import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
@@ -249,7 +250,7 @@ function AppContent() {
         }));
 
         // Search groups
-        const groupsRes = await authFetch(`/api/v1/google-workspace/groups?organizationId=${config.organizationId}`);
+        const groupsRes = await authFetch(GROUPS_LIST_PATH);
         const groupsData = await groupsRes.json();
         const groups = (groupsData.data || [])
           .filter((g: any) => g.name?.toLowerCase().includes(query) || g.email?.toLowerCase().includes(query))
@@ -790,6 +791,11 @@ function AppContent() {
           // Refresh labels and feature flags now that we have a token (before showing dashboard!)
           Promise.all([refreshLabels(), refreshFeatureFlags()]).then(async () => {
             setStep('dashboard');
+            const home = pathAfterSignIn(
+              window.location.pathname,
+              user.isAdmin ?? (user.role === 'admin' || user.role === 'super_admin')
+            );
+            if (home) navigate(home, { replace: true });
 
             // Fetch organization stats and user preferences after dashboard shown
             // Run both in parallel but await completion to avoid race conditions

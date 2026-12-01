@@ -23,6 +23,7 @@ import {
 import { authFetch } from '../../config/api';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css';
+import { GROUPS_LIST_PATH } from '../../config/apiPaths';
 
 interface GoogleServices {
   gmail?: boolean;
@@ -205,7 +206,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
   const fetchGroups = async () => {
     try {
-      const response = await authFetch('/api/v1/groups');
+      const response = await authFetch(GROUPS_LIST_PATH);
 
       if (response.ok) {
         const data = await response.json();
@@ -217,6 +218,12 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
       console.error('Error fetching groups:', err);
     }
   };
+
+  // Group ids the template keeps that no longer match a group Helios knows
+  // (a group deleted in Google, or the ids a group sync used to reissue).
+  // They are invisible in the list, so they are named here and dropped on save.
+  const knownGroupIds = new Set(groups.map((g) => g.id));
+  const missingGroupIds = groups.length > 0 ? template.groupIds.filter((id) => !knownGroupIds.has(id)) : [];
 
   const handleSave = async () => {
     if (!template.name.trim()) {
@@ -237,7 +244,11 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(template),
+        body: JSON.stringify(
+          missingGroupIds.length > 0
+            ? { ...template, groupIds: template.groupIds.filter((id) => knownGroupIds.has(id)) }
+            : template
+        ),
       });
 
       if (!response.ok) {
@@ -515,8 +526,8 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
             <div className="section-title">
               <Users size={16} />
               <span>Group Memberships</span>
-              {template.groupIds.length > 0 && (
-                <span className="badge">{template.groupIds.length}</span>
+              {template.groupIds.length - missingGroupIds.length > 0 && (
+                <span className="badge">{template.groupIds.length - missingGroupIds.length}</span>
               )}
             </div>
             {expandedSections.groups ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -527,6 +538,12 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
               <p className="form-hint">
                 Select groups that new users will automatically be added to
               </p>
+              {missingGroupIds.length > 0 && (
+                <p className="form-hint" role="alert">
+                  {missingGroupIds.length === 1 ? 'One group' : `${missingGroupIds.length} groups`} in this template no
+                  longer {missingGroupIds.length === 1 ? 'exists' : 'exist'} and will be removed when you save.
+                </p>
+              )}
               {groups.length === 0 ? (
                 <p className="empty-message">No groups available</p>
               ) : (

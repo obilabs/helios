@@ -19,6 +19,7 @@ export interface Profile {
   department: string | null;
   bio: string | null;
   pronouns: string | null;
+  professionalDesignation: string | null;
   currentStatus: string | null;
   avatarUrl: string | null;
   mobilePhone: string | null;

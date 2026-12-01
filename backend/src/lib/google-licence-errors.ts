@@ -38,6 +38,18 @@ export function isAutomaticLicensingRefusal(googleMessage: string | undefined | 
   return AUTOMATIC_LICENSING.test(googleMessage || '');
 }
 
+/**
+ * Google's answer when the person already holds exactly that licence. With
+ * automatic licensing on, Google can assign it between Helios's check and its
+ * own assignment (seen on a real tenant, 2026-12-01): the outcome is what was
+ * asked for, so it is not a failure.
+ */
+const ALREADY_LICENSED = /already has a licen[cs]e for the specified product and sku/i;
+
+export function isAlreadyLicensed(googleMessage: string | undefined | null): boolean {
+  return ALREADY_LICENSED.test(googleMessage || '');
+}
+
 export function explainLicenceRefusal(
   action: LicenceAction,
   googleMessage: string | undefined | null,

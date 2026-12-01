@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import './NewUserOnboarding.css';
 import { authFetch } from '../config/api';
+import { GROUPS_LIST_PATH, peopleListPath } from '../config/apiPaths';
 
 interface OnboardingTemplate {
   id: string;
@@ -107,6 +108,9 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // Steps that failed after the account was created: shown on the result
+  // screen, never as a form error (resubmitting would create the person twice).
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [customizations, setCustomizations] = useState<{
     groupIds: string[];
     sendWelcomeEmail: boolean;
@@ -143,8 +147,9 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       const [templatesRes, departmentsRes, groupsRes, managersRes] = await Promise.all([
         authFetch('/api/v1/lifecycle/onboarding-templates'),
         authFetch('/api/v1/organization/departments'),
-        authFetch('/api/v1/groups'),
-        authFetch('/api/v1/users?role=manager,admin'),
+        authFetch(GROUPS_LIST_PATH),
+        // Anyone active can be a manager; Helios has no separate manager role.
+        authFetch(peopleListPath()),
       ]);
 
       if (templatesRes.ok) {
@@ -277,12 +282,18 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       // That is still a 2xx, so it must be checked here or a partly failed
       // onboarding is shown as a success.
       if (data.success === false) {
-        const reasons = Array.isArray(data.errors)
+        const list: string[] = Array.isArray(data.errors)
           ? data.errors
               .map((e: any) => (typeof e === 'string' ? e : e?.error || e?.message || e?.step))
               .filter(Boolean)
-              .join('; ')
-          : '';
+          : [];
+        if (data.data?.userId) {
+          // The person exists; show what did not finish on the result screen.
+          setWarnings(list.length > 0 ? list : ['Some steps did not finish. Check the audit log.']);
+          setSuccess(true);
+          return;
+        }
+        const reasons = list.join('; ');
         throw new Error(
           reasons
             ? `Onboarding did not complete: ${reasons}`
@@ -339,16 +350,24 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
           <div className="success-icon">
             <CheckCircle size={64} />
           </div>
-          <h2>User Onboarding Initiated</h2>
+          <h2>{warnings.length > 0 ? 'User created, with steps to finish' : 'User Onboarding Initiated'}</h2>
+          {warnings.length > 0 && (
+            <ul className="success-warnings" role="alert">
+              {warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          )}
           <p>
             {customizations.scheduleFor === 'now'
               ? `${userData.firstName} ${userData.lastName} is being set up now.`
               : `Onboarding for ${userData.firstName} ${userData.lastName} has been scheduled.`
             }
           </p>
-          <p className="success-email">
-            A confirmation email will be sent to <strong>{userData.email}</strong>
-          </p>
+          {customizations.sendWelcomeEmail && (
+            <p className="success-email">
+              Helios does not send email yet, so no welcome email was sent. Give {userData.firstName} their
+              first password yourself: open their page, then Settings, then Reveal Initial Password.
+            </p>
+          )}
           <div className="success-actions">
             <button className="btn-secondary" onClick={onComplete}>
               Back to Dashboard

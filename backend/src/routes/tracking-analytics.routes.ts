@@ -96,7 +96,7 @@ const router = Router();
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/my-stats', authenticateToken, async (req, res) => {
+router.get('/tracking/my-stats', authenticateToken, async (req, res) => {
   try {
     const userId = req.user!.userId;
     const stats = await userAnalyticsService.getMyStats(userId);
@@ -166,7 +166,7 @@ router.get('/my-stats', authenticateToken, async (req, res) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/my-stats/daily', authenticateToken, async (req, res) => {
+router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
   try {
     const userId = req.user!.userId;
     const days = Math.min(365, Math.max(1, parseInt(req.query.days as string, 10) || 30));
@@ -223,7 +223,7 @@ router.get('/my-stats/daily', authenticateToken, async (req, res) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/my-stats/summary', authenticateToken, async (req, res) => {
+router.get('/tracking/my-stats/summary', authenticateToken, async (req, res) => {
   try {
     const userId = req.user!.userId;
     const summary = await userAnalyticsService.getQuickSummary(userId);

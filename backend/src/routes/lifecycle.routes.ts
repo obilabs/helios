@@ -18,6 +18,7 @@ import { lifecycleTaskService, TaskStatus, AssigneeType } from '../services/life
 import { timelineGeneratorService } from '../services/timeline-generator.service.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
+import { TemplateTimelineError } from '../lib/template-timeline.js';
 
 const router = Router();
 
@@ -146,7 +147,7 @@ router.post('/onboarding-templates', requireAdmin, async (req: Request, res: Res
     res.status(201).json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error creating onboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 
@@ -181,7 +182,7 @@ router.put('/onboarding-templates/:id', requireAdmin, async (req: Request, res: 
     res.json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error updating onboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 
@@ -324,7 +325,7 @@ router.post('/offboarding-templates', requireAdmin, async (req: Request, res: Re
     res.status(201).json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error creating offboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 
@@ -359,7 +360,7 @@ router.put('/offboarding-templates/:id', requireAdmin, async (req: Request, res:
     res.json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error updating offboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 
@@ -1972,6 +1973,8 @@ router.get('/dashboard/metrics', async (req: Request, res: Response) => {
 
     // Get request counts
     const requestCounts = await lifecycleRequestService.getRequestCounts(organizationId);
+    // Onboardings only: an approved offboarding is not an active onboarding.
+    const onboardCounts = await lifecycleRequestService.getRequestCounts(organizationId, 'onboard');
 
     // Get task counts for current user
     const taskCounts = await lifecycleTaskService.getTaskCounts(organizationId, userId);
@@ -1982,14 +1985,17 @@ router.get('/dashboard/metrics', async (req: Request, res: Response) => {
     // Calculate completed this month (from request counts)
     const completedThisMonth = requestCounts.completed || 0;
 
-    // Average onboarding days (placeholder - would need to calculate from completed requests)
-    const avgOnboardingDays = 14; // Default placeholder
+    // Not measured yet. This was a fixed 14 shown as if measured; null tells
+    // the screen to say nothing rather than invent a figure.
+    const avgOnboardingDays: number | null = null;
 
     res.json({
       success: true,
       data: {
         pendingRequests: requestCounts.pending || 0,
-        activeOnboardings: requestCounts.in_progress || 0,
+        // An approved request is active: its tasks exist and its start date is
+        // coming. Counting only in_progress showed 0 while Requests showed 2.
+        activeOnboardings: (onboardCounts.approved || 0) + (onboardCounts.in_progress || 0),
         overdueTasksCount: overdueTasks.length,
         myTasksCount: taskCounts.pending + taskCounts.in_progress,
         completedThisMonth,
@@ -2021,9 +2027,9 @@ router.get('/dashboard/active-onboardings', async (req: Request, res: Response) 
       return res.status(401).json({ success: false, error: 'Organization ID required' });
     }
 
-    // Get in-progress requests
+    // Approved and in-progress requests (approved ones have tasks already)
     const { requests } = await lifecycleRequestService.listRequests(organizationId, {
-      status: 'in_progress',
+      status: ['approved', 'in_progress'] as RequestStatus[],
       request_type: 'onboard',
       limit: 20,
     });

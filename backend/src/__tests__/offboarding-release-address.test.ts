@@ -25,6 +25,7 @@ const gws = {
   createGroup: jest.fn<any>(),
   addGroupMember: jest.fn<any>(),
   getUserRaw: jest.fn<any>(async () => ({ success: true, user: { aliases: [] as string[] } })),
+  groupExists: jest.fn<any>(async () => false),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws }));
 jest.unstable_mockModule('googleapis', () => ({ google: {} }));
@@ -94,11 +95,46 @@ describe('releaseAddress', () => {
     expect(gws.createGroup).not.toHaveBeenCalled();
   });
 
-  it('a group that already exists is reused', async () => {
+  it('a group that already exists is reused when Google can read it', async () => {
     gws.createGroup.mockResolvedValue({ success: false, error: 'Entity already exists.' });
+    gws.groupExists.mockResolvedValue(true);
     const svc = userOffboardingService;
     const r = await svc.releaseAddress(ORG, baseConfig, localUser);
     expect(r.success).toBe(true);
+    expect(gws.addGroupMember).toHaveBeenCalledTimes(1);
+  });
+
+  // Real tenant, 2026-12-01: right after the rename Google answers "Entity
+  // already exists" for the old address while no group exists yet.
+  it('"already exists" with no group behind it is not success: it retries, then says what is broken', async () => {
+    gws.createGroup.mockResolvedValue({ success: false, error: 'Entity already exists.' });
+    gws.groupExists.mockResolvedValue(false);
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig }, localUser);
+    expect(r.success).toBe(false);
+    expect(gws.createGroup.mock.calls.length).toBeGreaterThan(1);
+    expect(gws.addGroupMember).not.toHaveBeenCalled();
+    expect(r.error).toContain('mail to todd@example.net is not delivered');
+    expect(r.newEmail).toBe('deprovisioned.todd@example.net');
+  });
+
+  it('records the new address as soon as the rename is accepted, even if a later step fails', async () => {
+    // Real tenant, 2026-12-01: the suspend then used the old address and left the account active.
+    gws.createGroup.mockResolvedValue({ success: false, error: 'Backend Error' });
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig }, localUser);
+    expect(r.success).toBe(false);
+    expect(r.newEmail).toBe('deprovisioned.todd@example.net');
+    const rowMove = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE organization_users SET email = $3'));
+    expect(rowMove?.[1]).toEqual(['u-1', ORG, 'deprovisioned.todd@example.net']);
+  });
+
+  it('a group that is created recovers from a late "already exists" on retry', async () => {
+    gws.createGroup
+      .mockResolvedValueOnce({ success: false, error: 'Entity already exists.' })
+      .mockResolvedValueOnce({ success: true });
+    gws.groupExists.mockResolvedValue(false);
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r.success).toBe(true);
+    expect(gws.createGroup).toHaveBeenCalledTimes(2);
     expect(gws.addGroupMember).toHaveBeenCalledTimes(1);
   });
 });

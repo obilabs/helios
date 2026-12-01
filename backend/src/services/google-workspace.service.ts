@@ -14,7 +14,7 @@ import {
   type PermissionFeature,
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
-import { googleStatusOf } from '../lib/google-licence-errors.js';
+import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
 export const LOGIN_ACTIVITY_MAX_PAGES = 20;
@@ -1129,6 +1129,29 @@ export class GoogleWorkspaceService {
   /**
    * Create a new group
    */
+  /**
+   * Whether a group with this address exists. True or false from Google; null
+   * when Google could not be asked. Used where "already exists" is ambiguous:
+   * right after a rename the old address is still held by the account.
+   */
+  async groupExists(organizationId: string, email: string): Promise<boolean | null> {
+    try {
+      const credResult = await db.query(
+        'SELECT service_account_key, admin_email FROM gw_credentials WHERE organization_id = $1',
+        [organizationId]
+      );
+      if (credResult.rows.length === 0) return null;
+      const { service_account_key, admin_email } = credResult.rows[0];
+      const adminClient = this.createAdminClient(decodeServiceAccountKey(service_account_key), admin_email);
+      const res = await adminClient.groups.get({ groupKey: email });
+      return String(res.data?.email || '').toLowerCase() === email.toLowerCase();
+    } catch (error: any) {
+      const status = googleStatusOf(error);
+      if (status === 404) return false;
+      return null;
+    }
+  }
+
   async createGroup(organizationId: string, email: string, name: string, description: string): Promise<any> {
     try {
       const credResult = await db.query(
@@ -1325,12 +1348,13 @@ export class GoogleWorkspaceService {
       await db.query('BEGIN');
 
       try {
-        // Clear existing Google Workspace groups for this organization
-        // Note: Only delete groups from google_workspace platform
-        await db.query(
-          'DELETE FROM access_groups WHERE organization_id = $1 AND platform = $2',
-          [organizationId, 'google_workspace']
-        );
+        // Update groups in place, keyed on Google's id, so each keeps its Helios
+        // id. Until 2026-12-01 this deleted every Google group and inserted it
+        // again with a new id: onboarding templates lost their groups, and the
+        // delete cascaded to group members and API relay rules (seen on a real
+        // tenant: a template's all-staff group vanished after "Sync Groups").
+        // Groups that are gone from Google are removed after the loop.
+        const syncedExternalIds: string[] = [];
 
         // Also maintain gw_groups for backward compatibility (will be deprecated)
         await db.query(
@@ -1345,6 +1369,14 @@ export class GoogleWorkspaceService {
             INSERT INTO access_groups
             (organization_id, name, email, description, platform, group_type, external_id, synced_at, metadata)
             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8)
+            ON CONFLICT (organization_id, platform, external_id) DO UPDATE SET
+              name = EXCLUDED.name,
+              email = EXCLUDED.email,
+              description = EXCLUDED.description,
+              group_type = EXCLUDED.group_type,
+              synced_at = NOW(),
+              metadata = EXCLUDED.metadata,
+              updated_at = NOW()
             RETURNING id
           `, [
             organizationId,
@@ -1361,6 +1393,7 @@ export class GoogleWorkspaceService {
           ]);
 
           const accessGroupId = groupInsertResult.rows[0].id;
+          syncedExternalIds.push(group.id);
 
           // Also insert into gw_groups for backward compatibility
           await db.query(`
@@ -1428,6 +1461,14 @@ export class GoogleWorkspaceService {
             // Don't fail the entire sync if member sync fails for one group
           }
         }
+
+        // Remove only the groups that no longer exist in Google.
+        await db.query(
+          `DELETE FROM access_groups
+            WHERE organization_id = $1 AND platform = 'google_workspace'
+              AND NOT (external_id = ANY($2::text[]))`,
+          [organizationId, syncedExternalIds]
+        );
 
         // Update module sync timestamp
         const moduleResult = await db.query(
@@ -4362,6 +4403,11 @@ export class GoogleWorkspaceService {
       logger.info('Google licence assigned', { userEmail, skuId });
       return { success: true, action: 'assigned' };
     } catch (error: any) {
+      if (isAlreadyLicensed(error?.message)) {
+        // Automatic licensing assigned it between our check and the insert.
+        logger.info('Google licence already held', { userEmail, skuId });
+        return { success: true, action: 'unchanged' };
+      }
       logger.error('Failed to assign Google licence', { userEmail, skuId, error: error.message });
       return { success: false, error: error.message, googleStatus: googleStatusOf(error) };
     }

@@ -536,13 +536,14 @@ class LifecycleRequestService {
   /**
    * Get request counts by status
    */
-  async getRequestCounts(organizationId: string): Promise<Record<RequestStatus, number>> {
+  async getRequestCounts(organizationId: string, requestType?: RequestType): Promise<Record<RequestStatus, number>> {
     const result = await db.query(
       `SELECT status, COUNT(*) as count
        FROM user_requests
        WHERE organization_id = $1
+         AND ($2::text IS NULL OR request_type = $2)
        GROUP BY status`,
-      [organizationId]
+      [organizationId, requestType ?? null]
     );
 
     const counts: Record<string, number> = {

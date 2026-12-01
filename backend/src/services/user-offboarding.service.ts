@@ -8,6 +8,7 @@
 import { google } from 'googleapis';
 import { JWT } from 'google-auth-library';
 import { db } from '../database/connection.js';
+import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
 import { orgPolicyService } from './org-policy.service.js';
@@ -15,6 +16,7 @@ import { userSnapshotService } from './user-snapshot.service.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import { fillTemplateVariables } from '../lib/template-variables.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
 import { DATA_TRANSFER_APPLICATION_IDS } from '../config/google-application-ids.js';
 import { googleScopesForPaths } from '../config/google-scopes.js';
@@ -216,6 +218,13 @@ class UserOffboardingService {
     ];
 
     const result = await db.query(query, values);
+    if (dto.timeline !== undefined) {
+      const withTimeline = await db.query(
+        'UPDATE offboarding_templates SET timeline = $1 WHERE id = $2 RETURNING *',
+        [timelineForStorage(dto.timeline), result.rows[0].id]
+      );
+      return this.mapRowToTemplate(withTimeline.rows[0]);
+    }
     return this.mapRowToTemplate(result.rows[0]);
   }
 
@@ -289,6 +298,12 @@ class UserOffboardingService {
     if (dto.notificationEmailAddresses !== undefined) {
       updates.push(`notification_email_addresses = $${paramIndex}`);
       values.push(dto.notificationEmailAddresses);
+      paramIndex++;
+    }
+
+    if (dto.timeline !== undefined) {
+      updates.push(`timeline = $${paramIndex}`);
+      values.push(timelineForStorage(dto.timeline));
       paramIndex++;
     }
 
@@ -954,6 +969,9 @@ class UserOffboardingService {
         const relStart = Date.now();
         try {
           const rel = await this.releaseAddress(organizationId, config, localUser);
+          // Whatever happened after the rename, the account now has the new
+          // address; every later step must use it.
+          if (rel.newEmail) config.userEmail = rel.newEmail;
           if (rel.success) {
             await lifecycleLogService.logSuccess(organizationId, 'offboard', 'release_address', {
               ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
@@ -1933,6 +1951,15 @@ class UserOffboardingService {
     const renamed = await googleWorkspaceService.renameUserPrimaryEmail(organizationId, googleId, newEmail);
     if (!renamed.success) return { success: false, error: `Rename refused: ${renamed.error}` };
 
+    // The account's address changed the moment Google accepted the rename.
+    // Record it now, before anything below can fail, and return newEmail on
+    // every path from here: later steps (the suspend above all) must use it.
+    // On 2026-12-01 a failure further down returned before this was recorded,
+    // the suspend looked up the old address, got "not found", and left the
+    // leaver's account active.
+    await db.query('UPDATE organization_users SET email = $3, updated_at = NOW() WHERE id = $1 AND organization_id = $2', [localUser!.id, organizationId, newEmail]);
+    await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
+
     // Google turns the old address into an alias on rename. Observed live
     // 2026-09-10: the delete is refused for a while right after the rename,
     // then succeeds, and reads keep showing the alias for up to ~2 minutes
@@ -1958,7 +1985,7 @@ class UserOffboardingService {
         logger.warn('Alias delete refused, retrying', { organizationId, oldEmail, attempt: attempt + 1, error: lastDeleteError });
       }
     }
-    if (!deleted) return { success: false, error: `Old address is still an alias of the renamed account (${lastDeleteError})` };
+    if (!deleted) return { success: false, oldEmail, newEmail, error: `Old address is still an alias of the renamed account (${lastDeleteError})` };
     let aliasGone = false;
     for (let attempt = 0; attempt < 24 && !aliasGone; attempt++) {
       aliasGone = (await aliasListed()) === false;
@@ -1975,13 +2002,18 @@ class UserOffboardingService {
       groupEmail = oldEmail;
       let created = false;
       let lastError = '';
-      for (let attempt = 0; attempt < 6 && !created; attempt++) {
+      for (let attempt = 0; attempt < 12 && !created; attempt++) {
         if (attempt) await new Promise((r) => setTimeout(r, 5000));
         const g = await googleWorkspaceService.createGroup(organizationId, oldEmail, `Former: ${local}`, `Mail for the former account ${oldEmail} (offboarded)`);
-        created = !!g?.success || /already exists|entity already/i.test(String(g?.error || g?.message || ''));
         lastError = String(g?.error || g?.message || '');
+        // "Entity already exists" right after a rename means the old address
+        // is still held by the account, not that the group exists (seen live
+        // 2026-12-01: treated as created, then a minute of "groupKey not
+        // found"). Only a group Google can read counts.
+        created = !!g?.success
+          || (/already exists|entity already/i.test(lastError) && (await googleWorkspaceService.groupExists(organizationId, oldEmail)) === true);
       }
-      if (!created) return { success: false, error: `Group on the old address could not be created: ${lastError}` };
+      if (!created) return { success: false, oldEmail, newEmail, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Create the group by hand or add the address as an alias.` };
       if (groupMember) {
         // A group created seconds ago answers "Resource Not Found: groupKey"
         // to member writes until Google's reads catch up (observed live).
@@ -1995,13 +2027,11 @@ class UserOffboardingService {
           if (!added && !/not found/i.test(lastError)) break;
         }
         if (!added) {
-          return { success: false, error: `Group created but the member could not be added: ${lastError}` };
+          return { success: false, oldEmail, newEmail, groupEmail, error: `The group on ${oldEmail} was created but ${groupMember} could not be added: ${lastError}` };
         }
       }
     }
 
-    await db.query('UPDATE organization_users SET email = $3, updated_at = NOW() WHERE id = $1 AND organization_id = $2', [localUser!.id, organizationId, newEmail]);
-    await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
     logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, groupEmail, groupMember });
     return { success: true, oldEmail, newEmail, groupEmail, groupMember };
   }
@@ -2046,16 +2076,46 @@ class UserOffboardingService {
    * (their mailbox owns the setting). Throws on failure so the orchestrator
    * records the step as failed.
    */
+  /** Values for the auto-reply template: the leaver, the company and the manager. */
+  private async autoReplyVariables(organizationId: string, config: OffboardingConfig): Promise<Record<string, string>> {
+    const vars: Record<string, string> = { manager_email: config.managerEmail || '' };
+    try {
+      const u = await db.query(
+        'SELECT first_name, last_name FROM organization_users WHERE organization_id = $1 AND (id = $2 OR lower(email) = lower($3)) LIMIT 1',
+        [organizationId, config.userId || null, config.userEmail]
+      );
+      vars.first_name = u.rows[0]?.first_name || '';
+      vars.last_name = u.rows[0]?.last_name || '';
+      const o = await db.query('SELECT name FROM organizations WHERE id = $1', [organizationId]);
+      vars.company_name = o.rows[0]?.name || '';
+      if (config.managerEmail) {
+        const m = await db.query(
+          'SELECT first_name, last_name FROM organization_users WHERE organization_id = $1 AND lower(email) = lower($2) LIMIT 1',
+          [organizationId, config.managerEmail]
+        );
+        vars.manager_name = [m.rows[0]?.first_name, m.rows[0]?.last_name].filter(Boolean).join(' ');
+      }
+    } catch (error: any) {
+      logger.warn('Auto-reply variables could not all be read', { organizationId, error: error.message });
+    }
+    vars.full_name = [vars.first_name, vars.last_name].filter(Boolean).join(' ');
+    return vars;
+  }
+
   private async setAutoReply(
     organizationId: string,
     config: OffboardingConfig
   ): Promise<void> {
+    // Fill the template's variables. Until 2026-12-01 the text went to Gmail as
+    // written, so outside senders got "{{first_name}} {{last_name}} is no
+    // longer with {{company_name}}".
+    const variables = await this.autoReplyVariables(organizationId, config);
     const res = await googleWorkspaceService.setVacationResponder(
       organizationId,
       config.userEmail,
       {
-        subject: config.emailAutoReplySubject || 'Out of office',
-        body: config.emailAutoReplyMessage || '',
+        subject: fillTemplateVariables(config.emailAutoReplySubject || 'Out of office', variables),
+        body: fillTemplateVariables(config.emailAutoReplyMessage || '', variables),
       }
     );
 
@@ -2371,6 +2431,7 @@ class UserOffboardingService {
     return {
       id: row.id,
       organizationId: row.organization_id,
+      timeline: timelineFromRow(row.timeline),
       name: row.name,
       description: row.description,
 

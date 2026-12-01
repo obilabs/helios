@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { User, ChevronDown, RefreshCw, Eye, Code, AlertCircle, Activity, Info } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import './TemplatePreview.css';
+import { peopleListPath } from '../../config/apiPaths';
 
 interface UserData {
   id: string;
@@ -53,10 +54,10 @@ const TemplatePreview: React.FC<TemplatePreviewProps> = ({
 
   const fetchUsers = async () => {
     try {
-      const response = await authFetch('/api/users?per_page=20');
+      const response = await authFetch(peopleListPath(20));
       const data = await response.json();
       if (data.success) {
-        setUsers(data.data || []);
+        setUsers((data.data || []).map((u: any) => ({ ...u, first_name: u.firstName, last_name: u.lastName })));
       }
     } catch (err) {
       console.error('Error fetching users:', err);

@@ -11,9 +11,13 @@ import bcrypt from 'bcryptjs';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { ADMIN_SDK_CLIENT_SCOPES } from '../config/google-scopes.js';
 import { db } from '../database/connection.js';
+import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
+import { googleWorkspaceService } from './google-workspace.service.js';
+import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
+import { storeInitialPassword } from '../lib/initial-password-store.js';
 import {
   OnboardingTemplate,
   OnboardingConfig,
@@ -172,6 +176,13 @@ class UserOnboardingService {
     ];
 
     const result = await db.query(query, values);
+    if (dto.timeline !== undefined) {
+      const withTimeline = await db.query(
+        'UPDATE onboarding_templates SET timeline = $1 WHERE id = $2 RETURNING *',
+        [timelineForStorage(dto.timeline), result.rows[0].id]
+      );
+      return this.mapRowToTemplate(withTimeline.rows[0]);
+    }
     return this.mapRowToTemplate(result.rows[0]);
   }
 
@@ -237,6 +248,12 @@ class UserOnboardingService {
     if (dto.calendarSubscriptions !== undefined) {
       updates.push(`calendar_subscriptions = $${paramIndex}`);
       values.push(dto.calendarSubscriptions);
+      paramIndex++;
+    }
+
+    if (dto.timeline !== undefined) {
+      updates.push(`timeline = $${paramIndex}`);
+      values.push(timelineForStorage(dto.timeline));
       paramIndex++;
     }
 
@@ -488,6 +505,40 @@ class UserOnboardingService {
         result.stepsSkipped.push('set_org_unit');
       }
 
+      // Step 4b: Google licence from the template. Until 2026-12-01 the
+      // template's licence was saved but never applied (only Microsoft
+      // licences were), so a new person started without one and nothing said so.
+      if (result.googleUserId && config.googleLicenseSku) {
+        stepOrder++;
+        const licStart = Date.now();
+        const skuName = GOOGLE_WORKSPACE_SKUS[config.googleLicenseSku]?.name ?? config.googleLicenseSku;
+        const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.googleLicenseSku);
+        if (lic.success) {
+          await lifecycleLogService.logSuccess(organizationId, 'onboard', 'assign_google_license', {
+            ...logOptions,
+            userId: result.userId,
+            stepOrder,
+            durationMs: Date.now() - licStart,
+            details: { skuId: config.googleLicenseSku, skuName, action: lic.action },
+          });
+          result.stepsCompleted.push('assign_google_license');
+        } else {
+          result.errors.push(
+            `The Google account was created, but the ${skuName} licence was not assigned: ${lic.error || 'unknown error'}. Assign it from the person's page.`
+          );
+          await lifecycleLogService.logFailure(
+            organizationId,
+            'onboard',
+            'assign_google_license',
+            new Error(lic.error || 'unknown error'),
+            { ...logOptions, userId: result.userId, stepOrder, durationMs: Date.now() - licStart }
+          );
+          result.stepsFailed.push('assign_google_license');
+        }
+      } else if (config.googleLicenseSku) {
+        result.stepsSkipped.push('assign_google_license');
+      }
+
       // Step 5: Add to groups
       if (config.groupIds && config.groupIds.length > 0) {
         stepOrder++;
@@ -586,36 +637,34 @@ class UserOnboardingService {
         result.stepsSkipped.push('set_signature');
       }
 
-      // Step 9: Send welcome email
+      // Step 8b: Keep the first password so an admin can hand it over. Helios
+      // cannot send email yet, and the generated password was otherwise lost
+      // (nobody could sign in). Stored encrypted; the admin reveals it once from
+      // the person's page (Settings > Reveal Initial Password).
+      if (config.tempPassword && result.userId) {
+        try {
+          await storeInitialPassword(organizationId, config.email, config.tempPassword, logOptions.triggeredByUserId ?? null);
+          result.stepsCompleted.push('store_initial_password');
+        } catch (error: any) {
+          result.errors.push(`The account was created, but its first password could not be kept for you to hand over: ${error.message}. Set a new password in the Google Admin console.`);
+          result.stepsFailed.push('store_initial_password');
+        }
+      }
+
+      // Step 9: Welcome email. Helios has no way to send email yet. This step
+      // used to log "sent" while sending nothing, which left a false audit
+      // record and a new person with a password nobody had. Record it as
+      // skipped, with the reason, until sending is built.
       if (config.sendWelcomeEmail && config.personalEmail) {
         stepOrder++;
-        const emailStart = Date.now();
-        try {
-          await this.sendWelcomeEmail(config);
-          await lifecycleLogService.logSuccess(
-            organizationId,
-            'onboard',
-            'send_welcome_email',
-            {
-              ...logOptions,
-              userId: result.userId,
-              stepOrder,
-              durationMs: Date.now() - emailStart,
-              details: { sentTo: config.personalEmail },
-            }
-          );
-          result.stepsCompleted.push('send_welcome_email');
-        } catch (error: any) {
-          result.errors.push(`Failed to send welcome email: ${error.message}`);
-          await lifecycleLogService.logFailure(
-            organizationId,
-            'onboard',
-            'send_welcome_email',
-            error,
-            { ...logOptions, userId: result.userId, stepOrder, durationMs: Date.now() - emailStart }
-          );
-          result.stepsFailed.push('send_welcome_email');
-        }
+        await lifecycleLogService.logSkipped(
+          organizationId,
+          'onboard',
+          'send_welcome_email',
+          "Helios does not send email yet: no welcome email was sent. The first password is kept for you: open the person's page, Settings, Reveal Initial Password.",
+          { ...logOptions, userId: result.userId, stepOrder }
+        );
+        result.stepsSkipped.push('send_welcome_email');
       }
 
       // Step 10: Finalize
@@ -784,6 +833,18 @@ class UserOnboardingService {
 
     const tempPassword = config.tempPassword || this.generateTempPassword();
 
+    // The manager goes to Google too, as editing a person in Helios does.
+    // Until 2026-12-01 onboarding stored it in Helios only, so Google's
+    // directory showed the new person with no manager.
+    let managerEmail: string | null = null;
+    if (config.managerId) {
+      const m = await db.query(
+        'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+        [config.managerId, organizationId]
+      );
+      managerEmail = m.rows[0]?.email ?? null;
+    }
+
     const response = await adminClient.users.insert({
       requestBody: {
         primaryEmail: config.email,
@@ -798,6 +859,7 @@ class UserOnboardingService {
           title: config.jobTitle,
           primary: true,
         }] : undefined,
+        relations: managerEmail ? [{ type: 'manager', value: managerEmail }] : undefined,
       },
     });
 
@@ -939,7 +1001,9 @@ class UserOnboardingService {
         );
 
         if (groupResult.rows.length === 0) {
-          failed.push(groupId);
+          // A group the template names that Helios no longer has (deleted in
+          // Google, or an id a group sync used to reissue). Say so in words.
+          failed.push(`a group in the template that no longer exists (${groupId}); edit the template to remove it`);
           continue;
         }
 
@@ -994,16 +1058,6 @@ class UserOnboardingService {
         },
       });
     }
-  }
-
-  private async sendWelcomeEmail(config: OnboardingConfig): Promise<void> {
-    // TODO: Implement actual email sending
-    // For now, just log the welcome email would be sent
-    logger.info('Welcome email would be sent', {
-      to: config.personalEmail,
-      workEmail: config.email,
-      tempPassword: config.tempPassword ? '***' : 'none',
-    });
   }
 
   private generateTempPassword(): string {
@@ -1080,6 +1134,7 @@ Welcome to the team!`;
     return {
       id: row.id,
       organizationId: row.organization_id,
+      timeline: timelineFromRow(row.timeline),
       name: row.name,
       description: row.description,
       departmentId: row.department_id,

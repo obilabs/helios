@@ -99,7 +99,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
     const userResult = await db.query(
       `SELECT
         id, email, first_name, last_name, job_title, department,
-        bio, pronouns, current_status, avatar_url, photo_data,
+        bio, pronouns, professional_designation, current_status, avatar_url, photo_data,
         mobile_phone, work_phone, timezone, preferred_language,
         location, organizational_unit, employee_type, start_date,
         profile_completeness, profile_updated_at, created_at
@@ -187,6 +187,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
           department: user.department,
           bio: user.bio,
           pronouns: user.pronouns,
+          professionalDesignation: user.professional_designation,
           currentStatus: user.current_status,
           avatarUrl: user.avatar_url,
           mobilePhone: user.mobile_phone,
@@ -251,6 +252,9 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
  *                 type: string
  *               pronouns:
  *                 type: string
+ *               professionalDesignation:
+ *                 type: string
+ *                 description: Letters after the name in the email signature, e.g. PhD
  *               currentStatus:
  *                 type: string
  *               mobilePhone:
@@ -292,6 +296,7 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
       lastName,
       bio,
       pronouns,
+      professionalDesignation,
       currentStatus,
       mobilePhone,
       workPhone,
@@ -319,6 +324,17 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
     if (pronouns !== undefined) {
       updates.push(`pronouns = $${paramIndex++}`);
       values.push(pronouns);
+    }
+    // Letters after the name ("PhD", "CPA"), used by email signatures as
+    // {{professional_designation}} and {{full_name_with_designation}}. Until
+    // 2026-12-01 no screen could set it, so the merge field was always empty.
+    if (professionalDesignation !== undefined) {
+      const value = typeof professionalDesignation === 'string' ? professionalDesignation.trim() : '';
+      if (value.length > 50) {
+        return res.status(400).json({ success: false, error: 'Professional designation must be 50 characters or fewer' });
+      }
+      updates.push(`professional_designation = $${paramIndex++}`);
+      values.push(value || null);
     }
     if (currentStatus !== undefined) {
       updates.push(`current_status = $${paramIndex++}`);
