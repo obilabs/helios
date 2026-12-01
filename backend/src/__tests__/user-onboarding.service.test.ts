@@ -75,6 +75,12 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: { assignGoogleLicense: mockAssignGoogleLicense },
 }));
 
+// Mock the initial-password store (encrypts with the install key)
+const mockStoreInitialPassword = jest.fn<(...args: any[]) => Promise<void>>(async () => undefined);
+jest.unstable_mockModule('../lib/initial-password-store.js', () => ({
+  storeInitialPassword: mockStoreInitialPassword,
+}));
+
 // Import after mocks
 import type { OnboardingConfig, CreateOnboardingTemplateDTO, SharedDriveAccess } from '../types/user-lifecycle.js';
 const { userOnboardingService } = await import('../services/user-onboarding.service.js');
@@ -529,6 +535,13 @@ describe('UserOnboardingService', () => {
         await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, managerId: 'manager-uuid' });
         const body = mockUsersInsert.mock.calls[0]?.[0]?.requestBody;
         expect(body?.relations).toEqual([{ type: 'manager', value: 'boss@obilabs.dev' }]);
+      });
+
+      it('keeps the first password so an admin can hand it over (no email is sent)', async () => {
+        mockGoogleCreated();
+        const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+        expect(mockStoreInitialPassword).toHaveBeenCalledWith(testOrgId, validConfig.email, expect.any(String), null);
+        expect(result.stepsCompleted).toContain('store_initial_password');
       });
 
       it('never records a welcome email as sent: it is skipped with the reason', async () => {

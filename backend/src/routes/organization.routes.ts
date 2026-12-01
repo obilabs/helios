@@ -3132,58 +3132,15 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       });
     }
 
-    // Generate reset token
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
-
-    // Store reset token
-    await db.query(
-      `UPDATE organization_users
-       SET password_reset_token = $1, password_reset_expires = $2, updated_at = NOW()
-       WHERE id = $3`,
-      [tokenHash, expiresAt, userId]
-    );
-
-    // Log the action
-    await db.query(
-      `SELECT log_activity(
-        $1::uuid,
-        $2::varchar,
-        $3::uuid,
-        $4::uuid,
-        $5::varchar,
-        $6::varchar,
-        $7::text
-      )`,
-      [
-        organizationId,
-        'password_reset_requested',
-        userId,
-        req.user?.userId,
-        'user',
-        userId,
-        `Password reset initiated for ${user.email} by admin`
-      ]
-    );
-
-    // In production, you would send an email here
-    // For now, log the token (remove in production)
-    logger.info('Password reset token generated', {
-      userId: user.id,
-      email: user.email,
-      initiatedBy: req.user?.userId,
-      // In production, don't log the token
-      resetUrl: `/reset-password?token=${resetToken}`
+    // Helios has no email sending yet. This route used to store a token and
+    // answer success while sending nothing, so the screen said "Password reset
+    // email sent" (found on a real tenant, 2026-12-01). Say what to do instead.
+    return res.status(501).json({
+      success: false,
+      error:
+        "Helios cannot send password reset emails yet. Use Show initial password for a new person, or reset the password in the Google Admin console (Users > the person > Reset password).",
     });
 
-    res.json({
-      success: true,
-      message: 'Password reset email has been sent',
-      data: {
-        email: user.email
-      }
-    });
   } catch (error: any) {
     logger.error('Failed to initiate password reset', { error: error.message });
     res.status(500).json({

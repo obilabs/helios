@@ -16,6 +16,7 @@ import { lifecycleLogService } from './lifecycle-log.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
+import { storeInitialPassword } from '../lib/initial-password-store.js';
 import {
   OnboardingTemplate,
   OnboardingConfig,
@@ -622,6 +623,20 @@ class UserOnboardingService {
         result.stepsSkipped.push('set_signature');
       }
 
+      // Step 8b: Keep the first password so an admin can hand it over. Helios
+      // cannot send email yet, and the generated password was otherwise lost
+      // (nobody could sign in). Stored encrypted; the admin reveals it once from
+      // the person's page (Settings > Show initial password).
+      if (config.tempPassword && result.userId) {
+        try {
+          await storeInitialPassword(organizationId, config.email, config.tempPassword, logOptions.triggeredByUserId ?? null);
+          result.stepsCompleted.push('store_initial_password');
+        } catch (error: any) {
+          result.errors.push(`The account was created, but its first password could not be kept for you to hand over: ${error.message}. Set a new password in the Google Admin console.`);
+          result.stepsFailed.push('store_initial_password');
+        }
+      }
+
       // Step 9: Welcome email. Helios has no way to send email yet. This step
       // used to log "sent" while sending nothing, which left a false audit
       // record and a new person with a password nobody had. Record it as
@@ -632,7 +647,7 @@ class UserOnboardingService {
           organizationId,
           'onboard',
           'send_welcome_email',
-          'Helios does not send email yet: no welcome email was sent. Give the new person their sign-in details another way, for example Reset password on their page.',
+          "Helios does not send email yet: no welcome email was sent. The first password is kept for you: open the person's page, Settings, Show initial password.",
           { ...logOptions, userId: result.userId, stepOrder }
         );
         result.stepsSkipped.push('send_welcome_email');
