@@ -804,6 +804,18 @@ class UserOnboardingService {
 
     const tempPassword = config.tempPassword || this.generateTempPassword();
 
+    // The manager goes to Google too, as editing a person in Helios does.
+    // Until 2026-12-01 onboarding stored it in Helios only, so Google's
+    // directory showed the new person with no manager.
+    let managerEmail: string | null = null;
+    if (config.managerId) {
+      const m = await db.query(
+        'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+        [config.managerId, organizationId]
+      );
+      managerEmail = m.rows[0]?.email ?? null;
+    }
+
     const response = await adminClient.users.insert({
       requestBody: {
         primaryEmail: config.email,
@@ -818,6 +830,7 @@ class UserOnboardingService {
           title: config.jobTitle,
           primary: true,
         }] : undefined,
+        relations: managerEmail ? [{ type: 'manager', value: managerEmail }] : undefined,
       },
     });
 

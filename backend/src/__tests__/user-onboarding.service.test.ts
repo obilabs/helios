@@ -515,6 +515,22 @@ describe('UserOnboardingService', () => {
         expect(mockAssignGoogleLicense).not.toHaveBeenCalled();
       });
 
+      it("sends the manager to Google as a manager relation", async () => {
+        const fakeKey = JSON.stringify({ type: 'service_account', client_email: 'sa@example.iam.gserviceaccount.com', private_key: 'not-a-real-key' });
+        mockQuery.mockImplementation(async (sql: any) => {
+          const q = String(sql);
+          if (q.includes('service_account_key')) return { rows: [{ service_account_key: fakeKey }] };
+          if (q.includes('admin_email')) return { rows: [{ admin_email: 'admin@obilabs.dev' }] };
+          if (q.includes('SELECT email FROM organization_users WHERE id')) return { rows: [{ email: 'boss@obilabs.dev' }] };
+          if (q.includes('INSERT INTO organization_users')) return { rows: [{ id: 'new-user-id' }] };
+          return { rows: [], rowCount: 1 };
+        });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+        await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, managerId: 'manager-uuid' });
+        const body = mockUsersInsert.mock.calls[0]?.[0]?.requestBody;
+        expect(body?.relations).toEqual([{ type: 'manager', value: 'boss@obilabs.dev' }]);
+      });
+
       it('never records a welcome email as sent: it is skipped with the reason', async () => {
         mockGoogleCreated();
         const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
