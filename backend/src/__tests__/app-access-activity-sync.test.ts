@@ -10,12 +10,13 @@ import { fileURLToPath } from 'url';
 const query = jest.fn<(...args: any[]) => Promise<any>>();
 const fetchReportActivities = jest.fn<(...args: any[]) => Promise<any>>();
 const getOrgUnitTree = jest.fn<(...args: any[]) => Promise<any>>();
+const listPolicies = jest.fn<(...args: any[]) => Promise<any>>();
 const warn = jest.fn();
 const isEnabled = jest.fn<(key: string) => Promise<boolean>>();
 
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn, error: jest.fn() } }));
-jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: { fetchReportActivities, getOrgUnitTree } }));
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: { fetchReportActivities, getOrgUnitTree, listPolicies } }));
 jest.unstable_mockModule('../services/feature-flags.service.js', () => ({ featureFlagsService: { isEnabled } }));
 
 const { AppAccessActivitySyncService, computeAppAccessWindow, APP_ACCESS_FIRST_PULL_MS, APP_ACCESS_REREAD_MS } =
@@ -41,6 +42,7 @@ beforeEach(() => {
     const item = app === 'token' ? (ev === 'request' ? F.request : F.deny) : ev === 'CHANGE_APP_ACCESS' ? F.changeAppAccess : F.changeUnconfigured;
     return { success: true, items: [item], truncated: false };
   });
+  listPolicies.mockReset().mockResolvedValue({ success: true, policies: [], truncated: false });
   warn.mockReset();
   isEnabled.mockReset().mockResolvedValue(true);
 });
@@ -154,8 +156,8 @@ describe('loadOrgUnitTree', () => {
       .mockResolvedValueOnce({ success: true, rootName: 'Example Org', childNames: ['Sales'] })
       .mockResolvedValueOnce({ success: true, rootName: 'Example Org', childNames: ['Sales', 'Contractors'] });
     const svc = new AppAccessActivitySyncService();
-    expect(await svc.loadOrgUnitTree('org-1', 1000)).toEqual({ rootName: 'Example Org', childNames: ['Sales'] });
-    expect(await svc.loadOrgUnitTree('org-1', 2000, ['Sales', 'Example Org'])).toEqual({ rootName: 'Example Org', childNames: ['Sales'] });
+    expect(await svc.loadOrgUnitTree('org-1', 1000)).toMatchObject({ rootName: 'Example Org', childNames: ['Sales'] });
+    expect(await svc.loadOrgUnitTree('org-1', 2000, ['Sales', 'Example Org'])).toMatchObject({ rootName: 'Example Org', childNames: ['Sales'] });
     expect(getOrgUnitTree).toHaveBeenCalledTimes(1);
     expect((await svc.loadOrgUnitTree('org-1', 3000, ['Contractors']))?.childNames).toEqual(['Sales', 'Contractors']);
     expect(getOrgUnitTree).toHaveBeenCalledTimes(2);
@@ -164,5 +166,63 @@ describe('loadOrgUnitTree', () => {
   it('returns null when Google cannot be asked', async () => {
     getOrgUnitTree.mockReset().mockResolvedValue({ success: false, rootName: null, childNames: [], error: 'denied' });
     expect(await new AppAccessActivitySyncService().loadOrgUnitTree('org-1')).toBeNull();
+  });
+});
+
+describe('reading the unconfigured-apps setting (Policy API)', () => {
+  const policyCalls = () => calls('app_access_policy_state');
+
+  it('reads the setting after the events and keeps the answer', async () => {
+    stateRow(null);
+    const policies = [{ policyQuery: { orgUnit: 'orgUnits/03root', sortOrder: 1 }, setting: { type: 'settings/api_controls.unconfigured_third_party_apps', value: { accessLevel: 'BLOCK_ALL' } } }];
+    listPolicies.mockResolvedValue({ success: true, policies, truncated: false });
+    const r = await new AppAccessActivitySyncService().pull('org-1', NOW);
+    expect(r.policy).toEqual({ success: true, count: 1 });
+    expect(listPolicies).toHaveBeenCalledWith('org-1', expect.stringContaining('unconfigured_third_party_apps'));
+    const [sql, params] = policyCalls().at(-1)!;
+    expect(String(sql)).toMatch(/last_success_at = EXCLUDED\.last_success_at/);
+    expect(params).toEqual(['org-1', NOW, JSON.stringify(policies), false]);
+  });
+
+  it('a missing optional scope does not stop the event pull, warns once, and keeps the last good answer', async () => {
+    stateRow(null);
+    listPolicies.mockResolvedValue({ success: false, policies: [], truncated: false, error: 'unauthorized_client', errorKind: 'scope_missing' });
+    const svc = new AppAccessActivitySyncService();
+    const r = await svc.pull('org-1', NOW);
+    await svc.pull('org-1', new Date(NOW.getTime() + 1));
+    expect(r).toMatchObject({ success: true, fetched: 4, policy: { success: false, errorKind: 'scope_missing' } });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('cloud-identity.policies.readonly');
+    const [sql, params] = policyCalls().at(-1)!;
+    expect(String(sql)).not.toMatch(/last_success_at|policies =/);
+    expect(params).toEqual(['org-1', expect.any(Date), 'unauthorized_client', 'scope_missing']);
+  });
+
+  it('still reads the setting when the event pull fails', async () => {
+    stateRow(null);
+    fetchReportActivities.mockResolvedValue({ success: false, items: [], truncated: false, error: 'boom' });
+    const r = await new AppAccessActivitySyncService().pull('org-1', NOW);
+    expect(r).toMatchObject({ success: false, policy: { success: true } });
+    expect(listPolicies).toHaveBeenCalledTimes(1);
+  });
+
+  it('is quiet when Google is not connected, and never throws', async () => {
+    stateRow(null);
+    fetchReportActivities.mockResolvedValue({ success: false, items: [], truncated: false, error: 'No credentials found' });
+    listPolicies.mockResolvedValue({ success: false, policies: [], truncated: false, error: 'No credentials found', errorKind: 'not_connected' });
+    await new AppAccessActivitySyncService().pull('org-1', NOW);
+    expect(warn).not.toHaveBeenCalled();
+    listPolicies.mockRejectedValue(new Error('network'));
+    const r = await new AppAccessActivitySyncService().readPolicy('org-1', NOW);
+    expect(r).toMatchObject({ success: false, errorKind: 'error', error: 'network' });
+  });
+
+  it('loads the stored state for the register', async () => {
+    query.mockResolvedValueOnce({ rows: [{ last_attempt_at: NOW, last_success_at: NOW, last_error: null, last_error_kind: null, policies: [], truncated: false }] });
+    expect(await new AppAccessActivitySyncService().loadPolicyState('org-1')).toEqual({
+      lastAttemptAt: NOW.toISOString(), lastSuccessAt: NOW.toISOString(), lastError: null, lastErrorKind: null, policies: [], truncated: false,
+    });
+    query.mockResolvedValueOnce({ rows: [] });
+    expect(await new AppAccessActivitySyncService().loadPolicyState('org-1')).toMatchObject({ lastAttemptAt: null, policies: null });
   });
 });

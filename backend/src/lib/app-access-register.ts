@@ -9,6 +9,7 @@
  * are shown as Google wrote them.
  */
 import { mapUnconfiguredAppsValue, type UnconfiguredAppsValue } from './app-access-events.js';
+import { reduceUnconfiguredAppsPolicies, type GooglePolicy, type PolicyTarget } from './app-access-policy.js';
 
 export interface StoredEvent {
   id: string;
@@ -62,7 +63,25 @@ export interface OrgUnitTree {
   rootName: string | null;
   /** Names of every other org unit that exists now. */
   childNames: string[];
+  /** The top level's id (no `id:` prefix), needed to read the Policy API's answer. */
+  rootId?: string | null;
+  /** Every org unit's id to its name, the top level included. */
+  namesById?: Record<string, string>;
 }
+
+/** The last Policy API read of the unconfigured-apps setting (app_access_policy_state). */
+export interface PolicyReadState {
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  /** scope_missing, api_disabled, not_connected or error, for the last failed attempt. */
+  lastErrorKind: string | null;
+  /** The policies from the last successful read. */
+  policies: GooglePolicy[] | null;
+  truncated: boolean;
+}
+
+export type PolicyCheckStatus = 'ok' | 'not_read' | 'scope_missing' | 'api_disabled' | 'not_connected' | 'error';
 
 export interface RegisterOptions {
   /**
@@ -74,6 +93,8 @@ export interface RegisterOptions {
   orgUnits?: OrgUnitTree | null;
   /** Refused sign-ins already grouped (by the database); otherwise grouped from `events`. */
   denyGroups?: BlockedAttempt[];
+  /** The Policy API read of the setting, when Helios has tried one. */
+  policy?: PolicyReadState | null;
 }
 
 export interface RegisterSummary {
@@ -83,7 +104,26 @@ export interface RegisterSummary {
     /** True only when a change at the top level is in the log and Helios could tell it was the top level. */
     rootConfirmed: boolean;
     checkedFrom: string | null;
-    byOrgUnit: Array<{ orgUnit: string | null; scope: 'workspace' | 'org_unit' | 'unknown'; value: UnconfiguredAppsValue; rawValue: string | null; changedBy: string | null; changedAt: string }>;
+    /**
+     * 'policy': read from Google's settings (Policy API), which also covers a
+     * workspace that never changed the setting. 'log': worked out from Google's
+     * admin log only (slice 1), because the setting could not be read.
+     */
+    source: 'policy' | 'log';
+    /** When the setting was read from Google, for source 'policy'. */
+    readAt: string | null;
+    byOrgUnit: Array<{
+      orgUnit: string | null;
+      scope: 'workspace' | 'org_unit' | 'group' | 'conditional' | 'unknown';
+      value: UnconfiguredAppsValue;
+      rawValue: string | null;
+      /** True when this is Google's default, not a choice anyone made. */
+      isDefault?: boolean;
+      changedBy: string | null;
+      /** Null when Google's settings show the value but the log has no change for it. */
+      changedAt: string | null;
+    }>;
+    policyCheck: { status: PolicyCheckStatus; lastSuccessAt: string | null; lastAttemptAt: string | null; error: string | null };
   };
   requests: Array<{
     clientId: string;
@@ -121,6 +161,17 @@ function toDecision(e: StoredEvent): AppDecision {
     rawValue: e.newValue, by: e.actorEmail, at: iso(e.occurredAt) };
 }
 
+/** Where the Policy API read stands: never tried, last attempt failed (and why), or fine. */
+export function policyCheckOf(policy: PolicyReadState | null): RegisterSummary['posture']['policyCheck'] {
+  if (!policy || !policy.lastAttemptAt) return { status: 'not_read', lastSuccessAt: null, lastAttemptAt: null, error: null };
+  const failedLast = !!policy.lastErrorKind && (!policy.lastSuccessAt || time(policy.lastAttemptAt) > time(policy.lastSuccessAt));
+  const known: PolicyCheckStatus[] = ['scope_missing', 'api_disabled', 'not_connected', 'error'];
+  const status: PolicyCheckStatus = failedLast
+    ? (known.includes(policy.lastErrorKind as PolicyCheckStatus) ? (policy.lastErrorKind as PolicyCheckStatus) : 'error')
+    : 'ok';
+  return { status, lastSuccessAt: policy.lastSuccessAt, lastAttemptAt: policy.lastAttemptAt, error: failedLast ? policy.lastError : null };
+}
+
 export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now: Date = new Date(), opts: RegisterOptions = {}): RegisterSummary {
   const of = (name: string) => events.filter((e) => e.eventName === name);
   const tree = opts.orgUnits ?? null;
@@ -145,7 +196,48 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
   else if (new Set(relevant.map((s) => s.value)).size > 1) status = 'mixed';
   else if (rootKnown && !rootSetting) status = 'partial';
   else status = relevant[0].value;
-  const rootConfirmed = !!pull.lastSuccessAt && !!rootSetting;
+  let rootConfirmed = !!pull.lastSuccessAt && !!rootSetting;
+  let source: 'policy' | 'log' = 'log';
+  let byOrgUnit: RegisterSummary['posture']['byOrgUnit'] = settings;
+
+  // Google's settings, when Helios could read them, decide the posture: they
+  // also cover a workspace that never changed the setting. The log is kept for
+  // who changed it and when, and wins only when it records a change made after
+  // the last read (the next read will catch up).
+  const policy = opts.policy ?? null;
+  const policyCheck = policyCheckOf(policy);
+  if (policy?.lastSuccessAt && policy.policies && tree) {
+    const reduced = reduceUnconfiguredAppsPolicies(policy.policies, {
+      rootId: tree.rootId ?? null,
+      rootName: tree.rootName,
+      names: tree.namesById ?? {},
+      childCount: tree.childNames.length,
+    });
+    const readAt = time(policy.lastSuccessAt);
+    const changedSince = of('CHANGE_UNCONFIGURED_APPS_ACCESS').some((e) => time(e.occurredAt) > readAt);
+    if (reduced.workspace && !changedSince) {
+      source = 'policy';
+      rootConfirmed = true;
+      const lastChange = latestBy(of('CHANGE_UNCONFIGURED_APPS_ACCESS'), (e) => e.orgUnit ?? '');
+      const entry = (t: PolicyTarget, scope: RegisterSummary['posture']['byOrgUnit'][number]['scope']) => {
+        const name = t.group ? `Group ${t.group.replace(/^groups\//, '')}` : t.orgUnit;
+        const ev = !t.group && t.orgUnit ? lastChange.get(t.orgUnit) : undefined;
+        // The log's who/when is shown only when it agrees with the setting read.
+        const agrees = !!ev && mapUnconfiguredAppsValue(ev.newValue) === t.setting.value;
+        return {
+          orgUnit: name, scope, value: t.setting.value, rawValue: t.setting.label, isDefault: t.setting.isDefault,
+          changedBy: agrees ? ev!.actorEmail : null, changedAt: agrees ? iso(ev!.occurredAt) : null,
+        };
+      };
+      byOrgUnit = [
+        entry(reduced.workspace, 'workspace'),
+        ...reduced.exceptions.map((t) => entry(t, t.kind === 'group' ? 'group' : t.kind === 'conditional' ? 'conditional' : 'org_unit')),
+      ];
+      if (reduced.exceptions.length === 0) status = reduced.workspace.setting.value;
+      else if (reduced.workspace.setting.isDefault) status = 'partial';
+      else status = 'mixed';
+    }
+  }
 
   // Decisions: the latest per app per org unit.
   const decisionEvents = of('CHANGE_APP_ACCESS').filter((e) => e.clientId);
@@ -193,7 +285,11 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
   const blockedAttempts = (opts.denyGroups ?? [...groups.values()]).slice().sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 
   return {
-    posture: { status, rootConfirmed, checkedFrom: pull.coveredFrom, byOrgUnit: settings },
+    posture: {
+      status, rootConfirmed, checkedFrom: pull.coveredFrom, source,
+      readAt: source === 'policy' ? iso(policy!.lastSuccessAt as string) : null,
+      byOrgUnit, policyCheck,
+    },
     requests,
     blockedAttempts,
     appDecisions,

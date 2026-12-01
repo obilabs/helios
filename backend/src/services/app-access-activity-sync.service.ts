@@ -19,7 +19,8 @@ import { googleWorkspaceService } from './google-workspace.service.js';
 import { featureFlagsService } from './feature-flags.service.js';
 import { logger } from '../utils/logger.js';
 import { KEPT_EVENTS, mapReportItem, type AppAccessSource, type AppAccessEventRow } from '../lib/app-access-events.js';
-import type { BlockedAttempt, OrgUnitTree } from '../lib/app-access-register.js';
+import type { BlockedAttempt, OrgUnitTree, PolicyReadState } from '../lib/app-access-register.js';
+import { UNCONFIGURED_APPS_FILTER, type GooglePolicy } from '../lib/app-access-policy.js';
 
 export const APP_REGISTER_FLAG = 'security.app_register';
 
@@ -40,6 +41,8 @@ export interface AppAccessPullResult {
   truncated: boolean;
   error?: string;
   window: { startTime: Date; endTime: Date };
+  /** The Policy API read of the unconfigured-apps setting, run after the events. */
+  policy?: { success: boolean; count: number; errorKind?: string; error?: string };
 }
 
 /**
@@ -67,6 +70,7 @@ export class AppAccessActivitySyncService {
   private lastPullAt: Map<string, number> = new Map();
   private inFlight: Map<string, Promise<AppAccessPullResult>> = new Map();
   private scopeWarned: Set<string> = new Set();
+  private policyWarned: Set<string> = new Set();
   private orgUnitCache: Map<string, { at: number; tree: OrgUnitTree }> = new Map();
 
   /** The scheduled pull runs only when the app register is switched on. Never throws. */
@@ -79,7 +83,11 @@ export class AppAccessActivitySyncService {
   async pull(organizationId: string, now: Date = new Date()): Promise<AppAccessPullResult> {
     const running = this.inFlight.get(organizationId);
     if (running) return running;
-    const p = this.runPull(organizationId, now).finally(() => this.inFlight.delete(organizationId));
+    // The setting is read after the events and independently of them: a missing
+    // optional Policy API scope never stops the event pull, and the reverse.
+    const p = this.runPull(organizationId, now)
+      .then(async (result) => ({ ...result, policy: await this.readPolicy(organizationId, now) }))
+      .finally(() => this.inFlight.delete(organizationId));
     this.inFlight.set(organizationId, p);
     return p;
   }
@@ -255,12 +263,95 @@ export class AppAccessActivitySyncService {
     try {
       const res = await googleWorkspaceService.getOrgUnitTree(organizationId);
       if (!res?.success) return null;
-      const tree: OrgUnitTree = { rootName: res.rootName, childNames: res.childNames };
+      const tree: OrgUnitTree = { rootName: res.rootName, childNames: res.childNames, rootId: res.rootId ?? null, namesById: res.namesById ?? {} };
       this.orgUnitCache.set(organizationId, { at: now, tree });
       return tree;
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Read the unconfigured-apps setting from the Policy API and keep the answer.
+   * A failed read keeps the last good answer and records why. Never throws.
+   */
+  async readPolicy(organizationId: string, now: Date = new Date()): Promise<{ success: boolean; count: number; errorKind?: string; error?: string }> {
+    try {
+      const res = await googleWorkspaceService.listPolicies(organizationId, UNCONFIGURED_APPS_FILTER);
+      if (res.success) {
+        await db.query(
+          `INSERT INTO app_access_policy_state
+             (organization_id, last_attempt_at, last_success_at, last_error, last_error_kind, policies, truncated, updated_at)
+           VALUES ($1, $2, $2, NULL, NULL, $3, $4, NOW())
+           ON CONFLICT (organization_id) DO UPDATE SET
+             last_attempt_at = EXCLUDED.last_attempt_at,
+             last_success_at = EXCLUDED.last_success_at,
+             last_error = NULL,
+             last_error_kind = NULL,
+             policies = EXCLUDED.policies,
+             truncated = EXCLUDED.truncated,
+             updated_at = NOW()`,
+          [organizationId, now, JSON.stringify(res.policies), res.truncated],
+        );
+        this.policyWarned.delete(organizationId);
+        return { success: true, count: res.policies.length };
+      }
+      await this.recordPolicyFailure(organizationId, now, res.errorKind || 'error', res.error);
+      return { success: false, count: 0, errorKind: res.errorKind || 'error', error: res.error };
+    } catch (error: any) {
+      const message = String(error?.message || error);
+      await this.recordPolicyFailure(organizationId, now, 'error', message).catch((): void => undefined);
+      return { success: false, count: 0, errorKind: 'error', error: message };
+    }
+  }
+
+  private async recordPolicyFailure(organizationId: string, now: Date, kind: string, reason: string | undefined): Promise<void> {
+    await db.query(
+      `INSERT INTO app_access_policy_state (organization_id, last_attempt_at, last_error, last_error_kind, updated_at)
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (organization_id) DO UPDATE SET
+         last_attempt_at = EXCLUDED.last_attempt_at,
+         last_error = EXCLUDED.last_error,
+         last_error_kind = EXCLUDED.last_error_kind,
+         updated_at = NOW()`,
+      [organizationId, now, (reason || 'unknown').slice(0, 2000), kind],
+    );
+    if (kind === 'not_connected' || this.policyWarned.has(organizationId)) return;
+    this.policyWarned.add(organizationId);
+    if (kind === 'scope_missing') {
+      logger.warn(
+        'App register: cannot read the unconfigured-apps setting because the optional ' +
+          'cloud-identity.policies.readonly scope is not authorised for the service account. The register falls back to ' +
+          "Google's admin log. Add the scope in Google Admin Console > Security > API Controls > Domain-wide delegation. " +
+          'Logged once per backend start.',
+        { organizationId },
+      );
+    } else if (kind === 'api_disabled') {
+      logger.warn(
+        "App register: cannot read the unconfigured-apps setting because the Cloud Identity API is not enabled in the service account's Google Cloud project. Logged once per backend start.",
+        { organizationId, reason },
+      );
+    } else {
+      logger.warn('App register: reading the unconfigured-apps setting failed', { organizationId, reason: reason || 'unknown' });
+    }
+  }
+
+  async loadPolicyState(organizationId: string): Promise<PolicyReadState> {
+    const res = await db.query(
+      `SELECT last_attempt_at, last_success_at, last_error, last_error_kind, policies, truncated
+         FROM app_access_policy_state WHERE organization_id = $1`,
+      [organizationId],
+    );
+    const r = res.rows[0];
+    const iso = (v: any) => (v ? new Date(v).toISOString() : null);
+    return {
+      lastAttemptAt: iso(r?.last_attempt_at),
+      lastSuccessAt: iso(r?.last_success_at),
+      lastError: r?.last_error ?? null,
+      lastErrorKind: r?.last_error_kind ?? null,
+      policies: (r?.policies as GooglePolicy[] | null) ?? null,
+      truncated: !!r?.truncated,
+    };
   }
 
   async loadPullState(organizationId: string): Promise<{ lastSuccessAt: string | null; lastAttemptAt: string | null; lastError: string | null; coveredFrom: string | null; truncated: boolean }> {

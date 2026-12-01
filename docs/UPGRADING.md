@@ -138,6 +138,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **App register: reads the setting for unconfigured apps (preview).** Migration
+  `112_app_access_policy_state.sql` adds one table. With the
+  `security.app_register` flag on, the hourly app access pull also reads
+  Google's setting for third-party apps no admin has configured, from the
+  Cloud Identity Policy API. This needs a new **optional** read-only scope,
+  `https://www.googleapis.com/auth/cloud-identity.policies.readonly`, and the
+  Cloud Identity API turned on in the service account's Google Cloud project.
+  Nothing else needs it and existing scopes are unchanged: without it the
+  register keeps working from Google's admin log and says how to add the scope.
+  The scope is now in the delegation list on the connect screen and in the
+  setup guide.
 - **App register, first part (preview).** Migration
   `111_app_access_events.sql` adds two tables. The backend now reads Google's
   report events about third-party app access, at most once an hour beside the

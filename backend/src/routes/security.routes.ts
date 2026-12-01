@@ -7,6 +7,7 @@ import { oauthTokenSyncService } from '../services/oauth-token-sync.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { appAccessActivitySync } from '../services/app-access-activity-sync.service.js';
 import { buildRegisterSummary } from '../lib/app-access-register.js';
+import { googleScopesForPath } from '../config/google-scopes.js';
 import {
   successResponse,
   errorResponse,
@@ -648,6 +649,12 @@ export const APP_ACCESS_LINKS = {
   accessedApps: 'https://admin.google.com/ac/owl/list?tab=apps',
   configuredApps: 'https://admin.google.com/ac/owl/list?tab=configuredApps',
   guideId: 'guide-app-access-safeguard',
+  /** Where an admin authorises Helios's scopes, including the optional Policy API one. */
+  domainWideDelegation: 'https://admin.google.com/ac/owl/domainwidedelegation',
+  /** The Cloud Identity API page in Google Cloud, for when the API is off in the project. */
+  cloudIdentityApi: 'https://console.cloud.google.com/apis/library/cloudidentity.googleapis.com',
+  /** The scope the setting read needs (optional, read-only). */
+  policyScope: googleScopesForPath('GET', 'v1/policies').scopes[0],
 } as const;
 
 /**
@@ -669,10 +676,11 @@ router.get('/app-access/summary', requireAdmin, async (req: Request, res: Respon
     if (!organizationId) {
       return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
     }
-    const [events, pull, denyGroups] = await Promise.all([
+    const [events, pull, denyGroups, policy] = await Promise.all([
       appAccessActivitySync.loadEvents(organizationId),
       appAccessActivitySync.loadPullState(organizationId),
       appAccessActivitySync.loadDenyGroups(organizationId),
+      appAccessActivitySync.loadPolicyState(organizationId),
     ]);
     // Org units named in setting changes; a name missing from the cached list
     // makes the service ask Google again.
@@ -681,7 +689,7 @@ router.get('/app-access/summary', requireAdmin, async (req: Request, res: Respon
       .map((e: any) => e.orgUnit as string))];
     const orgUnits = await appAccessActivitySync.loadOrgUnitTree(organizationId, Date.now(), named);
     successResponse(res, {
-      ...buildRegisterSummary(events, pull, new Date(), { orgUnits, denyGroups }),
+      ...buildRegisterSummary(events, pull, new Date(), { orgUnits, denyGroups, policy }),
       links: APP_ACCESS_LINKS,
     });
   } catch (error: any) {
@@ -715,6 +723,7 @@ router.post('/app-access/sync', requireAdmin, async (req: Request, res: Response
       stored: result.stored,
       truncated: result.truncated,
       ...(result.error ? { error: result.error } : {}),
+      ...(result.policy ? { policy: result.policy } : {}),
     });
   } catch (error: any) {
     logger.error('Failed to pull app access events', { error: error.message });
