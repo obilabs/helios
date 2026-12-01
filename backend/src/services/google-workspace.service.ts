@@ -1348,12 +1348,13 @@ export class GoogleWorkspaceService {
       await db.query('BEGIN');
 
       try {
-        // Clear existing Google Workspace groups for this organization
-        // Note: Only delete groups from google_workspace platform
-        await db.query(
-          'DELETE FROM access_groups WHERE organization_id = $1 AND platform = $2',
-          [organizationId, 'google_workspace']
-        );
+        // Update groups in place, keyed on Google's id, so each keeps its Helios
+        // id. Until 2026-12-01 this deleted every Google group and inserted it
+        // again with a new id: onboarding templates lost their groups, and the
+        // delete cascaded to group members and API relay rules (seen on a real
+        // tenant: a template's all-staff group vanished after "Sync Groups").
+        // Groups that are gone from Google are removed after the loop.
+        const syncedExternalIds: string[] = [];
 
         // Also maintain gw_groups for backward compatibility (will be deprecated)
         await db.query(
@@ -1368,6 +1369,14 @@ export class GoogleWorkspaceService {
             INSERT INTO access_groups
             (organization_id, name, email, description, platform, group_type, external_id, synced_at, metadata)
             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8)
+            ON CONFLICT (organization_id, platform, external_id) DO UPDATE SET
+              name = EXCLUDED.name,
+              email = EXCLUDED.email,
+              description = EXCLUDED.description,
+              group_type = EXCLUDED.group_type,
+              synced_at = NOW(),
+              metadata = EXCLUDED.metadata,
+              updated_at = NOW()
             RETURNING id
           `, [
             organizationId,
@@ -1384,6 +1393,7 @@ export class GoogleWorkspaceService {
           ]);
 
           const accessGroupId = groupInsertResult.rows[0].id;
+          syncedExternalIds.push(group.id);
 
           // Also insert into gw_groups for backward compatibility
           await db.query(`
@@ -1451,6 +1461,14 @@ export class GoogleWorkspaceService {
             // Don't fail the entire sync if member sync fails for one group
           }
         }
+
+        // Remove only the groups that no longer exist in Google.
+        await db.query(
+          `DELETE FROM access_groups
+            WHERE organization_id = $1 AND platform = 'google_workspace'
+              AND NOT (external_id = ANY($2::text[]))`,
+          [organizationId, syncedExternalIds]
+        );
 
         // Update module sync timestamp
         const moduleResult = await db.query(
