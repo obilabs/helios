@@ -849,8 +849,11 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
             lastLogin: user.last_login_time,
             isSuspended: user.is_suspended
           };
-          // If GW shows suspended, update status (GW is authoritative for access)
-          if (user.is_suspended) {
+          // If GW shows suspended, update status (GW is authoritative for access).
+          // Not for someone deleted in Helios: that turned them back into
+          // "suspended" in the tab counts while the Suspended list (which leaves
+          // deleted people out) showed none.
+          if (user.is_suspended && existingUser.userStatus !== 'deleted') {
             existingUser.status = 'suspended';
             existingUser.isActive = false;
           }
