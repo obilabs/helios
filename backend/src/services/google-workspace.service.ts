@@ -1129,6 +1129,29 @@ export class GoogleWorkspaceService {
   /**
    * Create a new group
    */
+  /**
+   * Whether a group with this address exists. True or false from Google; null
+   * when Google could not be asked. Used where "already exists" is ambiguous:
+   * right after a rename the old address is still held by the account.
+   */
+  async groupExists(organizationId: string, email: string): Promise<boolean | null> {
+    try {
+      const credResult = await db.query(
+        'SELECT service_account_key, admin_email FROM gw_credentials WHERE organization_id = $1',
+        [organizationId]
+      );
+      if (credResult.rows.length === 0) return null;
+      const { service_account_key, admin_email } = credResult.rows[0];
+      const adminClient = this.createAdminClient(decodeServiceAccountKey(service_account_key), admin_email);
+      const res = await adminClient.groups.get({ groupKey: email });
+      return String(res.data?.email || '').toLowerCase() === email.toLowerCase();
+    } catch (error: any) {
+      const status = googleStatusOf(error);
+      if (status === 404) return false;
+      return null;
+    }
+  }
+
   async createGroup(organizationId: string, email: string, name: string, description: string): Promise<any> {
     try {
       const credResult = await db.query(
