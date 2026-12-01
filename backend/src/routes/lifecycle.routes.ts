@@ -1973,6 +1973,8 @@ router.get('/dashboard/metrics', async (req: Request, res: Response) => {
 
     // Get request counts
     const requestCounts = await lifecycleRequestService.getRequestCounts(organizationId);
+    // Onboardings only: an approved offboarding is not an active onboarding.
+    const onboardCounts = await lifecycleRequestService.getRequestCounts(organizationId, 'onboard');
 
     // Get task counts for current user
     const taskCounts = await lifecycleTaskService.getTaskCounts(organizationId, userId);
@@ -1993,7 +1995,7 @@ router.get('/dashboard/metrics', async (req: Request, res: Response) => {
         pendingRequests: requestCounts.pending || 0,
         // An approved request is active: its tasks exist and its start date is
         // coming. Counting only in_progress showed 0 while Requests showed 2.
-        activeOnboardings: (requestCounts.approved || 0) + (requestCounts.in_progress || 0),
+        activeOnboardings: (onboardCounts.approved || 0) + (onboardCounts.in_progress || 0),
         overdueTasksCount: overdueTasks.length,
         myTasksCount: taskCounts.pending + taskCounts.in_progress,
         completedThisMonth,

@@ -39,7 +39,11 @@ function app(): Express {
 }
 
 beforeEach(() => {
-  getRequestCounts.mockReset().mockResolvedValue({ pending: 0, approved: 2, in_progress: 1, completed: 0 });
+  getRequestCounts.mockReset().mockImplementation(async (_org: string, type?: string) =>
+    type === 'onboard'
+      ? { pending: 0, approved: 2, in_progress: 1, completed: 0 }
+      : { pending: 0, approved: 3, in_progress: 1, completed: 0 } // includes an approved offboarding
+  );
   getTaskCounts.mockReset().mockResolvedValue({ pending: 1, in_progress: 0 });
   getOverdueTasks.mockReset().mockResolvedValue([]);
   listRequests.mockReset().mockResolvedValue({ requests: [], total: 0 });
@@ -47,7 +51,7 @@ beforeEach(() => {
 });
 
 describe('HR dashboard', () => {
-  it('counts approved and in-progress requests as active onboardings', async () => {
+  it('counts approved and in-progress onboardings (not offboardings) as active', async () => {
     const res = await request(app()).get('/api/v1/lifecycle/dashboard/metrics');
     expect(res.status).toBe(200);
     expect(res.body.data.activeOnboardings).toBe(3);
