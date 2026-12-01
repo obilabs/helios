@@ -131,6 +131,11 @@ export function classifyApiError(error: unknown): { enabled: boolean | null; err
   if (reasons.includes('SERVICE_DISABLED') || reasons.includes('accessNotConfigured') || /has not been used in project|it is disabled/i.test(message)) {
     return { enabled: false, error: message.slice(0, 500) };
   }
+  // Google checks the token's scope before whether the API is on (seen live
+  // 2026-12-01), so a scope refusal says nothing about the API.
+  if (reasons.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || reasons.includes('insufficientPermissions')) {
+    return { enabled: null, error: message.slice(0, 500) };
+  }
   if (typeof httpStatus === 'number') return { enabled: true, error: null };
   return { enabled: null, error: message.slice(0, 500) };
 }

@@ -62,8 +62,14 @@ describe('classifyApiError', () => {
     expect(classifyApiError({ response: { status: 403, data: { error: { code: 403, message: 'Not Authorized to access this resource/api' } } } })).toEqual({ enabled: true, error: null });
   });
 
-  it('never reads a token refusal or a network failure as on', () => {
+  it('never reads a token refusal, a scope refusal or a network failure as on', () => {
     expect(classifyApiError(refused())).toMatchObject({ enabled: null });
+    // Google answers a wrong-scope token before it looks at the API (seen live).
+    expect(classifyApiError({ response: { status: 403, data: { error: {
+      code: 403, status: 'PERMISSION_DENIED', message: 'Request had insufficient authentication scopes.',
+      errors: [{ reason: 'insufficientPermissions' }],
+      details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }],
+    } } } })).toMatchObject({ enabled: null });
     expect(classifyApiError(new Error('ETIMEDOUT'))).toMatchObject({ enabled: null, error: 'ETIMEDOUT' });
   });
 });
