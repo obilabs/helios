@@ -10,6 +10,8 @@ import {
   DELEGATION_SCOPE_DETAILS,
   ADMIN_SDK_CLIENT_SCOPES,
   googleScopesForPath,
+  PERMISSION_FEATURES,
+  type PermissionFeature,
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
 import { googleStatusOf } from '../lib/google-licence-errors.js';
@@ -710,6 +712,8 @@ export class GoogleWorkspaceService {
     requiredScopes: string[];
     requiredScopesCsv: string;
     scopeDetails: { scope: string; reason: string }[];
+    /** The same scopes grouped by the feature that needs them (setup screen). */
+    features: PermissionFeature[];
     setupInstructions: string[];
   } {
     // Single source of truth: config/google-scopes.ts. Advertise the FULL
@@ -727,6 +731,7 @@ export class GoogleWorkspaceService {
       requiredScopes,
       requiredScopesCsv: requiredScopes.join(','),
       scopeDetails: DELEGATION_SCOPE_DETAILS,
+      features: PERMISSION_FEATURES,
       setupInstructions: [
         'Create a service account in Google Cloud Console',
         'Download the service account JSON file',

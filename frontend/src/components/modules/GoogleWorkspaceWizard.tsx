@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Check, CheckCircle, FileUp, AlertTriangle, Copy, ExternalLink, ChevronDown, ChevronRight, HelpCircle } from 'lucide-react';
+import { Check, CheckCircle, FileUp, AlertTriangle, Copy, ExternalLink, HelpCircle } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import { HelpWidget } from '../ai/HelpWidget';
+import { PermissionPicker } from './PermissionPicker';
+import { defaultSelection, delegationLink, enableApisLink, selectedApis, selectedScopes, selectionSummary, type PermissionFeature } from './googlePermissions';
 import './GoogleWorkspaceWizard.css';
 
 interface DelegationInfo {
-  requiredScopes: string[];
-  requiredScopesCsv: string;
-  scopeDetails: { scope: string; reason: string }[];
+  /** Every permission Helios can use, grouped by the feature that needs it. */
+  features: PermissionFeature[];
 }
 
 interface ServiceAccountData {
@@ -43,7 +44,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
   const [existingConfig, setExistingConfig] = useState<boolean>(false);
   const [showOverwriteDialog, setShowOverwriteDialog] = useState(false);
   const [delegationInfo, setDelegationInfo] = useState<DelegationInfo | null>(null);
-  const [scopesExpanded, setScopesExpanded] = useState(false);
+  const [selectedFeatures, setSelectedFeatures] = useState<Set<string>>(new Set());
   const [scopesCopied, setScopesCopied] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [setupComplete, setSetupComplete] = useState(false);
@@ -54,12 +55,10 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
     authFetch('/api/google-workspace/delegation-info')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.requiredScopes && d?.requiredScopesCsv) {
-          setDelegationInfo({
-            requiredScopes: d.requiredScopes,
-            requiredScopesCsv: d.requiredScopesCsv,
-            scopeDetails: d.scopeDetails || [],
-          });
+        if (Array.isArray(d?.features) && d.features.length > 0) {
+          setDelegationInfo({ features: d.features });
+          // Everything ticked by default: one paste turns every feature on.
+          setSelectedFeatures(defaultSelection(d.features));
         }
       })
       .catch(() => {});
@@ -68,7 +67,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
   const handleCopyScopes = async () => {
     if (!delegationInfo) return;
     try {
-      await navigator.clipboard.writeText(delegationInfo.requiredScopesCsv);
+      await navigator.clipboard.writeText(selectedScopes(delegationInfo.features, selectedFeatures).join(','));
       setScopesCopied(true);
       setTimeout(() => setScopesCopied(false), 2000);
     } catch {
@@ -393,9 +392,14 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                       Help
                     </button>
                   </div>
-                  <p style={{ margin: '0 0 12px', fontSize: 13, color: '#4b5563' }}>
-                    Authorize this service account for the {delegationInfo.requiredScopes.length} scopes Helios uses.
-                    Authorizing fewer will make some features silently fail.
+                  <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--color-text-secondary)' }}>
+                    Helios asks for every feature below by default, so everything works from the start with one paste.
+                    Untick a feature only if you never want Helios to do it. You can add it in Google later.
+                  </p>
+                  <PermissionPicker features={delegationInfo.features} selected={selectedFeatures} onChange={setSelectedFeatures} />
+                  <p className="gperm-summary">{selectionSummary(delegationInfo.features, selectedFeatures)}</p>
+                  <p style={{ margin: '4px 0 10px', fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                    Whoever controls the server Helios runs on controls this access to your Google Workspace. Keep it private.
                   </p>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
                     <button
@@ -408,7 +412,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                     </button>
                     {serviceAccountData?.client_id && (
                       <a
-                        href={`https://admin.google.com/ac/owl/domainwidedelegation?clientIdToAdd=${encodeURIComponent(serviceAccountData.client_id)}&clientScopeToAdd=${encodeURIComponent(delegationInfo.requiredScopesCsv)}&overwriteClientId=false`}
+                        href={delegationLink(serviceAccountData.client_id, selectedScopes(delegationInfo.features, selectedFeatures))}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid #8b5cf6', borderRadius: 6, background: '#8b5cf6', color: '#fff', textDecoration: 'none', fontSize: 13 }}
@@ -418,26 +422,21 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                       </a>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setScopesExpanded((v) => !v)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: '#8b5cf6', cursor: 'pointer', padding: 0, fontSize: 13 }}
+                  <h4 style={{ margin: '12px 0 4px' }}>Turn on Google&apos;s APIs</h4>
+                  <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--color-text-secondary)' }}>
+                    Each feature also needs its Google API turned on in your Google Cloud project, or it fails even with the
+                    permission. This opens Google&apos;s page with every API for the features ticked above
+                    ({selectedApis(delegationInfo.features, selectedFeatures).map((a) => a.name).join(', ')}). Click Enable there.
+                  </p>
+                  <a
+                    href={enableApisLink(selectedApis(delegationInfo.features, selectedFeatures).map((a) => a.id), serviceAccountData?.project_id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', color: '#374151', textDecoration: 'none', fontSize: 13 }}
                   >
-                    {scopesExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    {scopesExpanded ? 'Hide' : 'Show'} the {delegationInfo.requiredScopes.length} scopes and why each is needed
-                  </button>
-                  {scopesExpanded && (
-                    <ul style={{ margin: '10px 0 0', padding: 0, listStyle: 'none' }}>
-                      {delegationInfo.scopeDetails.map((s) => (
-                        <li key={s.scope} style={{ marginBottom: 10 }}>
-                          <code style={{ fontSize: 11, color: '#374151', wordBreak: 'break-all' }}>
-                            {s.scope.replace('https://www.googleapis.com/auth/', '')}
-                          </code>
-                          <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>{s.reason}</div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                    <ExternalLink size={15} />
+                    Turn on the APIs in Google Cloud
+                  </a>
                 </div>
               )}
             </div>

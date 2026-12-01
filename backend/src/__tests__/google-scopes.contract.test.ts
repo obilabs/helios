@@ -23,6 +23,10 @@ import {
   DELEGATION_SCOPES,
   SCOPE_CONTRACT_VERSION,
   ADMIN_SDK_CLIENT_SCOPES,
+  PERMISSION_FEATURES,
+  GOOGLE_APIS,
+  GOOGLE_API_LIST,
+  enableApisLink,
   googleScopesForPath,
   googleScopesForPaths,
   normaliseGooglePath,
@@ -31,14 +35,23 @@ import {
 const G = 'https://www.googleapis.com/auth/';
 
 // sha256 of REQUIRED_SCOPES joined by '\n', in declaration order.
-const CONTRACT_V1_SHA256 = 'f8b3d7c07780800930e9cdb45eddff4475becc33bfb0dca560ed646464b22c24';
+// v1 (2026-09-08, 17 scopes): f8b3d7c07780800930e9cdb45eddff4475becc33bfb0dca560ed646464b22c24
+// v2 (2026-12-01): narrowed to "Connect and sync" so any other feature can be
+// left out at setup. Recorded in the north-star tracker; no install existed.
+const CONTRACT_V2_SHA256 = '70a17ea10f4dd814099efb9a614063497d9ae3ab12ea96fb900e2dae42368cf7';
 
-describe('scope contract v1 is frozen', () => {
+describe('scope contract v2 is frozen', () => {
   it('REQUIRED_SCOPES hash matches the pinned contract', () => {
     const digest = createHash('sha256').update(REQUIRED_SCOPES.join('\n')).digest('hex');
-    expect(SCOPE_CONTRACT_VERSION).toBe(1);
-    expect(REQUIRED_SCOPES).toHaveLength(17);
-    expect(digest).toBe(CONTRACT_V1_SHA256);
+    expect(SCOPE_CONTRACT_VERSION).toBe(2);
+    expect(REQUIRED_SCOPES).toEqual([
+      `${G}admin.directory.user`,
+      `${G}admin.directory.group`,
+      `${G}admin.directory.group.member`,
+      `${G}admin.directory.orgunit`,
+      `${G}admin.directory.domain`,
+    ]);
+    expect(digest).toBe(CONTRACT_V2_SHA256);
   });
 
   it('optional scopes are advertised for setup but never part of the contract', () => {
@@ -211,24 +224,22 @@ describe('per-call minting', () => {
 
 describe('Admin SDK client scopes come from this module', () => {
   it('each service client keeps exactly the set it used to hard-code', () => {
+    // The audit log has its own client; the default directory client never
+    // needed the reports scope, and carrying it would break user and group
+    // calls on a workspace that left "Activity and audit log" out.
     expect(ADMIN_SDK_CLIENT_SCOPES.workspace).toEqual([
       `${G}admin.directory.user`,
       `${G}admin.directory.group`,
       `${G}admin.directory.orgunit`,
       `${G}admin.directory.domain`,
-      `${G}admin.reports.audit.readonly`,
     ]);
     expect(ADMIN_SDK_CLIENT_SCOPES.onboarding).toEqual([
       `${G}admin.directory.user`,
       `${G}admin.directory.group`,
       `${G}admin.directory.orgunit`,
     ]);
-    expect(ADMIN_SDK_CLIENT_SCOPES.offboarding).toEqual([
-      `${G}admin.directory.user`,
-      `${G}admin.directory.user.security`,
-      `${G}admin.directory.group`,
-      `${G}admin.directory.device.mobile`,
-    ]);
+    // Offboarding has no shared bundle any more: each step mints its own paths.
+    expect(Object.keys(ADMIN_SDK_CLIENT_SCOPES).sort()).toEqual(['onboarding', 'workspace']);
   });
 
   it('default clients carry contract scopes only (an optional one would fail every call on some tenants)', () => {
@@ -239,5 +250,57 @@ describe('Admin SDK client scopes come from this module', () => {
 
   it('a client declared with an unmapped path throws rather than widening to the contract', () => {
     expect(() => googleScopesForPaths('GET', ['admin/directory/v1/users', 'chat/v1/spaces'])).toThrow(/no PATH_SCOPES rule/);
+  });
+});
+
+describe('permissions by feature (2026-12-01)', () => {
+  it('every scope belongs to exactly one feature, and only "Connect and sync" is required', () => {
+    const all = PERMISSION_FEATURES.flatMap((f) => f.scopes.map((s) => s.scope));
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).toEqual(DELEGATION_SCOPES);
+    expect(PERMISSION_FEATURES.filter((f) => f.required).map((f) => f.id)).toEqual(['core']);
+    expect(PERMISSION_FEATURES.find((f) => f.required)!.scopes.map((s) => s.scope)).toEqual(REQUIRED_SCOPES);
+  });
+
+  it('every feature says what it does, and every optional one what is lost without it', () => {
+    const ids = PERMISSION_FEATURES.map((f) => f.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const f of PERMISSION_FEATURES) {
+      expect(f.name.length).toBeGreaterThan(0);
+      expect(f.does.length).toBeGreaterThan(20);
+      if (f.required) expect(f.withoutIt).toBeNull();
+      else expect((f.withoutIt ?? '').length).toBeGreaterThan(10);
+      for (const s of f.scopes) expect(s.reason.length).toBeGreaterThan(10);
+      expect(Object.values(GOOGLE_APIS).map((a) => a.id)).toContain(f.api.id);
+    }
+  });
+
+  it('one link turns on every API Helios calls', () => {
+    expect(GOOGLE_API_LIST.map((a) => a.id)).toEqual([
+      'admin.googleapis.com', 'cloudidentity.googleapis.com', 'licensing.googleapis.com', 'gmail.googleapis.com',
+      'drive.googleapis.com', 'calendar-json.googleapis.com', 'groupssettings.googleapis.com', 'vault.googleapis.com',
+    ]);
+    expect(enableApisLink(['admin.googleapis.com', 'vault.googleapis.com'], 'my-project'))
+      .toBe('https://console.cloud.google.com/flows/enableapi?apiid=admin.googleapis.com,vault.googleapis.com&project=my-project');
+  });
+
+  it('no path mixes two optional features in one token (one left out would stop the other)', () => {
+    const featureOf = new Map(PERMISSION_FEATURES.flatMap((f) => f.scopes.map((s) => [s.scope, f] as const)));
+    const paths = [
+      'admin/directory/v1/users', 'admin/directory/v1/users/u/tokens', 'admin/directory/v1/users/u/signOut',
+      'admin/directory/v1/groups', 'admin/directory/v1/groups/g/members', 'admin/directory/v1/customer/c/orgunits',
+      'admin/directory/v1/customer/c/domains', 'admin/directory/v1/customer/c/devices/mobile',
+      'admin/directory/v1/customer/c/schemas', 'admin/directory/v1/customer/c/resources/calendars',
+      'admin/reports/v1/activity/users/all/applications/admin', 'admin/reports/v1/usage/dates/2026-12-01',
+      'admin/datatransfer/v1/transfers', 'apps/licensing/v1/product/p/users', 'gmail/v1/users/u/settings/sendAs',
+      'gmail/v1/users/u/settings/vacation', 'calendar/v3/users/me/calendarList', 'drive/v3/files',
+      'groups/v1/groups/g', 'v1/policies',
+    ];
+    for (const method of ['GET', 'POST']) {
+      for (const p of paths) {
+        const optional = new Set(googleScopesForPath(method, p).scopes.map((s) => featureOf.get(s)!).filter((f) => !f.required).map((f) => f.id));
+        expect([p, optional.size <= 1]).toEqual([p, true]);
+      }
+    }
   });
 });
