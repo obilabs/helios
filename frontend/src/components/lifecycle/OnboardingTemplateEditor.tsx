@@ -23,6 +23,7 @@ import {
 import { authFetch } from '../../config/api';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css';
+import { GROUPS_LIST_PATH } from '../../config/apiPaths';
 
 interface GoogleServices {
   gmail?: boolean;
@@ -205,7 +206,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
   const fetchGroups = async () => {
     try {
-      const response = await authFetch('/api/v1/groups');
+      const response = await authFetch(GROUPS_LIST_PATH);
 
       if (response.ok) {
         const data = await response.json();

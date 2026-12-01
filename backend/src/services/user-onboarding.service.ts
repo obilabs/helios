@@ -14,6 +14,8 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
+import { googleWorkspaceService } from './google-workspace.service.js';
+import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
 import {
   OnboardingTemplate,
   OnboardingConfig,
@@ -488,6 +490,40 @@ class UserOnboardingService {
         result.stepsSkipped.push('set_org_unit');
       }
 
+      // Step 4b: Google licence from the template. Until 2026-12-01 the
+      // template's licence was saved but never applied (only Microsoft
+      // licences were), so a new person started without one and nothing said so.
+      if (result.googleUserId && config.googleLicenseSku) {
+        stepOrder++;
+        const licStart = Date.now();
+        const skuName = GOOGLE_WORKSPACE_SKUS[config.googleLicenseSku]?.name ?? config.googleLicenseSku;
+        const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.googleLicenseSku);
+        if (lic.success) {
+          await lifecycleLogService.logSuccess(organizationId, 'onboard', 'assign_google_license', {
+            ...logOptions,
+            userId: result.userId,
+            stepOrder,
+            durationMs: Date.now() - licStart,
+            details: { skuId: config.googleLicenseSku, skuName, action: lic.action },
+          });
+          result.stepsCompleted.push('assign_google_license');
+        } else {
+          result.errors.push(
+            `The Google account was created, but the ${skuName} licence was not assigned: ${lic.error || 'unknown error'}. Assign it from the person's page.`
+          );
+          await lifecycleLogService.logFailure(
+            organizationId,
+            'onboard',
+            'assign_google_license',
+            new Error(lic.error || 'unknown error'),
+            { ...logOptions, userId: result.userId, stepOrder, durationMs: Date.now() - licStart }
+          );
+          result.stepsFailed.push('assign_google_license');
+        }
+      } else if (config.googleLicenseSku) {
+        result.stepsSkipped.push('assign_google_license');
+      }
+
       // Step 5: Add to groups
       if (config.groupIds && config.groupIds.length > 0) {
         stepOrder++;
@@ -586,36 +622,20 @@ class UserOnboardingService {
         result.stepsSkipped.push('set_signature');
       }
 
-      // Step 9: Send welcome email
+      // Step 9: Welcome email. Helios has no way to send email yet. This step
+      // used to log "sent" while sending nothing, which left a false audit
+      // record and a new person with a password nobody had. Record it as
+      // skipped, with the reason, until sending is built.
       if (config.sendWelcomeEmail && config.personalEmail) {
         stepOrder++;
-        const emailStart = Date.now();
-        try {
-          await this.sendWelcomeEmail(config);
-          await lifecycleLogService.logSuccess(
-            organizationId,
-            'onboard',
-            'send_welcome_email',
-            {
-              ...logOptions,
-              userId: result.userId,
-              stepOrder,
-              durationMs: Date.now() - emailStart,
-              details: { sentTo: config.personalEmail },
-            }
-          );
-          result.stepsCompleted.push('send_welcome_email');
-        } catch (error: any) {
-          result.errors.push(`Failed to send welcome email: ${error.message}`);
-          await lifecycleLogService.logFailure(
-            organizationId,
-            'onboard',
-            'send_welcome_email',
-            error,
-            { ...logOptions, userId: result.userId, stepOrder, durationMs: Date.now() - emailStart }
-          );
-          result.stepsFailed.push('send_welcome_email');
-        }
+        await lifecycleLogService.logSkipped(
+          organizationId,
+          'onboard',
+          'send_welcome_email',
+          'Helios does not send email yet: no welcome email was sent. Give the new person their sign-in details another way, for example Reset password on their page.',
+          { ...logOptions, userId: result.userId, stepOrder }
+        );
+        result.stepsSkipped.push('send_welcome_email');
       }
 
       // Step 10: Finalize
@@ -994,16 +1014,6 @@ class UserOnboardingService {
         },
       });
     }
-  }
-
-  private async sendWelcomeEmail(config: OnboardingConfig): Promise<void> {
-    // TODO: Implement actual email sending
-    // For now, just log the welcome email would be sent
-    logger.info('Welcome email would be sent', {
-      to: config.personalEmail,
-      workEmail: config.email,
-      tempPassword: config.tempPassword ? '***' : 'none',
-    });
   }
 
   private generateTempPassword(): string {

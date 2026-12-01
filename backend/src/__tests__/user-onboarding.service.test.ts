@@ -69,6 +69,12 @@ jest.unstable_mockModule('bcryptjs', () => ({
   default: { hash: mockBcryptHash },
 }));
 
+// Mock the Google Workspace service (licence assignment)
+const mockAssignGoogleLicense = jest.fn<(...args: any[]) => Promise<any>>();
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
+  googleWorkspaceService: { assignGoogleLicense: mockAssignGoogleLicense },
+}));
+
 // Import after mocks
 import type { OnboardingConfig, CreateOnboardingTemplateDTO, SharedDriveAccess } from '../types/user-lifecycle.js';
 const { userOnboardingService } = await import('../services/user-onboarding.service.js');
@@ -466,6 +472,60 @@ describe('UserOnboardingService', () => {
       });
     });
 
+    describe('Google licence and welcome email (2026-12-01)', () => {
+      // Helios user, credentials, admin email, Google insert, link, synced-user insert.
+      const mockGoogleCreated = () => {
+        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
+        mockQuery.mockResolvedValueOnce({
+          rows: [{
+            service_account_key: JSON.stringify({
+              type: 'service_account',
+              client_email: 'test@project.iam.gserviceaccount.com',
+              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----', // hygiene:allow (fake test key)
+            }),
+          }],
+        });
+        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+      };
+
+      it("assigns the template's Google licence to the new account", async () => {
+        mockGoogleCreated();
+        mockAssignGoogleLicense.mockResolvedValueOnce({ success: true, action: 'assigned' });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        expect(mockAssignGoogleLicense).toHaveBeenCalledWith(testOrgId, validConfig.email, '1010020025');
+        expect(result.stepsCompleted).toContain('assign_google_license');
+      });
+
+      it('reports a refused licence as a failed step, naming the licence', async () => {
+        mockGoogleCreated();
+        mockAssignGoogleLicense.mockResolvedValueOnce({ success: false, error: 'No licences left' });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        expect(result.stepsFailed).toContain('assign_google_license');
+        expect(result.success).toBe(false);
+        expect(result.errors.some((e) => e.includes('Business Plus licence was not assigned') && e.includes('No licences left'))).toBe(true);
+      });
+
+      it('does not try a licence when the Google account was not created', async () => {
+        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
+        mockQuery.mockResolvedValueOnce({ rows: [] });
+        await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        expect(mockAssignGoogleLicense).not.toHaveBeenCalled();
+      });
+
+      it('never records a welcome email as sent: it is skipped with the reason', async () => {
+        mockGoogleCreated();
+        const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+        expect(result.stepsSkipped).toContain('send_welcome_email');
+        expect(result.stepsCompleted).not.toContain('send_welcome_email');
+        expect(mockLogSuccess.mock.calls.some((c) => c[2] === 'send_welcome_email')).toBe(false);
+        const skip = mockLogSkipped.mock.calls.find((c) => c[2] === 'send_welcome_email');
+        expect(String(skip?.[3])).toContain('no welcome email was sent');
+      });
+    });
+
     describe('addToGroups', () => {
       it('should add user to specified groups', async () => {
         const configWithGroups: OnboardingConfig = {
@@ -529,7 +589,7 @@ describe('UserOnboardingService', () => {
     });
 
     describe('sendWelcomeEmail', () => {
-      it('should log welcome email sending when configured', async () => {
+      it('records the welcome email as skipped, never as sent (Helios cannot send email yet)', async () => {
         const configWithEmail: OnboardingConfig = {
           ...validConfig,
           sendWelcomeEmail: true,
@@ -544,14 +604,14 @@ describe('UserOnboardingService', () => {
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, configWithEmail);
 
-        expect(result.stepsCompleted).toContain('send_welcome_email');
-        expect(mockLogSuccess).toHaveBeenCalledWith(
+        expect(result.stepsSkipped).toContain('send_welcome_email');
+        expect(result.stepsCompleted).not.toContain('send_welcome_email');
+        expect(mockLogSkipped).toHaveBeenCalledWith(
           testOrgId,
           'onboard',
           'send_welcome_email',
-          expect.objectContaining({
-            details: expect.objectContaining({ sentTo: 'john@personal.com' }),
-          })
+          expect.stringContaining('no welcome email was sent'),
+          expect.anything()
         );
       });
 

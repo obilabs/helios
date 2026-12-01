@@ -138,6 +138,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Onboarding: licence assigned, manager and groups lists fixed, welcome email
+  honest.** Onboarding now assigns the Google licence set in the template (it
+  was saved but never applied). The manager list and the group lists in New User
+  Onboarding and the template editor were always empty (they called routes that
+  do not exist); they now list your people and groups. Helios cannot send email
+  yet: the welcome email step is now recorded as skipped instead of "sent", and
+  the result screen says to give the new person their sign-in details yourself.
+  Also fixed: signature Resync in the user panel, campaign banner upload, the
+  signature preview's person list, groups in the header search, and the email
+  tracking settings routes.
 - **Google APIs by feature.** Migration `114_google_api_status.sql` adds one
   table. A permission granted in domain-wide delegation does nothing while its
   Google API is off in the service account's Cloud project, and the token check

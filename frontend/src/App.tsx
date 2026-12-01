@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
+import { GROUPS_LIST_PATH } from './config/apiPaths';
 import { authFetch } from './config/api'
 import { signOut, getSession } from './lib/auth-client'
 import './App.css'
@@ -249,7 +250,7 @@ function AppContent() {
         }));
 
         // Search groups
-        const groupsRes = await authFetch(`/api/v1/google-workspace/groups?organizationId=${config.organizationId}`);
+        const groupsRes = await authFetch(GROUPS_LIST_PATH);
         const groupsData = await groupsRes.json();
         const groups = (groupsData.data || [])
           .filter((g: any) => g.name?.toLowerCase().includes(query) || g.email?.toLowerCase().includes(query))

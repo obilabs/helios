@@ -715,12 +715,11 @@ apiRouter.use('/training', trainingRoutes);
 // Automation & Rules Engine
 apiRouter.use('/automation', automationRoutes);
 
-// Tracking Analytics (user and admin engagement stats)
-apiRouter.use('/tracking', trackingAnalyticsRoutes);
-// Also register settings routes (tracking settings are at /settings/tracking)
-apiRouter.use('/settings', trackingAnalyticsRoutes);
-// Admin tracking routes are at /admin/tracking
-apiRouter.use('/admin', trackingAnalyticsRoutes);
+// Tracking Analytics (user and admin engagement stats). Mounted once: its routes
+// carry their full paths (/tracking/my-stats, /admin/tracking/..., /settings/tracking).
+// Mounting it under /settings and /admin as well served them at doubled paths
+// (/settings/settings/tracking) and left the real ones answering 404.
+apiRouter.use(trackingAnalyticsRoutes);
 
 // MTP (MSP multi-tenant portal) surface — pairing-key bearer auth only
 // (OpenSpec: mtp-integration). Handshake completes the single-use bind;

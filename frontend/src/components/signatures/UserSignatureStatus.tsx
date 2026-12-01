@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import './UserSignatureStatus.css';
+import { signatureResyncPath } from '../../config/apiPaths';
 
 type AssignmentSource = 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization' | null;
 type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipped';
@@ -144,7 +145,7 @@ const UserSignatureStatus: React.FC<UserSignatureStatusProps> = ({
     setSyncing(true);
     setError(null);
     try {
-      const response = await authFetch(`/api/signatures/users/${userId}/sync`, {
+      const response = await authFetch(signatureResyncPath(userId), {
         method: 'POST',
       });
       const data = await response.json();

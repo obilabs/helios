@@ -27,9 +27,9 @@ const ROUTES_DIR = join(BACKEND_SRC, 'routes');
  * Calls that already point at nothing, found the day this test was written.
  * These are real breakage, not exceptions: `/user` serves only `/me` and
  * `/change-password`, so the whole user-profile screen (profile, password,
- * sessions, 2FA) talks to endpoints that do not exist; `/settings` mounts the
- * tracking ANALYTICS router, so the tracking settings panel 404s; `/training`
- * serves `/content`, not `/courses`.
+ * sessions, 2FA) talks to endpoints that do not exist; `/training` serves
+ * `/content`, not `/courses`. (`/media/upload` and `/settings/tracking` were
+ * fixed on 2026-12-01; the remaining entries are in code no screen imports.)
  *
  * This list is a ratchet, not an amnesty. The build fails if a NEW orphan
  * appears, and fails again if an entry here starts resolving or stops being
@@ -40,9 +40,7 @@ const KNOWN_BROKEN = new Set([
   '/groups',
   '/helpdesk/stats',
   '/helpdesk/tickets',
-  '/media/upload',
   '/organization/domains',
-  '/settings/tracking',
   '/templates',
   '/training/courses',
   '/user/2fa/disable',
@@ -69,6 +67,10 @@ function readMounts(): Array<{ prefix: string; variable: string }> {
   const mounts: Array<{ prefix: string; variable: string }> = [];
   for (const m of src.matchAll(/apiRouter\.use\(\s*'([^']+)'\s*,\s*([A-Za-z0-9_]+)/g)) {
     mounts.push({ prefix: m[1], variable: m[2] });
+  }
+  // A router mounted without a prefix declares its full paths itself.
+  for (const m of src.matchAll(/apiRouter\.use\(\s*([A-Za-z0-9_]+Routes)\s*\)/g)) {
+    mounts.push({ prefix: '', variable: m[1] });
   }
   for (const m of src.matchAll(/app\.use\(\s*'(\/api[^']*)'\s*,\s*([A-Za-z0-9_]+Routes)\s*\)/g)) {
     mounts.push({ prefix: m[1].replace(/^\/api(\/v1)?/, ''), variable: m[2] });
@@ -146,6 +148,20 @@ function readRequestedPaths(): Array<{ path: string; file: string }> {
   return found;
 }
 
+/**
+ * Paths kept in `config/apiPaths.ts` (shared by several screens). Template
+ * parameters become one path segment, which the route regex accepts.
+ */
+function readSharedPaths(): Array<{ path: string; file: string }> {
+  const file = join(FRONTEND_SRC, 'config', 'apiPaths.ts');
+  const src = readFileSync(file, 'utf8');
+  const found: Array<{ path: string; file: string }> = [];
+  for (const m of src.matchAll(/['`](\/api\/[^'`]+)['`]/g)) {
+    found.push({ path: m[1].replace(/\$\{[^}]+\}/g, 'param'), file });
+  }
+  return found;
+}
+
 /** Strip origin, query and the /api or /api/v1 prefix. */
 function normalise(raw: string): string | null {
   let p = raw.trim();
@@ -179,6 +195,15 @@ function shortPath(file: string): string {
 describe('every API path the frontend calls is served by the backend', () => {
   const patterns = buildServedPatterns();
   const requested = readRequestedPaths();
+
+  it('every shared path in config/apiPaths.ts is served', () => {
+    const shared = readSharedPaths();
+    expect(shared.length).toBeGreaterThanOrEqual(4);
+    const missing = shared
+      .map(({ path }) => normalise(path))
+      .filter((p): p is string => p !== null && !patterns.some((re) => re.test(p)));
+    expect(missing).toEqual([]);
+  });
 
   it('found routes and frontend calls to compare', () => {
     expect(patterns.length).toBeGreaterThan(100);

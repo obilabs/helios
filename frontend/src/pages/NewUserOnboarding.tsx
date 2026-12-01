@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import './NewUserOnboarding.css';
 import { authFetch } from '../config/api';
+import { GROUPS_LIST_PATH, peopleListPath } from '../config/apiPaths';
 
 interface OnboardingTemplate {
   id: string;
@@ -143,8 +144,9 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       const [templatesRes, departmentsRes, groupsRes, managersRes] = await Promise.all([
         authFetch('/api/v1/lifecycle/onboarding-templates'),
         authFetch('/api/v1/organization/departments'),
-        authFetch('/api/v1/groups'),
-        authFetch('/api/v1/users?role=manager,admin'),
+        authFetch(GROUPS_LIST_PATH),
+        // Anyone active can be a manager; Helios has no separate manager role.
+        authFetch(peopleListPath()),
       ]);
 
       if (templatesRes.ok) {
@@ -346,9 +348,12 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
               : `Onboarding for ${userData.firstName} ${userData.lastName} has been scheduled.`
             }
           </p>
-          <p className="success-email">
-            A confirmation email will be sent to <strong>{userData.email}</strong>
-          </p>
+          {customizations.sendWelcomeEmail && (
+            <p className="success-email">
+              Helios does not send email yet, so no welcome email was sent. Give {userData.firstName} their
+              sign-in details yourself: open their page and use Reset password.
+            </p>
+          )}
           <div className="success-actions">
             <button className="btn-secondary" onClick={onComplete}>
               Back to Dashboard

@@ -16,6 +16,7 @@ import {
 import { authFetchJson } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { peopleListPath } from '../config/apiPaths';
 
 type RequestType = 'onboard' | 'offboard' | 'transfer';
 type RequestStatus = 'pending' | 'approved' | 'rejected' | 'in_progress' | 'completed' | 'cancelled';
@@ -586,12 +587,12 @@ const NewRequestModal = ({
       try {
         const [deptRes, mgrRes, tplRes] = await Promise.all([
           authFetchJson<{ success: boolean; data: Array<{ id: string; name: string }> }>('/api/v1/organization/departments'),
-          authFetchJson<{ success: boolean; data: Array<{ id: string; first_name: string; last_name: string }> }>('/api/v1/users?role=admin,manager'),
+          authFetchJson<{ success: boolean; data: Array<{ id: string; firstName: string; lastName: string }> }>(peopleListPath()),
           authFetchJson<{ success: boolean; data: Array<{ id: string; name: string }> }>('/api/v1/lifecycle/onboarding-templates?isActive=true'),
         ]);
 
         if (deptRes.success) setDepartments(deptRes.data);
-        if (mgrRes.success) setManagers(mgrRes.data);
+        if (mgrRes.success) setManagers(mgrRes.data.map((m) => ({ id: m.id, first_name: m.firstName, last_name: m.lastName })));
         if (tplRes.success) setTemplates(tplRes.data);
       } catch (error) {
         console.error('Error fetching form data:', error);
