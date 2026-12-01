@@ -8,6 +8,7 @@ import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { serviceResultResponse } from '../utils/response.js';
+import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 
 const router = Router();
 
@@ -261,6 +262,8 @@ router.post('/setup', requireAdmin, [
         // Then the first login activity pull (the last 7 days), so the Login
         // Locations block has data without anyone opening Home.
         syncScheduler.pullLoginActivity(organizationId);
+        // And which features Google granted, so Settings can show it from day one.
+        googleScopeGrants.check(organizationId).catch((): void => undefined);
       });
 
       res.json({
@@ -441,6 +444,39 @@ router.get('/delegation-info', async (req: Request, res: Response) => {
       success: false,
       error: 'Internal server error'
     });
+  }
+});
+
+/**
+ * GET /api/google-workspace/permissions
+ * Which features Google has granted Helios, from the last permission check.
+ * Admin only.
+ */
+router.get('/permissions', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
+    res.json({ success: true, data: await googleScopeGrants.load(organizationId) });
+  } catch (error: any) {
+    logger.error('Failed to load Google permissions', { error: error.message });
+    res.status(500).json({ success: false, error: 'Failed to load Google permissions' });
+  }
+});
+
+/**
+ * POST /api/google-workspace/permissions/check
+ * Ask Google now, one scope at a time, which scopes it granted. Admin only.
+ */
+router.post('/permissions/check', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
+    const status = await googleScopeGrants.check(organizationId);
+    if (!status) return res.status(409).json({ success: false, error: 'Google Workspace is not connected, or the check could not run' });
+    res.json({ success: true, data: status });
+  } catch (error: any) {
+    logger.error('Google permission check failed', { error: error.message });
+    res.status(500).json({ success: false, error: 'Google permission check failed' });
   }
 });
 

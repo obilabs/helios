@@ -92,8 +92,8 @@ Each organization MUST use their own service account for:
 > **Fastest path — use the Helios wizard's pre-filled link.** When you reach the
 > connect wizard (Step 4), its **"Authorize API scopes"** step has a **Copy
 > scopes** button and an **"Open pre-filled authorization"** link that opens the
-> Admin console's Domain-Wide Delegation page with your Client ID **and all 17
-> scopes already filled in** — you just click **Authorize**. The manual steps
+> Admin console's Domain-Wide Delegation page with your Client ID **and the
+> scopes for every feature you left ticked already filled in** — you just click **Authorize**. The manual steps
 > below are the fallback (or use them if you prefer to authorize before opening
 > Helios).
 >
@@ -115,47 +115,71 @@ Each organization MUST use their own service account for:
 1. Click **"Add new"**
 2. Enter details:
    - **Client ID:** Paste the Unique ID from Step 2.5
-   - **OAuth Scopes:** Add **all 17** of these scopes (one per line). You must
-     authorize every scope Helios requests — Domain-Wide Delegation requires an
-     exact match, so omitting any one causes an `unauthorized_client` failure at
-     runtime on the features that need it (Gmail settings, Drive, Calendar,
-     licensing, mobile-device wipe, data transfer):
+   - **OAuth Scopes:** Paste the full list below (one per line). Helios asks for
+     every feature by default, so one paste makes everything work. The Helios
+     setup screen shows the same list grouped by feature, with every feature
+     ticked, and fills in Google's page for you.
+
+     Only **Connect and sync** is required. You can leave any other feature out:
+     Helios asks Google for each feature's scopes on their own, so a feature you
+     leave out stops working and nothing else does. After connecting, Settings >
+     Google Workspace shows which features Google granted and the exact scopes
+     to add for any that are off. You can add them in Google at any time.
      ```
      https://www.googleapis.com/auth/admin.directory.user
-     https://www.googleapis.com/auth/admin.directory.user.security
      https://www.googleapis.com/auth/admin.directory.group
      https://www.googleapis.com/auth/admin.directory.group.member
      https://www.googleapis.com/auth/admin.directory.orgunit
      https://www.googleapis.com/auth/admin.directory.domain
-     https://www.googleapis.com/auth/admin.directory.device.mobile
+     https://www.googleapis.com/auth/admin.directory.user.security
      https://www.googleapis.com/auth/admin.reports.audit.readonly
+     https://www.googleapis.com/auth/cloud-identity.policies.readonly
      https://www.googleapis.com/auth/admin.reports.usage.readonly
-     https://www.googleapis.com/auth/admin.datatransfer
      https://www.googleapis.com/auth/apps.licensing
-     https://www.googleapis.com/auth/calendar
+     https://www.googleapis.com/auth/gmail.settings.basic
+     https://www.googleapis.com/auth/gmail.settings.sharing
+     https://www.googleapis.com/auth/admin.datatransfer
      https://www.googleapis.com/auth/drive
      https://www.googleapis.com/auth/drive.file
      https://www.googleapis.com/auth/drive.readonly
-     https://www.googleapis.com/auth/gmail.settings.basic
-     https://www.googleapis.com/auth/gmail.settings.sharing
-     https://www.googleapis.com/auth/ediscovery
-     https://www.googleapis.com/auth/admin.directory.userschema
+     https://www.googleapis.com/auth/calendar
+     https://www.googleapis.com/auth/admin.directory.device.mobile
      https://www.googleapis.com/auth/admin.directory.resource.calendar.readonly
      https://www.googleapis.com/auth/admin.directory.resource.calendar
+     https://www.googleapis.com/auth/apps.groups.settings
+     https://www.googleapis.com/auth/ediscovery
+     https://www.googleapis.com/auth/admin.directory.userschema
      https://www.googleapis.com/auth/admin.directory.user.readonly
      https://www.googleapis.com/auth/admin.directory.group.readonly
      https://www.googleapis.com/auth/admin.directory.orgunit.readonly
      https://www.googleapis.com/auth/admin.directory.domain.readonly
-     https://www.googleapis.com/auth/apps.groups.settings
-     https://www.googleapis.com/auth/cloud-identity.policies.readonly
      ```
-     > **Source of truth:** this is the full delegation set (`DELEGATION_SCOPES`) from
-     > [`backend/src/config/google-scopes.ts`](../../backend/src/config/google-scopes.ts),
-     > where each scope carries the reason Helios needs it. Authorise all of them once:
-     > the last nine cover optional features (Vault holds, the account-purpose
-     > attribute, calendar rooms and buildings, read-only directory access for the
-     > API relay, and group settings for group scenarios), and Helios only ever requests the ones a given call needs. A test
-     > fails if this list and that file drift apart.
+
+     | Feature | What Helios does with it | Without it | Scopes |
+     |---|---|---|---|
+     | Connect and sync (required) | Users, groups, group members, org units and domains. | Helios cannot connect. | `admin.directory.user`, `admin.directory.group`, `admin.directory.group.member`, `admin.directory.orgunit`, `admin.directory.domain` |
+     | Connected apps and sign-out | Lists connected third-party apps, removes their access, signs people out, backup codes and app passwords. | No connected apps list; offboarding cannot remove app access or sign the person out. | `admin.directory.user.security` |
+     | Activity and audit log | Google's admin and sign-in logs: activity feed, sign-in history, app access requests and decisions. | No activity feed or sign-in history; the app register cannot show requests or decisions. | `admin.reports.audit.readonly` |
+     | App access setting | Reads Google's setting for unconfigured third-party apps. | The app register sees only changes to that setting, not the setting itself. | `cloud-identity.policies.readonly` |
+     | Usage reports | Licence totals: how many licences you have and how many are in use. | Licence totals are not shown. | `admin.reports.usage.readonly` |
+     | Licences | Reads, assigns and removes Google Workspace licences. | No licence view; onboarding and offboarding cannot assign or remove licences. | `apps.licensing` |
+     | Mail settings | Signatures, forwarding, out-of-office replies and mailbox delegation. | No signature management; offboarding cannot forward mail or delegate the mailbox. | `gmail.settings.basic`, `gmail.settings.sharing` |
+     | Hand over Drive and Calendar | Transfers a departing person's Drive files and calendars. | Offboarding cannot hand over Drive files or calendars. | `admin.datatransfer` |
+     | Drive sharing | Finds and removes sharing outside your organisation; stores files Helios creates. | No external sharing audit and no bulk removal of sharing. | `drive`, `drive.file`, `drive.readonly` |
+     | Calendars | Manages people's calendars and their sharing. | Lifecycle actions cannot change calendars or calendar sharing. | `calendar` |
+     | Mobile devices | Lists synced phones and tablets; blocks or wipes them when someone leaves. | No device list; offboarding cannot block or wipe devices. | `admin.directory.device.mobile` |
+     | Rooms and equipment | Buildings, meeting rooms and equipment. | No rooms and equipment page. | `admin.directory.resource.calendar.readonly`, `admin.directory.resource.calendar` |
+     | Group settings | Applies a group's settings when it is created from a scenario. | Groups are created with Google's default settings. | `apps.groups.settings` |
+     | Vault holds | Places a Vault hold before an account is deleted (Business Plus and above). | Offboarding cannot place a Vault hold. | `ediscovery` |
+     | Custom user attributes | Adds Helios fields to the Google user record. | Helios-specific fields stay in Helios only. | `admin.directory.userschema` |
+     | Read-only API relay | Lets the API relay use read-only access for reads. | The API relay cannot narrow reads to read-only. | `admin.directory.user.readonly`, `admin.directory.group.readonly`, `admin.directory.orgunit.readonly`, `admin.directory.domain.readonly` |
+
+     > **Source of truth:** `PERMISSION_FEATURES` in
+     > [`backend/src/config/google-scopes.ts`](../../backend/src/config/google-scopes.ts).
+     > A test fails if the list above and that file drift apart.
+     >
+     > Whoever controls the server Helios runs on controls this access to your
+     > Google Workspace. Keep it private.
 3. Click **"Authorize"**
 
 ## Step 4: Configure in Helios
@@ -195,10 +219,9 @@ The first sync starts by itself.
 **Solution:**
 1. Go back to Google Admin Console
 2. Edit the Domain-Wide Delegation entry
-3. Ensure **all 17 scopes** from Step 3.3 are present — a partial list (e.g. only
-   the directory/reports scopes) authorizes user/group sync but still throws
-   `unauthorized_client` on Gmail settings, Drive, Calendar, licensing,
-   device-wipe, and data-transfer actions
+3. Add the scopes Settings > Google Workspace lists as missing (or every scope
+   from Step 3.3). A feature whose scopes are missing stays off and the rest keep
+   working; **Check now** there confirms what Google granted
 4. Re-authorize
 
 #### ❌ "Connection failed" Error
@@ -301,7 +324,7 @@ Before marking setup as complete, verify:
 - [ ] Service account created with JSON key downloaded
 - [ ] Admin SDK API enabled
 - [ ] Domain-Wide Delegation configured with Client ID
-- [ ] All 17 OAuth scopes added and authorized
+- [ ] OAuth scopes added and authorized (all of Step 3.3, or at least Connect and sync)
 - [ ] Service account uploaded to Helios
 - [ ] Test connection successful
 - [ ] Initial sync completed

@@ -17,7 +17,7 @@ import { assertNotProtectedAdmin } from './admin-protection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
 import { DATA_TRANSFER_APPLICATION_IDS } from '../config/google-application-ids.js';
-import { ADMIN_SDK_CLIENT_SCOPES } from '../config/google-scopes.js';
+import { googleScopesForPaths } from '../config/google-scopes.js';
 
 /** Google's "already there" answers: HTTP 409, or the message says so. */
 function isAlreadyExists(error: any): boolean {
@@ -2079,7 +2079,7 @@ class UserOffboardingService {
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) throw new Error('Admin email not configured');
 
-    const adminClient = this.createAdminClient(credentials, adminEmail);
+    const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/groups', 'admin/directory/v1/groups/{groupKey}/members']);
 
     // Get all groups the user belongs to
     const groupsResponse = await adminClient.groups.list({
@@ -2119,7 +2119,7 @@ class UserOffboardingService {
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) throw new Error('Admin email not configured');
 
-    const adminClient = this.createAdminClient(credentials, adminEmail);
+    const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/users/{userKey}/tokens']);
 
     // Get all tokens
     const tokensResponse = await adminClient.tokens.list({
@@ -2158,7 +2158,7 @@ class UserOffboardingService {
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) throw new Error('Admin email not configured');
 
-    const adminClient = this.createAdminClient(credentials, adminEmail);
+    const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/users/{userKey}/signOut']);
 
     await adminClient.users.signOut({
       userKey: userEmail,
@@ -2185,7 +2185,7 @@ class UserOffboardingService {
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) throw new Error('Admin email not configured');
 
-    const adminClient = this.createAdminClient(credentials, adminEmail);
+    const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/users']);
 
     // Generate a random password
     const newPassword = this.generateRandomPassword();
@@ -2211,7 +2211,7 @@ class UserOffboardingService {
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) throw new Error('Admin email not configured');
 
-    const adminClient = this.createAdminClient(credentials, adminEmail);
+    const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/users']);
 
     await adminClient.users.update({
       userKey: userEmail,
@@ -2304,15 +2304,17 @@ class UserOffboardingService {
     }
   }
 
-  private createAdminClient(credentials: ServiceAccountCredentials, adminEmail: string) {
+  /**
+   * Directory client for one offboarding step, carrying only the scopes the
+   * Google paths it calls need. Each step asks for its own: a workspace that left
+   * out "Connected apps and sign-out" (admin.directory.user.security) loses the
+   * token and sign-out steps, while suspending and leaving groups still work.
+   */
+  private createAdminClient(credentials: ServiceAccountCredentials, adminEmail: string, paths: string[]) {
     const jwtClient = new JWT({
       email: credentials.client_email,
       key: credentials.private_key,
-      // Includes admin.directory.user.security: tokens.list / tokens.delete and
-      // users.signOut are gated on it; without it "revoke OAuth tokens" and
-      // "sign out devices" failed with "insufficient authentication scopes"
-      // (2026-09-08). The contract test pins this set.
-      scopes: ADMIN_SDK_CLIENT_SCOPES.offboarding,
+      scopes: googleScopesForPaths('POST', paths),
       subject: adminEmail,
     });
 

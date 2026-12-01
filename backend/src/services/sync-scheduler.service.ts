@@ -10,6 +10,7 @@ import { fieldDriftService } from './field-drift.service.js';
 import { purposeFromGoogle } from '../lib/account-purpose.js';
 import { loginActivitySync } from './login-activity-sync.service.js';
 import { appAccessActivitySync } from './app-access-activity-sync.service.js';
+import { googleScopeGrants } from './google-scope-grants.service.js';
 
 interface SyncConfig {
   minInterval: number; // Platform minimum in seconds
@@ -95,6 +96,8 @@ export class SyncSchedulerService {
     appAccessActivitySync.pullIfEnabledAndDue(organizationId).catch((error: any) =>
       logger.warn('App access pull failed', { organizationId, reason: error?.message }),
     );
+    // Which features Google has granted Helios, once a day. Never throws.
+    googleScopeGrants.checkIfDue(organizationId).catch((): void => undefined);
     try {
       const ms = await db.query(
         'SELECT 1 FROM ms_credentials WHERE organization_id = $1 AND is_active = true',

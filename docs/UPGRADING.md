@@ -138,6 +138,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Google permissions by feature.** Migration `113_google_scope_grants.sql`
+  adds one table. Helios's Google permissions are now grouped into the
+  features that need them. Only **Connect and sync** (users, groups, group
+  members, org units, domains) is required; every other feature asks Google
+  only for its own scopes, so leaving one out at setup turns off that feature
+  and nothing else. The scope contract moves to v2 (`REQUIRED_SCOPES` is those
+  five scopes; v1 was 17). No install existed, so nobody re-authorises. The
+  connect screen lists every feature ticked by default, with what it does and
+  what is lost without it. Helios now checks which scopes Google granted (one
+  token exchange per scope, no data read) after connecting, once a day and on
+  request; Settings > Google Workspace shows the result and the scopes to add.
+  New admin-only endpoints: `GET /api/v1/google-workspace/permissions` and
+  `POST /api/v1/google-workspace/permissions/check`.
 - **App register: reads the setting for unconfigured apps (preview).** Migration
   `112_app_access_policy_state.sql` adds one table. With the
   `security.app_register` flag on, the hourly app access pull also reads

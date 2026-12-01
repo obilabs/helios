@@ -1,4 +1,5 @@
 import { logger } from '../../../utils/logger.js';
+import { PERMISSION_FEATURES } from '../../../config/google-scopes.js';
 
 /**
  * Help content categories and articles
@@ -116,29 +117,14 @@ To authorize Domain-Wide Delegation, use the connect wizard's "Copy scopes" butt
 3. **Authorize in Google Admin**:
    - Go to admin.google.com
    - Navigate to Security > API Controls > Domain-wide Delegation
-   - Add the Client ID with ALL of the required scopes. The exact, always-current
-     list is shown on the Google Workspace connect screen (Settings > Modules >
-     Google Workspace) and returned by the /api/google-workspace/delegation-info
-     endpoint. Authorizing only a subset causes "unauthorized_client" errors on
-     the features whose scope was omitted (Gmail, Drive, Calendar, licensing,
-     device wipe, data transfer). The full set is:
-     - https://www.googleapis.com/auth/admin.directory.user
-     - https://www.googleapis.com/auth/admin.directory.user.security
-     - https://www.googleapis.com/auth/admin.directory.group
-     - https://www.googleapis.com/auth/admin.directory.group.member
-     - https://www.googleapis.com/auth/admin.directory.orgunit
-     - https://www.googleapis.com/auth/admin.directory.domain
-     - https://www.googleapis.com/auth/admin.directory.device.mobile
-     - https://www.googleapis.com/auth/admin.reports.audit.readonly
-     - https://www.googleapis.com/auth/admin.reports.usage.readonly
-     - https://www.googleapis.com/auth/admin.datatransfer
-     - https://www.googleapis.com/auth/apps.licensing
-     - https://www.googleapis.com/auth/calendar
-     - https://www.googleapis.com/auth/drive
-     - https://www.googleapis.com/auth/drive.file
-     - https://www.googleapis.com/auth/drive.readonly
-     - https://www.googleapis.com/auth/gmail.settings.basic
-     - https://www.googleapis.com/auth/gmail.settings.sharing
+   - Add the Client ID with the scopes for the features you want. The exact,
+     always-current list is shown on the Google Workspace connect screen
+     (Settings > Modules > Google Workspace), grouped by feature with every
+     feature ticked by default, and returned by the
+     /api/google-workspace/delegation-info endpoint. "Connect and sync" is
+     required; leaving another feature out turns off only that feature. The
+     full set, by feature:
+${PERMISSION_FEATURES.map((f) => `     ${f.name}${f.required ? ' (required)' : ''}:\n${f.scopes.map((s) => `       - ${s.scope}`).join('\n')}`).join('\n')}
 
 4. **Configure in Helios**:
    - Go to Settings > Modules > Google Workspace
