@@ -146,7 +146,7 @@ jobs:
                 'onboarding_requests','relay_config','relay_rules',
                 'group_scenarios','group_scenario_builtin_state',
                 'app_access_events','app_access_pull_state',
-                'app_access_policy_state','google_scope_grants'
+                'app_access_policy_state','google_scope_grants','google_api_status'
               ]) AS t
              WHERE NOT EXISTS (
                SELECT 1 FROM information_schema.tables WHERE table_name = t);

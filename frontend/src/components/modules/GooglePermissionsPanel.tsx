@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Check, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { authFetch } from '../../config/api';
-import { grantStatusText, shortScope, type PermissionStatus } from './googlePermissions';
+import { grantStatusText, isOff, permissionSummary, shortScope, type PermissionStatus } from './googlePermissions';
 import './GooglePermissions.css';
 
 const DWD_URL = 'https://admin.google.com/ac/owl/domainwidedelegation';
@@ -55,7 +55,7 @@ export function GooglePermissionsPanel() {
     }
   };
 
-  const off = status?.features.filter((f) => f.status === 'missing') ?? [];
+  const missingPermissions = status?.missing.length ?? 0;
 
   return (
     <section className="gperm-panel" aria-label="Google permissions">
@@ -70,13 +70,10 @@ export function GooglePermissionsPanel() {
       {status && (
         <>
           <p className="gperm-summary" role="status">
-            {status.checkedAt === null
-              ? 'Not checked yet. Helios checks each permission with Google after connecting and once a day.'
-              : off.length === 0
-                ? `Every feature Helios has is on. Checked ${new Date(status.checkedAt).toLocaleString()}.`
-                : `${off.length} ${off.length === 1 ? 'feature is' : 'features are'} off because Google has not granted ${status.missing.length === 1 ? 'a permission' : 'some permissions'}. Checked ${new Date(status.checkedAt).toLocaleString()}.`}
+            {permissionSummary(status)}
+            {status.checkedAt !== null && ` Checked ${new Date(status.checkedAt).toLocaleString()}.`}
           </p>
-          {off.length > 0 && (
+          {missingPermissions > 0 && (
             <div className="gperm-actions">
               <button type="button" className="btn btn-secondary" onClick={copyMissing}>
                 {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
@@ -87,31 +84,41 @@ export function GooglePermissionsPanel() {
               </a>
             </div>
           )}
+          {status.enableApisLink && (
+            <div className="gperm-actions">
+              <a className="btn btn-secondary" href={status.enableApisLink} target="_blank" rel="noopener noreferrer">
+                Turn on {status.apisOff.length === 1 ? status.apisOff[0].name : `${status.apisOff.length} APIs`} in Google Cloud <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
+          )}
           <ul className="gperm-list">
             {status.features.map((f) => (
-              <li key={f.id} className={`gperm-item${f.status === 'missing' ? ' is-off' : ''}`}>
+              <li key={f.id} className={`gperm-item${isOff(f) ? ' is-off' : ''}`}>
                 <div className="gperm-body">
                   <span className="gperm-name">
                     {f.name}
-                    <span className={`gperm-badge${f.status === 'granted' ? ' is-on' : f.status === 'missing' ? ' is-off' : ''}`}>
+                    <span className={`gperm-badge${f.status === 'granted' ? ' is-on' : isOff(f) ? ' is-off' : ''}`}>
                       {grantStatusText(f)}
                     </span>
                     {f.required && <span className="gperm-badge">Required</span>}
                   </span>
                   <span className="gperm-does">{f.does}</span>
-                  {f.status === 'missing' && f.withoutIt && <span className="gperm-note">Without it: {f.withoutIt}</span>}
+                  {isOff(f) && f.withoutIt && <span className="gperm-note">Without it: {f.withoutIt}</span>}
                   {f.status === 'missing' && (
                     <span className="gperm-scopes">Add in Google: {f.missing.join(', ')}</span>
                   )}
-                  {f.status !== 'missing' && (
-                    <span className="gperm-scopes">{f.scopes.map((s) => shortScope(s.scope)).join(', ')}</span>
+                  {f.api?.enabled === false && (
+                    <span className="gperm-scopes">Turn on in Google Cloud: {f.api.name}</span>
+                  )}
+                  {f.status !== 'missing' && f.status !== 'api_off' && (
+                    <span className="gperm-scopes">{f.scopes.map((s) => shortScope(s.scope)).join(', ')} · {f.api?.name}</span>
                   )}
                 </div>
               </li>
             ))}
           </ul>
           <p className="gperm-summary gperm-note">
-            Google can take a few minutes to apply a change to these permissions. Check again after adding one.
+            Google can take a few minutes to apply a change to a permission or an API. Check again after changing one.
             Whoever controls the server Helios runs on controls this access, so keep it private.
           </p>
         </>

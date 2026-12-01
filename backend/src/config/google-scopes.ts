@@ -26,6 +26,31 @@ export interface ScopeDetail {
   reason: string
 }
 
+/** A Google API that must be turned on in the service account's Cloud project. */
+export interface GoogleApi {
+  /** Google's service name, as the Cloud console and its enable link use it. */
+  id: string
+  /** The name the Cloud console's API library shows. */
+  name: string
+}
+
+/**
+ * The APIs Helios calls. A permission granted in domain-wide delegation does
+ * nothing while its API is off in the Cloud project: the call fails with
+ * SERVICE_DISABLED. Reports, data transfer, devices, rooms and custom
+ * attributes are all part of the Admin SDK API.
+ */
+export const GOOGLE_APIS = {
+  admin: { id: 'admin.googleapis.com', name: 'Admin SDK API' },
+  cloudIdentity: { id: 'cloudidentity.googleapis.com', name: 'Cloud Identity API' },
+  licensing: { id: 'licensing.googleapis.com', name: 'Enterprise License Manager API' },
+  gmail: { id: 'gmail.googleapis.com', name: 'Gmail API' },
+  drive: { id: 'drive.googleapis.com', name: 'Google Drive API' },
+  calendar: { id: 'calendar-json.googleapis.com', name: 'Google Calendar API' },
+  groupsSettings: { id: 'groupssettings.googleapis.com', name: 'Groups Settings API' },
+  vault: { id: 'vault.googleapis.com', name: 'Google Vault API' },
+} as const satisfies Record<string, GoogleApi>
+
 export interface PermissionFeature {
   id: string
   name: string
@@ -34,6 +59,8 @@ export interface PermissionFeature {
   /** What stops working if the feature is left out. Null for the required group. */
   withoutIt: string | null
   required: boolean
+  /** The Google API this feature calls; it must be on in the Cloud project. */
+  api: GoogleApi
   scopes: ScopeDetail[]
 }
 
@@ -50,6 +77,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Reads and manages users, groups, group members, org units and domains. This is what connecting Helios to Google needs.',
     withoutIt: null,
     required: true,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.directory.user`, reason: 'Read and manage Workspace users (create, suspend, offboard).' },
       { scope: `${A}admin.directory.group`, reason: 'Read and manage groups.' },
@@ -64,6 +92,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Lists the third-party apps people have connected, removes an app\'s access, signs people out of their sessions, and manages 2-step verification backup codes and app passwords.',
     withoutIt: 'The connected apps list stays empty, and offboarding cannot remove app access or sign the person out.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.directory.user.security`, reason: 'Read and remove app access, sign users out, manage backup codes and app passwords.' },
     ],
@@ -74,6 +103,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: "Reads Google's admin and sign-in logs: the activity feed, sign-in history, and app access requests and decisions for the app register.",
     withoutIt: 'No activity feed, no sign-in history, and the app register cannot show requests or decisions.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.reports.audit.readonly`, reason: 'Read the admin audit log (activity feed and compliance evidence).' },
     ],
@@ -84,6 +114,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: "Reads Google's setting for third-party apps no admin has configured, so the app register can say whether any app can connect.",
     withoutIt: 'The app register can only see changes to that setting in the audit log, not the setting itself.',
     required: false,
+    api: GOOGLE_APIS.cloudIdentity,
     scopes: [
       { scope: `${A}cloud-identity.policies.readonly`, reason: "Read Google's setting for third-party apps no admin has configured, so the app register can say whether any app can connect." },
     ],
@@ -94,6 +125,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: "Reads Google's usage reports. Helios uses them for licence totals: how many licences you have and how many are in use.",
     withoutIt: 'Licence totals are not shown.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.reports.usage.readonly`, reason: 'Read usage reports (licence totals).' },
     ],
@@ -104,6 +136,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Reads who holds which Google Workspace licence, and assigns or removes licences.',
     withoutIt: 'No licence view, and onboarding and offboarding cannot assign or remove licences.',
     required: false,
+    api: GOOGLE_APIS.licensing,
     scopes: [
       { scope: `${A}apps.licensing`, reason: 'Read and assign Workspace licenses.' },
     ],
@@ -114,6 +147,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Manages email signatures, forwarding, out-of-office replies and mailbox delegation.',
     withoutIt: 'No signature management, and offboarding cannot forward mail or give someone access to the mailbox.',
     required: false,
+    api: GOOGLE_APIS.gmail,
     scopes: [
       { scope: `${A}gmail.settings.basic`, reason: 'Read and apply Gmail settings (forwarding, vacation replies, signatures).' },
       { scope: `${A}gmail.settings.sharing`, reason: 'Manage mailbox delegation and sending addresses.' },
@@ -125,6 +159,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: "Transfers a departing person's Drive files and calendars to someone else.",
     withoutIt: 'Offboarding cannot hand over Drive files or calendars.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.datatransfer`, reason: "Transfer a departing user's Drive and Calendar data during offboarding." },
     ],
@@ -135,6 +170,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Finds files shared outside your organisation and removes that sharing, and stores files Helios creates.',
     withoutIt: 'No external sharing audit and no bulk removal of sharing.',
     required: false,
+    api: GOOGLE_APIS.drive,
     scopes: [
       { scope: `${A}drive`, reason: 'External-sharing audit and bulk-revoke of Drive permissions.' },
       { scope: `${A}drive.file`, reason: 'Access files Helios itself creates.' },
@@ -147,6 +183,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: "Manages people's calendars and their sharing, for example handing a calendar over when someone leaves.",
     withoutIt: 'Lifecycle actions cannot change calendars or calendar sharing.',
     required: false,
+    api: GOOGLE_APIS.calendar,
     scopes: [
       { scope: `${A}calendar`, reason: 'Manage calendars and their sharing (hand-off during lifecycle actions). Rooms and equipment need the separate calendar-resource scope.' },
     ],
@@ -157,6 +194,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Lists the phones and tablets that sync with Google Workspace, and blocks or wipes them when someone leaves.',
     withoutIt: 'No device list, and offboarding cannot block or wipe devices.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.directory.device.mobile`, reason: 'View and act on mobile devices during offboarding.' },
     ],
@@ -167,6 +205,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Lists, creates and changes buildings, meeting rooms and equipment.',
     withoutIt: 'No rooms and equipment page.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.directory.resource.calendar.readonly`, reason: 'List buildings, rooms and equipment (calendar resources).' },
       { scope: `${A}admin.directory.resource.calendar`, reason: 'Create, update and delete buildings, rooms and equipment through the API.' },
@@ -178,6 +217,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Applies and checks a group\'s settings (who can post, moderation, replies, Collaborative Inbox) when a group is created from a scenario.',
     withoutIt: 'Groups are still created, but their settings are left at Google\'s defaults.',
     required: false,
+    api: GOOGLE_APIS.groupsSettings,
     scopes: [
       { scope: `${A}apps.groups.settings`, reason: 'Apply and verify group settings when a group is created from a scenario (who can post, moderation, replies, Collaborative Inbox).' },
     ],
@@ -188,6 +228,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: "Places a Google Vault hold to keep a departing person's mail and files before the account is deleted (Business Plus and above).",
     withoutIt: 'Offboarding cannot place a Vault hold.',
     required: false,
+    api: GOOGLE_APIS.vault,
     scopes: [
       { scope: `${A}ediscovery`, reason: "Create Google Vault holds to preserve a departing user's Mail and Drive before deletion (Business Plus and above)." },
     ],
@@ -198,6 +239,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: 'Adds Helios fields, such as account purpose, to the Google user record.',
     withoutIt: 'Helios-specific fields are kept in Helios only.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.directory.userschema`, reason: 'Define custom user attributes (schemas) so Helios-specific fields can be stored on the Google user record.' },
     ],
@@ -211,6 +253,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     does: "Lets the API relay (Settings > Security) use read-only access for reads, so a tool connected through Helios can look but not change.",
     withoutIt: 'The API relay cannot narrow reads to read-only access.',
     required: false,
+    api: GOOGLE_APIS.admin,
     scopes: [
       { scope: `${A}admin.directory.user.readonly`, reason: 'API relay: read-only tokens for user reads.' },
       { scope: `${A}admin.directory.group.readonly`, reason: 'API relay: read-only tokens for group reads.' },
@@ -248,6 +291,20 @@ export const OPTIONAL_SCOPE_DETAILS: ScopeDetail[] = PERMISSION_FEATURES.filter(
 export const DELEGATION_SCOPE_DETAILS: ScopeDetail[] = PERMISSION_FEATURES.flatMap((f) => f.scopes)
 export const DELEGATION_SCOPES: string[] = DELEGATION_SCOPE_DETAILS.map((s) => s.scope)
 export const DELEGATION_SCOPES_CSV: string = DELEGATION_SCOPES.join(',')
+
+/** Every API Helios can call, once each, in feature order. */
+export const GOOGLE_API_LIST: GoogleApi[] = PERMISSION_FEATURES
+  .map((f) => f.api)
+  .filter((api, i, all) => all.findIndex((x) => x.id === api.id) === i)
+
+/**
+ * Google's page that turns on several APIs at once in a Cloud project. With the
+ * project id it opens on that project; without it, Google asks which one.
+ */
+export function enableApisLink(apiIds: string[], projectId?: string | null): string {
+  const project = projectId ? `&project=${encodeURIComponent(projectId)}` : ''
+  return `https://console.cloud.google.com/flows/enableapi?apiid=${apiIds.map(encodeURIComponent).join(',')}${project}`
+}
 
 // ---------------------------------------------------------------------------
 // Scope contract v2 (2026-12-01) and per-call minting.

@@ -138,6 +138,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Google APIs by feature.** Migration `114_google_api_status.sql` adds one
+  table. A permission granted in domain-wide delegation does nothing while its
+  Google API is off in the service account's Cloud project, and the token check
+  cannot tell. The permission check now also makes one small read per API (at
+  most one record, discarded) and records whether Google says the API is turned
+  off. Settings > Google Workspace shows a feature as off when its API is off,
+  with one link that turns on every API that is off. The connect screen has the
+  same link for the ticked features. The permissions endpoint adds `apisOff`,
+  `projectId` and `enableApisLink`, and each feature's `api`.
 - **Google permissions by feature.** Migration `113_google_scope_grants.sql`
   adds one table. Helios's Google permissions are now grouped into the
   features that need them. Only **Connect and sync** (users, groups, group

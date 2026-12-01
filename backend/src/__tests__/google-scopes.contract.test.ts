@@ -24,6 +24,9 @@ import {
   SCOPE_CONTRACT_VERSION,
   ADMIN_SDK_CLIENT_SCOPES,
   PERMISSION_FEATURES,
+  GOOGLE_APIS,
+  GOOGLE_API_LIST,
+  enableApisLink,
   googleScopesForPath,
   googleScopesForPaths,
   normaliseGooglePath,
@@ -268,7 +271,17 @@ describe('permissions by feature (2026-12-01)', () => {
       if (f.required) expect(f.withoutIt).toBeNull();
       else expect((f.withoutIt ?? '').length).toBeGreaterThan(10);
       for (const s of f.scopes) expect(s.reason.length).toBeGreaterThan(10);
+      expect(Object.values(GOOGLE_APIS).map((a) => a.id)).toContain(f.api.id);
     }
+  });
+
+  it('one link turns on every API Helios calls', () => {
+    expect(GOOGLE_API_LIST.map((a) => a.id)).toEqual([
+      'admin.googleapis.com', 'cloudidentity.googleapis.com', 'licensing.googleapis.com', 'gmail.googleapis.com',
+      'drive.googleapis.com', 'calendar-json.googleapis.com', 'groupssettings.googleapis.com', 'vault.googleapis.com',
+    ]);
+    expect(enableApisLink(['admin.googleapis.com', 'vault.googleapis.com'], 'my-project'))
+      .toBe('https://console.cloud.google.com/flows/enableapi?apiid=admin.googleapis.com,vault.googleapis.com&project=my-project');
   });
 
   it('no path mixes two optional features in one token (one left out would stop the other)', () => {

@@ -32,22 +32,32 @@ Each organization MUST use their own service account for:
 5. Wait for project creation (~30 seconds)
 
 ### 1.3 Enable Required APIs
-1. Go to **"APIs & Services"** > **"Library"**
-2. Search and enable **all** of these APIs. Each backs one or more of the scopes
-   in Step 3.3 — if an API is disabled, the features that use its scopes fail at
-   runtime even though the scope was authorized:
-   - **Admin SDK API** — directory, reports (audit), data-transfer, and device scopes
-   - **Enterprise License Manager API** — `apps.licensing` (license assignment)
-   - **Gmail API** — `gmail.settings.basic` / `gmail.settings.sharing` (signatures, delegation, forwarding)
-   - **Google Drive API** — `drive`, `drive.file`, `drive.readonly` (external-sharing audit, file access)
-   - **Google Calendar API** — `calendar` (calendar resource management and hand-off)
-   - **Groups Settings API** — `apps.groups.settings` (optional: apply and verify group settings when a group is created from a scenario)
-   - **Cloud Identity API** — `cloud-identity.policies.readonly` (optional: read the setting for third-party apps no admin has configured, for the app register)
-3. Click **"Enable"** for each API
+A permission granted in Step 3 does nothing while its Google API is turned off
+in this project: the feature fails even though the permission is there. Turn
+them all on at once with this link (pick your project if Google asks, then
+click **Enable**):
 
-> **Note:** the Admin Reports and Data Transfer capabilities are part of the
-> **Admin SDK API** — enabling Admin SDK covers `admin.reports.*` and
-> `admin.datatransfer`; there is no separate API to enable for those.
+https://console.cloud.google.com/flows/enableapi?apiid=admin.googleapis.com,cloudidentity.googleapis.com,licensing.googleapis.com,gmail.googleapis.com,drive.googleapis.com,calendar-json.googleapis.com,groupssettings.googleapis.com,vault.googleapis.com
+
+The Helios setup screen shows the same link with your project filled in, for
+only the features you keep ticked. The APIs, and the features that need them:
+
+| API | Features |
+|---|---|
+| **Admin SDK API** | Connect and sync, connected apps and sign-out, activity and audit log, usage reports, Drive and Calendar hand-over (data transfer), mobile devices, rooms and equipment, custom user attributes, read-only API relay |
+| **Cloud Identity API** | App access setting |
+| **Enterprise License Manager API** | Licences |
+| **Gmail API** | Mail settings |
+| **Google Drive API** | Drive sharing |
+| **Google Calendar API** | Calendars |
+| **Groups Settings API** | Group settings |
+| **Google Vault API** | Vault holds |
+
+After connecting, Settings > Google Workspace checks each API (one small read
+per API, nothing stored) and shows any that are off, with a link to turn them on.
+
+> **Source of truth:** the `api` of each feature in `PERMISSION_FEATURES`
+> ([`backend/src/config/google-scopes.ts`](../../backend/src/config/google-scopes.ts)).
 
 ## Step 2: Create Service Account
 

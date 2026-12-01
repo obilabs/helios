@@ -3,7 +3,7 @@ import { Check, CheckCircle, FileUp, AlertTriangle, Copy, ExternalLink, HelpCirc
 import { authFetch } from '../../config/api';
 import { HelpWidget } from '../ai/HelpWidget';
 import { PermissionPicker } from './PermissionPicker';
-import { defaultSelection, delegationLink, selectedScopes, selectionSummary, type PermissionFeature } from './googlePermissions';
+import { defaultSelection, delegationLink, enableApisLink, selectedApis, selectedScopes, selectionSummary, type PermissionFeature } from './googlePermissions';
 import './GoogleWorkspaceWizard.css';
 
 interface DelegationInfo {
@@ -422,6 +422,21 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                       </a>
                     )}
                   </div>
+                  <h4 style={{ margin: '12px 0 4px' }}>Turn on Google&apos;s APIs</h4>
+                  <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--color-text-secondary)' }}>
+                    Each feature also needs its Google API turned on in your Google Cloud project, or it fails even with the
+                    permission. This opens Google&apos;s page with every API for the features ticked above
+                    ({selectedApis(delegationInfo.features, selectedFeatures).map((a) => a.name).join(', ')}). Click Enable there.
+                  </p>
+                  <a
+                    href={enableApisLink(selectedApis(delegationInfo.features, selectedFeatures).map((a) => a.id), serviceAccountData?.project_id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', color: '#374151', textDecoration: 'none', fontSize: 13 }}
+                  >
+                    <ExternalLink size={15} />
+                    Turn on the APIs in Google Cloud
+                  </a>
                 </div>
               )}
             </div>

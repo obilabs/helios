@@ -3,11 +3,12 @@
  * grant check (google_scope_grants). Pure: the caller supplies the catalogue
  * and the stored answers.
  *
- * A feature is on only when every one of its scopes was granted. A scope the
- * check could not answer is never counted as granted; a feature with no check
- * yet reads "not checked", never "on".
+ * A feature is on only when every one of its scopes was granted AND its Google
+ * API is turned on in the Cloud project (google_api_status): a granted scope
+ * whose API is off still fails. Anything the check could not answer is never
+ * counted as on; a feature with no check yet reads "not checked", never "on".
  */
-import type { PermissionFeature } from '../config/google-scopes.js';
+import { enableApisLink, type GoogleApi, type PermissionFeature } from '../config/google-scopes.js';
 
 export interface ScopeGrant {
   scope: string;
@@ -17,7 +18,17 @@ export interface ScopeGrant {
   checkedAt: string;
 }
 
-export type FeatureGrantStatus = 'granted' | 'missing' | 'unknown' | 'not_checked';
+/** Whether one Google API answered as turned on in the Cloud project. */
+export interface ApiState {
+  api: string;
+  /** true: the API answered; false: Google said it is turned off; null: could not tell. */
+  enabled: boolean | null;
+  error: string | null;
+  checkedAt: string;
+}
+
+/** `api_off`: every permission is granted but the feature's Google API is turned off. */
+export type FeatureGrantStatus = 'granted' | 'missing' | 'api_off' | 'unknown' | 'not_checked';
 
 export interface FeaturePermissionStatus {
   id: string;
@@ -29,6 +40,8 @@ export interface FeaturePermissionStatus {
   scopes: Array<{ scope: string; reason: string; granted: boolean | null }>;
   /** Scopes Google refused: what the admin needs to add. */
   missing: string[];
+  /** The feature's Google API; `checked` is false until the API check has run. */
+  api: GoogleApi & { enabled: boolean | null; checked: boolean };
 }
 
 export interface PermissionStatus {
@@ -37,27 +50,49 @@ export interface PermissionStatus {
   checkedAt: string | null;
   /** Every scope Google refused, in catalogue order: one list to paste into Google. */
   missing: string[];
+  /** APIs Google said are turned off, once each, in catalogue order. */
+  apisOff: GoogleApi[];
+  /** The service account's Cloud project, when Helios has the key. */
+  projectId: string | null;
+  /** Google's page that turns on every API in `apisOff` at once; null when none is off. */
+  enableApisLink: string | null;
 }
 
-export function buildPermissionStatus(catalogue: PermissionFeature[], grants: ScopeGrant[]): PermissionStatus {
+export function buildPermissionStatus(
+  catalogue: PermissionFeature[],
+  grants: ScopeGrant[],
+  apiStates: ApiState[] = [],
+  projectId: string | null = null,
+): PermissionStatus {
   const byScope = new Map(grants.map((g) => [g.scope, g]));
+  const byApi = new Map(apiStates.map((a) => [a.api, a]));
   const features = catalogue.map((f): FeaturePermissionStatus => {
     const scopes = f.scopes.map((s) => ({ scope: s.scope, reason: s.reason, granted: byScope.get(s.scope)?.granted ?? null }));
-    const checked = f.scopes.every((s) => byScope.has(s.scope));
+    const apiState = byApi.get(f.api.id);
+    const api = { id: f.api.id, name: f.api.name, enabled: apiState?.enabled ?? null, checked: apiState !== undefined };
+    const checked = f.scopes.every((s) => byScope.has(s.scope)) && api.checked;
     const missing = scopes.filter((s) => s.granted === false).map((s) => s.scope);
     let status: FeatureGrantStatus;
-    if (!checked) status = 'not_checked';
-    else if (missing.length > 0) status = 'missing';
-    else if (scopes.some((s) => s.granted !== true)) status = 'unknown';
+    if (missing.length > 0) status = 'missing';
+    else if (api.enabled === false) status = 'api_off';
+    else if (!checked) status = 'not_checked';
+    else if (scopes.some((s) => s.granted !== true) || api.enabled !== true) status = 'unknown';
     else status = 'granted';
-    return { id: f.id, name: f.name, does: f.does, withoutIt: f.withoutIt, required: f.required, status, scopes, missing };
+    return { id: f.id, name: f.name, does: f.does, withoutIt: f.withoutIt, required: f.required, status, scopes, missing, api };
   });
   const known = catalogue.flatMap((f) => f.scopes.map((s) => s.scope));
   const times = grants.filter((g) => known.includes(g.scope)).map((g) => g.checkedAt).sort();
+  const apisOff = features
+    .filter((f) => f.api.enabled === false)
+    .map((f) => ({ id: f.api.id, name: f.api.name }))
+    .filter((api, i, all) => all.findIndex((x) => x.id === api.id) === i);
   return {
     features,
     checkedAt: times.length > 0 ? times[0] : null,
     missing: features.flatMap((f) => f.missing),
+    apisOff,
+    projectId,
+    enableApisLink: apisOff.length > 0 ? enableApisLink(apisOff.map((a) => a.id), projectId) : null,
   };
 }
 
@@ -72,4 +107,30 @@ export function classifyGrantError(error: unknown): { granted: false | null; err
     return { granted: false, error: message.slice(0, 500) };
   }
   return { granted: null, error: message.slice(0, 500) };
+}
+
+/**
+ * Google's answer to one small request to an API: on, turned off, or unknown.
+ * Any answer from the API itself (even "not found" or "no access") means it is
+ * on; only SERVICE_DISABLED / accessNotConfigured means it is turned off.
+ */
+export function classifyApiError(error: unknown): { enabled: boolean | null; error: string | null } {
+  const e = error as any;
+  const httpStatus = e?.response?.status;
+  const body = e?.response?.data;
+  const err = body?.error;
+  // A token-exchange refusal (an OAuth error string) never reached the API.
+  if (typeof err === 'string') {
+    return { enabled: null, error: [err, body?.error_description].filter(Boolean).join(': ').slice(0, 500) };
+  }
+  const message = String((err && typeof err === 'object' ? err.message : undefined) ?? e?.message ?? error);
+  const reasons = [
+    ...((err?.errors ?? []) as any[]).map((x) => x?.reason),
+    ...((err?.details ?? []) as any[]).map((x) => x?.reason),
+  ].filter(Boolean);
+  if (reasons.includes('SERVICE_DISABLED') || reasons.includes('accessNotConfigured') || /has not been used in project|it is disabled/i.test(message)) {
+    return { enabled: false, error: message.slice(0, 500) };
+  }
+  if (typeof httpStatus === 'number') return { enabled: true, error: null };
+  return { enabled: null, error: message.slice(0, 500) };
 }
