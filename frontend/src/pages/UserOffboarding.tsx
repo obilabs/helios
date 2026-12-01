@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../config/api';
 import './UserOffboarding.css';
+import { formatDateOnly } from '../utils/dateOnly';
 
 interface User {
   id: string;
@@ -916,7 +917,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                   />
                   <div className="radio-content">
                     <span className="radio-title">Execute on last day</span>
-                    <span className="radio-description">Run on {new Date(customization.lastDay).toLocaleDateString()}</span>
+                    <span className="radio-description">Run on {formatDateOnly(customization.lastDay)}</span>
                   </div>
                 </label>
                 <label className="radio-label">
@@ -1009,7 +1010,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                   </div>
                   <div className="summary-row">
                     <span className="label">Last Day</span>
-                    <span className="value">{new Date(customization.lastDay).toLocaleDateString()}</span>
+                    <span className="value">{formatDateOnly(customization.lastDay)}</span>
                   </div>
                   <div className="summary-row">
                     <span className="label">Schedule</span>
@@ -1017,7 +1018,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                       {customization.scheduleFor === 'now'
                         ? 'Execute immediately'
                         : customization.scheduleFor === 'last_day'
-                          ? `On ${new Date(customization.lastDay).toLocaleDateString()}`
+                          ? `On ${formatDateOnly(customization.lastDay)}`
                           : `On ${new Date(customization.customScheduleDate).toLocaleDateString()}`
                       }
                     </span>

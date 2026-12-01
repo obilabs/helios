@@ -17,6 +17,7 @@ import { authFetchJson } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { peopleListPath } from '../config/apiPaths';
+import { formatDateOnly } from '../utils/dateOnly';
 
 type RequestType = 'onboard' | 'offboard' | 'transfer';
 type RequestStatus = 'pending' | 'approved' | 'rejected' | 'in_progress' | 'completed' | 'cancelled';
@@ -349,9 +350,9 @@ export const RequestsPage = () => {
                     <div className="flex items-center gap-1">
                       <Calendar size={14} />
                       {request.start_date
-                        ? new Date(request.start_date).toLocaleDateString()
+                        ? formatDateOnly(request.start_date)
                         : request.end_date
-                          ? new Date(request.end_date).toLocaleDateString()
+                          ? formatDateOnly(request.end_date)
                           : 'No date'}
                     </div>
                     <div className="text-xs text-gray-400 mt-0.5">
@@ -867,7 +868,7 @@ const RequestDetailModal = ({
                 {request.request_type === 'offboard' ? 'Last Day' : 'Start Date'}
               </label>
               <div className="mt-1 text-sm text-gray-900">
-                {request.start_date ? new Date(request.start_date).toLocaleDateString() : 'Not set'}
+                {request.start_date ? formatDateOnly(request.start_date) : 'Not set'}
               </div>
             </div>
             <div>
@@ -950,7 +951,7 @@ const RequestDetailModal = ({
                             {task.due_date && (
                               <>
                                 <span>•</span>
-                                <span>Due: {new Date(task.due_date).toLocaleDateString()}</span>
+                                <span>Due: {formatDateOnly(task.due_date)}</span>
                               </>
                             )}
                           </div>

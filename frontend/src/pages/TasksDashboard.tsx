@@ -19,6 +19,7 @@ import { authFetch } from '../config/api';
 import TaskCard from '../components/lifecycle/TaskCard';
 import TaskDetailModal from '../components/lifecycle/TaskDetailModal';
 import './TasksDashboard.css';
+import { isPastDateOnly, todayDateOnly, dateOnly } from '../utils/dateOnly';
 
 interface Task {
   id: string;
@@ -81,8 +82,7 @@ const TasksDashboard: React.FC = () => {
 
           // Filter overdue if needed
           if (filter === 'overdue') {
-            const today = new Date().toISOString().split('T')[0];
-            taskList = taskList.filter((t: Task) => t.due_date && t.due_date < today);
+            taskList = taskList.filter((t: Task) => isPastDateOnly(t.due_date));
           }
 
           setTasks(taskList);
@@ -100,7 +100,9 @@ const TasksDashboard: React.FC = () => {
       if (response.ok) {
         const data = await response.json();
         if (data.success) {
-          setCounts(data.data.taskCounts || counts);
+          // The route sends them as data.tasks; reading data.taskCounts kept
+          // every counter at 0.
+          setCounts({ ...counts, ...(data.data.tasks || data.data.taskCounts || {}) });
         }
       }
     } catch (error) {
@@ -190,16 +192,15 @@ const TasksDashboard: React.FC = () => {
   const groupedTasks = {
     overdue: filteredTasks.filter((t) => {
       if (!t.due_date || t.status === 'completed') return false;
-      return t.due_date < new Date().toISOString().split('T')[0];
+      return isPastDateOnly(t.due_date);
     }),
     today: filteredTasks.filter((t) => {
       if (!t.due_date) return false;
-      return t.due_date === new Date().toISOString().split('T')[0];
+      return dateOnly(t.due_date) === todayDateOnly();
     }),
     upcoming: filteredTasks.filter((t) => {
       if (!t.due_date) return false;
-      const today = new Date().toISOString().split('T')[0];
-      return t.due_date > today && t.status !== 'completed';
+      return (dateOnly(t.due_date) ?? '') > todayDateOnly() && t.status !== 'completed';
     }),
     noDueDate: filteredTasks.filter((t) => !t.due_date && t.status !== 'completed'),
     completed: filteredTasks.filter((t) => t.status === 'completed'),

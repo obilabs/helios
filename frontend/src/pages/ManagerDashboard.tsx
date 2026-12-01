@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { API_URL } from '../config/api';
 import './ManagerDashboard.css';
+import { formatDateOnly, isPastDateOnly, daysUntilDateOnly } from '../utils/dateOnly';
 
 // Types
 interface TeamOnboarding {
@@ -137,20 +138,15 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
   };
 
   const formatDate = (dateStr: string | null): string => {
-    if (!dateStr) return 'TBD';
-    const date = new Date(dateStr);
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return formatDateOnly(dateStr, { month: 'short', day: 'numeric', year: 'numeric' }, 'TBD');
   };
 
   const getDaysUntil = (dateStr: string): number => {
-    const date = new Date(dateStr);
-    const now = new Date();
-    return Math.ceil((date.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    return daysUntilDateOnly(dateStr) ?? 0;
   };
 
   const isOverdue = (dateStr: string | null): boolean => {
-    if (!dateStr) return false;
-    return new Date(dateStr) < new Date();
+    return isPastDateOnly(dateStr);
   };
 
   const getProgressColor = (percentage: number): string => {

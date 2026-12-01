@@ -17,6 +17,7 @@ import {
   PlayCircle,
 } from 'lucide-react';
 import './TaskCard.css';
+import { formatDateOnly, isPastDateOnly, todayDateOnly, dateOnly, daysUntilDateOnly } from '../../utils/dateOnly';
 
 interface Task {
   id: string;
@@ -72,35 +73,19 @@ const TaskCard: React.FC<TaskCardProps> = ({
   onStart,
   onClick,
 }) => {
-  const isOverdue = task.due_date && task.status !== 'completed' &&
-    task.due_date < new Date().toISOString().split('T')[0];
+  const isOverdue = task.status !== 'completed' && isPastDateOnly(task.due_date);
 
-  const isToday = task.due_date === new Date().toISOString().split('T')[0];
+  const isToday = dateOnly(task.due_date) === todayDateOnly();
 
   const formatDate = (dateStr: string): string => {
-    const date = new Date(dateStr);
-    const today = new Date();
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    if (dateStr === today.toISOString().split('T')[0]) {
-      return 'Today';
-    }
-    if (dateStr === tomorrow.toISOString().split('T')[0]) {
-      return 'Tomorrow';
-    }
-
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    });
+    const days = daysUntilDateOnly(dateStr);
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Tomorrow';
+    return formatDateOnly(dateStr, { month: 'short', day: 'numeric' });
   };
 
   const getDaysOverdue = (dateStr: string): number => {
-    const today = new Date();
-    const dueDate = new Date(dateStr);
-    const diffTime = today.getTime() - dueDate.getTime();
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return -(daysUntilDateOnly(dateStr) ?? 0);
   };
 
   const categoryColor = CATEGORY_COLORS[task.category || 'system'] || '#6b7280';
