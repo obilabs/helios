@@ -50,6 +50,19 @@ export const DEFAULT_SYNC_SETTINGS: SyncSettings = {
 export class SyncSettingsError extends Error {}
 
 /**
+ * The Google action for a delete: the one the admin chose, else the organisation's
+ * deletion default. A request without a choice used to mean "keep", whatever the
+ * setting said, so a bulk delete left every account active in Google.
+ */
+export function resolveDeletionAction(requested: unknown, organisationDefault: DeletionDefault): DeletionDefault {
+  if (requested === undefined || requested === null || requested === '') return organisationDefault;
+  if (!DELETION_DEFAULTS.includes(requested as DeletionDefault)) {
+    throw new SyncSettingsError(`googleAction must be one of ${DELETION_DEFAULTS.join(', ')}`);
+  }
+  return requested as DeletionDefault;
+}
+
+/**
  * Validate a partial update. Refuses rather than coerces: a setting that silently
  * becomes something else is the failure this module exists to end.
  */

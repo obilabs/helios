@@ -1,0 +1,147 @@
+/**
+ * Deleting a person in Helios acts in Google first, and follows the organisation's
+ * deletion default when the request names no action.
+ *
+ * On a real tenant (2026-12-01) a bulk delete sent no action, the route read that
+ * as "keep", and six people were marked deleted in Helios while four of them could
+ * still sign in to Google.
+ */
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import express, { Express } from 'express';
+import request from 'supertest';
+
+const ORG_ID = 'org-1';
+type QueryResult = { rows: any[]; rowCount?: number };
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.unstable_mockModule('../middleware/auth.js', () => ({
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: ORG_ID };
+    next();
+  },
+  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  optionalAuth: (_req: any, _res: any, next: any) => next(),
+}));
+jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
+jest.unstable_mockModule('../services/password-setup.service.js', () => ({ PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => true) } }));
+jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
+const gws = {
+  updateUser: jest.fn<any>(async () => ({ success: true })),
+  suspendUser: jest.fn<any>(async () => ({ success: true })),
+  restoreUser: jest.fn<any>(async () => ({ success: true })),
+  deleteUser: jest.fn<any>(async () => ({ success: true })),
+  createUser: jest.fn<any>(async () => ({ success: false, error: 'not in test' })),
+  undeleteUser: jest.fn<any>(async () => ({ success: true })),
+};
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws, GoogleWorkspaceService: class {} }));
+jest.unstable_mockModule('../services/microsoft-graph.service.js', () => ({ microsoftGraphService: { setAccountEnabled: jest.fn(async () => ({ success: true })) }, chooseUpnDomain: jest.fn(() => 'example.net') }));
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackUserChange: jest.fn(async () => undefined) } }));
+jest.unstable_mockModule('../services/security-audit.service.js', () => ({
+  securityAudit: { log: jest.fn(async () => 'audit') },
+  AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
+}));
+jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({
+  userSnapshotService: { capture: jest.fn(async () => ({ success: true, snapshot: { id: 's' } })), latest: jest.fn(async () => null), recreate: jest.fn(), list: jest.fn(async () => []) },
+}));
+
+const { resolveDeletionAction, SyncSettingsError } = await import('../lib/sync-settings.js');
+const { default: organizationRouter } = await import('../routes/organization.routes.js');
+
+const PERSON = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: 'active' };
+
+/** storedDefault: the saved Settings > Advanced deletion default, or none saved. */
+function primeDb(storedDefault: 'keep' | 'suspend' | 'delete' | null): void {
+  mockQuery.mockImplementation(async (text: string) => {
+    if (text.includes('SELECT id, email, role, status FROM organization_users WHERE id = $1')) return { rows: [PERSON] };
+    if (text.includes('SELECT google_workspace_id FROM organization_users WHERE id = $1')) return { rows: [{ google_workspace_id: 'g-1' }] };
+    if (text.includes('SELECT value FROM organization_settings')) {
+      return { rows: storedDefault ? [{ value: JSON.stringify({ deletionDefault: storedDefault }) }] : [] };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+}
+
+function markedDeleted(): boolean {
+  return mockQuery.mock.calls.some((c) => String(c[0]).includes("SET status = 'deleted'"));
+}
+
+function app(): Express {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/v1/organization', organizationRouter);
+  return a;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  gws.deleteUser.mockImplementation(async () => ({ success: true }));
+});
+
+describe('resolveDeletionAction', () => {
+  it('uses the organisation default when nothing is chosen', () => {
+    expect(resolveDeletionAction(undefined, 'suspend')).toBe('suspend');
+    expect(resolveDeletionAction('', 'delete')).toBe('delete');
+  });
+  it('uses the admin choice when there is one', () => {
+    expect(resolveDeletionAction('keep', 'delete')).toBe('keep');
+  });
+  it('refuses an unknown action', () => {
+    expect(() => resolveDeletionAction('archive', 'delete')).toThrow(SyncSettingsError);
+  });
+});
+
+describe('DELETE /users/:id', () => {
+  it('with no choice and no saved setting, deletes in Google (the product default)', async () => {
+    primeDb(null);
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
+    expect(res.status).toBe(200);
+    expect(gws.deleteUser).toHaveBeenCalledWith(ORG_ID, 'g-1');
+    expect(res.body.data.google).toEqual({ action: 'delete', ok: true });
+    expect(markedDeleted()).toBe(true);
+  });
+
+  it('with no choice, follows a saved "suspend" default', async () => {
+    primeDb('suspend');
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
+    expect(res.status).toBe(200);
+    expect(gws.suspendUser).toHaveBeenCalledWith(ORG_ID, 'g-1');
+    expect(gws.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('leaves Google alone only when keep is chosen, and says so', async () => {
+    primeDb(null);
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'keep' });
+    expect(res.status).toBe(200);
+    expect(gws.deleteUser).not.toHaveBeenCalled();
+    expect(gws.suspendUser).not.toHaveBeenCalled();
+    expect(res.body.data.google).toEqual({ action: 'keep', ok: true });
+  });
+
+  it('changes nothing in Helios when Google refuses', async () => {
+    primeDb(null);
+    gws.deleteUser.mockImplementation(async () => ({ success: false, error: 'Not Authorized to access this resource/api' }));
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'delete' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).toMatch(/Nothing was changed in Helios/);
+    expect(markedDeleted()).toBe(false);
+  });
+
+  it('treats an account already gone from Google as deleted', async () => {
+    primeDb(null);
+    gws.deleteUser.mockImplementation(async () => ({ success: false, error: 'Resource Not Found: userKey' }));
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'delete' });
+    expect(res.status).toBe(200);
+    expect(markedDeleted()).toBe(true);
+  });
+
+  it('refuses an unknown action before touching anything', async () => {
+    primeDb(null);
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'archive' });
+    expect(res.status).toBe(400);
+    expect(gws.deleteUser).not.toHaveBeenCalled();
+    expect(markedDeleted()).toBe(false);
+  });
+});

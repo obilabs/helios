@@ -7,6 +7,9 @@ import { UserSignatureStatus } from './signatures';
 import { useToast } from '../contexts/ToastContext';
 import { authFetch } from '../config/api';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { GoogleDeleteChoice } from './GoogleDeleteChoice';
+import { useDeletionDefault } from '../hooks/queries/useUsers';
+import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
 import './UserSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 
@@ -64,7 +67,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const [groups, setGroups] = useState<any[]>([]);
   const [activityLog, setActivityLog] = useState<any[]>([]);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [googleAction, setGoogleAction] = useState<'keep' | 'suspend' | 'delete'>('delete');
+  const deletionDefault = useDeletionDefault();
+  const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>(deletionDefault);
+  useEffect(() => { setGoogleAction(deletionDefault); }, [deletionDefault]);
   // Preselect the organization's saved default (Advanced settings), which nothing read before.
   useEffect(() => {
     authFetch('/api/v1/organization/sync-settings')
@@ -2153,56 +2158,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
             {user.googleWorkspaceId ? (
               <>
                 <p>This user is synced from Google Workspace.</p>
-                <p><strong>What should happen in Google Workspace?</strong></p>
-
-                <div className="delete-options">
-                  <label className={`delete-option ${googleAction === 'keep' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      name="googleAction"
-                      value="keep"
-                      checked={googleAction === 'keep'}
-                      onChange={(e) => setGoogleAction(e.target.value as 'keep')}
-                    />
-                    <div className="option-content">
-                      <strong>Keep Google account active</strong>
-                      <p>User can still access Gmail, Drive, Calendar. You will continue to be billed.</p>
-                    </div>
-                  </label>
-
-                  <label className={`delete-option ${googleAction === 'suspend' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      name="googleAction"
-                      value="suspend"
-                      checked={googleAction === 'suspend'}
-                      onChange={(e) => setGoogleAction(e.target.value as 'suspend')}
-                    />
-                    <div className="option-content">
-                      <strong>Suspend Google account</strong>
-                      <p className="warning-text">User cannot login BUT you are STILL billed for this license!</p>
-                    </div>
-                  </label>
-
-                  <label className={`delete-option ${googleAction === 'delete' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      name="googleAction"
-                      value="delete"
-                      checked={googleAction === 'delete'}
-                      onChange={(e) => setGoogleAction(e.target.value as 'delete')}
-                    />
-                    <div className="option-content">
-                      <strong>Permanently delete from Google Workspace (Recommended)</strong>
-                      <p className="success-text">The licence is released in Google. On an annual or fixed-term plan the bill does not change until renewal.</p>
-                      <p className="warning-text">All data will be permanently deleted.</p>
-                    </div>
-                  </label>
-                </div>
+                <GoogleDeleteChoice value={googleAction} onChange={setGoogleAction} />
 
                 {googleAction === 'delete' && (
                   <div className="warning-box">
-                    <p><strong>Warning:</strong> Permanent deletion cannot be undone. Consider transferring important data first.</p>
+                    <p><strong>Before you delete:</strong> transfer Drive files and mail you need to keep. After Google's 20-day restore window they are gone.</p>
                   </div>
                 )}
               </>

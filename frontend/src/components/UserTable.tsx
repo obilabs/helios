@@ -28,8 +28,11 @@ import {
   useDeleteUser,
   useBulkUpdateStatus,
   useBulkDelete,
+  useDeletionDefault,
 } from '../hooks/queries/useUsers';
-import type { User, UserFilters } from '../hooks/queries/useUsers';
+import type { User, UserFilters, GoogleDeleteAction, BulkDeleteOutcome } from '../hooks/queries/useUsers';
+import { GoogleDeleteChoice, describeGoogleResult } from './GoogleDeleteChoice';
+import { useToast } from '../contexts/ToastContext';
 import {
   MoreVertical,
   Eye,
@@ -77,7 +80,10 @@ export function UserTable({
   const [showViewModal, setShowViewModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
-  const [googleAction, setGoogleAction] = useState<'keep' | 'suspend' | 'delete'>('delete');
+  const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>('delete');
+  const [bulkDeleteFailures, setBulkDeleteFailures] = useState<Array<{ email: string; error: string }> | null>(null);
+  const deletionDefault = useDeletionDefault();
+  const { showSuccess } = useToast();
   const [actionMenuOpen, setActionMenuOpen] = useState<string | null>(null);
 
   // Bulk action confirmation state
@@ -172,6 +178,11 @@ export function UserTable({
   const selectedUserIds = useMemo(() => {
     return Object.keys(rowSelection).filter((key) => rowSelection[key]);
   }, [rowSelection]);
+  const selectedUsers = useMemo(
+    () => users.filter((u) => rowSelection[u.id]),
+    [users, rowSelection]
+  );
+  const selectedGoogleCount = selectedUsers.filter((u) => u.googleWorkspaceId).length;
 
   // Action handlers
   const handleQuickSuspend = (user: User) => {
@@ -231,7 +242,7 @@ export function UserTable({
 
   const handleDeleteUser = (user: User) => {
     setUserToDelete(user);
-    setGoogleAction('delete');
+    setGoogleAction(deletionDefault);
     setShowDeleteModal(true);
     setActionMenuOpen(null);
   };
@@ -239,10 +250,15 @@ export function UserTable({
   const confirmDelete = async () => {
     if (!userToDelete) return;
     try {
-      await deleteMutation.mutateAsync({
+      const result = await deleteMutation.mutateAsync({
         userId: userToDelete.id,
         googleAction: userToDelete.googleWorkspaceId ? googleAction : undefined,
       });
+      showSuccess(
+        result.google
+          ? `${userToDelete.email} deleted in Helios and ${describeGoogleResult(result.google.action)}.`
+          : `${userToDelete.email} deleted in Helios.`
+      );
       setShowDeleteModal(false);
       setUserToDelete(null);
       setDeleteError(null);
@@ -265,6 +281,7 @@ export function UserTable({
 
   const handleBulkDelete = () => {
     if (selectedUserIds.length === 0) return;
+    setGoogleAction(deletionDefault);
     setBulkConfirmAction('delete');
   };
 
@@ -277,7 +294,20 @@ export function UserTable({
     } else if (bulkConfirmAction === 'suspend') {
       await bulkUpdateMutation.mutateAsync({ userIds: selectedUserIds, status: 'suspended' });
     } else if (bulkConfirmAction === 'delete') {
-      await bulkDeleteMutation.mutateAsync({ userIds: selectedUserIds });
+      const outcomes: BulkDeleteOutcome[] = await bulkDeleteMutation.mutateAsync({
+        users: selectedUsers.map((u) => ({ id: u.id, email: u.email })),
+        googleAction,
+      });
+      const failed = outcomes.flatMap((o) => (o.ok ? [] : [{ email: o.email, error: o.error }]));
+      const done = outcomes.length - failed.length;
+      if (done > 0) {
+        showSuccess(
+          selectedGoogleCount > 0
+            ? `${done} deleted in Helios; those with a Google account were ${describeGoogleResult(googleAction)}.`
+            : `${done} deleted in Helios.`
+        );
+      }
+      if (failed.length > 0) setBulkDeleteFailures(failed);
     }
 
     setRowSelection({});
@@ -681,48 +711,7 @@ export function UserTable({
             {userToDelete.googleWorkspaceId ? (
               <>
                 <p>This user is synced from Google Workspace.</p>
-                <p><strong>What should happen in Google Workspace?</strong></p>
-
-                <div className="delete-options">
-                  <label className={`delete-option ${googleAction === 'keep' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      value="keep"
-                      checked={googleAction === 'keep'}
-                      onChange={(e) => setGoogleAction(e.target.value as 'keep')}
-                    />
-                    <div className="option-content">
-                      <strong>Keep Google account active</strong>
-                      <p>User can still access Gmail, Drive, Calendar.</p>
-                    </div>
-                  </label>
-
-                  <label className={`delete-option ${googleAction === 'suspend' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      value="suspend"
-                      checked={googleAction === 'suspend'}
-                      onChange={(e) => setGoogleAction(e.target.value as 'suspend')}
-                    />
-                    <div className="option-content">
-                      <strong>Suspend Google account</strong>
-                      <p className="warning-text">User cannot login but you are still billed.</p>
-                    </div>
-                  </label>
-
-                  <label className={`delete-option ${googleAction === 'delete' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      value="delete"
-                      checked={googleAction === 'delete'}
-                      onChange={(e) => setGoogleAction(e.target.value as 'delete')}
-                    />
-                    <div className="option-content">
-                      <strong>Permanently delete from Google Workspace</strong>
-                      <p className="success-text">The licence is released in Google. On an annual or fixed-term plan the bill does not change until renewal.</p>
-                    </div>
-                  </label>
-                </div>
+                <GoogleDeleteChoice value={googleAction} onChange={setGoogleAction} name="googleActionSingle" />
               </>
             ) : (
               <p>This will soft-delete the user. They can be restored within 30 days.</p>
@@ -792,7 +781,7 @@ export function UserTable({
             ? `Are you sure you want to activate ${selectedUserIds.length} user(s)? They will regain access to the platform.`
             : bulkConfirmAction === 'suspend'
             ? `Are you sure you want to suspend ${selectedUserIds.length} user(s)? They will lose access until restored.`
-            : `Are you sure you want to delete ${selectedUserIds.length} user(s)? This action can be reversed within 30 days.`
+            : `Delete ${selectedUserIds.length} user(s) in Helios? Helios keeps them for 30 days so they can be restored.`
         }
         variant={bulkConfirmAction === 'delete' ? 'danger' : bulkConfirmAction === 'suspend' ? 'warning' : 'info'}
         confirmText={
@@ -804,7 +793,35 @@ export function UserTable({
         }
         onConfirm={executeBulkAction}
         onCancel={() => setBulkConfirmAction(null)}
-      />
+      >
+        {bulkConfirmAction === 'delete' && selectedGoogleCount > 0 && (
+          <GoogleDeleteChoice
+            value={googleAction}
+            onChange={setGoogleAction}
+            googleCount={selectedGoogleCount}
+            name="googleActionBulk"
+          />
+        )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={bulkDeleteFailures !== null}
+        title="Some people were not deleted"
+        message={
+          bulkDeleteFailures
+            ? `${bulkDeleteFailures.length} could not be deleted. Nothing was changed for them in Helios or Google.`
+            : ''
+        }
+        confirmText="OK"
+        variant="warning"
+        onConfirm={() => setBulkDeleteFailures(null)}
+        onCancel={() => setBulkDeleteFailures(null)}
+      >
+        <ul style={{ marginTop: 8, paddingLeft: 18 }}>
+          {(bulkDeleteFailures || []).map((f) => (
+            <li key={f.email}><strong>{f.email}</strong>: {f.error}</li>
+          ))}
+        </ul>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -24,7 +24,7 @@ import {
 import { ErrorCode } from '../types/error-codes.js';
 
 import { cacheService } from '../services/cache.service.js';
-import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch } from '../lib/sync-settings.js';
+import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
 import { fieldDriftService } from '../services/field-drift.service.js';
 import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose.js';
 import { isEmailFormat } from '../utils/email-format.js';
@@ -2572,6 +2572,20 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
     );
     const googleWorkspaceId = userInfo.rows[0]?.google_workspace_id;
 
+    // What happens in Google: the admin's choice, else the organisation's default.
+    let googleAction: 'keep' | 'suspend' | 'delete' = 'keep';
+    if (googleWorkspaceId) {
+      try {
+        googleAction = resolveDeletionAction(
+          req.body?.googleAction,
+          (await loadSyncSettings(organizationId)).deletionDefault
+        );
+      } catch (e: any) {
+        if (e instanceof SyncSettingsError) return res.status(400).json({ success: false, error: e.message });
+        throw e;
+      }
+    }
+
     // Snapshot the Google account first (profile, groups, licence, mail
     // settings) so a Restore after Google's 20-day window can re-create it.
     let snapshotNote = '';
@@ -2589,6 +2603,35 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
       }
     }
 
+    // Act in Google BEFORE marking the person deleted here. If Google refuses,
+    // nothing changes in Helios: a person shown as deleted while their Google
+    // account still signs in is the failure this order prevents.
+    let googleSyncMessage = '';
+    if (googleWorkspaceId) {
+      if (googleAction === 'delete' || googleAction === 'suspend') {
+        const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
+        const result = googleAction === 'delete'
+          ? await googleWorkspaceService.deleteUser(organizationId, googleWorkspaceId)
+          : await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
+        // Already gone from Google counts as deleted, or a stale row could never be removed.
+        const alreadyGone = googleAction === 'delete' && /not found/i.test(result.error || '');
+        if (!result.success && !alreadyGone) {
+          logger.warn('Google refused the delete action; user not deleted in Helios', { googleWorkspaceId, googleAction, error: result.error });
+          return res.status(502).json({
+            success: false,
+            error: `Google did not ${googleAction} ${userToDelete.email}: ${result.error}. Nothing was changed in Helios.`,
+            data: { google: { action: googleAction, ok: false } }
+          });
+        }
+        googleSyncMessage = googleAction === 'delete'
+          ? ' and permanently deleted from Google Workspace'
+          : ' and suspended in Google Workspace (note: you are still billed for this license)';
+        logger.info(`User ${googleAction === 'delete' ? 'deleted from' : 'suspended in'} Google Workspace`, { googleWorkspaceId });
+      } else {
+        googleSyncMessage = ' (Google Workspace account remains active)';
+      }
+    }
+
     // Soft delete user by setting status to deleted (deleted_at feeds the
     // 20-day Google undelete window shown on restore)
     await db.query(
@@ -2597,39 +2640,6 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
-
-    // Handle Google Workspace user deletion
-    let googleSyncMessage = '';
-    if (googleWorkspaceId) {
-      const googleAction = req.body?.googleAction || 'keep'; // 'keep' | 'suspend' | 'delete'
-
-      if (googleAction === 'delete') {
-        // Permanently delete from Google Workspace (frees license)
-        const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
-        const deleteResult = await googleWorkspaceService.deleteUser(organizationId, googleWorkspaceId);
-        if (deleteResult.success) {
-          googleSyncMessage = ' and permanently deleted from Google Workspace';
-          logger.info('User deleted from Google Workspace', { googleWorkspaceId });
-        } else {
-          googleSyncMessage = ' (Note: Could not delete from Google Workspace - ' + deleteResult.error + ')';
-          logger.warn('Could not delete user from Google Workspace', { googleWorkspaceId, error: deleteResult.error });
-        }
-      } else if (googleAction === 'suspend') {
-        // Suspend in Google Workspace (STILL BILLED!)
-        const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
-        const suspendResult = await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
-        if (suspendResult.success) {
-          googleSyncMessage = ' and suspended in Google Workspace (note: you are still billed for this license)';
-          logger.info('User suspended in Google Workspace', { googleWorkspaceId });
-        } else {
-          googleSyncMessage = ' (Note: Could not suspend in Google Workspace - ' + suspendResult.error + ')';
-          logger.warn('Could not suspend user in Google Workspace', { googleWorkspaceId, error: suspendResult.error });
-        }
-      } else {
-        // Keep Google account active
-        googleSyncMessage = ' (Google Workspace account remains active)';
-      }
-    }
 
     // Log the user deletion using the new activity_logs table
     await db.query(
@@ -2663,7 +2673,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
     res.json({
       success: true,
       message: `User deleted successfully (can be restored within 30 days)${googleSyncMessage}${snapshotNote}`,
-      data: { reassigned }
+      data: { reassigned, google: googleWorkspaceId ? { action: googleAction, ok: true } : null }
     });
   } catch (error: any) {
     logger.error('Failed to delete user', { error: error.message });

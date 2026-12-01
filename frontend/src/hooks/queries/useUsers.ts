@@ -243,17 +243,26 @@ async function updateUserStatus(userId: string, status: string): Promise<void> {
 }
 
 // Delete user
-async function deleteUser(userId: string, googleAction?: 'keep' | 'suspend' | 'delete'): Promise<void> {
+export type GoogleDeleteAction = 'keep' | 'suspend' | 'delete';
+
+export interface DeleteUserResult {
+  message?: string;
+  /** What Helios did in Google; null when the person has no Google account. */
+  google: { action: GoogleDeleteAction; ok: boolean } | null;
+}
+
+async function deleteUser(userId: string, googleAction?: GoogleDeleteAction): Promise<DeleteUserResult> {
   const response = await authFetch(`/api/v1/organization/users/${userId}`, {
     method: 'DELETE',
     headers: getCommonHeaders(),
     body: JSON.stringify({ googleAction }),
   });
 
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const data = await response.json();
     throw new Error(data.error || 'Failed to delete user');
   }
+  return { message: data.message, google: data.data?.google ?? null };
 }
 
 // ============ HOOKS ============
@@ -337,7 +346,7 @@ export function useDeleteUser() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ userId, googleAction }: { userId: string; googleAction?: 'keep' | 'suspend' | 'delete' }) =>
+    mutationFn: ({ userId, googleAction }: { userId: string; googleAction?: GoogleDeleteAction }) =>
       deleteUser(userId, googleAction),
     onSuccess: () => {
       // Invalidate all user queries to refresh data
@@ -369,11 +378,38 @@ export function useBulkDelete() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ userIds }: { userIds: string[] }) => {
-      await Promise.all(userIds.map(userId => deleteUser(userId)));
+    // One request per person, each reported: a refusal in Google leaves that
+    // person untouched in Helios, and the others still go ahead.
+    mutationFn: async ({ users, googleAction }: { users: Array<{ id: string; email: string }>; googleAction: GoogleDeleteAction }): Promise<BulkDeleteOutcome[]> => {
+      const settled = await Promise.allSettled(users.map(u => deleteUser(u.id, googleAction)));
+      return settled.map((r, i) => r.status === 'fulfilled'
+        ? { email: users[i].email, ok: true, google: r.value.google }
+        : { email: users[i].email, ok: false, error: r.reason instanceof Error ? r.reason.message : String(r.reason) });
     },
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.all });
     },
   });
+}
+
+export type BulkDeleteOutcome =
+  | { email: string; ok: true; google: DeleteUserResult['google'] }
+  | { email: string; ok: false; error: string };
+
+/**
+ * The organisation's deletion default (Settings > Advanced), preselected in every
+ * delete dialog. Falls back to 'delete', the product default.
+ */
+export function useDeletionDefault(): GoogleDeleteAction {
+  const { data } = useQuery({
+    queryKey: ['sync-settings', 'deletionDefault'],
+    queryFn: async (): Promise<GoogleDeleteAction> => {
+      const res = await authFetch('/api/v1/organization/sync-settings');
+      const body = await res.json().catch(() => ({}));
+      const v = body?.data?.deletionDefault;
+      return v === 'keep' || v === 'suspend' || v === 'delete' ? v : 'delete';
+    },
+    staleTime: 60_000,
+  });
+  return data ?? 'delete';
 }
