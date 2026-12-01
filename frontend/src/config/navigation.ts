@@ -162,6 +162,17 @@ export function getPathForPage(page: string, view: 'admin' | 'user'): string | u
   return view === 'admin' ? def.adminPath ?? def.userPath : def.userPath ?? def.adminPath;
 }
 
+/**
+ * Where to go right after signing in. A deep link (someone opened a page and
+ * was asked to sign in first) is kept. Signing in from /login left the browser
+ * on /login, which no page matches, so everyone landed on "Page Not Found"
+ * (found on a real tenant, 2026-12-01); send them home instead.
+ */
+export function pathAfterSignIn(pathname: string, isAdmin: boolean): string | null {
+  if (pathname !== '/login' && getPageFromPath(pathname) !== NOT_FOUND_PAGE) return null;
+  return getPathForPage('dashboard', isAdmin ? 'admin' : 'user') ?? '/';
+}
+
 export interface NavItemDef {
   page: PageId;
   label: string;

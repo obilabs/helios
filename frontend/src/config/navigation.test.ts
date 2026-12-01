@@ -7,6 +7,7 @@ import {
   NOT_FOUND_PAGE,
   getPageFromPath,
   getPathForPage,
+  pathAfterSignIn,
   type NavSectionDef,
   type PageDef,
 } from './navigation';
@@ -163,5 +164,21 @@ describe('release surfaces carry no "coming soon" placeholders', () => {
     const def = REGISTERED.get(flag);
     expect(def).toBeDefined();
     expect(def?.maturity).not.toBe('stable');
+  });
+});
+
+describe('pathAfterSignIn', () => {
+  it('sends someone who signed in at /login home, by view', () => {
+    expect(pathAfterSignIn('/login', false)).toBe('/');
+    expect(pathAfterSignIn('/login', true)).toBe('/admin');
+  });
+
+  it('sends an unknown address home too', () => {
+    expect(pathAfterSignIn('/no-such-page', false)).toBe('/');
+  });
+
+  it('keeps a deep link', () => {
+    expect(pathAfterSignIn('/my-profile', false)).toBeNull();
+    expect(pathAfterSignIn('/admin/groups', true)).toBeNull();
   });
 });
