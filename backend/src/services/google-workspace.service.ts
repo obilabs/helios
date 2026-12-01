@@ -3538,7 +3538,16 @@ export class GoogleWorkspaceService {
    * Google's list never includes the top level; its id is the parent id of the
    * units directly under it, and looking that id up returns its name. Never throws.
    */
-  async getOrgUnitTree(organizationId: string): Promise<{ success: boolean; rootName: string | null; childNames: string[]; error?: string }> {
+  async getOrgUnitTree(organizationId: string): Promise<{
+    success: boolean;
+    rootName: string | null;
+    childNames: string[];
+    /** The top level's id, without Google's `id:` prefix. */
+    rootId?: string | null;
+    /** Every unit's id (no `id:` prefix) to its name, the top level included. */
+    namesById?: Record<string, string>;
+    error?: string;
+  }> {
     try {
       const credentials = await this.getCredentials(organizationId);
       if (!credentials) return { success: false, rootName: null, childNames: [], error: 'No credentials found' };
@@ -3560,9 +3569,64 @@ export class GoogleWorkspaceService {
         const root = await admin.orgunits.get({ customerId: 'my_customer', orgUnitPath: rootId });
         rootName = root.data.name || null;
       }
-      return { success: true, rootName, childNames };
+      const bare = (id: string | null | undefined) => (id ? String(id).replace(/^id:/, '') : null);
+      const namesById: Record<string, string> = {};
+      for (const u of units) {
+        const id = bare(u.orgUnitId);
+        if (id && u.name) namesById[id] = u.name;
+      }
+      if (rootId && rootName) namesById[bare(rootId) as string] = rootName;
+      return { success: true, rootName, childNames, rootId: bare(rootId), namesById };
     } catch (error: any) {
       return { success: false, rootName: null, childNames: [], error: error.message };
+    }
+  }
+
+  /**
+   * Read policies from the Cloud Identity Policy API (read-only), filtered by
+   * `filter`, all pages up to `maxPages`. Mints only the optional
+   * `cloud-identity.policies.readonly` scope, so a workspace that has not
+   * authorised it loses this read and nothing else. Never throws.
+   *
+   * `errorKind` lets the register tell the admin what to fix:
+   *   scope_missing  the scope is not in the domain-wide delegation list
+   *   api_disabled   the Cloud Identity API is off in the service account's project
+   *   not_connected  Google Workspace is not connected
+   *   error          anything else (message in `error`)
+   */
+  async listPolicies(
+    organizationId: string,
+    filter: string,
+    maxPages = 10
+  ): Promise<{ success: boolean; policies: any[]; truncated: boolean; error?: string; errorKind?: 'scope_missing' | 'api_disabled' | 'not_connected' | 'error' }> {
+    const { scopes } = googleScopesForPath('GET', 'v1/policies');
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      if (!credentials) return { success: false, policies: [], truncated: false, error: 'No credentials found', errorKind: 'not_connected' };
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!adminEmail) return { success: false, policies: [], truncated: false, error: 'No admin email configured', errorKind: 'not_connected' };
+      const auth = new JWT({ email: credentials.client_email, key: credentials.private_key, scopes, subject: adminEmail });
+      const policies: any[] = [];
+      let pageToken: string | undefined;
+      for (let page = 0; page < maxPages; page++) {
+        const params = new URLSearchParams({ filter, pageSize: '100' });
+        if (pageToken) params.set('pageToken', pageToken);
+        const res = await auth.request<{ policies?: any[]; nextPageToken?: string }>({
+          url: `https://cloudidentity.googleapis.com/v1/policies?${params.toString()}`,
+          method: 'GET',
+        });
+        policies.push(...(res.data?.policies || []));
+        pageToken = res.data?.nextPageToken || undefined;
+        if (!pageToken) return { success: true, policies, truncated: false };
+      }
+      return { success: true, policies, truncated: true };
+    } catch (error: any) {
+      const message = String(error?.response?.data?.error?.message || error?.message || error);
+      const reason = JSON.stringify(error?.response?.data ?? '') + ' ' + message;
+      let errorKind: 'scope_missing' | 'api_disabled' | 'error' = 'error';
+      if (/unauthorized_client/i.test(reason)) errorKind = 'scope_missing';
+      else if (/SERVICE_DISABLED|has not been used in project|is disabled/i.test(reason)) errorKind = 'api_disabled';
+      return { success: false, policies: [], truncated: false, error: message, errorKind };
     }
   }
 

@@ -85,6 +85,10 @@ export const OPTIONAL_SCOPE_DETAILS: ScopeDetail[] = [
   // to verify. Optional, per call only: a workspace without it still creates
   // plain groups through the contract `admin.directory.group` scope.
   { scope: 'https://www.googleapis.com/auth/apps.groups.settings', reason: 'Apply and verify group settings when a group is created from a scenario (who can post, moderation, replies, Collaborative Inbox).' },
+  // App register (D-076, D-079): read the workspace's setting for apps that no
+  // admin has configured ("any app can connect"). Read-only; the Policy API
+  // cannot change this setting. Optional, per call only.
+  { scope: 'https://www.googleapis.com/auth/cloud-identity.policies.readonly', reason: "Read Google's setting for third-party apps no admin has configured, so the app register can say whether any app can connect." },
 ]
 
 /**
@@ -159,6 +163,10 @@ const PATH_SCOPES: PathScopeRule[] = [
   // Groups Settings API (www.googleapis.com/groups/v1/groups/{email}). Optional
   // scope, per call only; there is no read-only variant.
   { test: /^groups\/groups(\/|$)/, read: [`${G}apps.groups.settings`], write: [`${G}apps.groups.settings`] },
+  // Cloud Identity Policy API (cloudidentity.googleapis.com/v1/policies). Optional
+  // scope, per call only. Helios only reads policies, so both verbs mint the
+  // read-only scope: a write would be refused by Google, never widened.
+  { test: /^policies(\/|$)/, read: [`${G}cloud-identity.policies.readonly`], write: [`${G}cloud-identity.policies.readonly`] },
   // Reports (readonly scopes are the contract scopes here).
   { test: /^admin\/reports\/activity/, read: [`${G}admin.reports.audit.readonly`], write: [`${G}admin.reports.audit.readonly`] },
   { test: /^admin\/reports\/usage/, read: [`${G}admin.reports.usage.readonly`], write: [`${G}admin.reports.usage.readonly`] },

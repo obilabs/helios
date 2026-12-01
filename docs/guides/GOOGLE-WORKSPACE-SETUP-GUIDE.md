@@ -42,6 +42,7 @@ Each organization MUST use their own service account for:
    - **Google Drive API** — `drive`, `drive.file`, `drive.readonly` (external-sharing audit, file access)
    - **Google Calendar API** — `calendar` (calendar resource management and hand-off)
    - **Groups Settings API** — `apps.groups.settings` (optional: apply and verify group settings when a group is created from a scenario)
+   - **Cloud Identity API** — `cloud-identity.policies.readonly` (optional: read the setting for third-party apps no admin has configured, for the app register)
 3. Click **"Enable"** for each API
 
 > **Note:** the Admin Reports and Data Transfer capabilities are part of the
@@ -146,6 +147,7 @@ Each organization MUST use their own service account for:
      https://www.googleapis.com/auth/admin.directory.orgunit.readonly
      https://www.googleapis.com/auth/admin.directory.domain.readonly
      https://www.googleapis.com/auth/apps.groups.settings
+     https://www.googleapis.com/auth/cloud-identity.policies.readonly
      ```
      > **Source of truth:** this is the full delegation set (`DELEGATION_SCOPES`) from
      > [`backend/src/config/google-scopes.ts`](../../backend/src/config/google-scopes.ts),

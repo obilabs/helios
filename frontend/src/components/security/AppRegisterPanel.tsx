@@ -3,19 +3,23 @@ import { ExternalLink, RefreshCw, Loader2, BookOpen, ShieldAlert, ShieldCheck, S
 import { authFetch } from '../../config/api';
 import { Modal } from '../ui/Modal';
 import {
-  postureText, requestStatusText, rejectionText, accessText, riskSummary, formatDate, who, plural,
-  type PostureStatus, type PostureOrgUnit, type AppDecision,
+  postureText, policyCheckText, requestStatusText, rejectionText, accessText, riskSummary, formatDate, who, plural,
+  type PostureStatus, type PostureOrgUnit, type AppDecision, type PolicyCheckStatus,
 } from './appRegisterText';
 import './AppRegisterPanel.css';
 
 interface Summary {
-  posture: { status: PostureStatus; rootConfirmed: boolean; checkedFrom: string | null; byOrgUnit: PostureOrgUnit[] };
+  posture: {
+    status: PostureStatus; rootConfirmed: boolean; checkedFrom: string | null; byOrgUnit: PostureOrgUnit[];
+    source: 'policy' | 'log'; readAt: string | null;
+    policyCheck: { status: PolicyCheckStatus; lastSuccessAt: string | null; lastAttemptAt: string | null; error: string | null };
+  };
   requests: Array<{ clientId: string; appName: string | null; requester: string | null; requestedAt: string; ageDays: number;
     scopes: string[]; scopeRisk: Record<string, string> | null; status: 'waiting' | 'decided' | 'asked_again'; current: AppDecision | null }>;
   blockedAttempts: Array<{ clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; lastAt: string }>;
   appDecisions: AppDecision[];
   pull: { lastSuccessAt: string | null; lastAttemptAt: string | null; lastError: string | null; truncated: boolean };
-  links: { googleSettings: string; pendingReview: string; guideId: string };
+  links: { googleSettings: string; pendingReview: string; guideId: string; domainWideDelegation: string; cloudIdentityApi: string; policyScope: string };
 }
 
 const BASE = '/api/v1/organization/security/app-access';
@@ -102,7 +106,10 @@ export function AppRegisterPanel() {
     return <div className="app-register-card">{loadError}</div>;
   }
 
-  const p = postureText(summary.posture.status, summary.posture.byOrgUnit, summary.posture.checkedFrom, summary.pull.lastError, summary.posture.rootConfirmed);
+  const { posture } = summary;
+  const p = postureText(posture.status, posture.byOrgUnit, posture.checkedFrom, summary.pull.lastError, posture.rootConfirmed,
+    { source: posture.source, readAt: posture.readAt });
+  const check = policyCheckText(posture.policyCheck.status, posture.policyCheck.error, posture.source, posture.readAt);
   const read = !!summary.pull.lastSuccessAt;
   const lastFailed = !!summary.pull.lastError && !!summary.pull.lastAttemptAt &&
     (!summary.pull.lastSuccessAt || summary.pull.lastAttemptAt > summary.pull.lastSuccessAt);
@@ -132,6 +139,25 @@ export function AppRegisterPanel() {
             <BookOpen size={14} aria-hidden="true" /> Read the guide
           </button>
         </div>
+        {check && (
+          <div className="app-register-policy-check" role="note">
+            <strong>{check.title}</strong>
+            <span>{check.detail}</span>
+            {check.kind === 'scope' && (
+              <>
+                <code className="app-register-scope">{summary.links.policyScope}</code>
+                <a href={summary.links.domainWideDelegation} target="_blank" rel="noopener noreferrer">
+                  Open domain-wide delegation in Google <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              </>
+            )}
+            {check.kind === 'api' && (
+              <a href={summary.links.cloudIdentityApi} target="_blank" rel="noopener noreferrer">
+                Open the Cloud Identity API in Google Cloud <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="app-register-card">

@@ -187,6 +187,20 @@ describe('per-call minting', () => {
     for (const scopes of Object.values(ADMIN_SDK_CLIENT_SCOPES)) expect(scopes).not.toContain(scope);
   });
 
+  it('the Policy API read mints only the optional read-only scope (D-076, D-079)', () => {
+    // The app register reads the unconfigured-apps setting. Optional and per
+    // call: a workspace that has not authorised it loses that read, nothing else.
+    const scope = `${G}cloud-identity.policies.readonly`;
+    expect(googleScopesForPath('GET', 'v1/policies')).toEqual({ scopes: [scope], fellBack: false });
+    expect(googleScopesForPath('GET', '/v1/policies/abc')).toEqual({ scopes: [scope], fellBack: false });
+    // Helios never writes policies; a write would get the read-only token, not a wider one.
+    expect(googleScopesForPath('PATCH', 'v1/policies/abc').scopes).toEqual([scope]);
+    expect(OPTIONAL_SCOPE_DETAILS.map((s) => s.scope)).toContain(scope);
+    expect(REQUIRED_SCOPES).not.toContain(scope);
+    expect(DELEGATION_SCOPES).not.toContain(`${G}cloud-identity.policies`);
+    for (const scopes of Object.values(ADMIN_SDK_CLIENT_SCOPES)) expect(scopes).not.toContain(scope);
+  });
+
   it('an unknown path falls back to the frozen contract and says so', () => {
     const r = googleScopesForPath('GET', 'chat/v1/spaces');
     expect(googleScopesForPath('GET', 'admin/directory/v1/customers/my_customer').fellBack).toBe(true);
