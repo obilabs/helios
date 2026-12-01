@@ -620,7 +620,9 @@ const Signatures: React.FC = () => {
                   <div className="template-preview-box">
                     <div
                       className="template-preview-content"
-                      dangerouslySetInnerHTML={{ __html: template.html_content?.substring(0, 300) + '...' }}
+                      // The whole signature, clipped by the box. Cutting the HTML at
+                      // 300 characters could end inside a tag and show nothing.
+                      dangerouslySetInnerHTML={{ __html: template.html_content || '' }}
                     />
                     <div className="template-preview-fade" />
                   </div>

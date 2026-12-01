@@ -779,11 +779,13 @@ function AppContent() {
           });
 
           // Use organization info from login response (backend now includes it)
+          // The sign-in page sends only the id, so the header said "Organization"
+          // after every sign-in. Use the name the sign-in screen already showed.
           if (loginData.data.organization) {
             setConfig({
               organizationId: loginData.data.organization.id,
-              domain: loginData.data.organization.domain,
-              organizationName: loginData.data.organization.name,
+              domain: loginData.data.organization.domain || (user.email || '').split('@')[1] || '',
+              organizationName: loginData.data.organization.name || loginOrgName || 'Organization',
               dwdConfigured: false
             });
           }
