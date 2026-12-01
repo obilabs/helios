@@ -120,6 +120,38 @@ describe('org units and groups set differently', () => {
     expect(r.exceptions.find((e) => e.kind === 'group')?.group).toBe('groups/01abc');
   });
 
+  // Shape of a real Policy API answer: every policy carries a query naming its
+  // org unit, and the top level has SYSTEM policies under the admin's one.
+  const ouQuery = (id: string) => `entity.org_units.exists(org_unit, org_unit.org_unit_id == orgUnitId('${id}'))`;
+
+  it("reads the top level from policies whose query only names the org unit", () => {
+    const r = reduceUnconfiguredAppsPolicies([
+      policy(ROOT, { accessLevel: 'BLOCK_ALL', accessLevelUnder18: 'ACCESS_LEVEL_UNDER18_UNSPECIFIED' }, { query: ouQuery(ROOT), sortOrder: 201.00339 }),
+      policy(ROOT, { accessLevel: 'ACCESS_LEVEL_UNSPECIFIED' }, { query: ouQuery(ROOT), sortOrder: 100.00001 }, 'SYSTEM'),
+      policy(ROOT, { accessLevel: 'ACCESS_LEVEL_UNSPECIFIED' }, { query: ouQuery(ROOT), sortOrder: 100.00002 }, 'SYSTEM'),
+    ], UNITS);
+    expect(r.workspace).toMatchObject({ kind: 'workspace', orgUnit: 'Example Org', sortOrder: 201.00339, setting: { value: 'block' } });
+    expect(r.exceptions).toEqual([]);
+    expect(r.policyCount).toBe(3);
+  });
+
+  it('keeps a licence condition on an org unit as conditional', () => {
+    const r = reduceUnconfiguredAppsPolicies([
+      policy(ROOT, { accessLevel: 'BLOCK_ALL' }, { query: ouQuery(ROOT) }),
+      policy(ROOT, { accessLevel: 'ALLOW_SIGN_IN_ONLY' }, { query: `${ouQuery(ROOT)} && entity.licenses.exists(license, license in ['/product/x/sku/y'])` }),
+    ], UNITS);
+    expect(r.workspace?.setting.value).toBe('block');
+    expect(r.exceptions).toEqual([expect.objectContaining({ kind: 'conditional', setting: expect.objectContaining({ value: 'sign_in_only' }) })]);
+  });
+
+  it('lists a sub-unit whose query only names it as an org unit, not a condition', () => {
+    const r = reduceUnconfiguredAppsPolicies([
+      policy(ROOT, { accessLevel: 'BLOCK_ALL' }, { query: ouQuery(ROOT) }),
+      policy(STAFF, { accessLevel: 'ALLOW_SIGN_IN_ONLY' }, { query: ouQuery(STAFF) }),
+    ], UNITS);
+    expect(r.exceptions).toEqual([expect.objectContaining({ kind: 'org_unit', orgUnit: 'Staff' })]);
+  });
+
   it("names an org unit Helios does not know by Google's id", () => {
     const r = reduceUnconfiguredAppsPolicies([policy('03unknown', { accessLevel: 'BLOCK_ALL' })], UNITS);
     expect(r.exceptions[0].orgUnit).toBe('orgUnits/03unknown');

@@ -84,6 +84,19 @@ export function accessLevelOf(p: GooglePolicy): string | undefined {
 
 const stripId = (id: string | null | undefined) => (id ? String(id).replace(/^id:/, '').replace(/^orgUnits\//, '') : null);
 
+// Google fills `policyQuery.query` on every policy, including plain org unit
+// ones: `entity.org_units.exists(org_unit, org_unit.org_unit_id == orgUnitId('...'))`.
+// Only what is left after the org unit and group clauses is a real condition.
+const ORG_UNIT_CLAUSE = /entity\.org_units\.exists\(\s*org_unit\s*,\s*org_unit\.org_unit_id\s*==\s*orgUnitId\(\s*['"][^'"]*['"]\s*\)\s*\)/g;
+const GROUP_CLAUSE = /entity\.groups\.exists\(\s*group\s*,\s*group\.group_id\s*==\s*groupId\(\s*['"][^'"]*['"]\s*\)\s*\)/g;
+
+/** The part of a policy query that limits it to some users (a licence, say), or null. */
+export function conditionOf(query: string | null | undefined): string | null {
+  if (!query || query.trim() === '') return null;
+  const rest = query.replace(ORG_UNIT_CLAUSE, '').replace(GROUP_CLAUSE, '').replace(/&&/g, '').replace(/[()\s]/g, '');
+  return rest === '' ? null : query;
+}
+
 function isThisSetting(p: GooglePolicy): boolean {
   const t = p.setting?.type ?? '';
   return t === `settings/${UNCONFIGURED_APPS_SETTING}` || t === UNCONFIGURED_APPS_SETTING;
@@ -139,7 +152,7 @@ export function reduceUnconfiguredAppsPolicies(all: GooglePolicy[], units: OrgUn
     const q = p.policyQuery ?? {};
     const orgUnitId = stripId(q.orgUnit);
     // A policy with a licence (or other) condition applies to some users only.
-    const condition = q.query && q.query.trim() !== '' ? q.query : null;
+    const condition = conditionOf(q.query);
     const kind: PolicyTarget['kind'] = q.group ? 'group' : condition ? 'conditional' : orgUnitId && rootId && orgUnitId === rootId ? 'workspace' : 'org_unit';
     return { kind, orgUnitId, group: q.group ?? null, key: `${kind}\u0000${orgUnitId ?? ''}\u0000${q.group ?? ''}\u0000${condition ?? ''}` };
   };
