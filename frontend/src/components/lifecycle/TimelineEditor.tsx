@@ -38,6 +38,9 @@ import {
 import ActionEditor, { type TimelineAction } from './ActionEditor';
 import './TimelineEditor.css';
 
+/** "1 day", "3 days". */
+const dayCount = (n: number): string => `${n} day${n === 1 ? '' : 's'}`;
+
 export type TriggerType = 'on_approval' | 'days_before_start' | 'on_start_date' | 'days_after_start';
 
 export interface TimelineEntry {
@@ -279,11 +282,11 @@ const TimelineEditor: React.FC<TimelineEditorProps> = ({
       case 'on_approval':
         return 'On Approval';
       case 'days_before_start':
-        return `${Math.abs(offset || 0)} days before ${requestType === 'offboard' ? 'end' : 'start'}`;
+        return `${dayCount(Math.abs(offset || 0))} before ${requestType === 'offboard' ? 'end' : 'start'}`;
       case 'on_start_date':
         return `On ${requestType === 'offboard' ? 'End' : 'Start'} Date`;
       case 'days_after_start':
-        return `${offset || 0} days after ${requestType === 'offboard' ? 'end' : 'start'}`;
+        return `${dayCount(offset || 0)} after ${requestType === 'offboard' ? 'end' : 'start'}`;
       default:
         return trigger;
     }
