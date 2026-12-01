@@ -75,7 +75,9 @@ const TasksDashboard: React.FC = () => {
       if (response.ok) {
         const data = await response.json();
         if (data.success) {
-          let taskList = data.data.tasks || [];
+          // /tasks/my returns the list itself as data (reading data.tasks
+          // showed an empty page to everyone).
+          let taskList = Array.isArray(data.data) ? data.data : data.data?.tasks || [];
 
           // Filter overdue if needed
           if (filter === 'overdue') {
