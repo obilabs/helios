@@ -18,6 +18,7 @@ import { lifecycleTaskService, TaskStatus, AssigneeType } from '../services/life
 import { timelineGeneratorService } from '../services/timeline-generator.service.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
+import { TemplateTimelineError } from '../lib/template-timeline.js';
 
 const router = Router();
 
@@ -146,7 +147,7 @@ router.post('/onboarding-templates', requireAdmin, async (req: Request, res: Res
     res.status(201).json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error creating onboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 
@@ -181,7 +182,7 @@ router.put('/onboarding-templates/:id', requireAdmin, async (req: Request, res: 
     res.json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error updating onboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 
@@ -324,7 +325,7 @@ router.post('/offboarding-templates', requireAdmin, async (req: Request, res: Re
     res.status(201).json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error creating offboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 
@@ -359,7 +360,7 @@ router.put('/offboarding-templates/:id', requireAdmin, async (req: Request, res:
     res.json({ success: true, data: template });
   } catch (error: any) {
     logger.error('Error updating offboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
   }
 });
 

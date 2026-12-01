@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { ADMIN_SDK_CLIENT_SCOPES } from '../config/google-scopes.js';
 import { db } from '../database/connection.js';
+import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
@@ -175,6 +176,13 @@ class UserOnboardingService {
     ];
 
     const result = await db.query(query, values);
+    if (dto.timeline !== undefined) {
+      const withTimeline = await db.query(
+        'UPDATE onboarding_templates SET timeline = $1 WHERE id = $2 RETURNING *',
+        [timelineForStorage(dto.timeline), result.rows[0].id]
+      );
+      return this.mapRowToTemplate(withTimeline.rows[0]);
+    }
     return this.mapRowToTemplate(result.rows[0]);
   }
 
@@ -240,6 +248,12 @@ class UserOnboardingService {
     if (dto.calendarSubscriptions !== undefined) {
       updates.push(`calendar_subscriptions = $${paramIndex}`);
       values.push(dto.calendarSubscriptions);
+      paramIndex++;
+    }
+
+    if (dto.timeline !== undefined) {
+      updates.push(`timeline = $${paramIndex}`);
+      values.push(timelineForStorage(dto.timeline));
       paramIndex++;
     }
 
@@ -1120,6 +1134,7 @@ Welcome to the team!`;
     return {
       id: row.id,
       organizationId: row.organization_id,
+      timeline: timelineFromRow(row.timeline),
       name: row.name,
       description: row.description,
       departmentId: row.department_id,

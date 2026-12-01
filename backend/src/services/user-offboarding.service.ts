@@ -8,6 +8,7 @@
 import { google } from 'googleapis';
 import { JWT } from 'google-auth-library';
 import { db } from '../database/connection.js';
+import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
 import { orgPolicyService } from './org-policy.service.js';
@@ -217,6 +218,13 @@ class UserOffboardingService {
     ];
 
     const result = await db.query(query, values);
+    if (dto.timeline !== undefined) {
+      const withTimeline = await db.query(
+        'UPDATE offboarding_templates SET timeline = $1 WHERE id = $2 RETURNING *',
+        [timelineForStorage(dto.timeline), result.rows[0].id]
+      );
+      return this.mapRowToTemplate(withTimeline.rows[0]);
+    }
     return this.mapRowToTemplate(result.rows[0]);
   }
 
@@ -290,6 +298,12 @@ class UserOffboardingService {
     if (dto.notificationEmailAddresses !== undefined) {
       updates.push(`notification_email_addresses = $${paramIndex}`);
       values.push(dto.notificationEmailAddresses);
+      paramIndex++;
+    }
+
+    if (dto.timeline !== undefined) {
+      updates.push(`timeline = $${paramIndex}`);
+      values.push(timelineForStorage(dto.timeline));
       paramIndex++;
     }
 
@@ -2417,6 +2431,7 @@ class UserOffboardingService {
     return {
       id: row.id,
       organizationId: row.organization_id,
+      timeline: timelineFromRow(row.timeline),
       name: row.name,
       description: row.description,
 

@@ -58,6 +58,7 @@ export interface SharedDriveAccess {
 export interface OnboardingTemplate {
   id: string;
   organizationId: string;
+  timeline: unknown[];
 
   // Template identification
   name: string;
@@ -122,6 +123,8 @@ export interface CreateOnboardingTemplateDTO {
   welcomeEmailBody?: string;
   isActive?: boolean;
   isDefault?: boolean;
+  /** Trigger points and actions; see lib/template-timeline.ts. */
+  timeline?: unknown[];
 }
 
 export interface UpdateOnboardingTemplateDTO extends Partial<CreateOnboardingTemplateDTO> {}
@@ -133,6 +136,7 @@ export interface UpdateOnboardingTemplateDTO extends Partial<CreateOnboardingTem
 export interface OffboardingTemplate {
   id: string;
   organizationId: string;
+  timeline: unknown[];
 
   // Template identification
   name: string;
@@ -214,6 +218,8 @@ export interface OffboardingTemplate {
 
 export interface CreateOffboardingTemplateDTO {
   name: string;
+  /** Trigger points and actions; see lib/template-timeline.ts. */
+  timeline?: unknown[];
   description?: string;
 
   // Drive handling
