@@ -765,7 +765,13 @@ export function UserTable({
       <ConfirmDialog
         isOpen={restoreDeletedUser !== null}
         title="Restore deleted user"
-        message={restoreDeletedUser ? `Restore ${restoreDeletedUser.email}? A Google Workspace account is restored in Google as well. Within 20 days of deletion Google undeletes it; after that Helios re-creates it from the snapshot taken before it was removed (profile, groups, licence), with a one-time password.` : ''}
+        message={
+          !restoreDeletedUser
+            ? ''
+            : restoreDeletedUser.googleWorkspaceId
+              ? `Restore ${restoreDeletedUser.email}? A Google Workspace account is restored in Google as well. Within 20 days of deletion Google undeletes it; after that Helios re-creates it from the snapshot taken before it was removed (profile, groups, licence), with a one-time password.`
+              : `Restore ${restoreDeletedUser.email} in Helios? They can sign in again with their existing password.`
+        }
         confirmText="Restore"
         variant="info"
         onConfirm={confirmRestoreDeleted}
