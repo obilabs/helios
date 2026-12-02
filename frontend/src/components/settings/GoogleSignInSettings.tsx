@@ -14,6 +14,10 @@ export function GoogleSignInSettings() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'warning'; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  // The name of the file the admin picked, shown next to the button so they
+  // can see at a glance it is the right one. Google names the file after the
+  // client ID, which the card also shows once it is saved.
+  const [fileName, setFileName] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -32,6 +36,7 @@ export function GoogleSignInSettings() {
   const upload = async (file: File) => {
     setBusy(true);
     setMessage(null);
+    setFileName(file.name);
     try {
       const text = await file.text();
       const res = await authFetch('/api/v1/settings/google-sign-in', {
@@ -44,7 +49,7 @@ export function GoogleSignInSettings() {
         setView(data.data);
         setMessage(data.data.warning
           ? { kind: 'warning', text: data.data.warning }
-          : { kind: 'ok', text: 'Saved. Sign in with Google is on: the sign-in page now shows the Google button.' });
+          : { kind: 'ok', text: `Saved ${file.name}. Sign in with Google is on: the sign-in page now shows the Google button.` });
       } else {
         setMessage({ kind: 'error', text: data.error || 'The file could not be saved.' });
       }
@@ -150,6 +155,7 @@ export function GoogleSignInSettings() {
           <button type="button" className="btn-primary" disabled={busy} onClick={() => fileInput.current?.click()}>
             {busy ? <Loader2 size={14} className="gsi-spin" aria-hidden="true" /> : <Upload size={14} aria-hidden="true" />} {view.source === 'settings' ? 'Upload a new file' : 'Upload the file'}
           </button>
+          {fileName && <span className="gsi-file-name" title={fileName}>{fileName}</span>}
         </li>
       </ol>
 

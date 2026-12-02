@@ -38,3 +38,11 @@
 .gsi-actions button { display: inline-flex; align-items: center; gap: 6px; }
 .gsi-spin { animation: gsi-spin 1s linear infinite; }
 @keyframes gsi-spin { to { transform: rotate(360deg); } }
+
+.gsi-file-name {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #6b7280);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
