@@ -113,6 +113,8 @@ const ADMIN_ONLY_READS: string[] = [
   'initial-passwords.routes.ts GET /:email',
   // Names the Cloud project, service account and delegated admin (2026-12-01).
   'google-workspace.routes.ts GET /module-status/:organizationId',
+  'email-settings.routes.ts GET /',
+  'email-settings.routes.ts GET /attempts',
 ];
 
 interface RouteDef {

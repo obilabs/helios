@@ -94,6 +94,8 @@ import initialPasswordsRoutes from './routes/initial-passwords.routes.js';
 import securityRoutes from './routes/security.routes.js';
 import mtpRoutes from './routes/mtp.routes.js';
 import relayRoutes from './routes/relay.routes.js';
+import emailSettingsRoutes from './routes/email-settings.routes.js';
+import { importLegacySmtpEnv } from './services/email-delivery.service.js';
 import { csrfProtection, CSRF_HEADER } from './middleware/csrf.js';
 import { requestIdMiddleware, REQUEST_ID_HEADER } from './middleware/request-id.js';
 import { authHandler, auth } from './lib/auth-handler.js';
@@ -752,6 +754,9 @@ apiRouter.use('/organization/feature-flags', featureFlagsRoutes);
 // transparent proxy behind the `api_relay` feature flag.
 apiRouter.use('/organization/relay', relayRoutes);
 
+// Outgoing email (Settings > Email): provider settings, test send, send log.
+apiRouter.use('/settings/email', emailSettingsRoutes);
+
 // Transparent Proxy for Google Workspace APIs (must be before catch-all)
 app.use(transparentProxyRouter);
 
@@ -867,6 +872,14 @@ async function startServer(): Promise<void> {
         process.exit(1);
       }
       throw error;
+    }
+
+    // One-time import of SMTP_* environment settings into Settings > Email
+    // (migration 115). Does nothing once an email_settings row exists.
+    try {
+      await importLegacySmtpEnv();
+    } catch (error: any) {
+      logger.error('Could not import SMTP_* settings into Settings > Email', { error: error.message });
     }
 
     // Initialize signature scheduler (daily cron sync)

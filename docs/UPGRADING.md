@@ -138,6 +138,20 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **New Settings > Email screen; Helios can send email.** Admins choose the
+  provider Helios sends through (Gmail Relay, Gmail SMTP, Resend, Amazon SES,
+  SendGrid or Custom SMTP), set the sender, send a test email to themselves,
+  and see the emails Helios tried to send in the last 90 days and whether each
+  one went. Password setup links from Add User and lifecycle notifications use
+  it. Until it is set up nothing is sent, and Add User still says "The password
+  setup email was NOT sent". Provider passwords and keys are stored encrypted
+  with `EMAIL_ENCRYPTION_KEY` and are never shown again. If `SMTP_HOST` and the
+  other `SMTP_*` values are set, they are imported once, on the first start
+  after upgrading, as the "Custom SMTP" provider; after that the `SMTP_*`
+  variables are not read and can be removed. Check the imported settings with
+  "Send test email". Helios now uses the shared `@obilabs/email` package, the
+  same one Aegis uses (migration 115 adds `email_settings` and
+  `email_attempts`; the unused `smtp_settings` table is left in place).
 - **Onboarding: licence assigned, manager and groups lists fixed, welcome email
   honest.** Onboarding now assigns the Google licence set in the template (it
   was saved but never applied). The manager list and the group lists in New User

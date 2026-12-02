@@ -8,7 +8,7 @@
  * they are published in source). But an install that upgrades across #81 then
  * cannot start, and if the operator "fixes" it by pasting a fresh key, every
  * secret already stored (the Google service-account key, the Microsoft client
- * secret, SMTP passwords, LLM API keys, initial passwords) is silently
+ * secret, email provider settings, LLM API keys, initial passwords) is silently
  * undecryptable. An upgrade must never brick an install. This script is the
  * upgrade path: decrypt with the OLD keys, re-encrypt with the NEW ones, in one
  * transaction, verifying every value round-trips before committing.
@@ -29,7 +29,9 @@
  * INITIAL_PASSWORD_KEY falls back to ENCRYPTION_KEY (old and new), like the app.
  */
 import crypto from 'crypto';
+import { encryptConfig, decryptConfig } from '@obilabs/email';
 import { db } from '../database/connection.js';
+import { envelopeKeysFrom } from '../lib/email-envelope-key.js';
 
 type Cipher = { encrypt: (plain: string) => string; decrypt: (blob: string) => string };
 
@@ -39,9 +41,16 @@ function mainCipher(key: string): Cipher {
   if (k.length !== 32) k = crypto.createHash('sha256').update(key).digest();
   return cbc(k);
 }
-/** email.service.ts: raw bytes of key padded/cut to 32 chars. */
-function emailCipher(key: string): Cipher {
-  return cbc(Buffer.from(key.padEnd(32, '0').slice(0, 32)));
+/**
+ * email_settings.config_envelope: the @obilabs/email v1 envelope (AES-256-GCM),
+ * key from lib/email-envelope-key.ts. The plaintext is the provider config JSON.
+ */
+function emailEnvelopeCipher(key: string): Cipher {
+  const keys = envelopeKeysFrom(key);
+  return {
+    encrypt: (plain) => encryptConfig(JSON.parse(plain), keys),
+    decrypt: (blob) => JSON.stringify(decryptConfig(blob, keys)),
+  };
 }
 /** initial-passwords.routes.ts: sha256(key), buffer-based update. Same wire format. */
 function initialPasswordCipher(key: string): Cipher {
@@ -75,7 +84,7 @@ const SLOTS: Slot[] = [
   { table: 'ms_credentials', column: 'access_token_encrypted', cipher: 'main' },
   { table: 'ai_config', column: 'primary_api_key_encrypted', cipher: 'main' },
   { table: 'ai_config', column: 'fallback_api_key_encrypted', cipher: 'main' },
-  { table: 'smtp_settings', column: 'password_encrypted', cipher: 'email' },
+  { table: 'email_settings', column: 'config_envelope', cipher: 'email' },
   { table: 'user_initial_passwords', column: 'encrypted_password', cipher: 'initial' },
 ];
 
@@ -98,7 +107,7 @@ async function main(): Promise<void> {
   }
   const ciphers = {
     main: { old: mainCipher(oldMain), new: mainCipher(newMain) },
-    email: { old: emailCipher(oldEmail), new: emailCipher(newEmail) },
+    email: { old: emailEnvelopeCipher(oldEmail), new: emailEnvelopeCipher(newEmail) },
     initial: { old: initialPasswordCipher(oldInitial), new: initialPasswordCipher(newInitial) },
   };
 
