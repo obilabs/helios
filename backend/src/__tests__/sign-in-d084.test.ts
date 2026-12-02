@@ -188,11 +188,12 @@ describe('Sign in with Google', () => {
 
 describe('no session for a person who must not have one', () => {
   it('refuses deactivated, suspended and deleted people, and unknown ids', () => {
-    expect(mayHaveSession({ is_active: true, is_suspended: false, deleted_at: null })).toBe(true);
-    expect(mayHaveSession({ is_active: null, is_suspended: null, deleted_at: null })).toBe(true);
-    expect(mayHaveSession({ is_active: false, is_suspended: false, deleted_at: null })).toBe(false);
-    expect(mayHaveSession({ is_active: true, is_suspended: true, deleted_at: null })).toBe(false);
-    expect(mayHaveSession({ is_active: true, is_suspended: false, deleted_at: '2026-12-01' })).toBe(false);
+    expect(mayHaveSession({ is_active: true, status: 'active', deleted_at: null })).toBe(true);
+    expect(mayHaveSession({ is_active: null, status: null, deleted_at: null })).toBe(true);
+    expect(mayHaveSession({ is_active: false, status: 'active', deleted_at: null })).toBe(false);
+    expect(mayHaveSession({ is_active: true, status: 'suspended', deleted_at: null })).toBe(false);
+    expect(mayHaveSession({ is_active: true, status: 'Deleted', deleted_at: null })).toBe(false);
+    expect(mayHaveSession({ is_active: true, status: 'active', deleted_at: '2026-12-01' })).toBe(false);
     expect(mayHaveSession(undefined)).toBe(false);
   });
 });

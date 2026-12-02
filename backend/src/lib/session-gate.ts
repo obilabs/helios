@@ -9,21 +9,24 @@ import { db } from '../database/connection.js';
 
 export interface SessionGateRow {
   is_active: boolean | null;
-  is_suspended: boolean | null;
+  /** organization_users.status: active, invited, suspended, deleted. */
+  status: string | null;
   deleted_at: Date | string | null;
 }
+
+const REFUSED_STATUSES = new Set(['suspended', 'deleted']);
 
 export function mayHaveSession(row: SessionGateRow | undefined | null): boolean {
   if (!row) return false;
   if (row.deleted_at) return false;
-  if (row.is_suspended === true) return false;
+  if (row.status && REFUSED_STATUSES.has(String(row.status).toLowerCase())) return false;
   return row.is_active !== false;
 }
 
 export async function sessionAllowed(userId: string | undefined): Promise<boolean> {
   if (!userId) return false;
   const r = await db.query(
-    'SELECT is_active, is_suspended, deleted_at FROM organization_users WHERE id = $1',
+    'SELECT is_active, status, deleted_at FROM organization_users WHERE id = $1',
     [userId],
   );
   return mayHaveSession(r.rows[0]);
