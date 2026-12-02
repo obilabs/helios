@@ -29,8 +29,10 @@ import {
   useBulkUpdateStatus,
   useBulkDelete,
   useDeletionDefault,
+  userKeys,
 } from '../hooks/queries/useUsers';
 import type { User, UserFilters, GoogleDeleteAction, BulkDeleteOutcome } from '../hooks/queries/useUsers';
+import { useQueryClient } from '@tanstack/react-query';
 import { GoogleDeleteChoice, describeGoogleResult } from './GoogleDeleteChoice';
 import { useToast } from '../contexts/ToastContext';
 import {
@@ -83,6 +85,7 @@ export function UserTable({
   const [googleAction, setGoogleAction] = useState<GoogleDeleteAction>('delete');
   const [bulkDeleteFailures, setBulkDeleteFailures] = useState<Array<{ email: string; error: string }> | null>(null);
   const deletionDefault = useDeletionDefault();
+  const queryClient = useQueryClient();
   const { showSuccess } = useToast();
   const [actionMenuOpen, setActionMenuOpen] = useState<string | null>(null);
 
@@ -124,7 +127,7 @@ export function UserTable({
   };
 
   // Fetch users with TanStack Query
-  const { data: users = [], isLoading, error, refetch } = useUsers(filters);
+  const { data: users = [], isLoading, error } = useUsers(filters);
 
   // The slide-out receives a snapshot; refresh it when the list refetches so a
   // save does not keep showing pre-save values (2026-09-08).
@@ -223,7 +226,7 @@ export function UserTable({
         parts.push('The user signs in with a one-time password set by an admin.');
         setRestoreNotice(parts.join('. '));
       }
-      refetch();
+      queryClient.invalidateQueries({ queryKey: userKeys.all });
     } catch (e: any) {
       setRestoreError(e?.message || 'Failed to restore user');
       throw e;
@@ -678,7 +681,9 @@ export function UserTable({
               // It used to tell admins to go connect Google Workspace, while
               // Google was connected, on a tab whose own count said 2.
               ? 'No users match this filter.'
-              : 'No users found. Start by connecting to Google Workspace in Settings.'
+              : searchQuery
+                ? 'No users match this search.'
+                : 'No users found. Start by connecting to Google Workspace in Settings.'
         }
         columnVisibility={columnVisibility}
         onColumnVisibilityChange={handleColumnVisibilityChange}
@@ -697,7 +702,8 @@ export function UserTable({
             setSelectedUser(null);
           }}
           onUserUpdated={() => {
-            refetch();
+            // Counts too: a delete from the panel left the tab counts stale.
+            queryClient.invalidateQueries({ queryKey: userKeys.all });
           }}
         />
       )}
