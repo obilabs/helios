@@ -749,7 +749,7 @@ router.post('/app-access/sync', requireAdmin, async (req: Request, res: Response
  *       200:
  *         description: User's OAuth tokens
  */
-router.get('/users/:email/oauth-tokens', requireAdmin, async (req: Request, res: Response) => {
+router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -937,7 +937,7 @@ router.delete('/users/:email/oauth-tokens/:clientId', requireAdmin, async (req: 
  *       404:
  *         description: User not found
  */
-router.get('/users/:email/security', requireAdmin, async (req: Request, res: Response) => {
+router.get('/users/:email/security', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
