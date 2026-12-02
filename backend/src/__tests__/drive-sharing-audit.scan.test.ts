@@ -128,6 +128,40 @@ describe('external sharing scan', () => {
     ]);
   });
 
+  it('uses the Workspace domains when the organization record has a different domain', async () => {
+    // The Helios organization was set up as old.test; the Google Workspace and
+    // every account use corp.test. Every account must still be scanned, and
+    // sharing between corp.test accounts is not external.
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('service_account_key')) return { rows: [{ service_account_key: 'x' }] };
+      if (sql.includes('FROM gw_credentials') && sql.includes('domain')) return { rows: [{ domain: 'corp.test', admin_email: ADMIN }] };
+      if (sql.includes('admin_email')) return { rows: [{ admin_email: ADMIN }] };
+      if (sql.includes('FROM organizations')) return { rows: [{ domain: 'old.test' }] };
+      if (sql.includes('DISTINCT') && sql.includes('gw_synced_users')) return { rows: [{ domain: 'corp.test' }] };
+      if (sql.includes('gw_synced_users')) return { rows: [{ email: ADMIN, is_suspended: false }, { email: 'staff@corp.test', is_suspended: false }] };
+      return { rows: [] };
+    });
+    filesByOwner['staff@corp.test'] = [
+      {
+        id: 'file-1',
+        name: 'Shared inside and outside',
+        owner: 'staff@corp.test',
+        permissions: [
+          { id: 'p-owner', type: 'user', role: 'owner', emailAddress: 'staff@corp.test' },
+          { id: 'p-internal', type: 'user', role: 'writer', emailAddress: 'colleague@corp.test' },
+          { id: 'p-ext', type: 'user', role: 'reader', emailAddress: 'someone@yahoo.com' },
+          { id: 'p-any', type: 'anyone', role: 'reader' },
+        ],
+      },
+    ];
+
+    const result = await driveSharingAuditService.scanForExternalSharing(ORG_ID);
+
+    expect(result.success).toBe(true);
+    expect(result.shares?.map(s => s.permissionId).sort()).toEqual(['p-any', 'p-ext']);
+    expect(listCalls.filter(c => c.corpora === 'user').map(c => c.subject).sort()).toEqual([ADMIN, 'staff@corp.test']);
+  });
+
   it('reports suspended and failing accounts instead of returning a clean result', async () => {
     mockDatabase([
       { email: 'gone@corp.test', is_suspended: true },
