@@ -71,7 +71,7 @@ export const PAGES = {
   // Directory
   'groups': { title: 'Groups', flag: 'directory.groups', adminPath: '/admin/groups', aliases: ['/groups'] },
   'orgUnits': { title: 'Org Units', flag: 'directory.org_units', adminPath: '/admin/org-units' },
-  'orgChart': { title: 'Org Chart', flag: 'directory.org_chart', adminPath: '/admin/org-chart' },
+  'orgChart': { title: 'Org Chart', flag: 'directory.org_chart', adminPath: '/admin/org-chart', userPath: '/org-chart' },
   'workspaces': { title: 'Spaces', flag: 'directory.workspaces', adminPath: '/admin/workspaces' },
   'bulk-operations': { title: 'Bulk Operations', flag: 'directory.bulk_operations', adminPath: '/admin/bulk-operations' },
   'migration': { title: 'Migration', flag: 'directory.migration', adminPath: '/admin/migration' },

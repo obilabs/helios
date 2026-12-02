@@ -214,3 +214,12 @@ describe('canOpenPage', () => {
     expect(getPageFromPath('/manager')).toBe('manager-dashboard');
   });
 });
+
+describe('employee menu', () => {
+  it('every page in the employee menu has an employee path, so non-administrators can open it', () => {
+    const missing = USER_NAV.flatMap((section) => section.items)
+      .filter((item) => !PAGES[item.page as keyof typeof PAGES]?.userPath)
+      .map((item) => item.page);
+    expect(missing).toEqual([]);
+  });
+});
