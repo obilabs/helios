@@ -138,6 +138,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Sign-in changes.** A password an admin sets in Add User (or the onboarding
+  temporary password) must now be changed at the person's first Helios sign-in;
+  Helios refuses everything else until they do. The setup link sets the chosen
+  password on the person's Google account too. **Send Password Reset Link** in a
+  person's panel now emails them a setup link (to their personal address) instead
+  of pointing to the Google console. **Sign in with Google** is available when
+  `GOOGLE_SIGNIN_CLIENT_ID` and `GOOGLE_SIGNIN_CLIENT_SECRET` are set (see
+  `docs/guides/google-sign-in.md`). A deactivated, suspended or deleted person can
+  no longer get a session by any sign-in method. Migration 117 adds
+  `organization_users.must_change_password`; migration 118 links each person with a
+  Google account to it for Google sign-in. People who existed before the upgrade
+  are not asked to change their password.
 - **Mail Search rebuilt; it moves copies to Trash instead of deleting them.**
   The old page could not search (it had no mail permission) and its delete
   would have removed messages permanently. Mail Search now finds a named message

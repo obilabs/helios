@@ -17,6 +17,9 @@ import {
 import { ErrorCode } from '../types/error-codes.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { recordLastLogin } from '../lib/last-login.js';
+import { setMustChangePassword } from '../lib/password-change-required.js';
+import { googleWorkspaceService } from '../services/google-workspace.service.js';
+import { googleSignInConfig } from '../config/google-sign-in.js';
 
 const router = Router();
 
@@ -531,6 +534,34 @@ router.post('/setup-password',
 
     const userId = verification.userId!;
 
+    // D-084 (2): someone with a Google account gets the same password on
+    // Google, with no forced change: they chose it and nobody else saw it.
+    // Google first; if Google refuses (its own password rules), nothing changes
+    // in Helios and the link still works.
+    const account = (await db.query(
+      'SELECT organization_id, email, google_workspace_id FROM organization_users WHERE id = $1',
+      [userId]
+    )).rows[0];
+    let googlePasswordSet = false;
+    if (account?.google_workspace_id) {
+      const g = await googleWorkspaceService.setUserPassword(account.organization_id, account.google_workspace_id, password);
+      if (!g.success) {
+        return errorResponse(
+          res,
+          ErrorCode.VALIDATION_ERROR,
+          `Google did not accept this password (${g.error}). Choose another one; nothing was changed.`
+        );
+      }
+      googlePasswordSet = true;
+      // The random first Google password kept for one reveal is no longer the
+      // password; mark it cleared so nobody reveals a stale one.
+      await db.query(
+        `UPDATE user_initial_passwords SET cleared_at = NOW(), cleared_by = $3
+          WHERE organization_id = $1 AND user_email = $2 AND cleared_at IS NULL`,
+        [account.organization_id, String(account.email).toLowerCase(), userId]
+      );
+    }
+
     // Hash the new password
     const passwordHash = await bcrypt.hash(password, 12);
 
@@ -541,6 +572,9 @@ router.post('/setup-password',
        WHERE id = $2`,
       [passwordHash, userId]
     );
+
+    // The person chose this password themselves.
+    await setMustChangePassword(userId, false);
 
     // Mark token as used
     await PasswordSetupService.markTokenAsUsed(token);
@@ -600,9 +634,27 @@ router.post('/setup-password',
         refreshToken,
         expiresIn: 86400
       },
-      message: 'Password set successfully'
+      googlePasswordSet,
+      message: googlePasswordSet
+        ? 'Password set. It is also your Google password now.'
+        : 'Password set successfully'
     });
   })
 );
+
+/**
+ * @openapi
+ * /auth/methods:
+ *   get:
+ *     summary: Sign-in methods this install offers
+ *     description: Public. Tells the sign-in page whether to show "Sign in with Google" (D-084).
+ *     tags: [Authentication]
+ *     responses:
+ *       200:
+ *         description: The methods that are on
+ */
+router.get('/methods', (_req: Request, res: Response) => {
+  return successResponse(res, { google: googleSignInConfig() !== null });
+});
 
 export default router;

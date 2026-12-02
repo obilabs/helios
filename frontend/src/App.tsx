@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
 import { GROUPS_LIST_PATH } from './config/apiPaths';
-import { authFetch } from './config/api'
+import { authFetch, PASSWORD_CHANGE_EVENT } from './config/api'
 import { signOut, getSession } from './lib/auth-client'
 import './App.css'
 import { LoginPage } from './pages/LoginPage'
@@ -188,6 +188,45 @@ function AppContent() {
   };
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  // D-084: an admin set this person's password; nothing else works until they choose their own.
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
+  useEffect(() => {
+    const open = () => setPasswordChangeRequired(true);
+    window.addEventListener(PASSWORD_CHANGE_EVENT, open);
+    return () => window.removeEventListener(PASSWORD_CHANGE_EVENT, open);
+  }, []);
+
+  // Ask once after reaching the dashboard, so the form opens before the first
+  // refused request rather than after a screen of errors.
+  useEffect(() => {
+    if (step !== 'dashboard') return;
+    let cancelled = false;
+    authFetch('/api/v1/user/password-status')
+      .then((r) => r.json())
+      .then((d) => { if (!cancelled && d?.data?.mustChangePassword) setPasswordChangeRequired(true); })
+      .catch(() => { /* the refused requests still open the form */ });
+    return () => { cancelled = true; };
+  }, [step]);
+
+  const handleSignOut = async () => {
+    try {
+      // Sign out via better-auth (clears httpOnly session cookie)
+      await signOut();
+    } catch (err) {
+      console.warn('Logout failed:', err);
+    }
+
+    // Clear all stored data (non-sensitive metadata only)
+    localStorage.removeItem('helios_organization');
+    localStorage.removeItem('helios_user');
+    localStorage.removeItem('helios_config');
+
+    // Reset to check configuration again
+    setConfig(null);
+    setStats(null);
+    setCurrentUser(null);
+    checkConfiguration();
+  };
   const [loginOrgName, setLoginOrgName] = useState<string>('');
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [universalSearch, setUniversalSearch] = useState('');
@@ -847,7 +886,13 @@ function AppContent() {
 
   return (
     <div className="app">
-      <ChangePasswordModal open={showPasswordModal} onClose={() => setShowPasswordModal(false)} />
+      <ChangePasswordModal
+        open={showPasswordModal || passwordChangeRequired}
+        required={passwordChangeRequired}
+        onClose={() => setShowPasswordModal(false)}
+        onChanged={() => { setPasswordChangeRequired(false); window.location.reload(); }}
+        onSignOut={() => { setPasswordChangeRequired(false); handleSignOut(); }}
+      />
       <header className="client-header">
         <div className="header-left">
           <button
@@ -996,25 +1041,7 @@ function AppContent() {
             onNavigateToMyProfile={() => {
               setCurrentPage('my-profile');
             }}
-            onLogout={async () => {
-              try {
-                // Sign out via better-auth (clears httpOnly session cookie)
-                await signOut();
-              } catch (err) {
-                console.warn('Logout failed:', err);
-              }
-
-              // Clear all stored data (non-sensitive metadata only)
-              localStorage.removeItem('helios_organization');
-              localStorage.removeItem('helios_user');
-              localStorage.removeItem('helios_config');
-
-              // Reset to check configuration again
-              setConfig(null);
-              setStats(null);
-              setCurrentUser(null);
-              checkConfiguration();
-            }}
+            onLogout={handleSignOut}
           />
         </div>
       </header>

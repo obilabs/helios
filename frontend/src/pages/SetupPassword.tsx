@@ -127,7 +127,7 @@ export function SetupPassword() {
       }
 
       // Redirect to login page - user will log in with their new password via session-based auth
-      window.location.href = '/?setup=complete';
+      window.location.href = data.data.googlePasswordSet ? '/?setup=complete&google=1' : '/?setup=complete';
     } catch (err: any) {
       setError('An error occurred. Please try again.');
     } finally {

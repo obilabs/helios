@@ -173,6 +173,9 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       FRONTEND_URL: ${FRONTEND_URL:-${PUBLIC_URL:-}}
       APP_URL: ${APP_URL:-${PUBLIC_URL:-}}
+      # Sign in with Google (optional; docs/guides/google-sign-in.md).
+      GOOGLE_SIGNIN_CLIENT_ID: ${GOOGLE_SIGNIN_CLIENT_ID:-}
+      GOOGLE_SIGNIN_CLIENT_SECRET: ${GOOGLE_SIGNIN_CLIENT_SECRET:-}
       TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
       PASSKEY_RP_ID: ${PASSKEY_RP_ID:-}
       PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-}

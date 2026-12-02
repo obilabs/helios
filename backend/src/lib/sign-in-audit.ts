@@ -21,6 +21,8 @@ export interface SignInAttempt {
   errorCode?: string;
   ip?: string;
   userAgent?: string;
+  /** How the person signed in; 'google' for Sign in with Google (D-084). */
+  method?: 'password' | 'google';
 }
 
 const MAX_EMAIL_LENGTH = 254;
@@ -55,6 +57,8 @@ export async function recordSignInAttempt(attempt: SignInAttempt): Promise<void>
     organizationId: organizationId as unknown as string,
     ip: attempt.ip,
     userAgent: attempt.userAgent,
-    errorMessage: attempt.failed ? attempt.errorCode || 'sign-in refused' : undefined,
+    errorMessage: attempt.failed
+      ? `${attempt.method === 'google' ? 'Google sign-in: ' : ''}${attempt.errorCode || 'sign-in refused'}`
+      : attempt.method === 'google' ? 'Signed in with Google' : undefined,
   });
 }

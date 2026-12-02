@@ -77,6 +77,9 @@ describe('POST /users with Google', () => {
     expect(res.status).toBe(201);
     expect(createUser).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ password: CHOSEN, changePasswordAtNextLogin: true }));
     expect(storeInitialPassword).not.toHaveBeenCalled();
+    // D-084: the admin knows it, so Helios also requires a change at first sign-in.
+    const flag = mockQuery.mock.calls.find(([t]) => String(t).includes('must_change_password'));
+    expect(flag?.[1]).toEqual(['u-new', true]);
   });
 
   it('setup link: Google gets a random password that is stored for one reveal', async () => {
@@ -87,5 +90,7 @@ describe('POST /users with Google', () => {
     expect(sent.length).toBeGreaterThanOrEqual(16);
     expect(storeInitialPassword).toHaveBeenCalledWith(ORG_ID, BASE.email, sent, 'admin-1');
     expect(res.body.message).toMatch(/Show initial password/);
+    // The person chooses their own password on the link: no forced change.
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('must_change_password'))).toBe(false);
   });
 });

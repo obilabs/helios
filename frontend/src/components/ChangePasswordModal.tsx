@@ -4,6 +4,10 @@
  * It used to live inside the admin Settings page, so choosing "Change Password"
  * took everyone there, including people who are not administrators, who then saw
  * the admin settings screens (2026-12-01, trial run).
+ *
+ * `required` (D-084): the person's password was set by an admin, so Helios will
+ * not do anything else until they choose their own. The form cannot be closed;
+ * the only other way out is to sign out.
  */
 import { useState } from 'react';
 import { Key } from 'lucide-react';
@@ -13,6 +17,9 @@ import { useToast } from '../contexts/ToastContext';
 interface Props {
   open: boolean;
   onClose: () => void;
+  required?: boolean;
+  onChanged?: () => void;
+  onSignOut?: () => void;
 }
 
 const EMPTY = { currentPassword: '', newPassword: '', confirmPassword: '' };
@@ -25,7 +32,7 @@ function signedInUserId(): string | undefined {
   }
 }
 
-export function ChangePasswordModal({ open, onClose }: Props) {
+export function ChangePasswordModal({ open, onClose, required = false, onChanged, onSignOut }: Props) {
   const { showSuccess, showError, showWarning } = useToast();
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
@@ -33,6 +40,7 @@ export function ChangePasswordModal({ open, onClose }: Props) {
   if (!open) return null;
 
   const close = () => {
+    if (required) return;
     setForm(EMPTY);
     onClose();
   };
@@ -57,7 +65,9 @@ export function ChangePasswordModal({ open, onClose }: Props) {
       const data = await response.json().catch(() => ({}));
       if (data.success) {
         showSuccess('Password changed successfully');
-        close();
+        setForm(EMPTY);
+        if (required) onChanged?.();
+        else onClose();
       } else {
         showError(data.error || 'Failed to change password');
       }
@@ -73,10 +83,16 @@ export function ChangePasswordModal({ open, onClose }: Props) {
       <div className="modal-overlay" onClick={close}></div>
       <div className="modal-content" role="dialog" aria-label="Change Password">
         <div className="modal-header">
-          <h2><Key size={20} style={{ verticalAlign: 'middle', marginRight: '8px' }} />Change Password</h2>
-          <button className="modal-close" onClick={close} aria-label="Close">×</button>
+          <h2><Key size={20} style={{ verticalAlign: 'middle', marginRight: '8px' }} />{required ? 'Choose your own password' : 'Change Password'}</h2>
+          {!required && <button className="modal-close" onClick={close} aria-label="Close">×</button>}
         </div>
         <div className="modal-body">
+          {required && (
+            <p className="form-hint" style={{ marginBottom: 16 }}>
+              Your administrator set your current password, so they know it. Choose your own before you continue.
+              Enter the password you were given as the current password.
+            </p>
+          )}
           <div className="form-group">
             <label htmlFor="cp-current">Current Password</label>
             <input id="cp-current" type="password" className="form-input" autoComplete="current-password"
@@ -101,7 +117,9 @@ export function ChangePasswordModal({ open, onClose }: Props) {
           </div>
         </div>
         <div className="modal-footer">
-          <button className="btn-secondary" onClick={close}>Cancel</button>
+          {required
+            ? <button className="btn-secondary" onClick={() => onSignOut?.()}>Sign out</button>
+            : <button className="btn-secondary" onClick={close}>Cancel</button>}
           <button className="btn-primary" onClick={submit} disabled={saving}>
             {saving ? 'Changing…' : 'Change Password'}
           </button>

@@ -1960,6 +1960,36 @@ export class GoogleWorkspaceService {
    * Update user in Google Workspace
    * Pushes local changes to Google
    */
+  /**
+   * D-084 (2): put the password a person chose on the setup link on their
+   * Google account too, with no forced change (the admin never saw it). Google
+   * applies its own password rules and may refuse; the caller then changes
+   * nothing in Helios either.
+   */
+  async setUserPassword(
+    organizationId: string,
+    googleWorkspaceId: string,
+    password: string
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      if (!credentials) return { success: false, error: 'Google Workspace not configured' };
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!adminEmail) return { success: false, error: 'Admin email not configured' };
+      const { scopes } = googleScopesForPath('PUT', `admin/directory/v1/users/${googleWorkspaceId}`);
+      const admin = this.createAdminClient(credentials, adminEmail, scopes);
+      await admin.users.update({
+        userKey: googleWorkspaceId,
+        requestBody: { password, changePasswordAtNextLogin: false },
+      });
+      return { success: true };
+    } catch (error: any) {
+      const message = error?.response?.data?.error?.message || error?.message || 'Google refused the password';
+      logger.warn('Google password not set from the setup link', { googleWorkspaceId, error: message });
+      return { success: false, error: String(message).slice(0, 300) };
+    }
+  }
+
   async updateUser(
     organizationId: string,
     googleWorkspaceId: string,

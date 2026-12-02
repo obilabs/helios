@@ -798,8 +798,9 @@ class UserOnboardingService {
         is_active,
         email_verified,
         status,
-        user_type
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', true, false, 'active', 'staff')
+        user_type,
+        must_change_password
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', true, false, 'active', 'staff', true)
       RETURNING id
     `;
 
@@ -814,6 +815,9 @@ class UserOnboardingService {
       config.managerId || null,
     ];
 
+    // D-084 (1): must_change_password is set in the insert above. This temporary
+    // password is sent by email and known to the admin; the person must replace
+    // it at their first Helios sign-in.
     const result = await db.query(query, values);
     return { id: result.rows[0].id };
   }

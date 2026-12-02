@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Shield, Fingerprint, Loader2 } from 'lucide-react';
-import { signInWithEmail, getSession, verify2FACode, signInWithPasskey, isPasskeySupported } from '../lib/auth-client';
+import { useEffect, useState } from 'react';
+import { Shield, Fingerprint, Loader2, LogIn } from 'lucide-react';
+import { signInWithEmail, getSession, verify2FACode, signInWithPasskey, isPasskeySupported, signInWithGoogle } from '../lib/auth-client';
 import './LoginPage.css';
 
 interface LoginPageProps {
@@ -16,6 +16,46 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // After the setup link: say the password is set, and whether Google has it too (D-084).
+  // Sign in with Google (D-084): shown only when the install has it on.
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/v1/auth/methods', { credentials: 'include' })
+      .then((r) => r.json())
+      .then((d) => { if (!cancelled) setGoogleEnabled(d?.data?.google === true); })
+      .catch(() => { /* no Google button */ });
+    return () => { cancelled = true; };
+  }, []);
+  const [googleRefused] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('signin') === 'google-refused';
+    } catch {
+      return false;
+    }
+  });
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    setError(null);
+    const r = await signInWithGoogle();
+    if (!r.success) {
+      setError(r.error || 'Google sign-in could not start');
+      setGoogleLoading(false);
+    }
+    // On success the browser goes to Google and comes back signed in.
+  };
+  const [setupNotice] = useState<string | null>(() => {
+    try {
+      const q = new URLSearchParams(window.location.search);
+      if (q.get('setup') !== 'complete') return null;
+      return q.get('google') === '1'
+        ? 'Your password is set. It is also your Google password now. Sign in with it.'
+        : 'Your password is set. Sign in with it.';
+    } catch {
+      return null;
+    }
+  });
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [passkeyLoading, setPasskeyLoading] = useState(false);
@@ -302,6 +342,14 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
           </form>
         ) : (
           <form className="login-form" onSubmit={handleSubmit}>
+            {googleRefused && !error && (
+              <div className="login-error" role="alert">
+                That Google account is not linked to anyone in Helios, or the person is not active. Ask your administrator.
+              </div>
+            )}
+            {setupNotice && !error && (
+              <div className="login-notice" role="status">{setupNotice}</div>
+            )}
             {error && (
               <div className="login-error">
                 {error}
@@ -342,6 +390,32 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
             >
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
+
+            {googleEnabled && (
+              <>
+                <div className="login-divider">
+                  <span>or</span>
+                </div>
+                <button
+                  type="button"
+                  className="passkey-button"
+                  onClick={handleGoogleSignIn}
+                  disabled={loading || passkeyLoading || googleLoading}
+                >
+                  {googleLoading ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      Opening Google...
+                    </>
+                  ) : (
+                    <>
+                      <LogIn size={16} />
+                      Sign in with Google
+                    </>
+                  )}
+                </button>
+              </>
+            )}
 
             {passkeySupported && (
               <>
