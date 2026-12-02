@@ -23,9 +23,11 @@ import { passkey } from '@better-auth/passkey';
 import { Pool } from 'pg';
 import bcrypt from 'bcryptjs';
 import { getAuthSecret } from '../config/secrets.js';
-import { googleSignInConfig } from '../config/google-sign-in.js';
+import { googleSignInConfig, type GoogleSignInConfig } from '../config/google-sign-in.js';
 
-const googleSignIn = googleSignInConfig();
+// The Google sign-in client in use (D-084): the environment's at start-up, then
+// the one saved in Settings once the database is ready (reloadAuth).
+let currentGoogleSignIn: GoogleSignInConfig | null = googleSignInConfig();
 import {
   publicAddress,
   appUrl,
@@ -47,7 +49,8 @@ const pool = new Pool({
   connectionTimeoutMillis: 2000,
 });
 
-export const auth = betterAuth({
+function createAuth(googleSignIn: GoogleSignInConfig | null) {
+  return betterAuth({
   // Database configuration
   database: pool,
 
@@ -421,6 +424,26 @@ export const auth = betterAuth({
   })(),
 
 });
+}
+
+/**
+ * The sign-in library. Replaced (not mutated) when the Google sign-in client
+ * changes in Settings, so a new client works without restarting Helios. ESM
+ * live bindings mean importers always see the current one.
+ */
+export let auth = createAuth(currentGoogleSignIn);
+
+export function googleSignInActive(): boolean {
+  return currentGoogleSignIn !== null;
+}
+
+/** Rebuild the library with the Google sign-in client now in effect. */
+export async function reloadAuth(): Promise<void> {
+  const { effectiveGoogleSignIn } = await import('../services/google-sign-in-settings.service.js');
+  const { config } = await effectiveGoogleSignIn();
+  currentGoogleSignIn = config;
+  auth = createAuth(config);
+}
 
 // Export auth type for use in other files
-export type Auth = typeof auth;
+export type Auth = ReturnType<typeof createAuth>;

@@ -18,7 +18,12 @@ jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mock
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
-jest.unstable_mockModule('../lib/auth.js', () => ({ auth: { api: { getSession: jest.fn(async () => null) } } }));
+const googleOn = { value: false };
+jest.unstable_mockModule('../lib/auth.js', () => ({
+  auth: { api: { getSession: jest.fn(async () => null) } },
+  googleSignInActive: () => googleOn.value,
+  reloadAuth: jest.fn(async (): Promise<void> => undefined),
+}));
 const verifyToken = jest.fn<any>();
 const markTokenAsUsed = jest.fn<any>(async (): Promise<void> => undefined);
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
@@ -180,9 +185,10 @@ describe('Sign in with Google', () => {
   it('the methods route says whether it is on', async () => {
     const a = express();
     a.use('/api/v1/auth', authRouter);
-    const res = await request(a).get('/api/v1/auth/methods');
-    expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ google: googleSignInConfig() !== null });
+    googleOn.value = false;
+    expect((await request(a).get('/api/v1/auth/methods')).body.data).toEqual({ google: false });
+    googleOn.value = true;
+    expect((await request(a).get('/api/v1/auth/methods')).body.data).toEqual({ google: true });
   });
 });
 

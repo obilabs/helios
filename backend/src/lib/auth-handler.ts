@@ -15,8 +15,17 @@
 import { toNodeHandler } from 'better-auth/node';
 import { auth } from './auth.js';
 
-// Export the Node.js handler for Express
-export const authHandler = toNodeHandler(auth);
+// The library is replaced when the Google sign-in client changes (reloadAuth),
+// so the handler follows the current instance instead of holding the first.
+let handlerFor: typeof auth | null = null;
+let handler: ReturnType<typeof toNodeHandler> | null = null;
+export const authHandler: ReturnType<typeof toNodeHandler> = (req, res) => {
+  if (handlerFor !== auth || !handler) {
+    handlerFor = auth;
+    handler = toNodeHandler(auth);
+  }
+  return handler(req, res);
+};
 
 // Re-export auth for direct access
 export { auth };

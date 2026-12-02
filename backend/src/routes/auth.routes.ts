@@ -19,7 +19,7 @@ import { securityAudit, AuditActions } from '../services/security-audit.service.
 import { recordLastLogin } from '../lib/last-login.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
-import { googleSignInConfig } from '../config/google-sign-in.js';
+import { googleSignInActive } from '../lib/auth.js';
 
 const router = Router();
 
@@ -654,7 +654,7 @@ router.post('/setup-password',
  *         description: The methods that are on
  */
 router.get('/methods', (_req: Request, res: Response) => {
-  return successResponse(res, { google: googleSignInConfig() !== null });
+  return successResponse(res, { google: googleSignInActive() });
 });
 
 export default router;

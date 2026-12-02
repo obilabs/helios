@@ -18,23 +18,32 @@ Google account is suspended. People without a Google account keep a Helios passw
 
 ## Turning it on
 
-1. In the Google Cloud project that holds Helios's service account, open
-   APIs & Services > OAuth consent screen. Choose **Internal** (only people in your
-   organisation), give it a name and a support address, and save.
-2. Open APIs & Services > Credentials > Create credentials > OAuth client ID.
-   Choose **Web application**.
-3. Under **Authorised redirect URIs** add the address people use for Helios followed
-   by `/api/auth/callback/google`, for example
-   `https://helios.example.com/api/auth/callback/google`.
-4. Copy the client ID and secret into Helios's `.env`:
-   ```
-   GOOGLE_SIGNIN_CLIENT_ID=...
-   GOOGLE_SIGNIN_CLIENT_SECRET=...
-   ```
-5. Restart the backend. The sign-in page now shows **Sign in with Google**.
+In Helios, open **Settings > Security > Sign in with Google**. The card links to the
+right pages of the Google Cloud project that holds Helios's service account and
+shows the address to register. In short:
 
-The secret works like a password for this client: keep `.env` private, and create a
-new secret in Google (and remove the old one) if it is ever exposed.
+1. **Google Auth Platform.** If Google asks you to get started, give the app a name
+   and a support address and choose **Internal**, so only people in your
+   organisation can use it.
+2. **Create an OAuth client** of type **Web application**. Under **Authorised
+   redirect URIs** add the address the card shows, for example
+   `https://helios.example.com/api/auth/callback/google`.
+3. Google then shows the client ID and secret with a **Download JSON** button.
+   Download the file.
+4. **Upload the file** on the card. Sign in with Google is on at once; the sign-in
+   page shows the Google button. Nothing to copy between boxes, and no restart.
+
+Helios stores the secret encrypted and never shows it again. To turn it off, use
+**Turn off Sign in with Google** on the card; passwords keep working.
+
+The secret works like a password for this client. If it is ever exposed, create a
+new secret in Google, download the file again and upload it.
+
+### Setting it in the server's settings file instead
+
+`GOOGLE_SIGNIN_CLIENT_ID` and `GOOGLE_SIGNIN_CLIENT_SECRET` in `.env` also turn it on
+(restart the backend after changing them). A client uploaded in Settings takes
+precedence.
 
 ## Passwords that Helios sets
 

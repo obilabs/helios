@@ -99,6 +99,7 @@ const ADMIN_ONLY_READS: string[] = [
   'organization.routes.ts GET /delegations',
   'audit-logs.routes.ts GET /',
   'audit-logs.routes.ts GET /export',
+  'google-sign-in-settings.routes.ts GET /',
   'email-security.routes.ts GET /status',
   'email-security.routes.ts GET /searches',
   'email-security.routes.ts GET /searches/:id',
