@@ -33,6 +33,7 @@ export function PermissionPicker({
               <span className="gperm-name">
                 {f.name}
                 {f.required && <span className="gperm-badge">Required</span>}
+                {f.optIn && <span className="gperm-badge">Optional, off by default</span>}
               </span>
               <span className="gperm-does">{f.does}</span>
               {!on && f.withoutIt && <span className="gperm-note">Without it: {f.withoutIt}</span>}

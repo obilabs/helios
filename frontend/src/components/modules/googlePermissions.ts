@@ -1,7 +1,8 @@
 /**
  * Google permissions by feature: the shapes the backend serves and the small
  * rules the setup screen and Settings share. Kept apart from the components so
- * the rules are tested: every feature is offered by default, the required one
+ * the rules are tested: every feature except the opt-in ones is offered by
+ * default, the required one
  * cannot be left out, and what is pasted into Google is exactly what is ticked.
  */
 
@@ -11,6 +12,8 @@ export interface PermissionFeature {
   does: string;
   withoutIt: string | null;
   required: boolean;
+  /** Opt-in: left unticked at setup, and "not chosen" (not a fault) when not granted. */
+  optIn?: boolean;
   /** The Google API the feature calls; it must be turned on in the Cloud project. */
   api: GoogleApi;
   scopes: { scope: string; reason: string }[];
@@ -22,7 +25,8 @@ export interface GoogleApi {
 }
 
 /** `api_off`: every permission is granted but the feature's Google API is turned off. */
-export type FeatureGrantStatus = 'granted' | 'missing' | 'api_off' | 'unknown' | 'not_checked';
+/** `not_chosen`: an opt-in feature whose permission was not granted, a choice rather than a fault. */
+export type FeatureGrantStatus = 'granted' | 'missing' | 'not_chosen' | 'api_off' | 'unknown' | 'not_checked';
 
 export interface FeaturePermissionStatus extends Omit<PermissionFeature, 'scopes' | 'api'> {
   status: FeatureGrantStatus;
@@ -45,9 +49,12 @@ export const SCOPE_PREFIX = 'https://www.googleapis.com/auth/';
 /** Short form for display: `admin.directory.user`. */
 export const shortScope = (scope: string): string => scope.replace(SCOPE_PREFIX, '');
 
-/** Every feature, ticked: the default, so one paste turns everything on. */
+/**
+ * Every feature ticked except the opt-in ones, so one paste turns everything on
+ * without granting a permission that reaches people's mail (D-083).
+ */
 export function defaultSelection(features: PermissionFeature[]): Set<string> {
-  return new Set(features.map((f) => f.id));
+  return new Set(features.filter((f) => !f.optIn).map((f) => f.id));
 }
 
 /** Tick or untick a feature. The required one cannot be unticked. */
@@ -89,10 +96,17 @@ export function enableApisLink(apiIds: string[], projectId?: string | null): str
 
 /** One line under the picker: everything, or what was left out. */
 export function selectionSummary(features: PermissionFeature[], selected: Set<string>): string {
-  const left = features.filter((f) => !f.required && !selected.has(f.id));
+  const left = features.filter((f) => !f.required && !f.optIn && !selected.has(f.id));
+  const optOff = features.filter((f) => f.optIn && !selected.has(f.id));
   const n = selectedScopes(features, selected).length;
-  if (left.length === 0) return `All ${features.length} features: ${n} permissions. Every Helios feature will work.`;
-  return `${n} permissions. Left out: ${left.map((f) => f.name).join(', ')}.`;
+  const optional = optOff.length > 0 ? ` Optional and off: ${optOff.map((f) => f.name).join(', ')}.` : '';
+  if (left.length === 0) {
+    const count = features.length - optOff.length;
+    return optOff.length === 0
+      ? `All ${features.length} features: ${n} permissions. Every Helios feature will work.`
+      : `All ${count} standard features: ${n} permissions.${optional}`;
+  }
+  return `${n} permissions. Left out: ${left.map((f) => f.name).join(', ')}.${optional}`;
 }
 
 /** A feature that is off for a reason the admin can fix in Google. */
@@ -113,6 +127,7 @@ export function grantStatusText(f: Pick<FeaturePermissionStatus, 'status' | 'mis
   switch (f.status) {
     case 'granted': return 'On';
     case 'missing': return f.missing.length === 1 ? 'Off: 1 permission not granted' : `Off: ${f.missing.length} permissions not granted`;
+    case 'not_chosen': return 'Off: optional, not chosen';
     case 'api_off': return `Off: ${f.api?.name ?? 'its Google API'} is turned off`;
     case 'unknown': return 'Could not check';
     default: return 'Not checked yet';

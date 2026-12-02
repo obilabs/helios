@@ -126,9 +126,10 @@ per API, nothing stored) and shows any that are off, with a link to turn them on
 2. Enter details:
    - **Client ID:** Paste the Unique ID from Step 2.5
    - **OAuth Scopes:** Paste the full list below (one per line). Helios asks for
-     every feature by default, so one paste makes everything work. The Helios
-     setup screen shows the same list grouped by feature, with every feature
-     ticked, and fills in Google's page for you.
+     every feature by default except the opt-in Mail Search, so one paste makes
+     everything else work. The Helios setup screen shows the same list grouped
+     by feature, with every feature but Mail Search ticked, and fills in
+     Google's page for you.
 
      Only **Connect and sync** is required. You can leave any other feature out:
      Helios asks Google for each feature's scopes on their own, so a feature you
@@ -183,6 +184,15 @@ per API, nothing stored) and shows any that are off, with a link to turn them on
      | Vault holds | Places a Vault hold before an account is deleted (Business Plus and above). | Offboarding cannot place a Vault hold. | `ediscovery` |
      | Custom user attributes | Adds Helios fields to the Google user record. | Helios-specific fields stay in Helios only. | `admin.directory.userschema` |
      | Read-only API relay | Lets the API relay use read-only access for reads. | The API relay cannot narrow reads to read-only. | `admin.directory.user.readonly`, `admin.directory.group.readonly`, `admin.directory.orgunit.readonly`, `admin.directory.domain.readonly` |
+     | Mail Search (optional, off by default) | Finds a message you name in every mailbox and moves copies to Trash or back. Headers only; never permanent delete. | Mail Search cannot run. | `gmail.modify` |
+
+     **Mail Search is opt-in.** It is the only feature that reaches people's
+     mail, so it is not in the list above and the setup screen leaves it
+     unticked. To turn it on later, add this scope to Helios's client:
+     ```
+     https://www.googleapis.com/auth/gmail.modify
+     ```
+     See [mail-search.md](mail-search.md).
 
      > **Source of truth:** `PERMISSION_FEATURES` in
      > [`backend/src/config/google-scopes.ts`](../../backend/src/config/google-scopes.ts).
