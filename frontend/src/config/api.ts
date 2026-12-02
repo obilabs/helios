@@ -92,15 +92,16 @@ export const api = apiPath;
 export const PASSWORD_CHANGE_EVENT = 'helios:password-change-required';
 
 /** The API refuses with this header while an admin-set password is still in use. */
-function notifyIfPasswordChangeRequired(response: Response): Response {
-  if (response.status === 403 && response.headers.get('X-Helios-Password-Change-Required') === '1') {
+// Reads only the status and a header, and returns nothing, so the response
+// itself never passes through it.
+function signalChangeRequired(status: number, headers: Headers): void {
+  if (status === 403 && headers.get('X-Helios-Password-Change-Required') === '1') {
     try {
       window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_EVENT));
     } catch {
       // Not in a browser (tests): nothing to notify.
     }
   }
-  return response;
 }
 
 /**
@@ -146,7 +147,8 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
       ...headers,
     },
   });
-  return notifyIfPasswordChangeRequired(response);
+  signalChangeRequired(response.status, response.headers);
+  return response;
 }
 
 /**
@@ -184,7 +186,7 @@ export async function authFetchJson<T = any>(url: string, options: RequestInit =
       ...headers,
     },
   });
-  notifyIfPasswordChangeRequired(response);
+  signalChangeRequired(response.status, response.headers);
 
   return response.json();
 }

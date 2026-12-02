@@ -281,5 +281,5 @@
   margin: 8px 0 0;
   font-size: 12px;
   text-align: center;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
 }
