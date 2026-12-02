@@ -21,6 +21,18 @@ import { logger } from '../utils/logger.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
 import { isBeforeToday } from '../lib/date-only.js';
 
+/** Task counts and progress for one request: one calculation for every dashboard. */
+async function onboardingProgress(organizationId: string, requestId: string) {
+  const { tasks } = await lifecycleTaskService.listTasks(organizationId, { request_id: requestId });
+  const totalTasks = tasks.length;
+  const completedTasks = tasks.filter((t: any) => t.status === 'completed' || t.status === 'skipped').length;
+  const overdueTasks = tasks.filter(
+    (t: any) => t.status !== 'completed' && t.status !== 'skipped' && isBeforeToday(t.due_date)
+  ).length;
+  const progressPercentage = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+  return { totalTasks, completedTasks, overdueTasks, progressPercentage };
+}
+
 const router = Router();
 
 /**
@@ -2038,16 +2050,8 @@ router.get('/dashboard/active-onboardings', async (req: Request, res: Response) 
     // Enrich with task data
     const onboardings = await Promise.all(
       requests.map(async (request: any) => {
-        const { tasks } = await lifecycleTaskService.listTasks(organizationId, {
-          request_id: request.id,
-        });
-
-        const totalTasks = tasks.length;
-        const completedTasks = tasks.filter((t: any) => t.status === 'completed' || t.status === 'skipped').length;
-        const overdueTasks = tasks.filter(
-          (t: any) => t.status !== 'completed' && t.status !== 'skipped' && isBeforeToday(t.due_date)
-        ).length;
-        const progressPercentage = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+        const { totalTasks, completedTasks, overdueTasks, progressPercentage } =
+          await onboardingProgress(organizationId, request.id);
 
         // Determine status
         let status: 'on_track' | 'at_risk' | 'overdue' = 'on_track';
@@ -2207,6 +2211,14 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
       limit: 10,
     });
 
+    // Progress from the tasks, as the HR dashboard counts it. The stored
+    // progress_percentage is never updated, so this page showed 0% for an
+    // onboarding the HR dashboard showed at 1/3 (2026-12-01).
+    const progressByRequest = new Map<string, number>(
+      await Promise.all(teamOnboardings.map(async (r: any) =>
+        [r.id, (await onboardingProgress(organizationId, r.id)).progressPercentage] as [string, number]))
+    );
+
     // Calculate metrics
     const overdueMyTasks = myTasks.filter(
       (t: any) => isBeforeToday(t.due_date) && t.status !== 'completed' && t.status !== 'skipped'
@@ -2224,7 +2236,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
             status: r.status,
             department: r.department_name,
             job_title: r.job_title,
-            progress_percentage: r.progress_percentage || 0,
+            progress_percentage: progressByRequest.get(r.id) ?? 0,
           })),
           total: teamOnboardingsTotal,
         },
