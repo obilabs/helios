@@ -120,6 +120,9 @@
 }
 .mail-search-message li:last-child { border-bottom: 0; }
 .mail-search-check { display: inline-flex; gap: 8px; align-items: center; min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; }
+/* In a message header the checkbox sits beside the title; only mailbox rows let it grow. */
+.mail-search-message > header .mail-search-check { flex: 0 0 auto; }
+.mail-search-message > header > div { min-width: 0; flex: 1 1 auto; }
 .mail-search-sub { color: var(--color-text-tertiary); font-size: 12px; }
 
 .mail-search-state {
