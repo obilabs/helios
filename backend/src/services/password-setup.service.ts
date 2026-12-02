@@ -1,7 +1,7 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import crypto from 'crypto';
-import { EmailService } from './email.service.js';
+import { sendEmail } from './email-delivery.service.js';
 import { appUrl } from '../config/public-address.js';
 
 interface PasswordSetupToken {
@@ -138,23 +138,30 @@ export class PasswordSetupService {
       const baseUrl = appUrl() || 'http://localhost:3000';
       const setupLink = `${baseUrl}/setup-password?token=${token}`;
 
-      // Send email
-      const emailService = new EmailService(organizationId);
-      const sent = await emailService.sendPasswordSetupEmail(
-        alternateEmail,
+      // Send email (records an email_attempts row either way). When email is
+      // not configured this returns false and the caller says so.
+      const message = await this.buildPasswordSetupEmail(
+        organizationId,
         user.first_name,
         setupLink,
         expiryHours
       );
+      const result = await sendEmail({
+        organizationId,
+        to: alternateEmail,
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+        purpose: 'password_setup',
+      });
 
-      if (sent) {
-        logger.info('Password setup email sent', {
-          userId,
-          to: alternateEmail
-        });
+      if (result.success) {
+        logger.info('Password setup email sent', { userId });
+      } else {
+        logger.warn('Password setup email not sent', { userId, code: result.error?.code });
       }
 
-      return sent;
+      return result.success;
 
     } catch (error: any) {
       logger.error('Failed to send password setup email', {
@@ -163,6 +170,73 @@ export class PasswordSetupService {
       });
       return false;
     }
+  }
+
+  /**
+   * Subject and body of the password setup email. An active org-specific
+   * `password_setup` row in email_templates (template_key, subject, body_html)
+   * overrides the built-in text. Variables: {firstName}, {setupLink},
+   * {expiryHours}, {organizationName}.
+   */
+  static async buildPasswordSetupEmail(
+    organizationId: string,
+    firstName: string,
+    setupLink: string,
+    expiryHours: number
+  ): Promise<{ subject: string; html: string; text?: string }> {
+    const orgResult = await db.query('SELECT name FROM organizations WHERE id = $1', [organizationId]);
+    const organizationName = orgResult.rows[0]?.name || 'Helios';
+
+    const templateResult = await db.query(
+      `SELECT subject, body_html FROM email_templates
+       WHERE organization_id = $1
+         AND template_key = 'password_setup'
+         AND is_active = true
+       LIMIT 1`,
+      [organizationId]
+    );
+
+    const variables: Record<string, string> = {
+      firstName: firstName || '',
+      setupLink,
+      expiryHours: expiryHours.toString(),
+      organizationName,
+    };
+    const fill = (text: string, escape = false) =>
+      Object.entries(variables).reduce(
+        (out, [key, value]) =>
+          out.split(`{${key}}`).join(escape ? escapeHtml(value) : value),
+        text
+      );
+
+    if (templateResult.rows.length > 0) {
+      return {
+        subject: fill(templateResult.rows[0].subject),
+        html: fill(templateResult.rows[0].body_html, true),
+      };
+    }
+
+    const text = fill(
+      [
+        'Hi {firstName},',
+        '',
+        'Your account has been created. Open the link below to set your password:',
+        '',
+        '{setupLink}',
+        '',
+        'This link will expire in {expiryHours} hours.',
+        '',
+        'Best regards,',
+        '{organizationName} Team',
+        '',
+        "If you didn't expect this account, you can ignore this email.",
+      ].join('\n')
+    );
+    return {
+      subject: fill('Set up your {organizationName} account'),
+      html: passwordSetupHtml(text, setupLink),
+      text,
+    };
   }
 
   /**
@@ -187,4 +261,28 @@ export class PasswordSetupService {
       return 0;
     }
   }
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** HTML part of the built-in password setup email: the text, with the link as a button. */
+function passwordSetupHtml(text: string, setupLink: string): string {
+  const paragraphs = text
+    .split('\n')
+    .map((line) =>
+      line === setupLink
+        ? `<p><a href="${escapeHtml(setupLink)}" style="display:inline-block;padding:12px 24px;background-color:#667eea;color:#ffffff;text-decoration:none;border-radius:6px;">Set My Password</a></p>`
+        : `<p>${escapeHtml(line)}</p>`
+    )
+    .join('');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>` +
+    `<body style="font-family:Arial,sans-serif;line-height:1.6;color:#333333;">` +
+    `<div style="max-width:600px;margin:0 auto;padding:20px;">${paragraphs}</div></body></html>`;
 }

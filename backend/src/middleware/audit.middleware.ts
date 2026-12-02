@@ -35,6 +35,7 @@ const SENSITIVE_BODY_ROUTES = [
   '/api/v1/users', // User creation includes passwords
   '/api/v1/modules/google-workspace/credentials',
   '/api/v1/api-keys',
+  '/settings/email', // Email provider credentials (both /api and /api/v1)
 ];
 
 // Fields to always redact from request bodies

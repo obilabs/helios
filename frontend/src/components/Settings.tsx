@@ -16,10 +16,11 @@ import { MasterDataSection } from './settings/MasterDataSection';
 import { TrackingSettings } from './settings/TrackingSettings';
 import { FeatureFlagsSettings } from './settings/FeatureFlagsSettings';
 import { RelayAccessSettings } from './settings/RelayAccessSettings';
+import { EmailSettings } from './settings/EmailSettings';
 import { EntityLabelSettings } from './settings/EntityLabelSettings';
 import { LicenseLimitsSection } from './LicenseLimitsSection';
 import { useTabPersistence } from '../hooks/useTabPersistence';
-import { Package, Building2, Shield, Lock, Palette, Settings as SettingsIcon, Key, Search as SearchIcon, RefreshCw, BarChart3, Info, MoreVertical, Power, Database, Bot, ToggleLeft, Link, Book, Terminal } from 'lucide-react';
+import { Package, Building2, Shield, Lock, Palette, Settings as SettingsIcon, Key, Search as SearchIcon, RefreshCw, BarChart3, Info, MoreVertical, Power, Database, Bot, ToggleLeft, Link, Book, Terminal, Mail } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { authFetch } from '../config/api';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -43,7 +44,7 @@ interface ModuleStatus {
   updatedAt?: string;
 }
 
-type SettingsTabId = 'modules' | 'organization' | 'roles' | 'security' | 'customization' | 'masterdata' | 'ai' | 'advanced';
+type SettingsTabId = 'modules' | 'organization' | 'roles' | 'security' | 'email' | 'customization' | 'masterdata' | 'ai' | 'advanced';
 
 /**
  * Settings tabs and the feature flag behind each (flags: backend
@@ -54,6 +55,7 @@ const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon;
   { id: 'organization', label: 'Organization', icon: Building2, flag: 'core.settings' },
   { id: 'roles', label: 'Roles & Admins', icon: Shield, flag: 'core.settings' },
   { id: 'security', label: 'Security', icon: Lock, flag: 'core.settings' },
+  { id: 'email', label: 'Email', icon: Mail, flag: 'core.settings' },
   { id: 'customization', label: 'Customization', icon: Palette, flag: 'settings.customization' },
   { id: 'masterdata', label: 'Master Data', icon: Database, flag: 'settings.master_data' },
   { id: 'ai', label: 'AI Assistant', icon: Bot, flag: 'settings.ai_assistant' },
@@ -902,6 +904,16 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                 {/* API Relay Access — least-privilege gate on the Google API proxy */}
                 <RelayAccessSettings />
               </div>
+            </div>
+          )}
+
+          {activeTab === 'email' && (
+            <div className="settings-section">
+              <div className="section-header">
+                <h2>Email</h2>
+                <p>The provider Helios sends email through, a test send, and recent emails</p>
+              </div>
+              <EmailSettings />
             </div>
           )}
 

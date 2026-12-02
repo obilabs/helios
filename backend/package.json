@@ -25,6 +25,7 @@
     "@better-auth/passkey": "~1.7.28",
     "@microsoft/microsoft-graph-client": "^3.0.7",
     "@modelcontextprotocol/sdk": "^1.24.3",
+    "@obilabs/email": "^0.2.0",
     "@obilabs/licensing": "^0.1.2",
     "@types/cron": "^2.0.1",
     "@types/handlebars": "^4.0.40",
@@ -52,7 +53,6 @@
     "jsonwebtoken": "^9.0.2",
     "mmdb-lib": "^3.0.3",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.1",
     "papaparse": "^5.5.3",
     "pg": "^8.11.3",
     "redis": "^4.7.1",
@@ -75,7 +75,6 @@
     "@types/multer": "^1.4.11",
     "@types/node": "^22.0.0",
     "@types/node-fetch": "^2.6.13",
-    "@types/nodemailer": "^7.0.0",
     "@types/papaparse": "^5.3.16",
     "@types/pg": "^8.10.7",
     "@types/supertest": "^2.0.16",
@@ -103,6 +102,9 @@
     },
     "swagger-jsdoc": {
       "glob": "^14.0.6"
+    },
+    "@obilabs/email": {
+      "nodemailer": "^10.6.1"
     }
   }
 }

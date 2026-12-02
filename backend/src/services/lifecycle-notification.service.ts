@@ -10,7 +10,7 @@
 
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { EmailService } from './email.service.js';
+import { sendEmail } from './email-delivery.service.js';
 
 export interface NotificationPreferences {
   email: {
@@ -63,11 +63,22 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
 
 export class LifecycleNotificationService {
   private organizationId: string;
-  private emailService: EmailService;
 
   constructor(organizationId: string) {
     this.organizationId = organizationId;
-    this.emailService = new EmailService(organizationId);
+  }
+
+  /**
+   * Send one notification through the shared email module (which records the
+   * attempt). False when it was not sent, including when email is not set up.
+   */
+  private async sendEmail(message: { to: string; subject: string; html: string }): Promise<boolean> {
+    const result = await sendEmail({
+      organizationId: this.organizationId,
+      purpose: 'lifecycle_notification',
+      ...message,
+    });
+    return result.success;
   }
 
   /**
@@ -169,7 +180,7 @@ export class LifecycleNotificationService {
       const subject = this.replaceVariables(template.subject, variables);
       const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
 
-      return await this.emailService.sendEmail({
+      return await this.sendEmail({
         to: data.assigneeEmail,
         subject,
         html,
@@ -219,7 +230,7 @@ export class LifecycleNotificationService {
       const subject = this.replaceVariables(template.subject, variables);
       const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
 
-      return await this.emailService.sendEmail({
+      return await this.sendEmail({
         to: data.assigneeEmail,
         subject,
         html,
@@ -274,7 +285,7 @@ export class LifecycleNotificationService {
       const subject = this.replaceVariables(template.subject, variables);
       const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
 
-      return await this.emailService.sendEmail({
+      return await this.sendEmail({
         to: data.assigneeEmail,
         subject,
         html,
@@ -324,7 +335,7 @@ export class LifecycleNotificationService {
       const subject = this.replaceVariables(template.subject, variables);
       const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
 
-      return await this.emailService.sendEmail({
+      return await this.sendEmail({
         to: data.requesterEmail,
         subject,
         html,
@@ -374,7 +385,7 @@ export class LifecycleNotificationService {
       const subject = this.replaceVariables(template.subject, variables);
       const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
 
-      return await this.emailService.sendEmail({
+      return await this.sendEmail({
         to: data.requesterEmail,
         subject,
         html,

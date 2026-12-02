@@ -214,6 +214,7 @@ function AppContent() {
     { id: 'modules', label: 'Google Workspace connection', path: '/admin/settings', flag: 'core.settings' },
     { id: 'organization', label: 'Organization Settings', path: '/admin/settings', flag: 'core.settings' },
     { id: 'security', label: 'Security Settings', path: '/admin/settings', flag: 'core.settings' },
+    { id: 'email', label: 'Email settings', path: '/admin/settings', flag: 'core.settings' },
     { id: 'advanced', label: 'Advanced - Sync, Features & API keys', path: '/admin/settings', flag: 'core.settings' },
     { id: 'users-page', label: 'Users', path: '/admin/users', flag: 'core.users' },
     { id: 'groups-page', label: 'Groups', path: '/admin/groups', flag: 'directory.groups' },
