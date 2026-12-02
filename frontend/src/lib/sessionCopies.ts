@@ -61,3 +61,14 @@ export function reconcileStoredCopies(
     }),
   };
 }
+
+/**
+ * What the signed-in person may see, for the admin/user view switch. The
+ * server still decides every request; this only picks the screens.
+ */
+export function capabilitiesFromSession(u: SessionUserLike & { isAdmin?: boolean; isEmployee?: boolean }): { isAdmin: boolean; isEmployee: boolean } {
+  return {
+    isAdmin: u.isAdmin ?? (u.role === 'admin' || u.role === 'super_admin'),
+    isEmployee: u.isEmployee ?? !u.isExternalAdmin,
+  };
+}

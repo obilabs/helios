@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { reconcileStoredCopies } from './sessionCopies';
+import { reconcileStoredCopies, capabilitiesFromSession } from './sessionCopies';
 
 const admin = { id: 'a', email: 'admin@example.com', role: 'admin', organizationId: 'org-1' };
 const person = { id: 'p', email: 'new.hire@example.com', role: 'user', organizationId: 'org-1' };
@@ -24,5 +24,14 @@ describe('reconcileStoredCopies', () => {
 
   it('stores no organization when the session has none', () => {
     expect(reconcileStoredCopies({ id: 'x', role: 'user' }, null).org).toBeNull();
+  });
+});
+
+describe('capabilitiesFromSession', () => {
+  it('takes the view from the signed-in person, not from a stored copy', () => {
+    expect(capabilitiesFromSession(person)).toEqual({ isAdmin: false, isEmployee: true });
+    expect(capabilitiesFromSession(admin)).toEqual({ isAdmin: true, isEmployee: true });
+    expect(capabilitiesFromSession({ role: 'admin', isExternalAdmin: true })).toEqual({ isAdmin: true, isEmployee: false });
+    expect(capabilitiesFromSession({ role: 'user', isAdmin: false, isEmployee: true }).isAdmin).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
-import { reconcileStoredCopies, type SessionUserLike } from './lib/sessionCopies';
+import { reconcileStoredCopies, capabilitiesFromSession, type SessionUserLike } from './lib/sessionCopies';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
 import { GROUPS_LIST_PATH } from './config/apiPaths';
@@ -474,6 +474,9 @@ function AppContent() {
           const copies = reconcileStoredCopies(session.user as SessionUserLike, storedOrg);
           effectiveUser = copies.user;
           localStorage.setItem('helios_user', copies.user);
+          // The view switch read the stored copy when the page started, before
+          // this answer; set it from the session too.
+          setCapabilities(capabilitiesFromSession(session.user as SessionUserLike));
           if (copies.org) {
             effectiveOrg = copies.org;
             localStorage.setItem('helios_organization', copies.org);
