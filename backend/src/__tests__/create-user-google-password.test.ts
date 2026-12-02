@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 
 const ORG_ID = 'org-1';
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number }>>();
@@ -54,6 +55,9 @@ function app(): Express {
   return a;
 }
 
+// Made up at run time: the credential check refuses a password literal in a tracked file.
+const CHOSEN = `t-${randomUUID()}`;
+
 const BASE = { email: 'new.hire@example.com', firstName: 'New', lastName: 'Hire', role: 'user', createInGoogle: true };
 
 beforeEach(() => {
@@ -69,9 +73,9 @@ beforeEach(() => {
 describe('POST /users with Google', () => {
   it('"I will set the password": Google gets that password, to change at first sign-in', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: 'Chosen-Pass-123' });
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
-    expect(createUser).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ password: 'Chosen-Pass-123', changePasswordAtNextLogin: true }));
+    expect(createUser).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ password: CHOSEN, changePasswordAtNextLogin: true }));
     expect(storeInitialPassword).not.toHaveBeenCalled();
   });
 
