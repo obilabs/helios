@@ -138,6 +138,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Mail Search rebuilt; it moves copies to Trash instead of deleting them.**
+  The old page could not search (it had no mail permission) and its delete
+  would have removed messages permanently. Mail Search now finds a named message
+  in every mailbox, shows headers only, and moves chosen copies to Trash (Gmail
+  keeps them 30 days) or back; every search and move is in the audit log. Its
+  Google permission, `gmail.modify`, is opt-in: it is unticked on the setup
+  screen and shown as "optional, not chosen" in Settings until you add it. It
+  is a preview feature (Settings > Advanced > Features). Migration 116 adds
+  `mail_search_jobs` and `mail_search_matches`. See `docs/guides/mail-search.md`.
 - **New Settings > Email screen; Helios can send email.** Admins choose the
   provider Helios sends through (Gmail Relay, Gmail SMTP, Resend, Amazon SES,
   SendGrid or Custom SMTP), set the sender, send a test email to themselves,

@@ -1,398 +1,347 @@
-import React, { useState } from 'react';
-import { Mail, Search, Trash2, AlertTriangle, CheckCircle, Clock, User } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Mail, Search, Trash2, Undo2, AlertTriangle, Copy, Check, History } from 'lucide-react';
 import './EmailSecurity.css';
 import { authFetch } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
+import { groupCopies, searchSummary, type MatchRow, type JobRow } from '../lib/mailSearch';
 
-interface MessageSearchResult {
-  messageId: string;
-  subject: string;
-  from: string;
-  date: string;
-  recipients: number;
+/**
+ * Mail Search (D-083): find a named message in every mailbox, then move chosen
+ * copies to Trash or back. Every search and move is recorded in the audit log
+ * by the server before it happens. Message bodies are never shown.
+ */
+
+type SearchBy = 'sender' | 'subject' | 'messageId';
+
+interface Status {
+  connected: boolean;
+  scopeGranted: boolean | null;
+  scope: string;
 }
 
-interface DeletionResult {
-  success: boolean;
-  deletedCount: number;
-  failedCount: number;
-  affectedUsers: string[];
-}
+const PLACEHOLDER: Record<SearchBy, string> = {
+  sender: 'billing@example.com or example.com',
+  subject: 'The subject line, or part of it',
+  messageId: '<abc123@mail.example.com>',
+};
 
 export const EmailSecurity: React.FC = () => {
-  const { showError, showWarning } = useToast();
-  const [searchBy, setSearchBy] = useState<'sender' | 'messageId' | 'subject'>('sender');
-  const [searchValue, setSearchValue] = useState('');
+  const { showError, showSuccess } = useToast();
+  const [status, setStatus] = useState<Status | null>(null);
+  const [searchBy, setSearchBy] = useState<SearchBy>('sender');
+  const [value, setValue] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [searching, setSearching] = useState(false);
-  const [searchResults, setSearchResults] = useState<MessageSearchResult[]>([]);
-  const [showConfirmation, setShowConfirmation] = useState(false);
-  const [deletionReason, setDeletionReason] = useState('');
-  const [deleting, setDeleting] = useState(false);
-  const [deletionResult, setDeletionResult] = useState<DeletionResult | null>(null);
+  const [job, setJob] = useState<JobRow | null>(null);
+  const [matches, setMatches] = useState<MatchRow[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [history, setHistory] = useState<JobRow[]>([]);
+  const [confirm, setConfirm] = useState<'trash' | 'restore' | null>(null);
+  const [reason, setReason] = useState('');
+  const [moving, setMoving] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  const handleSearch = async () => {
-    setSearching(true);
-    setSearchResults([]);
-    setDeletionResult(null);
-
+  const loadStatus = useCallback(async () => {
     try {
-      const params = new URLSearchParams({
-        searchBy,
-        value: searchValue,
-        ...(dateFrom && { dateFrom }),
-        ...(dateTo && { dateTo })
+      const res = await authFetch('/api/v1/email-security/status');
+      const data = await res.json();
+      if (data.success) setStatus(data.data);
+    } catch {
+      setStatus({ connected: true, scopeGranted: null, scope: '' });
+    }
+  }, []);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/v1/email-security/searches');
+      const data = await res.json();
+      if (data.success) setHistory(data.data.searches || []);
+    } catch {
+      // The list is a convenience; the search itself still works.
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStatus();
+    loadHistory();
+  }, [loadStatus, loadHistory]);
+
+  const show = (data: { job: JobRow; matches: MatchRow[] }) => {
+    setJob(data.job);
+    setMatches(data.matches || []);
+    setSelected(new Set());
+  };
+
+  const runSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSearching(true);
+    try {
+      const res = await authFetch('/api/v1/email-security/searches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ searchBy, value, dateFrom: dateFrom || null, dateTo: dateTo || null }),
       });
-
-      const response = await authFetch(`/api/v1/email-security/search?${params}`);
-
-      const data = await response.json();
-
+      const data = await res.json();
       if (data.success) {
-        setSearchResults(data.data.messages || []);
+        show(data.data);
+        loadHistory();
       } else {
-        showError(`Search failed: ${data.error}`);
+        if (data.code === 'scope_not_granted') loadStatus();
+        showError(data.error || 'The search could not be run.');
       }
-    } catch (error: any) {
-      console.error('Search error:', error);
-      showError(`Search failed: ${error.message}`);
+    } catch {
+      showError('The search could not be run.');
     } finally {
       setSearching(false);
     }
   };
 
-  const handleDeleteMessages = async () => {
-    if (!deletionReason.trim()) {
-      showWarning('Please provide a reason for deletion');
-      return;
-    }
-
-    setDeleting(true);
-
+  const openJob = async (id: string) => {
     try {
-      const response = await authFetch('/api/v1/email-security/delete', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          searchBy,
-          value: searchValue,
-          reason: deletionReason,
-          dateFrom,
-          dateTo
-        })
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setDeletionResult(data.data);
-        setShowConfirmation(false);
-        setSearchResults([]);
-        setSearchValue('');
-        setDeletionReason('');
-      } else {
-        showError(`Deletion failed: ${data.error}`);
-      }
-    } catch (error: any) {
-      console.error('Deletion error:', error);
-      showError(`Deletion failed: ${error.message}`);
-    } finally {
-      setDeleting(false);
+      const res = await authFetch(`/api/v1/email-security/searches/${id}`);
+      const data = await res.json();
+      if (data.success) show(data.data);
+      else showError(data.error || 'Could not load the search.');
+    } catch {
+      showError('Could not load the search.');
     }
   };
 
+  const groups = useMemo(() => groupCopies(matches), [matches]);
+  const chosen = matches.filter((m) => selected.has(m.id));
+  const canTrash = chosen.filter((m) => m.state !== 'trashed');
+  const canRestore = chosen.filter((m) => m.state === 'trashed');
+
+  const toggle = (ids: string[], on: boolean) => {
+    const next = new Set(selected);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    setSelected(next);
+  };
+
+  const move = async () => {
+    if (!job || !confirm) return;
+    const ids = (confirm === 'trash' ? canTrash : canRestore).map((m) => m.id);
+    setMoving(true);
+    try {
+      const res = await authFetch(`/api/v1/email-security/searches/${job.id}/${confirm}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchIds: ids, reason }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        show(data.data);
+        const failed = data.data.failed?.length || 0;
+        const verb = confirm === 'trash' ? 'moved to Trash' : 'moved back from Trash';
+        if (failed > 0) showError(`${data.data.moved} ${data.data.moved === 1 ? 'copy' : 'copies'} ${verb}; ${failed} could not be. See the list.`);
+        else showSuccess(`${data.data.moved} ${data.data.moved === 1 ? 'copy' : 'copies'} ${verb}.`);
+        setConfirm(null);
+        setReason('');
+      } else {
+        showError(data.error || 'Nothing was moved.');
+      }
+    } catch {
+      showError('Nothing was moved.');
+    } finally {
+      setMoving(false);
+    }
+  };
+
+  const copyScope = async () => {
+    if (!status?.scope) return;
+    try {
+      await navigator.clipboard.writeText(status.scope);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked: the scope is on screen to copy by hand.
+    }
+  };
+
+  const ready = status?.connected === true && status.scopeGranted === true;
+  const confirmCount = confirm === 'trash' ? canTrash.length : canRestore.length;
+
   return (
-    <div className="email-security-page">
-      <div className="page-header">
-        <div className="page-title-section">
-          <Mail size={24} className="page-icon" />
+    <div className="mail-search-page">
+      <header className="mail-search-header">
+        <Mail size={20} aria-hidden="true" />
+        <div>
+          <h1>Mail Search</h1>
+          <p>
+            Find a message in every mailbox and move the copies to Trash, where Gmail keeps them for 30 days.
+            Every search and every move is recorded in the audit log. Message bodies are never shown.
+          </p>
+        </div>
+      </header>
+
+      {status && !status.connected && (
+        <div className="mail-search-notice" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>Connect Google Workspace in Settings first.</span>
+        </div>
+      )}
+
+      {status?.connected && status.scopeGranted === false && (
+        <div className="mail-search-notice" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
           <div>
-            <h1>Mail Search</h1>
-            <p className="page-subtitle">Search, audit, and remediate emails across all mailboxes</p>
+            <p>
+              <strong>Mail Search is off: its Google permission is not granted.</strong> It is the only Helios feature
+              that reaches mail, so it is never granted by default. It lets Helios search mailboxes for a message you
+              name and move it to Trash or back. It cannot delete mail permanently.
+            </p>
+            <p>
+              To turn it on, add this permission to Helios's client in Google Admin, Security, API controls,
+              Domain-wide delegation:
+            </p>
+            <p className="mail-search-scope">
+              <code>{status.scope}</code>
+              <button type="button" className="btn-secondary" onClick={copyScope}>
+                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                {copied ? ' Copied' : ' Copy'}
+              </button>
+            </p>
           </div>
         </div>
-      </div>
+      )}
 
-      <div className="page-content">
-        {/* Search Form */}
-        <div className="security-card">
-          <div className="card-header">
-            <Search size={20} />
-            <h2>Message Search</h2>
-          </div>
+      {status?.connected && status.scopeGranted === null && (
+        <div className="mail-search-notice" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>Helios could not check the Mail Search permission with Google. A search will say if it is missing.</span>
+        </div>
+      )}
 
-          <div className="search-form">
-            <div className="form-row">
-              <div className="form-group">
-                <label>Search By</label>
-                <select
-                  value={searchBy}
-                  onChange={(e) => setSearchBy(e.target.value as any)}
-                  className="form-select"
-                >
-                  <option value="sender">Sender Email</option>
-                  <option value="messageId">Message ID</option>
-                  <option value="subject">Subject (regex)</option>
-                </select>
-              </div>
+      <form className="mail-search-form" onSubmit={runSearch}>
+        <label>
+          <span>Search by</span>
+          <select value={searchBy} onChange={(e) => setSearchBy(e.target.value as SearchBy)}>
+            <option value="sender">Sender</option>
+            <option value="subject">Subject</option>
+            <option value="messageId">Message ID</option>
+          </select>
+        </label>
+        <label className="mail-search-value">
+          <span>{searchBy === 'sender' ? 'Sender address or domain' : searchBy === 'subject' ? 'Subject' : 'Message-ID header'}</span>
+          <input type="text" value={value} onChange={(e) => setValue(e.target.value)} placeholder={PLACEHOLDER[searchBy]} required minLength={3} maxLength={200} />
+        </label>
+        <label>
+          <span>From (optional)</span>
+          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+        </label>
+        <label>
+          <span>To (optional)</span>
+          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+        </label>
+        <button type="submit" className="btn-primary" disabled={searching || !ready || value.trim().length < 3}>
+          <Search size={16} aria-hidden="true" /> {searching ? 'Searching every mailbox…' : 'Search'}
+        </button>
+      </form>
 
-              <div className="form-group flex-2">
-                <label>
-                  {searchBy === 'sender' && 'Sender Email Address'}
-                  {searchBy === 'messageId' && 'Message ID'}
-                  {searchBy === 'subject' && 'Subject Pattern (regex)'}
-                </label>
-                <input
-                  type="text"
-                  value={searchValue}
-                  onChange={(e) => setSearchValue(e.target.value)}
-                  placeholder={
-                    searchBy === 'sender' ? 'spammer@malicious.com' :
-                    searchBy === 'messageId' ? '<CABcd123xyz@mail.gmail.com>' :
-                    'phishing.*urgent'
-                  }
-                  className="form-input"
-                />
-              </div>
-            </div>
+      {job && (
+        <section className="mail-search-results" aria-label="Search results">
+          <p className="mail-search-summary">{searchSummary(job)}</p>
+          {job.status === 'partial' && (
+            <p className="mail-search-warning">
+              <AlertTriangle size={14} aria-hidden="true" /> {job.mailboxesFailed} {job.mailboxesFailed === 1 ? 'mailbox' : 'mailboxes'} could not be searched. Run the search again before relying on it.
+            </p>
+          )}
+          {job.truncated && (
+            <p className="mail-search-warning">
+              <AlertTriangle size={14} aria-hidden="true" /> At least one mailbox held more matches than Helios lists for one search. Narrow the search (a date range, or the Message-ID) to see them all.
+            </p>
+          )}
 
-            <div className="form-row">
-              <div className="form-group">
-                <label>Date From (optional)</label>
-                <input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  className="form-input"
-                />
-              </div>
-
-              <div className="form-group">
-                <label>Date To (optional)</label>
-                <input
-                  type="date"
-                  value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  className="form-input"
-                />
-              </div>
-            </div>
-
-            <div className="form-actions">
-              <button
-                className="btn-primary"
-                onClick={handleSearch}
-                disabled={!searchValue.trim() || searching}
-              >
-                <Search size={16} />
-                {searching ? 'Searching...' : 'Search Messages'}
-              </button>
-
-              {searchResults.length > 0 && (
-                <button
-                  className="btn-danger"
-                  onClick={() => setShowConfirmation(true)}
-                >
-                  <Trash2 size={16} />
-                  Delete from All Mailboxes
+          {groups.length > 0 && (
+            <>
+              <div className="mail-search-actions">
+                <button type="button" className="btn-secondary" onClick={() => toggle(matches.map((m) => m.id), selected.size !== matches.length)}>
+                  {selected.size === matches.length ? 'Clear selection' : 'Select every copy'}
                 </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Search Results */}
-        {searchResults.length > 0 && (
-          <div className="security-card">
-            <div className="card-header">
-              <AlertTriangle size={20} className="warning-icon" />
-              <h2>Found {searchResults.length} matching messages</h2>
-            </div>
-
-            <div className="results-table responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Message ID</th>
-                    <th>From</th>
-                    <th>Subject</th>
-                    <th>Date</th>
-                    <th>Recipients</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {searchResults.map((msg) => (
-                    <tr key={msg.messageId}>
-                      <td data-label="Message ID"><code>{msg.messageId}</code></td>
-                      <td data-label="From">{msg.from}</td>
-                      <td data-label="Subject">{msg.subject}</td>
-                      <td data-label="Date">{new Date(msg.date).toLocaleString()}</td>
-                      <td data-label="Recipients">
-                        <span className="recipients-badge">
-                          <User size={14} />
-                          {msg.recipients}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Deletion Success */}
-        {deletionResult && (
-          <div className="security-card success-card">
-            <div className="card-header">
-              <CheckCircle size={20} />
-              <h2>Deletion Complete</h2>
-            </div>
-
-            <div className="deletion-result">
-              <div className="result-stats">
-                <div className="stat-item success">
-                  <div className="stat-value">{deletionResult.deletedCount}</div>
-                  <div className="stat-label">Messages Deleted</div>
-                </div>
-
-                {deletionResult.failedCount > 0 && (
-                  <div className="stat-item error">
-                    <div className="stat-value">{deletionResult.failedCount}</div>
-                    <div className="stat-label">Failed</div>
-                  </div>
-                )}
-
-                <div className="stat-item">
-                  <div className="stat-value">{deletionResult.affectedUsers.length}</div>
-                  <div className="stat-label">Users Affected</div>
-                </div>
+                <button type="button" className="mail-search-danger" disabled={canTrash.length === 0} onClick={() => setConfirm('trash')}>
+                  <Trash2 size={16} aria-hidden="true" /> Move {canTrash.length || ''} to Trash
+                </button>
+                <button type="button" className="btn-secondary" disabled={canRestore.length === 0} onClick={() => setConfirm('restore')}>
+                  <Undo2 size={16} aria-hidden="true" /> Move {canRestore.length || ''} back
+                </button>
               </div>
 
-              <div className="affected-users">
-                <h3>Affected Users:</h3>
-                <div className="user-list">
-                  {deletionResult.affectedUsers.slice(0, 10).map((email) => (
-                    <div key={email} className="user-email">{email}</div>
-                  ))}
-                  {deletionResult.affectedUsers.length > 10 && (
-                    <div className="user-email more">
-                      +{deletionResult.affectedUsers.length - 10} more
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+              {groups.map((g) => {
+                const ids = g.copies.map((c) => c.id);
+                const all = ids.every((id) => selected.has(id));
+                return (
+                  <article key={g.key} className="mail-search-message">
+                    <header>
+                      <label className="mail-search-check">
+                        <input type="checkbox" checked={all} onChange={(e) => toggle(ids, e.target.checked)} aria-label={`Select every copy of ${g.subject || 'this message'}`} />
+                      </label>
+                      <div>
+                        <h3>{g.subject || '(no subject)'}</h3>
+                        <p>{g.sender || 'Unknown sender'}{g.date ? ` · ${g.date}` : ''}</p>
+                        <p className="mail-search-sub">{g.copies.length} {g.copies.length === 1 ? 'copy' : 'copies'}{g.trashed > 0 ? ` · ${g.trashed} in Trash` : ''}</p>
+                      </div>
+                    </header>
+                    <ul>
+                      {g.copies.map((c) => (
+                        <li key={c.id}>
+                          <label className="mail-search-check">
+                            <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle([c.id], e.target.checked)} aria-label={`Select the copy in ${c.mailbox}`} />
+                            <span>{c.mailbox}</span>
+                          </label>
+                          <span className={`mail-search-state is-${c.state}`}>
+                            {c.state === 'trashed' ? 'In Trash' : c.state === 'restored' ? 'Moved back' : 'In mailbox'}
+                          </span>
+                          {c.lastError && <span className="mail-search-error">Last move failed: {c.lastError}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                );
+              })}
+            </>
+          )}
+        </section>
+      )}
 
-        {/* Info Card */}
-        <div className="security-card info-card">
-          <div className="card-header">
-            <AlertTriangle size={20} />
-            <h2>Important Information</h2>
-          </div>
+      {history.length > 0 && (
+        <section className="mail-search-history" aria-label="Recent searches">
+          <h2><History size={16} aria-hidden="true" /> Recent searches</h2>
+          <ul>
+            {history.map((h) => (
+              <li key={h.id}>
+                <button type="button" onClick={() => openJob(h.id)}>
+                  <span>{new Date(h.createdAt).toLocaleString()}</span>
+                  <span>{h.searchBy === 'messageId' ? 'Message ID' : h.searchBy === 'sender' ? 'Sender' : 'Subject'}: {h.searchValue}</span>
+                  <span>{h.matchCount} {h.matchCount === 1 ? 'copy' : 'copies'}{h.status === 'partial' ? ' (incomplete)' : h.status === 'failed' ? ' (failed)' : ''}</span>
+                  <span className="mail-search-sub">{h.createdByEmail || ''}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-          <div className="info-content">
-            <p><strong>This is a powerful security tool.</strong> Use it to remove phishing, spam, or malicious emails from all user mailboxes organization-wide.</p>
-
-            <h3>Common Use Cases:</h3>
-            <ul>
-              <li><strong>Phishing Attacks:</strong> Search by sender to remove all messages from a malicious domain</li>
-              <li><strong>Spam Campaigns:</strong> Use subject regex to find and delete similar spam messages</li>
-              <li><strong>Accidental Sends:</strong> Use Message ID to delete a specific email that was sent by mistake</li>
-              <li><strong>Security Incidents:</strong> Quickly remove compromised content organization-wide</li>
-            </ul>
-
-            <h3>How It Works:</h3>
-            <ul>
-              <li>Messages are deleted permanently from Gmail trash (cannot be recovered)</li>
-              <li>All deletions are logged for audit purposes</li>
-              <li>Requires Google Workspace admin privileges via service account</li>
-              <li>Operation is performed via Google Workspace Admin API</li>
-            </ul>
-
-            <div className="warning-box">
-              <AlertTriangle size={16} />
-              <span><strong>Warning:</strong> Deleted messages cannot be recovered. Always verify search results before deletion.</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Action History */}
-        <div className="security-card">
-          <div className="card-header">
-            <Clock size={20} />
-            <h2>Recent Actions</h2>
-          </div>
-
-          <div className="history-list">
-            <div className="empty-state">
-              <Clock size={32} className="empty-icon" />
-              <p>No recent email security actions</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Confirmation Modal */}
-      {showConfirmation && (
-        <div className="modal-overlay" onClick={() => setShowConfirmation(false)}>
-          <div className="modal-content confirmation-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Confirm Message Deletion</h2>
-            </div>
-
-            <div className="modal-body">
-              <div className="warning-box large">
-                <AlertTriangle size={24} />
-                <div>
-                  <p><strong>You are about to delete messages from ALL mailboxes</strong></p>
-                  <p>This action cannot be undone. Messages will be permanently removed.</p>
-                </div>
-              </div>
-
-              <div className="deletion-summary">
-                <p><strong>Search Criteria:</strong></p>
-                <ul>
-                  <li>{searchBy === 'sender' && `Sender: ${searchValue}`}</li>
-                  <li>{searchBy === 'messageId' && `Message ID: ${searchValue}`}</li>
-                  <li>{searchBy === 'subject' && `Subject pattern: ${searchValue}`}</li>
-                  {dateFrom && <li>From: {dateFrom}</li>}
-                  {dateTo && <li>To: {dateTo}</li>}
-                  <li className="highlight">Found: {searchResults.length} messages</li>
-                </ul>
-              </div>
-
-              <div className="form-group">
-                <label>Reason for deletion (required for audit log)</label>
-                <textarea
-                  value={deletionReason}
-                  onChange={(e) => setDeletionReason(e.target.value)}
-                  placeholder="e.g., Phishing attack from compromised account, Malicious attachment detected, etc."
-                  className="form-textarea"
-                  rows={3}
-                />
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              <button
-                className="btn-secondary"
-                onClick={() => setShowConfirmation(false)}
-                disabled={deleting}
-              >
-                Cancel
-              </button>
-              <button
-                className="btn-danger"
-                onClick={handleDeleteMessages}
-                disabled={!deletionReason.trim() || deleting}
-              >
-                {deleting ? 'Deleting...' : 'Delete Messages'}
+      {confirm && (
+        <div className="mail-search-overlay" role="dialog" aria-modal="true" aria-label={confirm === 'trash' ? 'Move to Trash' : 'Move back'} onClick={() => !moving && setConfirm(null)}>
+          <div className="mail-search-dialog" onClick={(e) => e.stopPropagation()}>
+            <h3>{confirm === 'trash' ? `Move ${confirmCount} ${confirmCount === 1 ? 'copy' : 'copies'} to Trash?` : `Move ${confirmCount} ${confirmCount === 1 ? 'copy' : 'copies'} back?`}</h3>
+            <p>
+              {confirm === 'trash'
+                ? 'Each copy leaves the person\'s inbox and stays in their Trash for 30 days, where it can be moved back. Nothing is deleted permanently.'
+                : 'Each copy returns to where it was before it was moved to Trash.'}
+            </p>
+            <label>
+              <span>Why (kept in the audit log)</span>
+              <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={confirm === 'trash' ? 'Phishing reported by finance' : 'Not phishing after all'} autoFocus />
+            </label>
+            <div className="mail-search-dialog-actions">
+              <button type="button" className="btn-secondary" onClick={() => setConfirm(null)} disabled={moving}>Cancel</button>
+              <button type="button" className={confirm === 'trash' ? 'mail-search-danger' : 'btn-primary'} onClick={move} disabled={moving || reason.trim().length < 3}>
+                {moving ? 'Moving…' : confirm === 'trash' ? 'Move to Trash' : 'Move back'}
               </button>
             </div>
           </div>

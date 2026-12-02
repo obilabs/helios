@@ -107,10 +107,13 @@ export function GooglePermissionsPanel() {
                   {f.status === 'missing' && (
                     <span className="gperm-scopes">Add in Google: {f.missing.join(', ')}</span>
                   )}
+                  {f.status === 'not_chosen' && (
+                    <span className="gperm-scopes">Optional. To turn it on, add in Google: {f.missing.map(shortScope).join(', ')}</span>
+                  )}
                   {f.api?.enabled === false && (
                     <span className="gperm-scopes">Turn on in Google Cloud: {f.api.name}</span>
                   )}
-                  {f.status !== 'missing' && f.status !== 'api_off' && (
+                  {f.status !== 'missing' && f.status !== 'not_chosen' && f.status !== 'api_off' && (
                     <span className="gperm-scopes">{f.scopes.map((s) => shortScope(s.scope)).join(', ')} · {f.api?.name}</span>
                   )}
                 </div>

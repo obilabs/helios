@@ -59,6 +59,12 @@ export interface PermissionFeature {
   /** What stops working if the feature is left out. Null for the required group. */
   withoutIt: string | null
   required: boolean
+  /**
+   * Opt-in: left unticked on the setup screen and never counted as missing. For
+   * features whose permission reaches people's content (D-050, D-083), so an
+   * install grants it only when an admin chooses to.
+   */
+  optIn?: boolean
   /** The Google API this feature calls; it must be on in the Cloud project. */
   api: GoogleApi
   scopes: ScopeDetail[]
@@ -245,6 +251,22 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     ],
   },
   {
+    // D-050 / D-083: the only feature that reaches mail content. Opt-in, minted
+    // only for the Gmail messages paths, never part of REQUIRED_SCOPES.
+    // gmail.modify covers search, Trash and restore; permanent delete would need
+    // the full mail scope and is deliberately not offered.
+    id: 'mail_search',
+    name: 'Mail Search',
+    does: 'Finds a message an admin names (by sender, subject or message ID) in every mailbox and moves the copies to Trash, where Gmail keeps them 30 days. Message bodies are never shown or stored, and every search and removal is recorded.',
+    withoutIt: 'Mail Search cannot run. Nothing else needs this permission.',
+    required: false,
+    optIn: true,
+    api: GOOGLE_APIS.gmail,
+    scopes: [
+      { scope: `${A}gmail.modify`, reason: 'Search mailboxes for a named message and move it to Trash or back (no permanent delete).' },
+    ],
+  },
+  {
     // DWD matches scope strings exactly: a tenant with the full directory scope
     // refuses a token for the read-only one (verified live 2026-09-08), so the
     // relay can only narrow a read if these are authorised separately.
@@ -386,6 +408,10 @@ const PATH_SCOPES: PathScopeRule[] = [
   // Gmail settings: sendAs, delegates and forwarding need the sharing scope; the rest basic.
   { test: /^gmail\/users\/[^/]+\/settings\/(sendAs|delegates|forwardingAddresses)/, read: [`${G}gmail.settings.basic`, `${G}gmail.settings.sharing`], write: [`${G}gmail.settings.basic`, `${G}gmail.settings.sharing`] },
   { test: /^gmail\/users\/[^/]+\/settings/, read: [`${G}gmail.settings.basic`], write: [`${G}gmail.settings.basic`] },
+  // Gmail messages (Mail Search, D-083). Opt-in scope, per call only. Search,
+  // Trash and untrash all sit under gmail.modify; there is no narrower scope
+  // that can move a message to Trash.
+  { test: /^gmail\/users\/[^/]+\/messages/, read: [`${G}gmail.modify`], write: [`${G}gmail.modify`] },
   // Calendar and Drive (drive.readonly is in the Drive feature, so reads can use it).
   { test: /^calendar/, read: [`${G}calendar`], write: [`${G}calendar`] },
   { test: /^drive/, read: [`${G}drive.readonly`], write: [`${G}drive`] },

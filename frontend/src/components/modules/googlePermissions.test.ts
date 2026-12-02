@@ -18,6 +18,17 @@ const FEATURES: PermissionFeature[] = [
 ];
 
 describe('permission selection', () => {
+  it('leaves an opt-in feature unticked and says it is optional', () => {
+    const MAIL = { id: 'gmail.googleapis.com', name: 'Gmail API' };
+    const withMail: PermissionFeature[] = [...FEATURES, { id: 'mail_search', name: 'Mail Search', does: 'Finds mail.', withoutIt: 'No search.', required: false, optIn: true, api: MAIL, scopes: [{ scope: `${A}gmail.modify`, reason: 'r' }] }];
+    const sel = defaultSelection(withMail);
+    expect(sel.has('mail_search')).toBe(false);
+    expect(selectedScopes(withMail, sel)).not.toContain(`${A}gmail.modify`);
+    expect(selectionSummary(withMail, sel)).toBe('All 3 standard features: 5 permissions. Optional and off: Mail Search.');
+    expect(selectedScopes(withMail, toggleFeature(withMail, sel, 'mail_search'))).toContain(`${A}gmail.modify`);
+    expect(grantStatusText({ status: 'not_chosen', missing: [`${A}gmail.modify`] })).toBe('Off: optional, not chosen');
+  });
+
   it('ticks every feature by default, so one paste turns everything on', () => {
     const sel = defaultSelection(FEATURES);
     expect(selectedScopes(FEATURES, sel)).toEqual([`${A}admin.directory.user`, `${A}admin.directory.group`, `${A}ediscovery`, `${A}drive`, `${A}drive.readonly`]);
