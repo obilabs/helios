@@ -9,7 +9,7 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { isAdminRole } from '../utils/roles.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { rulesEngineService, RuleType } from '../services/rules-engine.service.js';
 import { logger } from '../utils/logger.js';
 
@@ -49,7 +49,7 @@ const requireRole = (allowedRoles: string[]) => {
  * GET /api/v1/automation/conditions
  * List all named conditions for the organization
  */
-router.get('/conditions', async (req: Request, res: Response) => {
+router.get('/conditions', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -75,7 +75,7 @@ router.get('/conditions', async (req: Request, res: Response) => {
  * GET /api/v1/automation/conditions/:id
  * Get a single named condition
  */
-router.get('/conditions/:id', async (req: Request, res: Response) => {
+router.get('/conditions/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -245,7 +245,7 @@ router.delete('/conditions/:id', requireRole(['admin', 'hr_admin']), async (req:
  * GET /api/v1/automation/conditions/:id/usage
  * Get rules that use this named condition
  */
-router.get('/conditions/:id/usage', async (req: Request, res: Response) => {
+router.get('/conditions/:id/usage', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -276,7 +276,7 @@ router.get('/conditions/:id/usage', async (req: Request, res: Response) => {
  * GET /api/v1/automation/rules
  * List automation rules
  */
-router.get('/rules', async (req: Request, res: Response) => {
+router.get('/rules', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -307,7 +307,7 @@ router.get('/rules', async (req: Request, res: Response) => {
  * GET /api/v1/automation/rules/:id
  * Get a single rule
  */
-router.get('/rules/:id', async (req: Request, res: Response) => {
+router.get('/rules/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -623,7 +623,7 @@ router.post('/test', requireRole(['hr_admin']), async (req: Request, res: Respon
  * GET /api/v1/automation/facts
  * Get available facts/fields for rule building
  */
-router.get('/facts', (_req: Request, res: Response) => {
+router.get('/facts', requireAdmin, (_req: Request, res: Response) => {
   try {
     const facts = rulesEngineService.getAvailableFacts();
 
