@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { authService } from '../services/auth.service.js';
+import { directoryView } from '../lib/directory-view.js';
 import { authenticateToken, optionalAuth, requireAdmin } from '../middleware/auth.js';
 import { ADMIN_ROLES, isAdminRole } from '../utils/roles.js';
 import { setupTokenStore, presentedSetupToken } from '../services/setup-token.service.js';
@@ -536,7 +537,7 @@ router.post('/field-drift/:id/resolve', authenticateToken, requireAdmin, async (
  * The saved directory sync settings, merged over defaults. There was no GET at all:
  * the Advanced page could only ever show its built-in defaults.
  */
-router.get('/sync-settings', authenticateToken, async (req: Request, res: Response) => {
+router.get('/sync-settings', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
@@ -900,7 +901,9 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
       }
     });
 
-    successResponse(res, users, {
+    // Admins see everything; anyone else gets directory fields only.
+    const visible = isAdminRole(req.user?.role) ? users : users.map((u: Record<string, unknown>) => directoryView(u));
+    successResponse(res, visible, {
       total: users.length,
       source: googleWorkspaceEnabled ? 'google_workspace' : 'local'
     });
@@ -914,7 +917,7 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
  * GET /api/organization/users/count
  * Get count of users by user type
  */
-router.get('/users/count', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/count', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user or query parameter (fallback to database)
     let organizationId = req.user?.organizationId || req.query.organizationId;
@@ -1137,7 +1140,7 @@ function escapeCsvValue(value: any): string {
  * GET /api/organization/users/stats
  * Get user statistics by role, status, and type
  */
-router.get('/users/stats', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     let organizationId = req.user?.organizationId;
 
@@ -1233,7 +1236,7 @@ router.get('/users/stats', authenticateToken, async (req: Request, res: Response
  * GET /api/organization/users/:userId
  * Get a single organization user by ID
  */
-router.get('/users/:userId', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3221,7 +3224,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
  * GET /api/organization/users/:userId/activity
  * Get activity log for a specific user
  */
-router.get('/users/:userId/activity', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId/activity', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const limit = parseInt(req.query.limit as string) || 50;
@@ -3297,7 +3300,7 @@ router.get('/users/:userId/activity', authenticateToken, async (req: Request, re
  * GET /api/organization/users/:userId/groups
  * Get groups for a specific user (both access groups and GW groups)
  */
-router.get('/users/:userId/groups', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId/groups', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3357,7 +3360,7 @@ router.get('/users/:userId/groups', authenticateToken, async (req: Request, res:
 });
 
 // Get organization statistics (Platform-specific)
-router.get('/stats', authenticateToken, async (req: Request, res: Response) => {
+router.get('/stats', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user or query parameter (fallback to database)
     let organizationId = req.user?.organizationId || req.query.organizationId;
@@ -3394,7 +3397,7 @@ router.get('/stats', authenticateToken, async (req: Request, res: Response) => {
 });
 
 // Get all administrators for the organization
-router.get('/admins', authenticateToken, async (req: Request, res: Response) => {
+router.get('/admins', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user
     let organizationId = req.user?.organizationId;
@@ -3988,7 +3991,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/users/validate-delegate', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { email } = req.query;
     const organizationId = req.user?.organizationId;
@@ -4851,7 +4854,7 @@ router.delete('/delegations', authenticateToken, requireAdmin, async (req: Reque
  * null means "use the provider-reported total" (or, for Google whose total is
  * not reliably reported, means "not tracked"). Stored as a single JSON setting.
  */
-router.get('/license-limits', authenticateToken, async (req: Request, res: Response) => {
+router.get('/license-limits', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });

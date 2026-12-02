@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import {
   successResponse,
   errorResponse,
@@ -82,7 +82,7 @@ interface LicenseInfo {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/', authenticateToken, async (req: Request, res: Response) => {
+router.get('/', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -272,7 +272,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:id', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -387,7 +387,7 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/:productId/:skuId/users', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:productId/:skuId/users', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { productId, skuId } = req.params;
     const organizationId = req.user?.organizationId;

@@ -50,7 +50,7 @@ router.use(authenticateToken);
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+router.get('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -151,7 +151,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/:id', async (req: Request, res: Response): Promise<void> => {
+router.get('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -728,7 +728,7 @@ router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Re
  * GET /api/organization/access-groups/:id/rules
  * Get all rules for a dynamic group
  */
-router.get('/:id/rules', async (req: Request, res: Response): Promise<void> => {
+router.get('/:id/rules', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -1168,7 +1168,7 @@ router.post('/:id/sync/google', requireAdmin, async (req: Request, res: Response
  * GET /api/organization/access-groups/:id/sync/status
  * Get sync status for a group
  */
-router.get('/:id/sync/status', async (req: Request, res: Response): Promise<void> => {
+router.get('/:id/sync/status', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
