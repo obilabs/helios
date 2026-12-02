@@ -29,6 +29,7 @@ import { fieldDriftService } from '../services/field-drift.service.js';
 import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose.js';
 import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
+import { storeInitialPassword } from '../lib/initial-password-store.js';
 
 const router = Router();
 
@@ -1614,10 +1615,16 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     let googleLicenseError: string | null = null;
     let googleCreationError: string | null = null;
 
+    // How the new person will first sign in to Google. With "I will set the
+    // password" Google gets that same password; otherwise a random one that is
+    // kept (encrypted) so an admin can reveal it once. Until 2026-12-01 Google
+    // always got a random password that nobody could ever see.
+    let googlePasswordStored = false;
     if (createInGoogle) {
-      // Generate a temporary password for Google Workspace
-      // User will be required to change it on first login
-      const tempPassword = crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
+      const adminChosePassword = method === 'admin_set' && typeof password === 'string' && password.length >= 8;
+      const tempPassword = adminChosePassword
+        ? password
+        : crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
 
       // The manager picked in the form is a Helios id; Google wants the
       // manager's email. Until 2026-09-08 it was stored locally only.
@@ -1659,6 +1666,14 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
 
       if (gwResult.success && gwResult.userId) {
         googleWorkspaceUserId = gwResult.userId;
+        if (!adminChosePassword) {
+          try {
+            await storeInitialPassword(organizationId, email, tempPassword, req.user?.userId || null);
+            googlePasswordStored = true;
+          } catch (e: any) {
+            logger.warn('Google first password not stored', { userId: newUser.id, error: e?.message });
+          }
+        }
 
         // Update the Helios user record with the Google Workspace ID
         await db.query(
@@ -1861,6 +1876,11 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     let message = 'User created successfully';
     if (createInGoogle && googleWorkspaceUserId) {
       message = 'User created in Helios and Google Workspace';
+      message += googlePasswordStored
+        ? '. Their first Google password is under Show initial password in their panel (they must change it at first sign-in)'
+        : method === 'admin_set'
+          ? '. Google has the password you set; they must change it at first sign-in'
+          : '';
       if (licenseId && String(licenseId).startsWith('gw-') && !googleLicenseAssigned) {
         message += `. Google licence NOT assigned: ${googleLicenseError || 'unknown error'}`;
       }

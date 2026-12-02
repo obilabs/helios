@@ -1,0 +1,87 @@
+/**
+ * A person created in Google through Add User can sign in to Google.
+ *
+ * Until 2026-12-01 Google always got a random password that was thrown away:
+ * "I will set the password" set it for Helios only, so the new hire could sign
+ * in to Helios but never to Gmail.
+ */
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import express, { Express } from 'express';
+import request from 'supertest';
+
+const ORG_ID = 'org-1';
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number }>>();
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.unstable_mockModule('../middleware/auth.js', () => ({
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: ORG_ID };
+    next();
+  },
+  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  optionalAuth: (_req: any, _res: any, next: any) => next(),
+}));
+jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
+jest.unstable_mockModule('../services/password-setup.service.js', () => ({
+  PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => true), createPasswordSetupToken: jest.fn(async () => 'tok') },
+}));
+jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
+const createUser = jest.fn<any>(async () => ({ success: true, userId: 'g-new' }));
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
+  googleWorkspaceService: { createUser, assignGoogleLicense: jest.fn(async () => ({ success: true })) },
+  GoogleWorkspaceService: class {},
+}));
+jest.unstable_mockModule('../services/security-audit.service.js', () => ({
+  securityAudit: { log: jest.fn(async () => 'audit') },
+  AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
+}));
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackUserChange: jest.fn(async () => undefined) } }));
+const storeInitialPassword = jest.fn<any>(async (): Promise<void> => undefined);
+jest.unstable_mockModule('../lib/initial-password-store.js', () => ({
+  storeInitialPassword,
+  encryptInitialPassword: jest.fn(),
+  decryptInitialPassword: jest.fn(),
+}));
+
+const { default: organizationRouter } = await import('../routes/organization.routes.js');
+
+function app(): Express {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/v1/organization', organizationRouter);
+  return a;
+}
+
+const BASE = { email: 'new.hire@example.com', firstName: 'New', lastName: 'Hire', role: 'user', createInGoogle: true };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockQuery.mockImplementation(async (text: string) => {
+    if (text.includes('INSERT INTO organization_users')) {
+      return { rows: [{ id: 'u-new', email: BASE.email, first_name: 'New', last_name: 'Hire', role: 'user' }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+});
+
+describe('POST /users with Google', () => {
+  it('"I will set the password": Google gets that password, to change at first sign-in', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: 'Chosen-Pass-123' });
+    expect(res.status).toBe(201);
+    expect(createUser).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ password: 'Chosen-Pass-123', changePasswordAtNextLogin: true }));
+    expect(storeInitialPassword).not.toHaveBeenCalled();
+  });
+
+  it('setup link: Google gets a random password that is stored for one reveal', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(201);
+    const sent = (createUser.mock.calls[0] as any[])[1].password as string;
+    expect(sent.length).toBeGreaterThanOrEqual(16);
+    expect(storeInitialPassword).toHaveBeenCalledWith(ORG_ID, BASE.email, sent, 'admin-1');
+    expect(res.body.message).toMatch(/Show initial password/);
+  });
+});
