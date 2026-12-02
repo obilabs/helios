@@ -81,7 +81,9 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   { key: 'security.app_register', name: 'App register', description: 'Access requests, refused sign-ins and app decisions read from Google, with the workspace setting for unconfigured apps', category: 'security', maturity: 'preview' },
   { key: 'security.external_sharing', name: 'External sharing', description: 'Files shared outside the organization', category: 'security', maturity: 'stable' },
   { key: 'security.audit_log', name: 'Audit log', description: 'Administrative audit trail', category: 'security', maturity: 'stable' },
-  { key: 'security.mail_search', name: 'Mail Search', description: 'Search mail across the workspace', category: 'security', maturity: 'preview' },
+  // Experimental until D-050: no mail-read scope is granted, it calls Helios's own proxy
+  // without a usable credential, and its delete erases messages instead of trashing them.
+  { key: 'security.mail_search', name: 'Mail Search', description: 'Search mail across the workspace', category: 'security', maturity: 'experimental' },
   { key: 'security.licenses', name: 'Licenses', description: 'License inventory (Microsoft 365-heavy)', category: 'security', maturity: 'preview' },
   { key: 'api_relay', name: 'API Relay Authorization', description: 'Enforce deny-by-default authorization rules on the transparent Google API proxy. When disabled, the proxy passes requests through unchanged.', category: 'security', maturity: 'stable', operational: true, defaultEnabled: false },
 
