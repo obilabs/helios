@@ -5,6 +5,7 @@ import OrgChartTree from '../components/OrgChartTree';
 import OrgChartList from '../components/OrgChartList';
 import OrgChartCard from '../components/OrgChartCard';
 import { authFetch } from '../config/api';
+import { countPeople } from '../lib/orgChartList';
 import './OrgChart.css';
 import { useToast } from '../contexts/ToastContext';
 
@@ -332,6 +333,8 @@ const OrgChart: React.FC = () => {
     );
   }
 
+  const peopleCount = countPeople(data.root);
+
   const filteredData = searchTerm ? {
     ...data,
     root: filterNodes(data.root) || data.root
@@ -344,7 +347,9 @@ const OrgChart: React.FC = () => {
           <Network size={24} />
           <h1>Organization Chart</h1>
           <div className="org-stats">
-            <span>{data.stats.totalUsers} employees</span>
+            {/* Counted from the tree the views show, without the placeholder root,
+                so the header and the list always agree. */}
+            <span>{peopleCount} {peopleCount === 1 ? 'employee' : 'employees'}</span>
             <span>{data.stats.maxDepth} levels</span>
             <span>{Math.round(data.stats.avgSpan)} avg. reports</span>
           </div>
