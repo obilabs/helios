@@ -29,8 +29,6 @@ interface SettingsProps {
   organizationName: string;
   domain: string;
   organizationId: string;
-  showPasswordModal?: boolean;
-  onPasswordModalChange?: (show: boolean) => void;
   currentUser?: any;
   onAIConfigChange?: () => void;
 }
@@ -62,8 +60,8 @@ const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon;
   { id: 'advanced', label: 'Advanced', icon: SettingsIcon, flag: 'core.settings' },
 ];
 
-export function Settings({ organizationName, domain, organizationId, showPasswordModal: externalShowPasswordModal, onPasswordModalChange, currentUser, onAIConfigChange }: SettingsProps) {
-  const { showSuccess, showError, showWarning } = useToast();
+export function Settings({ organizationName, domain, organizationId, currentUser, onAIConfigChange }: SettingsProps) {
+  const { showSuccess, showError } = useToast();
   const [storedTab, setActiveTab] = useTabPersistence<SettingsTabId | 'integrations' | 'features'>('helios_settings_tab', 'modules');
   const { isEnabled } = useFeatureFlags();
   const navigate = useNavigate();
@@ -82,7 +80,6 @@ export function Settings({ organizationName, domain, organizationId, showPasswor
     lines: string[];
   } | null>(null);
   const [configuringModule, setConfiguringModule] = useState<string | null>(null);
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
 
   // Organization editing state
   const [isEditingOrg, setIsEditingOrg] = useState(false);
@@ -132,21 +129,7 @@ export function Settings({ organizationName, domain, organizationId, showPasswor
   const [savingSyncSettings, setSavingSyncSettings] = useState(false);
   const syncSettingsChanged = JSON.stringify(syncSettings) !== JSON.stringify(originalSyncSettings);
 
-  const [passwordData, setPasswordData] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
 
-  // Sync external password modal state
-  useEffect(() => {
-    if (externalShowPasswordModal !== undefined) {
-      setShowPasswordModal(externalShowPasswordModal);
-      if (externalShowPasswordModal) {
-        setActiveTab('security');
-      }
-    }
-  }, [externalShowPasswordModal]);
   const [googleWorkspaceStatus, setGoogleWorkspaceStatus] = useState<ModuleStatus>({
     isEnabled: false,
     userCount: 0,
@@ -1198,114 +1181,6 @@ export function Settings({ organizationName, domain, organizationId, showPasswor
             await fetchModuleStatus();
           }}
         />
-      )}
-
-      {showPasswordModal && (
-        <div className="module-config-modal">
-          <div className="modal-overlay" onClick={() => {
-            setShowPasswordModal(false);
-            onPasswordModalChange?.(false);
-          }}></div>
-          <div className="modal-content">
-            <div className="modal-header">
-              <h2><Key size={20} style={{ verticalAlign: 'middle', marginRight: '8px' }} />Change Password</h2>
-              <button className="modal-close" onClick={() => {
-                setShowPasswordModal(false);
-                onPasswordModalChange?.(false);
-              }}>×</button>
-            </div>
-
-            <div className="modal-body">
-              <div className="form-group">
-                <label>Current Password</label>
-                <input
-                  type="password"
-                  className="form-input"
-                  value={passwordData.currentPassword}
-                  onChange={(e) => setPasswordData({...passwordData, currentPassword: e.target.value})}
-                  placeholder="Enter your current password"
-                />
-              </div>
-
-              <div className="form-group">
-                <label>New Password</label>
-                <input
-                  type="password"
-                  className="form-input"
-                  value={passwordData.newPassword}
-                  onChange={(e) => setPasswordData({...passwordData, newPassword: e.target.value})}
-                  placeholder="Enter your new password"
-                />
-                <div className="form-hint">Minimum 8 characters</div>
-              </div>
-
-              <div className="form-group">
-                <label>Confirm New Password</label>
-                <input
-                  type="password"
-                  className="form-input"
-                  value={passwordData.confirmPassword}
-                  onChange={(e) => setPasswordData({...passwordData, confirmPassword: e.target.value})}
-                  placeholder="Re-enter your new password"
-                />
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              <button className="btn-secondary" onClick={() => {
-                setShowPasswordModal(false);
-                onPasswordModalChange?.(false);
-                setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
-              }}>
-                Cancel
-              </button>
-              <button
-                className="btn-primary"
-                onClick={async () => {
-                  if (passwordData.newPassword !== passwordData.confirmPassword) {
-                    showWarning('Passwords do not match');
-                    return;
-                  }
-                  if (passwordData.newPassword.length < 8) {
-                    showWarning('Password must be at least 8 characters');
-                    return;
-                  }
-
-                  try {
-                    const user = localStorage.getItem('helios_user');
-                    const userData = user ? JSON.parse(user) : null;
-
-                    const response = await authFetch('/api/v1/user/change-password', {
-                      method: 'POST',
-                      headers: {
-                        'Content-Type': 'application/json'
-                      },
-                      body: JSON.stringify({
-                        userId: userData?.id,
-                        currentPassword: passwordData.currentPassword,
-                        newPassword: passwordData.newPassword
-                      })
-                    });
-
-                    const data = await response.json();
-                    if (data.success) {
-                      showSuccess('Password changed successfully');
-                      setShowPasswordModal(false);
-                      onPasswordModalChange?.(false);
-                      setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
-                    } else {
-                      showError(`${data.error || 'Failed to change password'}`);
-                    }
-                  } catch (err: any) {
-                    showError(`Error: ${err.message}`);
-                  }
-                }}
-              >
-                Change Password
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {showApiKeyWizard && (

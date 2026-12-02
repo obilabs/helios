@@ -61,7 +61,7 @@ const REDACTED_FIELDS = [
 ];
 
 // Map HTTP methods and routes to semantic action names
-function getActionName(method: string, path: string): string {
+export function getActionName(method: string, path: string): string {
   const normalizedPath = path.replace(/\/[0-9a-f-]{36}/gi, '/:id'); // Replace UUIDs with :id
 
   // Auth actions
@@ -109,8 +109,15 @@ function getActionName(method: string, path: string): string {
     return 'settings.read';
   }
 
-  // Generic fallback based on method
-  const resource = normalizedPath.split('/').filter(Boolean).pop() || 'resource';
+  // Generic fallback based on method. Name it after the last plain route word
+  // (lowercase, hyphenated), never an id, an email address or a username: the
+  // last segment produced actions like ":id.delete" and "<address>.delete",
+  // which put personal data into the action filter (2026-12-01).
+  const resource = normalizedPath
+    .split('?')[0]
+    .split('/')
+    .filter((seg) => /^[a-z][a-z-]*$/.test(seg) && !['api', 'v1'].includes(seg))
+    .pop() || 'resource';
   switch (method) {
     case 'POST': return `${resource}.create`;
     case 'PUT':

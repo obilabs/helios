@@ -20,6 +20,7 @@ import {
   PlayCircle,
 } from 'lucide-react';
 import './TaskDetailModal.css';
+import { formatDateOnly, isPastDateOnly } from '../../utils/dateOnly';
 
 interface Task {
   id: string;
@@ -82,16 +83,10 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [showSkipForm, setShowSkipForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const isOverdue = task.due_date && task.status !== 'completed' &&
-    task.due_date < new Date().toISOString().split('T')[0];
+  const isOverdue = task.status !== 'completed' && isPastDateOnly(task.due_date);
 
   const formatDate = (dateStr: string): string => {
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    return formatDateOnly(dateStr, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   };
 
   const handleComplete = async () => {

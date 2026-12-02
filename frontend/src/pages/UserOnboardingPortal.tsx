@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../config/api';
 import './UserOnboardingPortal.css';
+import { formatDateOnly, isPastDateOnly } from '../utils/dateOnly';
 
 interface OnboardingTask {
   id: string;
@@ -217,7 +218,7 @@ const UserOnboardingPortal: React.FC = () => {
 
   const isOverdue = (dueDate?: string) => {
     if (!dueDate) return false;
-    return new Date(dueDate) < new Date();
+    return isPastDateOnly(dueDate);
   };
 
   const getPendingTasks = () => tasks.filter(t => t.status === 'pending' || t.status === 'in_progress');
@@ -335,7 +336,7 @@ const UserOnboardingPortal: React.FC = () => {
                         {task.category}
                         {task.due_date && (
                           <span className={isOverdue(task.due_date) ? 'overdue' : ''}>
-                            <Clock size={12} /> Due {new Date(task.due_date).toLocaleDateString()}
+                            <Clock size={12} /> Due {formatDateOnly(task.due_date)}
                           </span>
                         )}
                       </span>
@@ -459,7 +460,7 @@ const UserOnboardingPortal: React.FC = () => {
                             {task.due_date && (
                               <span className={`due-date ${isOverdue(task.due_date) && task.status !== 'completed' ? 'overdue' : ''}`}>
                                 <Clock size={12} />
-                                {task.status === 'completed' ? 'Completed' : `Due ${new Date(task.due_date).toLocaleDateString()}`}
+                                {task.status === 'completed' ? 'Completed' : `Due ${formatDateOnly(task.due_date)}`}
                               </span>
                             )}
                             {task.priority !== 'medium' && (

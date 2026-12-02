@@ -99,6 +99,26 @@ export const AuditActions = {
 
 export type AuditAction = typeof AuditActions[keyof typeof AuditActions] | string;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * target_id is a uuid column. Callers also pass Google's own ids there (a group's
+ * id is a short hex string), and the insert then failed, so the act went
+ * unrecorded. A non-uuid id is kept, in target_identifier, rather than lost.
+ */
+export function normaliseAuditTarget(targetId?: string | null, targetIdentifier?: string | null): {
+  targetId: string | null;
+  targetIdentifier: string | null;
+} {
+  if (!targetId || UUID_RE.test(targetId)) {
+    return { targetId: targetId || null, targetIdentifier: targetIdentifier || null };
+  }
+  return {
+    targetId: null,
+    targetIdentifier: targetIdentifier ? `${targetIdentifier} (${targetId})` : targetId,
+  };
+}
+
 interface AuditLogEntry {
   // Actor
   actorId?: string;
@@ -181,6 +201,7 @@ class SecurityAuditService {
     // Derive action category from action name if not provided
     const actionCategory = entry.actionCategory || this.deriveCategory(entry.action);
     const actorType = entry.actorType || 'user';
+    const target = normaliseAuditTarget(entry.targetId, entry.targetIdentifier);
 
     // previous_hash and record_hash are NOT passed. record_hash is NOT
     // NULL, but the BEFORE INSERT trigger from migration 101 fills it (plus
@@ -215,8 +236,8 @@ class SecurityAuditService {
       entry.action,
       actionCategory,
       entry.targetType || null,
-      entry.targetId || null,
-      entry.targetIdentifier || null,
+      target.targetId,
+      target.targetIdentifier,
       entry.sessionId || null,
       entry.organizationId,
       entry.requestId || null,

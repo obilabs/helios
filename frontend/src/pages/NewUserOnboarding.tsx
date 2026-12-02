@@ -27,6 +27,7 @@ import {
 import './NewUserOnboarding.css';
 import { authFetch } from '../config/api';
 import { GROUPS_LIST_PATH, peopleListPath } from '../config/apiPaths';
+import { formatDateOnly } from '../utils/dateOnly';
 
 interface OnboardingTemplate {
   id: string;
@@ -636,7 +637,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                 )}
                 <div className="review-item">
                   <span className="label">Start Date</span>
-                  <span className="value">{new Date(userData.startDate).toLocaleDateString()}</span>
+                  <span className="value">{formatDateOnly(userData.startDate)}</span>
                 </div>
               </div>
             </div>
@@ -683,7 +684,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                     checked={customizations.scheduleFor === 'start_date'}
                     onChange={() => setCustomizations((prev) => ({ ...prev, scheduleFor: 'start_date' }))}
                   />
-                  <span>Execute on start date ({new Date(userData.startDate).toLocaleDateString()})</span>
+                  <span>Execute on start date ({formatDateOnly(userData.startDate)})</span>
                 </label>
                 <label className="radio-label">
                   <input
@@ -774,7 +775,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                       {customizations.scheduleFor === 'now'
                         ? 'Execute immediately'
                         : customizations.scheduleFor === 'start_date'
-                          ? `On ${new Date(userData.startDate).toLocaleDateString()}`
+                          ? `On ${formatDateOnly(userData.startDate)}`
                           : `On ${new Date(customizations.customScheduleDate).toLocaleDateString()}`
                       }
                     </span>

@@ -71,7 +71,7 @@ export const PAGES = {
   // Directory
   'groups': { title: 'Groups', flag: 'directory.groups', adminPath: '/admin/groups', aliases: ['/groups'] },
   'orgUnits': { title: 'Org Units', flag: 'directory.org_units', adminPath: '/admin/org-units' },
-  'orgChart': { title: 'Org Chart', flag: 'directory.org_chart', adminPath: '/admin/org-chart' },
+  'orgChart': { title: 'Org Chart', flag: 'directory.org_chart', adminPath: '/admin/org-chart', userPath: '/org-chart' },
   'workspaces': { title: 'Spaces', flag: 'directory.workspaces', adminPath: '/admin/workspaces' },
   'bulk-operations': { title: 'Bulk Operations', flag: 'directory.bulk_operations', adminPath: '/admin/bulk-operations' },
   'migration': { title: 'Migration', flag: 'directory.migration', adminPath: '/admin/migration' },
@@ -90,7 +90,7 @@ export const PAGES = {
   'scheduled-actions': { title: 'Scheduled Actions', flag: 'automation.scheduled_actions', adminPath: '/admin/scheduled-actions' },
   'rules-engine': { title: 'Rules Engine', flag: 'automation.rules_engine', adminPath: '/admin/rules-engine' },
   'requests': { title: 'Requests', flag: 'lifecycle.requests', adminPath: '/admin/requests' },
-  'tasks': { title: 'My Tasks', flag: 'lifecycle.tasks', adminPath: '/admin/tasks' },
+  'tasks': { title: 'My Tasks', flag: 'lifecycle.tasks', adminPath: '/admin/tasks', userPath: '/my-tasks' },
   'training': { title: 'Training', flag: 'lifecycle.training', adminPath: '/admin/training' },
 
   // Security
@@ -103,7 +103,7 @@ export const PAGES = {
 
   // Insights & assets
   'hr-dashboard': { title: 'HR Dashboard', flag: 'insights.hr_dashboard', adminPath: '/admin/hr-dashboard' },
-  'manager-dashboard': { title: 'Manager Dashboard', flag: 'insights.manager_dashboard', adminPath: '/admin/manager-dashboard' },
+  'manager-dashboard': { title: 'Manager Dashboard', flag: 'insights.manager_dashboard', adminPath: '/admin/manager-dashboard', userPath: '/manager' },
   'lifecycle-analytics': { title: 'Analytics', flag: 'insights.lifecycle_analytics', adminPath: '/admin/lifecycle-analytics' },
   'assets': { title: 'IT Assets', flag: 'assets.it_assets', adminPath: '/admin/assets' },
   'files-assets': { title: 'Media Files', flag: 'assets.media_files', adminPath: '/admin/files-assets', aliases: ['/admin/media-files'] },
@@ -155,6 +155,30 @@ export function getPageFromPath(pathname: string): string {
   return best ? best.page : NOT_FOUND_PAGE;
 }
 
+/**
+ * A short path typed without the /admin prefix (/onboarding-templates) goes to
+ * the admin page of that name instead of "Page Not Found". Null when the path is
+ * a page already, or no admin page has that name.
+ */
+export function adminPathForShortPath(pathname: string): string | null {
+  if (getPageFromPath(pathname) !== NOT_FOUND_PAGE) return null;
+  if (pathname.startsWith('/admin')) return null;
+  const candidate = `/admin${pathname.length > 1 ? pathname.replace(/\/+$/, '') : ''}`;
+  return getPageFromPath(candidate) !== NOT_FOUND_PAGE ? candidate : null;
+}
+
+/**
+ * Who may open a page. A page with an employee-view path is for everyone; a page
+ * with only an admin path is for administrators. The server refuses admin data
+ * either way, but until 2026-12-01 a non-administrator could open any admin
+ * screen by address (Change Password even took them to admin Settings).
+ */
+export function canOpenPage(page: string, isAdmin: boolean): boolean {
+  const def = getPageDef(page);
+  if (!def) return false;
+  return isAdmin || !!def.userPath;
+}
+
 /** Where to send the browser for a page, preferring the current view's route. */
 export function getPathForPage(page: string, view: 'admin' | 'user'): string | undefined {
   const def = getPageDef(page);
@@ -169,7 +193,10 @@ export function getPathForPage(page: string, view: 'admin' | 'user'): string | u
  * (found on a real tenant, 2026-12-01); send them home instead.
  */
 export function pathAfterSignIn(pathname: string, isAdmin: boolean): string | null {
-  if (pathname !== '/login' && getPageFromPath(pathname) !== NOT_FOUND_PAGE) return null;
+  const page = getPageFromPath(pathname);
+  // A deep link is kept only when this person may open it: an employee who
+  // signs in at an admin address goes home, not to a refusal.
+  if (pathname !== '/login' && page !== NOT_FOUND_PAGE && canOpenPage(page, isAdmin)) return null;
   return getPathForPage('dashboard', isAdmin ? 'admin' : 'user') ?? '/';
 }
 
@@ -249,6 +276,12 @@ export const USER_NAV: NavSectionDef[] = [
   { title: 'Profile', items: [
     { page: 'my-profile', label: 'My Profile', icon: User, testId: 'nav-my-profile' },
     { page: 'my-onboarding', label: 'My Onboarding', icon: GraduationCap, testId: 'nav-my-onboarding' },
+  ] },
+  // Managers and task assignees are not administrators; these were reachable
+  // only by typing an admin address.
+  { title: 'Work', items: [
+    { page: 'tasks', label: 'My Tasks', icon: CheckSquare, testId: 'nav-user-tasks' },
+    { page: 'manager-dashboard', label: 'My Team’s Onboarding', icon: UsersIcon, testId: 'nav-user-manager-dashboard' },
   ] },
   { title: null, items: [
     { page: 'user-settings', label: 'Settings', icon: SettingsIcon, testId: 'nav-user-settings' },

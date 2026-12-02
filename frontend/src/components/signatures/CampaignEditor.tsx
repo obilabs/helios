@@ -778,7 +778,9 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
                 <div className="assignment-types">
                   <h4>Add by</h4>
                   <div className="type-buttons">
-                    {ASSIGNMENT_TYPES.map(type => (
+                    {/* Dynamic groups do not work yet (no schema, nothing pushes to Google), so they
+                    are not offered; existing assignments of that type still show their label. */}
+                    {ASSIGNMENT_TYPES.filter(t => t.type !== 'dynamic_group').map(type => (
                       <button
                         key={type.type}
                         className={`type-button ${selectedAssignmentType === type.type ? 'active' : ''}`}

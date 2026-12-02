@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../config/api';
 import './UserOffboarding.css';
+import { formatDateOnly } from '../utils/dateOnly';
+import { securityActionsLabel } from '../lib/offboardingSecurity';
 
 interface User {
   id: string;
@@ -70,8 +72,41 @@ interface OffboardingTemplate {
   accountAction: string;
   removeFromAllGroups: boolean;
   revokeOauthTokens: boolean;
+  revokeAppPasswords?: boolean;
   signOutAllDevices: boolean;
+  resetPassword?: boolean;
+  emailAutoReplyEnabled?: boolean;
+  emailDelegateEnabled?: boolean;
+  emailReleaseAddress?: boolean;
+  emailReleaseGroupEnabled?: boolean;
+  calendarDeclineFutureMeetings?: boolean;
+  calendarTransferMeetingOwnership?: boolean;
+  removeSignature?: boolean;
   isDefault: boolean;
+}
+
+/** Every step the template will run, in words, for the confirm page. */
+function templateSteps(t: OffboardingTemplate): Array<[string, string]> {
+  const yes = (v?: boolean) => (v ? 'Yes' : 'No');
+  const security = [
+    t.removeFromAllGroups && 'remove from all groups',
+    t.revokeOauthTokens && 'revoke app access',
+    t.revokeAppPasswords && 'revoke app passwords',
+    t.signOutAllDevices && 'sign out of all devices',
+    t.resetPassword && 'reset the password',
+  ].filter(Boolean) as string[];
+  const calendar = [
+    t.calendarDeclineFutureMeetings && 'decline future meetings',
+    t.calendarTransferMeetingOwnership && 'transfer meetings they organise',
+  ].filter(Boolean) as string[];
+  return [
+    ['Auto-reply', yes(t.emailAutoReplyEnabled)],
+    ['Mailbox delegation', yes(t.emailDelegateEnabled)],
+    ['Release the address', t.emailReleaseAddress ? (t.emailReleaseGroupEnabled ? 'Yes, with a group on the old address' : 'Yes') : 'No'],
+    ['Calendar', calendar.length ? calendar.join(', ') : 'No change'],
+    ['Security', security.length ? security.join(', ') : 'None'],
+    ['Signature', t.removeSignature ? 'Removed' : 'Kept'],
+  ];
 }
 
 interface OffboardingCustomization {
@@ -442,14 +477,6 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
     );
   });
 
-  const countSecurityFeatures = (template: OffboardingTemplate) => {
-    let count = 0;
-    if (template.removeFromAllGroups) count++;
-    if (template.revokeOauthTokens) count++;
-    if (template.signOutAllDevices) count++;
-    return count;
-  };
-
   if (loading) {
     return (
       <div className="user-offboarding">
@@ -495,7 +522,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
           )}
           {customization.notifyManager && selectedUser?.managerName && (
             <p className="success-email">
-              {selectedUser.managerName} will be notified.
+              Helios did not email {selectedUser.managerName}; let them know yourself.
             </p>
           )}
           <div className="success-actions">
@@ -865,7 +892,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                       <div className="template-meta">
                         <span><HardDrive size={12} /> {driveActionLabels[template.driveAction] || template.driveAction}</span>
                         <span><Mail size={12} /> {emailActionLabels[template.emailAction] || template.emailAction}</span>
-                        <span><Shield size={12} /> {countSecurityFeatures(template)} security actions</span>
+                        <span><Shield size={12} /> {securityActionsLabel(template)}</span>
                       </div>
                     </div>
                     <ChevronRight size={16} className="chevron" />
@@ -916,7 +943,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                   />
                   <div className="radio-content">
                     <span className="radio-title">Execute on last day</span>
-                    <span className="radio-description">Run on {new Date(customization.lastDay).toLocaleDateString()}</span>
+                    <span className="radio-description">Run on {formatDateOnly(customization.lastDay)}</span>
                   </div>
                 </label>
                 <label className="radio-label">
@@ -950,7 +977,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                   checked={customization.notifyManager}
                   onChange={(e) => setCustomization((prev) => ({ ...prev, notifyManager: e.target.checked }))}
                 />
-                <span>Notify user's manager</span>
+                <span>Notify user's manager <em className="form-hint">(not sent yet: Helios does not email from offboarding; tell them yourself)</em></span>
               </label>
             </div>
 
@@ -1009,7 +1036,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                   </div>
                   <div className="summary-row">
                     <span className="label">Last Day</span>
-                    <span className="value">{new Date(customization.lastDay).toLocaleDateString()}</span>
+                    <span className="value">{formatDateOnly(customization.lastDay)}</span>
                   </div>
                   <div className="summary-row">
                     <span className="label">Schedule</span>
@@ -1017,7 +1044,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                       {customization.scheduleFor === 'now'
                         ? 'Execute immediately'
                         : customization.scheduleFor === 'last_day'
-                          ? `On ${new Date(customization.lastDay).toLocaleDateString()}`
+                          ? `On ${formatDateOnly(customization.lastDay)}`
                           : `On ${new Date(customization.customScheduleDate).toLocaleDateString()}`
                       }
                     </span>
@@ -1034,9 +1061,15 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                     <span className="label">Account</span>
                     <span className="value">{accountActionLabels[selectedTemplate?.accountAction || ''] || selectedTemplate?.accountAction}</span>
                   </div>
+                  {selectedTemplate && templateSteps(selectedTemplate).map(([label, value]) => (
+                    <div className="summary-row" key={label}>
+                      <span className="label">{label}</span>
+                      <span className="value">{value}</span>
+                    </div>
+                  ))}
                   <div className="summary-row">
                     <span className="label">Notify Manager</span>
-                    <span className="value">{customization.notifyManager ? 'Yes' : 'No'}</span>
+                    <span className="value">Not sent: Helios does not email from offboarding yet</span>
                   </div>
                 </div>
               </div>

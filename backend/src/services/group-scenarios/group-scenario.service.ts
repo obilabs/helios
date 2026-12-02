@@ -549,7 +549,11 @@ export class GroupScenarioService {
       const failed: string[] = [];
       for (const m of members) {
         try {
-          await gateway.insertMember(group.id, { email: m.email, role: m.role, delivery: scenario.memberDelivery[m.role] });
+          // A new group can answer "not found" for a minute; settings already
+          // retried for that, members did not, so the first member often failed.
+          await this.withSettingsRetry(() =>
+            gateway.insertMember(group.id, { email: m.email, role: m.role, delivery: scenario.memberDelivery[m.role] })
+          );
         } catch (error) {
           failed.push(`${m.email}: ${googleErrorInfo(error).message}`);
         }

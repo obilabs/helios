@@ -368,7 +368,9 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
           <div className="form-section">
             <label>1. Select assignment type</label>
             <div className="type-selector">
-              {ASSIGNMENT_TYPE_CONFIG.map(config => (
+              {/* Dynamic groups do not work yet (no schema, nothing pushes to Google), so they
+                    are not offered; existing assignments of that type still show their label. */}
+                    {ASSIGNMENT_TYPE_CONFIG.filter(t => t.type !== 'dynamic_group').map(config => (
                 <button
                   key={config.type}
                   className={`type-option ${selectedType === config.type ? 'selected' : ''}`}

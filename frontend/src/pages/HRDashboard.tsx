@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../config/api';
 import './HRDashboard.css';
+import { formatDateOnly } from '../utils/dateOnly';
 
 interface DashboardMetrics {
   pendingRequests: number;
@@ -448,7 +449,7 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
                       </div>
                       <div className="col-department">{onboarding.department || '-'}</div>
                       <div className="col-start">
-                        {new Date(onboarding.start_date).toLocaleDateString()}
+                        {formatDateOnly(onboarding.start_date)}
                       </div>
                       <div className="col-progress">
                         <div className="progress-container">

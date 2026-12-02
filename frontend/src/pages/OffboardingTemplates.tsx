@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import './OffboardingTemplates.css';
 import { authFetch } from '../config/api';
+import { securityActionsLabel } from '../lib/offboardingSecurity';
 
 type DriveAction = 'transfer_manager' | 'transfer_user' | 'archive' | 'keep' | 'delete';
 type EmailAction = 'forward_manager' | 'forward_user' | 'auto_reply' | 'archive' | 'keep';
@@ -244,14 +245,6 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   });
 
   // Count security features
-  const countSecurityFeatures = (template: OffboardingTemplate) => {
-    let count = 0;
-    if (template.removeFromAllGroups) count++;
-    if (template.revokeOauthTokens) count++;
-    if (template.signOutAllDevices) count++;
-    return count;
-  };
-
   if (loading) {
     return (
       <div className="offboarding-templates-page">
@@ -392,7 +385,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
                 </div>
                 <div className="detail-item">
                   <Shield size={14} />
-                  <span>{countSecurityFeatures(template)} security actions</span>
+                  <span>{securityActionsLabel(template)}</span>
                 </div>
               </div>
 

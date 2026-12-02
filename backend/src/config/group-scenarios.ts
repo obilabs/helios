@@ -340,8 +340,8 @@ export const BUILTIN_GROUP_SCENARIOS: readonly GroupScenario[] = [
   },
   {
     key: 'shared-team-inbox',
-    name: 'Shared team inbox (Collaborative Inbox)',
-    summary: 'accounts@ or support@: a team works one address, takes threads and sees what is still open.',
+    name: 'Internal team inbox (Collaborative Inbox)',
+    summary: 'accounts@ for staff requests: a team works one address, takes threads and sees what is still open. Only people in the organization can write in; for customers, use the Public contact inbox.',
     kbRecipe: 'b, c',
     userStory:
       'As an office manager, I want accounts@ to reach the finance team and let any of them take a request, mark it done and see what the others already answered, so that nothing is answered twice or missed.',

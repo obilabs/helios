@@ -24,11 +24,12 @@ import {
 import { ErrorCode } from '../types/error-codes.js';
 
 import { cacheService } from '../services/cache.service.js';
-import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch } from '../lib/sync-settings.js';
+import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
 import { fieldDriftService } from '../services/field-drift.service.js';
 import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose.js';
 import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
+import { storeInitialPassword } from '../lib/initial-password-store.js';
 
 const router = Router();
 
@@ -849,8 +850,11 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
             lastLogin: user.last_login_time,
             isSuspended: user.is_suspended
           };
-          // If GW shows suspended, update status (GW is authoritative for access)
-          if (user.is_suspended) {
+          // If GW shows suspended, update status (GW is authoritative for access).
+          // Not for someone deleted in Helios: that turned them back into
+          // "suspended" in the tab counts while the Suspended list (which leaves
+          // deleted people out) showed none.
+          if (user.is_suspended && existingUser.userStatus !== 'deleted') {
             existingUser.status = 'suspended';
             existingUser.isActive = false;
           }
@@ -1611,10 +1615,16 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     let googleLicenseError: string | null = null;
     let googleCreationError: string | null = null;
 
+    // How the new person will first sign in to Google. With "I will set the
+    // password" Google gets that same password; otherwise a random one that is
+    // kept (encrypted) so an admin can reveal it once. Until 2026-12-01 Google
+    // always got a random password that nobody could ever see.
+    let googlePasswordStored = false;
     if (createInGoogle) {
-      // Generate a temporary password for Google Workspace
-      // User will be required to change it on first login
-      const tempPassword = crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
+      const adminChosePassword = method === 'admin_set' && typeof password === 'string' && password.length >= 8;
+      const tempPassword = adminChosePassword
+        ? password
+        : crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
 
       // The manager picked in the form is a Helios id; Google wants the
       // manager's email. Until 2026-09-08 it was stored locally only.
@@ -1656,6 +1666,14 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
 
       if (gwResult.success && gwResult.userId) {
         googleWorkspaceUserId = gwResult.userId;
+        if (!adminChosePassword) {
+          try {
+            await storeInitialPassword(organizationId, email, tempPassword, req.user?.userId || null);
+            googlePasswordStored = true;
+          } catch (e: any) {
+            logger.warn('Google first password not stored', { userId: newUser.id, error: e?.message });
+          }
+        }
 
         // Update the Helios user record with the Google Workspace ID
         await db.query(
@@ -1858,6 +1876,11 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     let message = 'User created successfully';
     if (createInGoogle && googleWorkspaceUserId) {
       message = 'User created in Helios and Google Workspace';
+      message += googlePasswordStored
+        ? '. Their first Google password is under Show initial password in their panel (they must change it at first sign-in)'
+        : method === 'admin_set'
+          ? '. Google has the password you set; they must change it at first sign-in'
+          : '';
       if (licenseId && String(licenseId).startsWith('gw-') && !googleLicenseAssigned) {
         message += `. Google licence NOT assigned: ${googleLicenseError || 'unknown error'}`;
       }
@@ -2572,6 +2595,20 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
     );
     const googleWorkspaceId = userInfo.rows[0]?.google_workspace_id;
 
+    // What happens in Google: the admin's choice, else the organisation's default.
+    let googleAction: 'keep' | 'suspend' | 'delete' = 'keep';
+    if (googleWorkspaceId) {
+      try {
+        googleAction = resolveDeletionAction(
+          req.body?.googleAction,
+          (await loadSyncSettings(organizationId)).deletionDefault
+        );
+      } catch (e: any) {
+        if (e instanceof SyncSettingsError) return res.status(400).json({ success: false, error: e.message });
+        throw e;
+      }
+    }
+
     // Snapshot the Google account first (profile, groups, licence, mail
     // settings) so a Restore after Google's 20-day window can re-create it.
     let snapshotNote = '';
@@ -2589,6 +2626,35 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
       }
     }
 
+    // Act in Google BEFORE marking the person deleted here. If Google refuses,
+    // nothing changes in Helios: a person shown as deleted while their Google
+    // account still signs in is the failure this order prevents.
+    let googleSyncMessage = '';
+    if (googleWorkspaceId) {
+      if (googleAction === 'delete' || googleAction === 'suspend') {
+        const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
+        const result = googleAction === 'delete'
+          ? await googleWorkspaceService.deleteUser(organizationId, googleWorkspaceId)
+          : await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
+        // Already gone from Google counts as deleted, or a stale row could never be removed.
+        const alreadyGone = googleAction === 'delete' && /not found/i.test(result.error || '');
+        if (!result.success && !alreadyGone) {
+          logger.warn('Google refused the delete action; user not deleted in Helios', { googleWorkspaceId, googleAction, error: result.error });
+          return res.status(502).json({
+            success: false,
+            error: `Google did not ${googleAction} ${userToDelete.email}: ${result.error}. Nothing was changed in Helios.`,
+            data: { google: { action: googleAction, ok: false } }
+          });
+        }
+        googleSyncMessage = googleAction === 'delete'
+          ? ' and permanently deleted from Google Workspace'
+          : ' and suspended in Google Workspace (note: you are still billed for this license)';
+        logger.info(`User ${googleAction === 'delete' ? 'deleted from' : 'suspended in'} Google Workspace`, { googleWorkspaceId });
+      } else {
+        googleSyncMessage = ' (Google Workspace account remains active)';
+      }
+    }
+
     // Soft delete user by setting status to deleted (deleted_at feeds the
     // 20-day Google undelete window shown on restore)
     await db.query(
@@ -2597,39 +2663,6 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
-
-    // Handle Google Workspace user deletion
-    let googleSyncMessage = '';
-    if (googleWorkspaceId) {
-      const googleAction = req.body?.googleAction || 'keep'; // 'keep' | 'suspend' | 'delete'
-
-      if (googleAction === 'delete') {
-        // Permanently delete from Google Workspace (frees license)
-        const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
-        const deleteResult = await googleWorkspaceService.deleteUser(organizationId, googleWorkspaceId);
-        if (deleteResult.success) {
-          googleSyncMessage = ' and permanently deleted from Google Workspace';
-          logger.info('User deleted from Google Workspace', { googleWorkspaceId });
-        } else {
-          googleSyncMessage = ' (Note: Could not delete from Google Workspace - ' + deleteResult.error + ')';
-          logger.warn('Could not delete user from Google Workspace', { googleWorkspaceId, error: deleteResult.error });
-        }
-      } else if (googleAction === 'suspend') {
-        // Suspend in Google Workspace (STILL BILLED!)
-        const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
-        const suspendResult = await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
-        if (suspendResult.success) {
-          googleSyncMessage = ' and suspended in Google Workspace (note: you are still billed for this license)';
-          logger.info('User suspended in Google Workspace', { googleWorkspaceId });
-        } else {
-          googleSyncMessage = ' (Note: Could not suspend in Google Workspace - ' + suspendResult.error + ')';
-          logger.warn('Could not suspend user in Google Workspace', { googleWorkspaceId, error: suspendResult.error });
-        }
-      } else {
-        // Keep Google account active
-        googleSyncMessage = ' (Google Workspace account remains active)';
-      }
-    }
 
     // Log the user deletion using the new activity_logs table
     await db.query(
@@ -2663,7 +2696,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
     res.json({
       success: true,
       message: `User deleted successfully (can be restored within 30 days)${googleSyncMessage}${snapshotNote}`,
-      data: { reassigned }
+      data: { reassigned, google: googleWorkspaceId ? { action: googleAction, ok: true } : null }
     });
   } catch (error: any) {
     logger.error('Failed to delete user', { error: error.message });

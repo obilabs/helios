@@ -8,6 +8,8 @@ import {
   getPageFromPath,
   getPathForPage,
   pathAfterSignIn,
+  adminPathForShortPath,
+  canOpenPage,
   type NavSectionDef,
   type PageDef,
 } from './navigation';
@@ -180,5 +182,53 @@ describe('pathAfterSignIn', () => {
   it('keeps a deep link', () => {
     expect(pathAfterSignIn('/my-profile', false)).toBeNull();
     expect(pathAfterSignIn('/admin/groups', true)).toBeNull();
+  });
+});
+
+describe('adminPathForShortPath', () => {
+  it('sends a short admin path to the admin page (the trial typed /onboarding-templates)', () => {
+    expect(adminPathForShortPath('/onboarding-templates')).toBe('/admin/onboarding-templates');
+  });
+  it('leaves a real page alone', () => {
+    expect(adminPathForShortPath('/admin/onboarding-templates')).toBeNull();
+  });
+  it('leaves an unknown path to Page Not Found', () => {
+    expect(adminPathForShortPath('/no-such-page')).toBeNull();
+  });
+});
+
+describe('canOpenPage', () => {
+  it('keeps admin-only pages from non-administrators (Change Password took them to admin Settings)', () => {
+    expect(canOpenPage('settings', false)).toBe(false);
+    expect(canOpenPage('users', false)).toBe(false);
+    expect(canOpenPage('settings', true)).toBe(true);
+  });
+  it('lets everyone open employee pages', () => {
+    expect(canOpenPage('my-profile', false)).toBe(true);
+    expect(canOpenPage('dashboard', false)).toBe(true);
+  });
+  it('gives managers and task assignees their own routes (they are not administrators)', () => {
+    expect(canOpenPage('tasks', false)).toBe(true);
+    expect(canOpenPage('manager-dashboard', false)).toBe(true);
+    expect(getPageFromPath('/my-tasks')).toBe('tasks');
+    expect(getPageFromPath('/manager')).toBe('manager-dashboard');
+  });
+});
+
+describe('employee menu', () => {
+  it('every page in the employee menu has an employee path, so non-administrators can open it', () => {
+    const missing = USER_NAV.flatMap((section) => section.items)
+      .filter((item) => !PAGES[item.page as keyof typeof PAGES]?.userPath)
+      .map((item) => item.page);
+    expect(missing).toEqual([]);
+  });
+});
+
+describe('pathAfterSignIn for employees', () => {
+  it('sends an employee who signed in at an admin-only address home', () => {
+    expect(pathAfterSignIn('/admin/settings', false)).toBe('/');
+  });
+  it('keeps an admin on the admin page they opened', () => {
+    expect(pathAfterSignIn('/admin/settings', true)).toBeNull();
   });
 });

@@ -85,6 +85,7 @@ class FakeGateway implements GroupsGateway {
   /** Fields Google "accepts" but does not store (simulates silent ignore). */
   ignoreFields = new Set<string>();
   patchFailures: Error[] = [];
+  memberFailures: Error[] = [];
   getFailures: Error[] = [];
   aliases: string[] = [];
   members = new Map<string, { role: string; delivery: string | null }>();
@@ -113,6 +114,8 @@ class FakeGateway implements GroupsGateway {
   async listAliases() { return [...this.aliases]; }
   async insertMember(_g: string, m: { email: string; role: string; delivery?: string }) {
     this.calls.push('member');
+    const f = this.memberFailures.shift();
+    if (f) throw f;
     this.members.set(m.email, { role: m.role, delivery: this.memberDeliveryIgnored ? 'ALL_MAIL' : m.delivery ?? 'ALL_MAIL' });
   }
   async getMember(_g: string, email: string) {
@@ -188,6 +191,17 @@ describe('createFromScenario', () => {
     const result = await service.createFromScenario(ORG, 'announcement-list', { ...input, email: 'all-staff@example.com' });
     expect(result.outcome).toBe('verified');
     expect(gw.calls.filter((c) => c === 'patch')).toHaveLength(3);
+  });
+
+  it('retries adding a member while the new group is still propagating (404)', async () => {
+    // On a real tenant (2026-12-01) the departed-address scenario created the
+    // group, then "Add members" failed with groupKey not found and was not retried.
+    gw.memberFailures.push(googleError(404, 'Resource Not Found: groupKey'));
+    const members = [{ email: 'owner@example.com', role: 'OWNER' as const }];
+    const result = await service.createFromScenario(ORG, 'public-contact-inbox', { ...input, members });
+    expect(result.outcome).toBe('verified');
+    expect(gw.calls.filter((c) => c === 'member')).toHaveLength(2);
+    expect(gw.members.has('owner@example.com')).toBe(true);
   });
 
   it('does not retry a permanent error', async () => {

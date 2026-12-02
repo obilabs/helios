@@ -72,10 +72,11 @@ import { LoginMapWidget } from './components/widgets/LoginMapWidget'
 import { getWidgetData } from './utils/widget-data'
 import { getEnabledWidgets, type WidgetId } from './config/widgets'
 import { UserPlus, UserCheck, UserMinus, AppWindow, Upload, RefreshCw, AlertCircle, Info, Edit3, Building, Building2, HelpCircle, Search, Users as UsersIcon, Loader2, MessageSquare, User, Network, Settings as SettingsIcon, Menu, X } from 'lucide-react'
-import { getPageFromPath, getPageDef, getPathForPage, pathAfterSignIn } from './config/navigation'
+import { getPageFromPath, getPageDef, getPathForPage, pathAfterSignIn, adminPathForShortPath, canOpenPage } from './config/navigation'
 import { FeatureNotEnabled } from './components/FeatureNotEnabled'
 import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
+import { ChangePasswordModal } from './components/ChangePasswordModal'
 
 // Loading fallback for lazy-loaded components
 const PageLoader = () => (
@@ -173,6 +174,11 @@ function AppContent() {
 
   // Derive current page from URL path
   const currentPage = getPageFromPath(location.pathname);
+  // /onboarding-templates and the like: go to the admin page of that name.
+  useEffect(() => {
+    const target = adminPathForShortPath(location.pathname);
+    if (target) navigate(target + location.search, { replace: true });
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Navigation helper that uses React Router - routes based on current view
   const setCurrentPage = (page: string) => {
@@ -779,11 +785,13 @@ function AppContent() {
           });
 
           // Use organization info from login response (backend now includes it)
+          // The sign-in page sends only the id, so the header said "Organization"
+          // after every sign-in. Use the name the sign-in screen already showed.
           if (loginData.data.organization) {
             setConfig({
               organizationId: loginData.data.organization.id,
-              domain: loginData.data.organization.domain,
-              organizationName: loginData.data.organization.name,
+              domain: loginData.data.organization.domain || (user.email || '').split('@')[1] || '',
+              organizationName: loginData.data.organization.name || loginOrgName || 'Organization',
               dwdConfigured: false
             });
           }
@@ -815,12 +823,14 @@ function AppContent() {
   // Every page is tied to a feature flag (config/navigation.ts). A page whose
   // flag is off is unreachable by URL as well as by navigation.
   const pageDef = getPageDef(currentPage);
-  const pageState: 'ok' | 'loading' | 'disabled' | 'not-found' = !pageDef
-    ? 'not-found'
-    : isEnabled(pageDef.flag)
-      ? 'ok'
-      : flagsLoading ? 'loading' : 'disabled';
   const isAdminUser = currentUser?.role === 'admin' || currentUser?.isAdmin === true;
+  const pageState: 'ok' | 'loading' | 'disabled' | 'not-found' | 'forbidden' = !pageDef
+    ? 'not-found'
+    : !isEnabled(pageDef.flag)
+      ? (flagsLoading ? 'loading' : 'disabled')
+      : !canOpenPage(currentPage, isAdminUser)
+        ? 'forbidden'
+        : 'ok';
   const setupComplete = isSetupComplete(!!stats?.google?.connected, !!stats?.google?.lastSync);
 
   // Popup mode: Render only the console without header/sidebar
@@ -836,6 +846,7 @@ function AppContent() {
 
   return (
     <div className="app">
+      <ChangePasswordModal open={showPasswordModal} onClose={() => setShowPasswordModal(false)} />
       <header className="client-header">
         <div className="header-left">
           <button
@@ -980,10 +991,7 @@ function AppContent() {
             userName={currentUser ? `${currentUser.firstName} ${currentUser.lastName}` : 'User'}
             userEmail={currentUser?.email || 'user@domain.com'}
             userRole={currentUser?.role || 'user'}
-            onChangePassword={() => {
-              setCurrentPage('settings');
-              setShowPasswordModal(true);
-            }}
+            onChangePassword={() => setShowPasswordModal(true)}
             onNavigateToMyProfile={() => {
               setCurrentPage('my-profile');
             }}
@@ -1084,6 +1092,18 @@ function AppContent() {
                   className="btn-primary"
                   onClick={() => setCurrentPage('dashboard')}
                 >
+                  Go to Home
+                </button>
+              </div>
+            </div>
+          )}
+
+          {pageState === 'forbidden' && (
+            <div className="page-placeholder">
+              <div className="placeholder-content">
+                <h2>For administrators only</h2>
+                <p>Your account can't open this page. Ask an administrator if you need something here.</p>
+                <button className="btn-primary" onClick={() => setCurrentPage('dashboard')}>
                   Go to Home
                 </button>
               </div>
@@ -1478,8 +1498,6 @@ function AppContent() {
               organizationName={config?.organizationName || 'Organization'}
               domain={config?.domain || 'domain.com'}
               organizationId={config?.organizationId || ''}
-              showPasswordModal={showPasswordModal}
-              onPasswordModalChange={setShowPasswordModal}
               currentUser={currentUser}
               onAIConfigChange={checkAiStatus}
             />

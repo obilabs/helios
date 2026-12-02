@@ -67,6 +67,9 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
 
     const [errors, setErrors] = useState<ValidationErrors>({});
     const [isSubmitting, setIsSubmitting] = useState(false);
+    // Once the person exists, the form is done: a second Create could only fail
+    // (address taken) and hide the warning about what did not happen in Google.
+    const [created, setCreated] = useState(false);
     const [submitResult, setSubmitResult] = useState<{ success: boolean; message: string } | null>(null);
     const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -255,6 +258,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                     success: !isPartialSuccess, // false for partial success to show warning styling
                     message: message
                 });
+                setCreated(true);
                 onUserCreated?.();
                 // A warning stays until the admin closes it: an auto-closing warning is
                 // how "Google creation failed" went unread. A clean success closes itself.
@@ -586,6 +590,9 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
 
                 {/* Footer */}
                 <div className="quick-add-footer">
+                    {created ? (
+                        <button className="btn-primary" onClick={onClose}>Close</button>
+                    ) : (<>
                     <button className="btn-secondary" onClick={onClose} disabled={isSubmitting}>
                         Cancel
                     </button>
@@ -602,6 +609,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                             </>
                         )}
                     </button>
+                    </>)}
                 </div>
             </div>
         </div>
