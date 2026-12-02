@@ -90,7 +90,7 @@ export const PAGES = {
   'scheduled-actions': { title: 'Scheduled Actions', flag: 'automation.scheduled_actions', adminPath: '/admin/scheduled-actions' },
   'rules-engine': { title: 'Rules Engine', flag: 'automation.rules_engine', adminPath: '/admin/rules-engine' },
   'requests': { title: 'Requests', flag: 'lifecycle.requests', adminPath: '/admin/requests' },
-  'tasks': { title: 'My Tasks', flag: 'lifecycle.tasks', adminPath: '/admin/tasks' },
+  'tasks': { title: 'My Tasks', flag: 'lifecycle.tasks', adminPath: '/admin/tasks', userPath: '/my-tasks' },
   'training': { title: 'Training', flag: 'lifecycle.training', adminPath: '/admin/training' },
 
   // Security
@@ -103,7 +103,7 @@ export const PAGES = {
 
   // Insights & assets
   'hr-dashboard': { title: 'HR Dashboard', flag: 'insights.hr_dashboard', adminPath: '/admin/hr-dashboard' },
-  'manager-dashboard': { title: 'Manager Dashboard', flag: 'insights.manager_dashboard', adminPath: '/admin/manager-dashboard' },
+  'manager-dashboard': { title: 'Manager Dashboard', flag: 'insights.manager_dashboard', adminPath: '/admin/manager-dashboard', userPath: '/manager' },
   'lifecycle-analytics': { title: 'Analytics', flag: 'insights.lifecycle_analytics', adminPath: '/admin/lifecycle-analytics' },
   'assets': { title: 'IT Assets', flag: 'assets.it_assets', adminPath: '/admin/assets' },
   'files-assets': { title: 'Media Files', flag: 'assets.media_files', adminPath: '/admin/files-assets', aliases: ['/admin/media-files'] },
@@ -165,6 +165,18 @@ export function adminPathForShortPath(pathname: string): string | null {
   if (pathname.startsWith('/admin')) return null;
   const candidate = `/admin${pathname.length > 1 ? pathname.replace(/\/+$/, '') : ''}`;
   return getPageFromPath(candidate) !== NOT_FOUND_PAGE ? candidate : null;
+}
+
+/**
+ * Who may open a page. A page with an employee-view path is for everyone; a page
+ * with only an admin path is for administrators. The server refuses admin data
+ * either way, but until 2026-12-01 a non-administrator could open any admin
+ * screen by address (Change Password even took them to admin Settings).
+ */
+export function canOpenPage(page: string, isAdmin: boolean): boolean {
+  const def = getPageDef(page);
+  if (!def) return false;
+  return isAdmin || !!def.userPath;
 }
 
 /** Where to send the browser for a page, preferring the current view's route. */
@@ -261,6 +273,12 @@ export const USER_NAV: NavSectionDef[] = [
   { title: 'Profile', items: [
     { page: 'my-profile', label: 'My Profile', icon: User, testId: 'nav-my-profile' },
     { page: 'my-onboarding', label: 'My Onboarding', icon: GraduationCap, testId: 'nav-my-onboarding' },
+  ] },
+  // Managers and task assignees are not administrators; these were reachable
+  // only by typing an admin address.
+  { title: 'Work', items: [
+    { page: 'tasks', label: 'My Tasks', icon: CheckSquare, testId: 'nav-user-tasks' },
+    { page: 'manager-dashboard', label: 'My Team’s Onboarding', icon: UsersIcon, testId: 'nav-user-manager-dashboard' },
   ] },
   { title: null, items: [
     { page: 'user-settings', label: 'Settings', icon: SettingsIcon, testId: 'nav-user-settings' },

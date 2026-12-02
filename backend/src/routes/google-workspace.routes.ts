@@ -606,7 +606,9 @@ router.post('/sync-org-units', requireAdmin, [
  * GET /api/google-workspace/module-status/:organizationId
  * Get Google Workspace module status for an organization
  */
-router.get('/module-status/:organizationId', async (req: Request, res: Response) => {
+// Admin only: the answer names the Google Cloud project, the service account and
+// the delegated admin. A signed-in employee could read it (2026-12-01).
+router.get('/module-status/:organizationId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 

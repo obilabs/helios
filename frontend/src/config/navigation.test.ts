@@ -9,6 +9,7 @@ import {
   getPathForPage,
   pathAfterSignIn,
   adminPathForShortPath,
+  canOpenPage,
   type NavSectionDef,
   type PageDef,
 } from './navigation';
@@ -193,5 +194,23 @@ describe('adminPathForShortPath', () => {
   });
   it('leaves an unknown path to Page Not Found', () => {
     expect(adminPathForShortPath('/no-such-page')).toBeNull();
+  });
+});
+
+describe('canOpenPage', () => {
+  it('keeps admin-only pages from non-administrators (Change Password took them to admin Settings)', () => {
+    expect(canOpenPage('settings', false)).toBe(false);
+    expect(canOpenPage('users', false)).toBe(false);
+    expect(canOpenPage('settings', true)).toBe(true);
+  });
+  it('lets everyone open employee pages', () => {
+    expect(canOpenPage('my-profile', false)).toBe(true);
+    expect(canOpenPage('dashboard', false)).toBe(true);
+  });
+  it('gives managers and task assignees their own routes (they are not administrators)', () => {
+    expect(canOpenPage('tasks', false)).toBe(true);
+    expect(canOpenPage('manager-dashboard', false)).toBe(true);
+    expect(getPageFromPath('/my-tasks')).toBe('tasks');
+    expect(getPageFromPath('/manager')).toBe('manager-dashboard');
   });
 });

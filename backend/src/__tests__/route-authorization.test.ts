@@ -111,6 +111,8 @@ const ADMIN_ONLY_READS: string[] = [
   'microsoft.routes.ts GET /migration/plan',
   'relay.routes.ts GET /config',
   'initial-passwords.routes.ts GET /:email',
+  // Names the Cloud project, service account and delegated admin (2026-12-01).
+  'google-workspace.routes.ts GET /module-status/:organizationId',
 ];
 
 interface RouteDef {
