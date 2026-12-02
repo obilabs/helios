@@ -79,6 +79,17 @@ describe('validateEmailSettingsInput', () => {
     expect(r.value.config).toMatchObject({ host: 'new.example.com', port: 465, password: 'pw-123' });
   });
 
+  it('ignores unknown and prototype keys in the provider config', () => {
+    const body = JSON.parse(
+      '{"provider":"smtp","from_address":"a@example.com","config":{"host":"h","port":25,"__proto__":{"polluted":true},"extra":1}}',
+    );
+    const r = validateEmailSettingsInput(body);
+    expect(r.ok).toBe(true);
+    if (r.ok !== true) return;
+    expect(Object.keys(r.value.config).sort()).toEqual(['host', 'port', 'secure']);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
   it('never carries credentials across to a different provider', () => {
     const r = validateEmailSettingsInput(
       { provider: 'gmail-smtp', config: { username: 'a@example.com' }, from_address: 'a@example.com' },

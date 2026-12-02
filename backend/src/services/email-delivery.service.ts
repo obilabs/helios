@@ -167,12 +167,12 @@ export function validateEmailSettingsInput(
   }
   const { provider, from_address, from_name, reply_to } = parsed.data;
 
-  const config: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(parsed.data.config)) {
-    // Blank form fields mean "not given".
-    if (v === '' || v === null || v === undefined) continue;
-    config[k] = v;
-  }
+  // Blank form fields mean "not given". Object.fromEntries defines own
+  // properties, so a key such as "__proto__" stays an ordinary key; the
+  // provider schema then drops any key it does not know.
+  const config: Record<string, unknown> = Object.fromEntries(
+    Object.entries(parsed.data.config).filter(([, v]) => v !== '' && v !== null && v !== undefined),
+  );
   if (stored && stored.provider === provider) {
     for (const field of SECRET_CONFIG_FIELDS) {
       if (config[field] === undefined && stored.config[field] !== undefined) {
