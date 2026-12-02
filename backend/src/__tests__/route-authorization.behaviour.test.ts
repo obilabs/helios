@@ -168,12 +168,12 @@ describe('google-workspace: organization scoping and honest status codes', () =>
 
   it('a service success is 200; an upstream failure is 502 with the same body shape', async () => {
     gw.getGroups.mockResolvedValueOnce({ success: true, data: { groups: [] } });
-    const ok = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('user')}`);
+    const ok = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('admin')}`);
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({ success: true, data: { groups: [] } });
 
     gw.getGroups.mockResolvedValueOnce({ success: false, error: 'Request had insufficient authentication scopes.' });
-    const failed = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('user')}`);
+    const failed = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('admin')}`);
     expect(failed.status).toBe(502);
     expect(failed.body).toEqual({ success: false, error: 'Request had insufficient authentication scopes.' });
   });
