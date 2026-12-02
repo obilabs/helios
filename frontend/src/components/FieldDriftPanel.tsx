@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { authFetch } from '../config/api';
+import { driftSides } from '../lib/fieldDrift';
 import './FieldDriftPanel.css';
 
 interface Drift {
@@ -104,8 +105,12 @@ export function FieldDriftPanel({ isAdmin }: { isAdmin: boolean }) {
                       {LABELS[d.field] ?? d.field}
                       <div className="field-drift-sub">owned by {d.owner === 'google' ? 'Google' : 'Helios'}</div>
                     </td>
-                    <td>{d.heliosValue || <span className="field-drift-empty">empty</span>}</td>
-                    <td>{d.platformValue || <span className="field-drift-empty">empty</span>}</td>
+                    {driftSides(d.heliosValue, d.platformValue).map((side) => (
+                      <td key={side.system}>
+                        <span className="field-drift-label">{side.label}</span>
+                        {side.isSet ? side.text : <span className="field-drift-empty">{side.text}</span>}
+                      </td>
+                    ))}
                     <td className="field-drift-actions">
                       <button type="button" className="btn-secondary" disabled={!!busy} onClick={() => resolve(d.id, 'helios')}>
                         {busy === d.id + 'helios' ? 'Sending…' : 'Keep Helios'}
