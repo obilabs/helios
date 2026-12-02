@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Shield, Fingerprint, Loader2, LogIn } from 'lucide-react';
 import { signInWithEmail, getSession, verify2FACode, signInWithPasskey, isPasskeySupported, signInWithGoogle } from '../lib/auth-client';
+import { googleRefusalText, googleStartAddress } from '../lib/googleSignIn';
 import './LoginPage.css';
 
 interface LoginPageProps {
@@ -20,22 +21,35 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
   // Sign in with Google (D-084): shown only when the install has it on.
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  // Google returns people only to the address registered with it; from any
+  // other address the button goes there first.
+  const [googleElsewhere, setGoogleElsewhere] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     fetch('/api/v1/auth/methods', { credentials: 'include' })
       .then((r) => r.json())
-      .then((d) => { if (!cancelled) setGoogleEnabled(d?.data?.google === true); })
+      .then((d) => {
+        if (cancelled) return;
+        setGoogleEnabled(d?.data?.google === true);
+        setGoogleElsewhere(googleStartAddress(window.location.origin, d?.data?.address ?? null));
+      })
       .catch(() => { /* no Google button */ });
     return () => { cancelled = true; };
   }, []);
-  const [googleRefused] = useState<boolean>(() => {
+  // A refused Google sign-in comes back with the reason in `error`.
+  const [googleRefusal] = useState<string | null>(() => {
     try {
-      return new URLSearchParams(window.location.search).get('signin') === 'google-refused';
+      const q = new URLSearchParams(window.location.search);
+      return q.get('signin') === 'google-refused' ? googleRefusalText(q.get('error')) : null;
     } catch {
-      return false;
+      return null;
     }
   });
   const handleGoogleSignIn = async () => {
+    if (googleElsewhere) {
+      window.location.assign(`${googleElsewhere}/`);
+      return;
+    }
     setGoogleLoading(true);
     setError(null);
     const r = await signInWithGoogle();
@@ -342,9 +356,9 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
           </form>
         ) : (
           <form className="login-form" onSubmit={handleSubmit}>
-            {googleRefused && !error && (
+            {googleRefusal && !error && (
               <div className="login-error" role="alert">
-                That Google account is not linked to anyone in Helios, or the person is not active. Ask your administrator.
+                {googleRefusal}
               </div>
             )}
             {setupNotice && !error && (
@@ -414,6 +428,11 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
                     </>
                   )}
                 </button>
+                {googleElsewhere && (
+                  <p className="login-hint">
+                    Google sign-in works at {googleElsewhere.replace(/^https?:\/\//, '')}. This button takes you there.
+                  </p>
+                )}
               </>
             )}
 

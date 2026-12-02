@@ -551,7 +551,7 @@ export default authClient;
 /**
  * Sign in with Google (D-084). Google sends the person back to Helios; a Google
  * account that no Helios account is linked to is refused and comes back to the
- * sign-in page with `signin=google-refused`.
+ * sign-in page with `signin=google-refused` and better-auth's `error` code.
  */
 export async function signInWithGoogle(): Promise<{ success: boolean; error?: string }> {
   try {

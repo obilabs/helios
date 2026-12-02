@@ -182,13 +182,22 @@ describe('Sign in with Google', () => {
     expect(googleSignInRedirectUri(undefined)).toBeNull();
   });
 
-  it('the methods route says whether it is on', async () => {
+  it('the methods route says whether it is on, and at which address', async () => {
     const a = express();
     a.use('/api/v1/auth', authRouter);
-    googleOn.value = false;
-    expect((await request(a).get('/api/v1/auth/methods')).body.data).toEqual({ google: false });
-    googleOn.value = true;
-    expect((await request(a).get('/api/v1/auth/methods')).body.data).toEqual({ google: true });
+    const saved = { APP_URL: process.env['APP_URL'], PUBLIC_URL: process.env['PUBLIC_URL'], FRONTEND_URL: process.env['FRONTEND_URL'] };
+    try {
+      delete process.env['APP_URL']; delete process.env['FRONTEND_URL'];
+      process.env['PUBLIC_URL'] = 'https://helios.example.com/some/path';
+      googleOn.value = false;
+      expect((await request(a).get('/api/v1/auth/methods')).body.data).toEqual({ google: false, address: 'https://helios.example.com' });
+      googleOn.value = true;
+      expect((await request(a).get('/api/v1/auth/methods')).body.data).toEqual({ google: true, address: 'https://helios.example.com' });
+      delete process.env['PUBLIC_URL'];
+      expect((await request(a).get('/api/v1/auth/methods')).body.data.address).toBeNull();
+    } finally {
+      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
   });
 });
 

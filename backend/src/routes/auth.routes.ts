@@ -18,6 +18,7 @@ import { ErrorCode } from '../types/error-codes.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { recordLastLogin } from '../lib/last-login.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
+import { appUrl } from '../config/public-address.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleSignInActive } from '../lib/auth.js';
 
@@ -654,7 +655,17 @@ router.post('/setup-password',
  *         description: The methods that are on
  */
 router.get('/methods', (_req: Request, res: Response) => {
-  return successResponse(res, { google: googleSignInActive() });
+  // Google sends people back only to the address registered with it, which is
+  // Helios's public address. A sign-in started anywhere else cannot finish, so
+  // the sign-in page sends people there first.
+  let address: string | null = null;
+  try {
+    const url = appUrl();
+    address = url ? new URL(url).origin : null;
+  } catch {
+    address = null;
+  }
+  return successResponse(res, { google: googleSignInActive(), address });
 });
 
 export default router;
