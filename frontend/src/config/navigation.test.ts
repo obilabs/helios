@@ -223,3 +223,12 @@ describe('employee menu', () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe('pathAfterSignIn for employees', () => {
+  it('sends an employee who signed in at an admin-only address home', () => {
+    expect(pathAfterSignIn('/admin/settings', false)).toBe('/');
+  });
+  it('keeps an admin on the admin page they opened', () => {
+    expect(pathAfterSignIn('/admin/settings', true)).toBeNull();
+  });
+});

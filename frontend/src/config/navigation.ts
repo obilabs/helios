@@ -193,7 +193,10 @@ export function getPathForPage(page: string, view: 'admin' | 'user'): string | u
  * (found on a real tenant, 2026-12-01); send them home instead.
  */
 export function pathAfterSignIn(pathname: string, isAdmin: boolean): string | null {
-  if (pathname !== '/login' && getPageFromPath(pathname) !== NOT_FOUND_PAGE) return null;
+  const page = getPageFromPath(pathname);
+  // A deep link is kept only when this person may open it: an employee who
+  // signs in at an admin address goes home, not to a refusal.
+  if (pathname !== '/login' && page !== NOT_FOUND_PAGE && canOpenPage(page, isAdmin)) return null;
   return getPathForPage('dashboard', isAdmin ? 'admin' : 'user') ?? '/';
 }
 
