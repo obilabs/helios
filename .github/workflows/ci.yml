@@ -230,6 +230,13 @@ jobs:
               RAISE EXCEPTION 'post-migration schema is missing the org_chart_members view';
             END IF;
 
+            -- Signature permission levels (migration 120): the service calls these
+            -- functions on every signatures request.
+            IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'get_user_signature_permission_level')
+               OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'user_has_signature_permission') THEN
+              RAISE EXCEPTION 'post-migration schema is missing the signature permission level functions';
+            END IF;
+
             -- Columns on organization_users. Without the first two, LOGIN itself
             -- 500s (42703). Without the rest, creating any user 500s.
             SELECT string_agg(c, ', ') INTO missing
