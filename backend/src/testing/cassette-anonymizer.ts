@@ -51,7 +51,8 @@ const EMAIL = /([A-Za-z0-9._%+-]+)(@|%40)([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
 const LONG_NUMBER = /\b\d{15,25}\b/g;
 const CUSTOMER_ID = /\bC0[0-9a-z]{5,10}\b/g;
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
-const PHOTO_URL = /https?:\/\/[a-z0-9.-]*googleusercontent\.com\/[^\s"']*/gi;
+// With or without a scheme: Google also returns protocol-relative links (//lh3...).
+const PHOTO_URL = /(?:https?:)?\/\/[a-z0-9.-]*googleusercontent\.com\/[^\s"']*/gi;
 
 export class CassetteAnonymizer {
   private readonly emails = new Map<string, string>();
@@ -153,7 +154,7 @@ export class CassetteAnonymizer {
       .split('/')
       .map((seg) => {
         const decoded = (() => { try { return decodeURIComponent(seg); } catch { return seg; } })();
-        if (this.ids.has(decoded)) return encodeURIComponent(this.ids.get(decoded)!);
+        if (!decoded.includes('@') && this.ids.has(decoded)) return encodeURIComponent(this.ids.get(decoded)!);
         // Opaque Google ids in paths (group ids like 00abc..., Drive ids, numeric ids).
         // A segment of 12+ id characters that contains a digit is treated as an id.
         if (!decoded.includes('@') && /^[A-Za-z0-9_-]{12,}$/.test(decoded) && /\d/.test(decoded)) {
@@ -169,7 +170,8 @@ export class CassetteAnonymizer {
     if (SECRET_KEY.test(key)) return '[redacted]';
     if (BINARY_KEY.test(key)) return '[removed]';
     if (typeof v === 'string') {
-      if (ID_KEYS.has(key)) return this.stableId(v);
+      // An address under an id-like key (userKey, memberKey) is still an address.
+      if (ID_KEYS.has(key) && !v.includes('@')) return this.stableId(v);
       if (PHONE_KEY.test(key) && /^\+?[\d\s().-]{7,}$/.test(v)) return '+1 555 0100';
       return this.text(v);
     }

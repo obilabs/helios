@@ -18,7 +18,8 @@
  *           the test-only route in `routes/test-cassette.routes.ts`. Calls
  *           are matched by method, host, path and query; repeated calls get
  *           the recorded answers in order, and the last answer repeats once a
- *           queue runs out. A call with no recording gets a 404-shaped Google
+ *           queue runs out. Reads (GET) are answered by the state of the run:
+ *           the last recording made before the next write not yet made. A call with no recording gets a 404-shaped Google
  *           error and is counted as a miss, so a test can fail on misses
  *           instead of passing silently.
  *
@@ -56,6 +57,10 @@ const state = {
   byPath: new Map<string, CassetteEntry[]>(),
   served: new Map<string, number>(),
   misses: [] as string[],
+  /** Seq of the last write answered; reads are answered relative to it. */
+  cursor: 0,
+  /** Seqs of all recorded writes, ascending. */
+  writes: [] as number[],
 };
 
 export function cassetteMode(): CassetteMode {
@@ -160,6 +165,8 @@ export function useCassette(cassette: Cassette): void {
   state.byPath.clear();
   state.served.clear();
   state.misses = [];
+  state.cursor = 0;
+  state.writes = cassette.entries.filter((e) => e.method !== 'GET').map((e) => e.seq).sort((a, b) => a - b);
   for (const e of [...cassette.entries].sort((a, b) => a.seq - b.seq)) {
     const k = cassetteKey(e.method, e.host, e.path, e.query);
     if (!state.queues.has(k)) state.queues.set(k, []);
@@ -176,6 +183,8 @@ export function resetCassette(): void {
   state.byPath.clear();
   state.served.clear();
   state.misses = [];
+  state.cursor = 0;
+  state.writes = [];
 }
 
 export function cassetteStatus(): { name: string | null; entries: number; misses: string[] } {
@@ -186,6 +195,34 @@ function nextFrom(key: string, list: CassetteEntry[]): CassetteEntry {
   const n = state.served.get(key) ?? 0;
   state.served.set(key, n + 1);
   return list[Math.min(n, list.length - 1)];
+}
+
+/**
+ * Reads follow the run's state rather than a plain count, because a test may
+ * load a page more or fewer times than the recorded run did, while writes
+ * happen in the same order. Between two writes, the reads recorded in that
+ * window are answered in order (so Google's lag after a write is kept), and the
+ * last one repeats if the test reads more often. If the recorded run made no
+ * such read in the window, the latest earlier recording is used.
+ */
+function readFor(key: string, list: CassetteEntry[]): CassetteEntry {
+  const nextWrite = state.writes.find((w) => w > state.cursor) ?? Number.POSITIVE_INFINITY;
+  const inWindow = list.filter((e) => e.seq > state.cursor && e.seq < nextWrite);
+  if (inWindow.length) {
+    const k = `${key}@${state.cursor}`;
+    const n = state.served.get(k) ?? 0;
+    state.served.set(k, n + 1);
+    return inWindow[Math.min(n, inWindow.length - 1)];
+  }
+  const before = list.filter((e) => e.seq < state.cursor);
+  return before.length ? before[before.length - 1] : list[0];
+}
+
+function answer(key: string, list: CassetteEntry[], method: string): CassetteEntry {
+  if (method.toUpperCase() === 'GET') return readFor(key, list);
+  const e = nextFrom(key, list);
+  state.cursor = Math.max(state.cursor, e.seq);
+  return e;
 }
 
 /**
@@ -201,13 +238,13 @@ export function replayFromCassette(
   const key = cassetteKey(method, host, path, query);
   const exact = state.queues.get(key);
   if (exact?.length) {
-    const e = nextFrom(key, exact);
+    const e = answer(key, exact, method);
     return { status: e.status, data: e.data, headers: e.headers };
   }
   const pk = pathKey(method, host, path);
   const loose = state.byPath.get(pk);
   if (loose?.length) {
-    const e = nextFrom(`path:${pk}`, loose);
+    const e = answer(`path:${pk}`, loose, method);
     return { status: e.status, data: e.data, headers: e.headers };
   }
   state.misses.push(key);

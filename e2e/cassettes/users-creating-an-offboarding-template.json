@@ -1,0 +1,119 @@
+{
+  "name": "users-creating-an-offboarding-template",
+  "entries": [
+    {
+      "seq": 1,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 2,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 3,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "trashed = false",
+        "supportsAllDrives": "true",
+        "includeItemsFromAllDrives": "true",
+        "corpora": "allDrives",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": [
+          {
+            "mimeType": "image/png",
+            "owners": [
+              {
+                "displayName": "Admin Person",
+                "kind": "drive#user",
+                "me": true,
+                "permissionId": "10000000000000000094",
+                "emailAddress": "user6@corp.example.test",
+                "photoLink": "https://example.invalid/photo"
+              }
+            ],
+            "webViewLink": "https://drive.google.com/file/d/11AzPWpP-gDxN-4o69ShP9W99I70CcdKv/view?usp=drivesdk",
+            "permissions": [
+              {
+                "id": "10000000000000000094",
+                "type": "user",
+                "emailAddress": "user6@corp.example.test",
+                "role": "owner"
+              }
+            ],
+            "id": "id000095",
+            "name": "signature-logo.png"
+          },
+          {
+            "mimeType": "image/png",
+            "owners": [
+              {
+                "displayName": "Admin Person",
+                "kind": "drive#user",
+                "me": true,
+                "permissionId": "10000000000000000094",
+                "emailAddress": "user6@corp.example.test",
+                "photoLink": "https://example.invalid/photo"
+              }
+            ],
+            "webViewLink": "https://drive.google.com/file/d/1dZfUzrjMp5pbvzWpr4jLgusWx8zkGe34/view?usp=drivesdk",
+            "permissions": [
+              {
+                "id": "10000000000000000094",
+                "type": "user",
+                "emailAddress": "user6@corp.example.test",
+                "role": "owner"
+              }
+            ],
+            "id": "id000096",
+            "name": "public-link-test.png"
+          }
+        ]
+      }
+    }
+  ]
+}

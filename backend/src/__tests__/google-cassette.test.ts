@@ -28,13 +28,36 @@ describe('Google API cassettes', () => {
     delete process.env['HELIOS_GOOGLE_CASSETTE_RUN'];
   });
 
-  it('answers a repeated call with the recorded answers in order, then repeats the last', () => {
+  it('answers repeated reads in recorded order, then repeats the last', () => {
     useCassette({ name: 't', entries: [entry(1, { users: [] }), entry(2, { users: [{ id: 'a' }] })] });
     const q = { customer: 'my_customer' };
+    // Google's lag is kept: the first read after a change can still be stale.
     expect(replayFromCassette('GET', HOST, USERS, q).data).toEqual({ users: [] });
     expect(replayFromCassette('GET', HOST, USERS, q).data).toEqual({ users: [{ id: 'a' }] });
     expect(replayFromCassette('GET', HOST, USERS, q).data).toEqual({ users: [{ id: 'a' }] });
     expect(cassetteStatus().misses).toEqual([]);
+  });
+
+  it('answers a read with the state after the last write, however often it is read', () => {
+    const user = 'admin/directory/v1/users/u1';
+    useCassette({
+      name: 't',
+      entries: [
+        entry(1, { suspended: false }, { path: user, query: null }),
+        entry(2, { suspended: false }, { path: user, query: null }),
+        entry(3, { suspended: true }, { method: 'PUT', path: user, query: null }),
+        entry(4, { suspended: true }, { path: user, query: null }),
+        entry(5, { suspended: false }, { method: 'PUT', path: user, query: null }),
+        entry(6, { suspended: false }, { path: user, query: null }),
+      ],
+    });
+    // Read five times before the first write (the recorded run read twice).
+    for (let i = 0; i < 5; i++) expect(replayFromCassette('GET', HOST, user, null).data).toEqual({ suspended: false });
+    expect(replayFromCassette('PUT', HOST, user, null).data).toEqual({ suspended: true });
+    expect(replayFromCassette('GET', HOST, user, null).data).toEqual({ suspended: true });
+    expect(replayFromCassette('GET', HOST, user, null).data).toEqual({ suspended: true });
+    expect(replayFromCassette('PUT', HOST, user, null).data).toEqual({ suspended: false });
+    expect(replayFromCassette('GET', HOST, user, null).data).toEqual({ suspended: false });
   });
 
   it('ignores query values that are timestamps, and counts an unknown call as a miss', () => {

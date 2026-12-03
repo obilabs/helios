@@ -1,5 +1,6 @@
 import { test as base, expect, type APIRequestContext, type Page } from '@playwright/test';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { ADMIN, BASE_URL, MODE } from './env';
 import { dismissViewOnboarding } from '../tests/utils/test-helpers';
@@ -16,7 +17,23 @@ async function serverTime(request: APIRequestContext): Promise<string> {
   return new Date(date ?? Date.now()).toISOString();
 }
 
+// One sign-in through the screens per run; later tests reuse its session, as a
+// person would, instead of signing in again and again (Helios rate-limits
+// repeated sign-ins).
+const SESSION_FILE = join(tmpdir(), `helios-recorded-session-${process.env.E2E_RUN ?? 'replay'}-${process.ppid}.json`);
+
 export async function signIn(page: Page): Promise<void> {
+  if (existsSync(SESSION_FILE)) {
+    await page.context().addCookies(JSON.parse(readFileSync(SESSION_FILE, 'utf8')));
+    await page.goto(BASE_URL + '/');
+    const signedIn = await page.getByRole('button', { name: 'User menu' })
+      .waitFor({ state: 'visible', timeout: 15_000 })
+      .then(() => true, () => false);
+    if (signedIn) {
+      await dismissViewOnboarding(page);
+      return;
+    }
+  }
   await page.goto(BASE_URL + '/');
   await page.getByRole('textbox', { name: 'Email Address' }).fill(ADMIN.email);
   await page.getByRole('textbox', { name: 'Password' }).fill(ADMIN.password);
@@ -24,6 +41,7 @@ export async function signIn(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible({ timeout: 20_000 });
   // A first sign-in shows the view tour; choose the default, as a person would.
   await dismissViewOnboarding(page);
+  writeFileSync(SESSION_FILE, JSON.stringify(await page.context().cookies()), { mode: 0o600 });
 }
 
 /**

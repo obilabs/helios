@@ -29,13 +29,22 @@ function raw(): CassetteEntry[] {
     {
       seq: 2, t: '2026-12-03T16:00:05.000Z', method: 'GET', host: 'admin.googleapis.com',
       path: `admin/directory/v1/users/jordan%40${REAL}`, query: null, body: null, status: 200, headers: {},
-      data: { id: '998877665544332211009', primaryEmail: `jordan@${REAL}` },
+      data: { id: '998877665544332211009', primaryEmail: `jordan@${REAL}`, thumbnailPhotoUrl: '//lh3.googleusercontent.com/a/real=mo' },
     },
     {
       seq: 3, t: '2026-12-03T16:00:09.000Z', method: 'POST', host: 'admin.googleapis.com',
       path: 'admin/directory/v1/groups/00gjdgxs1abcdef/members', query: null,
       body: { email: 'friend@personal-mail.net', role: 'MEMBER' }, status: 200, headers: {},
       data: { id: '00gjdgxs1abcdef', email: 'friend@personal-mail.net', role: 'MEMBER', type: 'USER' },
+    },
+    {
+      seq: 4, t: '2026-12-03T16:00:12.000Z', method: 'POST', host: 'admin.googleapis.com',
+      path: 'admin/datatransfer/v1/transfers', query: null,
+      body: { userKey: `jordan@${REAL}` }, status: 200, headers: {}, data: {},
+    },
+    {
+      seq: 5, t: '2026-12-03T16:00:13.000Z', method: 'POST', host: 'admin.googleapis.com',
+      path: `admin/directory/v1/users/jordan%40${REAL}/signOut`, query: null, body: null, status: 204, headers: {}, data: null,
     },
   ];
 }
@@ -71,6 +80,9 @@ describe('cassette anonymiser', () => {
     // The page token the list returned is the one the next request sends.
     expect(out[0].query?.pageToken).not.toBe('TOKEN-REAL-1');
     expect(users[1].phones[0].value).toBe('+1 555 0100');
+    // An address under an id-like key stays an address, so later paths still match.
+    expect((out[3].body as any).userKey).toBe(users[1].primaryEmail);
+    expect(out[4].path).toBe(`admin/directory/v1/users/${users[1].primaryEmail.replace('@', '%40')}/signOut`);
     expect(users[0].creationTime).toBe('2026-11-24T10:00:00.000Z');
   });
 });

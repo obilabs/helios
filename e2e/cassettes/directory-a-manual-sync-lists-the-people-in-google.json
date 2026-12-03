@@ -8,7 +8,7 @@
       "host": "admin.googleapis.com",
       "path": "admin/directory/v1/users",
       "query": {
-        "customer": "id000095",
+        "customer": "id000120",
         "maxResults": "500",
         "orderBy": "email",
         "showDeleted": "false",
@@ -358,51 +358,6 @@
             "kind": "admin#directory#user",
             "id": "100000000000000000015",
             "etag": "id000016",
-            "primaryEmail": "user14@corp.example.test",
-            "name": {
-              "givenName": "Rec",
-              "familyName": "Setuplink",
-              "fullName": "Rec Setuplink"
-            },
-            "isAdmin": false,
-            "isDelegatedAdmin": false,
-            "lastLoginTime": "1970-01-01T00:00:00.000Z",
-            "creationTime": "2026-12-03T14:47:03.000Z",
-            "agreedToTerms": false,
-            "suspended": false,
-            "archived": false,
-            "changePasswordAtNextLogin": true,
-            "ipWhitelisted": false,
-            "emails": [
-              {
-                "address": "user14@corp.example.test",
-                "primary": true
-              },
-              {
-                "address": "user15@outside.example.com"
-              }
-            ],
-            "languages": [
-              {
-                "languageCode": "en-GB",
-                "preference": "preferred"
-              }
-            ],
-            "nonEditableAliases": [
-              "user15@outside.example.com"
-            ],
-            "customerId": "id000004",
-            "orgUnitPath": "/",
-            "isMailboxSetup": true,
-            "isEnrolledIn2Sv": false,
-            "isEnforcedIn2Sv": false,
-            "includeInGlobalAddressList": true,
-            "isGuestUser": false
-          },
-          {
-            "kind": "admin#directory#user",
-            "id": "100000000000000000017",
-            "etag": "id000018",
             "primaryEmail": "sam.okafor@corp.example.test",
             "name": {
               "givenName": "Sam",
@@ -424,7 +379,7 @@
                 "primary": true
               },
               {
-                "address": "user17@outside.example.com"
+                "address": "user15@outside.example.com"
               }
             ],
             "relations": [
@@ -447,7 +402,7 @@
               }
             ],
             "nonEditableAliases": [
-              "user17@outside.example.com"
+              "user15@outside.example.com"
             ],
             "customerId": "id000004",
             "orgUnitPath": "/Staff",
@@ -459,55 +414,8 @@
           },
           {
             "kind": "admin#directory#user",
-            "id": "100000000000000000019",
-            "etag": "id000020",
-            "primaryEmail": "user18@corp.example.test",
-            "name": {
-              "givenName": "Test",
-              "familyName": "Newhire",
-              "fullName": "Test Newhire"
-            },
-            "isAdmin": false,
-            "isDelegatedAdmin": false,
-            "lastLoginTime": "2026-12-02T20:53:26.000Z",
-            "creationTime": "2026-12-02T15:51:18.000Z",
-            "agreedToTerms": true,
-            "suspended": true,
-            "suspensionReason": "ADMIN",
-            "archived": false,
-            "changePasswordAtNextLogin": false,
-            "ipWhitelisted": false,
-            "emails": [
-              {
-                "address": "user18@corp.example.test",
-                "primary": true
-              },
-              {
-                "address": "user19@outside.example.com"
-              }
-            ],
-            "languages": [
-              {
-                "languageCode": "en-GB",
-                "preference": "preferred"
-              }
-            ],
-            "nonEditableAliases": [
-              "user19@outside.example.com"
-            ],
-            "customerId": "id000004",
-            "orgUnitPath": "/",
-            "isMailboxSetup": true,
-            "isEnrolledIn2Sv": false,
-            "isEnforcedIn2Sv": false,
-            "includeInGlobalAddressList": true,
-            "isGuestUser": false,
-            "suspensionTime": "2026-12-03T14:48:35.944Z"
-          },
-          {
-            "kind": "admin#directory#user",
-            "id": "100000000000000000021",
-            "etag": "id000022",
+            "id": "100000000000000000017",
+            "etag": "id000018",
             "primaryEmail": "tomas.ortega@corp.example.test",
             "name": {
               "givenName": "Tomás",
@@ -529,7 +437,7 @@
                 "primary": true
               },
               {
-                "address": "user21@outside.example.com"
+                "address": "user17@outside.example.com"
               }
             ],
             "relations": [
@@ -552,7 +460,7 @@
               }
             ],
             "nonEditableAliases": [
-              "user21@outside.example.com"
+              "user17@outside.example.com"
             ],
             "customerId": "id000004",
             "orgUnitPath": "/Staff",
