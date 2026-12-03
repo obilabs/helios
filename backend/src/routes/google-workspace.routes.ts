@@ -396,7 +396,7 @@ router.post('/test-credentials', requireAdmin, [
  * GET /api/google-workspace/users
  * Get Google Workspace users via Domain-Wide Delegation
  */
-router.get('/users', async (req: Request, res: Response) => {
+router.get('/users', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId, domain, adminEmail, maxResults } = req.query;
 
@@ -430,7 +430,7 @@ router.get('/users', async (req: Request, res: Response) => {
  * GET /api/google-workspace/delegation-info
  * Get Domain-Wide Delegation setup information
  */
-router.get('/delegation-info', async (req: Request, res: Response) => {
+router.get('/delegation-info', requireAdmin, async (req: Request, res: Response) => {
   try {
     const info = googleWorkspaceService.getDomainWideDelegationInfo();
 
@@ -511,7 +511,7 @@ router.post('/sync-now', requireAdmin, [
  * GET /api/google-workspace/organization-stats/:organizationId
  * Get dashboard stats for an organization
  */
-router.get('/organization-stats/:organizationId', async (req: Request, res: Response) => {
+router.get('/organization-stats/:organizationId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -534,7 +534,7 @@ router.get('/organization-stats/:organizationId', async (req: Request, res: Resp
  * GET /api/google-workspace/cached-users/:organizationId
  * Get cached Google Workspace users for an organization
  */
-router.get('/cached-users/:organizationId', async (req: Request, res: Response) => {
+router.get('/cached-users/:organizationId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -560,7 +560,7 @@ router.get('/cached-users/:organizationId', async (req: Request, res: Response) 
  * GET /api/google-workspace/org-units/:organizationId
  * Get organizational units from Google Workspace
  */
-router.get('/org-units/:organizationId', async (req: Request, res: Response) => {
+router.get('/org-units/:organizationId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -692,7 +692,7 @@ router.get('/module-status/:organizationId', requireAdmin, async (req: Request, 
  * GET /api/google-workspace/groups/:organizationId
  * Get Google Workspace groups
  */
-router.get('/groups/:organizationId', async (req: Request, res: Response) => {
+router.get('/groups/:organizationId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -738,7 +738,7 @@ router.post('/sync-groups', requireAdmin, [
  * GET /api/google-workspace/groups/:groupId/members
  * Get members of a specific group
  */
-router.get('/groups/:groupId/members', async (req: Request, res: Response) => {
+router.get('/groups/:groupId/members', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { groupId } = req.params;
     const { organizationId } = req.query;
@@ -1386,7 +1386,7 @@ router.post('/users', requireAdmin, async (req: Request, res: Response) => {
  *       200:
  *         description: List of buildings
  */
-router.get('/resources/buildings/:organizationId', async (req: Request, res: Response) => {
+router.get('/resources/buildings/:organizationId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -1445,7 +1445,7 @@ router.get('/resources/buildings/:organizationId', async (req: Request, res: Res
  *       200:
  *         description: List of calendar resources
  */
-router.get('/resources/calendars/:organizationId', async (req: Request, res: Response) => {
+router.get('/resources/calendars/:organizationId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
     const { buildingId, resourceType } = req.query;
@@ -1503,7 +1503,7 @@ router.get('/resources/calendars/:organizationId', async (req: Request, res: Res
  *       200:
  *         description: List of ACL entries
  */
-router.get('/calendar/acl/:organizationId/:calendarId', async (req: Request, res: Response) => {
+router.get('/calendar/acl/:organizationId/:calendarId', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { organizationId, calendarId } = req.params;
 

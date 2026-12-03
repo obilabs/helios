@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAuth, requirePermission, requireAdmin } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleWorkspaceSyncService } from '../services/google-workspace-sync.service.js';
@@ -656,7 +656,7 @@ router.post('/google-workspace/sync', requirePermission('admin'), async (req: Re
  * GET /api/modules/google-workspace/users
  * Get synced Google Workspace users
  */
-router.get('/google-workspace/users', requireAuth, async (req: Request, res: Response) => {
+router.get('/google-workspace/users', requireAdmin, requireAuth, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { limit = 100, offset = 0, search } = req.query;
