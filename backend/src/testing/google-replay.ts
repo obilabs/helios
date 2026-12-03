@@ -22,6 +22,8 @@
  *   - fixture names auto-derive via `deriveFixtureName(method, path)`
  *   - sanitization aliases emails and redacts secret-keyed fields (the default)
  */
+import axios from 'axios';
+import { cassetteMode, recordCassetteEntry, replayFromCassette, CASSETTE_TOKEN } from './google-cassette.js';
 import {
   createHttpReplay,
   looksLikeId,
@@ -96,7 +98,73 @@ const google = createHttpReplay({
  * Drop-in replacement for the `axios` the proxy uses for Google calls. Callable
  * as `googleHttp(config)` and via `googleHttp.post(url, body[, config])`.
  */
-export const googleHttp = google.http;
+export const googleHttp = Object.assign(
+  (cfg: any): Promise<any> => (cassetteMode() === 'off' ? google.http(cfg) : cassetteHttp(cfg)),
+  {
+    post: (url: string, data?: any, cfg: any = {}): Promise<any> =>
+      cassetteMode() === 'off'
+        ? google.http.post(url, data, cfg)
+        : cassetteHttp({ ...cfg, method: 'POST', url, data }),
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Cassette mode for the proxy's axios calls (see google-cassette.ts)
+// ---------------------------------------------------------------------------
+
+function plainHeaders(h: unknown): Record<string, string> {
+  if (!h) return {};
+  const obj = typeof (h as { toJSON?: () => unknown }).toJSON === 'function'
+    ? ((h as { toJSON: () => unknown }).toJSON() as Record<string, unknown>)
+    : (h as Record<string, unknown>);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj ?? {})) if (v != null) out[k] = String(v);
+  return out;
+}
+
+/** An error shaped like the one axios throws for a non-2xx answer. */
+function axiosLikeError(status: number, data: unknown, headers: Record<string, string>, cfg: any): Error {
+  const err = new Error(`Request failed with status code ${status}`) as Error & Record<string, unknown>;
+  err['isAxiosError'] = true;
+  err['status'] = status;
+  err['config'] = cfg;
+  err['response'] = { status, data, headers, config: cfg };
+  return err;
+}
+
+async function cassetteHttp(cfg: any): Promise<any> {
+  const url = new URL(cfg.url);
+  const { host, path } = google.splitUrl(cfg.url);
+  const method = String(cfg.method || 'GET').toUpperCase();
+  const query: Record<string, unknown> = { ...Object.fromEntries(url.searchParams.entries()), ...(cfg.params ?? {}) };
+  const mode = cassetteMode();
+
+  if (google.isTokenEndpoint(host, path)) {
+    if (mode === 'replay') return { status: 200, data: CASSETTE_TOKEN, headers: {}, config: cfg };
+    return axios(cfg);
+  }
+
+  if (mode === 'replay') {
+    const r = replayFromCassette(method, host, path, query);
+    if (r.status >= 400) throw axiosLikeError(r.status, r.data, r.headers, cfg);
+    return { status: r.status, data: r.data, headers: r.headers, config: cfg };
+  }
+
+  // record: the real call, then the raw pair, including refusals.
+  try {
+    const res = await axios(cfg);
+    recordCassetteEntry({ method, host, path, query, body: cfg.data ?? null, status: res.status, headers: plainHeaders(res.headers), data: res.data });
+    return res;
+  } catch (err: any) {
+    if (err?.response) {
+      recordCassetteEntry({
+        method, host, path, query, body: cfg.data ?? null,
+        status: err.response.status, headers: plainHeaders(err.response.headers), data: err.response.data,
+      });
+    }
+    throw err;
+  }
+}
 
 /** Absolute path to `backend/src/__tests__/fixtures/google` (overridable). */
 export function fixturesRoot(): string {
@@ -230,8 +298,10 @@ function queryOf(url: string): Record<string, unknown> | null {
  */
 export async function googleSdkFetch(input: unknown, init?: RequestInit): Promise<Response> {
   const realFetch = globalThis.fetch;
-  const mode = google.currentMode();
   const url = toUrlString(input);
+  const cMode = cassetteMode();
+  if (cMode !== 'off' && /^https?:/.test(url)) return cassetteSdkFetch(realFetch, input, url, init, cMode);
+  const mode = google.currentMode();
   if (mode === 'off' || !/^https?:/.test(url)) return realFetch(input as string, init);
   const { host, path } = google.splitUrl(url);
   if (google.isTokenEndpoint(host, path)) return realFetch(input as string, init);
@@ -266,6 +336,46 @@ export async function googleSdkFetch(input: unknown, init?: RequestInit): Promis
   return res;
 }
 
+/** Cassette mode for googleapis SDK calls (see google-cassette.ts). */
+async function cassetteSdkFetch(
+  realFetch: typeof fetch,
+  input: unknown,
+  url: string,
+  init: RequestInit | undefined,
+  mode: 'record' | 'replay',
+): Promise<Response> {
+  const { host, path } = google.splitUrl(url);
+  const method = String(init?.method || 'GET').toUpperCase();
+  if (google.isTokenEndpoint(host, path)) {
+    if (mode === 'replay') {
+      return new Response(JSON.stringify(CASSETTE_TOKEN), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return realFetch(input as string, init);
+  }
+  const query = queryOf(url);
+  if (mode === 'replay') {
+    const r = replayFromCassette(method, host, path, query);
+    const noBody = r.status === 204 || r.status === 304;
+    const h = new Headers();
+    for (const [k, v] of Object.entries(r.headers || {})) h.set(k, String(v));
+    if (!h.has('content-type')) h.set('content-type', 'application/json');
+    return new Response(noBody ? null : JSON.stringify(r.data ?? null), { status: r.status, headers: h });
+  }
+  const res = await realFetch(input as string, init);
+  let data: unknown = null;
+  try {
+    const text = await res.clone().text();
+    data = text ? parseBodyText(text) : null;
+  } catch {
+    /* unreadable body: record null */
+  }
+  recordCassetteEntry({
+    method, host, path, query, body: parseBodyText(init?.body),
+    status: res.status, headers: headersToRecord(res.headers), data,
+  });
+  return res;
+}
+
 /**
  * Wrap Gaxios.prototype.request so every googleapis SDK call goes through
  * `googleSdkFetch`. Idempotent. OFF mode adds one property assignment per call
@@ -277,7 +387,7 @@ export function installGoogleSdkSeam(): void {
   for (const proto of gaxiosPrototypes()) {
     const original = proto.request;
     proto.request = function patchedRequest(this: unknown, opts: Record<string, unknown> = {}) {
-      if (google.currentMode() !== 'off' && !opts.fetchImplementation) {
+      if ((google.currentMode() !== 'off' || cassetteMode() !== 'off') && !opts.fetchImplementation) {
         opts = { ...opts, fetchImplementation: googleSdkFetch as unknown as typeof fetch };
       }
       return original.call(this, opts);

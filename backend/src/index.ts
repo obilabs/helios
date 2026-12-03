@@ -689,6 +689,14 @@ apiRouter.use('/signatures/campaigns', signatureCampaignsRoutes);
 apiRouter.use('/signatures/permissions', signaturePermissionsRoutes);
 apiRouter.use('/signatures', signaturesRoutes);
 
+// Test-only: Google API cassette control. Mounted only in the disposable
+// browser-test stack (HELIOS_GOOGLE_CASSETTE_DIR set); never on an install.
+if (process.env['HELIOS_GOOGLE_CASSETTE_DIR']) {
+  const { default: testCassetteRoutes } = await import('./routes/test-cassette.routes.js');
+  apiRouter.use('/__test', testCassetteRoutes);
+  logger.warn('Google API cassette replay is ON: answers come from recordings, not Google');
+}
+
 // Authentication & User
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/user', userRoutes);

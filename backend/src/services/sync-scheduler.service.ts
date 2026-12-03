@@ -19,6 +19,17 @@ interface SyncConfig {
   tokenSyncInterval: number; // OAuth token sync interval in seconds (less frequent)
 }
 
+
+/**
+ * The scheduled directory and OAuth-token syncs can be switched off with
+ * GOOGLE_BACKGROUND_SYNC_ENABLED=false (default on). Scripted browser tests
+ * that replay recorded Google answers turn them off so background calls do not
+ * use up the recorded answers a test is waiting for. Manual syncs still run.
+ */
+export function backgroundGoogleSyncDisabled(): boolean {
+  return process.env['GOOGLE_BACKGROUND_SYNC_ENABLED'] === 'false';
+}
+
 export class SyncSchedulerService {
   private syncIntervals: Map<string, NodeJS.Timeout> = new Map();
   /** When the next automatic sync is due, per organization. Absent = none scheduled. */
@@ -50,6 +61,10 @@ export class SyncSchedulerService {
    * runs on the same tick.
    */
   async startOrganizationSync(organizationId: string): Promise<void> {
+    if (backgroundGoogleSyncDisabled()) {
+      logger.info('Background Google sync is off (GOOGLE_BACKGROUND_SYNC_ENABLED=false)', { organizationId });
+      return;
+    }
     try {
       await this.scheduleFromSettings(organizationId);
       // Run initial sync so a freshly started server is current.
@@ -163,6 +178,7 @@ export class SyncSchedulerService {
    * Start OAuth token sync for an organization
    */
   async startTokenSync(organizationId: string): Promise<void> {
+    if (backgroundGoogleSyncDisabled()) return;
     try {
       // Stop existing token sync if any
       this.stopTokenSync(organizationId);
