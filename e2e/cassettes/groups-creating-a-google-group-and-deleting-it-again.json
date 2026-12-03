@@ -1,0 +1,1158 @@
+{
+  "name": "groups-creating-a-google-group-and-deleting-it-again",
+  "entries": [
+    {
+      "seq": 1,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000040/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000070",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000071",
+            "id": "100000000000000000007",
+            "email": "leah.novak@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000072",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000073",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000074",
+            "id": "100000000000000000017",
+            "email": "sam.okafor@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 2,
+      "t": "",
+      "method": "POST",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups",
+      "query": null,
+      "body": {
+        "email": "e2e-suite-group@corp.example.test",
+        "name": "E2E suite group",
+        "description": "Created and deleted by the recorded browser tests."
+      },
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#group",
+        "id": "id000075",
+        "etag": "id000076",
+        "email": "e2e-suite-group@corp.example.test",
+        "name": "E2E suite group",
+        "description": "Created and deleted by the recorded browser tests.",
+        "adminCreated": true
+      }
+    },
+    {
+      "seq": 3,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups",
+      "query": {
+        "customer": "id000095",
+        "maxResults": "200"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#groups",
+        "etag": "id000023",
+        "groups": [
+          {
+            "kind": "admin#directory#group",
+            "id": "id000024",
+            "etag": "id000025",
+            "email": "acme-project@corp.example.test",
+            "name": "Acme project (client)",
+            "directMembersCount": "3",
+            "description": "Corp staff and the client's people on one address. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user23@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000026",
+            "etag": "id000027",
+            "email": "all-staff@corp.example.test",
+            "name": "All staff",
+            "directMembersCount": "8",
+            "description": "Company announcements, internal only. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user25@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000028",
+            "etag": "id000029",
+            "email": "user26@corp.example.test",
+            "name": "Hello (public contact)",
+            "directMembersCount": "3",
+            "description": "Public contact inbox for customers. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user27@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000030",
+            "etag": "id000031",
+            "email": "user28@corp.example.test",
+            "name": "Former: Jordan Pike",
+            "directMembersCount": "1",
+            "description": "Jordan left 1 Dec; mail goes to Marcus Chen. E2E test.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user29@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000032",
+            "etag": "id000033",
+            "email": "user30@corp.example.test",
+            "name": "Marketing (sharing only)",
+            "directMembersCount": "1",
+            "description": "Drive and Calendar sharing for the marketing team, no email. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user31@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000034",
+            "etag": "id000035",
+            "email": "user32@corp.example.test",
+            "name": "QA Team",
+            "directMembersCount": "0",
+            "description": "Throwaway test group",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user33@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000036",
+            "etag": "id000037",
+            "email": "user34@corp.example.test",
+            "name": "Former: riley.quinn",
+            "directMembersCount": "1",
+            "description": "Mail for the former account user34@corp.example.test (offboarded)",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user35@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000038",
+            "etag": "id000039",
+            "email": "user36@corp.example.test",
+            "name": "Security reports",
+            "directMembersCount": "2",
+            "description": "Vulnerability and abuse reports from outside. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user37@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000040",
+            "etag": "id000041",
+            "email": "user38@corp.example.test",
+            "name": "Support (team inbox)",
+            "directMembersCount": "4",
+            "description": "Customer support team inbox. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user39@outside.example.com"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "seq": 4,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000024/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000042",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000043",
+            "id": "100000000000000000044",
+            "email": "user12@outside.example.com",
+            "role": "MEMBER",
+            "type": "USER"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000045",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000046",
+            "id": "100000000000000000021",
+            "email": "tomas.ortega@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 5,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000026/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000047",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000048",
+            "id": "100000000000000000002",
+            "email": "ava.lin@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000049",
+            "id": "100000000000000000005",
+            "email": "hana.brooks@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000050",
+            "id": "100000000000000000007",
+            "email": "leah.novak@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000051",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000052",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000053",
+            "id": "100000000000000000013",
+            "email": "priya.raman@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000054",
+            "id": "100000000000000000017",
+            "email": "sam.okafor@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000055",
+            "id": "100000000000000000021",
+            "email": "tomas.ortega@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 6,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000028/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000056",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000057",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000058",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000059",
+            "id": "100000000000000000021",
+            "email": "tomas.ortega@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 7,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000030/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000077",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000078",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 8,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000032/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000062",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000063",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 9,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000034/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000064"
+      }
+    },
+    {
+      "seq": 10,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000036/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000065",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000066",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 11,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000038/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000067",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000068",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000069",
+            "id": "100000000000000000013",
+            "email": "priya.raman@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 12,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000040/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000079",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000080",
+            "id": "100000000000000000007",
+            "email": "leah.novak@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000081",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000082",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000083",
+            "id": "100000000000000000017",
+            "email": "sam.okafor@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 13,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups",
+      "query": {
+        "customer": "id000095",
+        "maxResults": "200"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#groups",
+        "etag": "id000084",
+        "groups": [
+          {
+            "kind": "admin#directory#group",
+            "id": "id000024",
+            "etag": "id000025",
+            "email": "acme-project@corp.example.test",
+            "name": "Acme project (client)",
+            "directMembersCount": "3",
+            "description": "Corp staff and the client's people on one address. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user23@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000026",
+            "etag": "id000027",
+            "email": "all-staff@corp.example.test",
+            "name": "All staff",
+            "directMembersCount": "8",
+            "description": "Company announcements, internal only. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user25@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000075",
+            "etag": "id000085",
+            "email": "e2e-suite-group@corp.example.test",
+            "name": "E2E suite group",
+            "directMembersCount": "0",
+            "description": "Created and deleted by the recorded browser tests.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user41@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000028",
+            "etag": "id000029",
+            "email": "user26@corp.example.test",
+            "name": "Hello (public contact)",
+            "directMembersCount": "3",
+            "description": "Public contact inbox for customers. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user27@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000030",
+            "etag": "id000031",
+            "email": "user28@corp.example.test",
+            "name": "Former: Jordan Pike",
+            "directMembersCount": "1",
+            "description": "Jordan left 1 Dec; mail goes to Marcus Chen. E2E test.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user29@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000032",
+            "etag": "id000033",
+            "email": "user30@corp.example.test",
+            "name": "Marketing (sharing only)",
+            "directMembersCount": "1",
+            "description": "Drive and Calendar sharing for the marketing team, no email. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user31@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000034",
+            "etag": "id000035",
+            "email": "user32@corp.example.test",
+            "name": "QA Team",
+            "directMembersCount": "0",
+            "description": "Throwaway test group",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user33@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000036",
+            "etag": "id000037",
+            "email": "user34@corp.example.test",
+            "name": "Former: riley.quinn",
+            "directMembersCount": "1",
+            "description": "Mail for the former account user34@corp.example.test (offboarded)",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user35@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000038",
+            "etag": "id000039",
+            "email": "user36@corp.example.test",
+            "name": "Security reports",
+            "directMembersCount": "2",
+            "description": "Vulnerability and abuse reports from outside. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user37@outside.example.com"
+            ]
+          },
+          {
+            "kind": "admin#directory#group",
+            "id": "id000040",
+            "etag": "id000041",
+            "email": "user38@corp.example.test",
+            "name": "Support (team inbox)",
+            "directMembersCount": "4",
+            "description": "Customer support team inbox. E2E test 1 Dec.",
+            "adminCreated": true,
+            "nonEditableAliases": [
+              "user39@outside.example.com"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "seq": 14,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000024/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000042",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000043",
+            "id": "100000000000000000044",
+            "email": "user12@outside.example.com",
+            "role": "MEMBER",
+            "type": "USER"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000045",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000046",
+            "id": "100000000000000000021",
+            "email": "tomas.ortega@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 15,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000026/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000047",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000048",
+            "id": "100000000000000000002",
+            "email": "ava.lin@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000049",
+            "id": "100000000000000000005",
+            "email": "hana.brooks@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000050",
+            "id": "100000000000000000007",
+            "email": "leah.novak@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000051",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000052",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000053",
+            "id": "100000000000000000013",
+            "email": "priya.raman@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000054",
+            "id": "100000000000000000017",
+            "email": "sam.okafor@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000055",
+            "id": "100000000000000000021",
+            "email": "tomas.ortega@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 16,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000075/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000086"
+      }
+    },
+    {
+      "seq": 17,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000028/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000056",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000057",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000058",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000059",
+            "id": "100000000000000000021",
+            "email": "tomas.ortega@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 18,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000030/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000077",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000078",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 19,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000032/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000062",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000063",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 20,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000034/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000086"
+      }
+    },
+    {
+      "seq": 21,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000036/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000065",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000066",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 22,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000038/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000067",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000068",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000069",
+            "id": "100000000000000000013",
+            "email": "priya.raman@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 23,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000040/members",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#members",
+        "etag": "id000079",
+        "members": [
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000080",
+            "id": "100000000000000000007",
+            "email": "leah.novak@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000081",
+            "id": "100000000000000000009",
+            "email": "marcus.chen@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000082",
+            "id": "100000000000000000011",
+            "email": "user6@corp.example.test",
+            "role": "OWNER",
+            "type": "USER",
+            "status": "ACTIVE"
+          },
+          {
+            "kind": "admin#directory#member",
+            "etag": "id000083",
+            "id": "100000000000000000017",
+            "email": "sam.okafor@corp.example.test",
+            "role": "MEMBER",
+            "type": "USER",
+            "status": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 24,
+      "t": "",
+      "method": "DELETE",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/groups/id000075",
+      "query": null,
+      "body": null,
+      "status": 204,
+      "headers": {
+        "content-type": "text/html"
+      },
+      "data": null
+    }
+  ]
+}

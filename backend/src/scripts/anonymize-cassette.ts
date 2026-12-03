@@ -27,6 +27,13 @@ function arg(name: string): string | undefined {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+/** Markers as a JSON array, or one JSON object per line (what the recorded suite writes). */
+function readMarkers(file: string): Array<{ name: string; start: string; end: string }> {
+  const text = readFileSync(file, 'utf8').trim();
+  if (text.startsWith('[')) return JSON.parse(text);
+  return text.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+}
+
 function main(): number {
   const raw = arg('raw');
   const optionsFile = arg('options');
@@ -46,7 +53,7 @@ function main(): number {
 
   const markersFile = arg('markers');
   const cassettes: Cassette[] = markersFile
-    ? (JSON.parse(readFileSync(markersFile, 'utf8')) as Array<{ name: string; start: string; end: string }>).map((m) => ({
+    ? readMarkers(markersFile).map((m) => ({
         name: m.name,
         entries: anonymised.filter((e) => e.t >= m.start && e.t <= m.end),
       }))

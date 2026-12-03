@@ -1,0 +1,569 @@
+{
+  "name": "directory-a-manual-sync-lists-the-people-in-google",
+  "entries": [
+    {
+      "seq": 1,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/users",
+      "query": {
+        "customer": "id000095",
+        "maxResults": "500",
+        "orderBy": "email",
+        "showDeleted": "false",
+        "projection": "full"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#users",
+        "etag": "id000001",
+        "users": [
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000002",
+            "etag": "id000003",
+            "primaryEmail": "ava.lin@corp.example.test",
+            "name": {
+              "givenName": "Ava",
+              "familyName": "Lin",
+              "fullName": "Ava Lin"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-01T15:52:22.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "ava.lin@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user2@outside.example.com"
+              }
+            ],
+            "relations": [
+              {
+                "value": "priya.raman@corp.example.test",
+                "type": "manager"
+              }
+            ],
+            "organizations": [
+              {
+                "title": "Research Associate",
+                "primary": true,
+                "customType": ""
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user2@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/Staff",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000005",
+            "etag": "id000006",
+            "primaryEmail": "hana.brooks@corp.example.test",
+            "name": {
+              "givenName": "Hana",
+              "familyName": "Brooks",
+              "fullName": "Hana Brooks"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-01T14:33:58.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "hana.brooks@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user5@outside.example.com"
+              }
+            ],
+            "relations": [
+              {
+                "value": "user6@corp.example.test",
+                "type": "manager"
+              }
+            ],
+            "organizations": [
+              {
+                "title": "HR Lead",
+                "primary": true,
+                "customType": "",
+                "department": "HR"
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user5@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/Staff",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000007",
+            "etag": "id000008",
+            "primaryEmail": "leah.novak@corp.example.test",
+            "name": {
+              "givenName": "Leah",
+              "familyName": "Novak",
+              "fullName": "Leah Novak"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-01T15:09:00.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "leah.novak@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user8@outside.example.com"
+              }
+            ],
+            "relations": [
+              {
+                "value": "marcus.chen@corp.example.test",
+                "type": "manager"
+              }
+            ],
+            "organizations": [
+              {
+                "title": "Support Associate",
+                "primary": true,
+                "customType": ""
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user8@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/Staff",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000009",
+            "etag": "id000010",
+            "primaryEmail": "marcus.chen@corp.example.test",
+            "name": {
+              "givenName": "Marcus",
+              "familyName": "Chen",
+              "fullName": "Marcus Chen"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-01T14:56:18.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "marcus.chen@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user10@outside.example.com"
+              }
+            ],
+            "organizations": [
+              {
+                "title": "Operations Manager",
+                "primary": true,
+                "customType": ""
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user10@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/Staff",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000011",
+            "etag": "id000012",
+            "primaryEmail": "user6@corp.example.test",
+            "name": {
+              "givenName": "Admin",
+              "familyName": "Person",
+              "fullName": "Admin Person"
+            },
+            "isAdmin": true,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "2026-12-01T14:15:23.000Z",
+            "creationTime": "2026-11-24T07:51:29.000Z",
+            "agreedToTerms": true,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": false,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "user6@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user11@outside.example.com"
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user11@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "recoveryEmail": "user12@outside.example.com",
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000013",
+            "etag": "id000014",
+            "primaryEmail": "priya.raman@corp.example.test",
+            "name": {
+              "givenName": "Priya",
+              "familyName": "Raman",
+              "fullName": "Priya Raman"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-01T15:11:55.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "priya.raman@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user13@outside.example.com"
+              }
+            ],
+            "relations": [
+              {
+                "value": "user6@corp.example.test",
+                "type": "manager"
+              }
+            ],
+            "organizations": [
+              {
+                "title": "Research Lead",
+                "primary": true,
+                "customType": ""
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user13@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/Staff",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000015",
+            "etag": "id000016",
+            "primaryEmail": "user14@corp.example.test",
+            "name": {
+              "givenName": "Rec",
+              "familyName": "Setuplink",
+              "fullName": "Rec Setuplink"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-03T14:47:03.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "user14@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user15@outside.example.com"
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user15@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000017",
+            "etag": "id000018",
+            "primaryEmail": "sam.okafor@corp.example.test",
+            "name": {
+              "givenName": "Sam",
+              "familyName": "Okafor",
+              "fullName": "Sam Okafor"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-01T15:08:02.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "sam.okafor@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user17@outside.example.com"
+              }
+            ],
+            "relations": [
+              {
+                "value": "marcus.chen@corp.example.test",
+                "type": "manager"
+              }
+            ],
+            "organizations": [
+              {
+                "title": "Support Associate",
+                "primary": true,
+                "customType": ""
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user17@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/Staff",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000019",
+            "etag": "id000020",
+            "primaryEmail": "user18@corp.example.test",
+            "name": {
+              "givenName": "Test",
+              "familyName": "Newhire",
+              "fullName": "Test Newhire"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "2026-12-02T20:53:26.000Z",
+            "creationTime": "2026-12-02T15:51:18.000Z",
+            "agreedToTerms": true,
+            "suspended": true,
+            "suspensionReason": "ADMIN",
+            "archived": false,
+            "changePasswordAtNextLogin": false,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "user18@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user19@outside.example.com"
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user19@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false,
+            "suspensionTime": "2026-12-03T14:48:35.944Z"
+          },
+          {
+            "kind": "admin#directory#user",
+            "id": "100000000000000000021",
+            "etag": "id000022",
+            "primaryEmail": "tomas.ortega@corp.example.test",
+            "name": {
+              "givenName": "Tomás",
+              "familyName": "Ortega",
+              "fullName": "Tomás Ortega"
+            },
+            "isAdmin": false,
+            "isDelegatedAdmin": false,
+            "lastLoginTime": "1970-01-01T00:00:00.000Z",
+            "creationTime": "2026-12-01T15:11:29.000Z",
+            "agreedToTerms": false,
+            "suspended": false,
+            "archived": false,
+            "changePasswordAtNextLogin": true,
+            "ipWhitelisted": false,
+            "emails": [
+              {
+                "address": "tomas.ortega@corp.example.test",
+                "primary": true
+              },
+              {
+                "address": "user21@outside.example.com"
+              }
+            ],
+            "relations": [
+              {
+                "value": "user6@corp.example.test",
+                "type": "manager"
+              }
+            ],
+            "organizations": [
+              {
+                "title": "Account Manager",
+                "primary": true,
+                "customType": ""
+              }
+            ],
+            "languages": [
+              {
+                "languageCode": "en-GB",
+                "preference": "preferred"
+              }
+            ],
+            "nonEditableAliases": [
+              "user21@outside.example.com"
+            ],
+            "customerId": "id000004",
+            "orgUnitPath": "/Staff",
+            "isMailboxSetup": true,
+            "isEnrolledIn2Sv": false,
+            "isEnforcedIn2Sv": false,
+            "includeInGlobalAddressList": true,
+            "isGuestUser": false
+          }
+        ]
+      }
+    }
+  ]
+}

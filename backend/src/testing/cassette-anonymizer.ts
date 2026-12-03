@@ -130,7 +130,6 @@ export class CassetteAnonymizer {
   /** Replace every sensitive value inside one string. */
   text(s: string): string {
     let out = s;
-    for (const [real, alias] of this.names) out = out.split(real).join(alias);
     out = out.replace(EMAIL, (_m, local: string, at: string, domain: string) => {
       const e = this.email(decodeURIComponent(local), domain);
       return at === '%40' ? e.replace('@', '%40') : e;
@@ -138,6 +137,9 @@ export class CassetteAnonymizer {
     for (const [real, alias] of this.domains) {
       out = out.replace(new RegExp(real.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), alias);
     }
+    // Names last, so a name that is also part of the domain cannot break the
+    // address and domain mapping above.
+    for (const [real, alias] of this.names) out = out.split(real).join(alias);
     out = out.replace(PHOTO_URL, 'https://example.invalid/photo');
     out = out.replace(CUSTOMER_ID, (m) => this.stableId(m));
     out = out.replace(LONG_NUMBER, (m) => this.stableNumber(m));
