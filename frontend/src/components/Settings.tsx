@@ -16,6 +16,7 @@ import { MasterDataSection } from './settings/MasterDataSection';
 import { TrackingSettings } from './settings/TrackingSettings';
 import { FeatureFlagsSettings } from './settings/FeatureFlagsSettings';
 import { RelayAccessSettings } from './settings/RelayAccessSettings';
+import { GoogleSignInSettings } from './settings/GoogleSignInSettings';
 import { EmailSettings } from './settings/EmailSettings';
 import { EntityLabelSettings } from './settings/EntityLabelSettings';
 import { LicenseLimitsSection } from './LicenseLimitsSection';
@@ -762,6 +763,8 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                 <h2>Security Policies</h2>
                 <p>Configure organization-wide security settings and policies</p>
               </div>
+
+              <GoogleSignInSettings />
 
               <div className="security-section">
                 {/* These policy editors are not wired to the backend (nothing

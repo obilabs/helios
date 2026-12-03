@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AlertTriangle, KeyRound } from 'lucide-react';
 import './SetupPassword.css';
+import { signOut } from '../lib/auth-client';
 
 interface VerificationResult {
   success: boolean;
@@ -113,21 +114,20 @@ export function SetupPassword() {
         return;
       }
 
-      // Store user and organization data for UI purposes (non-sensitive metadata)
-      if (data.data.user) {
-        localStorage.setItem('helios_user', JSON.stringify(data.data.user));
+      // The browser may already be signed in as someone else (an admin testing
+      // the link, a shared computer). Sign that session out and clear the saved
+      // copies, so the screen never shows the new person while the server still
+      // acts as the other one; the person then signs in with the new password.
+      try {
+        await signOut();
+      } catch {
+        // No session to sign out.
       }
+      localStorage.removeItem('helios_user');
+      localStorage.removeItem('helios_organization');
+      localStorage.removeItem('helios_token');
 
-      if (data.data.organization) {
-        localStorage.setItem('helios_organization', JSON.stringify({
-          organizationId: data.data.organization.id,
-          organizationName: data.data.organization.name,
-          domain: data.data.organization.domain
-        }));
-      }
-
-      // Redirect to login page - user will log in with their new password via session-based auth
-      window.location.href = '/?setup=complete';
+      window.location.href = data.data.googlePasswordSet ? '/?setup=complete&google=1' : '/?setup=complete';
     } catch (err: any) {
       setError('An error occurred. Please try again.');
     } finally {

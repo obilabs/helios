@@ -31,6 +31,7 @@ import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose
 import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
+import { setMustChangePassword } from '../lib/password-change-required.js';
 
 const router = Router();
 
@@ -1536,6 +1537,12 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     );
 
     const newUser = result.rows[0];
+
+    // D-084 (1): the admin knows this password, so the person must replace it
+    // at their first Helios sign-in.
+    if (method === 'admin_set') {
+      await setMustChangePassword(newUser.id, true);
+    }
 
     // Log the user creation to security_events using activity tracker
     await activityTracker.trackUserChange(
@@ -3148,7 +3155,8 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
 
     // Get user details
     const userResult = await db.query(
-      `SELECT id, email, first_name, last_name, status FROM organization_users WHERE id = $1 AND organization_id = $2`,
+      `SELECT id, email, first_name, last_name, status, alternate_email, google_workspace_id
+         FROM organization_users WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
 
@@ -3168,13 +3176,39 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       });
     }
 
-    // Helios has no email sending yet. This route used to store a token and
-    // answer success while sending nothing, so the screen said "Password reset
-    // email sent" (found on a real tenant, 2026-12-01). Say what to do instead.
-    return res.status(501).json({
-      success: false,
-      error:
-        "Helios cannot send password reset emails yet. Use Reveal Initial Password for a new person, or reset the password in the Google Admin console (Users > the person > Reset password).",
+    // D-084: a reset sends the person a setup link, so they choose the new
+    // password and the admin never knows it. It goes to their personal address:
+    // someone who cannot sign in cannot read their work mailbox. Someone with a
+    // Google account gets the chosen password on Google too (setup link).
+    if (!user.alternate_email) {
+      return res.status(400).json({
+        success: false,
+        error: 'Add a personal email address to this person first. The reset link goes there, because someone who cannot sign in cannot read their work mailbox.',
+      });
+    }
+    const hours = 24;
+    const sent = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours);
+    await securityAudit.log({
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip,
+      action: 'user.password_reset_link',
+      targetType: 'user',
+      targetId: user.id,
+      targetIdentifier: user.email,
+      organizationId,
+      outcome: sent ? 'success' : 'failure',
+      changesAfter: { sentTo: user.alternate_email, expiresInHours: hours, googleAccount: Boolean(user.google_workspace_id) },
+    });
+    if (!sent) {
+      return res.status(502).json({
+        success: false,
+        error: 'The reset link could not be sent. Check Settings > Email; nothing was changed.',
+      });
+    }
+    return res.json({
+      success: true,
+      message: `A reset link was sent to ${user.alternate_email}. It works for ${hours} hours.${user.google_workspace_id ? ' The password they choose becomes their Google password too.' : ''}`,
     });
 
   } catch (error: any) {

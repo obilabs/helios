@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { cacheService } from '../services/cache.service.js';
@@ -77,7 +77,7 @@ router.use(authenticateToken);
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/stats', async (req: Request, res: Response): Promise<void> => {
+router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -458,7 +458,7 @@ router.get('/stats', async (req: Request, res: Response): Promise<void> => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/activity', async (req: Request, res: Response): Promise<void> => {
+router.get('/activity', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -518,7 +518,7 @@ router.get('/activity', async (req: Request, res: Response): Promise<void> => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/alerts', async (req: Request, res: Response): Promise<void> => {
+router.get('/alerts', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 

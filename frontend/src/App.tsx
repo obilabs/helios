@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
+import { reconcileStoredCopies, capabilitiesFromSession, type SessionUserLike } from './lib/sessionCopies';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
 import { GROUPS_LIST_PATH } from './config/apiPaths';
-import { authFetch } from './config/api'
+import { authFetch, PASSWORD_CHANGE_EVENT } from './config/api'
 import { signOut, getSession } from './lib/auth-client'
 import './App.css'
 import { LoginPage } from './pages/LoginPage'
@@ -188,6 +189,45 @@ function AppContent() {
   };
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  // D-084: an admin set this person's password; nothing else works until they choose their own.
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
+  useEffect(() => {
+    const open = () => setPasswordChangeRequired(true);
+    window.addEventListener(PASSWORD_CHANGE_EVENT, open);
+    return () => window.removeEventListener(PASSWORD_CHANGE_EVENT, open);
+  }, []);
+
+  // Ask once after reaching the dashboard, so the form opens before the first
+  // refused request rather than after a screen of errors.
+  useEffect(() => {
+    if (step !== 'dashboard') return;
+    let cancelled = false;
+    authFetch('/api/v1/user/password-status')
+      .then((r) => r.json())
+      .then((d) => { if (!cancelled && d?.data?.mustChangePassword) setPasswordChangeRequired(true); })
+      .catch(() => { /* the refused requests still open the form */ });
+    return () => { cancelled = true; };
+  }, [step]);
+
+  const handleSignOut = async () => {
+    try {
+      // Sign out via better-auth (clears httpOnly session cookie)
+      await signOut();
+    } catch (err) {
+      console.warn('Logout failed:', err);
+    }
+
+    // Clear all stored data (non-sensitive metadata only)
+    localStorage.removeItem('helios_organization');
+    localStorage.removeItem('helios_user');
+    localStorage.removeItem('helios_config');
+
+    // Reset to check configuration again
+    setConfig(null);
+    setStats(null);
+    setCurrentUser(null);
+    checkConfiguration();
+  };
   const [loginOrgName, setLoginOrgName] = useState<string>('');
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [universalSearch, setUniversalSearch] = useState('');
@@ -425,32 +465,22 @@ function AppContent() {
       try {
         const session = await getSession();
 
-        // A valid cookie session with no localStorage copy (cleared by a
-        // transient probe failure, a new browser profile, or storage reset)
-        // used to land on the login screen even though the user WAS signed in
-        // (2026-09-08). Rebuild the UI-only copies from the session itself,
-        // exactly as LoginPage does after sign-in.
+        // The UI-only copies always follow the server session, so the screen
+        // matches whoever is signed in, including after a different person
+        // signs in on the same browser (for example with Google).
         let effectiveOrg = storedOrg;
-        if (session?.session && session.user && !effectiveOrg && (session.user as any).organizationId) {
-          const u: any = session.user;
-          localStorage.setItem('helios_user', JSON.stringify({
-            id: u.id,
-            email: u.email,
-            firstName: u.firstName,
-            lastName: u.lastName,
-            role: u.role,
-            organizationId: u.organizationId,
-            isExternalAdmin: u.isExternalAdmin,
-            defaultView: u.defaultView,
-            isActive: u.isActive,
-            department: u.department,
-          }));
-          effectiveOrg = JSON.stringify({
-            organizationId: u.organizationId,
-            organizationName: 'Organization',
-            domain: (u.email || '').split('@')[1] || '',
-          });
-          localStorage.setItem('helios_organization', effectiveOrg);
+        let effectiveUser = storedUser;
+        if (session?.session && session.user) {
+          const copies = reconcileStoredCopies(session.user as SessionUserLike, storedOrg);
+          effectiveUser = copies.user;
+          localStorage.setItem('helios_user', copies.user);
+          // The view switch read the stored copy when the page started, before
+          // this answer; set it from the session too.
+          setCapabilities(capabilitiesFromSession(session.user as SessionUserLike));
+          if (copies.org) {
+            effectiveOrg = copies.org;
+            localStorage.setItem('helios_organization', copies.org);
+          }
         }
 
         if (session?.session && effectiveOrg) {
@@ -464,7 +494,7 @@ function AppContent() {
           });
 
           // Load user data
-          const userJson = storedUser || localStorage.getItem('helios_user');
+          const userJson = effectiveUser || localStorage.getItem('helios_user');
           if (userJson) {
             setCurrentUser(JSON.parse(userJson));
           }
@@ -528,6 +558,11 @@ function AppContent() {
       });
       clearTimeout(timeoutId);
 
+      // Organization stats are for the admin Home only; a regular user gets 403.
+      if (response.status === 403) {
+        setStats(null);
+        return;
+      }
       if (!response.ok) {
         console.error('Failed to fetch dashboard stats: HTTP', response.status);
         setStatsError(`Failed to load stats (HTTP ${response.status})`);
@@ -847,7 +882,13 @@ function AppContent() {
 
   return (
     <div className="app">
-      <ChangePasswordModal open={showPasswordModal} onClose={() => setShowPasswordModal(false)} />
+      <ChangePasswordModal
+        open={showPasswordModal || passwordChangeRequired}
+        required={passwordChangeRequired}
+        onClose={() => setShowPasswordModal(false)}
+        onChanged={() => { setPasswordChangeRequired(false); window.location.reload(); }}
+        onSignOut={() => { setPasswordChangeRequired(false); handleSignOut(); }}
+      />
       <header className="client-header">
         <div className="header-left">
           <button
@@ -996,25 +1037,7 @@ function AppContent() {
             onNavigateToMyProfile={() => {
               setCurrentPage('my-profile');
             }}
-            onLogout={async () => {
-              try {
-                // Sign out via better-auth (clears httpOnly session cookie)
-                await signOut();
-              } catch (err) {
-                console.warn('Logout failed:', err);
-              }
-
-              // Clear all stored data (non-sensitive metadata only)
-              localStorage.removeItem('helios_organization');
-              localStorage.removeItem('helios_user');
-              localStorage.removeItem('helios_config');
-
-              // Reset to check configuration again
-              setConfig(null);
-              setStats(null);
-              setCurrentUser(null);
-              checkConfiguration();
-            }}
+            onLogout={handleSignOut}
           />
         </div>
       </header>

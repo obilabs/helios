@@ -1,3 +1,4 @@
+import { mustChangePassword, allowedWhileChangeRequired, PASSWORD_CHANGE_HEADER, PASSWORD_CHANGE_CODE } from '../lib/password-change-required.js';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { logger } from '../utils/logger.js';
@@ -105,17 +106,19 @@ function userFromBearerToken(req: Request): AuthenticatedUser | null {
  */
 export const authenticateToken = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // Method 1: JWT Bearer token
-    const bearerUser = userFromBearerToken(req);
-    if (bearerUser) {
-      req.user = bearerUser;
-      return next();
-    }
-
-    // Method 2: Check for better-auth session cookie
-    const sessionUser = await getUserFromSession(req);
-    if (sessionUser) {
-      req.user = sessionUser;
+    // Method 1: JWT Bearer token, then Method 2: better-auth session cookie.
+    const user = userFromBearerToken(req) ?? (await getUserFromSession(req));
+    if (user) {
+      req.user = user;
+      // D-084 (1): an admin-set password must be changed before anything else.
+      if (!allowedWhileChangeRequired(req.method, req.originalUrl) && (await mustChangePassword(user.userId))) {
+        res.setHeader(PASSWORD_CHANGE_HEADER, '1');
+        return res.status(403).json({
+          success: false,
+          code: PASSWORD_CHANGE_CODE,
+          error: 'Choose your own password before using Helios.',
+        });
+      }
       return next();
     }
 
@@ -291,6 +294,11 @@ export const requirePermission = (permission: string) => {
         error: 'Authentication required',
         message: 'No valid authorization token or session provided'
       });
+    }
+
+    if (!allowedWhileChangeRequired(req.method, req.originalUrl) && (await mustChangePassword(req.user!.userId))) {
+      res.setHeader(PASSWORD_CHANGE_HEADER, '1');
+      return res.status(403).json({ success: false, code: PASSWORD_CHANGE_CODE, error: 'Choose your own password before using Helios.' });
     }
 
     // Now check permission

@@ -23,6 +23,11 @@ import { passkey } from '@better-auth/passkey';
 import { Pool } from 'pg';
 import bcrypt from 'bcryptjs';
 import { getAuthSecret } from '../config/secrets.js';
+import { googleSignInConfig, type GoogleSignInConfig } from '../config/google-sign-in.js';
+
+// The Google sign-in client in use (D-084): the environment's at start-up, then
+// the one saved in Settings once the database is ready (reloadAuth).
+let currentGoogleSignIn: GoogleSignInConfig | null = googleSignInConfig();
 import {
   publicAddress,
   appUrl,
@@ -44,7 +49,8 @@ const pool = new Pool({
   connectionTimeoutMillis: 2000,
 });
 
-export const auth = betterAuth({
+function createAuth(googleSignIn: GoogleSignInConfig | null) {
+  return betterAuth({
   // Database configuration
   database: pool,
 
@@ -80,9 +86,14 @@ export const auth = betterAuth({
   // sees them. Best-effort: a failure to record never changes the answer.
   hooks: {
     after: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== '/sign-in/email') return;
+      // Google sign-in ends at the OAuth callback (D-084).
+      const isGoogle = ctx.path === '/callback/:id';
+      if (ctx.path !== '/sign-in/email' && !isGoogle) return;
       const returned = (ctx.context as { returned?: unknown }).returned as any;
-      const failed = isAPIError(returned);
+      // The callback redirects on success and on refusal alike; a new session
+      // is the only sign that the Google sign-in completed.
+      const newSession = (ctx.context as any)?.newSession;
+      const failed = isGoogle ? !newSession : isAPIError(returned);
       // A first step that still needs a second factor is neither a completed
       // sign-in nor a refusal; the two-factor step records its own outcome.
       if (!failed && returned?.twoFactorRedirect) return;
@@ -90,7 +101,8 @@ export const auth = betterAuth({
         const { recordSignInAttempt } = await import('./sign-in-audit.js');
         const headers = ctx.request?.headers ?? ctx.headers;
         await recordSignInAttempt({
-          email: (ctx.body as { email?: string } | undefined)?.email,
+          email: isGoogle ? newSession?.user?.email : (ctx.body as { email?: string } | undefined)?.email,
+          method: isGoogle ? 'google' : 'password',
           failed,
           errorCode: failed ? returned?.body?.code : undefined,
           ip: headers?.get('x-forwarded-for')?.split(',')[0]?.trim() || undefined,
@@ -108,6 +120,12 @@ export const auth = betterAuth({
   databaseHooks: {
     session: {
       create: {
+        // D-084: one gate for every sign-in method. A deactivated, suspended or
+        // deleted person gets no session, however they signed in.
+        before: async (session) => {
+          const { sessionAllowed } = await import('./session-gate.js');
+          if (!(await sessionAllowed(session.userId))) return false;
+        },
         after: async (session) => {
           const { recordLastLoginForSession } = await import('./last-login.js');
           await recordLastLoginForSession(session);
@@ -198,8 +216,30 @@ export const auth = betterAuth({
     },
   },
 
+  // Sign in with Google (D-084), only when the install has a client for it.
+  // Never creates an account (disableSignUp) and never links one by email
+  // (disableImplicitLinking): a Google sign-in reaches only the account that
+  // migration 118 linked to that exact Google user id. hd '*' refuses personal
+  // Google accounts outright.
+  ...(googleSignIn
+    ? {
+        socialProviders: {
+          google: {
+            clientId: googleSignIn.clientId,
+            clientSecret: googleSignIn.clientSecret,
+            disableSignUp: true,
+            disableImplicitSignUp: true,
+            hd: '*',
+            prompt: 'select_account' as const,
+          },
+        },
+      }
+    : {}),
+
   // Account table configuration (for credential and SSO providers)
   account: {
+    // Links are made by Helios (migration 118), never by matching an email.
+    accountLinking: { enabled: true, disableImplicitLinking: true },
     modelName: 'auth_accounts',
     fields: {
       // Map snake_case columns to camelCase expected by better-auth
@@ -384,6 +424,26 @@ export const auth = betterAuth({
   })(),
 
 });
+}
+
+/**
+ * The sign-in library. Replaced (not mutated) when the Google sign-in client
+ * changes in Settings, so a new client works without restarting Helios. ESM
+ * live bindings mean importers always see the current one.
+ */
+export let auth = createAuth(currentGoogleSignIn);
+
+export function googleSignInActive(): boolean {
+  return currentGoogleSignIn !== null;
+}
+
+/** Rebuild the library with the Google sign-in client now in effect. */
+export async function reloadAuth(): Promise<void> {
+  const { effectiveGoogleSignIn } = await import('../services/google-sign-in-settings.service.js');
+  const { config } = await effectiveGoogleSignIn();
+  currentGoogleSignIn = config;
+  auth = createAuth(config);
+}
 
 // Export auth type for use in other files
-export type Auth = typeof auth;
+export type Auth = ReturnType<typeof createAuth>;

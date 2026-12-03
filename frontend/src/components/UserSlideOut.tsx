@@ -602,11 +602,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         }
       );
 
-      if (response.ok) {
-        showSuccess('Password reset email sent successfully');
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data.success) {
+        showSuccess(data.message || 'Reset link sent');
       } else {
-        const data = await response.json();
-        showError(data.error || 'Failed to send reset email');
+        showError(data.error || 'The reset link could not be sent');
       }
     } catch (error: any) {
       showError(error.message || 'Network error');
@@ -2054,7 +2054,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     disabled={resetLoading || user.status === 'deleted'}
                     style={{ opacity: (resetLoading || user.status === 'deleted') ? 0.6 : 1 }}
                   >
-                    {resetLoading ? 'Sending...' : 'Send Password Reset Email'}
+                    {resetLoading ? 'Sending...' : 'Send Password Reset Link'}
                   </button>
                   {!initialPassword && (
                     <button
@@ -2068,6 +2068,10 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     </button>
                   )}
                 </div>
+                <p className="setting-hint">
+                  The link goes to their personal email. They choose the new password, so nobody else knows it;
+                  if they have a Google account it becomes their Google password too.
+                </p>
                 {initialPassword && (
                   <div className="initial-password-reveal" style={{
                     background: '#fef3c7',

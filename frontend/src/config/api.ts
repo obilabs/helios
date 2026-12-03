@@ -88,6 +88,22 @@ export function wsUrl(path: string): string {
  */
 export const api = apiPath;
 
+/** Event the app listens for to open Change Password when the API requires it (D-084). */
+export const PASSWORD_CHANGE_EVENT = 'helios:password-change-required';
+
+/** The API refuses with this header while an admin-set password is still in use. */
+// Reads only the status and a header, and returns nothing, so the response
+// itself never passes through it.
+function signalChangeRequired(status: number, headers: Headers): void {
+  if (status === 403 && headers.get('X-Helios-Password-Change-Required') === '1') {
+    try {
+      window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_EVENT));
+    } catch {
+      // Not in a browser (tests): nothing to notify.
+    }
+  }
+}
+
 /**
  * Authenticated fetch wrapper
  *
@@ -123,7 +139,7 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
     authHeaders['Authorization'] = `Bearer ${token}`;
   }
 
-  return fetch(url, {
+  const response = await fetch(url, {
     ...restOptions,
     credentials: 'include', // Also send session cookies
     headers: {
@@ -131,6 +147,8 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
       ...headers,
     },
   });
+  signalChangeRequired(response.status, response.headers);
+  return response;
 }
 
 /**
@@ -168,6 +186,7 @@ export async function authFetchJson<T = any>(url: string, options: RequestInit =
       ...headers,
     },
   });
+  signalChangeRequired(response.status, response.headers);
 
   return response.json();
 }
