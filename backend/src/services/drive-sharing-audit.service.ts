@@ -127,18 +127,40 @@ export class DriveSharingAuditService {
   }
 
   /**
-   * Get organization domain
+   * The domains that count as this organization's own: the Google Workspace
+   * domain it is connected to, the admin's domain, every domain its synced
+   * Google accounts use (secondary domains), and the Helios organization's
+   * domain. Helios's own domain alone is not enough: it can differ from the
+   * Workspace's (an organization set up before its Google domain changed),
+   * which made every Workspace account look outside the organization.
    */
-  private async getOrganizationDomain(organizationId: string): Promise<string | null> {
+  private async getInternalDomains(organizationId: string): Promise<Set<string>> {
+    const domains = new Set<string>();
+    const add = (d: unknown) => {
+      const v = String(d ?? '').trim().toLowerCase().replace(/^@/, '');
+      if (v) domains.add(v);
+    };
     try {
-      const result = await db.query(
-        'SELECT domain FROM organizations WHERE id = $1',
+      const org = await db.query('SELECT domain FROM organizations WHERE id = $1', [organizationId]);
+      add(org.rows[0]?.domain);
+      const gw = await db.query('SELECT domain, admin_email FROM gw_credentials WHERE organization_id = $1', [organizationId]);
+      for (const row of gw.rows) {
+        add(row.domain);
+        add(String(row.admin_email || '').split('@')[1]);
+      }
+      const synced = await db.query(
+        `SELECT DISTINCT lower(split_part(email, '@', 2)) AS domain FROM gw_synced_users WHERE organization_id = $1`,
         [organizationId]
       );
-      return result.rows[0]?.domain || null;
-    } catch (error) {
-      return null;
+      for (const row of synced.rows) add(row.domain);
+    } catch {
+      // Fall through with whatever was found; an empty set stops the scan.
     }
+    return domains;
+  }
+
+  private static domainOf(email: string | null | undefined): string {
+    return String(email || '').split('@')[1]?.toLowerCase() || '';
   }
 
   /**
@@ -184,20 +206,19 @@ export class DriveSharingAuditService {
   private async getScanAccounts(
     organizationId: string,
     adminEmail: string,
-    orgDomain: string
+    internalDomains: Set<string>
   ): Promise<{ active: string[]; suspended: string[] }> {
     const result = await db.query(
       `SELECT email, is_suspended FROM gw_synced_users WHERE organization_id = $1 ORDER BY email`,
       [organizationId]
     );
 
-    const suffix = `@${orgDomain.toLowerCase()}`;
     const active = new Set<string>([adminEmail.toLowerCase()]);
     const suspended = new Set<string>();
     for (const row of result.rows) {
       const email = String(row.email || '').toLowerCase();
       // Only this organization's own accounts are ever impersonated.
-      if (!email.endsWith(suffix)) continue;
+      if (!internalDomains.has(DriveSharingAuditService.domainOf(email))) continue;
       if (row.is_suspended) suspended.add(email);
       else active.add(email);
     }
@@ -257,8 +278,8 @@ export class DriveSharingAuditService {
         return { success: false, error: 'No Google Workspace credentials configured' };
       }
 
-      const orgDomain = await this.getOrganizationDomain(organizationId);
-      if (!orgDomain) {
+      const internalDomains = await this.getInternalDomains(organizationId);
+      if (internalDomains.size === 0) {
         return { success: false, error: 'Organization domain not found' };
       }
 
@@ -272,7 +293,7 @@ export class DriveSharingAuditService {
 
       logger.info('Starting external sharing scan', {
         organizationId,
-        orgDomain,
+        internalDomains: [...internalDomains],
         options,
       });
 
@@ -299,7 +320,7 @@ export class DriveSharingAuditService {
             for (const perm of file.permissions || []) {
               // Skip owner permissions and internal domain permissions
               if (perm.role === 'owner') continue;
-              if (!this.isExternalPermission(perm, orgDomain)) continue;
+              if (!this.isExternalPermission(perm, internalDomains)) continue;
 
               const key = `${file.id}:${perm.id}`;
               if (seenShares.has(key)) continue;
@@ -350,7 +371,7 @@ export class DriveSharingAuditService {
       } else {
         // Whole-organization scan: each account's own files, then the shared
         // drives the admin can see.
-        const accounts = await this.getScanAccounts(organizationId, adminEmail, orgDomain);
+        const accounts = await this.getScanAccounts(organizationId, adminEmail, internalDomains);
         for (const email of accounts.suspended) {
           accountsNotScanned.push({ email, reason: 'Account is suspended' });
         }
@@ -431,28 +452,21 @@ export class DriveSharingAuditService {
    */
   private isExternalPermission(
     permission: drive_v3.Schema$Permission,
-    orgDomain: string
+    internalDomains: Set<string>
   ): boolean {
     // "anyone" or "anyoneWithLink" is always external
     if (permission.type === 'anyone') {
       return true;
     }
 
-    // Domain sharing - check if it's external
+    // Domain sharing - external unless it is one of the organization's domains
     if (permission.type === 'domain') {
-      return permission.domain?.toLowerCase() !== orgDomain.toLowerCase();
+      return !internalDomains.has(String(permission.domain || '').toLowerCase());
     }
 
-    // User sharing - check if email domain is external
-    if (permission.type === 'user' && permission.emailAddress) {
-      const emailDomain = permission.emailAddress.split('@')[1]?.toLowerCase();
-      return emailDomain !== orgDomain.toLowerCase();
-    }
-
-    // Group sharing - check domain
-    if (permission.type === 'group' && permission.emailAddress) {
-      const emailDomain = permission.emailAddress.split('@')[1]?.toLowerCase();
-      return emailDomain !== orgDomain.toLowerCase();
+    // User or group sharing - check the address's domain
+    if ((permission.type === 'user' || permission.type === 'group') && permission.emailAddress) {
+      return !internalDomains.has(DriveSharingAuditService.domainOf(permission.emailAddress));
     }
 
     return false;
@@ -484,11 +498,11 @@ export class DriveSharingAuditService {
       const owner = ownerEmail?.trim().toLowerCase();
       if (owner) {
         const credentials = await this.getCredentials(organizationId);
-        const orgDomain = await this.getOrganizationDomain(organizationId);
-        if (!credentials || !orgDomain) {
+        const internalDomains = await this.getInternalDomains(organizationId);
+        if (!credentials || internalDomains.size === 0) {
           return { success: false, error: 'No Google Workspace credentials configured' };
         }
-        if (!owner.endsWith(`@${orgDomain.toLowerCase()}`)) {
+        if (!internalDomains.has(DriveSharingAuditService.domainOf(owner))) {
           return { success: false, error: 'The file owner is not an account in this organization' };
         }
         drive = this.createDriveClient(credentials, owner);
@@ -602,8 +616,8 @@ export class DriveSharingAuditService {
         return { success: false, error: 'No Google Workspace credentials configured' };
       }
 
-      const orgDomain = await this.getOrganizationDomain(organizationId);
-      if (!orgDomain) {
+      const internalDomains = await this.getInternalDomains(organizationId);
+      if (internalDomains.size === 0) {
         return { success: false, error: 'Organization domain not found' };
       }
 
@@ -621,7 +635,7 @@ export class DriveSharingAuditService {
         emailAddress: p.emailAddress,
         domain: p.domain,
         displayName: p.displayName,
-        isExternal: this.isExternalPermission(p, orgDomain),
+        isExternal: this.isExternalPermission(p, internalDomains),
       }));
 
       return {
