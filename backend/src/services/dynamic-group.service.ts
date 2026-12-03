@@ -1,5 +1,6 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { RULE_FIELD_COLUMNS, isRuleField } from '../lib/group-rule-fields.js';
 
 // Types
 export type DynamicGroupField =
@@ -362,23 +363,12 @@ class DynamicGroupService {
     organizationId: string,
     rule: DynamicGroupRule
   ): Promise<string[]> {
-    // Map field names to database columns
-    const fieldMap: Record<string, string> = {
-      'department': 'department',
-      'department_id': 'department_id',
-      'location': 'location',
-      'location_id': 'location_id',
-      'job_title': 'job_title',
-      'reports_to': 'reporting_manager_id',
-      'manager_id': 'reporting_manager_id',
-      'org_unit_path': 'organizational_unit',
-      'employee_type': 'employee_type',
-      'user_type': 'user_type',
-      'cost_center': 'cost_center',
-      'email': 'email'
-    };
 
-    const dbField = fieldMap[rule.field] || rule.field;
+    // The column name goes into the query text, so only mapped fields are used.
+    const dbField = isRuleField(rule.field) ? RULE_FIELD_COLUMNS[rule.field] : undefined;
+    if (!dbField) {
+      throw new Error(`Unsupported rule field: ${String(rule.field)}`);
+    }
 
     // Build the WHERE clause based on operator
     let condition: string;

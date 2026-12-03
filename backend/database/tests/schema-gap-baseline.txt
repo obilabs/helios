@@ -3,18 +3,7 @@
 # its gap is closed (by a migration, or by deleting the code). Do not add lines
 # to make a new failure pass: fix the schema or the query instead.
 
-column access_group_members.membership_source <- services/dynamic-group.service.ts
-column access_group_members.rule_matched_at <- services/dynamic-group.service.ts
 column access_groups.google_workspace_id <- services/email-forwarding.service.ts
-column access_groups.is_system <- services/email-forwarding.service.ts
-column access_groups.membership_type <- services/dynamic-group.service.ts
-column access_groups.refresh_interval <- services/dynamic-group.service.ts
-column access_groups.rule_logic <- services/dynamic-group.service.ts
-column dynamic_group_rules.access_group_id <- services/dynamic-group.service.ts
-column dynamic_group_rules.case_sensitive <- services/dynamic-group.service.ts
-column dynamic_group_rules.created_by <- services/dynamic-group.service.ts
-column dynamic_group_rules.field <- services/dynamic-group.service.ts
-column dynamic_group_rules.include_nested <- services/dynamic-group.service.ts
 column helpdesk_tickets.assigned_at <- services/helpdesk.service.ts
 column helpdesk_tickets.assigned_by <- services/helpdesk.service.ts
 column helpdesk_tickets.google_message_id <- services/helpdesk.service.ts
@@ -33,8 +22,6 @@ column organization_modules.last_sync <- services/user-sync.service.ts
 column organization_modules.user_count <- services/user-sync.service.ts
 column organization_users.manager_id <- services/user-sync.service.ts
 column organization_users.source <- scripts/purge-google-workspace.ts
-column signature_permissions.notes <- services/signature-permissions.service.ts
-column signature_permissions.permission_level <- services/signature-permissions.service.ts
 table groups <- scripts/purge-google-workspace.ts
 table gw_cached_groups <- scripts/purge-google-workspace.ts
 table gw_cached_org_units <- scripts/purge-google-workspace.ts
@@ -49,7 +36,6 @@ table microsoft_config <- knowledge/tools/query-data.tool.ts
 table microsoft_groups <- knowledge/tools/query-data.tool.ts
 table microsoft_users <- knowledge/tools/query-data.tool.ts
 table organization_tracking_summary <- services/user-tracking.service.ts
-table signature_permission_audit <- services/signature-permissions.service.ts
 table sync_logs <- services/telemetry.service.ts
 table user_sync_logs <- services/user-sync.service.ts
 table user_tracking_summary <- services/user-tracking.service.ts

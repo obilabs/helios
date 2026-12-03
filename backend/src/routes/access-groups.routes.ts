@@ -5,6 +5,7 @@ import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { dynamicGroupService, DynamicGroupField, DynamicGroupOperator, RuleLogic } from '../services/dynamic-group.service.js';
+import { isRuleField, isRuleOperator } from '../lib/group-rule-fields.js';
 import {
   successResponse,
   createdResponse,
@@ -780,6 +781,13 @@ router.post('/:id/rules', requireAdmin, async (req: Request, res: Response): Pro
       return;
     }
 
+    if (!isRuleField(field) || !isRuleOperator(operator)) {
+      validationErrorResponse(res, [
+        { field: 'field', message: 'Unknown rule field or operator' }
+      ]);
+      return;
+    }
+
     // Verify group exists and belongs to org
     const groupCheck = await db.query(
       'SELECT id, name FROM access_groups WHERE id = $1 AND organization_id = $2',
@@ -834,6 +842,13 @@ router.put('/:id/rules/:ruleId', requireAdmin, async (req: Request, res: Respons
     const { id, ruleId } = req.params;
     const organizationId = req.user?.organizationId;
     const { field, operator, value, caseSensitive, includeNested, sortOrder } = req.body;
+
+    if ((field !== undefined && !isRuleField(field)) || (operator !== undefined && !isRuleOperator(operator))) {
+      validationErrorResponse(res, [
+        { field: 'field', message: 'Unknown rule field or operator' }
+      ]);
+      return;
+    }
 
     // Verify group exists and belongs to org
     const groupCheck = await db.query(

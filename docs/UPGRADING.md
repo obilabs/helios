@@ -147,6 +147,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   migration 123 adds the block and reminder columns. The ready-made list leaves
   out pronouns, bio, interests, time zone and location, which every person
   already has.
+- **Signature permission levels and rule-based groups work again.** Signatures >
+  Permissions can give a person the Designer, Campaign Manager or Helpdesk level
+  without making them an admin; every grant, change and removal is recorded.
+  A Helios group can take its members from rules (department, location, job
+  title, reports to, org unit and others). Migration 120 adds the level columns,
+  the change history and the level functions to `signature_permissions`;
+  migration 121 adds the rule columns to `access_groups`, `dynamic_group_rules`
+  and `access_group_members`. Existing groups stay as they are (members added by
+  hand), and nobody gains a signature level from the upgrade. Rules accept only
+  the listed fields and operators.
 - **Sign-in changes.** A password an admin sets in Add User (or the onboarding
   temporary password) must now be changed at the person's first Helios sign-in;
   Helios refuses everything else until they do. The setup link sets the chosen
