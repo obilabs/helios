@@ -4,15 +4,6 @@
 # to make a new failure pass: fix the schema or the query instead.
 
 column access_groups.google_workspace_id <- services/email-forwarding.service.ts
-column helpdesk_tickets.assigned_at <- services/helpdesk.service.ts
-column helpdesk_tickets.assigned_by <- services/helpdesk.service.ts
-column helpdesk_tickets.google_message_id <- services/helpdesk.service.ts
-column helpdesk_tickets.google_thread_id <- services/helpdesk.service.ts
-column helpdesk_tickets.group_email <- services/helpdesk.service.ts
-column helpdesk_tickets.sender_email <- services/helpdesk.service.ts
-column helpdesk_tickets.sender_name <- services/helpdesk.service.ts
-column helpdesk_tickets.subject <- services/helpdesk.service.ts
-column helpdesk_tickets.tags <- services/helpdesk.service.ts
 column modules.enabled_at <- scripts/purge-google-workspace.ts
 column organization_domains.created_by <- services/domain.service.ts
 column organization_domains.domain_type <- services/domain.service.ts
@@ -29,8 +20,6 @@ table gw_cached_users <- scripts/purge-google-workspace.ts
 table gw_group_members <- knowledge/tools/query-data.tool.ts
 table gw_module_status <- knowledge/tools/query-data.tool.ts
 table gw_synced_groups <- knowledge/tools/query-data.tool.ts
-table helpdesk_notes <- services/helpdesk.service.ts
-table helpdesk_presence <- services/helpdesk.service.ts
 table microsoft365_credentials <- services/sync-scheduler.service.ts
 table microsoft_config <- knowledge/tools/query-data.tool.ts
 table microsoft_groups <- knowledge/tools/query-data.tool.ts
