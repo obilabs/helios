@@ -442,6 +442,16 @@ describe('Access Groups Routes', () => {
         expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
       });
 
+      it('should return 400 for a field or operator that is not on the list', async () => {
+        const response = await request(app)
+          .post(`/api/organization/access-groups/${testGroupId}/rules`)
+          .send({ field: 'password_hash', operator: 'is_not_empty', value: '' })
+          .expect(400);
+
+        expect(response.body.success).toBe(false);
+        expect(mockDynamicGroupService.addRule).not.toHaveBeenCalled();
+      });
+
       it('should return 400 if required fields are missing', async () => {
         const response = await request(app)
           .post(`/api/organization/access-groups/${testGroupId}/rules`)
