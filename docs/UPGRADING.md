@@ -138,6 +138,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Custom profile fields, blocking a person, and task reminders work again.**
+  Settings can define custom profile fields (label, category, where they show,
+  options) and start from a ready-made list; Block in a person's panel records
+  when, by whom and why; task reminder and overdue emails are sent once.
+  Migration 122 adds the field settings to `custom_field_definitions` (existing
+  fields keep their name, options and description) and the ready-made list;
+  migration 123 adds the block and reminder columns. The ready-made list leaves
+  out pronouns, bio, interests, time zone and location, which every person
+  already has.
 - **Signature permission levels and rule-based groups work again.** Signatures >
   Permissions can give a person the Designer, Campaign Manager or Helpdesk level
   without making them an admin; every grant, change and removal is recorded.
