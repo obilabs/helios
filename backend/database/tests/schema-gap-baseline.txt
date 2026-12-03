@@ -3,13 +3,7 @@
 # its gap is closed (by a migration, or by deleting the code). Do not add lines
 # to make a new failure pass: fix the schema or the query instead.
 
-column access_group_members.membership_source <- services/dynamic-group.service.ts
-column access_group_members.rule_matched_at <- services/dynamic-group.service.ts
 column access_groups.google_workspace_id <- services/email-forwarding.service.ts
-column access_groups.is_system <- services/email-forwarding.service.ts
-column access_groups.membership_type <- services/dynamic-group.service.ts
-column access_groups.refresh_interval <- services/dynamic-group.service.ts
-column access_groups.rule_logic <- services/dynamic-group.service.ts
 column custom_field_definitions.allowed_file_types <- services/custom-fields.service.ts
 column custom_field_definitions.created_by <- services/custom-fields.service.ts
 column custom_field_definitions.default_value <- services/custom-fields.service.ts
@@ -25,11 +19,6 @@ column custom_field_definitions.is_visible_in_profile <- services/custom-fields.
 column custom_field_definitions.is_visible_to_user <- services/custom-fields.service.ts
 column custom_field_definitions.max_file_size <- services/custom-fields.service.ts
 column custom_field_definitions.placeholder <- services/custom-fields.service.ts
-column dynamic_group_rules.access_group_id <- services/dynamic-group.service.ts
-column dynamic_group_rules.case_sensitive <- services/dynamic-group.service.ts
-column dynamic_group_rules.created_by <- services/dynamic-group.service.ts
-column dynamic_group_rules.field <- services/dynamic-group.service.ts
-column dynamic_group_rules.include_nested <- services/dynamic-group.service.ts
 column helpdesk_tickets.assigned_at <- services/helpdesk.service.ts
 column helpdesk_tickets.assigned_by <- services/helpdesk.service.ts
 column helpdesk_tickets.google_message_id <- services/helpdesk.service.ts
@@ -66,8 +55,6 @@ column organizations.company_logo_url_400 <- services/photo.service.ts
 column organizations.company_logo_url_50 <- services/photo.service.ts
 column public_assets.is_company_logo <- services/photo.service.ts
 column public_assets.is_profile_photo <- services/photo.service.ts
-column signature_permissions.notes <- services/signature-permissions.service.ts
-column signature_permissions.permission_level <- services/signature-permissions.service.ts
 table default_custom_fields <- services/custom-fields.service.ts
 table groups <- scripts/purge-google-workspace.ts
 table gw_cached_groups <- scripts/purge-google-workspace.ts
@@ -83,7 +70,6 @@ table microsoft_config <- knowledge/tools/query-data.tool.ts
 table microsoft_groups <- knowledge/tools/query-data.tool.ts
 table microsoft_users <- knowledge/tools/query-data.tool.ts
 table organization_tracking_summary <- services/user-tracking.service.ts
-table signature_permission_audit <- services/signature-permissions.service.ts
 table sync_logs <- services/telemetry.service.ts
 table template_campaigns <- routes/signatures.routes.ts
 table template_types <- routes/signatures.routes.ts
