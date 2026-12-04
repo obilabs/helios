@@ -50,6 +50,23 @@ function raw(): CassetteEntry[] {
 }
 
 describe('cassette anonymiser', () => {
+  it("keeps Google's fixed words where ids go, in queries, paths and bodies", () => {
+    const entries: CassetteEntry[] = [
+      { seq: 1, t: '', method: 'GET', host: 'admin.googleapis.com', path: 'admin/directory/v1/users',
+        query: { customer: 'my_customer' }, body: null, status: 200, headers: {}, data: { users: [] } },
+      { seq: 2, t: '', method: 'GET', host: 'admin.googleapis.com', path: 'admin/directory/v1/customer/my_customer/domains',
+        query: null, body: null, status: 200, headers: {}, data: { domains: [] } },
+      { seq: 3, t: '', method: 'DELETE', host: 'www.googleapis.com', path: 'drive/v3/files/1AbCdEfGh2IjKlMnOp/permissions/anyoneWithLink',
+        query: null, body: { permissionId: 'anyoneWithLink', fileId: '1AbCdEfGh2IjKlMnOp' }, status: 204, headers: {}, data: null },
+    ];
+    const out = new CassetteAnonymizer(options).entries(entries);
+    expect(out[0].query?.customer).toBe('my_customer');
+    expect(out[1].path).toBe('admin/directory/v1/customer/my_customer/domains');
+    expect(out[2].path).toMatch(/\/permissions\/anyoneWithLink$/);
+    expect(out[2].path).not.toContain('1AbCdEfGh2IjKlMnOp');
+    expect((out[2].body as any).permissionId).toBe('anyoneWithLink');
+  });
+
   it('finds the real data in a raw recording', () => {
     const leaks = findLeaks(raw());
     expect(leaks.length).toBeGreaterThan(0);

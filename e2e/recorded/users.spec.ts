@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import type { Locator, Page } from '@playwright/test';
 import { test, expect, signIn } from './fixtures';
 import { BASE_URL, DOMAIN, PERSONAS } from './env';
+import { deleteInGoogle, findPersonRow as findRow, pickOption } from './helpers';
 
 // A joiner and a leaver, end to end, leaving the tenant as it was: the person is
 // created in Google, suspended and restored, offboarded (Drive to a colleague),
@@ -12,26 +12,7 @@ import { BASE_URL, DOMAIN, PERSONAS } from './env';
 const PERSON = { first: 'Suite', last: 'Person', local: process.env.E2E_PERSON_LOCAL || 'suite.person' };
 const TEMPLATE = 'E2E leaver';
 
-async function pickOption(combo: Locator, text: string): Promise<void> {
-  const value = await combo.evaluate(
-    (el: HTMLSelectElement, t: string) => [...el.options].find((o) => o.text.includes(t))?.value ?? '',
-    text,
-  );
-  expect(value, `an option containing ${text}`).not.toBe('');
-  await combo.selectOption(value);
-}
-
-async function findPersonRow(page: Page, tab?: RegExp): Promise<Locator> {
-  const row = page.getByRole('row', { name: new RegExp(`${PERSON.local.replace('.', '[.]')}@`) });
-  // A status change can take a moment to show; look again with a fresh load.
-  await expect(async () => {
-    await page.goto(`${BASE_URL}/admin/users`);
-    if (tab) await page.getByRole('button', { name: tab }).click();
-    await page.getByRole('textbox', { name: 'Search', exact: true }).fill(PERSON.local);
-    await expect(row).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 90_000 });
-  return row;
-}
+const findPersonRow = (page: Parameters<typeof findRow>[0], tab?: RegExp) => findRow(page, PERSON.local, tab);
 
 test('creating an offboarding template', async ({ page }) => {
   await signIn(page);
@@ -82,9 +63,8 @@ test('a joiner and leaver: add in Google, suspend, restore, offboard, delete in 
   await page.getByRole('button', { name: 'Suspend', exact: true }).last().click();
   row = await findPersonRow(page, /^Suspended [(]/);
   await row.locator('.btn-ellipsis').click();
+  // Restore acts at once (no confirm step); the menu closes when it is done.
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  const confirmRestore = page.getByRole('button', { name: 'Restore', exact: true }).last();
-  if (await confirmRestore.isVisible().catch(() => false)) await confirmRestore.click();
   row = await findPersonRow(page, /^Active [(]/);
 
   // Leaver: the offboarding wizard with the recorded template.
@@ -102,10 +82,5 @@ test('a joiner and leaver: add in Google, suspend, restore, offboard, delete in 
   await expect(page.getByText(/\d+ completed, 0 failed/)).toBeVisible();
 
   // Delete in Google, which releases the licence.
-  row = await findPersonRow(page, /^Suspended [(]/);
-  await row.locator('.btn-ellipsis').click();
-  await page.getByRole('button', { name: 'Delete...' }).click();
-  await page.getByText('Delete in Google (recommended)').click();
-  await page.getByRole('button', { name: 'Confirm Delete' }).click();
-  row = await findPersonRow(page, /^Deleted [(]/);
+  await deleteInGoogle(page, PERSON.local, /^Suspended [(]/);
 });

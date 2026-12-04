@@ -43,6 +43,10 @@ const ID_KEYS = new Set([
   'resourceEmail', 'buildingId', 'ownerId', 'lastModifyingUserId', 'deviceId', 'etag', 'nextPageToken',
   'pageToken', 'nextSyncToken', 'startPageToken', 'newStartPageToken', 'channelId',
 ]);
+// Google's own fixed words that sit where ids go (`customer=my_customer`,
+// `users/me`, the `anyoneWithLink` permission). They are not tenant data, and
+// Helios sends them literally, so they must stay as they are.
+const GOOGLE_KEYWORDS = new Set(['my_customer', 'me', 'root', 'anyoneWithLink']);
 const BINARY_KEY = /^(photoData|thumbnailLink|iconLink|webContentLink|raw)$/i;
 const PHONE_KEY = /^(phone|phones|phoneNumber|value)$/i;
 const EMAIL = /([A-Za-z0-9._%+-]+)(@|%40)([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
@@ -99,6 +103,7 @@ export class CassetteAnonymizer {
   }
 
   private stableId(value: string): string {
+    if (GOOGLE_KEYWORDS.has(value)) return value;
     const hit = this.ids.get(value);
     if (hit) return hit;
     const n = this.ids.size + 1;

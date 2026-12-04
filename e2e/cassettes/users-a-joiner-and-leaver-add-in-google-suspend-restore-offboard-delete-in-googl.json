@@ -5,10 +5,103 @@
       "seq": 1,
       "t": "",
       "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 2,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "trashed = false",
+        "supportsAllDrives": "true",
+        "includeItemsFromAllDrives": "true",
+        "corpora": "allDrives",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": [
+          {
+            "mimeType": "image/png",
+            "owners": [
+              {
+                "displayName": "Admin Person",
+                "kind": "drive#user",
+                "me": true,
+                "permissionId": "10000000000000000081",
+                "emailAddress": "user6@corp.example.test",
+                "photoLink": "https://example.invalid/photo"
+              }
+            ],
+            "webViewLink": "https://drive.google.com/file/d/11AzPWpP-gDxN-4o69ShP9W99I70CcdKv/view?usp=drivesdk",
+            "permissions": [
+              {
+                "id": "10000000000000000081",
+                "type": "user",
+                "emailAddress": "user6@corp.example.test",
+                "role": "owner"
+              }
+            ],
+            "id": "id000082",
+            "name": "signature-logo.png"
+          },
+          {
+            "mimeType": "image/png",
+            "owners": [
+              {
+                "displayName": "Admin Person",
+                "kind": "drive#user",
+                "me": true,
+                "permissionId": "10000000000000000081",
+                "emailAddress": "user6@corp.example.test",
+                "photoLink": "https://example.invalid/photo"
+              }
+            ],
+            "webViewLink": "https://drive.google.com/file/d/1dZfUzrjMp5pbvzWpr4jLgusWx8zkGe34/view?usp=drivesdk",
+            "permissions": [
+              {
+                "id": "10000000000000000081",
+                "type": "user",
+                "emailAddress": "user6@corp.example.test",
+                "role": "owner"
+              }
+            ],
+            "id": "id000083",
+            "name": "public-link-test.png"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 3,
+      "t": "",
+      "method": "GET",
       "host": "licensing.googleapis.com",
       "path": "apps/licensing/v1/product/Google-Apps/users",
       "query": {
-        "customerId": "id000121",
+        "customerId": "id000107",
         "maxResults": "1000"
       },
       "body": null,
@@ -18,7 +111,7 @@
       },
       "data": {
         "kind": "licensing#licenseAssignmentList",
-        "etag": "id000102",
+        "etag": "id000093",
         "items": [
           {
             "kind": "licensing#licenseAssignment",
@@ -104,13 +197,13 @@
       }
     },
     {
-      "seq": 2,
+      "seq": 4,
       "t": "",
       "method": "GET",
       "host": "licensing.googleapis.com",
       "path": "apps/licensing/v1/product/101031/users",
       "query": {
-        "customerId": "id000121",
+        "customerId": "id000107",
         "maxResults": "1000"
       },
       "body": null,
@@ -120,18 +213,18 @@
       },
       "data": {
         "kind": "licensing#licenseAssignmentList",
-        "etag": "id000103",
+        "etag": "id000077",
         "items": []
       }
     },
     {
-      "seq": 3,
+      "seq": 5,
       "t": "",
       "method": "GET",
       "host": "licensing.googleapis.com",
       "path": "apps/licensing/v1/product/101034/users",
       "query": {
-        "customerId": "id000121",
+        "customerId": "id000107",
         "maxResults": "1000"
       },
       "body": null,
@@ -141,12 +234,12 @@
       },
       "data": {
         "kind": "licensing#licenseAssignmentList",
-        "etag": "id000103",
+        "etag": "id000077",
         "items": []
       }
     },
     {
-      "seq": 4,
+      "seq": 6,
       "t": "",
       "method": "POST",
       "host": "admin.googleapis.com",
@@ -168,8 +261,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000105",
+        "id": "100000000000000000094",
+        "etag": "id000095",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -177,7 +270,7 @@
         },
         "isAdmin": false,
         "isDelegatedAdmin": false,
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "changePasswordAtNextLogin": true,
         "customerId": "id000004",
         "orgUnitPath": "/",
@@ -185,11 +278,11 @@
       }
     },
     {
-      "seq": 5,
+      "seq": 7,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
+      "path": "admin/directory/v1/users/100000000000000000094",
       "query": {
         "projection": "basic"
       },
@@ -200,8 +293,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000106",
+        "id": "100000000000000000094",
+        "etag": "id000096",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -211,7 +304,7 @@
         "isAdmin": false,
         "isDelegatedAdmin": false,
         "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "agreedToTerms": false,
         "suspended": false,
         "archived": false,
@@ -223,7 +316,7 @@
             "primary": true
           },
           {
-            "address": "user39@outside.example.com"
+            "address": "user40@outside.example.com"
           }
         ],
         "languages": [
@@ -233,7 +326,7 @@
           }
         ],
         "nonEditableAliases": [
-          "user39@outside.example.com"
+          "user40@outside.example.com"
         ],
         "customerId": "id000004",
         "orgUnitPath": "/",
@@ -245,11 +338,11 @@
       }
     },
     {
-      "seq": 6,
+      "seq": 8,
       "t": "",
       "method": "PUT",
       "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
+      "path": "admin/directory/v1/users/100000000000000000094",
       "query": null,
       "body": {
         "suspended": true
@@ -260,8 +353,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000107",
+        "id": "100000000000000000094",
+        "etag": "id000097",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -271,7 +364,7 @@
         "isAdmin": false,
         "isDelegatedAdmin": false,
         "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "agreedToTerms": false,
         "suspended": true,
         "suspensionReason": "ADMIN",
@@ -284,135 +377,135 @@
             "primary": true
           },
           {
-            "address": "user39@outside.example.com"
+            "address": "user40@outside.example.com"
           }
         ],
         "nonEditableAliases": [
-          "user39@outside.example.com"
+          "user40@outside.example.com"
         ],
         "customerId": "id000004",
         "orgUnitPath": "/",
         "isMailboxSetup": true,
         "includeInGlobalAddressList": true,
         "thumbnailPhotoUrl": "https://example.invalid/photo",
-        "thumbnailPhotoEtag": "\"PXiExWBsMG53MyMIRkh7_qwb0o-xdbDTz3WZfuW44h8/i9HI1nb2dlOiWwqHvOz-in0XM9g\"",
-        "recoveryEmail": ""
-      }
-    },
-    {
-      "seq": 7,
-      "t": "",
-      "method": "PUT",
-      "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
-      "query": null,
-      "body": {
-        "suspended": false
-      },
-      "status": 200,
-      "headers": {
-        "content-type": "application/json; charset=UTF-8"
-      },
-      "data": {
-        "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000108",
-        "primaryEmail": "suite.person@corp.example.test",
-        "name": {
-          "givenName": "Suite",
-          "familyName": "Person",
-          "fullName": "Suite Person"
-        },
-        "isAdmin": false,
-        "isDelegatedAdmin": false,
-        "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
-        "agreedToTerms": false,
-        "suspended": false,
-        "archived": false,
-        "changePasswordAtNextLogin": true,
-        "ipWhitelisted": false,
-        "emails": [
-          {
-            "address": "suite.person@corp.example.test",
-            "primary": true
-          },
-          {
-            "address": "user39@outside.example.com"
-          }
-        ],
-        "nonEditableAliases": [
-          "user39@outside.example.com"
-        ],
-        "customerId": "id000004",
-        "orgUnitPath": "/",
-        "isMailboxSetup": true,
-        "includeInGlobalAddressList": true,
-        "thumbnailPhotoUrl": "https://example.invalid/photo",
-        "thumbnailPhotoEtag": "\"PXiExWBsMG53MyMIRkh7_qwb0o-xdbDTz3WZfuW44h8/i9HI1nb2dlOiWwqHvOz-in0XM9g\"",
-        "recoveryEmail": ""
-      }
-    },
-    {
-      "seq": 8,
-      "t": "",
-      "method": "PUT",
-      "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
-      "query": null,
-      "body": {
-        "suspended": false
-      },
-      "status": 200,
-      "headers": {
-        "content-type": "application/json; charset=UTF-8"
-      },
-      "data": {
-        "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000109",
-        "primaryEmail": "suite.person@corp.example.test",
-        "name": {
-          "givenName": "Suite",
-          "familyName": "Person",
-          "fullName": "Suite Person"
-        },
-        "isAdmin": false,
-        "isDelegatedAdmin": false,
-        "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
-        "agreedToTerms": false,
-        "suspended": false,
-        "archived": false,
-        "changePasswordAtNextLogin": true,
-        "ipWhitelisted": false,
-        "emails": [
-          {
-            "address": "suite.person@corp.example.test",
-            "primary": true
-          },
-          {
-            "address": "user39@outside.example.com"
-          }
-        ],
-        "nonEditableAliases": [
-          "user39@outside.example.com"
-        ],
-        "customerId": "id000004",
-        "orgUnitPath": "/",
-        "isMailboxSetup": true,
-        "includeInGlobalAddressList": true,
-        "thumbnailPhotoUrl": "https://example.invalid/photo",
-        "thumbnailPhotoEtag": "\"5OupEEIMQWDJg6REZGmslwpkmuVWNd1XU3J-8It_ddI/i9HI1nb2dlOiWwqHvOz-in0XM9g\"",
+        "thumbnailPhotoEtag": "\"PXiExWBsMG53MyMIRkh7_qwb0o-xdbDTz3WZfuW44h8/nHVLL-av-wcCOr3onnclDLhyVTs\"",
         "recoveryEmail": ""
       }
     },
     {
       "seq": 9,
       "t": "",
+      "method": "PUT",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/users/100000000000000000094",
+      "query": null,
+      "body": {
+        "suspended": false
+      },
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#user",
+        "id": "100000000000000000094",
+        "etag": "id000098",
+        "primaryEmail": "suite.person@corp.example.test",
+        "name": {
+          "givenName": "Suite",
+          "familyName": "Person",
+          "fullName": "Suite Person"
+        },
+        "isAdmin": false,
+        "isDelegatedAdmin": false,
+        "lastLoginTime": "1970-01-01T00:00:00.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
+        "agreedToTerms": false,
+        "suspended": false,
+        "archived": false,
+        "changePasswordAtNextLogin": true,
+        "ipWhitelisted": false,
+        "emails": [
+          {
+            "address": "suite.person@corp.example.test",
+            "primary": true
+          },
+          {
+            "address": "user40@outside.example.com"
+          }
+        ],
+        "nonEditableAliases": [
+          "user40@outside.example.com"
+        ],
+        "customerId": "id000004",
+        "orgUnitPath": "/",
+        "isMailboxSetup": true,
+        "includeInGlobalAddressList": true,
+        "thumbnailPhotoUrl": "https://example.invalid/photo",
+        "thumbnailPhotoEtag": "\"PXiExWBsMG53MyMIRkh7_qwb0o-xdbDTz3WZfuW44h8/nHVLL-av-wcCOr3onnclDLhyVTs\"",
+        "recoveryEmail": ""
+      }
+    },
+    {
+      "seq": 10,
+      "t": "",
+      "method": "PUT",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/users/100000000000000000094",
+      "query": null,
+      "body": {
+        "suspended": false
+      },
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#user",
+        "id": "100000000000000000094",
+        "etag": "id000098",
+        "primaryEmail": "suite.person@corp.example.test",
+        "name": {
+          "givenName": "Suite",
+          "familyName": "Person",
+          "fullName": "Suite Person"
+        },
+        "isAdmin": false,
+        "isDelegatedAdmin": false,
+        "lastLoginTime": "1970-01-01T00:00:00.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
+        "agreedToTerms": false,
+        "suspended": false,
+        "archived": false,
+        "changePasswordAtNextLogin": true,
+        "ipWhitelisted": false,
+        "emails": [
+          {
+            "address": "suite.person@corp.example.test",
+            "primary": true
+          },
+          {
+            "address": "user40@outside.example.com"
+          }
+        ],
+        "nonEditableAliases": [
+          "user40@outside.example.com"
+        ],
+        "customerId": "id000004",
+        "orgUnitPath": "/",
+        "isMailboxSetup": true,
+        "includeInGlobalAddressList": true,
+        "thumbnailPhotoUrl": "https://example.invalid/photo",
+        "thumbnailPhotoEtag": "\"PXiExWBsMG53MyMIRkh7_qwb0o-xdbDTz3WZfuW44h8/nHVLL-av-wcCOr3onnclDLhyVTs\"",
+        "recoveryEmail": ""
+      }
+    },
+    {
+      "seq": 11,
+      "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
+      "path": "admin/directory/v1/users/100000000000000000094",
       "query": {
         "projection": "full"
       },
@@ -423,8 +516,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000110",
+        "id": "100000000000000000094",
+        "etag": "id000096",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -434,7 +527,7 @@
         "isAdmin": false,
         "isDelegatedAdmin": false,
         "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "agreedToTerms": false,
         "suspended": false,
         "archived": false,
@@ -446,7 +539,7 @@
             "primary": true
           },
           {
-            "address": "user39@outside.example.com"
+            "address": "user40@outside.example.com"
           }
         ],
         "languages": [
@@ -456,7 +549,7 @@
           }
         ],
         "nonEditableAliases": [
-          "user39@outside.example.com"
+          "user40@outside.example.com"
         ],
         "customerId": "id000004",
         "orgUnitPath": "/",
@@ -468,13 +561,13 @@
       }
     },
     {
-      "seq": 10,
+      "seq": 12,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
       "path": "admin/directory/v1/groups",
       "query": {
-        "userKey": "100000000000000000104"
+        "userKey": "100000000000000000094"
       },
       "body": null,
       "status": 200,
@@ -487,13 +580,13 @@
       }
     },
     {
-      "seq": 11,
+      "seq": 13,
       "t": "",
       "method": "GET",
       "host": "licensing.googleapis.com",
       "path": "apps/licensing/v1/product/Google-Apps/users",
       "query": {
-        "customerId": "id000121",
+        "customerId": "id000107",
         "maxResults": "1000"
       },
       "body": null,
@@ -503,7 +596,7 @@
       },
       "data": {
         "kind": "licensing#licenseAssignmentList",
-        "etag": "id000111",
+        "etag": "id000099",
         "items": [
           {
             "kind": "licensing#licenseAssignment",
@@ -531,16 +624,6 @@
             "productId": "Google-Apps",
             "userId": "user6@corp.example.test",
             "selfLink": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020025/user/user6@corp.example.test",
-            "skuId": "1010020025",
-            "skuName": "Google Workspace Business Plus",
-            "productName": "Google Workspace"
-          },
-          {
-            "kind": "licensing#licenseAssignment",
-            "etags": "\"-w7NlY4x90Ui873vNysEzojZ7ad68Ow9QIOCrKpC0J8/OvsuHzZjs_mG0Om3yt_fbAV6Dok\"",
-            "productId": "Google-Apps",
-            "userId": "suite.person@corp.example.test",
-            "selfLink": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020025/user/suite.person@corp.example.test",
             "skuId": "1010020025",
             "skuName": "Google Workspace Business Plus",
             "productName": "Google Workspace"
@@ -587,6 +670,16 @@
           },
           {
             "kind": "licensing#licenseAssignment",
+            "etags": "\"-w7NlY4x90Ui873vNysEzojZ7ad68Ow9QIOCrKpC0J8/OvsuHzZjs_mG0Om3yt_fbAV6Dok\"",
+            "productId": "Google-Apps",
+            "userId": "suite.person@corp.example.test",
+            "selfLink": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020025/user/suite.person@corp.example.test",
+            "skuId": "1010020025",
+            "skuName": "Google Workspace Business Plus",
+            "productName": "Google Workspace"
+          },
+          {
+            "kind": "licensing#licenseAssignment",
             "etags": "\"-w7NlY4x90Ui873vNysEzojZ7ad68Ow9QIOCrKpC0J8/r5093qhovaCcFzahkbbEThhh-KU\"",
             "productId": "Google-Apps",
             "userId": "leah.novak@corp.example.test",
@@ -599,13 +692,13 @@
       }
     },
     {
-      "seq": 12,
+      "seq": 14,
       "t": "",
       "method": "GET",
       "host": "licensing.googleapis.com",
       "path": "apps/licensing/v1/product/101031/users",
       "query": {
-        "customerId": "id000121",
+        "customerId": "id000107",
         "maxResults": "1000"
       },
       "body": null,
@@ -615,12 +708,12 @@
       },
       "data": {
         "kind": "licensing#licenseAssignmentList",
-        "etag": "id000103",
+        "etag": "id000077",
         "items": []
       }
     },
     {
-      "seq": 13,
+      "seq": 15,
       "t": "",
       "method": "GET",
       "host": "gmail.googleapis.com",
@@ -636,7 +729,7 @@
       }
     },
     {
-      "seq": 14,
+      "seq": 16,
       "t": "",
       "method": "GET",
       "host": "gmail.googleapis.com",
@@ -655,35 +748,35 @@
       }
     },
     {
-      "seq": 15,
-      "t": "",
-      "method": "GET",
-      "host": "gmail.googleapis.com",
-      "path": "gmail/v1/users/me/settings/delegates",
-      "query": null,
-      "body": null,
-      "status": 204,
-      "headers": {
-        "content-type": "application/json; charset=UTF-8"
-      },
-      "data": null
-    },
-    {
-      "seq": 16,
-      "t": "",
-      "method": "GET",
-      "host": "gmail.googleapis.com",
-      "path": "gmail/v1/users/me/settings/delegates",
-      "query": null,
-      "body": null,
-      "status": 204,
-      "headers": {
-        "content-type": "application/json; charset=UTF-8"
-      },
-      "data": null
-    },
-    {
       "seq": 17,
+      "t": "",
+      "method": "GET",
+      "host": "gmail.googleapis.com",
+      "path": "gmail/v1/users/me/settings/delegates",
+      "query": null,
+      "body": null,
+      "status": 204,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": null
+    },
+    {
+      "seq": 18,
+      "t": "",
+      "method": "GET",
+      "host": "gmail.googleapis.com",
+      "path": "gmail/v1/users/me/settings/delegates",
+      "query": null,
+      "body": null,
+      "status": 204,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": null
+    },
+    {
+      "seq": 19,
       "t": "",
       "method": "GET",
       "host": "gmail.googleapis.com",
@@ -708,7 +801,65 @@
       }
     },
     {
-      "seq": 18,
+      "seq": 20,
+      "t": "",
+      "method": "GET",
+      "host": "admin.googleapis.com",
+      "path": "admin/directory/v1/users/suite.person%40corp.example.test",
+      "query": null,
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "kind": "admin#directory#user",
+        "id": "100000000000000000094",
+        "etag": "id000096",
+        "primaryEmail": "suite.person@corp.example.test",
+        "name": {
+          "givenName": "Suite",
+          "familyName": "Person",
+          "fullName": "Suite Person"
+        },
+        "isAdmin": false,
+        "isDelegatedAdmin": false,
+        "lastLoginTime": "1970-01-01T00:00:00.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
+        "agreedToTerms": false,
+        "suspended": false,
+        "archived": false,
+        "changePasswordAtNextLogin": true,
+        "ipWhitelisted": false,
+        "emails": [
+          {
+            "address": "suite.person@corp.example.test",
+            "primary": true
+          },
+          {
+            "address": "user40@outside.example.com"
+          }
+        ],
+        "languages": [
+          {
+            "languageCode": "en-GB",
+            "preference": "preferred"
+          }
+        ],
+        "nonEditableAliases": [
+          "user40@outside.example.com"
+        ],
+        "customerId": "id000004",
+        "orgUnitPath": "/",
+        "isMailboxSetup": true,
+        "isEnrolledIn2Sv": false,
+        "isEnforcedIn2Sv": false,
+        "includeInGlobalAddressList": true,
+        "isGuestUser": false
+      }
+    },
+    {
+      "seq": 21,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
@@ -773,72 +924,14 @@
       }
     },
     {
-      "seq": 19,
-      "t": "",
-      "method": "GET",
-      "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/suite.person%40corp.example.test",
-      "query": null,
-      "body": null,
-      "status": 200,
-      "headers": {
-        "content-type": "application/json; charset=UTF-8"
-      },
-      "data": {
-        "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000106",
-        "primaryEmail": "suite.person@corp.example.test",
-        "name": {
-          "givenName": "Suite",
-          "familyName": "Person",
-          "fullName": "Suite Person"
-        },
-        "isAdmin": false,
-        "isDelegatedAdmin": false,
-        "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
-        "agreedToTerms": false,
-        "suspended": false,
-        "archived": false,
-        "changePasswordAtNextLogin": true,
-        "ipWhitelisted": false,
-        "emails": [
-          {
-            "address": "suite.person@corp.example.test",
-            "primary": true
-          },
-          {
-            "address": "user39@outside.example.com"
-          }
-        ],
-        "languages": [
-          {
-            "languageCode": "en-GB",
-            "preference": "preferred"
-          }
-        ],
-        "nonEditableAliases": [
-          "user39@outside.example.com"
-        ],
-        "customerId": "id000004",
-        "orgUnitPath": "/",
-        "isMailboxSetup": true,
-        "isEnrolledIn2Sv": false,
-        "isEnforcedIn2Sv": false,
-        "includeInGlobalAddressList": true,
-        "isGuestUser": false
-      }
-    },
-    {
-      "seq": 20,
+      "seq": 22,
       "t": "",
       "method": "POST",
       "host": "admin.googleapis.com",
       "path": "admin/datatransfer/v1/transfers",
       "query": null,
       "body": {
-        "oldOwnerUserId": "100000000000000000104",
+        "oldOwnerUserId": "100000000000000000094",
         "newOwnerUserId": "100000000000000000009",
         "applicationDataTransfers": [
           {
@@ -861,9 +954,9 @@
       },
       "data": {
         "kind": "admin#datatransfer#DataTransfer",
-        "etag": "id000112",
-        "id": "id000113",
-        "oldOwnerUserId": "100000000000000000104",
+        "etag": "id000100",
+        "id": "id000101",
+        "oldOwnerUserId": "100000000000000000094",
         "newOwnerUserId": "100000000000000000009",
         "applicationDataTransfers": [
           {
@@ -881,15 +974,15 @@
           }
         ],
         "overallTransferStatusCode": "inProgress",
-        "requestTime": "2026-12-03T20:18:37.874Z"
+        "requestTime": "2026-12-04T14:43:41.841Z"
       }
     },
     {
-      "seq": 21,
+      "seq": 23,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
-      "path": "admin/datatransfer/v1/transfers/id000113",
+      "path": "admin/datatransfer/v1/transfers/id000101",
       "query": null,
       "body": null,
       "status": 200,
@@ -898,9 +991,9 @@
       },
       "data": {
         "kind": "admin#datatransfer#DataTransfer",
-        "etag": "id000114",
-        "id": "id000113",
-        "oldOwnerUserId": "100000000000000000104",
+        "etag": "id000100",
+        "id": "id000101",
+        "oldOwnerUserId": "100000000000000000094",
         "newOwnerUserId": "100000000000000000009",
         "applicationDataTransfers": [
           {
@@ -918,15 +1011,15 @@
           }
         ],
         "overallTransferStatusCode": "inProgress",
-        "requestTime": "2026-12-03T20:18:37.874Z"
+        "requestTime": "2026-12-04T14:43:41.841Z"
       }
     },
     {
-      "seq": 22,
+      "seq": 24,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
-      "path": "admin/datatransfer/v1/transfers/id000113",
+      "path": "admin/datatransfer/v1/transfers/id000101",
       "query": null,
       "body": null,
       "status": 200,
@@ -935,9 +1028,9 @@
       },
       "data": {
         "kind": "admin#datatransfer#DataTransfer",
-        "etag": "id000115",
-        "id": "id000113",
-        "oldOwnerUserId": "100000000000000000104",
+        "etag": "id000102",
+        "id": "id000101",
+        "oldOwnerUserId": "100000000000000000094",
         "newOwnerUserId": "100000000000000000009",
         "applicationDataTransfers": [
           {
@@ -955,11 +1048,11 @@
           }
         ],
         "overallTransferStatusCode": "completed",
-        "requestTime": "2026-12-03T20:18:37.874Z"
+        "requestTime": "2026-12-04T14:43:41.841Z"
       }
     },
     {
-      "seq": 23,
+      "seq": 25,
       "t": "",
       "method": "PUT",
       "host": "gmail.googleapis.com",
@@ -982,13 +1075,13 @@
       }
     },
     {
-      "seq": 24,
+      "seq": 26,
       "t": "",
       "method": "GET",
       "host": "www.googleapis.com",
       "path": "calendar/v3/calendars/suite.person%40corp.example.test/events",
       "query": {
-        "timeMin": "2026-12-03T20:18:45.298Z",
+        "timeMin": "2026-12-04T14:43:47.963Z",
         "singleEvents": "false",
         "maxResults": "250"
       },
@@ -999,10 +1092,10 @@
       },
       "data": {
         "kind": "calendar#events",
-        "etag": "id000116",
+        "etag": "id000103",
         "summary": "suite.person@corp.example.test",
         "description": "",
-        "updated": "2026-12-03T20:18:46.347Z",
+        "updated": "2026-12-04T14:43:48.900Z",
         "timeZone": "UTC",
         "accessRole": "owner",
         "defaultReminders": [
@@ -1011,12 +1104,12 @@
             "minutes": 10
           }
         ],
-        "nextSyncToken": "id000117",
+        "nextSyncToken": "id000104",
         "items": []
       }
     },
     {
-      "seq": 25,
+      "seq": 27,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
@@ -1035,7 +1128,7 @@
       }
     },
     {
-      "seq": 26,
+      "seq": 28,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
@@ -1048,11 +1141,11 @@
       },
       "data": {
         "kind": "admin#directory#tokenList",
-        "etag": "id000118"
+        "etag": "id000105"
       }
     },
     {
-      "seq": 27,
+      "seq": 29,
       "t": "",
       "method": "POST",
       "host": "admin.googleapis.com",
@@ -1066,7 +1159,7 @@
       "data": null
     },
     {
-      "seq": 28,
+      "seq": 30,
       "t": "",
       "method": "PUT",
       "host": "admin.googleapis.com",
@@ -1082,8 +1175,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000109",
+        "id": "100000000000000000094",
+        "etag": "id000098",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -1093,7 +1186,7 @@
         "isAdmin": false,
         "isDelegatedAdmin": false,
         "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "agreedToTerms": false,
         "suspended": false,
         "archived": false,
@@ -1105,23 +1198,23 @@
             "primary": true
           },
           {
-            "address": "user39@outside.example.com"
+            "address": "user40@outside.example.com"
           }
         ],
         "nonEditableAliases": [
-          "user39@outside.example.com"
+          "user40@outside.example.com"
         ],
         "customerId": "id000004",
         "orgUnitPath": "/",
         "isMailboxSetup": true,
         "includeInGlobalAddressList": true,
         "thumbnailPhotoUrl": "https://example.invalid/photo",
-        "thumbnailPhotoEtag": "\"5OupEEIMQWDJg6REZGmslwpkmuVWNd1XU3J-8It_ddI/i9HI1nb2dlOiWwqHvOz-in0XM9g\"",
+        "thumbnailPhotoEtag": "\"PXiExWBsMG53MyMIRkh7_qwb0o-xdbDTz3WZfuW44h8/nHVLL-av-wcCOr3onnclDLhyVTs\"",
         "recoveryEmail": ""
       }
     },
     {
-      "seq": 29,
+      "seq": 31,
       "t": "",
       "method": "PUT",
       "host": "admin.googleapis.com",
@@ -1136,8 +1229,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000119",
+        "id": "100000000000000000094",
+        "etag": "id000097",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -1147,7 +1240,7 @@
         "isAdmin": false,
         "isDelegatedAdmin": false,
         "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "agreedToTerms": false,
         "suspended": true,
         "suspensionReason": "ADMIN",
@@ -1160,27 +1253,27 @@
             "primary": true
           },
           {
-            "address": "user39@outside.example.com"
+            "address": "user40@outside.example.com"
           }
         ],
         "nonEditableAliases": [
-          "user39@outside.example.com"
+          "user40@outside.example.com"
         ],
         "customerId": "id000004",
         "orgUnitPath": "/",
         "isMailboxSetup": true,
         "includeInGlobalAddressList": true,
         "thumbnailPhotoUrl": "https://example.invalid/photo",
-        "thumbnailPhotoEtag": "\"5OupEEIMQWDJg6REZGmslwpkmuVWNd1XU3J-8It_ddI/i9HI1nb2dlOiWwqHvOz-in0XM9g\"",
+        "thumbnailPhotoEtag": "\"PXiExWBsMG53MyMIRkh7_qwb0o-xdbDTz3WZfuW44h8/nHVLL-av-wcCOr3onnclDLhyVTs\"",
         "recoveryEmail": ""
       }
     },
     {
-      "seq": 30,
+      "seq": 32,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
+      "path": "admin/directory/v1/users/100000000000000000094",
       "query": {
         "projection": "full"
       },
@@ -1191,8 +1284,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000110",
+        "id": "100000000000000000094",
+        "etag": "id000106",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -1202,9 +1295,10 @@
         "isAdmin": false,
         "isDelegatedAdmin": false,
         "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "agreedToTerms": false,
-        "suspended": false,
+        "suspended": true,
+        "suspensionReason": "ADMIN",
         "archived": false,
         "changePasswordAtNextLogin": true,
         "ipWhitelisted": false,
@@ -1214,7 +1308,7 @@
             "primary": true
           },
           {
-            "address": "user39@outside.example.com"
+            "address": "user40@outside.example.com"
           }
         ],
         "languages": [
@@ -1224,7 +1318,7 @@
           }
         ],
         "nonEditableAliases": [
-          "user39@outside.example.com"
+          "user40@outside.example.com"
         ],
         "customerId": "id000004",
         "orgUnitPath": "/",
@@ -1232,17 +1326,18 @@
         "isEnrolledIn2Sv": false,
         "isEnforcedIn2Sv": false,
         "includeInGlobalAddressList": true,
-        "isGuestUser": false
+        "isGuestUser": false,
+        "suspensionTime": "2026-12-04T14:43:51.938Z"
       }
     },
     {
-      "seq": 31,
+      "seq": 33,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
       "path": "admin/directory/v1/groups",
       "query": {
-        "userKey": "100000000000000000104"
+        "userKey": "100000000000000000094"
       },
       "body": null,
       "status": 200,
@@ -1255,13 +1350,13 @@
       }
     },
     {
-      "seq": 32,
+      "seq": 34,
       "t": "",
       "method": "GET",
       "host": "licensing.googleapis.com",
       "path": "apps/licensing/v1/product/Google-Apps/users",
       "query": {
-        "customerId": "id000121",
+        "customerId": "id000107",
         "maxResults": "1000"
       },
       "body": null,
@@ -1271,7 +1366,7 @@
       },
       "data": {
         "kind": "licensing#licenseAssignmentList",
-        "etag": "id000111",
+        "etag": "id000099",
         "items": [
           {
             "kind": "licensing#licenseAssignment",
@@ -1299,16 +1394,6 @@
             "productId": "Google-Apps",
             "userId": "user6@corp.example.test",
             "selfLink": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020025/user/user6@corp.example.test",
-            "skuId": "1010020025",
-            "skuName": "Google Workspace Business Plus",
-            "productName": "Google Workspace"
-          },
-          {
-            "kind": "licensing#licenseAssignment",
-            "etags": "\"-w7NlY4x90Ui873vNysEzojZ7ad68Ow9QIOCrKpC0J8/OvsuHzZjs_mG0Om3yt_fbAV6Dok\"",
-            "productId": "Google-Apps",
-            "userId": "suite.person@corp.example.test",
-            "selfLink": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020025/user/suite.person@corp.example.test",
             "skuId": "1010020025",
             "skuName": "Google Workspace Business Plus",
             "productName": "Google Workspace"
@@ -1355,6 +1440,16 @@
           },
           {
             "kind": "licensing#licenseAssignment",
+            "etags": "\"-w7NlY4x90Ui873vNysEzojZ7ad68Ow9QIOCrKpC0J8/OvsuHzZjs_mG0Om3yt_fbAV6Dok\"",
+            "productId": "Google-Apps",
+            "userId": "suite.person@corp.example.test",
+            "selfLink": "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020025/user/suite.person@corp.example.test",
+            "skuId": "1010020025",
+            "skuName": "Google Workspace Business Plus",
+            "productName": "Google Workspace"
+          },
+          {
+            "kind": "licensing#licenseAssignment",
             "etags": "\"-w7NlY4x90Ui873vNysEzojZ7ad68Ow9QIOCrKpC0J8/r5093qhovaCcFzahkbbEThhh-KU\"",
             "productId": "Google-Apps",
             "userId": "leah.novak@corp.example.test",
@@ -1367,13 +1462,13 @@
       }
     },
     {
-      "seq": 33,
+      "seq": 35,
       "t": "",
       "method": "GET",
       "host": "licensing.googleapis.com",
       "path": "apps/licensing/v1/product/101031/users",
       "query": {
-        "customerId": "id000121",
+        "customerId": "id000107",
         "maxResults": "1000"
       },
       "body": null,
@@ -1383,12 +1478,12 @@
       },
       "data": {
         "kind": "licensing#licenseAssignmentList",
-        "etag": "id000103",
+        "etag": "id000077",
         "items": []
       }
     },
     {
-      "seq": 34,
+      "seq": 36,
       "t": "",
       "method": "GET",
       "host": "gmail.googleapis.com",
@@ -1404,7 +1499,7 @@
       }
     },
     {
-      "seq": 35,
+      "seq": 37,
       "t": "",
       "method": "GET",
       "host": "gmail.googleapis.com",
@@ -1423,35 +1518,35 @@
       }
     },
     {
-      "seq": 36,
-      "t": "",
-      "method": "GET",
-      "host": "gmail.googleapis.com",
-      "path": "gmail/v1/users/me/settings/delegates",
-      "query": null,
-      "body": null,
-      "status": 204,
-      "headers": {
-        "content-type": "application/json; charset=UTF-8"
-      },
-      "data": null
-    },
-    {
-      "seq": 37,
-      "t": "",
-      "method": "GET",
-      "host": "gmail.googleapis.com",
-      "path": "gmail/v1/users/me/settings/delegates",
-      "query": null,
-      "body": null,
-      "status": 204,
-      "headers": {
-        "content-type": "application/json; charset=UTF-8"
-      },
-      "data": null
-    },
-    {
       "seq": 38,
+      "t": "",
+      "method": "GET",
+      "host": "gmail.googleapis.com",
+      "path": "gmail/v1/users/me/settings/delegates",
+      "query": null,
+      "body": null,
+      "status": 204,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": null
+    },
+    {
+      "seq": 39,
+      "t": "",
+      "method": "GET",
+      "host": "gmail.googleapis.com",
+      "path": "gmail/v1/users/me/settings/delegates",
+      "query": null,
+      "body": null,
+      "status": 204,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": null
+    },
+    {
+      "seq": 40,
       "t": "",
       "method": "GET",
       "host": "gmail.googleapis.com",
@@ -1476,11 +1571,11 @@
       }
     },
     {
-      "seq": 39,
+      "seq": 41,
       "t": "",
       "method": "GET",
       "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
+      "path": "admin/directory/v1/users/100000000000000000094",
       "query": {
         "projection": "basic"
       },
@@ -1491,8 +1586,8 @@
       },
       "data": {
         "kind": "admin#directory#user",
-        "id": "100000000000000000104",
-        "etag": "id000110",
+        "id": "100000000000000000094",
+        "etag": "id000106",
         "primaryEmail": "suite.person@corp.example.test",
         "name": {
           "givenName": "Suite",
@@ -1502,9 +1597,10 @@
         "isAdmin": false,
         "isDelegatedAdmin": false,
         "lastLoginTime": "1970-01-01T00:00:00.000Z",
-        "creationTime": "2026-12-03T20:17:20.000Z",
+        "creationTime": "2026-12-04T14:42:28.000Z",
         "agreedToTerms": false,
-        "suspended": false,
+        "suspended": true,
+        "suspensionReason": "ADMIN",
         "archived": false,
         "changePasswordAtNextLogin": true,
         "ipWhitelisted": false,
@@ -1514,7 +1610,7 @@
             "primary": true
           },
           {
-            "address": "user39@outside.example.com"
+            "address": "user40@outside.example.com"
           }
         ],
         "languages": [
@@ -1524,7 +1620,7 @@
           }
         ],
         "nonEditableAliases": [
-          "user39@outside.example.com"
+          "user40@outside.example.com"
         ],
         "customerId": "id000004",
         "orgUnitPath": "/",
@@ -1532,15 +1628,16 @@
         "isEnrolledIn2Sv": false,
         "isEnforcedIn2Sv": false,
         "includeInGlobalAddressList": true,
-        "isGuestUser": false
+        "isGuestUser": false,
+        "suspensionTime": "2026-12-04T14:43:51.938Z"
       }
     },
     {
-      "seq": 40,
+      "seq": 42,
       "t": "",
       "method": "DELETE",
       "host": "admin.googleapis.com",
-      "path": "admin/directory/v1/users/100000000000000000104",
+      "path": "admin/directory/v1/users/100000000000000000094",
       "query": null,
       "body": null,
       "status": 204,

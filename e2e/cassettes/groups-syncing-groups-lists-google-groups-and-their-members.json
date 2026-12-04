@@ -8,7 +8,7 @@
       "host": "admin.googleapis.com",
       "path": "admin/directory/v1/groups",
       "query": {
-        "customer": "id000120",
+        "customer": "my_customer",
         "maxResults": "200"
       },
       "body": null,

@@ -6,20 +6,23 @@
       "t": "",
       "method": "GET",
       "host": "www.googleapis.com",
-      "path": "drive/v3/files",
-      "query": {
-        "q": "'me' in owners and trashed = false",
-        "corpora": "user",
-        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
-        "pageSize": "100"
-      },
+      "path": "drive/v3/files/id000092/permissions",
+      "query": {},
       "body": null,
       "status": 200,
       "headers": {
         "content-type": "application/json; charset=UTF-8"
       },
       "data": {
-        "files": []
+        "permissions": [
+          {
+            "id": "10000000000000000084",
+            "type": "user",
+            "kind": "drive#permission",
+            "role": "owner"
+          }
+        ],
+        "kind": "drive#permissionList"
       }
     },
     {
@@ -50,6 +53,231 @@
       "host": "www.googleapis.com",
       "path": "drive/v3/files",
       "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 4,
+      "t": "",
+      "method": "DELETE",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files/id000092",
+      "query": {},
+      "body": null,
+      "status": 204,
+      "headers": {
+        "content-type": "text/html"
+      },
+      "data": ""
+    },
+    {
+      "seq": 5,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 6,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": [
+          {
+            "mimeType": "application/vnd.google-apps.document",
+            "owners": [
+              {
+                "displayName": "Marcus Chen",
+                "kind": "drive#user",
+                "me": true,
+                "permissionId": "10000000000000000084",
+                "emailAddress": "marcus.chen@corp.example.test",
+                "photoLink": "https://example.invalid/photo"
+              }
+            ],
+            "webViewLink": "https://docs.google.com/document/d/1ye5y7qI63oEIR_wEWcVyCBHwCuNvkZLwsCJIXiExmXI/edit?usp=drivesdk",
+            "permissions": [
+              {
+                "id": "10000000000000000084",
+                "type": "user",
+                "emailAddress": "marcus.chen@corp.example.test",
+                "role": "owner"
+              },
+              {
+                "id": "10000000000000000085",
+                "type": "user",
+                "emailAddress": "",
+                "role": "writer"
+              }
+            ],
+            "id": "id000086",
+            "name": "Support playbook (Jordan)"
+          },
+          {
+            "mimeType": "application/vnd.google-apps.folder",
+            "owners": [
+              {
+                "displayName": "Marcus Chen",
+                "kind": "drive#user",
+                "me": true,
+                "permissionId": "10000000000000000084",
+                "emailAddress": "marcus.chen@corp.example.test",
+                "photoLink": "https://example.invalid/photo"
+              }
+            ],
+            "webViewLink": "https://drive.google.com/drive/folders/12zXzFEd3xnugXr-8x8umVhXykbk2CGv_",
+            "permissions": [
+              {
+                "id": "10000000000000000084",
+                "type": "user",
+                "emailAddress": "marcus.chen@corp.example.test",
+                "role": "owner"
+              }
+            ],
+            "id": "id000087",
+            "name": "user24@corp.example.test 2026-12-01T15:15:04.507Z"
+          },
+          {
+            "mimeType": "application/vnd.google-apps.document",
+            "owners": [
+              {
+                "displayName": "Marcus Chen",
+                "kind": "drive#user",
+                "me": true,
+                "permissionId": "10000000000000000084",
+                "emailAddress": "marcus.chen@corp.example.test",
+                "photoLink": "https://example.invalid/photo"
+              }
+            ],
+            "webViewLink": "https://docs.google.com/document/d/1HUm-NFlsJENYViXqNFO1w5yimX8ZviDZVoVtuOwstyU/edit?usp=drivesdk",
+            "permissions": [
+              {
+                "id": "10000000000000000084",
+                "type": "user",
+                "emailAddress": "marcus.chen@corp.example.test",
+                "role": "owner"
+              },
+              {
+                "id": "10000000000000000085",
+                "type": "user",
+                "emailAddress": "",
+                "role": "writer"
+              }
+            ],
+            "id": "id000088",
+            "name": "Customer escalations log (Jordan)"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 7,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 8,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 9,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
+        "q": "'me' in owners and trashed = false",
+        "corpora": "user",
+        "fields": "nextPageToken, files(id, name, mimeType, webViewLink, owners, permissions(id, type, role, emailAddress, domain, expirationTime))",
+        "pageSize": "100"
+      },
+      "body": null,
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=UTF-8"
+      },
+      "data": {
+        "files": []
+      }
+    },
+    {
+      "seq": 10,
+      "t": "",
+      "method": "GET",
+      "host": "www.googleapis.com",
+      "path": "drive/v3/files",
+      "query": {
         "q": "trashed = false",
         "supportsAllDrives": "true",
         "includeItemsFromAllDrives": "true",
@@ -71,7 +299,7 @@
                 "displayName": "Admin Person",
                 "kind": "drive#user",
                 "me": true,
-                "permissionId": "10000000000000000094",
+                "permissionId": "10000000000000000081",
                 "emailAddress": "user6@corp.example.test",
                 "photoLink": "https://example.invalid/photo"
               }
@@ -79,13 +307,13 @@
             "webViewLink": "https://drive.google.com/file/d/11AzPWpP-gDxN-4o69ShP9W99I70CcdKv/view?usp=drivesdk",
             "permissions": [
               {
-                "id": "10000000000000000094",
+                "id": "10000000000000000081",
                 "type": "user",
                 "emailAddress": "user6@corp.example.test",
                 "role": "owner"
               }
             ],
-            "id": "id000095",
+            "id": "id000082",
             "name": "signature-logo.png"
           },
           {
@@ -95,7 +323,7 @@
                 "displayName": "Admin Person",
                 "kind": "drive#user",
                 "me": true,
-                "permissionId": "10000000000000000094",
+                "permissionId": "10000000000000000081",
                 "emailAddress": "user6@corp.example.test",
                 "photoLink": "https://example.invalid/photo"
               }
@@ -103,13 +331,13 @@
             "webViewLink": "https://drive.google.com/file/d/1dZfUzrjMp5pbvzWpr4jLgusWx8zkGe34/view?usp=drivesdk",
             "permissions": [
               {
-                "id": "10000000000000000094",
+                "id": "10000000000000000081",
                 "type": "user",
                 "emailAddress": "user6@corp.example.test",
                 "role": "owner"
               }
             ],
-            "id": "id000096",
+            "id": "id000083",
             "name": "public-link-test.png"
           }
         ]

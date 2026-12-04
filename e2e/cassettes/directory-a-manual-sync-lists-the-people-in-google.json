@@ -8,7 +8,7 @@
       "host": "admin.googleapis.com",
       "path": "admin/directory/v1/users",
       "query": {
-        "customer": "id000120",
+        "customer": "my_customer",
         "maxResults": "500",
         "orderBy": "email",
         "showDeleted": "false",
