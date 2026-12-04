@@ -18,6 +18,7 @@ import { Request, Response, NextFunction } from 'express';
 import { db } from '../database/connection.js';
 import crypto from 'crypto';
 import { recordAuditWriteFailure } from '../lib/audit-write-failures.js';
+import { redactSensitiveData } from '../lib/audit-redaction.js';
 
 // Routes that should NOT be logged (health checks, static assets, etc.)
 const EXCLUDED_ROUTES = [
@@ -38,28 +39,7 @@ const SENSITIVE_BODY_ROUTES = [
   '/settings/email', // Email provider credentials (both /api and /api/v1)
 ];
 
-// Fields to always redact from request bodies
-const REDACTED_FIELDS = [
-  'password',
-  'passwordHash',
-  'password_hash',
-  'confirmPassword',
-  'confirm_password',
-  'currentPassword',
-  'newPassword',
-  'token',
-  'accessToken',
-  'refreshToken',
-  'access_token',
-  'refresh_token',
-  'serviceAccountKey',
-  'service_account_key',
-  'apiKey',
-  'api_key',
-  'secret',
-  'privateKey',
-  'private_key',
-];
+
 
 // Map HTTP methods and routes to semantic action names
 export function getActionName(method: string, path: string): string {
@@ -139,27 +119,6 @@ function getActionCategory(action: string): string {
   return 'data';
 }
 
-// Recursively redact sensitive fields
-export function redactSensitiveData(obj: any, depth = 0): any {
-  if (depth > 10) return '[MAX_DEPTH]';
-  if (obj === null || obj === undefined) return obj;
-  if (typeof obj !== 'object') return obj;
-
-  if (Array.isArray(obj)) {
-    return obj.map(item => redactSensitiveData(item, depth + 1));
-  }
-
-  // Object.fromEntries defines own properties, so a body key such as
-  // "__proto__" stays an ordinary key instead of changing the copy's prototype.
-  return Object.fromEntries(
-    Object.entries(obj).map(([key, value]) => {
-      if (REDACTED_FIELDS.some(field => key.toLowerCase().includes(field.toLowerCase()))) {
-        return [key, '[REDACTED]'];
-      }
-      return [key, typeof value === 'object' ? redactSensitiveData(value, depth + 1) : value];
-    })
-  );
-}
 
 
 /**
