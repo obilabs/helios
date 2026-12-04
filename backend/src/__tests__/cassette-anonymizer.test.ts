@@ -14,10 +14,10 @@ function raw(): CassetteEntry[] {
   return [
     {
       seq: 1, t: '2026-12-03T16:00:00.000Z', method: 'GET', host: 'admin.googleapis.com',
-      path: 'admin/directory/v1/users', query: { domain: REAL, pageToken: 'TOKEN-REAL-1' }, body: null, status: 200,
+      path: 'admin/directory/v1/users', query: { domain: REAL, pageToken: 'token-real-1' }, body: null, status: 200,
       headers: { 'content-type': 'application/json' },
       data: {
-        nextPageToken: 'TOKEN-REAL-2',
+        nextPageToken: 'token-real-2',
         users: [
           { id: '112233445566778899001', primaryEmail: `ava.lin@${REAL}`, name: { fullName: 'Ava Lin' }, customerId: 'C03abc9xy',
             thumbnailPhotoUrl: 'https://lh3.googleusercontent.com/a/real', lastLoginIp: '81.2.69.160', creationTime: '2026-11-24T10:00:00.000Z' },
@@ -79,7 +79,7 @@ describe('cassette anonymiser', () => {
     const text = JSON.stringify(out);
     expect(text).not.toContain(REAL);
     expect(text).not.toContain('Jordan Realname');
-    expect(text).not.toContain('TOKEN-REAL');
+    expect(text).not.toContain('token-real');
     expect(text).not.toContain('81.2.69.160');
     expect(text).not.toContain('googleusercontent');
 
@@ -95,7 +95,7 @@ describe('cassette anonymiser', () => {
     // An outside address is still outside, under a stand-in domain.
     expect((out[2].body as any).email).toMatch(/@outside\.example\.com$/);
     // The page token the list returned is the one the next request sends.
-    expect(out[0].query?.pageToken).not.toBe('TOKEN-REAL-1');
+    expect(out[0].query?.pageToken).not.toBe('token-real-1');
     expect(users[1].phones[0].value).toBe('+1 555 0100');
     // An address under an id-like key stays an address, so later paths still match.
     expect((out[3].body as any).userKey).toBe(users[1].primaryEmail);
