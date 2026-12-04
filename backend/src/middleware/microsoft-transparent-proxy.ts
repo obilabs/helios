@@ -23,6 +23,7 @@ import { encryptionService } from '../services/encryption.service.js';
 // useGraphReplay(); setting HELIOS_GRAPH_RECORD=1 captures sanitized fixtures.
 // See testing/graph-replay.ts.
 import { graphHttp } from '../testing/graph-replay.js';
+import { redactSensitiveData } from '../lib/audit-redaction.js';
 
 export const microsoftTransparentProxyRouter = Router();
 
@@ -543,8 +544,9 @@ async function createAuditLogEntry(params: {
     JSON.stringify({
       method: params.method,
       path: params.path,
-      body: params.body,
-      query: params.query,
+      // Stored copies pass through the shared redaction: a password sent to Google is never kept.
+      body: redactSensitiveData(params.body),
+      query: redactSensitiveData(params.query),
       status: 'in_progress'
     }),
     null, // IP address
@@ -588,8 +590,8 @@ async function updateAuditLogEntry(
     JSON.stringify({
       status: update.status,
       statusCode: update.statusCode,
-      responseBody: update.responseBody ? JSON.stringify(update.responseBody).substring(0, 5000) : null,
-      error: update.error,
+      responseBody: update.responseBody ? JSON.stringify(redactSensitiveData(update.responseBody)).substring(0, 5000) : null,
+      error: redactSensitiveData(update.error),
       durationMs: update.duration,
       completedAt: new Date().toISOString()
     }),
