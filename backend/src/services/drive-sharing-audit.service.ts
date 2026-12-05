@@ -4,6 +4,7 @@ import { logger } from '../utils/logger.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { db } from '../database/connection.js';
 import type { ServiceAccountCredentials } from './google-workspace.service.js';
+import { securityAudit, AuditActions } from './security-audit.service.js';
 
 /**
  * Risk levels for external sharing
@@ -26,6 +27,13 @@ export interface ExternalShare {
   sharedAt?: Date;
   riskLevel: RiskLevel;
   webViewLink?: string;
+}
+
+/** Who removed a share, for the audit record. */
+export interface RevokeActor {
+  id?: string;
+  email: string;
+  requestId: string;
 }
 
 /**
@@ -488,14 +496,15 @@ export class DriveSharingAuditService {
     organizationId: string,
     fileId: string,
     permissionId: string,
-    ownerEmail?: string
+    ownerEmail: string | undefined,
+    actor: RevokeActor
   ): Promise<{ success: boolean; error?: string }> {
+    // A permission can only be removed by an account that can edit the file.
+    // For a file another user owns, that is the owner, not the admin. The
+    // owner must be one of this organization's accounts.
+    let drive: drive_v3.Drive | null;
+    const owner = ownerEmail?.trim().toLowerCase();
     try {
-      // A permission can only be removed by an account that can edit the file.
-      // For a file another user owns, that is the owner, not the admin. The
-      // owner must be one of this organization's accounts.
-      let drive: drive_v3.Drive | null;
-      const owner = ownerEmail?.trim().toLowerCase();
       if (owner) {
         const credentials = await this.getCredentials(organizationId);
         const internalDomains = await this.getInternalDomains(organizationId);
@@ -509,33 +518,97 @@ export class DriveSharingAuditService {
       } else {
         drive = await this.getDriveClient(organizationId);
       }
-      if (!drive) {
-        return { success: false, error: 'No Google Workspace credentials configured' };
-      }
+    } catch (error: any) {
+      return { success: false, error: this.formatError(error) };
+    }
+    if (!drive) {
+      return { success: false, error: 'No Google Workspace credentials configured' };
+    }
 
+    // The record names the file and who loses access, as Google describes the
+    // permission now, not as the page sent it. It is written before the
+    // permission is removed, and the removal is refused if it cannot be
+    // written; the outcome follows under the same request id.
+    // The Audit Log page shows target_identifier as the description, so it
+    // carries the file and who loses access; the full detail is in changes_before.
+    const share = await this.describeShare(drive, fileId, permissionId);
+    const file = share.fileName ? `${share.fileName} (${fileId})` : fileId;
+    const holder = share.sharedWith ? `, shared with ${share.sharedWith}${share.role ? ` as ${share.role}` : ''}` : '';
+    const audit = {
+      organizationId,
+      actorId: actor.id,
+      actorEmail: actor.email,
+      targetType: 'drive_permission',
+      targetIdentifier: `${file}${holder}`,
+      changesBefore: { fileId, permissionId, owner: owner ?? null, ...share },
+      requestId: actor.requestId,
+    };
+    try {
+      await securityAudit.logRequired({ ...audit, action: AuditActions.SECURITY_SHARE_REVOKE_REQUESTED, outcome: 'success' });
+    } catch {
+      return { success: false, error: 'Not revoked: the action could not be recorded in the audit log. Nothing was changed.' };
+    }
+
+    try {
       await drive.permissions.delete({
         fileId,
         permissionId,
         supportsAllDrives: true,
       });
-
-      logger.info('Revoked external access', {
-        organizationId,
-        fileId,
-        permissionId,
-      });
-
-      return { success: true };
     } catch (error: any) {
+      const message = this.formatError(error);
       logger.error('Failed to revoke access', {
         organizationId,
         fileId,
         permissionId,
         error: error.message,
       });
-
-      return { success: false, error: this.formatError(error) };
+      await securityAudit.log({ ...audit, action: AuditActions.SECURITY_SHARE_REVOKE, outcome: 'failure', errorMessage: message });
+      return { success: false, error: message };
     }
+
+    logger.info('Revoked external access', {
+      organizationId,
+      fileId,
+      permissionId,
+    });
+    await securityAudit.log({ ...audit, action: AuditActions.SECURITY_SHARE_REVOKE, outcome: 'success' });
+    return { success: true };
+  }
+
+  /**
+   * The file's name and the permission's holder, type and role, read from
+   * Google. Best-effort: what cannot be read is left out, and the record still
+   * carries the file and permission ids.
+   */
+  private async describeShare(
+    drive: drive_v3.Drive,
+    fileId: string,
+    permissionId: string
+  ): Promise<{ fileName?: string; sharedWith?: string; shareType?: string; role?: string }> {
+    const out: { fileName?: string; sharedWith?: string; shareType?: string; role?: string } = {};
+    try {
+      const p = await drive.permissions.get({
+        fileId,
+        permissionId,
+        supportsAllDrives: true,
+        fields: 'id,type,role,emailAddress,domain',
+      });
+      const perm = p.data;
+      if (perm.type) out.shareType = perm.type;
+      if (perm.role) out.role = perm.role;
+      const holder = perm.emailAddress || perm.domain || (perm.type === 'anyone' ? 'anyone with the link' : undefined);
+      if (holder) out.sharedWith = holder;
+    } catch {
+      // Left out of the record; the revoke below reports its own error.
+    }
+    try {
+      const f = await drive.files.get({ fileId, supportsAllDrives: true, fields: 'name' });
+      if (f.data.name) out.fileName = f.data.name;
+    } catch {
+      // As above.
+    }
+    return out;
   }
 
   /**
@@ -543,7 +616,8 @@ export class DriveSharingAuditService {
    */
   async bulkRevokeAccess(
     organizationId: string,
-    shares: Array<{ fileId: string; permissionId: string; ownerEmail?: string }>
+    shares: Array<{ fileId: string; permissionId: string; ownerEmail?: string }>,
+    actor: RevokeActor
   ): Promise<{
     success: boolean;
     results: Array<{ fileId: string; permissionId: string; success: boolean; error?: string }>;
@@ -555,7 +629,7 @@ export class DriveSharingAuditService {
     let failureCount = 0;
 
     for (const share of shares) {
-      const result = await this.revokeAccess(organizationId, share.fileId, share.permissionId, share.ownerEmail);
+      const result = await this.revokeAccess(organizationId, share.fileId, share.permissionId, share.ownerEmail, actor);
 
       results.push({
         fileId: share.fileId,

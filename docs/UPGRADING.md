@@ -138,6 +138,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Removing a share on External Sharing is recorded.** Each removal, single or
+  bulk, now writes two entries to the Audit Log: one before the share is
+  removed and one with the outcome. Both name the admin, the file and who lost
+  access (as Google describes the share at that moment). Earlier builds left
+  only a generic request entry with no file or person. If the first entry
+  cannot be written, the share is not removed and the page says so.
 - **A new person is created in Google first.** When Add User (or a console
   create command) asks for a Google Workspace account, Helios now asks Google
   before saving the person. If Google refuses (for example a domain it does not

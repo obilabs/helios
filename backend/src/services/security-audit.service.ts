@@ -90,6 +90,10 @@ export const AuditActions = {
   // (D-072 tier 1). The matching action above records the outcome afterwards.
   SECURITY_TOKEN_REVOKE_REQUESTED: 'security.token.revoke.requested',
   SECURITY_BULK_REVOKE_REQUESTED: 'security.bulk.revoke.requested',
+  // Removing a Drive share (External Sharing). Same pair: the request is
+  // recorded first and required, the outcome after.
+  SECURITY_SHARE_REVOKE_REQUESTED: 'security.share.revoke.requested',
+  SECURITY_SHARE_REVOKE: 'security.share.revoke',
 
   // Settings
   SETTINGS_UPDATE: 'settings.update',
