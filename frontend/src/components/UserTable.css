@@ -196,6 +196,33 @@
   background: var(--color-gray-50) !important;
 }
 
+/* A new Google account refuses changes for a few seconds (2026-12-05). */
+.action-menu button:disabled,
+.action-menu button:disabled:hover {
+  color: var(--color-gray-400) !important;
+  background: none !important;
+  cursor: not-allowed;
+}
+
+.menu-note {
+  max-width: 240px;
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-gray-600);
+}
+
+.setup-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--color-gray-600);
+  background: var(--color-gray-100);
+  white-space: nowrap;
+}
+
 .menu-divider {
   height: 1px;
   background: var(--color-gray-200);

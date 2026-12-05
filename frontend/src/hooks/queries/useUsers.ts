@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authFetch } from '../../config/api';
+import { googleSetupUntil } from '../../lib/googleSetup';
 
 // Types
 export interface User {
@@ -34,6 +35,8 @@ export interface User {
   accountPurpose?: string;
   company?: string;
   guestExpiresAt?: string;
+  /** Changes to this new Google account are paused until this time (this browser's clock). */
+  googleSetupUntil?: number;
 }
 
 export interface UserFilters {
@@ -116,6 +119,7 @@ async function fetchUsers(filters: UserFilters): Promise<User[]> {
   }
 
   // Transform API response to User type
+  const receivedAt = Date.now();
   return data.data.map((user: any) => ({
     id: user.id,
     email: user.email,
@@ -147,6 +151,7 @@ async function fetchUsers(filters: UserFilters): Promise<User[]> {
     accountPurpose: user.accountPurpose || user.account_purpose || 'person',
     company: user.company,
     guestExpiresAt: user.guestExpiresAt || user.guest_expires_at,
+    googleSetupUntil: googleSetupUntil(user.googleSetupRemainingMs, receivedAt),
   }));
 }
 

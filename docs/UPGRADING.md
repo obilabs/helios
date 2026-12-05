@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A person just created in Google shows "Setting up in Google" for a few
+  seconds.** Google refuses changes to a brand-new account for a short while
+  (measured: up to about 6 seconds). For 15 seconds after Helios creates the
+  account, Suspend, Restore, Offboard and Delete are paused in the Users list's
+  row menu and the person's panel, with the reason shown; adding them to groups
+  is not paused. A licence chosen at create, and the licence step of Full
+  Onboarding, now wait for Google to finish (up to 20 seconds) instead of
+  failing, and the onboarding log records the wait.
 - **A change that fails is no longer sent again on its own.** Earlier builds
   repeated any failed change (create, suspend, delete, removing a share and so
   on) once, about a second later, without saying so. If the second attempt

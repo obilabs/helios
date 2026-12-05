@@ -15,6 +15,7 @@ import {
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
 import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
+import { markGoogleAccountCreated } from '../lib/google-setup.js';
 
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
 export const LOGIN_ACTIVITY_MAX_PAGES = 20;
@@ -1808,6 +1809,7 @@ export class GoogleWorkspaceService {
       requestBody.password = options.password;
       requestBody.changePasswordAtNextLogin = options.changePasswordAtNextLogin !== false;
       const res = await admin.users.insert({ requestBody });
+      markGoogleAccountCreated(requestBody.primaryEmail);
       return { success: true, userId: res.data.id || undefined };
     } catch (error: any) {
       const msg = error?.response?.data?.error?.message || error?.message || String(error);
@@ -2403,6 +2405,7 @@ export class GoogleWorkspaceService {
       const response = await admin.users.insert({
         requestBody
       });
+      markGoogleAccountCreated(userData.email);
 
       logger.info('User created in Google Workspace', {
         organizationId,

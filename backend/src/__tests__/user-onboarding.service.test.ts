@@ -84,6 +84,8 @@ jest.unstable_mockModule('../lib/initial-password-store.js', () => ({
 // Import after mocks
 import type { OnboardingConfig, CreateOnboardingTemplateDTO, SharedDriveAccess } from '../types/user-lifecycle.js';
 const { userOnboardingService } = await import('../services/user-onboarding.service.js');
+const { googleSetupRemainingMs, resetGoogleSetupState } = await import('../lib/google-setup.js');
+process.env.HELIOS_GOOGLE_SETUP_STEP_MS = '1';
 
 describe('UserOnboardingService', () => {
   const testOrgId = 'test-org-id';
@@ -574,6 +576,26 @@ describe('UserOnboardingService', () => {
         expect(result.stepsFailed).toContain('assign_google_license');
         expect(result.success).toBe(false);
         expect(result.errors.some((e) => e.includes('Business Plus licence was not assigned') && e.includes('No licences left'))).toBe(true);
+        expect(mockAssignGoogleLicense).toHaveBeenCalledTimes(1);
+      });
+
+      it('waits while Google finishes setting up the new account, then assigns the licence (2026-12-05)', async () => {
+        mockGoogleCreated();
+        mockAssignGoogleLicense
+          .mockResolvedValueOnce({ success: false, error: 'User creation is not complete.' })
+          .mockResolvedValueOnce({ success: true, action: 'assigned' });
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
+        expect(mockAssignGoogleLicense).toHaveBeenCalledTimes(2);
+        expect(result.stepsCompleted).toContain('assign_google_license');
+        const logged = mockLogSuccess.mock.calls.find((c) => c[2] === 'assign_google_license');
+        expect((logged?.[3] as any)?.details?.waitedForGoogleSetupMs).toBeGreaterThanOrEqual(0);
+      });
+
+      it('marks the new account as still being set up in Google (2026-12-05)', async () => {
+        resetGoogleSetupState();
+        mockGoogleCreated();
+        await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+        expect(googleSetupRemainingMs(validConfig.email)).toBeGreaterThan(0);
       });
 
       it('does not try a licence when the Google account was not created', async () => {
