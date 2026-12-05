@@ -390,15 +390,42 @@ describe('UserOnboardingService', () => {
       });
     });
 
+    // Answers each query by what it asks, so a test does not depend on the
+    // order the steps run in. `google: false` means Google Workspace is not set up.
+    const FAKE_KEY = JSON.stringify({
+      type: 'service_account',
+      client_email: 'test@project.iam.gserviceaccount.com',
+      private_key: 'not-a-real-key',
+    });
+    const answerQueries = (o: {
+      google?: boolean;
+      existing?: boolean;
+      insertError?: Error;
+      managerEmail?: string;
+      groups?: Record<string, { email: string; external_id: string }>;
+    } = {}) => {
+      mockQuery.mockImplementation(async (sql: any, values?: any) => {
+        const q = String(sql);
+        if (q.includes('service_account_key')) return { rows: o.google ? [{ service_account_key: FAKE_KEY }] : [] };
+        if (q.includes('admin_email')) return { rows: o.google ? [{ admin_email: 'admin@obilabs.dev' }] : [] };
+        if (q.includes('SELECT id FROM organization_users WHERE LOWER(email)')) return { rows: o.existing ? [{ id: 'old-user-id' }] : [] };
+        if (q.includes('SELECT email FROM organization_users WHERE id')) return { rows: o.managerEmail ? [{ email: o.managerEmail }] : [] };
+        if (q.includes('INSERT INTO organization_users')) {
+          if (o.insertError) throw o.insertError;
+          return { rows: [{ id: 'new-user-id' }] };
+        }
+        if (q.includes('FROM access_groups')) {
+          const g = o.groups?.[values?.[0]];
+          return { rows: g ? [g] : [] };
+        }
+        return { rows: [], rowCount: 1 };
+      });
+    };
+    const heliosInserts = () => mockQuery.mock.calls.filter((c) => String(c[0]).includes('INSERT INTO organization_users'));
+
     describe('createHeliosUser', () => {
       it('should create a Helios user successfully', async () => {
-        // Mock insert returning new user
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ id: 'new-user-id' }]
-        });
-
-        // Mock GW credentials - not configured
-        mockQuery.mockResolvedValueOnce({ rows: [] });
+        answerQueries({ google: false });
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
 
@@ -415,7 +442,7 @@ describe('UserOnboardingService', () => {
       });
 
       it('should fail if Helios user creation fails', async () => {
-        mockQuery.mockRejectedValueOnce(new Error('Database error'));
+        answerQueries({ google: false, insertError: new Error('Database error') });
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
 
@@ -427,74 +454,98 @@ describe('UserOnboardingService', () => {
 
     describe('createGoogleUser', () => {
       it('should create Google user when credentials are configured', async () => {
-        // Mock Helios user creation
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ admin_email: 'admin@obilabs.dev' }],
-        });
-
-        // Mock Google users.insert response
-        mockUsersInsert.mockResolvedValueOnce({
-          data: { id: 'google-user-id' },
-        });
-
-        // Mock linking (update organization_users)
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
-
-        // Mock gw_synced_users insert
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+        answerQueries({ google: true });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
 
         expect(result.googleUserId).toBe('google-user-id');
         expect(result.stepsCompleted).toContain('create_google_account');
+        expect(mockQuery.mock.calls.some((c) => String(c[0]).includes('SET google_workspace_id'))).toBe(true);
       });
 
       it('should skip Google account creation if credentials not configured', async () => {
-        // Mock Helios user creation
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-
-        // Mock GW credentials - not found
-        mockQuery.mockResolvedValueOnce({ rows: [] });
+        answerQueries({ google: false });
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
 
         expect(result.googleUserId).toBeUndefined();
+        expect(result.userId).toBe('new-user-id');
         expect(result.stepsFailed).toContain('create_google_account');
         expect(result.errors.some(e => e.includes('Google Workspace not configured'))).toBe(true);
+      });
+
+      it('gives Google and Helios the same first password', async () => {
+        answerQueries({ google: true });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+
+        await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig });
+
+        const googlePassword = mockUsersInsert.mock.calls[0]?.[0]?.requestBody?.password;
+        expect(typeof googlePassword).toBe('string');
+        expect(mockBcryptHash).toHaveBeenCalledWith(googlePassword, 12);
+      });
+    });
+
+    describe('when Google refuses the new account (2026-12-05)', () => {
+      it('creates nothing in Helios and says why', async () => {
+        answerQueries({ google: true });
+        mockUsersInsert.mockRejectedValueOnce(new Error('Domain not found.'));
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, groupIds: ['group-1'], googleLicenseSku: '1010020025' });
+
+        expect(result.success).toBe(false);
+        expect(result.userId).toBeUndefined();
+        expect(heliosInserts()).toHaveLength(0);
+        expect(result.errors).toEqual([
+          'Google Workspace refused the new account: Domain not found. Nothing was created in Helios or Google Workspace.',
+        ]);
+        expect(result.stepsFailed).toEqual(['create_google_account']);
+        expect(mockStoreInitialPassword).not.toHaveBeenCalled();
+        expect(mockAssignGoogleLicense).not.toHaveBeenCalled();
+        expect(mockMembersInsert).not.toHaveBeenCalled();
+        expect(mockLogSuccess.mock.calls.some((c) => c[2] === 'finalize')).toBe(false);
+        expect(mockLogFailure).toHaveBeenCalledWith(testOrgId, 'onboard', 'create_google_account', expect.anything(), expect.any(Object));
+      });
+
+      it('stops before asking Google when Helios already has the address', async () => {
+        answerQueries({ google: true, existing: true });
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+
+        expect(result.success).toBe(false);
+        expect(mockUsersInsert).not.toHaveBeenCalled();
+        expect(heliosInserts()).toHaveLength(0);
+        expect(result.errors).toEqual([`A user with the email ${validConfig.email} already exists.`]);
+      });
+
+      it('says the Google account exists when Helios cannot save the person after Google accepted', async () => {
+        answerQueries({ google: true, insertError: new Error('connection lost') });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+
+        expect(result.success).toBe(false);
+        expect(result.stepsFailed).toContain('create_helios_user');
+        expect(result.errors[0]).toContain('Failed to create Helios user: connection lost');
+        expect(result.errors[0]).toContain('The Google Workspace account was created; the next directory sync adds the person to Helios.');
+      });
+
+      it('asks Google before writing the Helios record', async () => {
+        answerQueries({ google: true });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+
+        await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+
+        const insertIndex = mockQuery.mock.calls.findIndex((c) => String(c[0]).includes('INSERT INTO organization_users'));
+        expect(mockUsersInsert.mock.invocationCallOrder[0]).toBeLessThan(mockQuery.mock.invocationCallOrder[insertIndex]);
       });
     });
 
     describe('Google licence and welcome email (2026-12-01)', () => {
-      // Helios user, credentials, admin email, Google insert, link, synced-user insert.
       const mockGoogleCreated = () => {
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----', // hygiene:allow (fake test key)
-            }),
-          }],
-        });
-        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
+        answerQueries({ google: true });
         mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
       };
 
       it("assigns the template's Google licence to the new account", async () => {
@@ -515,22 +566,13 @@ describe('UserOnboardingService', () => {
       });
 
       it('does not try a licence when the Google account was not created', async () => {
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-        mockQuery.mockResolvedValueOnce({ rows: [] });
+        answerQueries({ google: false });
         await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, googleLicenseSku: '1010020025' });
         expect(mockAssignGoogleLicense).not.toHaveBeenCalled();
       });
 
       it("sends the manager to Google as a manager relation", async () => {
-        const fakeKey = JSON.stringify({ type: 'service_account', client_email: 'sa@example.iam.gserviceaccount.com', private_key: 'not-a-real-key' });
-        mockQuery.mockImplementation(async (sql: any) => {
-          const q = String(sql);
-          if (q.includes('service_account_key')) return { rows: [{ service_account_key: fakeKey }] };
-          if (q.includes('admin_email')) return { rows: [{ admin_email: 'admin@obilabs.dev' }] };
-          if (q.includes('SELECT email FROM organization_users WHERE id')) return { rows: [{ email: 'boss@obilabs.dev' }] };
-          if (q.includes('INSERT INTO organization_users')) return { rows: [{ id: 'new-user-id' }] };
-          return { rows: [], rowCount: 1 };
-        });
+        answerQueries({ google: true, managerEmail: 'boss@obilabs.dev' });
         mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
         await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, managerId: 'manager-uuid' });
         const body = mockUsersInsert.mock.calls[0]?.[0]?.requestBody;
@@ -562,53 +604,14 @@ describe('UserOnboardingService', () => {
           groupIds: ['group-1', 'group-2'],
         };
 
-        // Mock Helios user creation
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-
-        // Mock GW credentials
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
+        answerQueries({
+          google: true,
+          groups: {
+            'group-1': { email: 'group1@obilabs.dev', external_id: 'group-1-ext' },
+            'group-2': { email: 'group2@obilabs.dev', external_id: 'group-2-ext' },
+          },
         });
-
-        // Mock admin email (for Google user creation)
-        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
-
-        // Mock Google user creation
         mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
-
-        // Mock linking
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
-
-        // Mock GW credentials for groups (called again)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            service_account_key: JSON.stringify({
-              type: 'service_account',
-              client_email: 'test@project.iam.gserviceaccount.com',
-              private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----',
-            }),
-          }],
-        });
-
-        // Mock admin email for groups
-        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
-
-        // Mock group lookups
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ email: 'group1@obilabs.dev', external_id: 'group-1-ext' }],
-        });
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ email: 'group2@obilabs.dev', external_id: 'group-2-ext' }],
-        });
-
-        // Mock members.insert
         mockMembersInsert.mockResolvedValue({});
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, configWithGroups);
@@ -625,11 +628,7 @@ describe('UserOnboardingService', () => {
           personalEmail: 'john@personal.com',
         };
 
-        // Mock Helios user creation
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-
-        // Mock GW credentials - not configured (skip Google account)
-        mockQuery.mockResolvedValueOnce({ rows: [] });
+        answerQueries({ google: false });
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, configWithEmail);
 
@@ -651,11 +650,7 @@ describe('UserOnboardingService', () => {
           personalEmail: undefined,
         };
 
-        // Mock Helios user creation
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-
-        // Mock GW credentials - not configured
-        mockQuery.mockResolvedValueOnce({ rows: [] });
+        answerQueries({ google: false });
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, configNoEmail);
 
@@ -690,13 +685,8 @@ describe('UserOnboardingService', () => {
           updated_at: new Date(),
         };
 
+        answerQueries({ google: false });
         mockQuery.mockResolvedValueOnce({ rows: [mockTemplate] });
-
-        // Mock Helios user creation
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-
-        // Mock GW credentials - not configured
-        mockQuery.mockResolvedValueOnce({ rows: [] });
 
         const result = await userOnboardingService.executeFromTemplate(
           testOrgId,
@@ -733,18 +723,18 @@ describe('UserOnboardingService', () => {
   });
 
   describe('Error Handling', () => {
-    it('should handle database errors gracefully', async () => {
-      const config: OnboardingConfig = {
-        email: 'test@obilabs.dev',
-        firstName: 'Test',
-        lastName: 'User',
-        groupIds: [],
-        sharedDriveAccess: [],
-        calendarSubscriptions: [],
-        sendWelcomeEmail: false,
-      };
+    const config: OnboardingConfig = {
+      email: 'test@obilabs.dev',
+      firstName: 'Test',
+      lastName: 'User',
+      groupIds: [],
+      sharedDriveAccess: [],
+      calendarSubscriptions: [],
+      sendWelcomeEmail: false,
+    };
 
-      mockQuery.mockRejectedValueOnce(new Error('Connection refused'));
+    it('should handle database errors gracefully', async () => {
+      mockQuery.mockRejectedValue(new Error('Connection refused'));
 
       const result = await userOnboardingService.executeOnboarding(testOrgId, config);
 
@@ -753,38 +743,22 @@ describe('UserOnboardingService', () => {
     });
 
     it('should log all step failures', async () => {
-      const config: OnboardingConfig = {
-        email: 'test@obilabs.dev',
-        firstName: 'Test',
-        lastName: 'User',
-        groupIds: [],
-        sharedDriveAccess: [],
-        calendarSubscriptions: [],
-        sendWelcomeEmail: false,
-      };
-
-      mockQuery.mockRejectedValueOnce(new Error('Insert failed'));
+      mockQuery.mockImplementation(async (sql: any) => {
+        if (String(sql).includes('INSERT INTO organization_users')) throw new Error('Insert failed');
+        return { rows: [], rowCount: 0 };
+      });
 
       await userOnboardingService.executeOnboarding(testOrgId, config);
 
-      expect(mockLogFailure).toHaveBeenCalled();
+      expect(mockLogFailure).toHaveBeenCalledWith(testOrgId, 'onboard', 'create_helios_user', expect.anything(), expect.any(Object));
     });
   });
 
   describe('Temporary Password Generation', () => {
     it('should generate password with special characters', async () => {
-      // Mock Helios user creation to capture the password
-      let capturedPassword = '';
-      mockQuery.mockImplementationOnce((query, values) => {
-        if (query.includes('INSERT INTO organization_users')) {
-          // The password is hashed, but we can verify the hash function was called
-          return Promise.resolve({ rows: [{ id: 'new-user-id' }] });
-        }
-        return Promise.resolve({ rows: [] });
-      });
-
-      // Mock GW credentials - not configured
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockQuery.mockImplementation(async (sql: any) =>
+        String(sql).includes('INSERT INTO organization_users') ? { rows: [{ id: 'new-user-id' }] } : { rows: [] }
+      );
 
       const config: OnboardingConfig = {
         email: 'test@obilabs.dev',
@@ -796,7 +770,7 @@ describe('UserOnboardingService', () => {
         sendWelcomeEmail: false,
       };
 
-      const result = await userOnboardingService.executeOnboarding(testOrgId, config);
+      await userOnboardingService.executeOnboarding(testOrgId, config);
 
       // The bcrypt.hash should have been called with a generated password
       expect(mockBcryptHash).toHaveBeenCalled();
@@ -804,7 +778,7 @@ describe('UserOnboardingService', () => {
   });
 
   describe('Step Ordering', () => {
-    it('should execute steps in correct order', async () => {
+    it('asks Google before creating the Helios record', async () => {
       const stepOrder: string[] = [];
 
       mockLogSuccess.mockImplementation((orgId, actionType, step) => {
@@ -817,11 +791,9 @@ describe('UserOnboardingService', () => {
         return Promise.resolve({});
       });
 
-      // Mock successful Helios user creation
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: 'new-user-id' }] });
-
-      // Mock GW credentials - not configured
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockQuery.mockImplementation(async (sql: any) =>
+        String(sql).includes('INSERT INTO organization_users') ? { rows: [{ id: 'new-user-id' }] } : { rows: [] }
+      );
 
       const config: OnboardingConfig = {
         email: 'test@obilabs.dev',
@@ -835,9 +807,8 @@ describe('UserOnboardingService', () => {
 
       await userOnboardingService.executeOnboarding(testOrgId, config);
 
-      // Verify order
-      expect(stepOrder.indexOf('validate_config')).toBeLessThan(stepOrder.indexOf('create_helios_user'));
-      expect(stepOrder.indexOf('create_helios_user')).toBeLessThan(stepOrder.indexOf('create_google_account'));
+      expect(stepOrder.indexOf('validate_config')).toBeLessThan(stepOrder.indexOf('create_google_account'));
+      expect(stepOrder.indexOf('create_google_account')).toBeLessThan(stepOrder.indexOf('create_helios_user'));
     });
   });
 });

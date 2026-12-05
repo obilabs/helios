@@ -44,6 +44,9 @@ interface ServiceAccountCredentials {
   client_id: string;
 }
 
+/** Google Workspace is not set up here, so there was nothing to ask Google. */
+class GoogleNotSetUpError extends Error {}
+
 class UserOnboardingService {
   // ==========================================
   // TEMPLATE CRUD OPERATIONS
@@ -340,7 +343,76 @@ class UserOnboardingService {
       );
       result.stepsCompleted.push('validate_config');
 
-      // Step 2: Create Helios user record
+      // An address Helios already has stops here, before Google is asked. Asked
+      // later, Google would create an account that Helios then cannot save.
+      const existing = await db.query(
+        'SELECT id FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        [config.email, organizationId]
+      );
+      if (existing.rows.length > 0) {
+        result.errors.push(`A user with the email ${config.email} already exists.`);
+        result.success = false;
+        result.stepsFailed.push('create_helios_user');
+        await lifecycleLogService.logFailure(
+          organizationId,
+          'onboard',
+          'create_helios_user',
+          'A user with this email already exists',
+          { ...logOptions, stepOrder: stepOrder + 1 }
+        );
+        return result;
+      }
+
+      // One first password for both accounts.
+      config.tempPassword = this.generateTempPassword();
+
+      // Step 2: Create the Google Workspace account first. Helios adds the
+      // person only once Google has accepted it. Until 2026-12-05 the Helios
+      // record was written first and kept when Google refused, which left a
+      // person in Helios only although the onboarding asked for both. When
+      // Google Workspace is not set up, the step is recorded as failed and the
+      // person is created in Helios only, as before.
+      stepOrder++;
+      const gwStart = Date.now();
+      let gwUser: { id: string } | null = null;
+      try {
+        gwUser = await this.createGoogleUser(organizationId, config);
+        result.googleUserId = gwUser.id;
+        await lifecycleLogService.logSuccess(
+          organizationId,
+          'onboard',
+          'create_google_account',
+          {
+            ...logOptions,
+            stepOrder,
+            durationMs: Date.now() - gwStart,
+            targetResourceType: 'google_user',
+            targetResourceId: gwUser.id,
+            targetResourceName: config.email,
+          }
+        );
+        result.stepsCompleted.push('create_google_account');
+      } catch (error: any) {
+        await lifecycleLogService.logFailure(
+          organizationId,
+          'onboard',
+          'create_google_account',
+          error,
+          { ...logOptions, stepOrder, durationMs: Date.now() - gwStart }
+        );
+        result.stepsFailed.push('create_google_account');
+        if (!(error instanceof GoogleNotSetUpError)) {
+          const reason = String(error?.message || 'unknown error').replace(/\.+$/, '');
+          result.errors.push(
+            `Google Workspace refused the new account: ${reason}. Nothing was created in Helios or Google Workspace.`
+          );
+          result.success = false;
+          return result;
+        }
+        result.errors.push(`Failed to create Google account: ${error.message}`);
+      }
+
+      // Step 3: Create the Helios user record
       stepOrder++;
       const heliosStart = Date.now();
       try {
@@ -361,10 +433,13 @@ class UserOnboardingService {
         result.stepsCompleted.push('create_helios_user');
       } catch (error: any) {
         const duplicate = error?.code === '23505' || /duplicate key/i.test(error?.message ?? '');
+        const why = duplicate
+          ? `A user with the email ${config.email} already exists.`
+          : `Failed to create Helios user: ${error.message}`;
         result.errors.push(
-          duplicate
-            ? `A user with the email ${config.email} already exists.`
-            : `Failed to create Helios user: ${error.message}`
+          gwUser
+            ? `${why} The Google Workspace account was created; the next directory sync adds the person to Helios.`
+            : why
         );
         result.success = false;
         await lifecycleLogService.logFailure(
@@ -379,31 +454,10 @@ class UserOnboardingService {
         return result;
       }
 
-      // Step 3: Create Google Workspace account
-      stepOrder++;
-      const gwStart = Date.now();
-      try {
-        const gwUser = await this.createGoogleUser(organizationId, config);
-        result.googleUserId = gwUser.id;
-        await lifecycleLogService.logSuccess(
-          organizationId,
-          'onboard',
-          'create_google_account',
-          {
-            ...logOptions,
-            userId: result.userId,
-            stepOrder,
-            durationMs: Date.now() - gwStart,
-            targetResourceType: 'google_user',
-            targetResourceId: gwUser.id,
-            targetResourceName: config.email,
-          }
-        );
-        result.stepsCompleted.push('create_google_account');
-
-        // Record the link. Kept apart from the creation step: if this fails the
-        // account still exists in Google, and the result must say so rather
-        // than report that the account was not created.
+      // Record the link. Kept apart from the creation step: if this fails the
+      // account still exists in Google, and the result must say so rather
+      // than report that the account was not created.
+      if (gwUser) {
         try {
           await this.linkGoogleUser(result.userId!, gwUser.id, config.email);
         } catch (linkError: any) {
@@ -417,17 +471,6 @@ class UserOnboardingService {
           });
           result.stepsFailed.push('link_google_account');
         }
-      } catch (error: any) {
-        result.errors.push(`Failed to create Google account: ${error.message}`);
-        await lifecycleLogService.logFailure(
-          organizationId,
-          'onboard',
-          'create_google_account',
-          error,
-          { ...logOptions, userId: result.userId, stepOrder, durationMs: Date.now() - gwStart }
-        );
-        result.stepsFailed.push('create_google_account');
-        // Continue with other steps even if Google creation fails
       }
 
       // Step 3b: Create Microsoft 365 account — opt-in via the template
@@ -777,11 +820,10 @@ class UserOnboardingService {
   }
 
   private async createHeliosUser(organizationId: string, config: OnboardingConfig): Promise<{ id: string }> {
-    // Generate a temporary password hash (user will set their own on first login)
-    const tempPassword = this.generateTempPassword();
+    // The first password, shared with the Google account (set by
+    // executeOnboarding). The person replaces it at first sign-in.
+    const tempPassword = config.tempPassword || this.generateTempPassword();
     const passwordHash = await bcrypt.hash(tempPassword, 12);
-
-    // Store temp password in config for welcome email
     config.tempPassword = tempPassword;
 
     const query = `
@@ -825,12 +867,12 @@ class UserOnboardingService {
   private async createGoogleUser(organizationId: string, config: OnboardingConfig): Promise<{ id: string }> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) {
-      throw new Error('Google Workspace not configured');
+      throw new GoogleNotSetUpError('Google Workspace not configured');
     }
 
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) {
-      throw new Error('Admin email not configured');
+      throw new GoogleNotSetUpError('Admin email not configured');
     }
 
     const adminClient = this.createAdminClient(credentials, adminEmail);
