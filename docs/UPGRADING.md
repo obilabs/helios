@@ -138,6 +138,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A change that fails is no longer sent again on its own.** Earlier builds
+  repeated any failed change (create, suspend, delete, removing a share and so
+  on) once, about a second later, without saying so. If the second attempt
+  worked, the screen could show an error for something that had in fact
+  happened. Now the error is shown and nothing more is sent; try again when
+  ready. Reading data is still retried once.
 - **Suspend and Restore reach Google straight after a person is created.** A
   person added with a Google account is now saved together with that account,
   so a suspend made seconds later also suspends them in Google. Earlier builds
