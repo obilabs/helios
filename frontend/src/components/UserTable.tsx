@@ -101,6 +101,9 @@ export function UserTable({
   const [restoreError, setRestoreError] = useState<string | null>(null);
   // Set when Google could not undelete and Helios re-created the account from its snapshot.
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  // A Restore from the row menu that a platform refused. Until 2026-12-05 the
+  // error was dropped: the menu stayed open and nothing said why.
+  const [quickRestoreError, setQuickRestoreError] = useState<string | null>(null);
 
   // Column visibility (persisted in localStorage)
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => {
@@ -234,8 +237,12 @@ export function UserTable({
   };
 
   const handleQuickRestore = async (user: User) => {
-    await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' });
     setActionMenuOpen(null);
+    try {
+      await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' });
+    } catch (e: any) {
+      setQuickRestoreError(e?.message || `Could not restore ${user.email}`);
+    }
   };
 
   const handleCopyEmail = (user: User) => {
@@ -753,6 +760,15 @@ export function UserTable({
       >
         {suspendError && <p className="text-red-600" style={{ marginTop: 8 }}>{suspendError}</p>}
       </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={quickRestoreError !== null}
+        title="User not restored"
+        message={quickRestoreError || ''}
+        confirmText="OK"
+        variant="danger"
+        onConfirm={() => setQuickRestoreError(null)}
+        onCancel={() => setQuickRestoreError(null)}
+      />
       <ConfirmDialog
         isOpen={restoreNotice !== null}
         title="User re-created from snapshot"

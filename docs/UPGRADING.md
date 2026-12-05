@@ -138,6 +138,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Suspend and Restore reach Google straight after a person is created.** A
+  person added with a Google account is now saved together with that account,
+  so a suspend made seconds later also suspends them in Google. Earlier builds
+  could change Helios only in that moment, leaving the Google account active.
+  A Restore that Google refuses from the Users list's row menu now shows the
+  reason; earlier builds showed nothing. When Google is still setting up a new
+  account, the message says so and nothing changes; try again a minute later.
 - **Removing a share on External Sharing is recorded.** Each removal, single or
   bulk, now writes two entries to the Audit Log: one before the share is
   removed and one with the outcome. Both name the admin, the file and who lost
