@@ -205,22 +205,13 @@
 }
 
 .menu-note {
-  max-width: 240px;
+  /* The menu sits in a table cell that does not wrap text. */
+  white-space: normal;
+  max-width: 220px;
   padding: 6px 12px 8px;
   font-size: 12px;
   line-height: 1.4;
   color: var(--color-gray-600);
-}
-
-.setup-badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  color: var(--color-gray-600);
-  background: var(--color-gray-100);
-  white-space: nowrap;
 }
 
 .menu-divider {

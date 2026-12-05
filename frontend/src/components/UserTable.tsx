@@ -375,17 +375,18 @@ export function UserTable({
     );
   };
 
-  // Status, plus a note while Google is still setting up a new account.
+  // Status. For the few seconds Google is still setting up a new account the
+  // badge says so instead (the column is too narrow for two badges).
   const renderStatus = (user: User) => {
-    const setupLeft = googleSetupSecondsLeft(user.googleSetupUntil, now);
-    return (
-      <>
-        {getStatusBadge(user.status || 'active')}
-        {setupLeft > 0 && (
-          <span className="setup-badge" title={GOOGLE_SETUP_REASON}>Setting up in Google</span>
-        )}
-      </>
-    );
+    if (googleSetupSecondsLeft(user.googleSetupUntil, now) > 0) {
+      return (
+        <span className="status-badge staged" title={GOOGLE_SETUP_REASON}>
+          <span className="status-dot staged" />
+          Setting up
+        </span>
+      );
+    }
+    return getStatusBadge(user.status || 'active');
   };
 
   // Platform icon renderer
