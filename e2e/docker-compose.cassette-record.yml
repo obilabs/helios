@@ -1,0 +1,19 @@
+# Overlay for RECORDING Google API cassettes on a test install (never production).
+#
+#   docker compose -f docker-compose.yml -f e2e/docker-compose.cassette-record.yml up -d backend
+#
+# Every Google call is appended raw to ./.record-fixtures/cassettes/<run>.jsonl.
+# Raw files hold real tenant data: copy them off, anonymise them with
+# backend/src/scripts/anonymize-cassette.ts, then delete them. The background
+# Google sync is off so only the scripted tests' calls are recorded.
+services:
+  backend:
+    environment:
+      HELIOS_GOOGLE_CASSETTE_RECORD_DIR: /cassette-raw
+      HELIOS_GOOGLE_CASSETTE_RUN: ${HELIOS_GOOGLE_CASSETTE_RUN:-run}
+      GOOGLE_BACKGROUND_SYNC_ENABLED: "false"
+      SIGNATURE_SYNC_JOB_ENABLED: "false"
+      CAMPAIGN_SCHEDULER_ENABLED: "false"
+      SCHEDULED_ACTIONS_ENABLED: "false"
+    volumes:
+      - ./.record-fixtures/cassettes:/cassette-raw
