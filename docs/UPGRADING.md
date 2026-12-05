@@ -147,6 +147,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `gw users create` and `helios users create` now use the same route as Add
   User. Microsoft 365 creation is unchanged (it still runs after the Helios
   person is saved).
+- **Full Onboarding also creates the Google account first.** When Google
+  Workspace is set up, onboarding (from the page or a scheduled onboarding) now
+  asks Google before saving the person, and stops with Google's reason if Google
+  refuses: no Helios person, groups, licence or stored first password. Earlier
+  builds saved the person in Helios and carried on. An address Helios already
+  has is refused before Google is asked. With Google Workspace not set up,
+  onboarding creates the person in Helios only, as before.
 - **Audit records hide passwords and other secrets.** The Google and Microsoft
   proxies' stored request and response bodies, console commands (a value given
   with `--password=` and similar flags) and the request copy on the security log
