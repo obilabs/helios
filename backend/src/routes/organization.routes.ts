@@ -31,6 +31,7 @@ import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose
 import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
+import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
 
 const router = Router();
@@ -892,6 +893,13 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
     // Convert map to array
     users = Array.from(userEmailMap.values());
 
+    // A Google account Helios created seconds ago refuses changes for a short
+    // while. Say how long is left so the page can pause them and say why.
+    users = users.map((u: any) => {
+      const left = googleSetupRemainingMs(u.email);
+      return left > 0 ? { ...u, googleSetupRemainingMs: left } : u;
+    });
+
     logger.info('Users fetched', {
       organizationId,
       count: users.length,
@@ -1736,7 +1744,13 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         const parts = String(licenseId).split('-');
         const skuId = parts[parts.length - 1];
         const productId = parts.length >= 4 ? parts.slice(1, -1).join('-') : 'Google-Apps';
-        const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, email.toLowerCase(), skuId, productId);
+        // The account was created moments ago; Google may still be setting it
+        // up. Wait on that one answer only (bounded), and log the wait.
+        const { result: lic, waits: setupWaits, waitedMs: setupWaitedMs } = await waitForGoogleSetup(
+          () => googleWorkspaceService.assignGoogleLicense(organizationId, email.toLowerCase(), skuId, productId),
+          (r) => !r.success && isGoogleSetupRefusal(r.error),
+        );
+        if (setupWaits) logger.info('Waited for Google to finish setting up a new account before the licence', { userId: newUser.id, waitedMs: setupWaitedMs, assigned: lic.success });
         if (lic.success) {
           googleLicenseAssigned = true;
         } else {
@@ -2771,7 +2785,7 @@ export async function applyStatusToPlatforms(
     const names = failed.map(f => f.platform === 'google' ? 'Google Workspace' : 'Microsoft 365').join(' and ');
     // Google answers 412 "User creation is not complete." for an account made
     // seconds ago. Nothing was changed; say when it is worth trying again.
-    const notReady = failed.some(f => /creation is not complete/i.test(f.error || ''))
+    const notReady = failed.some(f => isGoogleSetupRefusal(f.error))
       ? ' Google is still setting up this new account. Nothing was changed; try again in a minute.'
       : '';
     return {

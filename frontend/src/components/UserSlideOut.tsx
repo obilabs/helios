@@ -12,6 +12,7 @@ import { useDeletionDefault } from '../hooks/queries/useUsers';
 import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
 import './UserSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
+import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 
 interface User {
   id: string;
@@ -38,6 +39,8 @@ interface User {
   updatedAt?: string;
   managerId?: string;
   managerName?: string;
+  /** Changes to this new Google account are paused until this time (this browser's clock). */
+  googleSetupUntil?: number;
 }
 
 interface UserSlideOutProps {
@@ -63,6 +66,15 @@ interface ForwardingSettings {
 export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: UserSlideOutProps) {
   const microsoftConnected = useMicrosoftConnected();
   const [activeTab, setActiveTab] = useTabPersistence<TabType>('helios_user_slideout_tab', 'overview');
+  // A new Google account refuses changes for a few seconds: pause them here too.
+  const [setupNow, setSetupNow] = useState(() => Date.now());
+  const setupLeft = googleSetupSecondsLeft(user.googleSetupUntil, setupNow);
+  useEffect(() => {
+    if (setupLeft <= 0) return;
+    const t = setTimeout(() => setSetupNow(Date.now()), 1000);
+    return () => clearTimeout(t);
+  }, [setupLeft, setupNow]);
+  const setupPaused = setupLeft > 0;
   const [loading, setLoading] = useState(false);
   const [groups, setGroups] = useState<any[]>([]);
   const [activityLog, setActivityLog] = useState<any[]>([]);
@@ -1981,11 +1993,18 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       value={user.status || 'active'}
                       onChange={(e) => handleStatusChange(e.target.value)}
                       className="form-select"
+                      disabled={setupPaused}
+                      title={setupPaused ? GOOGLE_SETUP_REASON : undefined}
                     >
                       <option value="active">Active</option>
                       <option value="pending">Pending</option>
                       <option value="suspended">Suspended</option>
                     </select>
+                  )}
+                  {setupPaused && (
+                    <p className="setup-note" role="status">
+                      Setting up in Google ({setupLeft} s). Status and delete are paused until Google finishes.
+                    </p>
                   )}
                 </div>
               </div>
@@ -2131,7 +2150,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     <h4>Delete User</h4>
                     <p>Soft delete this user. They can be restored within 30 days.</p>
                   </div>
-                  <button className="btn-danger" onClick={handleDeleteUser}>
+                  <button className="btn-danger" onClick={handleDeleteUser} disabled={setupPaused} title={setupPaused ? GOOGLE_SETUP_REASON : undefined}>
                     Delete User
                   </button>
                 </div>

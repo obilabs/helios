@@ -32,10 +32,11 @@ jest.unstable_mockModule('../services/password-setup.service.js', () => ({
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
 const createUser = jest.fn<any>(async () => ({ success: true, userId: 'g-new' }));
 const restoreUser = jest.fn<any>(async () => ({ success: true }));
+const assignGoogleLicense = jest.fn<any>(async () => ({ success: true }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: {
     createUser,
-    assignGoogleLicense: jest.fn(async () => ({ success: true })),
+    assignGoogleLicense,
     suspendUser: jest.fn(async () => ({ success: true })),
     restoreUser,
   },
@@ -54,6 +55,8 @@ jest.unstable_mockModule('../lib/initial-password-store.js', () => ({
 }));
 
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
+const { markGoogleAccountCreated, resetGoogleSetupState, GOOGLE_SETUP_WINDOW_MS } = await import('../lib/google-setup.js');
+process.env.HELIOS_GOOGLE_SETUP_STEP_MS = '1';
 
 function app(): Express {
   const a = express();
@@ -191,5 +194,42 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
     const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
     expect(res.status).toBe(502);
     expect(res.body.error).not.toMatch(/try again in a minute/);
+  });
+});
+
+describe('a new Google account is still being set up (2026-12-05)', () => {
+  const SETUP = { success: false, error: 'User creation is not complete.' };
+  beforeEach(() => resetGoogleSetupState());
+
+  it('the licence chosen at create waits for Google instead of failing', async () => {
+    assignGoogleLicense.mockResolvedValueOnce(SETUP).mockResolvedValueOnce(SETUP).mockResolvedValueOnce({ success: true });
+    const res = await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: 'gw-Google-Apps-1010020025' });
+    expect(res.status).toBe(201);
+    expect(assignGoogleLicense).toHaveBeenCalledTimes(3);
+  });
+
+  it('any other licence refusal is not tried again', async () => {
+    assignGoogleLicense.mockResolvedValueOnce({ success: false, error: 'No licences left' });
+    await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: 'gw-Google-Apps-1010020025' });
+    expect(assignGoogleLicense).toHaveBeenCalledTimes(1);
+  });
+
+  it('the Users list says how long changes to that person are paused', async () => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (/SELECT[\s\S]*FROM organization_users/.test(text)) {
+        return { rows: [
+          { id: 'u-new', email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-new' },
+          { id: 'u-old', email: 'old.hand@example.com', first_name: 'Old', last_name: 'Hand', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-old' },
+        ] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    markGoogleAccountCreated('New.Hire@example.com');
+    const res = await request(app()).get('/api/v1/organization/users?userType=staff');
+    expect(res.status).toBe(200);
+    const byEmail = Object.fromEntries((res.body.data as any[]).map((u) => [u.email, u]));
+    expect(byEmail['new.hire@example.com'].googleSetupRemainingMs).toBeGreaterThan(0);
+    expect(byEmail['new.hire@example.com'].googleSetupRemainingMs).toBeLessThanOrEqual(GOOGLE_SETUP_WINDOW_MS);
+    expect(byEmail['old.hand@example.com'].googleSetupRemainingMs).toBeUndefined();
   });
 });

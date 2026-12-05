@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { authFetch } from '../config/api';
+import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import './UserTable.css';
 
 // Column helper for type-safe column definitions
@@ -131,6 +132,16 @@ export function UserTable({
 
   // Fetch users with TanStack Query
   const { data: users = [], isLoading, error } = useUsers(filters);
+
+  // New Google accounts refuse changes for a few seconds. Tick once a second
+  // while any listed person is in that pause, so the menu re-opens itself.
+  const [now, setNow] = useState(() => Date.now());
+  const settingUpActive = users.some((u) => (u.googleSetupUntil ?? 0) > now);
+  useEffect(() => {
+    if (!settingUpActive) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [settingUpActive]);
 
   // The slide-out receives a snapshot; refresh it when the list refetches so a
   // save does not keep showing pre-save values (2026-09-08).
@@ -353,6 +364,19 @@ export function UserTable({
     );
   };
 
+  // Status, plus a note while Google is still setting up a new account.
+  const renderStatus = (user: User) => {
+    const setupLeft = googleSetupSecondsLeft(user.googleSetupUntil, now);
+    return (
+      <>
+        {getStatusBadge(user.status || 'active')}
+        {setupLeft > 0 && (
+          <span className="setup-badge" title={GOOGLE_SETUP_REASON}>Setting up in Google</span>
+        )}
+      </>
+    );
+  };
+
   // Platform icon renderer
   const getPlatformIcon = (user: User) => {
     const platforms = [...(user.platforms || [])];
@@ -373,7 +397,11 @@ export function UserTable({
   };
 
   // Action menu renderer
-  const renderActions = (user: User) => (
+  const renderActions = (user: User) => {
+    const setupLeft = googleSetupSecondsLeft(user.googleSetupUntil, now);
+    const paused = setupLeft > 0;
+    const pausedTitle = paused ? GOOGLE_SETUP_REASON : undefined;
+    return (
     <div className="action-cell">
       <button
         className="btn-ellipsis"
@@ -396,17 +424,22 @@ export function UserTable({
             <Eye size={14} /> View Details
           </button>
           <div className="menu-divider" />
+          {paused && (
+            <div className="menu-note" role="status">
+              Setting up in Google ({setupLeft} s). Changes to this account are paused until Google finishes.
+            </div>
+          )}
 
           {user.status === 'deleted' ? (
             <button onClick={() => { setRestoreError(null); setRestoreDeletedUser(user); setActionMenuOpen(null); }}>
               <PlayCircle size={14} /> Restore user...
             </button>
           ) : user.status !== 'suspended' ? (
-            <button onClick={() => handleQuickSuspend(user)}>
+            <button onClick={() => handleQuickSuspend(user)} disabled={paused} title={pausedTitle}>
               <PauseCircle size={14} /> Suspend
             </button>
           ) : (
-            <button onClick={() => handleQuickRestore(user)}>
+            <button onClick={() => handleQuickRestore(user)} disabled={paused} title={pausedTitle}>
               <PlayCircle size={14} /> Restore
             </button>
           )}
@@ -414,6 +447,8 @@ export function UserTable({
           {userType === 'staff' && user.status === 'active' && (
             <button
               className="menu-item-warning"
+              disabled={paused}
+              title={pausedTitle}
               onClick={() => {
                 setActionMenuOpen(null);
                 if (onNavigate) {
@@ -432,13 +467,14 @@ export function UserTable({
             <Copy size={14} /> Copy Email
           </button>
           <div className="menu-divider" />
-          <button className="menu-item-danger" onClick={() => handleDeleteUser(user)}>
+          <button className="menu-item-danger" onClick={() => handleDeleteUser(user)} disabled={paused} title={pausedTitle}>
             <Trash2 size={14} /> Delete...
           </button>
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   // Define columns based on user type
   const columns = useMemo(() => {
@@ -520,7 +556,7 @@ export function UserTable({
           header: 'Status',
           size: 100,
           minSize: 80,
-          cell: (info) => getStatusBadge(info.getValue() || 'active'),
+          cell: (info) => renderStatus(info.row.original),
         }),
         columnHelper.accessor('employeeType', {
           header: 'Employee Type',
@@ -576,7 +612,7 @@ export function UserTable({
           header: 'Status',
           size: 100,
           minSize: 80,
-          cell: (info) => getStatusBadge(info.getValue() || 'active'),
+          cell: (info) => renderStatus(info.row.original),
         }),
         columnHelper.accessor('lastLogin', {
           header: 'Last Login',
@@ -617,7 +653,7 @@ export function UserTable({
       }),
       createActionsColumn(renderActions),
     ];
-  }, [userType, actionMenuOpen, onNavigate, navigate]);
+  }, [userType, actionMenuOpen, onNavigate, navigate, now]);
 
   // Handle row click
   const handleRowClick = useCallback((user: User) => {

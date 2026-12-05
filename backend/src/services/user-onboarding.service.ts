@@ -18,6 +18,7 @@ import { microsoftGraphService } from './microsoft-graph.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
+import { isGoogleSetupRefusal, markGoogleAccountCreated, waitForGoogleSetup } from '../lib/google-setup.js';
 import {
   OnboardingTemplate,
   OnboardingConfig,
@@ -555,19 +556,24 @@ class UserOnboardingService {
         stepOrder++;
         const licStart = Date.now();
         const skuName = GOOGLE_WORKSPACE_SKUS[config.googleLicenseSku]?.name ?? config.googleLicenseSku;
-        const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.googleLicenseSku);
+        // The account was created moments ago; Google may still be setting it
+        // up. Wait on that one answer only, and record the wait with the step.
+        const { result: lic, waits: setupWaits, waitedMs: setupWaitedMs } = await waitForGoogleSetup(
+          () => googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.googleLicenseSku!),
+          (r) => !r.success && isGoogleSetupRefusal(r.error),
+        );
         if (lic.success) {
           await lifecycleLogService.logSuccess(organizationId, 'onboard', 'assign_google_license', {
             ...logOptions,
             userId: result.userId,
             stepOrder,
             durationMs: Date.now() - licStart,
-            details: { skuId: config.googleLicenseSku, skuName, action: lic.action },
+            details: { skuId: config.googleLicenseSku, skuName, action: lic.action, ...(setupWaits ? { waitedForGoogleSetupMs: setupWaitedMs } : {}) },
           });
           result.stepsCompleted.push('assign_google_license');
         } else {
           result.errors.push(
-            `The Google account was created, but the ${skuName} licence was not assigned: ${lic.error || 'unknown error'}. Assign it from the person's page.`
+            `The Google account was created, but the ${skuName} licence was not assigned: ${lic.error || 'unknown error'}${setupWaits ? ` (Helios waited ${Math.round(setupWaitedMs / 1000)} s for Google to finish setting up the account)` : ''}. Assign it from the person's page.`
           );
           await lifecycleLogService.logFailure(
             organizationId,
@@ -912,6 +918,7 @@ class UserOnboardingService {
         relations: managerEmail ? [{ type: 'manager', value: managerEmail }] : undefined,
       },
     });
+    markGoogleAccountCreated(config.email);
 
     return { id: response.data.id! };
   }
