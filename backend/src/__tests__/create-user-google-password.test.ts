@@ -25,8 +25,9 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   optionalAuth: (_req: any, _res: any, next: any) => next(),
 }));
 jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
+const sendPasswordSetupEmail = jest.fn<any>(async () => true);
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
-  PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => true), createPasswordSetupToken: jest.fn(async () => 'tok') },
+  PasswordSetupService: { sendPasswordSetupEmail, createPasswordSetupToken: jest.fn(async () => 'tok') },
 }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
 const createUser = jest.fn<any>(async () => ({ success: true, userId: 'g-new' }));
@@ -92,5 +93,48 @@ describe('POST /users with Google', () => {
     expect(res.body.message).toMatch(/Show initial password/);
     // The person chooses their own password on the link: no forced change.
     expect(mockQuery.mock.calls.some(([t]) => String(t).includes('must_change_password'))).toBe(false);
+  });
+});
+
+describe('POST /users when Google refuses the account', () => {
+  // Until 2026-12-05 the Helios person was written first and kept when Google
+  // refused, so a create the admin asked for in both places left a person in
+  // Helios only.
+  it('creates nothing in Helios, sends no email, and says nothing was created', async () => {
+    createUser.mockResolvedValueOnce({ success: false, error: 'Domain not found.' });
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, email: 'nobody@example.invalid', passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(502);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error).toMatch(/Domain not found/);
+    expect(res.body.error).toMatch(/Nothing was created/);
+    expect(res.body.error).not.toContain('..');
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('INSERT INTO organization_users'))).toBe(false);
+    expect(sendPasswordSetupEmail).not.toHaveBeenCalled();
+    expect(storeInitialPassword).not.toHaveBeenCalled();
+  });
+
+  it('when Google accepts but Helios cannot save the person, says the account is in Google', async () => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (text.includes('INSERT INTO organization_users')) throw new Error('database unavailable');
+      return { rows: [], rowCount: 0 };
+    });
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+    expect(res.status).toBe(500);
+    expect(res.body.error).toMatch(/Created in Google Workspace, but Helios could not save/);
+  });
+
+  it('when Google accepts, the new person is linked to the Google account', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+    expect(res.status).toBe(201);
+    const order = mockQuery.mock.calls.map(([t]) => String(t));
+    const link = mockQuery.mock.calls.find(([t]) => String(t).includes('SET google_workspace_id'));
+    expect(link?.[1]).toEqual(['g-new', 'u-new']);
+    // Google is asked before the Helios row is written.
+    expect(createUser.mock.invocationCallOrder[0]).toBeLessThan(
+      mockQuery.mock.invocationCallOrder[order.findIndex((t) => t.includes('INSERT INTO organization_users'))],
+    );
   });
 });

@@ -1366,6 +1366,8 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       // Provider creation options
       createInGoogle,
       createInMicrosoft,
+      // Google only: false lets the person keep the first password (default true)
+      changePasswordAtNextLogin,
       // License assignment
       licenseId
     } = req.body;
@@ -1461,6 +1463,68 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       });
     }
 
+    // Google first. When the admin asks for a Google account, Helios adds the
+    // person only once Google has accepted it. Until 2026-12-05 the Helios row
+    // was written first and kept when Google refused (a domain Google does not
+    // know, an address already taken there), which left a person in Helios only
+    // although the admin had asked for both.
+    //
+    // How the new person will first sign in to Google: with "I will set the
+    // password" Google gets that same password; otherwise a random one that is
+    // kept (encrypted) so an admin can reveal it once.
+    let googleWorkspaceUserId: string | null = null;
+    const adminChosePassword = method === 'admin_set' && typeof password === 'string' && password.length >= 8;
+    const googleFirstPassword = adminChosePassword
+      ? password
+      : crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
+    if (createInGoogle) {
+      // The manager picked in the form is a Helios id; Google wants the
+      // manager's email.
+      let createManagerEmail: string | undefined;
+      if (reportingManagerId) {
+        const mgrRow = await db.query(
+          'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+          [reportingManagerId, organizationId]
+        );
+        createManagerEmail = mgrRow.rows[0]?.email || undefined;
+      }
+
+      const phones = [
+        ...(mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : []),
+        ...(workPhone ? [{ type: 'work', value: workPhoneExtension ? `${workPhone} ext. ${workPhoneExtension}` : workPhone }] : []),
+      ];
+      const gwResult = await googleWorkspaceService.createUser(organizationId, {
+        email: email.toLowerCase(),
+        firstName,
+        lastName,
+        password: googleFirstPassword,
+        orgUnitPath: organizationalUnit || '/',
+        jobTitle: jobTitle || undefined,
+        department: department || undefined,
+        managerEmail: createManagerEmail,
+        changePasswordAtNextLogin: changePasswordAtNextLogin !== false,
+        phones: phones.length ? phones : undefined,
+        location: location || undefined,
+        secondaryEmails: Array.isArray(req.body.secondaryEmails) ? req.body.secondaryEmails : undefined,
+        externalIds: [
+          { customType: 'github', value: githubUsername || '' },
+          { customType: 'slack', value: slackUserId || '' },
+          { customType: 'jumpcloud', value: jumpcloudUserId || '' },
+          { customType: 'associate_id', value: associateId || '' },
+        ].filter(x => x.value)
+      });
+
+      if (!gwResult.success) {
+        const reason = (gwResult.error || 'unknown error').replace(/\.+$/, '');
+        logger.warn('Google Workspace refused the new account; nothing created', { email: email.toLowerCase(), error: reason });
+        return res.status(502).json({
+          success: false,
+          error: `Google Workspace refused the new account: ${reason}. Nothing was created in Helios or Google Workspace.`
+        });
+      }
+      googleWorkspaceUserId = gwResult.userId || null;
+    }
+
     // Hash password if admin is setting it, otherwise use a random placeholder
     let passwordHash = null;
     if (method === 'admin_set' && password) {
@@ -1480,61 +1544,72 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
 
     // Create user
     // Note: professional_designations and pronouns columns may not exist in all installations
-    const result = await db.query(
-      `INSERT INTO organization_users (
-        email, password_hash, first_name, last_name,
-        role, organization_id, is_active, email_verified,
-        alternate_email, password_setup_method, status,
-        job_title, department, department_id, organizational_unit, location,
-        reporting_manager_id, employee_id, employee_type, cost_center,
-        start_date, end_date, bio,
-        mobile_phone, work_phone, work_phone_extension, timezone, preferred_language,
-        google_workspace_id, microsoft_365_id, github_username, slack_user_id,
-        jumpcloud_user_id, associate_id,
-        avatar_url,
-        is_external_admin,
-        created_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, NOW())
-      RETURNING id, email, first_name, last_name, role, is_active, alternate_email, status as "userStatus", job_title, department, department_id, location, is_external_admin, created_at`,
-      [
-        email.toLowerCase(),
-        passwordHash,
-        firstName,
-        lastName,
-        userRole,
-        organizationId,
-        method === 'admin_set', // is_active
-        alternateEmail || null,
-        method,
-        userStatus,
-        jobTitle || null,
-        department || null,
-        departmentId || null,
-        organizationalUnit || null,
-        location || null,
-        reportingManagerId || null,
-        employeeId || null,
-        employeeType || 'Full Time',
-        costCenter || null,
-        startDate || null,
-        endDate || null,
-        bio || null,
-        mobilePhone || null,
-        workPhone || null,
-        workPhoneExtension || null,
-        timezone || 'UTC',
-        preferredLanguage || 'en',
-        googleWorkspaceId || null,
-        microsoft365Id || null,
-        githubUsername || null,
-        slackUserId || null,
-        jumpcloudUserId || null,
-        associateId || null,
-        avatarUrl || null,
-        externalAdmin
-      ]
-    );
+    let result;
+    try {
+      result = await db.query(
+        `INSERT INTO organization_users (
+          email, password_hash, first_name, last_name,
+          role, organization_id, is_active, email_verified,
+          alternate_email, password_setup_method, status,
+          job_title, department, department_id, organizational_unit, location,
+          reporting_manager_id, employee_id, employee_type, cost_center,
+          start_date, end_date, bio,
+          mobile_phone, work_phone, work_phone_extension, timezone, preferred_language,
+          google_workspace_id, microsoft_365_id, github_username, slack_user_id,
+          jumpcloud_user_id, associate_id,
+          avatar_url,
+          is_external_admin,
+          created_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, NOW())
+        RETURNING id, email, first_name, last_name, role, is_active, alternate_email, status as "userStatus", job_title, department, department_id, location, is_external_admin, created_at`,
+        [
+          email.toLowerCase(),
+          passwordHash,
+          firstName,
+          lastName,
+          userRole,
+          organizationId,
+          method === 'admin_set', // is_active
+          alternateEmail || null,
+          method,
+          userStatus,
+          jobTitle || null,
+          department || null,
+          departmentId || null,
+          organizationalUnit || null,
+          location || null,
+          reportingManagerId || null,
+          employeeId || null,
+          employeeType || 'Full Time',
+          costCenter || null,
+          startDate || null,
+          endDate || null,
+          bio || null,
+          mobilePhone || null,
+          workPhone || null,
+          workPhoneExtension || null,
+          timezone || 'UTC',
+          preferredLanguage || 'en',
+          googleWorkspaceId || null,
+          microsoft365Id || null,
+          githubUsername || null,
+          slackUserId || null,
+          jumpcloudUserId || null,
+          associateId || null,
+          avatarUrl || null,
+          externalAdmin
+        ]
+      );
+    } catch (insertError: any) {
+      if (!createInGoogle) throw insertError;
+      // Google already has the account: say so rather than a bare 500.
+      logger.error('Created in Google Workspace but not saved in Helios', { email: email.toLowerCase(), error: insertError?.message });
+      return res.status(500).json({
+        success: false,
+        error: `Created in Google Workspace, but Helios could not save the person (${insertError?.message || 'database error'}). The next directory sync adds them to Helios.`
+      });
+    }
 
     const newUser = result.rows[0];
 
@@ -1619,118 +1694,55 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       }
     });
 
-    // Create user in external providers if requested
-    let googleWorkspaceUserId: string | null = null;
+    // Finish what Google needs now that the Helios row exists.
     let googleLicenseAssigned = false;
     let googleLicenseError: string | null = null;
-    let googleCreationError: string | null = null;
-
-    // How the new person will first sign in to Google. With "I will set the
-    // password" Google gets that same password; otherwise a random one that is
-    // kept (encrypted) so an admin can reveal it once. Until 2026-12-01 Google
-    // always got a random password that nobody could ever see.
     let googlePasswordStored = false;
     if (createInGoogle) {
-      const adminChosePassword = method === 'admin_set' && typeof password === 'string' && password.length >= 8;
-      const tempPassword = adminChosePassword
-        ? password
-        : crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
-
-      // The manager picked in the form is a Helios id; Google wants the
-      // manager's email. Until 2026-09-08 it was stored locally only.
-      let createManagerEmail: string | undefined;
-      if (reportingManagerId) {
-        const mgrRow = await db.query(
-          'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
-          [reportingManagerId, organizationId]
-        );
-        createManagerEmail = mgrRow.rows[0]?.email || undefined;
+      if (!adminChosePassword) {
+        try {
+          await storeInitialPassword(organizationId, email, googleFirstPassword, req.user?.userId || null);
+          googlePasswordStored = true;
+        } catch (e: any) {
+          logger.warn('Google first password not stored', { userId: newUser.id, error: e?.message });
+        }
       }
 
-      const gwResult = await googleWorkspaceService.createUser(organizationId, {
-        email: email.toLowerCase(),
-        firstName,
-        lastName,
-        password: tempPassword,
-        orgUnitPath: organizationalUnit || '/',
-        jobTitle: jobTitle || undefined,
-        department: department || undefined,
-        managerEmail: createManagerEmail,
-        changePasswordAtNextLogin: true,
-        phones: [
-          ...(mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : []),
-          ...(workPhone ? [{ type: 'work', value: workPhoneExtension ? `${workPhone} ext. ${workPhoneExtension}` : workPhone }] : []),
-        ].length ? [
-          ...(mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : []),
-          ...(workPhone ? [{ type: 'work', value: workPhoneExtension ? `${workPhone} ext. ${workPhoneExtension}` : workPhone }] : []),
-        ] : undefined,
-        location: location || undefined,
-        secondaryEmails: Array.isArray(req.body.secondaryEmails) ? req.body.secondaryEmails : undefined,
-        externalIds: [
-          { customType: 'github', value: githubUsername || '' },
-          { customType: 'slack', value: slackUserId || '' },
-          { customType: 'jumpcloud', value: jumpcloudUserId || '' },
-          { customType: 'associate_id', value: associateId || '' },
-        ].filter(x => x.value)
+      // Link the Helios person to the Google account just created
+      await db.query(
+        `UPDATE organization_users
+         SET google_workspace_id = $1,
+             -- An account Helios just created inside the organization's own Google
+             -- tenant is a member of it by construction. Without this the row kept
+             -- the column default 'local' ("no platform account") forever: syncs
+             -- did not correct it, so Google-backed staff were typed as Helios-only.
+             user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
+             google_workspace_sync_status = 'synced',
+             google_workspace_last_sync = NOW()
+         WHERE id = $2`,
+        [googleWorkspaceUserId, newUser.id]
+      );
+
+      // Google licence chosen in the form (licence ids from /organization/licenses
+      // look like gw-<productId>-<skuId>).
+      if (licenseId && String(licenseId).startsWith('gw-')) {
+        const parts = String(licenseId).split('-');
+        const skuId = parts[parts.length - 1];
+        const productId = parts.length >= 4 ? parts.slice(1, -1).join('-') : 'Google-Apps';
+        const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, email.toLowerCase(), skuId, productId);
+        if (lic.success) {
+          googleLicenseAssigned = true;
+        } else {
+          googleLicenseError = lic.error || 'unknown error';
+          logger.warn('Google licence not assigned at create', { userId: newUser.id, skuId, error: googleLicenseError });
+        }
+      }
+
+      logger.info('User created in Google Workspace and linked to Helios', {
+        userId: newUser.id,
+        googleWorkspaceId: googleWorkspaceUserId,
+        email: email.toLowerCase()
       });
-
-      if (gwResult.success && gwResult.userId) {
-        googleWorkspaceUserId = gwResult.userId;
-        if (!adminChosePassword) {
-          try {
-            await storeInitialPassword(organizationId, email, tempPassword, req.user?.userId || null);
-            googlePasswordStored = true;
-          } catch (e: any) {
-            logger.warn('Google first password not stored', { userId: newUser.id, error: e?.message });
-          }
-        }
-
-        // Update the Helios user record with the Google Workspace ID
-        await db.query(
-          `UPDATE organization_users
-           SET google_workspace_id = $1,
-               -- An account Helios just created inside the organization's own Google
-               -- tenant is a member of it by construction. Without this the row kept
-               -- the column default 'local' ("no platform account") forever: syncs
-               -- did not correct it, so Google-backed staff were typed as Helios-only.
-               user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
-               google_workspace_sync_status = 'synced',
-               google_workspace_last_sync = NOW()
-           WHERE id = $2`,
-          [googleWorkspaceUserId, newUser.id]
-        );
-
-        // Google licence chosen in the form (licence ids from /organization/licenses
-        // look like gw-<productId>-<skuId>). Until 2026-09-08 the create path
-        // only handled Microsoft licences and silently ignored this.
-        if (licenseId && String(licenseId).startsWith('gw-')) {
-          const parts = String(licenseId).split('-');
-          const skuId = parts[parts.length - 1];
-          const productId = parts.length >= 4 ? parts.slice(1, -1).join('-') : 'Google-Apps';
-          const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, email.toLowerCase(), skuId, productId);
-          if (lic.success) {
-            googleLicenseAssigned = true;
-          } else {
-            googleLicenseError = lic.error || 'unknown error';
-            logger.warn('Google licence not assigned at create', { userId: newUser.id, skuId, error: googleLicenseError });
-          }
-        }
-
-        logger.info('User created in Google Workspace and linked to Helios', {
-          userId: newUser.id,
-          googleWorkspaceId: googleWorkspaceUserId,
-          email: email.toLowerCase()
-        });
-      } else {
-        // Log the error but don't fail the entire operation
-        // The Helios user was already created
-        googleCreationError = gwResult.error || 'Unknown error creating Google Workspace user';
-        logger.warn('Failed to create user in Google Workspace', {
-          userId: newUser.id,
-          email: email.toLowerCase(),
-          error: googleCreationError
-        });
-      }
     }
 
     // Microsoft 365 user creation (+ optional license). Best-effort like Google:
@@ -1884,7 +1896,8 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
 
     // Build response message based on what was created
     let message = 'User created successfully';
-    if (createInGoogle && googleWorkspaceUserId) {
+    if (createInGoogle) {
+      // Reaching here means Google accepted the account (a refusal returned above).
       message = 'User created in Helios and Google Workspace';
       message += googlePasswordStored
         ? '. Their first Google password is under Show initial password in their panel (they must change it at first sign-in)'
@@ -1894,8 +1907,6 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       if (licenseId && String(licenseId).startsWith('gw-') && !googleLicenseAssigned) {
         message += `. Google licence NOT assigned: ${googleLicenseError || 'unknown error'}`;
       }
-    } else if (createInGoogle && googleCreationError) {
-      message = 'User created in Helios. Google Workspace creation failed: ' + googleCreationError;
     }
     if (requestedGroups.length > 0) {
       message += `. Groups: ${groupsAdded}/${requestedGroups.length} added`;
@@ -1937,9 +1948,9 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         providerStatus: {
           google: createInGoogle ? {
             requested: true,
-            success: !!googleWorkspaceUserId,
+            success: true,
             userId: googleWorkspaceUserId,
-            error: googleCreationError
+            error: null
           } : null,
           microsoft: createInMicrosoft ? {
             requested: true,

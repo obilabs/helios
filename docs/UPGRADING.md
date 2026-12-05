@@ -138,6 +138,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A new person is created in Google first.** When Add User (or a console
+  create command) asks for a Google Workspace account, Helios now asks Google
+  before saving the person. If Google refuses (for example a domain it does not
+  know, or an address already taken there), nothing is created and the form
+  shows Google's reason; earlier builds saved the person in Helios anyway and
+  reported the Google failure as a warning. The console's `create user`,
+  `gw users create` and `helios users create` now use the same route as Add
+  User. Microsoft 365 creation is unchanged (it still runs after the Helios
+  person is saved).
 - **Audit records hide passwords and other secrets.** The Google and Microsoft
   proxies' stored request and response bodies, console commands (a value given
   with `--password=` and similar flags) and the request copy on the security log
