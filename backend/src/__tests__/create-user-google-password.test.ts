@@ -31,8 +31,14 @@ jest.unstable_mockModule('../services/password-setup.service.js', () => ({
 }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
 const createUser = jest.fn<any>(async () => ({ success: true, userId: 'g-new' }));
+const restoreUser = jest.fn<any>(async () => ({ success: true }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
-  googleWorkspaceService: { createUser, assignGoogleLicense: jest.fn(async () => ({ success: true })) },
+  googleWorkspaceService: {
+    createUser,
+    assignGoogleLicense: jest.fn(async () => ({ success: true })),
+    suspendUser: jest.fn(async () => ({ success: true })),
+    restoreUser,
+  },
   GoogleWorkspaceService: class {},
 }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
@@ -136,5 +142,54 @@ describe('POST /users when Google refuses the account', () => {
     expect(createUser.mock.invocationCallOrder[0]).toBeLessThan(
       mockQuery.mock.invocationCallOrder[order.findIndex((t) => t.includes('INSERT INTO organization_users'))],
     );
+  });
+});
+
+describe('a new person is never listed without their Google link (2026-12-05)', () => {
+  // A suspend 1.4 s after Quick Add changed Helios only: the row was written,
+  // then audit rows and email, and only then the Google link. A suspend in that
+  // gap found no Google id and skipped Google with no error.
+  it('the Google id is written in the same insert as the person', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+    expect(res.status).toBe(201);
+    const insert = mockQuery.mock.calls.find(([t]) => String(t).includes('INSERT INTO organization_users'));
+    expect(insert?.[1]).toContain('g-new');
+  });
+
+  it('the link is finished before the audit rows and any email', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(201);
+    const texts = mockQuery.mock.calls.map(([t]) => String(t));
+    const at = (needle: string) => mockQuery.mock.invocationCallOrder[texts.findIndex((t) => t.includes(needle))];
+    expect(at('SET google_workspace_id')).toBeLessThan(at('INSERT INTO audit_logs'));
+    expect(at('SET google_workspace_id')).toBeLessThan(sendPasswordSetupEmail.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => {
+  const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reporting_manager_id: null as string | null };
+  beforeEach(() => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (text.includes('FROM organization_users WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
+    });
+  });
+
+  it('a restore Google refuses changes nothing and says to try again', async () => {
+    restoreUser.mockResolvedValueOnce({ success: false, error: 'User creation is not complete.' });
+    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).toMatch(/User creation is not complete/);
+    expect(res.body.error).toMatch(/still setting up this new account\. Nothing was changed; try again in a minute\./);
+    expect(mockQuery.mock.calls.some(([t]) => /UPDATE organization_users\s+SET status/.test(String(t)))).toBe(false);
+  });
+
+  it('any other refusal gets no such hint', async () => {
+    restoreUser.mockResolvedValueOnce({ success: false, error: 'Not Authorized to access this resource/api' });
+    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).not.toMatch(/try again in a minute/);
   });
 });

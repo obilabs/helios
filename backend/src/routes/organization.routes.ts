@@ -1591,7 +1591,10 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
           workPhoneExtension || null,
           timezone || 'UTC',
           preferredLanguage || 'en',
-          googleWorkspaceId || null,
+          // The Google account made above, in the same insert: a person must
+          // never be visible without their Google link, or a suspend made in
+          // that gap changes Helios only (seen 1.4 s after a Quick Add).
+          googleWorkspaceUserId || googleWorkspaceId || null,
           microsoft365Id || null,
           githubUsername || null,
           slackUserId || null,
@@ -1612,6 +1615,24 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     }
 
     const newUser = result.rows[0];
+
+    // Finish the Google link before anything slower (audit rows, email): the
+    // person is already listed, and every action on them reads this row.
+    if (createInGoogle && googleWorkspaceUserId) {
+      await db.query(
+        `UPDATE organization_users
+         SET google_workspace_id = $1,
+             -- An account Helios just created inside the organization's own Google
+             -- tenant is a member of it by construction. Without this the row kept
+             -- the column default 'local' ("no platform account") forever: syncs
+             -- did not correct it, so Google-backed staff were typed as Helios-only.
+             user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
+             google_workspace_sync_status = 'synced',
+             google_workspace_last_sync = NOW()
+         WHERE id = $2`,
+        [googleWorkspaceUserId, newUser.id]
+      );
+    }
 
     // D-084 (1): the admin knows this password, so the person must replace it
     // at their first Helios sign-in.
@@ -1708,20 +1729,6 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         }
       }
 
-      // Link the Helios person to the Google account just created
-      await db.query(
-        `UPDATE organization_users
-         SET google_workspace_id = $1,
-             -- An account Helios just created inside the organization's own Google
-             -- tenant is a member of it by construction. Without this the row kept
-             -- the column default 'local' ("no platform account") forever: syncs
-             -- did not correct it, so Google-backed staff were typed as Helios-only.
-             user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
-             google_workspace_sync_status = 'synced',
-             google_workspace_last_sync = NOW()
-         WHERE id = $2`,
-        [googleWorkspaceUserId, newUser.id]
-      );
 
       // Google licence chosen in the form (licence ids from /organization/licenses
       // look like gw-<productId>-<skuId>).
@@ -2762,9 +2769,14 @@ export async function applyStatusToPlatforms(
   const failed = platforms.filter(p => !p.success);
   if (failed.length > 0) {
     const names = failed.map(f => f.platform === 'google' ? 'Google Workspace' : 'Microsoft 365').join(' and ');
+    // Google answers 412 "User creation is not complete." for an account made
+    // seconds ago. Nothing was changed; say when it is worth trying again.
+    const notReady = failed.some(f => /creation is not complete/i.test(f.error || ''))
+      ? ' Google is still setting up this new account. Nothing was changed; try again in a minute.'
+      : '';
     return {
       ok: false,
-      error: 'Could not ' + action + ' ' + user.email + ' on ' + names + ': ' + failed.map(f => f.error).join('; '),
+      error: 'Could not ' + action + ' ' + user.email + ' on ' + names + ': ' + failed.map(f => f.error).join('; ') + notReady,
       platforms,
     };
   }
