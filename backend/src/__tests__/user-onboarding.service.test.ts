@@ -540,6 +540,17 @@ describe('UserOnboardingService', () => {
         const insertIndex = mockQuery.mock.calls.findIndex((c) => String(c[0]).includes('INSERT INTO organization_users'));
         expect(mockUsersInsert.mock.invocationCallOrder[0]).toBeLessThan(mockQuery.mock.invocationCallOrder[insertIndex]);
       });
+
+      it('writes the Google id in the same insert as the person, so a suspend straight away reaches Google', async () => {
+        answerQueries({ google: true });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+
+        await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+
+        const [insertSql, insertValues] = heliosInserts()[0] as [string, unknown[]];
+        expect(insertSql).toContain('google_workspace_id');
+        expect(insertValues).toContain('google-user-id');
+      });
     });
 
     describe('Google licence and welcome email (2026-12-01)', () => {

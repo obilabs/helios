@@ -416,7 +416,7 @@ class UserOnboardingService {
       stepOrder++;
       const heliosStart = Date.now();
       try {
-        const heliosUser = await this.createHeliosUser(organizationId, config);
+        const heliosUser = await this.createHeliosUser(organizationId, config, gwUser?.id);
         result.userId = heliosUser.id;
         await lifecycleLogService.logSuccess(
           organizationId,
@@ -819,7 +819,7 @@ class UserOnboardingService {
     return errors;
   }
 
-  private async createHeliosUser(organizationId: string, config: OnboardingConfig): Promise<{ id: string }> {
+  private async createHeliosUser(organizationId: string, config: OnboardingConfig, googleId?: string): Promise<{ id: string }> {
     // The first password, shared with the Google account (set by
     // executeOnboarding). The person replaces it at first sign-in.
     const tempPassword = config.tempPassword || this.generateTempPassword();
@@ -841,8 +841,9 @@ class UserOnboardingService {
         email_verified,
         status,
         user_type,
-        must_change_password
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', true, false, 'active', 'staff', true)
+        must_change_password,
+        google_workspace_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', true, false, 'active', 'staff', true, $9)
       RETURNING id
     `;
 
@@ -855,6 +856,9 @@ class UserOnboardingService {
       config.jobTitle || null,
       config.departmentId || null,
       config.managerId || null,
+      // The Google account made in step 2, in the same insert: the person is
+      // never listed without it, so a suspend straight away reaches Google.
+      googleId || null,
     ];
 
     // D-084 (1): must_change_password is set in the insert above. This temporary
