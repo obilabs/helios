@@ -31,6 +31,7 @@ import {
   type RelayAuditRecord,
 } from '../services/relay/enforce.js';
 import { directResourceKey, isDeletedListing } from './proxy-paths.js';
+import { redactSensitiveData } from '../lib/audit-redaction.js';
 
 // Extend Express Request type for API keys
 // Note: The base user type is declared in auth.ts with isAdmin/isEmployee flags
@@ -742,8 +743,9 @@ async function createAuditLogEntry(params: {
     JSON.stringify({
       method: params.method,
       path: params.path,
-      body: params.body,
-      query: params.query,
+      // Stored copies pass through the shared redaction: a password sent to Google is never kept.
+      body: redactSensitiveData(params.body),
+      query: redactSensitiveData(params.query),
       status: 'in_progress',
       // Records WHO the proxy was asked to act as (domain-wide delegation `sub`).
       // Reuses the existing metadata jsonb column — no new table/column.
@@ -792,8 +794,8 @@ async function updateAuditLogEntry(
     JSON.stringify({
       status: update.status,
       statusCode: update.statusCode,
-      responseBody: update.responseBody ? JSON.stringify(update.responseBody).substring(0, 5000) : null, // Limit size
-      error: update.error,
+      responseBody: update.responseBody ? JSON.stringify(redactSensitiveData(update.responseBody)).substring(0, 5000) : null, // Limit size
+      error: redactSensitiveData(update.error),
       durationMs: update.duration,
       completedAt: new Date().toISOString(),
       ...(update.relayDecision ? { relayDecision: update.relayDecision } : {})

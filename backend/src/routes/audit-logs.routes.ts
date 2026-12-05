@@ -3,6 +3,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { verifyAuditChain } from '../lib/audit-chain.js';
+import { redactSecretsInText } from '../lib/audit-redaction.js';
 
 const router = Router();
 
@@ -475,11 +476,15 @@ router.post('/console', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const { command, durationMs, resultStatus, resultCount, errorMessage } = req.body;
+    const { durationMs, resultStatus, resultCount } = req.body;
 
-    if (!command || typeof command !== 'string') {
+    if (!req.body.command || typeof req.body.command !== 'string') {
       return res.status(400).json({ success: false, error: 'Command is required' });
     }
+
+    // A command can carry a password (`--password=...`); keep only the redacted text.
+    const command = redactSecretsInText(req.body.command);
+    const errorMessage = typeof req.body.errorMessage === 'string' ? redactSecretsInText(req.body.errorMessage) : undefined;
 
     // Truncate command for description (max 500 chars)
     const description = command.length > 500 ? command.substring(0, 497) + '...' : command;

@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Audit records hide passwords and other secrets.** The Google and Microsoft
+  proxies' stored request and response bodies, console commands (a value given
+  with `--password=` and similar flags) and the request copy on the security log
+  now pass through one redaction step before they are written. Migration 124
+  applies the same rules to `activity_logs` rows written by earlier builds;
+  `--password=auto` and flags such as `changePasswordAtNextLogin` are kept. The
+  security log is hash-chained and is not changed, so a password typed into a
+  console command before this upgrade can remain there: change any such password.
 - **Custom profile fields, blocking a person, and task reminders work again.**
   Settings can define custom profile fields (label, category, where they show,
   options) and start from a ready-made list; Block in a person's panel records
