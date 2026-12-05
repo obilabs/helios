@@ -199,18 +199,20 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
 
 describe('a new Google account is still being set up (2026-12-05)', () => {
   const SETUP = { success: false, error: 'User creation is not complete.' };
+  // A Google licence id as the licence list gives it (product Google-Apps, SKU 1010020025).
+  const LICENCE_ID = 'gw-Google-Apps-1010020025';
   beforeEach(() => resetGoogleSetupState());
 
   it('the licence chosen at create waits for Google instead of failing', async () => {
     assignGoogleLicense.mockResolvedValueOnce(SETUP).mockResolvedValueOnce(SETUP).mockResolvedValueOnce({ success: true });
-    const res = await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: 'gw-Google-Apps-1010020025' });
+    const res = await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: LICENCE_ID });
     expect(res.status).toBe(201);
     expect(assignGoogleLicense).toHaveBeenCalledTimes(3);
   });
 
   it('any other licence refusal is not tried again', async () => {
     assignGoogleLicense.mockResolvedValueOnce({ success: false, error: 'No licences left' });
-    await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: 'gw-Google-Apps-1010020025' });
+    await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: LICENCE_ID });
     expect(assignGoogleLicense).toHaveBeenCalledTimes(1);
   });
 
