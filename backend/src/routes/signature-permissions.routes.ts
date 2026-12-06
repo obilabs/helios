@@ -9,8 +9,24 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { signaturePermissionsService } from '../services/signature-permissions.service.js';
 import { PermissionLevel, PERMISSION_CAPABILITIES } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
+import { errorResponse } from '../utils/response.js';
+import { ErrorCode } from '../types/error-codes.js';
 
 const router = Router();
+
+/**
+ * Log what went wrong and answer with a plain message. The error's own text
+ * can come from the database, so it goes to the log and not to the browser.
+ */
+function serverError(
+  res: Response,
+  error: unknown,
+  message: string,
+  context: Record<string, unknown> = {}
+): Response {
+  logger.error(message, { ...context, error: (error as Error)?.message });
+  return errorResponse(res, ErrorCode.INTERNAL_ERROR, message);
+}
 
 /**
  * @openapi
@@ -65,14 +81,7 @@ router.get('/me', async (req: Request, res: Response) => {
       },
     });
   } catch (error: any) {
-    logger.error('Error getting user permission', {
-      userId: req.user?.userId,
-      error: error.message,
-    });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get permission',
-    });
+    return serverError(res, error, 'Failed to get permission', { userId: req.user?.userId });
   }
 });
 
@@ -129,11 +138,7 @@ router.get('/levels', async (req: Request, res: Response) => {
       data: levels,
     });
   } catch (error: any) {
-    logger.error('Error getting permission levels', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get permission levels',
-    });
+    return serverError(res, error, 'Failed to get permission levels');
   }
 });
 
@@ -180,14 +185,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
       data: permissions,
     });
   } catch (error: any) {
-    logger.error('Error getting organization permissions', {
-      organizationId: req.user?.organizationId,
-      error: error.message,
-    });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get permissions',
-    });
+    return serverError(res, error, 'Failed to get permissions', { organizationId: req.user?.organizationId });
   }
 });
 
@@ -214,14 +212,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response) => {
       data: stats,
     });
   } catch (error: any) {
-    logger.error('Error getting permission stats', {
-      organizationId: req.user?.organizationId,
-      error: error.message,
-    });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get permission stats',
-    });
+    return serverError(res, error, 'Failed to get permission stats', { organizationId: req.user?.organizationId });
   }
 });
 
@@ -266,14 +257,7 @@ router.get('/users/:userId', requireAdmin, async (req: Request, res: Response) =
       data: permission,
     });
   } catch (error: any) {
-    logger.error('Error getting user permission', {
-      userId: req.params.userId,
-      error: error.message,
-    });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get user permission',
-    });
+    return serverError(res, error, 'Failed to get user permission', { userId: req.params.userId });
   }
 });
 
@@ -350,11 +334,6 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
       message: `Permission granted: ${permissionLevel}`,
     });
   } catch (error: any) {
-    logger.error('Error granting permission', {
-      userId: req.body.userId,
-      error: error.message,
-    });
-
     if (error.message === 'User not found in organization') {
       return res.status(404).json({
         success: false,
@@ -362,10 +341,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
       });
     }
 
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to grant permission',
-    });
+    return serverError(res, error, 'Failed to grant permission', { userId: req.body.userId });
   }
 });
 
@@ -444,11 +420,6 @@ router.put('/users/:userId', requireAdmin, async (req: Request, res: Response) =
       message: `Permission updated: ${permissionLevel}`,
     });
   } catch (error: any) {
-    logger.error('Error updating permission', {
-      userId: req.params.userId,
-      error: error.message,
-    });
-
     if (error.message === 'User not found in organization') {
       return res.status(404).json({
         success: false,
@@ -456,10 +427,7 @@ router.put('/users/:userId', requireAdmin, async (req: Request, res: Response) =
       });
     }
 
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to update permission',
-    });
+    return serverError(res, error, 'Failed to update permission', { userId: req.params.userId });
   }
 });
 
@@ -505,14 +473,7 @@ router.delete('/users/:userId', requireAdmin, async (req: Request, res: Response
       message: 'Permission revoked. User now has viewer access.',
     });
   } catch (error: any) {
-    logger.error('Error revoking permission', {
-      userId: req.params.userId,
-      error: error.message,
-    });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to revoke permission',
-    });
+    return serverError(res, error, 'Failed to revoke permission', { userId: req.params.userId });
   }
 });
 
@@ -566,11 +527,7 @@ router.post('/bulk', requireAdmin, async (req: Request, res: Response) => {
       message: `Granted ${result.granted} permissions, ${result.failed.length} failed`,
     });
   } catch (error: any) {
-    logger.error('Error bulk granting permissions', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to bulk grant permissions',
-    });
+    return serverError(res, error, 'Failed to bulk grant permissions');
   }
 });
 
@@ -623,14 +580,7 @@ router.get('/audit', requireAdmin, async (req: Request, res: Response) => {
       total: result.total,
     });
   } catch (error: any) {
-    logger.error('Error getting audit log', {
-      organizationId: req.user?.organizationId,
-      error: error.message,
-    });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get audit log',
-    });
+    return serverError(res, error, 'Failed to get audit log', { organizationId: req.user?.organizationId });
   }
 });
 
