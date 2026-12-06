@@ -13,6 +13,8 @@ import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
 import './UserSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
+import { changedProfileFields, managerDisplay, managerLabel, managerOptions } from '../lib/personProfile';
+import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
 
 interface User {
   id: string;
@@ -37,8 +39,8 @@ interface User {
   status?: string;
   createdAt?: string;
   updatedAt?: string;
-  managerId?: string;
-  managerName?: string;
+  /** The person's manager, under the name the API returns and accepts. */
+  reportingManagerId?: string;
   /** Changes to this new Google account are paused until this time (this browser's clock). */
   googleSetupUntil?: number;
 }
@@ -98,6 +100,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
   // Dropdown data for edit mode
   const [availableManagers, setAvailableManagers] = useState<any[]>([]);
+  // The stored manager's own record, for the name shown on the overview.
+  const [manager, setManager] = useState<ManagerRecord | null>(null);
+  const [managerLookup, setManagerLookup] = useState<ManagerLookup>('loading');
   const [availableGroups, setAvailableGroups] = useState<any[]>([]);
 
   // Confirmation dialog state
@@ -256,6 +261,33 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       fetchGoogleLicense();
     }
   }, [activeTab, user.id]);
+
+  useEffect(() => {
+    const managerId = user.reportingManagerId;
+    if (!managerId) {
+      setManager(null);
+      return;
+    }
+    let current = true;
+    setManagerLookup('loading');
+    authFetch(`/api/v1/organization/users/${managerId}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (!current) return;
+        if (body?.success && body.data?.id) {
+          setManager(body.data);
+          setManagerLookup('loaded');
+        } else {
+          setManagerLookup('failed');
+        }
+      })
+      .catch(() => {
+        if (current) setManagerLookup('failed');
+      });
+    return () => {
+      current = false;
+    };
+  }, [user.reportingManagerId]);
 
   // Fetch dropdown data when entering edit mode
   useEffect(() => {
@@ -533,7 +565,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
           // meant any save pushed Helios's values back over newer ones in Google:
           // proven 2026-09-11, a phone edit reverted a job title changed in the
           // Google Admin console.
-          body: JSON.stringify(changedFields(user, editedUser))
+          body: JSON.stringify(changedProfileFields(user, editedUser))
         }
       );
 
@@ -554,17 +586,6 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       setIsSaving(false);
     }
   };
-
-  /** The editable profile fields whose value differs from the loaded user. */
-  function changedFields(original: any, edited: any): Record<string, unknown> {
-    const keys = ['firstName', 'lastName', 'jobTitle', 'department', 'location', 'organizationalUnit', 'mobilePhone', 'workPhone', 'role', 'accountPurpose'] as const;
-    const out: Record<string, unknown> = {};
-    for (const k of keys) {
-      if ((edited?.[k] ?? '') !== (original?.[k] ?? '')) out[k] = edited?.[k] ?? '';
-    }
-    if ((edited?.managerId || null) !== (original?.managerId || null)) out.managerId = edited?.managerId || null;
-    return out;
-  }
 
   const handleCancelEdit = () => {
     setEditedUser(user);
@@ -1109,20 +1130,19 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       <label>Reporting Manager</label>
                       {isEditing ? (
                         <select
-                          value={editedUser.managerId || ''}
-                          onChange={(e) => setEditedUser({ ...editedUser, managerId: e.target.value })}
+                          value={editedUser.reportingManagerId || ''}
+                          onChange={(e) => setEditedUser({ ...editedUser, reportingManagerId: e.target.value })}
                         >
                           <option value="">No Manager</option>
-                          {availableManagers
-                            .filter(m => m.id !== user.id) // Don't allow self as manager
-                            .map(manager => (
-                              <option key={manager.id} value={manager.id}>
-                                {manager.first_name || manager.firstName} {manager.last_name || manager.lastName} ({manager.email})
-                              </option>
-                            ))}
+                          {/* Never the person themselves; always the manager that is stored. */}
+                          {managerOptions(availableManagers, manager, user.id).map((option) => (
+                            <option key={option.id} value={option.id}>
+                              {managerLabel(option)}
+                            </option>
+                          ))}
                         </select>
                       ) : (
-                        <div>{user.managerName || '-'}</div>
+                        <div>{managerDisplay(user.reportingManagerId, manager, managerLookup)}</div>
                       )}
                     </div>
                     <div className="info-item">

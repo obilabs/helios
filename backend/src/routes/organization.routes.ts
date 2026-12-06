@@ -2126,8 +2126,10 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       externalAdminValue = newRole === 'admin' ? isExternalAdmin : false;
     }
 
-    // Manager: the UI sends `managerId`; some callers send `reportingManagerId`.
-    // Accept either, and only write the column when one was actually provided —
+    // Manager: the field is `reportingManagerId`, as every read returns it;
+    // `managerId` is still accepted from older callers. Everything below (the
+    // column, Google, Microsoft 365) acts on the one resolved value, so both
+    // names behave the same. Only write the column when one was actually provided —
     // a partial update that omits it must NOT wipe the existing manager. (The
     // historical bug bound the always-undefined `reportingManagerId` to a
     // non-COALESCE assignment, so every save from the UI nulled the manager.)
@@ -2246,13 +2248,13 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
     if (userDetailsResult.rows[0]?.google_workspace_id) {
       const googleWorkspaceId = userDetailsResult.rows[0].google_workspace_id;
 
-      // Get manager email if managerId is provided
+      // Get manager email if a manager was provided
       let managerEmail = undefined;
-      if (req.body.managerId !== undefined) {
-        if (req.body.managerId) {
+      if (managerProvided) {
+        if (managerIdValue) {
           const managerResult = await db.query(
             'SELECT email FROM organization_users WHERE id = $1',
-            [req.body.managerId]
+            [managerIdValue]
           );
           managerEmail = managerResult.rows[0]?.email;
         } else {
@@ -2359,17 +2361,17 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
         }
 
         // Manager: set to the target user's M365 id, or clear it.
-        if (req.body.managerId !== undefined) {
-          if (req.body.managerId) {
+        if (managerProvided) {
+          if (managerIdValue) {
             const mgr = await db.query(
               'SELECT microsoft_365_id FROM organization_users WHERE id = $1 AND organization_id = $2',
-              [req.body.managerId, organizationId]
+              [managerIdValue, organizationId]
             );
             const managerMsId = mgr.rows[0]?.microsoft_365_id;
             if (managerMsId) {
               await microsoftGraphService.setUserManager(linkedMs365Id, managerMsId);
             } else {
-              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, managerId: req.body.managerId });
+              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, managerId: managerIdValue });
             }
           } else {
             await microsoftGraphService.removeUserManager(linkedMs365Id);

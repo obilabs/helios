@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A person's panel shows their manager.** The panel showed "-" on the
+  overview and "No Manager" in the edit form for a person whose manager was
+  stored, because it looked for the manager under a different field name than
+  the one the API returns. Nothing stored was wrong and no migration is needed.
+  The manager's field is `reportingManagerId` everywhere; `PUT
+  /organization/users/:id` still accepts the older `managerId`, and now passes
+  the manager on to Google and Microsoft 365 under either name (it did so only
+  for `managerId`).
 - **The Google sync no longer marks people deleted just because they were
   missing from one read.** It now reads every page of the directory (it read
   only the first 500 people), leaves alone anyone linked to Google in the last
