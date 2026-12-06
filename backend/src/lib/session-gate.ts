@@ -4,23 +4,36 @@
  * person who must not get one: deactivated in Helios, suspended, or deleted
  * (D-084). Google refuses its own suspended accounts too; this also covers a
  * person Helios has deactivated while their Google account still works.
+ *
+ * The same rule is applied again on every authenticated request
+ * (requestAccess). A session cookie is trusted from its own cache for five
+ * minutes and a bearer token until it expires, so neither notices that the
+ * person was suspended or deleted after they signed in.
  */
 import { db } from '../database/connection.js';
 
 export interface SessionGateRow {
   is_active: boolean | null;
-  /** organization_users.status: active, invited, suspended, deleted. */
+  /** organization_users.status: active, invited, staged, suspended, blocked, deleted. */
   status: string | null;
   deleted_at: Date | string | null;
 }
 
-const REFUSED_STATUSES = new Set(['suspended', 'deleted']);
+const REFUSED_STATUSES = new Set(['suspended', 'deleted', 'blocked']);
 
-export function mayHaveSession(row: SessionGateRow | undefined | null): boolean {
+/**
+ * A password setup link may be used by anyone who has not been suspended,
+ * blocked or deleted. An invited person is not active yet (the link is what
+ * activates them), so is_active is not part of this rule.
+ */
+export function maySetPassword(row: Pick<SessionGateRow, 'status' | 'deleted_at'> | undefined | null): boolean {
   if (!row) return false;
   if (row.deleted_at) return false;
-  if (row.status && REFUSED_STATUSES.has(String(row.status).toLowerCase())) return false;
-  return row.is_active !== false;
+  return !(row.status && REFUSED_STATUSES.has(String(row.status).toLowerCase()));
+}
+
+export function mayHaveSession(row: SessionGateRow | undefined | null): boolean {
+  return maySetPassword(row) && row?.is_active !== false;
 }
 
 export async function sessionAllowed(userId: string | undefined): Promise<boolean> {
@@ -30,4 +43,60 @@ export async function sessionAllowed(userId: string | undefined): Promise<boolea
     [userId],
   );
   return mayHaveSession(r.rows[0]);
+}
+
+/** What the auth middleware needs to know about a person on each request. */
+export interface RequestAccess {
+  /** False when the person may not have a session: the request is refused. */
+  allowed: boolean;
+  /** D-084 (1): an admin-set password must be changed before anything else. */
+  mustChangePassword: boolean;
+}
+
+const TTL_MS = 30_000;
+const cache = new Map<string, { value: RequestAccess; at: number }>();
+
+/**
+ * One lookup per request for both answers. An allowed answer is kept briefly
+ * per person and dropped the moment this process changes the person
+ * (forgetRequestAccess); a refusal is never kept, so a person who is restored
+ * gets in at once. A failed lookup throws: the request is not let through on
+ * a guess.
+ */
+export async function requestAccess(userId: string | undefined, now = Date.now()): Promise<RequestAccess> {
+  if (!userId) return { allowed: false, mustChangePassword: false };
+  const hit = cache.get(userId);
+  if (hit && now - hit.at < TTL_MS) return hit.value;
+  const r = await db.query(
+    'SELECT is_active, status, deleted_at, must_change_password FROM organization_users WHERE id = $1',
+    [userId],
+  );
+  const row = r.rows[0];
+  const value: RequestAccess = {
+    allowed: mayHaveSession(row),
+    mustChangePassword: row?.must_change_password === true,
+  };
+  if (value.allowed) cache.set(userId, { value, at: now });
+  else cache.delete(userId);
+  return value;
+}
+
+/** Drop the kept answer for a person whose state or password flag just changed. */
+export function forgetRequestAccess(userId: string): void {
+  cache.delete(userId);
+}
+
+export function clearRequestAccessCacheForTests(): void {
+  cache.clear();
+}
+
+/**
+ * Sign a person out everywhere: used when they are suspended, deleted or
+ * offboarded. Removes their sessions, so the cookie stops working as soon as
+ * its cache runs out, and drops the kept answer above, so their next request
+ * (cookie or bearer token) is refused straight away.
+ */
+export async function endSessions(userId: string): Promise<void> {
+  forgetRequestAccess(userId);
+  await db.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
 }

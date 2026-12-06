@@ -18,6 +18,7 @@ import { ErrorCode } from '../types/error-codes.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { recordLastLogin } from '../lib/last-login.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
+import { mayHaveSession } from '../lib/session-gate.js';
 import { appUrl } from '../config/public-address.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleSignInActive } from '../lib/auth.js';
@@ -117,7 +118,7 @@ router.post('/login',
 
     // Find user with admin/employee flags
     const result = await db.query(
-      `SELECT id, email, password_hash, first_name, last_name, role, is_active, organization_id,
+      `SELECT id, email, password_hash, first_name, last_name, role, is_active, status, deleted_at, organization_id,
               COALESCE(is_external_admin, false) as is_external_admin,
               default_view
        FROM organization_users
@@ -134,7 +135,9 @@ router.post('/login',
 
     const user = result.rows[0];
 
-    if (!user.is_active) {
+    // The same gate as every other sign-in: no token for a deactivated,
+    // suspended or deleted person.
+    if (!mayHaveSession(user)) {
       // Log disabled account login attempt
       await securityAudit.logAuth({
         action: AuditActions.AUTH_LOGIN_FAILURE,
@@ -317,7 +320,7 @@ router.get('/verify', asyncHandler(async (req: Request, res: Response) => {
 
     // Verify user still exists and is active
     const result = await db.query(
-      `SELECT id, email, first_name, last_name, role, is_active, organization_id,
+      `SELECT id, email, first_name, last_name, role, is_active, status, deleted_at, organization_id,
               COALESCE(is_external_admin, false) as is_external_admin,
               default_view
        FROM organization_users
@@ -331,7 +334,7 @@ router.get('/verify', asyncHandler(async (req: Request, res: Response) => {
 
     const user = result.rows[0];
 
-    if (!user.is_active) {
+    if (!mayHaveSession(user)) {
       return unauthorizedResponse(res, 'Account is disabled');
     }
 
@@ -377,19 +380,24 @@ router.get('/verify', asyncHandler(async (req: Request, res: Response) => {
 /**
  * @openapi
  * /auth/verify-setup-token:
- *   get:
+ *   post:
  *     summary: Verify password setup token
  *     description: |
  *       Verify that a password setup token is valid. Used during new user onboarding
- *       when setting their initial password.
+ *       when setting their initial password. The token is sent in the request body,
+ *       never in the address, so it is not written to request logs.
  *     tags: [Authentication]
- *     parameters:
- *       - in: query
- *         name: token
- *         required: true
- *         schema:
- *           type: string
- *         description: The password setup token sent to the user's email
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token]
+ *             properties:
+ *               token:
+ *                 type: string
+ *                 description: The password setup token from the link sent to the user
  *     responses:
  *       200:
  *         description: Token is valid
@@ -412,7 +420,7 @@ router.get('/verify', asyncHandler(async (req: Request, res: Response) => {
  *                     lastName:
  *                       type: string
  *       400:
- *         description: Invalid or expired token
+ *         description: Invalid or expired token, or the account is not active
  *         content:
  *           application/json:
  *             schema:
@@ -420,10 +428,10 @@ router.get('/verify', asyncHandler(async (req: Request, res: Response) => {
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/verify-setup-token', asyncHandler(async (req: Request, res: Response) => {
-  const token = req.query.token as string;
+router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Response) => {
+  const token = req.body?.token;
 
-  if (!token) {
+  if (typeof token !== 'string' || !token) {
     return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Token is required');
   }
 
@@ -459,7 +467,8 @@ router.get('/verify-setup-token', asyncHandler(async (req: Request, res: Respons
  *     summary: Set initial password
  *     description: |
  *       Set the initial password for a new user account using a valid setup token.
- *       Returns JWT tokens for automatic login after password setup.
+ *       Does not sign the person in: no token is returned and no session is
+ *       created. They sign in with the new password on the sign-in page.
  *     tags: [Authentication]
  *     requestBody:
  *       required: true
@@ -494,19 +503,11 @@ router.get('/verify-setup-token', asyncHandler(async (req: Request, res: Respons
  *                 data:
  *                   type: object
  *                   properties:
- *                     user:
- *                       $ref: '#/components/schemas/User'
- *                     organization:
- *                       $ref: '#/components/schemas/Organization'
- *                     tokens:
- *                       type: object
- *                       properties:
- *                         accessToken:
- *                           type: string
- *                         refreshToken:
- *                           type: string
- *                         expiresIn:
- *                           type: integer
+ *                     googlePasswordSet:
+ *                       type: boolean
+ *                       description: True when the same password was set on the person's Google account
+ *                     message:
+ *                       type: string
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  */
@@ -580,61 +581,11 @@ router.post('/setup-password',
     // Mark token as used
     await PasswordSetupService.markTokenAsUsed(token);
 
-    // Get updated user info
-    const userResult = await db.query(
-      `SELECT id, email, first_name, last_name, role, organization_id
-       FROM organization_users
-       WHERE id = $1`,
-      [userId]
-    );
+    logger.info('Password setup completed', { userId });
 
-    const user = userResult.rows[0];
-
-    // Generate JWT tokens for auto-login
-    const accessToken = jwt.sign(
-      { userId: user.id, email: user.email, role: user.role, organizationId: user.organization_id, type: 'access' },
-      getJwtSecret(),
-      { expiresIn: '24h' }
-    );
-
-    const refreshToken = jwt.sign(
-      { userId: user.id, email: user.email, role: user.role, organizationId: user.organization_id, type: 'refresh' },
-      getJwtSecret(),
-      { expiresIn: '7d' }
-    );
-
-    // Get organization details
-    const orgResult = await db.query(
-      'SELECT id, name, domain FROM organizations WHERE id = $1',
-      [user.organization_id]
-    );
-
-    const organization = orgResult.rows[0];
-
-    logger.info('Password setup completed', {
-      userId: user.id,
-      email: user.email
-    });
-
+    // No token and no session: choosing a password is not a sign-in. The
+    // person signs in on the sign-in page, through the same gate as everyone.
     return successResponse(res, {
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        role: user.role,
-        organizationId: user.organization_id
-      },
-      organization: {
-        id: organization.id,
-        name: organization.name,
-        domain: organization.domain
-      },
-      tokens: {
-        accessToken,
-        refreshToken,
-        expiresIn: 86400
-      },
       googlePasswordSet,
       message: googlePasswordSet
         ? 'Password set. It is also your Google password now.'

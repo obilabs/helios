@@ -195,6 +195,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   worked, the screen could show an error for something that had in fact
   happened. Now the error is shown and nothing more is sent; try again when
   ready. Reading data is still retried once.
+- **Password setup links are stored and sent differently; links already sent
+  keep working.** Helios now keeps only a SHA-256 hash of each link's token.
+  Migration 126 adds `password_setup_tokens.token_hash`, converts the links
+  already there and clears the old `token` column, which is no longer
+  written. New links carry the token after `#`
+  (`/setup-password#token=...`), a part of the address a browser does not
+  send to a server; the setup page still accepts the older `?token=` form.
+  An organization's own `password_setup` email template needs no change. A
+  link is refused, with the reason, for a person who is suspended, blocked or
+  deleted. Sending a new link cancels the earlier ones the person has not
+  used, and so does deleting the person. Helios now records which admin sent
+  each link. Choosing a password no longer returns a sign-in token: the
+  person signs in on the sign-in page, where the setup page already sent
+  them. For anything that calls the API directly: `POST
+  /api/v1/auth/setup-password` no longer returns `user`, `organization` or
+  `tokens`, and `GET /api/v1/auth/verify-setup-token?token=` is replaced by
+  `POST /api/v1/auth/verify-setup-token` with the token in the body.
+- **Suspending, blocking, deleting or offboarding a person signs them out of
+  Helios.** Earlier builds refused only a new sign-in, so a person who was
+  already signed in could carry on until their session ran out. Now every
+  request checks that the person may still be signed in, and their sessions
+  are removed when an admin suspends, blocks, deletes or offboards them (bulk
+  suspend included). A person the Google sync marks suspended or deleted is
+  refused within 30 seconds. A screen they already have open stops loading
+  data straight away; reloading it shows the sign-in page once the browser's
+  own copy of the session has run out, five minutes at most. API keys do not
+  belong to a person and are not affected: a key keeps working until it is
+  revoked, whoever created it.
 - **Suspend and Restore reach Google straight after a person is created.** A
   person added with a Google account is now saved together with that account,
   so a suspend made seconds later also suspends them in Google. Earlier builds

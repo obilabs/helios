@@ -27,7 +27,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
 jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
 const sendPasswordSetupEmail = jest.fn<any>(async () => true);
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
-  PasswordSetupService: { sendPasswordSetupEmail, createPasswordSetupToken: jest.fn(async () => 'tok') },
+  PasswordSetupService: { sendPasswordSetupEmail, createSetupLinkToken: jest.fn(async () => 'tok') },
 }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
 const createUser = jest.fn<any>(async () => ({ success: true, userId: 'g-new' }));
@@ -102,6 +102,27 @@ describe('POST /users with Google', () => {
     expect(res.body.message).toMatch(/Show initial password/);
     // The person chooses their own password on the link: no forced change.
     expect(mockQuery.mock.calls.some(([t]) => String(t).includes('must_change_password'))).toBe(false);
+  });
+
+  it('setup link: the admin who created the person is recorded as its sender', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(201);
+    expect(sendPasswordSetupEmail).toHaveBeenCalledWith('u-new', ORG_ID, 'personal@example.net', 48, 'admin-1');
+  });
+});
+
+describe('POST /users/:id/reset-password', () => {
+  it('records the admin who asked for the reset as the sender of the link', async () => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (text.includes('FROM organization_users WHERE id = $1 AND organization_id = $2')) {
+        return { rows: [{ id: 'u-1', email: BASE.email, status: 'active', alternate_email: 'personal@example.net', google_workspace_id: null }] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const res = await request(app()).post('/api/v1/organization/users/u-1/reset-password').send({});
+    expect(res.status).toBe(200);
+    expect(sendPasswordSetupEmail).toHaveBeenCalledWith('u-1', ORG_ID, 'personal@example.net', 24, 'admin-1');
   });
 });
 

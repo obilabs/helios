@@ -78,10 +78,17 @@ describe('bulk operations and Google Workspace', () => {
     expect(out.googleWorkspace).toBe('suspended');
   });
 
+  it('suspend: removes the sessions of the person it suspends', async () => {
+    linked(null);
+    await run('user_suspend', { email: 'a@corp.test' });
+    expect(query).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', ['u1']);
+  });
+
   it('suspend: when Google refuses, the user is not marked suspended in Helios', async () => {
     linked('g-123');
     suspendUser.mockResolvedValue({ success: false, error: 'Not Authorized' });
     await expect(run('user_suspend', { email: 'a@corp.test' })).rejects.toThrow(/refused to suspend.*Nothing was changed/);
     expect(wrote("status = 'suspended'")).toBe(false);
+    expect(wrote('DELETE FROM auth_sessions')).toBe(false);
   });
 });
