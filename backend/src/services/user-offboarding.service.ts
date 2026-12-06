@@ -1936,7 +1936,12 @@ class UserOffboardingService {
     organizationId: string,
     config: OffboardingConfig,
     localUser: { id: string; email: string; google_workspace_id: string | null } | null
-  ): Promise<{ success: boolean; oldEmail?: string; newEmail?: string; groupEmail?: string | null; groupMember?: string | null; error?: string }> {
+  ): Promise<{
+    success: boolean; oldEmail?: string; newEmail?: string; groupEmail?: string | null; groupMember?: string | null;
+    /** After the alias delete: true once Google no longer lists the old address on the account (or the group took it); false if it was still listed when the wait ended. */
+    addressFree?: boolean;
+    error?: string;
+  }> {
     const oldEmail = config.userEmail.toLowerCase();
     const googleId = localUser?.google_workspace_id;
     if (!googleId) return { success: false, error: 'User has no Google Workspace account' };
@@ -1960,39 +1965,77 @@ class UserOffboardingService {
     await db.query('UPDATE organization_users SET email = $3, updated_at = NOW() WHERE id = $1 AND organization_id = $2', [localUser!.id, organizationId, newEmail]);
     await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
 
-    // Google turns the old address into an alias on rename. Observed live
-    // 2026-09-10: the delete is refused for a while right after the rename,
-    // then succeeds, and reads keep showing the alias for up to ~2 minutes
-    // after that. So: retry the delete with its real error logged, then wait
-    // until a read no longer lists the alias, since the group on that
-    // address cannot be created while it is still taken.
+    // Google turns the old address into an alias as part of the rename, so the
+    // alias delete is always sent. Google's reads lag its writes by seconds: a
+    // read straight after the rename can still show the account as it was
+    // before, with no alias. Until 2026-12-06 such a read was taken as "alias
+    // already gone", the delete was never sent, and the group below could not
+    // take the address. Two rules follow:
+    //   - a read counts only if it already shows the rename, and only after a
+    //     delete has been sent;
+    //   - "not found" means the alias is gone only as Google's answer to a
+    //     delete.
+    // Observed live 2026-09-10: the delete can be refused for a while right
+    // after the rename, then succeeds, and reads keep listing the alias for up
+    // to ~2 minutes after that. The group cannot be created while the address
+    // is taken, so: delete (retrying a refusal), then wait until a read no
+    // longer lists the alias. Both waits are bounded and run inside the
+    // request; there is no background runner for a single offboarding step.
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const aliasListed = async (): Promise<boolean | null> => {
       const read = await googleWorkspaceService.getUserRaw(organizationId, googleId);
       if (!read.success) return null;
+      if (String(read.user?.primaryEmail || '').toLowerCase() !== newEmail.toLowerCase()) return null;
       return (read.user?.aliases || []).map((x: string) => x.toLowerCase()).includes(oldEmail);
     };
-    let deleted = false;
-    let lastDeleteError = '';
-    for (let attempt = 0; attempt < 12 && !deleted; attempt++) {
-      await new Promise((r) => setTimeout(r, 5000));
-      // Read first: once the alias no longer shows, Google refuses the delete
-      // with an error that is not "not found", so the read is the truth.
-      if ((await aliasListed()) === false) { deleted = true; break; }
+    const sendAliasDelete = async (): Promise<{ answer: 'deleted' | 'not_found' | null; error: string }> => {
       const del = await googleWorkspaceService.deleteUserAlias(organizationId, googleId, oldEmail);
-      deleted = del.success || /not found/i.test(String(del.error || ''));
-      if (!deleted) {
-        lastDeleteError = String(del.error || '');
+      if (del.success) return { answer: 'deleted', error: '' };
+      const error = String(del.error || '');
+      return { answer: /not found/i.test(error) ? 'not_found' : null, error };
+    };
+    const releaseStart = Date.now();
+    let deleteAnswer: 'deleted' | 'not_found' | null = null;
+    let lastDeleteError = '';
+    for (let attempt = 0; attempt < 12 && !deleteAnswer; attempt++) {
+      if (attempt) {
+        await wait(5000);
+        // A delete was sent and refused. Once the alias is gone Google refuses
+        // a further delete with an error that is not "not found", so a read
+        // that shows the rename and no alias means an earlier delete went
+        // through.
+        if ((await aliasListed()) === false) { deleteAnswer = 'deleted'; break; }
+      }
+      const del = await sendAliasDelete();
+      deleteAnswer = del.answer;
+      if (!deleteAnswer) {
+        lastDeleteError = del.error;
         logger.warn('Alias delete refused, retrying', { organizationId, oldEmail, attempt: attempt + 1, error: lastDeleteError });
       }
     }
-    if (!deleted) return { success: false, oldEmail, newEmail, error: `Old address is still an alias of the renamed account (${lastDeleteError})` };
-    let aliasGone = false;
-    for (let attempt = 0; attempt < 24 && !aliasGone; attempt++) {
-      aliasGone = (await aliasListed()) === false;
-      if (!aliasGone) await new Promise((r) => setTimeout(r, 5000));
+    if (!deleteAnswer) return { success: false, oldEmail, newEmail, error: `Old address is still an alias of the renamed account (${lastDeleteError})` };
+    logger.info('Alias delete answered by Google; waiting for the old address to be free', { organizationId, oldEmail, answer: deleteAnswer });
+
+    let addressFree = false;
+    let resent = false;
+    for (let attempt = 0; attempt < 24 && !addressFree; attempt++) {
+      if (attempt) await wait(5000);
+      const listed = await aliasListed();
+      if (listed === false) { addressFree = true; break; }
+      // Google answered "not found" to the delete, yet a read that shows the
+      // rename lists the alias: the delete arrived before Google had recorded
+      // the alias. Send it once more.
+      if (listed === true && deleteAnswer === 'not_found' && !resent) {
+        resent = true;
+        const again = await sendAliasDelete();
+        if (again.answer) deleteAnswer = again.answer;
+        logger.info('Alias still listed after a "not found" answer; delete sent again', { organizationId, oldEmail, answer: again.answer, error: again.error || undefined });
+      }
     }
-    if (!aliasGone) {
-      logger.warn('Alias delete accepted but reads still list it; trying the group anyway', { organizationId, oldEmail });
+    if (addressFree) {
+      logger.info('Old address is free', { organizationId, oldEmail, waitedMs: Date.now() - releaseStart });
+    } else {
+      logger.warn('Alias delete answered but reads still list the alias after the wait', { organizationId, oldEmail, waitedMs: Date.now() - releaseStart, groupNext: config.emailReleaseGroupEnabled !== false });
     }
 
     let groupEmail: string | null = null;
@@ -2013,7 +2056,9 @@ class UserOffboardingService {
         created = !!g?.success
           || (/already exists|entity already/i.test(lastError) && (await googleWorkspaceService.groupExists(organizationId, oldEmail)) === true);
       }
-      if (!created) return { success: false, oldEmail, newEmail, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Create the group by hand or add the address as an alias.` };
+      if (!created) return { success: false, oldEmail, newEmail, addressFree, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Create the group by hand or add the address as an alias.` };
+      // The group holds the address now, so the account no longer does.
+      addressFree = true;
       if (groupMember) {
         // A group created seconds ago answers "Resource Not Found: groupKey"
         // to member writes until Google's reads catch up (observed live).
@@ -2027,13 +2072,13 @@ class UserOffboardingService {
           if (!added && !/not found/i.test(lastError)) break;
         }
         if (!added) {
-          return { success: false, oldEmail, newEmail, groupEmail, error: `The group on ${oldEmail} was created but ${groupMember} could not be added: ${lastError}` };
+          return { success: false, oldEmail, newEmail, groupEmail, addressFree, error: `The group on ${oldEmail} was created but ${groupMember} could not be added: ${lastError}` };
         }
       }
     }
 
-    logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, groupEmail, groupMember });
-    return { success: true, oldEmail, newEmail, groupEmail, groupMember };
+    logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, groupEmail, groupMember, addressFree });
+    return { success: true, oldEmail, newEmail, groupEmail, groupMember, addressFree };
   }
 
   private async resolveForwardTarget(config: OffboardingConfig): Promise<string | null> {

@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Offboarding's "release the address" removes the old address from the
+  renamed account every time.** After the rename Helios read the account to see
+  whether Google still held the old address as an alias; a read made that soon
+  can be out of date, and when it showed no alias the removal was skipped, so
+  the group that should take over the address could not be created. Helios now
+  always asks Google to remove the alias, then waits (up to about two minutes,
+  inside the request) until Google no longer lists it before creating the
+  group. The step's log entry records whether the address was confirmed free.
 - **`gw transfer drive`, `gw transfer calendar` and `gw transfer all` work.**
   The console sent Google the two email addresses, and Google's Data Transfer
   API accepts only account ids ("Invalid oldOwnerUserId"). The commands now look
