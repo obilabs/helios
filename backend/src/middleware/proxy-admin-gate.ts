@@ -67,9 +67,9 @@ export function requireProxyAdmin(options: ProxyAdminGateOptions): RequestHandle
       return;
     }
 
+    // Who was refused is in the audit row written below; this line names the route.
     logger.warn('API proxy refused: administrator access required', {
       source: options.source,
-      userId: req.user.userId,
       role: req.user.role,
       method: req.method,
       path: req.path,
