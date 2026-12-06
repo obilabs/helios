@@ -139,6 +139,32 @@ function findUnguardedRoutes(source: string): { line: number; snippet: string }[
 
 const routeFiles = readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.routes.ts'));
 
+/**
+ * The API proxies (`/api/google/*`, `/api/microsoft/graph/*`) register their
+ * routes from middleware/, not routes/, so the analysis above never sees them.
+ * They act with the organization's delegated authority and are for
+ * administrators: every route they register must carry the administrator gate
+ * (middleware/proxy-admin-gate.ts). proxy-admin-gate.test.ts checks the same
+ * thing against the routers as Express builds them, and the behaviour.
+ */
+const MIDDLEWARE_DIR = join(HERE, '..', 'middleware');
+const INDEX_TS = join(HERE, '..', 'index.ts');
+const MIDDLEWARE_ROUTE_DEF = /^\s*\w+\.(all|get|post|put|patch|delete|use)\(\s*['"`]\//;
+const PROXY_ADMIN_GATE = /\brequireAdministrator\b/;
+const PROXY_ADMIN_GATE_DEFINITION = /const requireAdministrator = requireProxyAdmin\(/;
+const MIDDLEWARE_DEFAULT_IMPORT = /^import (\w+) from '\.\/middleware\/([\w-]+)\.js';$/gm;
+
+function middlewareRouteDefinitions(): { file: string; line: number; text: string }[] {
+  const found: { file: string; line: number; text: string }[] = [];
+  for (const file of readdirSync(MIDDLEWARE_DIR).filter((f) => f.endsWith('.ts'))) {
+    const lines = readFileSync(join(MIDDLEWARE_DIR, file), 'utf8').split('\n');
+    lines.forEach((text, i) => {
+      if (MIDDLEWARE_ROUTE_DEF.test(text)) found.push({ file, line: i + 1, text: text.trim() });
+    });
+  }
+  return found;
+}
+
 describe('Route authentication coverage (deny-by-default)', () => {
   it('found route files to analyse', () => {
     // Guards against a silent pass if the directory or glob ever changes.
@@ -179,6 +205,56 @@ describe('Route authentication coverage (deny-by-default)', () => {
         expect(gaps).toHaveLength(0);
       });
     }
+  });
+
+  describe('API proxy routes registered from middleware/ are administrator-only', () => {
+    const definitions = middlewareRouteDefinitions();
+    const analysedFiles = new Set(definitions.map((d) => d.file));
+
+    it('found the proxy routes to analyse', () => {
+      // Guards against a silent pass if the proxies move or the matcher drifts.
+      expect(analysedFiles).toContain('transparent-proxy.ts');
+      expect(analysedFiles).toContain('microsoft-transparent-proxy.ts');
+    });
+
+    it('every such route carries the administrator gate', () => {
+      const ungated = definitions.filter((d) => !PROXY_ADMIN_GATE.test(d.text));
+      if (ungated.length > 0) {
+        const detail = ungated
+          .map((d) => `    ${d.file} line ${d.line}: ${d.text.slice(0, 80)}`)
+          .join('\n');
+        throw new Error(
+          `${ungated.length} proxy route(s) registered without the administrator gate:\n` +
+            `${detail}\n\n` +
+            `  Add requireAdministrator (built with requireProxyAdmin, ` +
+            `middleware/proxy-admin-gate.ts)\n  after the route's authentication. ` +
+            `Do not loosen the matcher.`,
+        );
+      }
+      expect(ungated).toHaveLength(0);
+    });
+
+    it('the gate in each of those files is the shared one, not a local stand-in', () => {
+      for (const file of analysedFiles) {
+        const source = readFileSync(join(MIDDLEWARE_DIR, file), 'utf8');
+        expect({ file, shared: PROXY_ADMIN_GATE_DEFINITION.test(source) }).toEqual({
+          file,
+          shared: true,
+        });
+      }
+    });
+
+    it('every router index.ts mounts from middleware/ is one of the analysed files', () => {
+      const index = readFileSync(INDEX_TS, 'utf8');
+      const mounted = [...index.matchAll(MIDDLEWARE_DEFAULT_IMPORT)]
+        .filter(([, name]) => index.includes(`app.use(${name})`) || index.includes(`, ${name})`))
+        .map(([, , file]) => `${file}.ts`);
+      // Both proxies are mounted today; fewer means the matcher has drifted.
+      expect(mounted.length).toBeGreaterThanOrEqual(2);
+      for (const file of mounted) {
+        expect({ file, analysed: analysedFiles.has(file) }).toEqual({ file, analysed: true });
+      }
+    });
   });
 
   it('the public allowlist only names files that exist (no stale entries)', () => {

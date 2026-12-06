@@ -28,8 +28,10 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { googleHttp } from '../testing/google-replay.js';
 import {
   enforceRelayAuthorization,
+  isRelayEnforcing,
   type RelayAuditRecord,
 } from '../services/relay/enforce.js';
+import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { directResourceKey, isDeletedListing } from './proxy-paths.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 
@@ -139,6 +141,58 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
   authenticateToken(req, res, next);
 };
 
+/** /api/google/admin/directory/v1/users → admin/directory/v1/users */
+function googleApiPathOf(req: Request): string {
+  return req.path.replace('/api/google/', '');
+}
+
+/**
+ * The user the caller asked the proxy to act as (X-Impersonate-User), or null.
+ * See step 1.5 in the handler below.
+ */
+function impersonationTargetOf(req: Request): string | null {
+  const raw = req.headers['x-impersonate-user'];
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+/**
+ * Start the audit row for a proxy request. Used for a request that goes on to
+ * the handler and for one the administrator gate refuses, so both are recorded
+ * with the same fields.
+ */
+function openAuditEntry(req: Request): Promise<string> {
+  return createAuditLogEntry({
+    organizationId: req.user?.organizationId,
+    actor: extractActor(req),
+    method: req.method,
+    path: googleApiPathOf(req),
+    body: req.body,
+    query: req.query,
+    impersonatedSubject: impersonationTargetOf(req)
+  });
+}
+
+/**
+ * Administrators only (utils/proxy-access.ts). A person who is not an
+ * administrator is refused whatever the relay settings are; an API key without
+ * the `admin` permission goes on only while relay rules are enforced, where its
+ * issued permissions are the ceiling and the rules decide. A refusal is
+ * written to the audit trail like the proxy's other refusals.
+ */
+const requireAdministrator = requireProxyAdmin({
+  source: 'google-proxy',
+  relayEnforcing: isRelayEnforcing,
+  recordRefusal: async (req, reason) => {
+    const auditLogId = await openAuditEntry(req);
+    await updateAuditLogEntry(auditLogId, {
+      status: 'failure',
+      statusCode: 403,
+      error: `access-denied: ${reason}`,
+      duration: 0
+    });
+  }
+});
+
 /**
  * Catch-all route for Google Workspace API proxying
  *
@@ -148,14 +202,13 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
  *   GET  /api/google/admin/directory/v1/groups
  *   POST /api/google/gmail/v1/users/:userId/settings/delegates
  */
-transparentProxyRouter.all('/api/google/*', combinedAuth, async (req: Request, res: Response) => {
+transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
   const startTime = Date.now();
   let auditLogId: string | null = null;
 
   try {
     // 1. EXTRACT GOOGLE API PATH
-    // /api/google/admin/directory/v1/users → admin/directory/v1/users
-    const googleApiPath = req.path.replace('/api/google/', '');
+    const googleApiPath = googleApiPathOf(req);
 
     logger.info('Proxy request received', {
       method: req.method,
@@ -177,33 +230,19 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, async (req: Request, r
     // runs as the admin and 403s. When absent, the proxy acts as the admin,
     // exactly as before. The target's domain is validated against the org's
     // verified domain below (getGoogleCredentials), BEFORE anything is forwarded.
-    const impersonateHeaderRaw = req.headers['x-impersonate-user'];
-    const impersonateSubject =
-      typeof impersonateHeaderRaw === 'string' && impersonateHeaderRaw.trim()
-        ? impersonateHeaderRaw.trim()
-        : null;
+    const impersonateSubject = impersonationTargetOf(req);
 
-    // 2. EXTRACT ACTOR INFORMATION
-    const actor = extractActor(req);
-
-    // 3. CREATE AUDIT LOG ENTRY (START)
+    // 2-3. CREATE AUDIT LOG ENTRY (START), with the actor.
     // The impersonated subject is recorded on the audit row from the outset, so
     // it is captured even when the request is later rejected (cross-domain) or
     // fails — an attempted impersonation is itself audit-worthy.
-    auditLogId = await createAuditLogEntry({
-      organizationId: req.user?.organizationId,
-      actor,
-      method: req.method,
-      path: googleApiPath,
-      body: req.body,
-      query: req.query,
-      impersonatedSubject: impersonateSubject
-    });
+    auditLogId = await openAuditEntry(req);
 
     // 3.5 RELAY AUTHORIZATION (OpenSpec: secure-api-relay-authorization)
     //
     // Behind the `api_relay` feature flag, OFF by default. Flag OFF =>
-    // 'passthrough' and the proxy behaves EXACTLY as before. Flag ON =>
+    // 'passthrough' for an administrator (the only caller the gate on this
+    // route lets through with the flag off). Flag ON =>
     // deny-by-default: the request must match a configured allow rule, fall
     // within the caller's ceiling, and be mintable with minimal scopes. A
     // denial is returned WITHOUT forwarding anything to Google, and the

@@ -138,6 +138,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The API proxy is for administrators.** `/api/google/...` and
+  `/api/microsoft/graph/...` (used by the Developer Console and by API keys)
+  now require an administrator: a signed-in person must have an administrator
+  role, and an API key must have been issued with the `admin` permission. With
+  API Relay enforcement on, a key without `admin` can still make the calls the
+  relay rules and its own permissions allow, as before; with enforcement off it
+  is refused. Anyone else gets a 403, and the refused call is in the audit log.
+  The Developer Console is unchanged for administrators. Keys made in
+  Settings > Advanced do not carry the `admin` permission (the form does not
+  offer it), so a script that used one against the proxy now gets a 403. A key
+  with it can be created through the API: `POST /api/v1/organization/api-keys`
+  with `"permissions": ["admin"]`.
 - **The Google sync no longer marks people deleted just because they were
   missing from one read.** It now reads every page of the directory (it read
   only the first 500 people), leaves alone anyone linked to Google in the last
