@@ -138,6 +138,10 @@ function primeDb(opts: {
   emailTaken?: boolean;
 }): void {
   mockQuery.mockImplementation(async (text: string) => {
+    // The auth middleware's per-request check: the caller is an active person.
+    if (text.includes('must_change_password FROM organization_users')) {
+      return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }] };
+    }
     if (text.includes("role = 'admin'") && text.includes('id != $2')) {
       return { rows: [{ count: String(opts.otherActiveAdmins ?? 1) }] };
     }

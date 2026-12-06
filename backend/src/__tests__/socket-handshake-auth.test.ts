@@ -32,6 +32,7 @@ const { authenticateSocketHandshake } = await import('../middleware/socket-auth.
 const { BulkOperationsGateway } = await import('../websocket/bulk-operations.gateway.js');
 const { getJwtSecret } = await import('../config/secrets.js');
 const { clearPasswordChangeCacheForTests } = await import('../lib/password-change-required.js');
+const { clearRequestAccessCacheForTests } = await import('../lib/session-gate.js');
 
 const ORG = 'org-1';
 const CSRF = 'a'.repeat(64);
@@ -43,15 +44,24 @@ const SESSION = {
 const cookies = (csrf = CSRF) => `__Secure-helios.session_token=opaque; helios_csrf=${csrf}`;
 
 let mustChange: boolean;
+/** The person's account state, as the per-request gate reads it. */
+let personState: Record<string, unknown>;
+let lookupFails: boolean;
 
 beforeEach(() => {
   getSession.mockReset();
   getSession.mockResolvedValue(SESSION);
   mustChange = false;
+  personState = {};
+  lookupFails = false;
   clearPasswordChangeCacheForTests();
+  clearRequestAccessCacheForTests();
   mockQuery.mockReset();
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('must_change_password')) return { rows: [{ must_change_password: mustChange }] };
+    if (text.includes('must_change_password')) {
+      if (lookupFails) throw new Error('database unavailable');
+      return { rows: [{ must_change_password: mustChange, ...personState }] };
+    }
     if (text.includes('FROM organization_users')) {
       return { rows: [{ id: 'u-token', email: 'token@corp.test', organization_id: ORG, role: 'admin' }] };
     }
@@ -97,6 +107,22 @@ describe('authenticateSocketHandshake', () => {
 
   it('refuses a person who must still choose their own password', async () => {
     mustChange = true;
+    const user = await authenticateSocketHandshake({ auth: { csrfToken: CSRF }, headers: { cookie: cookies() } });
+    expect(user).toBeNull();
+  });
+
+  it.each([
+    ['suspended', { is_active: false, status: 'suspended', deleted_at: null }],
+    ['deleted', { is_active: false, status: 'deleted', deleted_at: new Date() }],
+    ['blocked', { is_active: true, status: 'blocked', deleted_at: null }],
+  ])('refuses a %s person who still holds a valid cookie and CSRF token', async (_label, state) => {
+    personState = state;
+    const user = await authenticateSocketHandshake({ auth: { csrfToken: CSRF }, headers: { cookie: cookies() } });
+    expect(user).toBeNull();
+  });
+
+  it('refuses when the account state cannot be read', async () => {
+    lookupFails = true;
     const user = await authenticateSocketHandshake({ auth: { csrfToken: CSRF }, headers: { cookie: cookies() } });
     expect(user).toBeNull();
   });

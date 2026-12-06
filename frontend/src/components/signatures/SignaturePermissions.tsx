@@ -178,7 +178,7 @@ const SignaturePermissions: React.FC = () => {
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || 'Failed to save permission');
+        throw new Error(data.error?.message || data.error || 'Failed to save permission');
       }
 
       // Refresh data
@@ -209,7 +209,7 @@ const SignaturePermissions: React.FC = () => {
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || 'Failed to revoke permission');
+        throw new Error(data.error?.message || data.error || 'Failed to revoke permission');
       }
 
       await fetchData();

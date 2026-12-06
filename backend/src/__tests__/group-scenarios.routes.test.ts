@@ -47,6 +47,11 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: { syncGroups: async () => ({ success: true }) },
 }));
 
+const trackGroupChange = jest.fn(async (..._args: unknown[]) => undefined);
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
+  activityTracker: { trackGroupChange },
+}));
+
 let settingsStored: Record<string, unknown> = {};
 let ignoreDefaultSender = false;
 let probeState: 'authorised' | 'not_authorised' = 'authorised';
@@ -99,6 +104,7 @@ beforeEach(() => {
   created.length = 0;
   builtinState.clear();
   auditLog.mockClear();
+  trackGroupChange.mockClear();
 });
 
 describe('group scenarios routes', () => {
@@ -136,6 +142,11 @@ describe('group scenarios routes', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.outcome).toBe('verified');
     expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'group.create', outcome: 'success' }));
+    // And an event for the Security Events page, naming the group.
+    expect(trackGroupChange).toHaveBeenCalledWith(
+      'org-1', 'gid-1', 'admin-1', 'admin@example.com', 'created',
+      expect.objectContaining({ groupName: 'Hello', email: 'hello@example.com', scenario: 'public-contact-inbox' })
+    );
   });
 
   it('207 with success:false when the read-back differs', async () => {
@@ -158,6 +169,7 @@ describe('group scenarios routes', () => {
       .expect(409);
     expect(res.body.error.code).toBe('SETTINGS_SCOPE_NOT_AUTHORISED');
     expect(created).toEqual([]);
+    expect(trackGroupChange).not.toHaveBeenCalled();
   });
 
   it('400 on invalid input, 404 on an unknown scenario', async () => {

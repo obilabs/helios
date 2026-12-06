@@ -54,7 +54,9 @@ beforeEach(() => {
   changeLib.clearPasswordChangeCacheForTests();
   flag = false;
   mockQuery.mockImplementation(async (text: string, params: unknown[] = []) => {
-    if (text.includes('SELECT must_change_password')) return { rows: [{ must_change_password: flag }] };
+    if (text.includes('must_change_password FROM organization_users')) {
+      return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: flag }] };
+    }
     if (text.includes('SET must_change_password')) { flag = params[1] as boolean; return { rows: [] }; }
     return { rows: [] };
   });
@@ -96,9 +98,12 @@ describe('an admin-set password must be changed first', () => {
     expect(res.status).toBe(200);
   });
 
-  it('does not lock everyone out when the lookup fails (older database)', async () => {
-    mockQuery.mockRejectedValueOnce(new Error('column "must_change_password" does not exist'));
-    expect(await changeLib.mustChangePassword(USER)).toBe(false);
+  it('does not let a request through on a guess when the lookup fails', async () => {
+    // The same lookup decides whether the person may still be signed in, and a
+    // start-up that could not apply a migration never serves requests.
+    mockQuery.mockRejectedValueOnce(new Error('connection refused'));
+    const res = await request(protectedApp()).get('/api/v1/organization/users').set('Authorization', `Bearer ${tokenFor(USER)}`);
+    expect(res.status).toBe(500);
   });
 
   it('allows only the change and status paths, on either API prefix', () => {

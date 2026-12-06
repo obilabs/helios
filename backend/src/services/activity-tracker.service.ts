@@ -10,6 +10,8 @@ export type ActivityType =
   | 'user.deleted'
   | 'user.suspended'
   | 'user.activated'
+  | 'user.onboarded'
+  | 'user.offboarded'
   | 'user.view_switched'
   | 'user.access_denied'
   | 'group.created'
@@ -17,6 +19,9 @@ export type ActivityType =
   | 'group.deleted'
   | 'group.member_added'
   | 'group.member_removed'
+  | 'share.revoked'
+  | 'delegation.added'
+  | 'delegation.removed'
   | 'sync.started'
   | 'sync.completed'
   | 'sync.failed'
@@ -28,6 +33,32 @@ export type ActivityType =
   | 'security.mfa_enabled'
   | 'security.suspicious_login'
   | 'admin.permission_changed';
+
+/**
+ * The admin actions that must each leave an event on the Security Events page.
+ *
+ * This is the one list. security-events-coverage.test.ts performs every action
+ * named here and fails if its event is no longer written, or if a type is
+ * added here without an action that is shown to produce it.
+ */
+export const REQUIRED_SECURITY_EVENTS = [
+  'user.created',
+  'user.suspended',
+  'user.activated',
+  'user.deleted',
+  'user.onboarded',
+  'user.offboarded',
+  'group.created',
+  'group.updated',
+  'group.deleted',
+  'group.member_added',
+  'group.member_removed',
+  'share.revoked',
+  'delegation.added',
+  'delegation.removed',
+] as const satisfies readonly ActivityType[];
+
+export type RequiredSecurityEvent = typeof REQUIRED_SECURITY_EVENTS[number];
 
 export type ActorType = 'internal' | 'service' | 'vendor';
 
@@ -187,6 +218,15 @@ class ActivityTrackerService {
       activated: 'activated'
     };
 
+    // A delete says what was done to the person's Google account as well. The
+    // page shows the description, not the metadata.
+    const inGoogle: Record<string, string> = {
+      delete: '. Their Google account was deleted',
+      suspend: '. Their Google account was suspended',
+      keep: '. Their Google account was kept',
+    };
+    const googleOutcome = action === 'deleted' ? inGoogle[changes?.googleAction] || '' : '';
+
     await this.track({
       organizationId,
       userId: targetUserId,
@@ -195,8 +235,46 @@ class ActivityTrackerService {
       type: `user.${action}` as ActivityType,
       severity: action === 'deleted' || action === 'suspended' ? 'warning' : 'info',
       title: `User ${actionText[action]}`,
-      description: `User was ${actionText[action]} by ${actorEmail}`,
+      description: `User was ${actionText[action]} by ${actorEmail}${googleOutcome}`,
       metadata: changes
+    });
+  }
+
+  /**
+   * Track an onboarding or offboarding run that reached its end, whether every
+   * step succeeded or not.
+   */
+  async trackLifecycleRun(
+    organizationId: string,
+    run: 'onboarded' | 'offboarded',
+    person: { userId?: string; email?: string },
+    result: { success: boolean; stepsCompleted: string[]; stepsFailed: string[]; stepsSkipped: string[] },
+    triggeredByUserId?: string
+  ): Promise<void> {
+    const name = run === 'onboarded' ? 'Onboarding' : 'Offboarding';
+    const who = person.email ? ` of ${person.email}` : '';
+    const failed = result.stepsFailed.length;
+    await this.track({
+      organizationId,
+      userId: person.userId,
+      actorId: triggeredByUserId,
+      type: `user.${run}`,
+      // Offboarding takes access away, like a suspend. A run that did not go
+      // cleanly needs a look either way.
+      severity: run === 'offboarded' || !result.success ? 'warning' : 'info',
+      title: `${name} run`,
+      description: failed > 0
+        ? `${name}${who} finished with ${failed} failed ${failed === 1 ? 'step' : 'steps'}: ${result.stepsFailed.join(', ')}`
+        : result.success
+          ? `${name}${who} finished`
+          : `${name}${who} stopped with an error before it finished`,
+      metadata: {
+        userEmail: person.email || null,
+        success: result.success,
+        stepsCompleted: result.stepsCompleted,
+        stepsFailed: result.stepsFailed,
+        stepsSkipped: result.stepsSkipped,
+      },
     });
   }
 
@@ -213,6 +291,14 @@ class ActivityTrackerService {
   ): Promise<void> {
     // Map synced_to_google to sync.completed for activity type
     const activityType = action === 'synced_to_google' ? 'sync.completed' : `group.${action}`;
+    // The page shows the description, not the metadata: name the group and the
+    // member there when the caller gave them.
+    const groupName = metadata?.groupName || metadata?.email;
+    const description = [
+      groupName && `Group ${groupName}`,
+      metadata?.memberEmail && `member ${metadata.memberEmail}`,
+      actorEmail && `by ${actorEmail}`,
+    ].filter(Boolean).join(', ');
     await this.track({
       organizationId,
       actorId,
@@ -220,6 +306,7 @@ class ActivityTrackerService {
       type: activityType as ActivityType,
       severity: action === 'deleted' ? 'warning' : 'info',
       title: action === 'synced_to_google' ? 'Group synced to Google Workspace' : `Group ${action.replace('_', ' ')}`,
+      description: description || undefined,
       metadata: { groupId, ...metadata }
     });
   }

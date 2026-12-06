@@ -24,7 +24,7 @@ const gws = {
   deleteUserAlias: jest.fn<any>(),
   createGroup: jest.fn<any>(),
   addGroupMember: jest.fn<any>(),
-  getUserRaw: jest.fn<any>(async () => ({ success: true, user: { aliases: [] as string[] } })),
+  getUserRaw: jest.fn<any>(),
   groupExists: jest.fn<any>(async () => false),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws }));
@@ -34,6 +34,17 @@ jest.unstable_mockModule('google-auth-library', () => ({ JWT: class {} }));
 const { userOffboardingService } = await import('../services/user-offboarding.service.js');
 
 const ORG = 'org-1';
+const OLD = 'todd@example.net';
+const NEW = 'deprovisioned.todd@example.net';
+/** What Google's users.get can answer after the rename. */
+const read = {
+  /** Older than the rename: the account as it was, which never had the alias. */
+  beforeRename: { success: true, user: { primaryEmail: OLD, aliases: [] as string[] } },
+  /** Shows the rename; the old address is still an alias. */
+  aliasListed: { success: true, user: { primaryEmail: NEW, aliases: [OLD] } },
+  /** Shows the rename; the old address is no longer on the account. */
+  aliasGone: { success: true, user: { primaryEmail: NEW, aliases: [] as string[] } },
+};
 const localUser = { id: 'u-1', email: 'todd@example.net', google_workspace_id: 'g-1' };
 const baseConfig: any = {
   userId: 'u-1',
@@ -49,7 +60,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockQuery.mockResolvedValue({ rows: [], rowCount: 1 });
   gws.renameUserPrimaryEmail.mockResolvedValue({ success: true });
+  gws.deleteUserAlias.mockReset();
   gws.deleteUserAlias.mockResolvedValue({ success: true });
+  gws.getUserRaw.mockReset();
+  gws.getUserRaw.mockResolvedValue(read.aliasGone);
   gws.createGroup.mockResolvedValue({ success: true });
   gws.addGroupMember.mockResolvedValue({ success: true });
   jest.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: any) => { fn(); return 0 as any; }) as any);
@@ -58,10 +72,8 @@ beforeEach(() => {
 describe('releaseAddress', () => {
   it('renames, drops the alias, creates the group with the forwarding target, moves the Helios row', async () => {
     const svc = userOffboardingService;
-    // First read after the rename still lists the old address as an alias, so the delete runs.
-    gws.getUserRaw.mockResolvedValueOnce({ success: true, user: { aliases: ['todd@example.net'] } });
     const r = await svc.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toEqual({ success: true, oldEmail: 'todd@example.net', newEmail: 'deprovisioned.todd@example.net', groupEmail: 'todd@example.net', groupMember: 'mike@example.com' });
+    expect(r).toEqual({ success: true, oldEmail: 'todd@example.net', newEmail: 'deprovisioned.todd@example.net', groupEmail: 'todd@example.net', groupMember: 'mike@example.com', addressFree: true });
     expect(gws.renameUserPrimaryEmail).toHaveBeenCalledWith(ORG, 'g-1', 'deprovisioned.todd@example.net');
     expect(gws.deleteUserAlias).toHaveBeenCalledWith(ORG, 'g-1', 'todd@example.net');
     expect(gws.createGroup).toHaveBeenCalledWith(ORG, 'todd@example.net', 'Former: todd', expect.stringContaining('todd@example.net'));
@@ -136,5 +148,90 @@ describe('releaseAddress', () => {
     expect(r.success).toBe(true);
     expect(gws.createGroup).toHaveBeenCalledTimes(2);
     expect(gws.addGroupMember).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Google's reads lag its writes. Right after the rename a read can still show
+// the account as it was, with no alias. That read used to be taken as "the
+// alias is already gone": the delete was never sent, and the group could not
+// take the address.
+describe('releaseAddress: the alias delete and the wait for the address', () => {
+  const order = (m: { mock: { invocationCallOrder: number[] } }) => m.mock.invocationCallOrder;
+
+  it('always sends the alias delete, before any read, even when reads show no alias', async () => {
+    gws.getUserRaw.mockResolvedValueOnce(read.beforeRename).mockResolvedValue(read.aliasGone);
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r.success).toBe(true);
+    expect(gws.deleteUserAlias).toHaveBeenCalledTimes(1);
+    expect(gws.deleteUserAlias).toHaveBeenCalledWith(ORG, 'g-1', OLD);
+    expect(order(gws.deleteUserAlias)[0]).toBeLessThan(order(gws.getUserRaw)[0]);
+    expect(order(gws.deleteUserAlias)[0]).toBeLessThan(order(gws.createGroup)[0]);
+  });
+
+  it('a read that does not show the rename yet is not proof the address is free', async () => {
+    gws.getUserRaw
+      .mockResolvedValueOnce(read.beforeRename)
+      .mockResolvedValueOnce(read.beforeRename)
+      .mockResolvedValueOnce(read.aliasListed)
+      .mockResolvedValue(read.aliasGone);
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r).toMatchObject({ success: true, addressFree: true });
+    // The group is tried only after the fourth read, the first to show the rename without the alias.
+    expect(gws.getUserRaw).toHaveBeenCalledTimes(4);
+    expect(order(gws.createGroup)[0]).toBeGreaterThan(order(gws.getUserRaw)[3]);
+    expect(gws.deleteUserAlias).toHaveBeenCalledTimes(1);
+  });
+
+  it('"not found" counts as Google\'s answer to a delete; if the alias is still listed the delete goes once more', async () => {
+    gws.deleteUserAlias
+      .mockResolvedValueOnce({ success: false, error: 'Resource Not Found: alias' })
+      .mockResolvedValue({ success: true });
+    gws.getUserRaw.mockResolvedValueOnce(read.aliasListed).mockResolvedValue(read.aliasGone);
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r).toMatchObject({ success: true, addressFree: true });
+    expect(gws.deleteUserAlias).toHaveBeenCalledTimes(2);
+    expect(order(gws.createGroup)[0]).toBeGreaterThan(order(gws.deleteUserAlias)[1]);
+  });
+
+  it('"not found" with the alias gone needs no second delete', async () => {
+    gws.deleteUserAlias.mockResolvedValue({ success: false, error: 'Resource Not Found: alias' });
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r).toMatchObject({ success: true, addressFree: true });
+    expect(gws.deleteUserAlias).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused delete is retried; a read that shows the rename and no alias ends the retries', async () => {
+    gws.deleteUserAlias.mockResolvedValue({ success: false, error: 'Backend Error' });
+    gws.getUserRaw.mockResolvedValueOnce(read.aliasListed).mockResolvedValue(read.aliasGone);
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r).toMatchObject({ success: true, addressFree: true });
+    // Sent, refused, read (still listed), sent again, refused, read (gone).
+    expect(gws.deleteUserAlias).toHaveBeenCalledTimes(2);
+  });
+
+  it('a delete Google keeps refusing fails the step with Google\'s reason; no group is tried', async () => {
+    gws.deleteUserAlias.mockResolvedValue({ success: false, error: 'Invalid Input' });
+    gws.getUserRaw.mockResolvedValue(read.aliasListed);
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r.success).toBe(false);
+    expect(r.error).toBe('Old address is still an alias of the renamed account (Invalid Input)');
+    expect(r.newEmail).toBe(NEW);
+    expect(gws.deleteUserAlias).toHaveBeenCalledTimes(12);
+    expect(gws.createGroup).not.toHaveBeenCalled();
+  });
+
+  it('the wait is bounded, and the result says when the address was still listed at its end', async () => {
+    gws.getUserRaw.mockResolvedValue(read.aliasListed);
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, emailReleaseGroupEnabled: false }, localUser);
+    expect(r).toMatchObject({ success: true, addressFree: false, groupEmail: null });
+    expect(gws.getUserRaw).toHaveBeenCalledTimes(24);
+    // An accepted delete is not sent again while reads catch up.
+    expect(gws.deleteUserAlias).toHaveBeenCalledTimes(1);
+  });
+
+  it('a group created on the old address shows the address was free, whatever the reads said', async () => {
+    gws.getUserRaw.mockResolvedValue(read.aliasListed);
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r).toMatchObject({ success: true, addressFree: true, groupEmail: OLD });
   });
 });

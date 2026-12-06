@@ -16,6 +16,7 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { microsoftGraphService, chooseUpnDomain } from '../services/microsoft-graph.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { changeMailDelegation } from '../lib/mail-delegation.js';
 import {
   successResponse,
   errorResponse,
@@ -33,6 +34,8 @@ import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
 import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
+import { endSessions } from '../lib/session-gate.js';
+import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 
 const router = Router();
 
@@ -1704,7 +1707,8 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         newUser.id,
         organizationId,
         alternateEmail,
-        hours
+        hours,
+        req.user?.userId
       );
     }
 
@@ -2707,6 +2711,8 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
+    await endSessions(userId);
+    await cancelUnusedSetupLinks(userId);
 
     // Log the user deletion using the new activity_logs table
     await db.query(
@@ -2729,6 +2735,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
         `User ${userToDelete.email} was soft deleted${googleSyncMessage}`
       ]
     );
+    await activityTracker.trackUserChange(organizationId, userId, req.user?.userId || '', req.user?.email || '', 'deleted', { userEmail: userToDelete.email, googleAction: googleWorkspaceId ? googleAction : null });
 
     logger.info('User soft deleted successfully', {
       userId: userToDelete.id,
@@ -2933,6 +2940,7 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
        WHERE id = $3 AND organization_id = $4`,
       [status, isActive, userId, organizationId]
     );
+    if (!isActive) await endSessions(userId);
 
     // Log the status change to security_events using activity tracker
     const actionType = status === 'suspended' ? 'suspended' : status === 'active' ? 'activated' : 'updated';
@@ -3283,7 +3291,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       });
     }
     const hours = 24;
-    const sent = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours);
+    const sent = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours, req.user?.userId);
     await securityAudit.log({
       actorId: req.user?.userId,
       actorEmail: req.user?.email,
@@ -3969,6 +3977,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
         updated_at = NOW()
       WHERE id = $3
     `, [req.user?.userId, reason || 'Security lockout', userId]);
+    await endSessions(userId);
 
     // 9. Create security event
     await db.query(`
@@ -4918,7 +4927,7 @@ router.post('/delegations', authenticateToken, requireAdmin, async (req: Request
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
     }
-    const result = await googleWorkspaceService.addGmailDelegate(organizationId, mailbox, delegateEmail);
+    const result = await changeMailDelegation(req, 'add', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
     return res.json({ success: true, data: { mailbox, delegateEmail } });
   } catch (error: any) {
@@ -4935,7 +4944,7 @@ router.delete('/delegations', authenticateToken, requireAdmin, async (req: Reque
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
     }
-    const result = await googleWorkspaceService.removeGmailDelegate(organizationId, mailbox, delegateEmail);
+    const result = await changeMailDelegation(req, 'remove', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
     return res.json({ success: true, data: { mailbox, delegateEmail } });
   } catch (error: any) {

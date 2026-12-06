@@ -156,7 +156,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     api: GOOGLE_APIS.gmail,
     scopes: [
       { scope: `${A}gmail.settings.basic`, reason: 'Read and apply Gmail settings (forwarding, vacation replies, signatures).' },
-      { scope: `${A}gmail.settings.sharing`, reason: 'Manage mailbox delegation and sending addresses.' },
+      { scope: `${A}gmail.settings.sharing`, reason: 'Manage mailbox delegation and sending addresses, and turn forwarding on or off.' },
     ],
   },
   {
@@ -407,6 +407,10 @@ const PATH_SCOPES: PathScopeRule[] = [
   { test: /^apps\/licensing/, read: [`${G}apps.licensing`], write: [`${G}apps.licensing`] },
   // Gmail settings: sendAs, delegates and forwarding need the sharing scope; the rest basic.
   { test: /^gmail\/users\/[^/]+\/settings\/(sendAs|delegates|forwardingAddresses)/, read: [`${G}gmail.settings.basic`, `${G}gmail.settings.sharing`], write: [`${G}gmail.settings.basic`, `${G}gmail.settings.sharing`] },
+  // Auto-forwarding: Google reads it with the basic scope but only changes it
+  // (on or off) with the sharing scope. Both are in the same feature, so a
+  // workspace that granted one granted the other.
+  { test: /^gmail\/users\/[^/]+\/settings\/autoForwarding/, read: [`${G}gmail.settings.basic`], write: [`${G}gmail.settings.basic`, `${G}gmail.settings.sharing`] },
   { test: /^gmail\/users\/[^/]+\/settings/, read: [`${G}gmail.settings.basic`], write: [`${G}gmail.settings.basic`] },
   // Gmail messages (Mail Search, D-083). Opt-in scope, per call only. Search,
   // Trash and untrash all sit under gmail.modify; there is no narrower scope

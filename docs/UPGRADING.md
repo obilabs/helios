@@ -157,6 +157,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   /organization/users/:id` still accepts the older `managerId`, and now passes
   the manager on to Google and Microsoft 365 under either name (it did so only
   for `managerId`).
+- **Signature tracking events older than the retention period are now
+  removed.** The nightly job (3am) failed on every run and removed nothing.
+  The first run after upgrading removes every signature tracking event older
+  than the retention period, which is 90 days unless a different period was
+  saved in the email tracking settings panel (an experimental feature). Open
+  counts for dates before that period then read zero. Events inside the
+  period are kept. No migration.
+- **Signatures > Permissions opens.** The tab showed "Failed to fetch users"
+  on every install. It now lists each active person with their signature
+  level, shows the counts, and lets an admin grant, change and remove a level.
+  Changing a person's level moves the "Granted" date to the day of the change.
+  No migration.
 - **The Google sync no longer marks people deleted just because they were
   missing from one read.** It now reads every page of the directory (it read
   only the first 500 people), leaves alone anyone linked to Google in the last
@@ -169,6 +181,25 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **The Users list's row menu stays on screen.** For a person near the bottom
   of the window the menu opened below the visible area and could not be
   reached. It now opens above the row when there is no room below.
+- **The Security Events page records more admin actions.** It now also gets
+  an event when a person is deleted (saying whether their Google account was
+  deleted, suspended or kept), when an onboarding or offboarding run finishes,
+  when an external share is revoked, when a group is created from the Groups
+  page, and when a mail delegation is added or removed. Group events now name
+  the group and the member. Expect the "unacknowledged" count to rise faster
+  than before. Actions taken before the upgrade are not added.
+- **Group and mail delegation changes are named in the audit log.** Creating,
+  editing or deleting a group, adding or removing a group member, and adding
+  or removing a mail delegate each write two rows: the request (for example
+  `group.member.add.requested`) and the outcome (`group.member.add`), naming
+  the group and the member, or the mailbox and the delegate. If the request
+  row cannot be written, the change is refused and nothing is changed. The
+  general row for a request under `/organization` is now named after what was
+  changed and how (`organization.delegations.create`,
+  `organization.access-groups.members.delete`); these were all stored as
+  `organization.read` or `organization.update`. Rows already in the log keep
+  the name they were written with, so a saved filter on the old names only
+  finds the older rows.
 - **A person just created in Google shows "Setting up in Google" for a few
   seconds.** Google refuses changes to a brand-new account for a short while
   (measured: up to about 6 seconds). For 15 seconds after Helios creates the
@@ -183,6 +214,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   worked, the screen could show an error for something that had in fact
   happened. Now the error is shown and nothing more is sent; try again when
   ready. Reading data is still retried once.
+- **Password setup links are stored and sent differently; links already sent
+  keep working.** Helios now keeps only a SHA-256 hash of each link's token.
+  Migration 126 adds `password_setup_tokens.token_hash`, converts the links
+  already there and clears the old `token` column, which is no longer
+  written. New links carry the token after `#`
+  (`/setup-password#token=...`), a part of the address a browser does not
+  send to a server; the setup page still accepts the older `?token=` form.
+  An organization's own `password_setup` email template needs no change. A
+  link is refused, with the reason, for a person who is suspended, blocked or
+  deleted. Sending a new link cancels the earlier ones the person has not
+  used, and so does deleting the person. Helios now records which admin sent
+  each link. Choosing a password no longer returns a sign-in token: the
+  person signs in on the sign-in page, where the setup page already sent
+  them. For anything that calls the API directly: `POST
+  /api/v1/auth/setup-password` no longer returns `user`, `organization` or
+  `tokens`, and `GET /api/v1/auth/verify-setup-token?token=` is replaced by
+  `POST /api/v1/auth/verify-setup-token` with the token in the body.
+- **Suspending, blocking, deleting or offboarding a person signs them out of
+  Helios.** Earlier builds refused only a new sign-in, so a person who was
+  already signed in could carry on until their session ran out. Now every
+  request checks that the person may still be signed in, and their sessions
+  are removed when an admin suspends, blocks, deletes or offboards them (bulk
+  suspend included). A person the Google sync marks suspended or deleted is
+  refused within 30 seconds. A screen they already have open stops loading
+  data straight away; reloading it shows the sign-in page once the browser's
+  own copy of the session has run out, five minutes at most. API keys do not
+  belong to a person and are not affected: a key keeps working until it is
+  revoked, whoever created it.
 - **Suspend and Restore reach Google straight after a person is created.** A
   person added with a Google account is now saved together with that account,
   so a suspend made seconds later also suspends them in Google. Earlier builds
@@ -196,6 +255,35 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   access (as Google describes the share at that moment). Earlier builds left
   only a generic request entry with no file or person. If the first entry
   cannot be written, the share is not removed and the page says so.
+- **Full Onboarding sends its welcome email when email is set up.** The
+  welcome step used to be recorded as skipped ("Helios does not send email
+  yet") on every install. With Settings > Email configured and a personal
+  address given, the new person now gets the account setup email: a link, good
+  for 48 hours, to set their own password (the same one for Google, when they
+  have a Google account). A password is never emailed, so the subject and body
+  saved on an onboarding template are not sent. The step is recorded as sent
+  only when the email provider accepted the message; otherwise as failed with
+  the provider's reason (the onboarding then reports that step as not
+  finished), or as skipped because email is not set up or no personal address
+  was given. The result screen shows the same outcome.
+- **Offboarding's "release the address" removes the old address from the
+  renamed account every time.** After the rename Helios read the account to see
+  whether Google still held the old address as an alias; a read made that soon
+  can be out of date, and when it showed no alias the removal was skipped, so
+  the group that should take over the address could not be created. Helios now
+  always asks Google to remove the alias, then waits (up to about two minutes,
+  inside the request) until Google no longer lists it before creating the
+  group. The step's log entry records whether the address was confirmed free.
+- **`gw transfer drive`, `gw transfer calendar` and `gw transfer all` work.**
+  The console sent Google the two email addresses, and Google's Data Transfer
+  API accepts only account ids ("Invalid oldOwnerUserId"). The commands now look
+  both accounts up first; if either is not found, nothing is started and the
+  address is named.
+- **`gw forwarding set` and `gw forwarding disable` work.** Turning a
+  mailbox's forwarding on or off from the console was refused by Google
+  ("insufficient authentication scopes"): Helios asked for the basic Gmail
+  settings permission only, and Google needs the sharing one for that change.
+  Both belong to "Mail settings", so there is nothing new to authorise.
 - **A new person is created in Google first.** When Add User (or a console
   create command) asks for a Google Workspace account, Helios now asks Google
   before saving the person. If Google refuses (for example a domain it does not

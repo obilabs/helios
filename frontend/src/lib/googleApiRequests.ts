@@ -541,16 +541,28 @@ export const DATA_TRANSFER_APPLICATION_IDS = {
 } as const;
 
 export interface DataTransferInsertParams {
-  /** Google user ID or email of the current owner. */
+  /** Google's own id of the current owner (the `id` of users.get). Never an email address. */
   oldOwnerUserId: string;
-  /** Google user ID or email of the new owner. */
+  /** Google's own id of the new owner (the `id` of users.get). Never an email address. */
   newOwnerUserId: string;
   /** Application IDs to transfer (see DATA_TRANSFER_APPLICATION_IDS). */
   applicationIds: string[];
 }
 
-/** DataTransfer: transfers.insert — POST /admin/datatransfer/v1/transfers */
+/**
+ * DataTransfer: transfers.insert — POST /admin/datatransfer/v1/transfers
+ *
+ * Unlike the Directory API, Data Transfer does not accept an email address for
+ * an owner: Google answers 400 "Invalid oldOwnerUserId". Look the ids up first
+ * (see lib/consoleDataTransfer); an address here is refused before anything is
+ * sent.
+ */
 export function dataTransferInsert(params: DataTransferInsertParams): GoogleApiRequest {
+  for (const id of [params.oldOwnerUserId, params.newOwnerUserId]) {
+    if (!id || id.includes('@')) {
+      throw new Error('Data Transfer needs the Google user id of each owner, not an email address');
+    }
+  }
   return {
     method: 'POST',
     path: `${DATATRANSFER_BASE}/transfers`,
@@ -594,6 +606,20 @@ const DIRECTORY_BASE = '/api/google/admin/directory/v1';
 const MY_CUSTOMER = 'my_customer';
 
 // ----- Users: lifecycle -----
+
+/**
+ * Directory: users.get, asking only for the account's id and address —
+ * GET /admin/directory/v1/users/{userKey}?fields=id,primaryEmail
+ *
+ * `userKey` may be an email address or an id. The `id` in the answer is the
+ * one the Data Transfer API requires for an owner.
+ */
+export function usersGetId(userKey: string): GoogleApiRequest {
+  return {
+    method: 'GET',
+    path: withQuery(`${DIRECTORY_BASE}/users/${seg(userKey)}`, { fields: 'id,primaryEmail' }),
+  };
+}
 
 /**
  * Directory: users.undelete — POST /admin/directory/v1/users/{userKey}/undelete

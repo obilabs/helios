@@ -9,6 +9,16 @@ import jwt from 'jsonwebtoken';
 
 const getSession = jest.fn<(...args: any[]) => Promise<any>>();
 
+// Every signed-in request asks whether the person may still have a session
+// (account-state-gate.test.ts pins that); here everyone is an active person.
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: {
+    query: jest.fn(async () => ({
+      rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }],
+    })),
+  },
+}));
+
 jest.unstable_mockModule('../lib/auth.js', () => ({
   auth: { api: { getSession } },
 }));

@@ -597,6 +597,12 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
               {template.sendWelcomeEmail && (
                 <>
+                  <p className="form-hint">
+                    The welcome email is the account setup email: a link, sent to the new person's
+                    personal address, where they set their own password. Email must be set up in
+                    Settings &gt; Email. A password is never emailed, so the subject and body below
+                    are saved with the template but are not sent.
+                  </p>
                   <div className="form-group">
                     <label htmlFor="emailSubject">Email Subject</label>
                     <input

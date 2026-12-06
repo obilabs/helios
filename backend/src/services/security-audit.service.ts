@@ -57,6 +57,10 @@ export const AuditActions = {
   GROUP_MEMBER_ADD: 'group.member.add',
   GROUP_MEMBER_REMOVE: 'group.member.remove',
 
+  // Mail delegation: one person's access to another person's mailbox
+  MAIL_DELEGATION_ADD: 'mail.delegation.add',
+  MAIL_DELEGATION_REMOVE: 'mail.delegation.remove',
+
   // API Keys
   API_KEY_CREATE: 'api.key.create',
   API_KEY_REVOKE: 'api.key.revoke',

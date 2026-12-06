@@ -30,6 +30,7 @@ import { successResponse, createdResponse, errorResponse, noContentResponse } fr
 import { ErrorCode } from '../types/error-codes.js';
 import { featureFlagsService } from '../services/feature-flags.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { activityTracker } from '../services/activity-tracker.service.js';
 import { GROUP_SETTING_FIELDS, MEMBER_DELIVERY_VALUES, MAX_GROUP_ALIASES } from '../config/group-scenarios.js';
 import { GroupScenarioService, ScenarioError } from '../services/group-scenarios/group-scenario.service.js';
 import { gatewayForOrganization } from '../services/group-scenarios/google-groups.gateway.js';
@@ -204,6 +205,8 @@ router.post('/:key/groups', async (req: Request, res: Response) => {
         mismatches: result.mismatches,
       },
     });
+    // Also shown on the Security Events page.
+    await activityTracker.trackGroupChange(organizationId, result.group.id, actor(req).actorId || '', actor(req).actorEmail || '', 'created', { groupName: body.name, email: result.group.email, scenario: result.scenarioKey });
 
     if (result.outcome === 'verified') return createdResponse(res, result);
     // 207: the group exists but is not what the scenario asked for. `success` is
