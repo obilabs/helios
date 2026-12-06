@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { setupTokenFromAddress, setupAddressWithFragment } from './setupLink';
 
 const TOKEN = 'a'.repeat(64);
+const OTHER = 'b'.repeat(64);
 
 describe('setupTokenFromAddress', () => {
   it('reads the token from the fragment of a new link', () => {
@@ -15,7 +16,7 @@ describe('setupTokenFromAddress', () => {
   });
 
   it('prefers the fragment when an address has both', () => {
-    expect(setupTokenFromAddress({ hash: `#token=${TOKEN}`, search: '?token=other' })).toEqual({ token: TOKEN, fromQuery: false });
+    expect(setupTokenFromAddress({ hash: `#token=${TOKEN}`, search: `?token=${OTHER}` })).toEqual({ token: TOKEN, fromQuery: false });
   });
 
   it('finds nothing in an address without a token', () => {

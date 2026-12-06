@@ -27,7 +27,7 @@ export class PasswordSetupService {
    * (lib/setup-link.ts); the token itself is returned for the link and kept
    * nowhere. createdBy is the person who sent the link.
    */
-  static async createPasswordSetupToken(
+  static async createSetupLinkToken(
     userId: string,
     expiryHours: number = 48,
     createdBy?: string
@@ -147,7 +147,7 @@ export class PasswordSetupService {
       const user = userResult.rows[0];
 
       // Create token
-      const token = await this.createPasswordSetupToken(userId, expiryHours, sentBy);
+      const token = await this.createSetupLinkToken(userId, expiryHours, sentBy);
 
       // Build setup link (token in the fragment: lib/setup-link.ts)
       const baseUrl = appUrl() || 'http://localhost:3000';
