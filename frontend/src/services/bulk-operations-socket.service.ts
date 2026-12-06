@@ -1,5 +1,5 @@
 import { io, Socket } from 'socket.io-client';
-import { wsUrl } from '../config/api';
+import { SOCKET_PATH, socketOrigin } from '../config/api';
 
 export interface BulkOperationProgressEvent {
   bulkOperationId: string;
@@ -43,15 +43,18 @@ class BulkOperationsSocketService {
         return;
       }
 
-      const socketUrl = wsUrl('/socket.io/');
-
-      this.socket = io(socketUrl, {
+      // The URL names the server only; the transport path is an option. A path
+      // in the URL would be read as a namespace (see socketOrigin).
+      const options = {
+        path: SOCKET_PATH,
         auth: { token },
         transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionAttempts: this.maxReconnectAttempts,
         reconnectionDelay: this.reconnectDelay,
-      });
+      };
+      const origin = socketOrigin();
+      this.socket = origin ? io(origin, options) : io(options);
 
       this.socket.on('connect', () => {
         console.log('[BulkOps WebSocket] Connected');
