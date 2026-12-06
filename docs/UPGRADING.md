@@ -138,6 +138,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Group and mail delegation changes are named in the audit log.** Creating,
+  editing or deleting a group, adding or removing a group member, and adding
+  or removing a mail delegate each write two rows: the request (for example
+  `group.member.add.requested`) and the outcome (`group.member.add`), naming
+  the group and the member, or the mailbox and the delegate. If the request
+  row cannot be written, the change is refused and nothing is changed. The
+  general row for a request under `/organization` is now named after what was
+  changed and how (`organization.delegations.create`,
+  `organization.access-groups.members.delete`); these were all stored as
+  `organization.read` or `organization.update`. Rows already in the log keep
+  the name they were written with, so a saved filter on the old names only
+  finds the older rows.
 - **The Google sync no longer marks people deleted just because they were
   missing from one read.** It now reads every page of the directory (it read
   only the first 500 people), leaves alone anyone linked to Google in the last

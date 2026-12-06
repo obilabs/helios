@@ -14,8 +14,31 @@ import {
   validationErrorResponse
 } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
+import { AuditActions } from '../services/security-audit.service.js';
+import { AUDIT_REFUSAL, beginAudit, type AuditedChange, type OpenAudit } from '../lib/audited-change.js';
 
 const router = Router();
+
+/** A group as the audit log names it: its name, and its address when it has one. */
+function groupLabel(group: { name?: string | null; email?: string | null }): string {
+  if (group.name && group.email) return `${group.name} (${group.email})`;
+  return group.email || group.name || 'unnamed group';
+}
+
+/**
+ * Record the request for a change to a group or its members, before anything
+ * is changed. When it cannot be recorded the refusal is answered here and null
+ * is returned: the caller changes nothing.
+ */
+async function beginGroupAudit(
+  req: Request,
+  res: Response,
+  change: Omit<AuditedChange, 'targetType'>
+): Promise<OpenAudit | null> {
+  const audit = await beginAudit(req, { targetType: 'group', ...change });
+  if (!audit) errorResponse(res, ErrorCode.INTERNAL_ERROR, AUDIT_REFUSAL);
+  return audit;
+}
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -253,6 +276,7 @@ router.get('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
  *         $ref: '#/components/responses/InternalError'
  */
 router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -272,6 +296,19 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
 
     const oldGroup = existing.rows[0];
 
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_UPDATE,
+      targetId: id,
+      targetIdentifier: groupLabel(oldGroup),
+      changesBefore: {
+        name: oldGroup.name,
+        description: oldGroup.description,
+        email: oldGroup.email,
+        requested: { name, description, email },
+      },
+    });
+    if (!audit) return;
+
     // A Google-synced group must change in Google first; the local row is a
     // cache that the next sync overwrites. Until 2026-09-07 this only renamed
     // the local row, so Helios and Google disagreed until the rename was lost.
@@ -286,6 +323,7 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
       if (Object.keys(updates).length > 0) {
         const gw = await googleWorkspaceService.updateGroup(organizationId!, oldGroup.external_id, updates);
         if (!gw?.success) {
+          await audit.done('failure', { errorMessage: `Google Workspace rejected the change: ${gw?.error || 'unknown error'}` });
           res.status(502).json({ success: false, error: `Google Workspace rejected the change: ${gw?.error || 'unknown error'}` });
           return;
         }
@@ -328,6 +366,8 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
       );
     }
 
+    await audit.done('success', { changesAfter: changes });
+
     logger.info('Access group updated', {
       groupId: id,
       organizationId,
@@ -337,6 +377,7 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
     successResponse(res, { ...result.rows[0], message: 'Access group updated successfully' });
   } catch (error: any) {
     logger.error('Failed to update access group', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to update access group' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update access group');
   }
 });
@@ -380,6 +421,7 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
  *         $ref: '#/components/responses/InternalError'
  */
 router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -398,11 +440,20 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise
 
     const group = existing.rows[0];
 
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_DELETE,
+      targetId: id,
+      targetIdentifier: groupLabel(group),
+      changesBefore: { name: group.name, email: group.email, platform: group.platform },
+    });
+    if (!audit) return;
+
     // A Google-synced group is deleted in Google as well; a local-only soft
     // delete came straight back on the next sync, so "Delete" did nothing.
     if (group.platform === 'google_workspace' && group.external_id) {
       const gw = await googleWorkspaceService.deleteGroup(organizationId!, group.external_id);
       if (!gw.success) {
+        await audit.done('failure', { errorMessage: `Google Workspace rejected the delete: ${gw.error}` });
         res.status(502).json({ success: false, error: `Google Workspace rejected the delete: ${gw.error}` });
         return;
       }
@@ -427,6 +478,8 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise
       }
     );
 
+    await audit.done('success');
+
     logger.info('Access group deleted', {
       groupId: id,
       groupName: group.name,
@@ -436,6 +489,7 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise
     successResponse(res, { message: 'Access group deleted successfully' });
   } catch (error: any) {
     logger.error('Failed to delete access group', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to delete access group' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to delete access group');
   }
 });
@@ -492,6 +546,7 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise
  *         $ref: '#/components/responses/InternalError'
  */
 router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -501,6 +556,13 @@ router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void
       validationErrorResponse(res, [{ field: 'name', message: 'Group name is required' }]);
       return;
     }
+
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_CREATE,
+      targetIdentifier: groupLabel({ name, email }),
+      changesBefore: { requested: { name, description: description || null, email: email || null } },
+    });
+    if (!audit) return;
 
     const result = await db.query(
       `INSERT INTO access_groups (
@@ -530,6 +592,11 @@ router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void
       }
     );
 
+    await audit.done('success', {
+      targetId: result.rows[0].id,
+      changesAfter: { name, description: description || null, email: email || null },
+    });
+
     logger.info('Access group created', {
       groupId: result.rows[0].id,
       name,
@@ -539,6 +606,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void
     createdResponse(res, { ...result.rows[0], message: 'Access group created successfully' });
   } catch (error: any) {
     logger.error('Failed to create access group', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to create access group' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to create access group');
   }
 });
@@ -548,21 +616,37 @@ router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void
  * Add a member to an access group
  */
 router.post('/:id/members', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
     const { userId, memberType } = req.body;
 
-    // Verify group exists and belongs to org
-    const groupCheck = await db.query(
-      'SELECT id FROM access_groups WHERE id = $1 AND organization_id = $2',
+    // Verify group exists and belongs to org. The group and the person are
+    // read before anything changes, so the audit request can name them.
+    const groupResult = await db.query(
+      'SELECT id, name, email, external_id, platform FROM access_groups WHERE id = $1 AND organization_id = $2',
       [id, organizationId]
     );
 
-    if (groupCheck.rows.length === 0) {
+    if (groupResult.rows.length === 0) {
       notFoundResponse(res, 'Access group');
       return;
     }
+
+    const userResult = await db.query(
+      'SELECT email, first_name, last_name FROM organization_users WHERE id = $1',
+      [userId]
+    );
+    const memberEmail = userResult.rows[0]?.email || null;
+
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_MEMBER_ADD,
+      targetId: id,
+      targetIdentifier: `${groupLabel(groupResult.rows[0])}, member ${memberEmail || userId}`,
+      changesBefore: { memberId: userId, memberEmail, memberType: memberType || 'member' },
+    });
+    if (!audit) return;
 
     // Add member
     await db.query(
@@ -570,17 +654,6 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
        VALUES ($1, $2, $3)
        ON CONFLICT (access_group_id, user_id) DO UPDATE SET member_type = $3, is_active = true`,
       [id, userId, memberType || 'member']
-    );
-
-    // Sync to Google Workspace if this is a Google group
-    const groupResult = await db.query(
-      'SELECT name, external_id, platform FROM access_groups WHERE id = $1',
-      [id]
-    );
-
-    const userResult = await db.query(
-      'SELECT email, first_name, last_name FROM organization_users WHERE id = $1',
-      [userId]
     );
 
     // Track the activity
@@ -602,6 +675,7 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
       );
     }
 
+    let googleError: string | null = null;
     if (groupResult.rows[0]?.platform === 'google_workspace' &&
         groupResult.rows[0]?.external_id &&
         userResult.rows[0]?.email) {
@@ -618,6 +692,7 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
           groupId: id,
           error: syncResult.error
         });
+        googleError = syncResult.error || 'Google Workspace did not accept the change';
       } else {
         logger.info('Group membership synced to Google Workspace', {
           userId,
@@ -626,9 +701,13 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
       }
     }
 
+    // Added in Helios but refused by Google is recorded as partial, with why.
+    await audit.done(googleError ? 'partial' : 'success', googleError ? { errorMessage: googleError } : {});
+
     successResponse(res, { message: 'Member added to access group' });
   } catch (error: any) {
     logger.error('Failed to add access group member', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to add member' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to add member');
   }
 });
@@ -638,20 +717,36 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
  * Remove a member from an access group
  */
 router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id, userId } = req.params;
     const organizationId = req.user?.organizationId;
 
-    // Verify group exists and belongs to org
-    const groupCheck = await db.query(
-      'SELECT id FROM access_groups WHERE id = $1 AND organization_id = $2',
+    // Verify group exists and belongs to org. The group and the person are
+    // read before anything changes, so the audit request can name them.
+    const groupResult = await db.query(
+      'SELECT id, name, email, external_id, platform FROM access_groups WHERE id = $1 AND organization_id = $2',
       [id, organizationId]
     );
 
-    if (groupCheck.rows.length === 0) {
+    if (groupResult.rows.length === 0) {
       notFoundResponse(res, 'Access group');
       return;
     }
+
+    const userResult = await db.query(
+      'SELECT email, first_name, last_name FROM organization_users WHERE id = $1',
+      [userId]
+    );
+    const memberEmail = userResult.rows[0]?.email || null;
+
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_MEMBER_REMOVE,
+      targetId: id,
+      targetIdentifier: `${groupLabel(groupResult.rows[0])}, member ${memberEmail || userId}`,
+      changesBefore: { memberId: userId, memberEmail },
+    });
+    if (!audit) return;
 
     // Remove member (soft delete). NB: access_group_members has removed_at, NOT
     // updated_at — writing updated_at here threw at runtime and 500'd every
@@ -661,17 +756,6 @@ router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Re
        SET is_active = false, removed_at = NOW()
        WHERE access_group_id = $1 AND user_id = $2`,
       [id, userId]
-    );
-
-    // Get group and user info for activity tracking and sync
-    const groupResult = await db.query(
-      'SELECT name, external_id, platform FROM access_groups WHERE id = $1',
-      [id]
-    );
-
-    const userResult = await db.query(
-      'SELECT email, first_name, last_name FROM organization_users WHERE id = $1',
-      [userId]
     );
 
     // Track the activity
@@ -690,6 +774,7 @@ router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Re
       );
     }
 
+    let googleError: string | null = null;
     if (groupResult.rows[0]?.platform === 'google_workspace' &&
         groupResult.rows[0]?.external_id &&
         userResult.rows[0]?.email) {
@@ -706,6 +791,7 @@ router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Re
           groupId: id,
           error: syncResult.error
         });
+        googleError = syncResult.error || 'Google Workspace did not accept the change';
       } else {
         logger.info('Group removal synced to Google Workspace', {
           userId,
@@ -714,9 +800,13 @@ router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Re
       }
     }
 
+    // Removed in Helios but refused by Google is recorded as partial, with why.
+    await audit.done(googleError ? 'partial' : 'success', googleError ? { errorMessage: googleError } : {});
+
     successResponse(res, { message: 'Member removed from access group' });
   } catch (error: any) {
     logger.error('Failed to remove access group member', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to remove member' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to remove member');
   }
 });
