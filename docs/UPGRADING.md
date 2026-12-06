@@ -138,6 +138,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Users list's row menu stays on screen.** For a person near the bottom
+  of the window the menu opened below the visible area and could not be
+  reached. It now opens above the row when there is no room below.
 - **A person just created in Google shows "Setting up in Google" for a few
   seconds.** Google refuses changes to a brand-new account for a short while
   (measured: up to about 6 seconds). For 15 seconds after Helios creates the

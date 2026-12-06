@@ -10,7 +10,7 @@
  */
 
 import { accountPurposeLabel } from '../config/accountPurpose';
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { VisibilityState, RowSelectionState } from '@tanstack/react-table';
 import {
@@ -48,6 +48,7 @@ import {
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { authFetch } from '../config/api';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
+import { placeMenu, type MenuAnchor, type MenuPlacement } from '../lib/menuPlacement';
 import './UserTable.css';
 
 // Column helper for type-safe column definitions
@@ -97,7 +98,9 @@ export function UserTable({
   // Server refusals worth reading (no-orphans policy names the people who still report to the user).
   const [suspendError, setSuspendError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number }>({ top: 0, right: 8 });
+  const [menuPos, setMenuPos] = useState<MenuPlacement>({ top: 0, right: 8 });
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const [restoreDeletedUser, setRestoreDeletedUser] = useState<User | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   // Set when Google could not undelete and Helios re-created the account from its snapshot.
@@ -142,6 +145,14 @@ export function UserTable({
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [settingUpActive]);
+
+  // Keep the open row menu on screen: measure it, then open it above the
+  // button when there is no room below (a row near the bottom of the window).
+  useLayoutEffect(() => {
+    if (!actionMenuOpen || !menuAnchor || !menuRef.current) return;
+    const next = placeMenu(menuAnchor, menuRef.current.scrollHeight, { width: window.innerWidth, height: window.innerHeight });
+    setMenuPos((cur) => (cur.top === next.top && cur.right === next.right && cur.maxHeight === next.maxHeight ? cur : next));
+  }, [actionMenuOpen, menuAnchor]);
 
   // The slide-out receives a snapshot; refresh it when the list refetches so a
   // save does not keep showing pre-save values (2026-09-08).
@@ -364,17 +375,18 @@ export function UserTable({
     );
   };
 
-  // Status, plus a note while Google is still setting up a new account.
+  // Status. For the few seconds Google is still setting up a new account the
+  // badge says so instead (the column is too narrow for two badges).
   const renderStatus = (user: User) => {
-    const setupLeft = googleSetupSecondsLeft(user.googleSetupUntil, now);
-    return (
-      <>
-        {getStatusBadge(user.status || 'active')}
-        {setupLeft > 0 && (
-          <span className="setup-badge" title={GOOGLE_SETUP_REASON}>Setting up in Google</span>
-        )}
-      </>
-    );
+    if (googleSetupSecondsLeft(user.googleSetupUntil, now) > 0) {
+      return (
+        <span className="status-badge staged" title={GOOGLE_SETUP_REASON}>
+          <span className="status-dot staged" />
+          Setting up
+        </span>
+      );
+    }
+    return getStatusBadge(user.status || 'active');
   };
 
   // Platform icon renderer
@@ -411,6 +423,10 @@ export function UserTable({
           // is clipped by the scroll container at desktop widths (2026-09-08).
           // Anchor it to the viewport instead.
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          // Place it once it has rendered and its height is known (below,
+          // or above when the row is near the bottom of the window).
+          const anchor = { top: r.top, bottom: r.bottom, right: r.right };
+          setMenuAnchor(anchor);
           setMenuPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
           setActionMenuOpen(actionMenuOpen === user.id ? null : user.id);
         }}
@@ -419,7 +435,12 @@ export function UserTable({
       </button>
 
       {actionMenuOpen === user.id && (
-        <div className="action-menu" style={{ position: 'fixed', top: menuPos.top, right: menuPos.right }} onClick={(e) => e.stopPropagation()}>
+        <div
+          ref={menuRef}
+          className="action-menu"
+          style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, maxHeight: menuPos.maxHeight, overflowY: menuPos.maxHeight ? 'auto' : undefined }}
+          onClick={(e) => e.stopPropagation()}
+        >
           <button onClick={() => { setSelectedUser(user); setShowViewModal(true); setActionMenuOpen(null); }}>
             <Eye size={14} /> View Details
           </button>
