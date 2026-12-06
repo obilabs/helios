@@ -138,6 +138,32 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Google sync no longer marks people deleted just because they were
+  missing from one read.** It now reads every page of the directory (it read
+  only the first 500 people), leaves alone anyone linked to Google in the last
+  10 minutes, and marks a person deleted only when Google answers "not found"
+  for their account. A person the sync marked deleted comes back on a later
+  sync if Google lists them again; a person an admin deleted stays deleted.
+  Migration 125 adds `organization_users.deleted_reason` for this. People that
+  earlier builds marked deleted by mistake are not changed by the upgrade and
+  stay deleted in Helios.
+- **The Users list's row menu stays on screen.** For a person near the bottom
+  of the window the menu opened below the visible area and could not be
+  reached. It now opens above the row when there is no room below.
+- **A person just created in Google shows "Setting up in Google" for a few
+  seconds.** Google refuses changes to a brand-new account for a short while
+  (measured: up to about 6 seconds). For 15 seconds after Helios creates the
+  account, Suspend, Restore, Offboard and Delete are paused in the Users list's
+  row menu and the person's panel, with the reason shown; adding them to groups
+  is not paused. A licence chosen at create, and the licence step of Full
+  Onboarding, now wait for Google to finish (up to 20 seconds) instead of
+  failing, and the onboarding log records the wait.
+- **A change that fails is no longer sent again on its own.** Earlier builds
+  repeated any failed change (create, suspend, delete, removing a share and so
+  on) once, about a second later, without saying so. If the second attempt
+  worked, the screen could show an error for something that had in fact
+  happened. Now the error is shown and nothing more is sent; try again when
+  ready. Reading data is still retried once.
 - **Password setup links are stored and sent differently; links already sent
   keep working.** Helios now keeps only a SHA-256 hash of each link's token.
   Migration 126 adds `password_setup_tokens.token_hash`, converts the links
@@ -166,32 +192,6 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   own copy of the session has run out, five minutes at most. API keys do not
   belong to a person and are not affected: a key keeps working until it is
   revoked, whoever created it.
-- **The Google sync no longer marks people deleted just because they were
-  missing from one read.** It now reads every page of the directory (it read
-  only the first 500 people), leaves alone anyone linked to Google in the last
-  10 minutes, and marks a person deleted only when Google answers "not found"
-  for their account. A person the sync marked deleted comes back on a later
-  sync if Google lists them again; a person an admin deleted stays deleted.
-  Migration 125 adds `organization_users.deleted_reason` for this. People that
-  earlier builds marked deleted by mistake are not changed by the upgrade and
-  stay deleted in Helios.
-- **The Users list's row menu stays on screen.** For a person near the bottom
-  of the window the menu opened below the visible area and could not be
-  reached. It now opens above the row when there is no room below.
-- **A person just created in Google shows "Setting up in Google" for a few
-  seconds.** Google refuses changes to a brand-new account for a short while
-  (measured: up to about 6 seconds). For 15 seconds after Helios creates the
-  account, Suspend, Restore, Offboard and Delete are paused in the Users list's
-  row menu and the person's panel, with the reason shown; adding them to groups
-  is not paused. A licence chosen at create, and the licence step of Full
-  Onboarding, now wait for Google to finish (up to 20 seconds) instead of
-  failing, and the onboarding log records the wait.
-- **A change that fails is no longer sent again on its own.** Earlier builds
-  repeated any failed change (create, suspend, delete, removing a share and so
-  on) once, about a second later, without saying so. If the second attempt
-  worked, the screen could show an error for something that had in fact
-  happened. Now the error is shown and nothing more is sent; try again when
-  ready. Reading data is still retried once.
 - **Suspend and Restore reach Google straight after a person is created.** A
   person added with a Google account is now saved together with that account,
   so a suspend made seconds later also suspends them in Google. Earlier builds
