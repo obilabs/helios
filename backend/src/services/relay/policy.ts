@@ -63,13 +63,53 @@ export function classifyMethod(method: string): MethodClass {
 }
 
 /**
+ * Directory collections Google addresses under `customer/<customer id>/`
+ * rather than at the top level (`admin/directory/v1/customer/my_customer/orgunits`).
+ * The resource for these is the collection, the same name the path would give
+ * if Google had put it at the top level like `users` and `groups`.
+ *
+ * This is a closed list on purpose. A segment that is not on it keeps the
+ * resource `admin.directory.customer`, so a made-up or mistyped path under
+ * `customer/<id>/` can never take the name of a real collection and match its
+ * rules.
+ */
+const GOOGLE_CUSTOMER_COLLECTIONS: ReadonlySet<string> = new Set([
+  'orgunits',
+  'domains',
+  'domainaliases',
+  'schemas',
+  'roles',
+  'roleassignments',
+  'resources', // resources/calendars, resources/buildings, resources/features
+  'devices', // devices/mobile, devices/chromeos
+  'notifications',
+])
+
+/**
  * Build a descriptor from a raw API path, mirroring the extraction already done
  * in transparent-proxy.ts: drop version segments (`v1`, `v2`…), take the first
  * three remaining segments joined with `.` as the dotted resource. e.g.
  * `/admin/directory/v1/users/x@e.com` → resource `admin.directory.users`.
+ *
+ * Google Directory collections that live under `customer/<id>/` are named by
+ * the collection, not by the `customer` prefix they share:
+ * `/admin/directory/v1/customer/my_customer/orgunits/Sales` → resource
+ * `admin.directory.orgunits`. Without this every one of them derived
+ * `admin.directory.customer`, so a rule for org units or domains could never
+ * match a request.
  */
 export function descriptorFromPath(cloud: Cloud, path: string, method: string): RelayDescriptor {
   const parts = path.split('/').filter((p) => p && !/^v\d+$/i.test(p))
+  if (
+    cloud === 'google' &&
+    parts[0] === 'admin' &&
+    parts[1] === 'directory' &&
+    parts[2] === 'customer' &&
+    parts.length >= 5 &&
+    GOOGLE_CUSTOMER_COLLECTIONS.has(parts[4])
+  ) {
+    return { cloud, resource: `admin.directory.${parts[4]}`, method }
+  }
   return { cloud, resource: parts.slice(0, 3).join('.'), method }
 }
 

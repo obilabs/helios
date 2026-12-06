@@ -85,7 +85,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   // has passed on a real tenant; then stable. Its mail permission is opt-in either way.
   { key: 'security.mail_search', name: 'Mail Search', description: 'Find a named message in every mailbox and move copies to Trash (opt-in Google permission)', category: 'security', maturity: 'preview' },
   { key: 'security.licenses', name: 'Licenses', description: 'License inventory (Microsoft 365-heavy)', category: 'security', maturity: 'preview' },
-  { key: 'api_relay', name: 'API Relay Authorization', description: 'Enforce deny-by-default authorization rules on the transparent Google API proxy. When disabled, the proxy passes requests through unchanged.', category: 'security', maturity: 'stable', operational: true, defaultEnabled: false },
+  { key: 'api_relay', name: 'API Relay Authorization', description: 'Enforce deny-by-default authorization rules on the transparent Google API proxy. When disabled, no rules apply and the proxy forwards requests for administrators only.', category: 'security', maturity: 'stable', operational: true, defaultEnabled: false },
 
   // ── Insights & assets ──────────────────────────────────────────────────────
   { key: 'insights.hr_dashboard', name: 'HR Dashboard', description: 'HR lifecycle dashboard', category: 'insights', maturity: 'experimental' },

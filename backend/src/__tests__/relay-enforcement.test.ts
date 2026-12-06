@@ -21,7 +21,7 @@ jest.unstable_mockModule('../services/feature-flags.service.js', () => ({
   featureFlagsService: { isEnabled: mockIsEnabled },
 }));
 
-const { enforceRelayAuthorization, isBatchRequest, RELAY_FEATURE_FLAG } = await import(
+const { enforceRelayAuthorization, isBatchRequest, relayState, RELAY_FEATURE_FLAG } = await import(
   '../services/relay/enforce.js'
 );
 
@@ -318,5 +318,163 @@ describe('fail-closed on storage errors', () => {
   it('propagates a DB failure instead of silently allowing', async () => {
     mockQuery.mockRejectedValue(new Error('db down'));
     await expect(usersGet()).rejects.toThrow('db down');
+  });
+});
+
+describe('flag ON — org unit and domain rules match their customer-scoped paths', () => {
+  const ORGUNITS = 'admin/directory/v1/customer/my_customer/orgunits';
+  const DOMAINS = 'admin/directory/v1/customer/my_customer/domains';
+  const PRESET_RULES: RuleRow[] = [
+    { id: 'ou', effect: 'allow', match_pattern: 'admin.directory.orgunits:GET' },
+    { id: 'dom', effect: 'allow', match_pattern: 'admin.directory.domains:GET' },
+  ];
+
+  beforeEach(() => {
+    primeDb({ config: { relay_enabled: true, writes_enabled: false }, rules: PRESET_RULES });
+  });
+
+  it('GET .../customer/my_customer/orgunits forwards with only the org unit read scope', async () => {
+    const v = await usersGet({ path: ORGUNITS });
+    expect(v).toMatchObject({
+      mode: 'forward',
+      scopes: ['https://www.googleapis.com/auth/admin.directory.orgunit.readonly'],
+      audit: { allowed: true, resource: 'admin.directory.orgunits', matchedRuleId: 'ou' },
+    });
+  });
+
+  it('GET .../customer/my_customer/domains forwards with only the domain read scope', async () => {
+    const v = await usersGet({ path: DOMAINS });
+    expect(v).toMatchObject({
+      mode: 'forward',
+      scopes: ['https://www.googleapis.com/auth/admin.directory.domain.readonly'],
+      audit: { allowed: true, resource: 'admin.directory.domains', matchedRuleId: 'dom' },
+    });
+  });
+
+  it('a single org unit or domain is covered by the same rule', async () => {
+    expect((await usersGet({ path: `${ORGUNITS}/Sales/EMEA` })).mode).toBe('forward');
+    expect((await usersGet({ path: `${DOMAINS}/corp.test` })).mode).toBe('forward');
+  });
+
+  it('a GET rule does not allow a write to the same collection', async () => {
+    primeDb({ config: { relay_enabled: true, writes_enabled: true }, rules: PRESET_RULES });
+    const v = await usersGet({ path: ORGUNITS, method: 'POST' });
+    expect(v).toMatchObject({ mode: 'deny', reason: 'default-deny' });
+  });
+
+  it('an allowed org unit write mints the write scope, not the read one', async () => {
+    primeDb({
+      config: { relay_enabled: true, writes_enabled: true },
+      rules: [{ id: 'ouw', effect: 'allow', match_pattern: 'admin.directory.orgunits:POST' }],
+    });
+    const v = await usersGet({ path: ORGUNITS, method: 'POST' });
+    expect(v).toMatchObject({
+      mode: 'forward',
+      scopes: ['https://www.googleapis.com/auth/admin.directory.orgunit'],
+    });
+  });
+
+  it('those rules match nothing else under customer/<id>/', async () => {
+    for (const other of [
+      'schemas',
+      'roles',
+      'roleassignments',
+      'resources/calendars',
+      'devices/mobile',
+      'domainaliases',
+      'flooberize',
+      'users',
+    ]) {
+      const v = await usersGet({ path: `admin/directory/v1/customer/my_customer/${other}` });
+      expect({ other, mode: v.mode, reason: v.mode === 'deny' ? v.reason : null }).toEqual({
+        other,
+        mode: 'deny',
+        reason: 'default-deny',
+      });
+    }
+  });
+
+  it('a collection with no scope mapping is refused even with its own rule', async () => {
+    primeDb({
+      config: { relay_enabled: true, writes_enabled: false },
+      rules: [{ id: 's', effect: 'allow', match_pattern: 'admin.directory.schemas:GET' }],
+    });
+    const v = await usersGet({ path: 'admin/directory/v1/customer/my_customer/schemas' });
+    expect(v).toMatchObject({ mode: 'deny', reason: 'no-scope-mapping' });
+  });
+
+  it('a batch of org unit and domain reads forwards with the two read scopes', async () => {
+    const B = 'batch_boundary';
+    const body =
+      `--${B}\r\nContent-Type: application/http\r\n\r\nGET /admin/directory/v1/customer/my_customer/orgunits HTTP/1.1\r\n` +
+      `--${B}\r\nContent-Type: application/http\r\n\r\nGET /admin/directory/v1/customer/my_customer/domains HTTP/1.1\r\n` +
+      `--${B}--`;
+    const v = await usersGet({
+      path: 'batch/admin/directory_v1',
+      method: 'POST',
+      contentType: `multipart/mixed; boundary=${B}`,
+      body,
+    });
+    expect(v.mode).toBe('forward');
+    if (v.mode === 'forward') {
+      expect([...v.scopes].sort()).toEqual([
+        'https://www.googleapis.com/auth/admin.directory.domain.readonly',
+        'https://www.googleapis.com/auth/admin.directory.orgunit.readonly',
+      ]);
+    }
+  });
+});
+
+describe('the reported state names what the proxy does', () => {
+  // relayState() is what the admin surface reports and the Settings card
+  // shows. Each case sets the two switches, asks relayState() for the word,
+  // and checks enforceRelayAuthorization() behaves the way that word says.
+  const ALLOW_USERS: RuleRow[] = [
+    { id: 'a1', effect: 'allow', match_pattern: 'admin.directory.users:GET' },
+  ];
+
+  async function setSwitches(flagOn: boolean, relayEnabled: boolean) {
+    mockIsEnabled.mockResolvedValue(flagOn);
+    primeDb({ config: { relay_enabled: relayEnabled, writes_enabled: false }, rules: ALLOW_USERS });
+    return relayState(flagOn, { relayEnabled });
+  }
+
+  it.each([
+    [false, false],
+    [false, true],
+  ])('off (flag %s, relay %s): passes through for an administrator, and only for one', async (flagOn, relayEnabled) => {
+    expect(await setSwitches(flagOn, relayEnabled)).toBe('off');
+    expect(await usersGet()).toEqual({ mode: 'passthrough' });
+    // No rule applies: a request no rule mentions passes too.
+    expect(await usersGet({ path: 'admin/directory/v1/groups', method: 'DELETE' })).toEqual({
+      mode: 'passthrough',
+    });
+    const other = await usersGet({ caller: { isAdmin: false, patterns: ['admin.directory.users:GET'] } });
+    expect(other).toMatchObject({ mode: 'deny', reason: 'admin-required' });
+  });
+
+  it('refusing (flag on, relay off): every request is refused, even one a rule allows', async () => {
+    expect(await setSwitches(true, false)).toBe('refusing');
+    expect(await usersGet()).toMatchObject({ mode: 'deny', reason: 'relay-disabled' });
+    expect(await usersGet({ path: 'admin/directory/v1/groups' })).toMatchObject({
+      mode: 'deny',
+      reason: 'relay-disabled',
+    });
+  });
+
+  it('refusing also covers an organization that never configured the relay', async () => {
+    mockIsEnabled.mockResolvedValue(true);
+    primeDb({ config: null, rules: ALLOW_USERS });
+    expect(relayState(true, { relayEnabled: false })).toBe('refusing');
+    expect(await usersGet()).toMatchObject({ mode: 'deny', reason: 'relay-disabled' });
+  });
+
+  it('enforcing (flag on, relay on): only what an allow rule matches passes', async () => {
+    expect(await setSwitches(true, true)).toBe('enforcing');
+    expect((await usersGet()).mode).toBe('forward');
+    expect(await usersGet({ path: 'admin/directory/v1/groups' })).toMatchObject({
+      mode: 'deny',
+      reason: 'default-deny',
+    });
   });
 });

@@ -137,13 +137,21 @@
   font-weight: 500;
 }
 
-.relay-status.active {
+.relay-status.enforcing {
   background: var(--color-gray-100);
   border: 1px solid #a7f3d0;
   color: #047857;
 }
 
-.relay-status.inactive {
+/* Everything is being refused: this needs to be noticed. */
+.relay-status.refusing {
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning-hover);
+}
+
+.relay-status.off,
+.relay-status.unknown {
   background: var(--color-gray-50);
   border: 1px solid var(--color-gray-200);
   color: var(--color-gray-500);

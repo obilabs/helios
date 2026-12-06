@@ -303,3 +303,75 @@ describe('feature flag ON — a valid allow forwards with minimal scopes', () =>
     });
   });
 });
+
+describe('feature flag ON — the org unit and domain presets pass their requests', () => {
+  const ORGUNIT_READ = 'https://www.googleapis.com/auth/admin.directory.orgunit.readonly';
+  const DOMAIN_READ = 'https://www.googleapis.com/auth/admin.directory.domain.readonly';
+
+  beforeEach(() => {
+    mockIsEnabled.mockResolvedValue(true);
+    // The two rules Settings > API Relay Access adds from its presets.
+    primeDb({
+      config: { relay_enabled: true, writes_enabled: false },
+      rules: [
+        { id: 'ou', effect: 'allow', match_pattern: 'admin.directory.orgunits:GET' },
+        { id: 'dom', effect: 'allow', match_pattern: 'admin.directory.domains:GET' },
+      ],
+    });
+  });
+
+  it('GET /api/google/admin/directory/v1/customer/my_customer/orgunits is forwarded', async () => {
+    const res = await request(buildApp())
+      .get('/api/google/admin/directory/v1/customer/my_customer/orgunits')
+      .expect(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(mockAxiosForward).toHaveBeenCalledTimes(1);
+    expect(mockAxiosForward.mock.calls[0][0].url).toBe(
+      'https://admin.googleapis.com/admin/directory/v1/customer/my_customer/orgunits',
+    );
+    expect(lastMintedScope()).toBe(ORGUNIT_READ);
+  });
+
+  it('GET /api/google/admin/directory/v1/customer/my_customer/domains is forwarded', async () => {
+    const res = await request(buildApp())
+      .get('/api/google/admin/directory/v1/customer/my_customer/domains')
+      .expect(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(mockAxiosForward.mock.calls[0][0].url).toBe(
+      'https://admin.googleapis.com/admin/directory/v1/customer/my_customer/domains',
+    );
+    expect(lastMintedScope()).toBe(DOMAIN_READ);
+  });
+
+  it('records the resource and the matched rule on the audit row', async () => {
+    await request(buildApp())
+      .get('/api/google/admin/directory/v1/customer/my_customer/orgunits')
+      .expect(200);
+    const auditUpdate = mockQuery.mock.calls.find(
+      (c) => typeof c[0] === 'string' && c[0].includes('UPDATE activity_logs'),
+    );
+    const metadata = JSON.parse((auditUpdate![1] as unknown[])[0] as string);
+    expect(metadata.relayDecision).toMatchObject({
+      allowed: true,
+      resource: 'admin.directory.orgunits',
+      matchedRuleId: 'ou',
+    });
+  });
+
+  it('an unknown path under customer/<id>/ is still refused and never forwarded', async () => {
+    const res = await request(buildApp())
+      .get('/api/google/admin/directory/v1/customer/my_customer/flooberize')
+      .expect(403);
+    expect(res.body.reason).toBe('default-deny');
+    expect(mockAxiosForward).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+  });
+
+  it('users and groups are not opened by the org unit and domain rules', async () => {
+    for (const path of ['users', 'groups', 'customer/my_customer/schemas', 'customer/my_customer/roles']) {
+      const res = await request(buildApp()).get(`/api/google/admin/directory/v1/${path}`).expect(403);
+      expect(res.body.reason).toBe('default-deny');
+    }
+    expect(mockAxiosForward).not.toHaveBeenCalled();
+  });
+});

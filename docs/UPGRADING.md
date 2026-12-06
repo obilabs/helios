@@ -281,6 +281,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   builds saved the person in Helios and carried on. An address Helios already
   has is refused before Google is asked. With Google Workspace not set up,
   onboarding creates the person in Helios only, as before.
+- **The API Relay card says what the relay is doing.** Settings > Security >
+  API Relay Access showed "Enforcement is INACTIVE" whenever the two switches
+  were not both on, including when the global switch was on, the relay toggle
+  was off, and every request was therefore refused. It now names the three
+  states: off (requests pass through, for administrators only), enforcement on
+  with the relay off (every request is refused), and both on (only requests
+  that match an allow rule pass). `GET /api/v1/organization/relay/config`
+  reports the same as `state` (`off`, `refusing`, `enforcing`).
+- **API Relay rules for org units and domains now match.** With enforcement
+  on, a rule for `admin.directory.orgunits` or `admin.directory.domains` (two
+  of the presets in Settings > Security > API Relay Access) never matched a
+  request, because Google's paths for them start with `customer/<id>/`. They
+  match now, so requests those rules allow go through. A rule written for
+  `admin.directory.customer` no longer covers org units, domains, schemas,
+  roles or the other collections under `customer/<id>/`; name the collection
+  instead (`admin.directory.orgunits`).
+- **The API proxy is for administrators.** `/api/google/...` and
+  `/api/microsoft/graph/...` (used by the Developer Console and by API keys)
+  now require an administrator: a signed-in person must have an administrator
+  role, and an API key must have been issued with the `admin` permission. With
+  API Relay enforcement on, a key without `admin` can still make the calls the
+  relay rules and its own permissions allow, as before; with enforcement off it
+  is refused. Anyone else gets a 403, and the refused call is in the audit log.
+  The Developer Console is unchanged for administrators. Keys made in
+  Settings > Advanced do not carry the `admin` permission (the form does not
+  offer it), so a script that used one against the proxy now gets a 403. A key
+  with it can be created through the API: `POST /api/v1/organization/api-keys`
+  with `"permissions": ["admin"]`.
 - **Audit records hide passwords and other secrets.** The Google and Microsoft
   proxies' stored request and response bodies, console commands (a value given
   with `--password=` and similar flags) and the request copy on the security log
