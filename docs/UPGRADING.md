@@ -236,6 +236,35 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   access (as Google describes the share at that moment). Earlier builds left
   only a generic request entry with no file or person. If the first entry
   cannot be written, the share is not removed and the page says so.
+- **Full Onboarding sends its welcome email when email is set up.** The
+  welcome step used to be recorded as skipped ("Helios does not send email
+  yet") on every install. With Settings > Email configured and a personal
+  address given, the new person now gets the account setup email: a link, good
+  for 48 hours, to set their own password (the same one for Google, when they
+  have a Google account). A password is never emailed, so the subject and body
+  saved on an onboarding template are not sent. The step is recorded as sent
+  only when the email provider accepted the message; otherwise as failed with
+  the provider's reason (the onboarding then reports that step as not
+  finished), or as skipped because email is not set up or no personal address
+  was given. The result screen shows the same outcome.
+- **Offboarding's "release the address" removes the old address from the
+  renamed account every time.** After the rename Helios read the account to see
+  whether Google still held the old address as an alias; a read made that soon
+  can be out of date, and when it showed no alias the removal was skipped, so
+  the group that should take over the address could not be created. Helios now
+  always asks Google to remove the alias, then waits (up to about two minutes,
+  inside the request) until Google no longer lists it before creating the
+  group. The step's log entry records whether the address was confirmed free.
+- **`gw transfer drive`, `gw transfer calendar` and `gw transfer all` work.**
+  The console sent Google the two email addresses, and Google's Data Transfer
+  API accepts only account ids ("Invalid oldOwnerUserId"). The commands now look
+  both accounts up first; if either is not found, nothing is started and the
+  address is named.
+- **`gw forwarding set` and `gw forwarding disable` work.** Turning a
+  mailbox's forwarding on or off from the console was refused by Google
+  ("insufficient authentication scopes"): Helios asked for the basic Gmail
+  settings permission only, and Google needs the sharing one for that change.
+  Both belong to "Mail settings", so there is nothing new to authorise.
 - **A new person is created in Google first.** When Add User (or a console
   create command) asks for a Google Workspace account, Helios now asks Google
   before saving the person. If Google refuses (for example a domain it does not

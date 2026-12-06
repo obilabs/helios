@@ -81,6 +81,23 @@ jest.unstable_mockModule('../lib/initial-password-store.js', () => ({
   storeInitialPassword: mockStoreInitialPassword,
 }));
 
+// Mock outgoing email: whether it is set up, the send log, and the account
+// setup email the welcome step sends. sendEmail is here only so a test can
+// show onboarding never builds an email of its own.
+const mockIsEmailConfigured = jest.fn<(...args: any[]) => Promise<boolean>>();
+const mockListRecentAttempts = jest.fn<(...args: any[]) => Promise<any[]>>();
+const mockSendEmail = jest.fn<(...args: any[]) => Promise<any>>();
+jest.unstable_mockModule('../services/email-delivery.service.js', () => ({
+  EMAIL_NOT_CONFIGURED_MESSAGE: 'Email is not configured. An admin can set it up in Settings > Email.',
+  isEmailConfigured: mockIsEmailConfigured,
+  listRecentAttempts: mockListRecentAttempts,
+  sendEmail: mockSendEmail,
+}));
+const mockSendPasswordSetupEmail = jest.fn<(...args: any[]) => Promise<boolean>>();
+jest.unstable_mockModule('../services/password-setup.service.js', () => ({
+  PasswordSetupService: { sendPasswordSetupEmail: mockSendPasswordSetupEmail },
+}));
+
 // Import after mocks
 import type { OnboardingConfig, CreateOnboardingTemplateDTO, SharedDriveAccess } from '../types/user-lifecycle.js';
 const { userOnboardingService } = await import('../services/user-onboarding.service.js');
@@ -97,6 +114,15 @@ describe('UserOnboardingService', () => {
     mockLogSuccess.mockResolvedValue({});
     mockLogFailure.mockResolvedValue({});
     mockLogSkipped.mockResolvedValue({});
+    // Email is not set up unless a test says so.
+    mockIsEmailConfigured.mockReset();
+    mockIsEmailConfigured.mockResolvedValue(false);
+    mockListRecentAttempts.mockReset();
+    mockListRecentAttempts.mockResolvedValue([]);
+    mockSendPasswordSetupEmail.mockReset();
+    mockSendPasswordSetupEmail.mockResolvedValue(false);
+    mockStoreInitialPassword.mockReset();
+    mockStoreInitialPassword.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -619,14 +645,15 @@ describe('UserOnboardingService', () => {
         expect(result.stepsCompleted).toContain('store_initial_password');
       });
 
-      it('never records a welcome email as sent: it is skipped with the reason', async () => {
+      it('never records a welcome email as sent when email is not set up: it is skipped with the reason', async () => {
         mockGoogleCreated();
         const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
         expect(result.stepsSkipped).toContain('send_welcome_email');
         expect(result.stepsCompleted).not.toContain('send_welcome_email');
         expect(mockLogSuccess.mock.calls.some((c) => c[2] === 'send_welcome_email')).toBe(false);
         const skip = mockLogSkipped.mock.calls.find((c) => c[2] === 'send_welcome_email');
-        expect(String(skip?.[3])).toContain('no welcome email was sent');
+        expect(String(skip?.[3])).toContain('No welcome email was sent');
+        expect(String(skip?.[3])).toContain('Email is not configured');
       });
     });
 
@@ -654,40 +681,149 @@ describe('UserOnboardingService', () => {
     });
 
     describe('sendWelcomeEmail', () => {
-      it('records the welcome email as skipped, never as sent (Helios cannot send email yet)', async () => {
-        const configWithEmail: OnboardingConfig = {
-          ...validConfig,
-          sendWelcomeEmail: true,
-          personalEmail: 'john@personal.com',
-        };
+      const PERSONAL = 'john@personal.com';
+      const withWelcome: OnboardingConfig = { ...validConfig, sendWelcomeEmail: true, personalEmail: PERSONAL };
+      const welcomeLogs = () => ({
+        success: mockLogSuccess.mock.calls.filter((c) => c[2] === 'send_welcome_email'),
+        failure: mockLogFailure.mock.calls.filter((c) => c[2] === 'send_welcome_email'),
+        skipped: mockLogSkipped.mock.calls.filter((c) => c[2] === 'send_welcome_email'),
+      });
+      const googleCreated = () => {
+        answerQueries({ google: true });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+      };
 
-        answerQueries({ google: false });
+      it('sends the account setup email when email is set up, and records it as sent', async () => {
+        googleCreated();
+        mockIsEmailConfigured.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(true);
 
-        const result = await userOnboardingService.executeOnboarding(testOrgId, configWithEmail);
+        const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
 
-        expect(result.stepsSkipped).toContain('send_welcome_email');
-        expect(result.stepsCompleted).not.toContain('send_welcome_email');
-        expect(mockLogSkipped).toHaveBeenCalledWith(
-          testOrgId,
-          'onboard',
-          'send_welcome_email',
-          expect.stringContaining('no welcome email was sent'),
-          expect.anything()
-        );
+        expect(mockSendPasswordSetupEmail).toHaveBeenCalledTimes(1);
+        expect(mockSendPasswordSetupEmail).toHaveBeenCalledWith('new-user-id', testOrgId, PERSONAL, 48);
+        expect(result.stepsCompleted).toContain('send_welcome_email');
+        expect(result.stepsSkipped).not.toContain('send_welcome_email');
+        expect(result.stepsFailed).not.toContain('send_welcome_email');
+        expect(result.success).toBe(true);
+        expect(result.welcomeEmail).toEqual({
+          outcome: 'sent',
+          message: `A welcome email was sent to ${PERSONAL}. It holds a link, good for 48 hours, to set a password. No password was emailed.`,
+        });
+        const logs = welcomeLogs();
+        expect(logs.success).toHaveLength(1);
+        expect((logs.success[0][3] as any).details).toMatchObject({ to: PERSONAL, email: 'password_setup_link' });
+        expect(logs.failure).toHaveLength(0);
+        expect(logs.skipped).toHaveLength(0);
       });
 
-      it('should skip welcome email when personalEmail is not provided', async () => {
-        const configNoEmail: OnboardingConfig = {
-          ...validConfig,
-          sendWelcomeEmail: true,
-          personalEmail: undefined,
-        };
+      it('records a refused send as failed, with the reason from the send log, never as sent', async () => {
+        googleCreated();
+        mockIsEmailConfigured.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(false);
+        mockListRecentAttempts.mockResolvedValue([
+          { purpose: 'test', toAddress: PERSONAL, status: 'failed', errorCode: 'x', errorMessage: 'a different email', attemptedAt: new Date() },
+          { purpose: 'password_setup', toAddress: PERSONAL, status: 'failed', errorCode: 'auth-failed', errorMessage: 'The mail server refused the sign-in.', attemptedAt: new Date() },
+        ]);
 
+        const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
+
+        const expected = `The welcome email to ${PERSONAL} was not sent: The mail server refused the sign-in. The first password is kept for you: open the person's page, Settings, Reveal Initial Password.`;
+        expect(result.welcomeEmail).toEqual({ outcome: 'failed', message: expected });
+        expect(result.stepsFailed).toContain('send_welcome_email');
+        expect(result.stepsCompleted).not.toContain('send_welcome_email');
+        expect(result.errors).toContain(expected);
+        expect(result.success).toBe(false);
+        const logs = welcomeLogs();
+        expect(logs.success).toHaveLength(0);
+        expect(logs.failure).toHaveLength(1);
+        expect(logs.failure[0][3]).toBe(expected);
+      });
+
+      it('does not quote an older failure when this run recorded no attempt', async () => {
+        answerQueries({ google: false });
+        mockIsEmailConfigured.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(false);
+        mockListRecentAttempts.mockResolvedValue([
+          { purpose: 'password_setup', toAddress: PERSONAL, status: 'failed', errorCode: 'old', errorMessage: 'Yesterday, another reason', attemptedAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        ]);
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
+
+        expect(result.welcomeEmail?.outcome).toBe('failed');
+        expect(result.welcomeEmail?.message).not.toContain('Yesterday');
+        expect(result.welcomeEmail?.message).toContain('Helios could not prepare it');
+      });
+
+      it('skips with the true reason when email is not set up, and asks no sender', async () => {
         answerQueries({ google: false });
 
-        const result = await userOnboardingService.executeOnboarding(testOrgId, configNoEmail);
+        const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
 
+        expect(mockSendPasswordSetupEmail).not.toHaveBeenCalled();
+        expect(result.stepsSkipped).toContain('send_welcome_email');
         expect(result.stepsCompleted).not.toContain('send_welcome_email');
+        expect(result.welcomeEmail).toEqual({
+          outcome: 'skipped',
+          message:
+            "No welcome email was sent. Email is not configured. An admin can set it up in Settings > Email. The first password is kept for you: open the person's page, Settings, Reveal Initial Password.",
+        });
+        expect(mockLogSkipped).toHaveBeenCalledWith(testOrgId, 'onboard', 'send_welcome_email', result.welcomeEmail!.message, expect.anything());
+        expect(result.welcomeEmail!.message).not.toContain('does not send email yet');
+      });
+
+      it('skips, saying so, when a welcome email was asked for but no personal address was given', async () => {
+        answerQueries({ google: false });
+        mockIsEmailConfigured.mockResolvedValue(true);
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...withWelcome, personalEmail: undefined });
+
+        expect(mockSendPasswordSetupEmail).not.toHaveBeenCalled();
+        expect(result.stepsSkipped).toContain('send_welcome_email');
+        expect(result.stepsCompleted).not.toContain('send_welcome_email');
+        expect(result.welcomeEmail?.outcome).toBe('skipped');
+        expect(result.welcomeEmail?.message).toContain('no personal email address was given');
+      });
+
+      it('runs no welcome step when the onboarding did not ask for one', async () => {
+        answerQueries({ google: false });
+        mockIsEmailConfigured.mockResolvedValue(true);
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, { ...withWelcome, sendWelcomeEmail: false });
+
+        expect(mockSendPasswordSetupEmail).not.toHaveBeenCalled();
+        expect(result.welcomeEmail).toBeUndefined();
+        expect([...result.stepsCompleted, ...result.stepsFailed, ...result.stepsSkipped]).not.toContain('send_welcome_email');
+      });
+
+      it('never hands the first password to the email, whatever the template text says', async () => {
+        googleCreated();
+        mockIsEmailConfigured.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(true);
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, {
+          ...withWelcome,
+          welcomeEmailSubject: 'Welcome',
+          welcomeEmailBody: 'Email: {{work_email}} Temporary Password: {{temp_password}}',
+        });
+
+        const firstPassword = String(mockStoreInitialPassword.mock.calls[0]?.[2]);
+        expect(firstPassword.length).toBeGreaterThan(8);
+        expect(JSON.stringify(mockSendPasswordSetupEmail.mock.calls)).not.toContain(firstPassword);
+        expect(JSON.stringify(result.welcomeEmail)).not.toContain(firstPassword);
+        expect(JSON.stringify(mockLogSuccess.mock.calls)).not.toContain(firstPassword);
+        // Onboarding builds no email of its own: the only one it can send is the setup link.
+        expect(mockSendEmail).not.toHaveBeenCalled();
+      });
+
+      it('does not say the first password is kept when it could not be stored', async () => {
+        answerQueries({ google: false });
+        mockStoreInitialPassword.mockRejectedValueOnce(new Error('no key'));
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
+
+        expect(result.welcomeEmail?.outcome).toBe('skipped');
+        expect(result.welcomeEmail?.message).not.toContain('Reveal Initial Password');
       });
     });
 

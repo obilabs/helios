@@ -8,6 +8,7 @@ import './DeveloperConsole.css';
 import { stripHtmlTags } from '../lib/html-text';
 import { generateStrongPassword, generatePin } from '../lib/password-generator';
 import { createPersonFromConsole } from '../lib/consoleCreatePerson';
+import { startDataTransfer } from '../lib/consoleDataTransfer';
 import {
   tokenizeCommand,
   normalizeCommandWords,
@@ -4115,12 +4116,14 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', `   To: ${toEmail}`);
 
         try {
-          // Use Google Data Transfer API via transparent proxy
-          const response = await runGoogle(google.dataTransferInsert({
-            oldOwnerUserId: fromEmail,
-            newOwnerUserId: toEmail,
+          // Google Data Transfer API via the transparent proxy. The shared
+          // flow looks up both accounts' Google ids first: Data Transfer
+          // refuses an email address.
+          const { transfer: response } = await startDataTransfer(runGoogle, {
+            fromEmail,
+            toEmail,
             applicationIds: [APPLICATION_IDS.drive]
-          }));
+          });
 
           addOutput('success', `[OK]Drive transfer initiated!`);
           addOutput('info', `   Transfer ID: ${response.id}`);
@@ -4153,11 +4156,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', `   To: ${toEmail}`);
 
         try {
-          const response = await runGoogle(google.dataTransferInsert({
-            oldOwnerUserId: fromEmail,
-            newOwnerUserId: toEmail,
+          const { transfer: response } = await startDataTransfer(runGoogle, {
+            fromEmail,
+            toEmail,
             applicationIds: [APPLICATION_IDS.calendar]
-          }));
+          });
 
           addOutput('success', `[OK]Calendar transfer initiated!`);
           addOutput('info', `   Transfer ID: ${response.id}`);
@@ -4189,15 +4192,15 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', `   Applications: Drive, Calendar, Sites`);
 
         try {
-          const response = await runGoogle(google.dataTransferInsert({
-            oldOwnerUserId: fromEmail,
-            newOwnerUserId: toEmail,
+          const { transfer: response } = await startDataTransfer(runGoogle, {
+            fromEmail,
+            toEmail,
             applicationIds: [
               APPLICATION_IDS.drive,
               APPLICATION_IDS.calendar,
               APPLICATION_IDS.sites
             ]
-          }));
+          });
 
           addOutput('success', `[OK]Full data transfer initiated!`);
           addOutput('info', `   Transfer ID: ${response.id}`);

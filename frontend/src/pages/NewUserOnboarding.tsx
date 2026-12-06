@@ -28,6 +28,12 @@ import './NewUserOnboarding.css';
 import { authFetch } from '../config/api';
 import { GROUPS_LIST_PATH, peopleListPath } from '../config/apiPaths';
 import { formatDateOnly } from '../utils/dateOnly';
+import {
+  readWelcomeEmailOutcome,
+  welcomeEmailNotice,
+  welcomeEmailPlan,
+  type WelcomeEmailOutcome,
+} from '../lib/welcomeEmailNotice';
 
 interface OnboardingTemplate {
   id: string;
@@ -112,6 +118,8 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
   // Steps that failed after the account was created: shown on the result
   // screen, never as a form error (resubmitting would create the person twice).
   const [warnings, setWarnings] = useState<string[]>([]);
+  // What the server reported about the welcome email (sent, failed or skipped).
+  const [welcomeEmail, setWelcomeEmail] = useState<WelcomeEmailOutcome | null>(null);
   const [customizations, setCustomizations] = useState<{
     groupIds: string[];
     sendWelcomeEmail: boolean;
@@ -279,6 +287,10 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         throw new Error(data.error || 'Failed to create user');
       }
 
+      // What happened to the welcome email, as the server reports it. Absent
+      // for a scheduled onboarding (nothing has run yet).
+      setWelcomeEmail(readWelcomeEmailOutcome(data.data?.welcomeEmail));
+
       // The server answers 207 with success: false when some steps failed.
       // That is still a 2xx, so it must be checked here or a partly failed
       // onboarding is shown as a success.
@@ -345,6 +357,14 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
   }
 
   if (success) {
+    // The server's own account of the welcome email; a scheduled onboarding
+    // has not run yet, so there is only what will be attempted.
+    const welcomeNotice = welcomeEmailNotice({
+      asked: customizations.sendWelcomeEmail,
+      scheduled: customizations.scheduleFor !== 'now' && welcomeEmail === null,
+      personalEmail: userData.personalEmail,
+      outcome: welcomeEmail,
+    });
     return (
       <div className="new-user-onboarding">
         <div className="success-state">
@@ -363,12 +383,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
               : `Onboarding for ${userData.firstName} ${userData.lastName} has been scheduled.`
             }
           </p>
-          {customizations.sendWelcomeEmail && (
-            <p className="success-email">
-              Helios does not send email yet, so no welcome email was sent. Give {userData.firstName} their
-              first password yourself: open their page, then Settings, then Reveal Initial Password.
-            </p>
-          )}
+          {welcomeNotice && <p className="success-email">{welcomeNotice}</p>}
           <div className="success-actions">
             <button className="btn-secondary" onClick={onComplete}>
               Back to Dashboard
@@ -487,7 +502,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                   onChange={(e) => setUserData((prev) => ({ ...prev, personalEmail: e.target.value }))}
                   placeholder="john@personal.com"
                 />
-                <p className="form-hint">Optional - for sending welcome instructions</p>
+                <p className="form-hint">Optional. The welcome email, a link to set a password, is sent to this address.</p>
               </div>
             </div>
 
@@ -782,7 +797,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                   </div>
                   <div className="summary-row">
                     <span className="label">Welcome Email</span>
-                    <span className="value">{customizations.sendWelcomeEmail ? 'Yes' : 'No'}</span>
+                    <span className="value">{welcomeEmailPlan(customizations.sendWelcomeEmail, userData.personalEmail)}</span>
                   </div>
                 </div>
               </div>
