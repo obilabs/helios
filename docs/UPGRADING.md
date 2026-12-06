@@ -138,6 +138,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **`gw forwarding set` and `gw forwarding disable` work.** Turning a
+  mailbox's forwarding on or off from the console was refused by Google
+  ("insufficient authentication scopes"): Helios asked for the basic Gmail
+  settings permission only, and Google needs the sharing one for that change.
+  Both belong to "Mail settings", so there is nothing new to authorise.
 - **The Google sync no longer marks people deleted just because they were
   missing from one read.** It now reads every page of the directory (it read
   only the first 500 people), leaves alone anyone linked to Google in the last

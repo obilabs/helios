@@ -159,6 +159,36 @@ describe('per-call minting', () => {
     expect(googleScopesForPath('PUT', 'gmail/v1/users/me/settings/vacation').scopes).toEqual([`${G}gmail.settings.basic`]);
   });
 
+  // `gw forwarding set` and `gw forwarding disable` go through the proxy, which
+  // mints only what this table says. Google changes auto-forwarding (on or off)
+  // only with the sharing scope; with the basic scope alone it answers 403
+  // "insufficient authentication scopes". Reading it needs the basic scope only.
+  it('forwarding: registering an address and switching auto-forwarding on or off mint the sharing scope', () => {
+    const both = [`${G}gmail.settings.basic`, `${G}gmail.settings.sharing`];
+    const address = 'gmail/v1/users/someone%40example.com/settings/forwardingAddresses';
+    const auto = 'gmail/v1/users/someone%40example.com/settings/autoForwarding';
+    expect(googleScopesForPath('POST', address)).toEqual({ scopes: both, fellBack: false });
+    expect(googleScopesForPath('GET', address)).toEqual({ scopes: both, fellBack: false });
+    expect(googleScopesForPath('PUT', auto)).toEqual({ scopes: both, fellBack: false });
+    expect(googleScopesForPath('GET', auto)).toEqual({ scopes: [`${G}gmail.settings.basic`], fellBack: false });
+    // The leading slash and the `me` form resolve the same way.
+    expect(googleScopesForPath('PUT', '/gmail/v1/users/me/settings/autoForwarding').scopes).toEqual(both);
+  });
+
+  it('forwarding asks for nothing outside the Mail settings feature, and nothing new to authorise', () => {
+    const mailSettings = PERMISSION_FEATURES.find((f) => f.id === 'mail_settings')!.scopes.map((s) => s.scope);
+    for (const [method, path] of [
+      ['POST', 'gmail/v1/users/u/settings/forwardingAddresses'],
+      ['GET', 'gmail/v1/users/u/settings/autoForwarding'],
+      ['PUT', 'gmail/v1/users/u/settings/autoForwarding'],
+    ]) {
+      for (const s of googleScopesForPath(method, path).scopes) {
+        expect(mailSettings).toContain(s);
+        expect(DELEGATION_SCOPES).toContain(s);
+      }
+    }
+  });
+
   it('calendar resources mint only the resource scope: readonly for reads, full for writes', () => {
     // Before 2026-09-11 this path fell back to the contract, whose `calendar`
     // scope Google does not accept for resources.calendars.list
