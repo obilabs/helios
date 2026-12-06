@@ -5,6 +5,7 @@ import { decodeServiceAccountKey } from './gw-credentials.js';
 import { db } from '../database/connection.js';
 import type { ServiceAccountCredentials } from './google-workspace.service.js';
 import { securityAudit, AuditActions } from './security-audit.service.js';
+import { activityTracker } from './activity-tracker.service.js';
 
 /**
  * Risk levels for external sharing
@@ -573,6 +574,17 @@ export class DriveSharingAuditService {
       permissionId,
     });
     await securityAudit.log({ ...audit, action: AuditActions.SECURITY_SHARE_REVOKE, outcome: 'success' });
+    // Also shown on the Security Events page.
+    await activityTracker.track({
+      organizationId,
+      actorId: actor.id,
+      actorEmail: actor.email,
+      type: 'share.revoked',
+      severity: 'info',
+      title: 'External share revoked',
+      description: `${actor.email} removed access to ${file}${holder}`,
+      metadata: { fileId, permissionId, owner: owner ?? null, ...share },
+    });
     return { success: true };
   }
 

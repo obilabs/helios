@@ -14,6 +14,7 @@ import { db } from '../database/connection.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
+import { activityTracker } from './activity-tracker.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
@@ -746,6 +747,7 @@ class UserOnboardingService {
       result.errors.push(`Onboarding failed: ${error.message}`);
     }
 
+    await activityTracker.trackLifecycleRun(organizationId, 'onboarded', { userId: result.userId, email: config.email }, result, options.triggeredByUserId);
     return result;
   }
 

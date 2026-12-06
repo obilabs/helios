@@ -62,6 +62,16 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   },
 }));
 
+// Events for the Security Events page: one per share that was really removed.
+const securityEvents: Array<Record<string, any>> = [];
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
+  activityTracker: {
+    track: async (event: Record<string, any>) => {
+      securityEvents.push(event);
+    },
+  },
+}));
+
 jest.unstable_mockModule('googleapis', () => ({
   google: {
     drive: ({ auth }: { auth: { subject: string } }) => ({
@@ -270,6 +280,7 @@ describe('removing a share is recorded (2026-12-05)', () => {
     deleteCalls.length = 0;
     sequence.length = 0;
     auditRows.length = 0;
+    securityEvents.length = 0;
     deleteError = null;
     auditRequiredFails = false;
     mockDatabase([]);
@@ -299,6 +310,14 @@ describe('removing a share is recorded (2026-12-05)', () => {
       },
     });
     expect(outcome).toMatchObject({ action: 'security.share.revoke', outcome: 'success', requestId: 'req-1' });
+    // And one event for the Security Events page, naming the same file and holder.
+    expect(securityEvents).toHaveLength(1);
+    expect(securityEvents[0]).toMatchObject({
+      organizationId: ORG_ID,
+      actorId: 'admin-user-id',
+      type: 'share.revoked',
+      description: `${ADMIN} removed access to Payroll 2026 (file-9), shared with friend@gmail.test as writer`,
+    });
   });
 
   it('names a link share as anyone with the link', async () => {
@@ -316,6 +335,7 @@ describe('removing a share is recorded (2026-12-05)', () => {
     expect(result.error).toBe('Not revoked: the action could not be recorded in the audit log. Nothing was changed.');
     expect(sequence).not.toContain('google.delete');
     expect(deleteCalls).toHaveLength(0);
+    expect(securityEvents).toHaveLength(0);
   });
 
   it('records a removal Google refused as a failure, with the reason', async () => {
@@ -326,6 +346,7 @@ describe('removing a share is recorded (2026-12-05)', () => {
     expect(result.success).toBe(false);
     expect(auditRows[1]).toMatchObject({ action: 'security.share.revoke', outcome: 'failure' });
     expect(String(auditRows[1].errorMessage)).toContain('does not have permission');
+    expect(securityEvents).toHaveLength(0);
   });
 
   it('records each share in a bulk removal', async () => {

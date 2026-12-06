@@ -7,6 +7,7 @@ import { syncScheduler } from '../services/sync-scheduler.service.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { activityTracker } from '../services/activity-tracker.service.js';
 import { serviceResultResponse } from '../utils/response.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 
@@ -914,6 +915,8 @@ router.post('/groups', requireAdmin, [
         outcome: 'success',
         changesAfter: { email, name, description: description || '' },
       });
+      // Also shown on the Security Events page.
+      await activityTracker.trackGroupChange(organizationId, (result as any)?.data?.group?.id || email, actor.actorId || '', actor.actorEmail || '', 'created', { groupName: name, email });
     }
 
     serviceResultResponse(res, result);

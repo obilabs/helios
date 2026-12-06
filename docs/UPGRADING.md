@@ -138,6 +138,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Security Events page records more admin actions.** It now also gets
+  an event when a person is deleted (saying whether their Google account was
+  deleted, suspended or kept), when an onboarding or offboarding run finishes,
+  when an external share is revoked, when a group is created from the Groups
+  page, and when a mail delegation is added or removed. Group events now name
+  the group and the member. Expect the "unacknowledged" count to rise faster
+  than before. Actions taken before the upgrade are not added.
 - **Group and mail delegation changes are named in the audit log.** Creating,
   editing or deleting a group, adding or removing a group member, and adding
   or removing a mail delegate each write two rows: the request (for example

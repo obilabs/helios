@@ -2728,6 +2728,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
         `User ${userToDelete.email} was soft deleted${googleSyncMessage}`
       ]
     );
+    await activityTracker.trackUserChange(organizationId, userId, req.user?.userId || '', req.user?.email || '', 'deleted', { userEmail: userToDelete.email, googleAction: googleWorkspaceId ? googleAction : null });
 
     logger.info('User soft deleted successfully', {
       userId: userToDelete.id,
