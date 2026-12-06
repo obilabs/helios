@@ -71,7 +71,6 @@ export function requireProxyAdmin(options: ProxyAdminGateOptions): RequestHandle
       source: options.source,
       userId: req.user.userId,
       role: req.user.role,
-      signIn: req.apiKey ? 'api-key' : 'session',
       method: req.method,
       path: req.path,
     });
