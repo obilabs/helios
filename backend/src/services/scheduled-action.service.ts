@@ -714,7 +714,7 @@ class ScheduledActionService {
 
     // Soft delete - mark as deleted instead of removing
     await db.query(
-      `UPDATE organization_users SET status = 'deleted', is_active = false, deleted_at = NOW() WHERE id = $1`,
+      `UPDATE organization_users SET status = 'deleted', is_active = false, deleted_at = NOW(), deleted_reason = NULL WHERE id = $1`,
       [action.userId]
     );
 
@@ -739,7 +739,7 @@ class ScheduledActionService {
     }
 
     await db.query(
-      `UPDATE organization_users SET status = 'active', is_active = true, deleted_at = NULL WHERE id = $1`,
+      `UPDATE organization_users SET status = 'active', is_active = true, deleted_at = NULL, deleted_reason = NULL WHERE id = $1`,
       [action.userId]
     );
 

@@ -138,6 +138,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Google sync no longer marks people deleted just because they were
+  missing from one read.** It now reads every page of the directory (it read
+  only the first 500 people), leaves alone anyone linked to Google in the last
+  10 minutes, and marks a person deleted only when Google answers "not found"
+  for their account. A person the sync marked deleted comes back on a later
+  sync if Google lists them again; a person an admin deleted stays deleted.
+  Migration 125 adds `organization_users.deleted_reason` for this. People that
+  earlier builds marked deleted by mistake are not changed by the upgrade:
+  restore them from the Deleted tab.
 - **A person just created in Google shows "Setting up in Google" for a few
   seconds.** Google refuses changes to a brand-new account for a short while
   (measured: up to about 6 seconds). For 15 seconds after Helios creates the
