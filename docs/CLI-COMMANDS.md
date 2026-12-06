@@ -94,6 +94,30 @@ helios gw orgunits update </Staff/Sales> --name="New Name"
 helios gw orgunits delete </Staff/Sales>
 ```
 
+#### Custom Schemas
+
+Custom attributes for people. A field is `name`, `name:TYPE` or
+`name:TYPE:multi`; the type is one of STRING (the default), INT64, BOOL, DATE,
+DOUBLE, EMAIL, PHONE, and `:multi` makes the field hold several values.
+
+```bash
+# List schemas
+helios gw schemas list
+
+# Get schema details
+helios gw schemas get <schemaName>
+
+# Create a schema: the name first, then one or more fields
+helios gw schemas create <schemaName> <field:type> [<field:type> ...] [--display="Display Name"]
+helios gw schemas create HR employeeId:STRING costCenter:STRING startDate:DATE
+
+# Change a schema's display name
+helios gw schemas update <schemaName> --display="New Display Name"
+
+# Delete schema
+helios gw schemas delete <schemaName>
+```
+
 #### Email Delegation
 
 ```bash
