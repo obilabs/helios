@@ -423,6 +423,13 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/signature-permissions.integration.test.sql
 
+      # The same for the signature tracking retention job: its statements, word
+      # for word, against events of different ages in two organisations.
+      - name: Signature tracking retention queries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/tracking-retention.integration.test.sql
+
       # The contract above only knows the objects someone listed. This reads the
       # SQL in backend/src and compares the tables it names, and the columns it
       # writes, with the seed + migrations schema built above. Known gaps are in

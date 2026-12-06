@@ -138,6 +138,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Signature tracking events older than the retention period are now
+  removed.** The nightly job (3am) failed on every run and removed nothing.
+  The first run after upgrading removes every signature tracking event older
+  than the retention period, which is 90 days unless a different period was
+  saved in the email tracking settings panel (an experimental feature). Open
+  counts for dates before that period then read zero. Events inside the
+  period are kept. No migration.
 - **Signatures > Permissions opens.** The tab showed "Failed to fetch users"
   on every install. It now lists each active person with their signature
   level, shows the counts, and lets an admin grant, change and remove a level.
