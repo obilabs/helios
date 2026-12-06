@@ -1,3 +1,5 @@
+import type { SchemaFieldSpec } from './googleApiRequests';
+
 /**
  * Splitting a console command line into arguments.
  *
@@ -174,6 +176,28 @@ export function splitOrgUnitPath(path: string | undefined): { parent: string; na
   const name = trimmed.slice(cut + 1);
   if (!name) return null;
   return { parent: cut === 0 ? '/' : trimmed.slice(0, cut), name };
+}
+
+/**
+ * `gw schemas create <schemaName> <field[:type[:multi]]> ...`: the schema name
+ * and its fields, from the words that follow `create`.
+ *
+ * The first word is the schema name and every later word is a field; flags
+ * (`--display=`) are neither. The type defaults to STRING. Returns null when
+ * the name or the fields are missing.
+ */
+export function parseSchemaCreate(args: string[]): { schemaName: string; fields: SchemaFieldSpec[] } | null {
+  const [schemaName, ...specs] = args.filter((a) => !a.startsWith('--'));
+  if (!schemaName || specs.length === 0) return null;
+  const fields = specs.map((spec): SchemaFieldSpec => {
+    const [fieldName, type, multi] = spec.split(':');
+    return {
+      fieldName,
+      fieldType: (type || 'STRING').toUpperCase(),
+      ...(multi === 'multi' ? { multiValued: true } : {}),
+    };
+  });
+  return { schemaName, fields };
 }
 
 /**

@@ -245,7 +245,7 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
   useEffect(() => {
     const connectSocket = async () => {
       try {
-        await bulkOperationsSocket.connect('');
+        await bulkOperationsSocket.connect();
         setSocketConnected(true);
         console.log('[BulkOperations] WebSocket connected');
       } catch (error) {

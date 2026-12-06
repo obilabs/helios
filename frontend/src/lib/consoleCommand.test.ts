@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tokenizeCommand, normalizeCommandWords, isKnownCommandWord, isConfirmed, buildUserUpdate, splitOrgUnitPath, formatLastLogin } from './consoleCommand';
+import { tokenizeCommand, normalizeCommandWords, isKnownCommandWord, isConfirmed, buildUserUpdate, splitOrgUnitPath, formatLastLogin, parseSchemaCreate } from './consoleCommand';
 
 describe('tokenizeCommand', () => {
   it('splits on whitespace and ignores repeated spaces', () => {
@@ -143,5 +143,46 @@ describe('formatLastLogin', () => {
   it('formats a real sign-in time', () => {
     const value = '2026-11-25T17:34:00.000Z';
     expect(formatLastLogin(value)).toBe(new Date(value).toLocaleString());
+  });
+});
+
+describe('parseSchemaCreate', () => {
+  it('reads the documented form: the first word is the schema name, the rest are fields', () => {
+    expect(parseSchemaCreate(['HR', 'employeeId:STRING'])).toEqual({
+      schemaName: 'HR',
+      fields: [{ fieldName: 'employeeId', fieldType: 'STRING' }],
+    });
+  });
+
+  it('keeps every field, and never takes a field for the schema name', () => {
+    expect(parseSchemaCreate(['HR', 'employeeId:STRING', 'costCenter:STRING', 'startDate:DATE'])).toEqual({
+      schemaName: 'HR',
+      fields: [
+        { fieldName: 'employeeId', fieldType: 'STRING' },
+        { fieldName: 'costCenter', fieldType: 'STRING' },
+        { fieldName: 'startDate', fieldType: 'DATE' },
+      ],
+    });
+  });
+
+  it('defaults the type to STRING, upper-cases it, and reads :multi', () => {
+    expect(parseSchemaCreate(['HR', 'nickname', 'age:int64', 'certifications:STRING:multi'])?.fields).toEqual([
+      { fieldName: 'nickname', fieldType: 'STRING' },
+      { fieldName: 'age', fieldType: 'INT64' },
+      { fieldName: 'certifications', fieldType: 'STRING', multiValued: true },
+    ]);
+  });
+
+  it('does not read a flag as the name or as a field, wherever it is typed', () => {
+    const expected = { schemaName: 'HR', fields: [{ fieldName: 'employeeId', fieldType: 'STRING' }] };
+    expect(parseSchemaCreate(['HR', 'employeeId:STRING', '--display=Human Resources'])).toEqual(expected);
+    expect(parseSchemaCreate(['--display=Human Resources', 'HR', 'employeeId:STRING'])).toEqual(expected);
+  });
+
+  it('is null when the name or the fields are missing', () => {
+    expect(parseSchemaCreate([])).toBeNull();
+    expect(parseSchemaCreate(['HR'])).toBeNull();
+    expect(parseSchemaCreate(['HR', '--display=Human Resources'])).toBeNull();
+    expect(parseSchemaCreate(['--display=Human Resources'])).toBeNull();
   });
 });

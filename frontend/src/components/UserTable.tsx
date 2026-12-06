@@ -49,6 +49,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { authFetch } from '../config/api';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import type { MenuAnchor } from '../lib/menuPlacement';
+import { restoreNotice as restoreNoticeFor } from '../lib/restoreNotice';
 import { AnchoredMenu } from './ui/AnchoredMenu';
 import './UserTable.css';
 
@@ -234,14 +235,8 @@ export function UserTable({
       }
       setRestoreDeletedUser(null);
       setRestoreError(null);
-      if (data.recreated) {
-        const r = data.recreated;
-        const parts = [`${target.email} was re-created in Google from the snapshot taken ${String(r.takenAt).slice(0, 10)}`];
-        if (r.restored) parts.push(`${r.restored.groups} group(s) and ${r.restored.licenses} licence(s) restored`);
-        if (Array.isArray(r.failures) && r.failures.length) parts.push(`not restored: ${r.failures.join(', ')}`);
-        parts.push('The user signs in with a one-time password set by an admin.');
-        setRestoreNotice(parts.join('. '));
-      }
+      const notice = restoreNoticeFor(target.email, data);
+      if (notice) setRestoreNotice(notice);
       queryClient.invalidateQueries({ queryKey: userKeys.all });
     } catch (e: any) {
       setRestoreError(e?.message || 'Failed to restore user');

@@ -8,6 +8,7 @@ import './DeveloperConsole.css';
 import { stripHtmlTags } from '../lib/html-text';
 import { generateStrongPassword, generatePin } from '../lib/password-generator';
 import { createPersonFromConsole } from '../lib/consoleCreatePerson';
+import { formatLoginLine, loginEventsFromResponse } from '../lib/consoleLogins';
 import { startDataTransfer } from '../lib/consoleDataTransfer';
 import {
   tokenizeCommand,
@@ -17,6 +18,7 @@ import {
   buildUserUpdate,
   splitOrgUnitPath,
   formatLastLogin,
+  parseSchemaCreate,
 } from '../lib/consoleCommand';
 import {
   parseCsv,
@@ -1497,9 +1499,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       const data = await apiRequest('GET', endpoint);
 
-      if (data.success && data.data) {
-        const logins = data.data;
-
+      const logins = data.success ? loginEventsFromResponse(data) : null;
+      if (logins) {
         addOutput('info', '');
         addOutput('info', 'Login Activity');
         addOutput('info', '═'.repeat(100));
@@ -1507,19 +1508,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', '─'.repeat(100));
 
         if (logins.length === 0) {
-          addOutput('info', '  No login activity found. Run: list logins --sync to fetch from Google.');
+          addOutput('info', '  No login activity found.');
         } else {
           for (const login of logins) {
-            const timestamp = new Date(login.timestamp || login.login_time).toLocaleString().padEnd(22);
-            const email = (login.user_email || login.email || 'unknown').substring(0, 33).padEnd(35);
-            const ip = (login.ip_address || 'N/A').padEnd(18);
-            // Country, with the state/province when the location database has it.
-            const place = [login.region, login.country_name || login.country_code].filter(Boolean).join(', ');
-            const country = (place || 'N/A').substring(0, 22).padEnd(24);
-            const success = login.is_successful !== false;
-            const status = success ? 'OK' : 'FAILED';
-            const statusType = success ? 'success' : 'error';
-            addOutput(statusType, `${timestamp}${email}${ip}${country}${status}`);
+            const line = formatLoginLine(login);
+            addOutput(line.ok ? 'success' : 'error', line.text);
           }
         }
 
@@ -3530,28 +3523,16 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // helios gw schemas create <schemaName> <field:type> [<field:type> ...]
         //   type in STRING|INT64|BOOL|DATE|DOUBLE|EMAIL|PHONE (default STRING)
         //   append ":multi" to a field to make it multi-valued, e.g. certs:STRING:multi
-        if (args.length < 2 || args[0].startsWith('--')) {
+        const schema = parseSchemaCreate(args);
+        if (!schema) {
           addOutput('error', 'Usage: helios gw schemas create <schemaName> <field:type> [<field:type> ...]');
           addOutput('info', 'Types: STRING (default), INT64, BOOL, DATE, DOUBLE, EMAIL, PHONE');
           addOutput('info', 'Append ":multi" for a multi-valued field, e.g. certifications:STRING:multi');
           addOutput('info', 'Example: helios gw schemas create HR employeeId:STRING costCenter:STRING startDate:DATE');
           return;
         }
-        const params = parseArgs(args.slice(1));
-        const positional = args.slice(1).filter((a) => !a.startsWith('--'));
-        const schemaName = positional[0];
-        const fields = positional.slice(1).map((spec) => {
-          const [fieldName, type, multi] = spec.split(':');
-          return {
-            fieldName,
-            fieldType: (type || 'STRING').toUpperCase(),
-            ...(multi === 'multi' ? { multiValued: true } : {}),
-          };
-        });
-        if (fields.length === 0) {
-          addOutput('error', 'At least one <field:type> is required');
-          return;
-        }
+        const { schemaName, fields } = schema;
+        const params = parseArgs(args);
         await runGoogle(google.schemasInsert({
           schemaName,
           displayName: params.display || schemaName,

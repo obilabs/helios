@@ -138,6 +138,25 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Restore works for a person whose Google account was never deleted.** A
+  person can be deleted in Helios while Google keeps the account: deleted with
+  "keep" or "suspend", or marked deleted by an earlier build's sync. Restore
+  then failed with "Google can no longer restore this account", because Google
+  had no deleted account to bring back. Restore now checks Google: if the
+  account is there, the person is restored in Helios only (active, or suspended
+  if Google reports the account suspended) and the result says that nothing was
+  changed in Google. If Google has no account at all, the refusal says so. If
+  Google cannot be reached for that check, nothing is changed. This is the way
+  back for people an earlier build's sync marked deleted by mistake (see the
+  sync note below): restore them from the Deleted tab.
+- **A person's panel shows their manager.** The panel showed "-" on the
+  overview and "No Manager" in the edit form for a person whose manager was
+  stored, because it looked for the manager under a different field name than
+  the one the API returns. Nothing stored was wrong and no migration is needed.
+  The manager's field is `reportingManagerId` everywhere; `PUT
+  /organization/users/:id` still accepts the older `managerId`, and now passes
+  the manager on to Google and Microsoft 365 under either name (it did so only
+  for `managerId`).
 - **Signature tracking events older than the retention period are now
   removed.** The nightly job (3am) failed on every run and removed nothing.
   The first run after upgrading removes every signature tracking event older

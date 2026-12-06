@@ -2130,8 +2130,10 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       externalAdminValue = newRole === 'admin' ? isExternalAdmin : false;
     }
 
-    // Manager: the UI sends `managerId`; some callers send `reportingManagerId`.
-    // Accept either, and only write the column when one was actually provided —
+    // Manager: the field is `reportingManagerId`, as every read returns it;
+    // `managerId` is still accepted from older callers. Everything below (the
+    // column, Google, Microsoft 365) acts on the one resolved value, so both
+    // names behave the same. Only write the column when one was actually provided —
     // a partial update that omits it must NOT wipe the existing manager. (The
     // historical bug bound the always-undefined `reportingManagerId` to a
     // non-COALESCE assignment, so every save from the UI nulled the manager.)
@@ -2250,13 +2252,13 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
     if (userDetailsResult.rows[0]?.google_workspace_id) {
       const googleWorkspaceId = userDetailsResult.rows[0].google_workspace_id;
 
-      // Get manager email if managerId is provided
+      // Get manager email if a manager was provided
       let managerEmail = undefined;
-      if (req.body.managerId !== undefined) {
-        if (req.body.managerId) {
+      if (managerProvided) {
+        if (managerIdValue) {
           const managerResult = await db.query(
             'SELECT email FROM organization_users WHERE id = $1',
-            [req.body.managerId]
+            [managerIdValue]
           );
           managerEmail = managerResult.rows[0]?.email;
         } else {
@@ -2363,17 +2365,17 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
         }
 
         // Manager: set to the target user's M365 id, or clear it.
-        if (req.body.managerId !== undefined) {
-          if (req.body.managerId) {
+        if (managerProvided) {
+          if (managerIdValue) {
             const mgr = await db.query(
               'SELECT microsoft_365_id FROM organization_users WHERE id = $1 AND organization_id = $2',
-              [req.body.managerId, organizationId]
+              [managerIdValue, organizationId]
             );
             const managerMsId = mgr.rows[0]?.microsoft_365_id;
             if (managerMsId) {
               await microsoftGraphService.setUserManager(linkedMs365Id, managerMsId);
             } else {
-              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, managerId: req.body.managerId });
+              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, managerId: managerIdValue });
             }
           } else {
             await microsoftGraphService.removeUserManager(linkedMs365Id);
@@ -3060,20 +3062,64 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
     // the local row and the Google account stayed deleted.
     let googleRestored = false;
     let recreated: { snapshotId: string; takenAt: string; googleWorkspaceId: string; restored?: { groups: number; licenses: number }; failures: string[] } | null = null;
+    // Set when the Google account turned out not to be deleted at all, so only
+    // the Helios record is restored.
+    let heliosOnly: { suspended: boolean; relinked: boolean } | null = null;
     if (user.google_workspace_id) {
       const gw = await googleWorkspaceService.undeleteUser(
         organizationId,
         user.google_workspace_id,
         user.organizational_unit || '/'
       );
-      if (!gw.success && gw.pastWindow) {
-        // Past Google's window: re-create from the snapshot taken before the
-        // account was suspended, offboarded or deleted.
+      // Google did not undelete. Before reading that as "too late", ask whether
+      // the account is simply still there: a person can be deleted in Helios
+      // while Google keeps the account (deleted with "keep" or "suspend", or
+      // marked deleted by an earlier build's sync), and then Google has nothing
+      // to undelete. Treating that as past the 20-day window refused the
+      // restore with a wrong reason and left the person deleted for good.
+      const live = gw.success
+        ? null
+        : await googleWorkspaceService.findLiveAccount(organizationId, user.google_workspace_id, user.email);
+      if (live?.answer === 'present') {
+        const relinked = live.googleId !== user.google_workspace_id;
+        if (relinked) {
+          // The address belongs to a newer Google account. Point this person
+          // at it, unless another person in Helios already is.
+          const holder = await db.query(
+            'SELECT id FROM organization_users WHERE organization_id = $1 AND google_workspace_id = $2 AND id <> $3',
+            [organizationId, live.googleId, userId]
+          );
+          if (holder.rows.length > 0) {
+            return res.status(409).json({
+              success: false,
+              error: 'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
+              data: { daysSinceDeleted, pastWindow: false }
+            });
+          }
+          await db.query(
+            'UPDATE organization_users SET google_workspace_id = $3 WHERE id = $1 AND organization_id = $2',
+            [userId, organizationId, live.googleId]
+          );
+          user.google_workspace_id = live.googleId;
+        }
+        heliosOnly = { suspended: live.suspended, relinked };
+      } else if (!gw.success && gw.pastWindow && live?.answer !== 'gone') {
+        // Nothing to undelete, and Google would not say whether the account
+        // exists. Do not guess: re-creating an account that is still there, or
+        // reviving a person whose account is gone, are both wrong.
+        return res.status(409).json({
+          success: false,
+          error: 'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
+          data: { daysSinceDeleted, pastWindow: false }
+        });
+      } else if (!gw.success && gw.pastWindow) {
+        // Google has neither a deleted nor a live account: re-create from the
+        // snapshot taken before the account was suspended, offboarded or deleted.
         const snapshot = await userSnapshotService.latest(organizationId, userId, user.email);
         if (!snapshot) {
           return res.status(409).json({
             success: false,
-            error: `Google can no longer restore this account (deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days) and Helios has no snapshot to re-create it from.`,
+            error: `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
             data: { daysSinceDeleted, pastWindow: true, snapshot: false }
           });
         }
@@ -3104,13 +3150,15 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
           data: { daysSinceDeleted, pastWindow: false }
         });
       }
-      googleRestored = true;
+      googleRestored = !heliosOnly;
     }
 
     // Google restores the account in the state it was deleted in (usually
     // suspended after an offboarding). Mirror that instead of asserting active.
     let restoredStatus: 'active' | 'suspended' = 'active';
-    if (googleRestored && !recreated) {
+    if (heliosOnly) {
+      if (heliosOnly.suspended) restoredStatus = 'suspended';
+    } else if (googleRestored && !recreated) {
       try {
         const g = await googleWorkspaceService.getUserByGoogleId(organizationId, user.google_workspace_id);
         if (g?.suspended) restoredStatus = 'suspended';
@@ -3153,11 +3201,22 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
       daysSinceDeleted
     });
 
+    // Restored in Helios only: say what was found in Google and that it was left alone.
+    const heliosOnlyMessage = heliosOnly
+      ? `${user.email} is restored in Helios${restoredStatus === 'suspended' ? ' as suspended, as in Google' : ''}. ${
+          heliosOnly.relinked
+            ? 'The Google account Helios had on record is gone, and a newer one uses this address: Helios now points at it. Nothing was changed in Google.'
+            : 'Their Google account was not deleted, so nothing was changed in Google.'
+        }`
+      : null;
+
     res.json({
       success: true,
-      message: 'User restored successfully',
+      message: heliosOnlyMessage ?? 'User restored successfully',
       data: {
         googleRestored,
+        heliosOnly: heliosOnly !== null,
+        status: restoredStatus,
         userId: user.id,
         email: user.email,
         daysSinceDeleted

@@ -249,7 +249,7 @@ export class SyncSchedulerService {
     try {
       // Get organization info and admin email from credentials
       const orgResult = await db.query(`
-        SELECT o.domain, o.name, gc.admin_email
+        SELECT o.domain, o.name, gc.admin_email, gc.domain AS workspace_domain
         FROM organizations o
         LEFT JOIN gw_credentials gc ON o.id = gc.organization_id
         WHERE o.id = $1
@@ -265,13 +265,18 @@ export class SyncSchedulerService {
         throw new Error('Admin email not configured for organization');
       }
 
-      logger.info('Starting sync for organization', { organizationId, domain: org.domain });
+      // The Google Workspace domain this sync reads (the one the connection
+      // was set up with). The organisation's own domain can be a different
+      // one, and naming it here made the log point at the wrong directory.
+      const workspaceDomain: string = org.workspace_domain || org.domain;
+
+      logger.info('Starting sync for organization', { organizationId, domain: workspaceDomain });
 
       // Get every user from Google Workspace, all pages. A failed page fails
       // the sync, so nothing below acts on a partial list.
       const usersResult = await googleWorkspaceService.getUsers(
         organizationId,
-        org.domain,
+        workspaceDomain,
         org.admin_email,
         500,
         { allPages: true }
@@ -515,7 +520,7 @@ export class SyncSchedulerService {
 
       logger.info('Sync completed successfully', {
         organizationId,
-        domain: org.domain,
+        domain: workspaceDomain,
         userCount: users.length,
         markedDeleted
       });
