@@ -18,6 +18,11 @@ import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
 
+/** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
+export type LiveAccountAnswer =
+  | { answer: 'present'; googleId: string; suspended: boolean }
+  | { answer: 'gone' | 'unknown' };
+
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
 export const LOGIN_ACTIVITY_MAX_PAGES = 20;
 
@@ -1634,6 +1639,10 @@ export class GoogleWorkspaceService {
    * Restore a deleted Google Workspace user (users.undelete). Google keeps a
    * deleted user for 20 days; after that the call fails and the caller must
    * say so instead of pretending.
+   *
+   * `pastWindow` means Google has no deleted account under this id. That is
+   * the answer past the 20 days, and also for an account that was never
+   * deleted: the caller tells the two apart with findLiveAccount.
    */
   async undeleteUser(
     organizationId: string,
@@ -1685,6 +1694,41 @@ export class GoogleWorkspaceService {
       return res?.data?.id ? 'present' : 'unknown';
     } catch (error: any) {
       return answerFromError(error);
+    }
+  }
+
+  /**
+   * The live (not deleted) Google account for a Helios person. Looked up by
+   * the Google id Helios holds, then by the person's address, because an
+   * account re-created under the same address has a new id. An address that is
+   * only an alias on someone else's account is not this person.
+   *
+   * 'gone' only when Google itself answers "not found" for every lookup; any
+   * other failure is 'unknown', so a caller never treats an outage as an
+   * absence.
+   */
+  async findLiveAccount(organizationId: string, googleId: string | null, email: string): Promise<LiveAccountAnswer> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!credentials || !adminEmail) return { answer: 'unknown' };
+      const admin = this.createAdminClient(credentials, adminEmail);
+      for (const userKey of [googleId, email]) {
+        if (!userKey) continue;
+        try {
+          const res = await admin.users.get({ userKey, fields: 'id,primaryEmail,suspended' });
+          const found = res?.data;
+          if (!found?.id) return { answer: 'unknown' };
+          const byAddress = userKey !== googleId;
+          if (byAddress && String(found.primaryEmail || '').toLowerCase() !== email.toLowerCase()) continue;
+          return { answer: 'present', googleId: found.id, suspended: !!found.suspended };
+        } catch (error: any) {
+          if (answerFromError(error) !== 'gone') return { answer: 'unknown' };
+        }
+      }
+      return { answer: 'gone' };
+    } catch {
+      return { answer: 'unknown' };
     }
   }
 

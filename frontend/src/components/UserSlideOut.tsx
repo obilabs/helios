@@ -15,6 +15,7 @@ import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import { changedProfileFields, managerDisplay, managerLabel, managerOptions } from '../lib/personProfile';
 import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
+import { restoreNotice } from '../lib/restoreNotice';
 
 interface User {
   id: string;
@@ -785,7 +786,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       );
 
       if (response.ok) {
-        showSuccess('User restored successfully');
+        const restored = await response.json().catch(() => null);
+        showSuccess(restoreNotice(user.email, restored) ?? 'User restored successfully');
         onUserUpdated?.();
         onClose();
       } else {
