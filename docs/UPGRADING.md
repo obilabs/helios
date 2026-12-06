@@ -138,6 +138,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **`gw transfer drive`, `gw transfer calendar` and `gw transfer all` work.**
+  The console sent Google the two email addresses, and Google's Data Transfer
+  API accepts only account ids ("Invalid oldOwnerUserId"). The commands now look
+  both accounts up first; if either is not found, nothing is started and the
+  address is named.
 - **`gw forwarding set` and `gw forwarding disable` work.** Turning a
   mailbox's forwarding on or off from the console was refused by Google
   ("insufficient authentication scopes"): Helios asked for the basic Gmail
