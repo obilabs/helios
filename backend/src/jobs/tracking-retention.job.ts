@@ -45,6 +45,25 @@ const DEFAULT_CONFIG: RetentionJobConfig = {
 
 const DEFAULT_RETENTION_DAYS = 90;
 
+// A tracking event carries no organization_id. It belongs to the organisation
+// of the person whose signature was opened: user_id is set on every event,
+// campaign and per-user tracking alike, and the analytics queries scope
+// events the same way. $1 is the organisation, $2 the cut-off.
+const EXPIRED_EVENTS_SQL = `
+  FROM signature_tracking_events ste
+  JOIN organization_users ou ON ou.id = ste.user_id
+  WHERE ou.organization_id = $1
+    AND ste.timestamp < $2`;
+
+/**
+ * Events older than this were recorded before the retention period began.
+ */
+function retentionCutoff(retentionDays: number): string {
+  const cutoffDate = new Date();
+  cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
+  return cutoffDate.toISOString();
+}
+
 /**
  * Get retention days setting for an organization
  */
@@ -86,21 +105,18 @@ async function purgeOrganizationTrackingEvents(
   let batchCount = 0;
 
   try {
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
+    const cutoff = retentionCutoff(retentionDays);
 
     // Delete in batches to avoid long locks
     while (true) {
       const result = await db.query(
         `DELETE FROM signature_tracking_events
          WHERE id IN (
-           SELECT id FROM signature_tracking_events
-           WHERE organization_id = $1
-             AND timestamp < $2
+           SELECT ste.id ${EXPIRED_EVENTS_SQL}
            LIMIT $3
          )
          RETURNING id`,
-        [organizationId, cutoffDate.toISOString(), config.batchSize]
+        [organizationId, cutoff, config.batchSize]
       );
 
       const deletedInBatch = result.rowCount || 0;
@@ -354,13 +370,9 @@ export async function getRetentionStatus(): Promise<{
 
   for (const org of orgsResult.rows) {
     const retentionDays = await getOrganizationRetentionDays(org.id);
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
-
     const pendingResult = await db.query(
-      `SELECT COUNT(*)::integer as count FROM signature_tracking_events
-       WHERE organization_id = $1 AND timestamp < $2`,
-      [org.id, cutoffDate.toISOString()]
+      `SELECT COUNT(*)::integer AS count ${EXPIRED_EVENTS_SQL}`,
+      [org.id, retentionCutoff(retentionDays)]
     );
 
     organizations.push({
