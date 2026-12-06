@@ -51,6 +51,33 @@ describe('bulk operations socket', () => {
   });
 });
 
+describe('bulk operations socket handshake', () => {
+  const CSRF = 'c'.repeat(64);
+
+  it('echoes the CSRF cookie, so the server can accept the session cookie the browser attaches', async () => {
+    vi.stubGlobal('document', { cookie: `theme=dark; helios_csrf=${CSRF}` });
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    const { bulkOperationsSocket } = await import('./bulk-operations-socket.service');
+    void bulkOperationsSocket.connect();
+
+    const socket = created[0] as Socket & { auth: (cb: (data: object) => void) => void };
+    const sent = await new Promise<object>((resolve) => socket.auth(resolve));
+    expect(sent).toEqual({ token: '', csrfToken: CSRF });
+    expect(socket.io.opts.withCredentials).toBe(true);
+  });
+
+  it('sends the access token a first-run setup stored, when there is one', async () => {
+    vi.stubGlobal('document', { cookie: '' });
+    vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'helios_token' ? 'stored-access-token' : null) });
+    const { bulkOperationsSocket } = await import('./bulk-operations-socket.service');
+    void bulkOperationsSocket.connect();
+
+    const socket = created[0] as Socket & { auth: (cb: (data: object) => void) => void };
+    const sent = await new Promise<object>((resolve) => socket.auth(resolve));
+    expect(sent).toEqual({ token: 'stored-access-token', csrfToken: '' });
+  });
+});
+
 describe('socketOrigin', () => {
   it('is the page origin (undefined) when no API URL is configured', async () => {
     const { socketOrigin } = await import('../config/api');

@@ -1,7 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { logger } from '../utils/logger.js';
-import { authenticateSocketToken } from '../middleware/socket-auth.js';
+import { authenticateSocketHandshake } from '../middleware/socket-auth.js';
 import { bulkOperationsService, BulkOperation } from '../services/bulk-operations.service.js';
 import { EventEmitter } from 'events';
 
@@ -42,8 +42,7 @@ export class BulkOperationsGateway {
     // Authentication middleware
     this.io.use(async (socket, next) => {
       try {
-        const token = socket.handshake.auth.token;
-        const user = await authenticateSocketToken(token);
+        const user = await authenticateSocketHandshake(socket.handshake);
         if (!user) {
           return next(new Error('Authentication failed'));
         }

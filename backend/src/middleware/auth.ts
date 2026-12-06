@@ -69,6 +69,14 @@ async function getUserFromSession(req: Request): Promise<AuthenticatedUser | nul
 }
 
 /**
+ * The same session lookup for a caller that holds only the request headers
+ * (the Socket.IO handshake has no Express request).
+ */
+export function userFromSessionHeaders(headers: Request['headers']): Promise<AuthenticatedUser | null> {
+  return getUserFromSession({ headers } as Request);
+}
+
+/**
  * The user carried by a valid `Authorization: Bearer <access token>`, or null.
  *
  * The token is always passed to jwt.verify (an absent or malformed header
