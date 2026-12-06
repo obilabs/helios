@@ -18,6 +18,8 @@ import { microsoftGraphService } from './microsoft-graph.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
+import { EMAIL_NOT_CONFIGURED_MESSAGE, isEmailConfigured, listRecentAttempts } from './email-delivery.service.js';
+import { PasswordSetupService } from './password-setup.service.js';
 import { isGoogleSetupRefusal, markGoogleAccountCreated, waitForGoogleSetup } from '../lib/google-setup.js';
 import {
   OnboardingTemplate,
@@ -25,6 +27,13 @@ import {
   CreateOnboardingTemplateDTO,
   UpdateOnboardingTemplateDTO,
 } from '../types/user-lifecycle.js';
+
+/** What happened to the welcome email, in words an admin can be shown as they are. */
+export interface WelcomeEmailOutcome {
+  /** `sent` only when the configured email provider accepted the message. */
+  outcome: 'sent' | 'failed' | 'skipped';
+  message: string;
+}
 
 interface OnboardingResult {
   success: boolean;
@@ -34,7 +43,12 @@ interface OnboardingResult {
   stepsCompleted: string[];
   stepsFailed: string[];
   stepsSkipped: string[];
+  /** Set when the onboarding asked for a welcome email. */
+  welcomeEmail?: WelcomeEmailOutcome;
 }
+
+/** How long the link in the welcome email works. */
+const WELCOME_LINK_HOURS = 48;
 
 interface ServiceAccountCredentials {
   type: string;
@@ -686,10 +700,10 @@ class UserOnboardingService {
         result.stepsSkipped.push('set_signature');
       }
 
-      // Step 8b: Keep the first password so an admin can hand it over. Helios
-      // cannot send email yet, and the generated password was otherwise lost
-      // (nobody could sign in). Stored encrypted; the admin reveals it once from
-      // the person's page (Settings > Reveal Initial Password).
+      // Step 8b: Keep the first password so an admin can hand it over. It is
+      // never emailed, and was otherwise lost (nobody could sign in). Stored
+      // encrypted; the admin reveals it once from the person's page
+      // (Settings > Reveal Initial Password).
       if (config.tempPassword && result.userId) {
         try {
           await storeInitialPassword(organizationId, config.email, config.tempPassword, logOptions.triggeredByUserId ?? null);
@@ -700,20 +714,40 @@ class UserOnboardingService {
         }
       }
 
-      // Step 9: Welcome email. Helios has no way to send email yet. This step
-      // used to log "sent" while sending nothing, which left a false audit
-      // record and a new person with a password nobody had. Record it as
-      // skipped, with the reason, until sending is built.
-      if (config.sendWelcomeEmail && config.personalEmail) {
+      // Step 9: Welcome email. Recorded as what happened: sent only when the
+      // email provider accepted it, failed with the provider's reason, or
+      // skipped with the reason nothing could be sent. (Until 2026-12-06 it
+      // was always recorded as skipped, "Helios does not send email yet",
+      // also on an install where email was set up.)
+      if (config.sendWelcomeEmail && result.userId) {
         stepOrder++;
-        await lifecycleLogService.logSkipped(
+        const welcomeStart = Date.now();
+        const welcome = await this.sendWelcomeEmail(
           organizationId,
-          'onboard',
-          'send_welcome_email',
-          "Helios does not send email yet: no welcome email was sent. The first password is kept for you: open the person's page, Settings, Reveal Initial Password.",
-          { ...logOptions, userId: result.userId, stepOrder }
+          result.userId,
+          config.personalEmail,
+          result.stepsCompleted.includes('store_initial_password')
         );
-        result.stepsSkipped.push('send_welcome_email');
+        result.welcomeEmail = welcome;
+        const stepLog = { ...logOptions, userId: result.userId, stepOrder };
+        if (welcome.outcome === 'sent') {
+          await lifecycleLogService.logSuccess(organizationId, 'onboard', 'send_welcome_email', {
+            ...stepLog,
+            durationMs: Date.now() - welcomeStart,
+            details: { to: config.personalEmail, email: 'password_setup_link', linkValidHours: WELCOME_LINK_HOURS },
+          });
+          result.stepsCompleted.push('send_welcome_email');
+        } else if (welcome.outcome === 'failed') {
+          result.errors.push(welcome.message);
+          await lifecycleLogService.logFailure(organizationId, 'onboard', 'send_welcome_email', welcome.message, {
+            ...stepLog,
+            durationMs: Date.now() - welcomeStart,
+          });
+          result.stepsFailed.push('send_welcome_email');
+        } else {
+          await lifecycleLogService.logSkipped(organizationId, 'onboard', 'send_welcome_email', welcome.message, stepLog);
+          result.stepsSkipped.push('send_welcome_email');
+        }
       }
 
       // Step 10: Finalize
@@ -868,8 +902,8 @@ class UserOnboardingService {
     ];
 
     // D-084 (1): must_change_password is set in the insert above. This temporary
-    // password is sent by email and known to the admin; the person must replace
-    // it at their first Helios sign-in.
+    // password is known to the admin (it is never emailed); the person must
+    // replace it at their first Helios sign-in.
     const result = await db.query(query, values);
     return { id: result.rows[0].id };
   }
@@ -1128,6 +1162,73 @@ class UserOnboardingService {
     password += specialChars.charAt(Math.floor(Math.random() * specialChars.length));
 
     return password;
+  }
+
+  /**
+   * Send the new person their welcome email and say what happened.
+   *
+   * The email is the account setup email (PasswordSetupService): a link, sent
+   * to the personal address, where the person sets their own password for
+   * Helios and their Google account. It goes through the shared sender, so it
+   * shows in Settings > Email, Recent emails. A password is never emailed: the
+   * onboarding template's own welcome text has a {{temp_password}} variable,
+   * so that text is not sent.
+   */
+  private async sendWelcomeEmail(
+    organizationId: string,
+    userId: string,
+    personalEmail: string | undefined,
+    firstPasswordKept: boolean
+  ): Promise<WelcomeEmailOutcome> {
+    const handOver = firstPasswordKept
+      ? " The first password is kept for you: open the person's page, Settings, Reveal Initial Password."
+      : '';
+    const to = (personalEmail || '').trim();
+    if (!to) {
+      return { outcome: 'skipped', message: `No welcome email was sent: no personal email address was given.${handOver}` };
+    }
+    if (!(await isEmailConfigured(organizationId))) {
+      return { outcome: 'skipped', message: `No welcome email was sent. ${EMAIL_NOT_CONFIGURED_MESSAGE}${handOver}` };
+    }
+
+    const startedAt = Date.now();
+    const sent = await PasswordSetupService.sendPasswordSetupEmail(userId, organizationId, to, WELCOME_LINK_HOURS);
+    if (sent) {
+      return {
+        outcome: 'sent',
+        message: `A welcome email was sent to ${to}. It holds a link, good for ${WELCOME_LINK_HOURS} hours, to set a password. No password was emailed.`,
+      };
+    }
+    const reason = await this.welcomeEmailFailureReason(organizationId, to, startedAt);
+    return {
+      outcome: 'failed',
+      message: `The welcome email to ${to} was not sent: ${reason || 'Helios could not prepare it (the server log has the reason)'}.${handOver}`,
+    };
+  }
+
+  /**
+   * Why the setup email just attempted was not sent, from the send log (the
+   * record behind Settings > Email, Recent emails). The setup service reports
+   * only sent or not; every attempt it makes is recorded there with the
+   * provider's reason. Null when no attempt from this run is recorded.
+   */
+  private async welcomeEmailFailureReason(organizationId: string, to: string, startedAt: number): Promise<string | null> {
+    try {
+      const attempts = await listRecentAttempts(organizationId, 10);
+      const attempt = attempts.find(
+        (a) =>
+          a.purpose === 'password_setup' &&
+          a.toAddress.toLowerCase() === to.toLowerCase() &&
+          // Ten seconds of allowance for the database clock.
+          new Date(a.attemptedAt).getTime() >= startedAt - 10_000
+      );
+      if (!attempt || attempt.status !== 'failed') return null;
+      const reason = (attempt.errorMessage || attempt.errorCode || '').trim().replace(/\.+$/, '');
+      return reason || null;
+    } catch (error: any) {
+      logger.warn('Could not read the send log for a failed welcome email', { organizationId, error: error?.message });
+      return null;
+    }
   }
 
   private getDefaultWelcomeEmailBody(): string {

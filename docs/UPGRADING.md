@@ -138,6 +138,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Full Onboarding sends its welcome email when email is set up.** The
+  welcome step used to be recorded as skipped ("Helios does not send email
+  yet") on every install. With Settings > Email configured and a personal
+  address given, the new person now gets the account setup email: a link, good
+  for 48 hours, to set their own password (the same one for Google, when they
+  have a Google account). A password is never emailed, so the subject and body
+  saved on an onboarding template are not sent. The step is recorded as sent
+  only when the email provider accepted the message; otherwise as failed with
+  the provider's reason (the onboarding then reports that step as not
+  finished), or as skipped because email is not set up or no personal address
+  was given. The result screen shows the same outcome.
 - **Offboarding's "release the address" removes the old address from the
   renamed account every time.** After the rename Helios read the account to see
   whether Google still held the old address as an alias; a read made that soon

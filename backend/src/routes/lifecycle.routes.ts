@@ -566,6 +566,9 @@ router.post('/onboard', requireAdmin, async (req: Request, res: Response) => {
         stepsCompleted: result.stepsCompleted,
         stepsFailed: result.stepsFailed,
         stepsSkipped: result.stepsSkipped,
+        // What happened to the welcome email, when one was asked for:
+        // { outcome: 'sent' | 'failed' | 'skipped', message }.
+        welcomeEmail: result.welcomeEmail,
       },
       errors: result.errors.length > 0 ? result.errors : undefined,
     });
