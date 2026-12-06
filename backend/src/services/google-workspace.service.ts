@@ -16,6 +16,7 @@ import {
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
 import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
+import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
 
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
 export const LOGIN_ACTIVITY_MAX_PAGES = 20;
@@ -625,7 +626,8 @@ export class GoogleWorkspaceService {
     organizationId: string,
     domain: string,
     adminEmail?: string,
-    maxResults: number = 100
+    maxResults: number = 100,
+    opts: { allPages?: boolean } = {}
   ): Promise<{ success: boolean; users?: WorkspaceUser[]; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
@@ -646,15 +648,26 @@ export class GoogleWorkspaceService {
       // Get users with Domain-Wide Delegation
       // IMPORTANT: Filter out deleted users from Google Workspace
       // Fetch ALL fields including organizations, phones, and relations
-      const response = await adminClient.users.list({
-        customer: 'my_customer',
-        maxResults,
-        orderBy: 'email',
-        showDeleted: 'false',  // Exclude deleted users (use showDeleted, not query)
-        projection: 'full'  // Get all user fields including custom schemas
-      });
+      // allPages reads every page (the sync needs the whole directory: reading
+      // one page of 500 and treating everyone else as gone marked real people
+      // deleted). A page that fails fails the whole call, so a caller never
+      // acts on a partial list.
+      const raw: any[] = [];
+      let pageToken: string | undefined;
+      do {
+        const response = await adminClient.users.list({
+          customer: 'my_customer',
+          maxResults: Math.min(Math.max(1, maxResults), 500),
+          orderBy: 'email',
+          showDeleted: 'false',  // Exclude deleted users (use showDeleted, not query)
+          projection: 'full',  // Get all user fields including custom schemas
+          ...(pageToken ? { pageToken } : {}),
+        });
+        raw.push(...(response.data.users || []));
+        pageToken = opts.allPages ? (response.data.nextPageToken || undefined) : undefined;
+      } while (pageToken);
 
-      const users: WorkspaceUser[] = (response.data.users || []).map((user: any) => ({
+      const users: WorkspaceUser[] = raw.map((user: any) => ({
         id: user.id || '',
         primaryEmail: user.primaryEmail || '',
         name: {
@@ -1658,6 +1671,23 @@ export class GoogleWorkspaceService {
    * pre-change snapshot. Nothing trimmed: emails, locations, externalIds,
    * addresses, customSchemas and recovery fields all matter to a re-create.
    */
+  /**
+   * Does Google still have this account? 'gone' only on Google's own 404; any
+   * other failure is 'unknown', so a caller never treats an outage as a deletion.
+   */
+  async googleAccountExists(organizationId: string, googleId: string): Promise<GoogleAccountAnswer> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!credentials || !adminEmail) return 'unknown';
+      const admin = this.createAdminClient(credentials, adminEmail);
+      const res = await admin.users.get({ userKey: googleId, fields: 'id' });
+      return res?.data?.id ? 'present' : 'unknown';
+    } catch (error: any) {
+      return answerFromError(error);
+    }
+  }
+
   async getUserRaw(organizationId: string, userKey: string): Promise<{ success: boolean; user?: Record<string, any>; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);

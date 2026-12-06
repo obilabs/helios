@@ -939,6 +939,7 @@ async function syncUserResource(params: {
       UPDATE organization_users
       SET
         deleted_at = NOW(),
+        deleted_reason = NULL,
         status = 'deleted',
         is_active = false,
         updated_at = NOW()

@@ -2701,7 +2701,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
     // 20-day Google undelete window shown on restore)
     await db.query(
       `UPDATE organization_users
-       SET status = 'deleted', is_active = false, deleted_at = NOW(), updated_at = NOW()
+       SET status = 'deleted', is_active = false, deleted_at = NOW(), deleted_reason = NULL, updated_at = NOW()
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
@@ -3111,7 +3111,7 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
 
     await db.query(
       `UPDATE organization_users
-       SET status = $3, is_active = $4, deleted_at = NULL, updated_at = NOW()
+       SET status = $3, is_active = $4, deleted_at = NULL, deleted_reason = NULL, updated_at = NOW()
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId, restoredStatus, restoredStatus === 'active']
     );

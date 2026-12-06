@@ -11,6 +11,7 @@ import { purposeFromGoogle } from '../lib/account-purpose.js';
 import { loginActivitySync } from './login-activity-sync.service.js';
 import { appAccessActivitySync } from './app-access-activity-sync.service.js';
 import { googleScopeGrants } from './google-scope-grants.service.js';
+import { ABSENT_FROM_GOOGLE, shouldMarkDeleted, withinAbsenceGrace } from '../lib/sync-absence.js';
 
 interface SyncConfig {
   minInterval: number; // Platform minimum in seconds
@@ -266,12 +267,14 @@ export class SyncSchedulerService {
 
       logger.info('Starting sync for organization', { organizationId, domain: org.domain });
 
-      // Get users from Google Workspace
+      // Get every user from Google Workspace, all pages. A failed page fails
+      // the sync, so nothing below acts on a partial list.
       const usersResult = await googleWorkspaceService.getUsers(
         organizationId,
         org.domain,
         org.admin_email,
-        500
+        500,
+        { allPages: true }
       );
 
       if (!usersResult.success || !usersResult.users) {
@@ -325,7 +328,7 @@ export class SyncSchedulerService {
         // re-created account now uses. A live row that belongs to a DIFFERENT Google
         // account is never taken over.
         const existingUser = await db.query(
-          `SELECT id, google_workspace_id, email, deleted_at FROM organization_users
+          `SELECT id, google_workspace_id, email, deleted_at, deleted_reason FROM organization_users
             WHERE organization_id = $1
               AND (google_workspace_id = $2
                    OR (lower(email) = lower($3)
@@ -349,7 +352,19 @@ export class SyncSchedulerService {
         }
         // A deleted row whose address a new Google account now uses: bring it back.
         if (existingUser.rows.length > 0 && existingUser.rows[0].deleted_at && existingUser.rows[0].google_workspace_id !== user.id) {
-          await db.query(`UPDATE organization_users SET deleted_at = NULL, status = 'active', updated_at = NOW() WHERE id = $1`, [existingUser.rows[0].id]);
+          await db.query(`UPDATE organization_users SET deleted_at = NULL, deleted_reason = NULL, status = 'active', updated_at = NOW() WHERE id = $1`, [existingUser.rows[0].id]);
+        }
+        // Marked deleted by an earlier sync because Google did not list the
+        // account, and Google lists it again: bring the person back. A person an
+        // admin deleted has no reason recorded and stays deleted.
+        if (existingUser.rows.length > 0 && existingUser.rows[0].deleted_at
+            && existingUser.rows[0].google_workspace_id === user.id
+            && existingUser.rows[0].deleted_reason === ABSENT_FROM_GOOGLE) {
+          await db.query(
+            `UPDATE organization_users SET deleted_at = NULL, deleted_reason = NULL, status = $2, updated_at = NOW() WHERE id = $1`,
+            [existingUser.rows[0].id, user.suspended ? 'suspended' : 'active'],
+          );
+          logger.warn('Person the sync had marked deleted is listed by Google again; restored in Helios', { email: user.primaryEmail, googleId: user.id });
         }
 
         let heliosUserId: string | null = existingUser.rows[0]?.id ?? null;
@@ -432,27 +447,54 @@ export class SyncSchedulerService {
       logger.info('Field ownership applied', { organizationId, ...ownershipTotals });
 
       // Users that no longer exist in Google (deleted in the Admin console, or
-      // by another tool) used to stay Active in Helios forever. Mark them
-      // deleted with a timestamp: the Users list shows them under Deleted and
-      // Restore can still undelete them in Google for 20 days.
+      // by another tool) used to stay Active in Helios forever, so they are
+      // marked deleted: the Users list shows them under Deleted and Restore can
+      // still undelete them in Google for 20 days. Absence from the list alone
+      // is not enough (lib/sync-absence.ts): a person linked in the last few
+      // minutes is left alone, and anyone else is marked only when Google
+      // answers "not found" for their account.
       const presentIds = users.map((u) => u.id).filter(Boolean);
-      const gone = await db.query(
-        `UPDATE organization_users
-            SET status = 'deleted', is_active = false, deleted_at = COALESCE(deleted_at, NOW()), updated_at = NOW()
+      const missing = await db.query(
+        `SELECT id, email, google_workspace_id,
+                GREATEST(created_at, COALESCE(google_workspace_last_sync, created_at)) AS linked_at
+           FROM organization_users
           WHERE organization_id = $1
             AND google_workspace_id IS NOT NULL
             AND NOT (google_workspace_id = ANY($2::text[]))
-            AND COALESCE(status, 'active') <> 'deleted'
-          RETURNING email`,
+            AND COALESCE(status, 'active') <> 'deleted'`,
         [organizationId, presentIds]
       );
-      const markedDeleted = gone.rowCount || 0;
+      const goneEmails: string[] = [];
+      const keptEmails: { email: string; why: string }[] = [];
+      for (const row of missing.rows) {
+        if (withinAbsenceGrace(row.linked_at)) {
+          keptEmails.push({ email: row.email, why: 'linked to Google in the last few minutes' });
+          continue;
+        }
+        const answer = await googleWorkspaceService.googleAccountExists(organizationId, row.google_workspace_id);
+        if (!shouldMarkDeleted(answer)) {
+          keptEmails.push({ email: row.email, why: answer === 'present' ? 'Google still has the account' : 'Google could not confirm it is gone' });
+          continue;
+        }
+        await db.query(
+          `UPDATE organization_users
+              SET status = 'deleted', is_active = false, deleted_at = COALESCE(deleted_at, NOW()),
+                  deleted_reason = $2, updated_at = NOW()
+            WHERE id = $1`,
+          [row.id, ABSENT_FROM_GOOGLE]
+        );
+        goneEmails.push(row.email);
+      }
+      const markedDeleted = goneEmails.length;
       if (markedDeleted > 0) {
-        logger.warn('Users missing from Google Workspace marked deleted in Helios', {
+        logger.warn('Users Google no longer has marked deleted in Helios', {
           organizationId,
           count: markedDeleted,
-          emails: gone.rows.map((r: any) => r.email)
+          emails: goneEmails
         });
+      }
+      if (keptEmails.length > 0) {
+        logger.info('Users missing from the Google list left as they are', { organizationId, people: keptEmails });
       }
 
       // Update organization_modules table with last sync

@@ -138,6 +138,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Google sync no longer marks people deleted just because they were
+  missing from one read.** It now reads every page of the directory (it read
+  only the first 500 people), leaves alone anyone linked to Google in the last
+  10 minutes, and marks a person deleted only when Google answers "not found"
+  for their account. A person the sync marked deleted comes back on a later
+  sync if Google lists them again; a person an admin deleted stays deleted.
+  Migration 125 adds `organization_users.deleted_reason` for this. People that
+  earlier builds marked deleted by mistake are not changed by the upgrade and
+  stay deleted in Helios.
 - **The Users list's row menu stays on screen.** For a person near the bottom
   of the window the menu opened below the visible area and could not be
   reached. It now opens above the row when there is no room below.
