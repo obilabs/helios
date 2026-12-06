@@ -7,8 +7,18 @@ import request from 'supertest';
 import express, { Express, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 
-// Import the actual middleware (no mocking for these tests)
-import { requireAuth, requireAdmin, requireEmployee } from '../middleware/auth.js';
+// Every signed-in request asks whether the person may still have a session
+// (account-state-gate.test.ts pins that); here everyone is an active person.
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: {
+    query: jest.fn(async () => ({
+      rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }],
+    })),
+  },
+}));
+
+// The actual middleware (not mocked for these tests)
+const { requireAuth, requireAdmin, requireEmployee } = await import('../middleware/auth.js');
 
 // Mock logger to suppress output
 jest.mock('../utils/logger', () => ({

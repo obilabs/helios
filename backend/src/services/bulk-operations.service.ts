@@ -4,6 +4,7 @@ import { queueService, BulkOperationJobData } from './queue.service.js';
 import { bulkOperationEvents } from '../websocket/bulk-operations.gateway.js';
 import { googleWorkspaceBatchService, BulkUserUpdate, BulkGroupMemberOperation } from './google-workspace-batch.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import { endSessions } from '../lib/session-gate.js';
 
 export interface BulkOperation {
   id: string;
@@ -562,6 +563,7 @@ export class BulkOperationsService {
     if (result.rows.length === 0) {
       throw new Error(`User not found: ${item.email}`);
     }
+    await endSessions(result.rows[0].id);
 
     return pushToGoogle
       ? { ...result.rows[0], googleWorkspace: googleWorkspaceId ? 'suspended' : 'not linked' }

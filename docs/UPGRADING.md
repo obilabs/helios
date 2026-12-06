@@ -138,6 +138,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Suspending, blocking, deleting or offboarding a person signs them out of
+  Helios.** Earlier builds refused only a new sign-in, so a person who was
+  already signed in could carry on until their session ran out. Now every
+  request checks that the person may still be signed in, and their sessions
+  are removed when an admin suspends, blocks, deletes or offboards them (bulk
+  suspend included). A person the Google sync marks suspended or deleted is
+  refused within 30 seconds. A screen they already have open stops loading
+  data straight away; reloading it shows the sign-in page once the browser's
+  own copy of the session has run out, five minutes at most. API keys do not
+  belong to a person and are not affected: a key keeps working until it is
+  revoked, whoever created it.
 - **The Google sync no longer marks people deleted just because they were
   missing from one read.** It now reads every page of the directory (it read
   only the first 500 people), leaves alone anyone linked to Google in the last

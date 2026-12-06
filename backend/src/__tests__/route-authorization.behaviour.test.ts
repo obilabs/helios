@@ -13,7 +13,12 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
 type QueryResult = { rows: any[]; rowCount?: number };
-const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async () => ({ rows: [] }));
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async (text) =>
+  // The auth middleware's per-request check: every caller is an active person.
+  String(text).includes('must_change_password FROM organization_users')
+    ? { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }] }
+    : { rows: [] },
+);
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },

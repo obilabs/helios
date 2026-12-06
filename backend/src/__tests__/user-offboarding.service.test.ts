@@ -783,6 +783,8 @@ describe('UserOffboardingService', () => {
             suspended: true,
           },
         });
+        // The person is signed out of Helios as well: their sessions are removed.
+        expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
       });
 
       it('should skip suspension when set to suspend_on_last_day', async () => {
@@ -1282,6 +1284,8 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('delete_account');
         expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev');
+        // The person is signed out of Helios as well: their sessions are removed.
+        expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
       });
 
       it('skips deletion entirely when deleteAccount is false (suspend remains the default)', async () => {

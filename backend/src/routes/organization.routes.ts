@@ -33,6 +33,7 @@ import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
 import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
+import { endSessions } from '../lib/session-gate.js';
 
 const router = Router();
 
@@ -2705,6 +2706,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
+    await endSessions(userId);
 
     // Log the user deletion using the new activity_logs table
     await db.query(
@@ -2931,6 +2933,7 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
        WHERE id = $3 AND organization_id = $4`,
       [status, isActive, userId, organizationId]
     );
+    if (!isActive) await endSessions(userId);
 
     // Log the status change to security_events using activity tracker
     const actionType = status === 'suspended' ? 'suspended' : status === 'active' ? 'activated' : 'updated';
@@ -3910,6 +3913,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
         updated_at = NOW()
       WHERE id = $3
     `, [req.user?.userId, reason || 'Security lockout', userId]);
+    await endSessions(userId);
 
     // 9. Create security event
     await db.query(`

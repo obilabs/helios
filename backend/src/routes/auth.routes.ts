@@ -18,6 +18,7 @@ import { ErrorCode } from '../types/error-codes.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { recordLastLogin } from '../lib/last-login.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
+import { mayHaveSession } from '../lib/session-gate.js';
 import { appUrl } from '../config/public-address.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleSignInActive } from '../lib/auth.js';
@@ -117,7 +118,7 @@ router.post('/login',
 
     // Find user with admin/employee flags
     const result = await db.query(
-      `SELECT id, email, password_hash, first_name, last_name, role, is_active, organization_id,
+      `SELECT id, email, password_hash, first_name, last_name, role, is_active, status, deleted_at, organization_id,
               COALESCE(is_external_admin, false) as is_external_admin,
               default_view
        FROM organization_users
@@ -134,7 +135,9 @@ router.post('/login',
 
     const user = result.rows[0];
 
-    if (!user.is_active) {
+    // The same gate as every other sign-in: no token for a deactivated,
+    // suspended or deleted person.
+    if (!mayHaveSession(user)) {
       // Log disabled account login attempt
       await securityAudit.logAuth({
         action: AuditActions.AUTH_LOGIN_FAILURE,
@@ -317,7 +320,7 @@ router.get('/verify', asyncHandler(async (req: Request, res: Response) => {
 
     // Verify user still exists and is active
     const result = await db.query(
-      `SELECT id, email, first_name, last_name, role, is_active, organization_id,
+      `SELECT id, email, first_name, last_name, role, is_active, status, deleted_at, organization_id,
               COALESCE(is_external_admin, false) as is_external_admin,
               default_view
        FROM organization_users
@@ -331,7 +334,7 @@ router.get('/verify', asyncHandler(async (req: Request, res: Response) => {
 
     const user = result.rows[0];
 
-    if (!user.is_active) {
+    if (!mayHaveSession(user)) {
       return unauthorizedResponse(res, 'Account is disabled');
     }
 
