@@ -413,6 +413,16 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/audit-immutability.integration.test.sql
 
+      # The backend's unit tests replace the database with a mock, and a mock
+      # accepts any SQL. This file holds the statements the signature
+      # permissions service sends, word for word (a Jest test fails when the
+      # two differ), and runs each one here with real rows: list, counts,
+      # grant, change, expiry, removal and the history.
+      - name: Signature permission queries (migration 120)
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/signature-permissions.integration.test.sql
+
       # The contract above only knows the objects someone listed. This reads the
       # SQL in backend/src and compares the tables it names, and the columns it
       # writes, with the seed + migrations schema built above. Known gaps are in

@@ -138,6 +138,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Signatures > Permissions opens.** The tab showed "Failed to fetch users"
+  on every install. It now lists each active person with their signature
+  level, shows the counts, and lets an admin grant, change and remove a level.
+  Changing a person's level moves the "Granted" date to the day of the change.
+  No migration.
 - **The Google sync no longer marks people deleted just because they were
   missing from one read.** It now reads every page of the directory (it read
   only the first 500 people), leaves alone anyone linked to Google in the last
