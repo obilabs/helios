@@ -7,18 +7,21 @@
  * that already lives in services/relay/{policy,store,scopes,enforce}.ts and is
  * wired into the transparent proxy behind the `api_relay` feature flag.
  *
- * Two independent gates decide whether the proxy enforces:
+ * Two independent switches decide what the proxy does, which gives three
+ * states (services/relay/enforce.ts `relayState`):
  *   1. The GLOBAL `api_relay` feature flag (dark-launch master switch). OFF =>
- *      the proxy passes every request through unchanged (legacy behavior).
+ *      state `off`: no rules apply and the proxy forwards requests, for
+ *      administrators only.
  *   2. The per-org `relay_config.relay_enabled` toggle. With the flag ON but the
- *      relay disabled, the engine denies with `relay-disabled` (fail-closed).
+ *      relay disabled => state `refusing`: the engine denies every request with
+ *      `relay-disabled` (fail-closed).
+ *   With BOTH on => state `enforcing`: deny-by-default, only requests that
+ *   match an allow rule pass, each with per-capability minimal OAuth scopes.
  * `writes_enabled` is a third, separate toggle: enabling the relay never enables
  * writes/deletes.
  *
- * With BOTH gates on and at least one matching allow rule, enforce.ts applies
- * deny-by-default + per-capability minimal OAuth scopes. This file surfaces the
- * global flag state (read + toggle) alongside the org config so the whole thing
- * is operable from one panel.
+ * This file surfaces the global flag (read + toggle) and the resulting state
+ * alongside the org config so the whole thing is operable from one panel.
  *
  * Every route is admin-guarded (requireAuth + requireAdmin) and strictly scoped
  * to the caller's own organization.
@@ -32,7 +35,8 @@ import {
   createRelayRule,
   deleteRelayRule,
 } from '../services/relay/store.js';
-import { RELAY_FEATURE_FLAG } from '../services/relay/enforce.js';
+import { RELAY_FEATURE_FLAG, relayState } from '../services/relay/enforce.js';
+import type { RelayConfig } from '../services/relay/policy.js';
 import { featureFlagsService } from '../services/feature-flags.service.js';
 import { successResponse, errorResponse, validationErrorResponse } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
@@ -68,15 +72,33 @@ function validateMatchPattern(pattern: unknown): string | null {
   return null;
 }
 
+/** The config as the admin surface reports it (GET and PUT answer the same). */
+function relayConfigBody(config: RelayConfig, featureFlagEnabled: boolean) {
+  const state = relayState(featureFlagEnabled, config);
+  return {
+    relay_enabled: config.relayEnabled,
+    writes_enabled: config.writesEnabled,
+    feature_flag_enabled: featureFlagEnabled,
+    // What the proxy is doing: 'off' | 'refusing' | 'enforcing'.
+    state,
+    // Kept for existing callers. True only in the `enforcing` state; it is
+    // also false in `refusing`, where every request is refused, so read
+    // `state` to tell the two apart.
+    enforcement_active: state === 'enforcing',
+  };
+}
+
 /**
  * @openapi
  * /organization/relay/config:
  *   get:
  *     summary: Get the relay authorization config for this organization
  *     description: |
- *       Returns the per-org relay toggles plus the state of the global
- *       `api_relay` feature flag. Enforcement is active only when BOTH the
- *       feature flag and relay_enabled are true. Admin only.
+ *       Returns the per-org relay toggles, the global `api_relay` feature
+ *       flag, and `state`: `off` (flag off; requests pass through for
+ *       administrators only), `refusing` (flag on, relay_enabled off; every
+ *       request is refused) or `enforcing` (both on; only requests that match
+ *       an allow rule pass). Admin only.
  *     tags: [API Relay]
  *     security: [{ BearerAuth: [] }]
  *     responses:
@@ -94,13 +116,7 @@ router.get('/config', requireAuth, requireAdmin, async (req: Request, res: Respo
       loadRelayConfig(organizationId),
       featureFlagsService.isEnabled(RELAY_FEATURE_FLAG),
     ]);
-    return successResponse(res, {
-      relay_enabled: config.relayEnabled,
-      writes_enabled: config.writesEnabled,
-      feature_flag_enabled: featureFlagEnabled,
-      // Enforcement only bites when the master flag AND the org toggle are on.
-      enforcement_active: featureFlagEnabled && config.relayEnabled,
-    });
+    return successResponse(res, relayConfigBody(config, featureFlagEnabled));
   } catch (error) {
     logger.error('Error loading relay config', { error });
     return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load relay config');
@@ -165,12 +181,7 @@ router.put('/config', requireAuth, requireAdmin, async (req: Request, res: Respo
       feature_flag_enabled: featureFlagEnabled,
     });
 
-    return successResponse(res, {
-      relay_enabled: next.relayEnabled,
-      writes_enabled: next.writesEnabled,
-      feature_flag_enabled: featureFlagEnabled,
-      enforcement_active: featureFlagEnabled && next.relayEnabled,
-    });
+    return successResponse(res, relayConfigBody(next, featureFlagEnabled));
   } catch (error) {
     logger.error('Error updating relay config', { error });
     return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update relay config');

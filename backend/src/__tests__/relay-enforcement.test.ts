@@ -21,7 +21,7 @@ jest.unstable_mockModule('../services/feature-flags.service.js', () => ({
   featureFlagsService: { isEnabled: mockIsEnabled },
 }));
 
-const { enforceRelayAuthorization, isBatchRequest, RELAY_FEATURE_FLAG } = await import(
+const { enforceRelayAuthorization, isBatchRequest, relayState, RELAY_FEATURE_FLAG } = await import(
   '../services/relay/enforce.js'
 );
 
@@ -422,5 +422,59 @@ describe('flag ON — org unit and domain rules match their customer-scoped path
         'https://www.googleapis.com/auth/admin.directory.orgunit.readonly',
       ]);
     }
+  });
+});
+
+describe('the reported state names what the proxy does', () => {
+  // relayState() is what the admin surface reports and the Settings card
+  // shows. Each case sets the two switches, asks relayState() for the word,
+  // and checks enforceRelayAuthorization() behaves the way that word says.
+  const ALLOW_USERS: RuleRow[] = [
+    { id: 'a1', effect: 'allow', match_pattern: 'admin.directory.users:GET' },
+  ];
+
+  async function setSwitches(flagOn: boolean, relayEnabled: boolean) {
+    mockIsEnabled.mockResolvedValue(flagOn);
+    primeDb({ config: { relay_enabled: relayEnabled, writes_enabled: false }, rules: ALLOW_USERS });
+    return relayState(flagOn, { relayEnabled });
+  }
+
+  it.each([
+    [false, false],
+    [false, true],
+  ])('off (flag %s, relay %s): passes through for an administrator, and only for one', async (flagOn, relayEnabled) => {
+    expect(await setSwitches(flagOn, relayEnabled)).toBe('off');
+    expect(await usersGet()).toEqual({ mode: 'passthrough' });
+    // No rule applies: a request no rule mentions passes too.
+    expect(await usersGet({ path: 'admin/directory/v1/groups', method: 'DELETE' })).toEqual({
+      mode: 'passthrough',
+    });
+    const other = await usersGet({ caller: { isAdmin: false, patterns: ['admin.directory.users:GET'] } });
+    expect(other).toMatchObject({ mode: 'deny', reason: 'admin-required' });
+  });
+
+  it('refusing (flag on, relay off): every request is refused, even one a rule allows', async () => {
+    expect(await setSwitches(true, false)).toBe('refusing');
+    expect(await usersGet()).toMatchObject({ mode: 'deny', reason: 'relay-disabled' });
+    expect(await usersGet({ path: 'admin/directory/v1/groups' })).toMatchObject({
+      mode: 'deny',
+      reason: 'relay-disabled',
+    });
+  });
+
+  it('refusing also covers an organization that never configured the relay', async () => {
+    mockIsEnabled.mockResolvedValue(true);
+    primeDb({ config: null, rules: ALLOW_USERS });
+    expect(relayState(true, { relayEnabled: false })).toBe('refusing');
+    expect(await usersGet()).toMatchObject({ mode: 'deny', reason: 'relay-disabled' });
+  });
+
+  it('enforcing (flag on, relay on): only what an allow rule matches passes', async () => {
+    expect(await setSwitches(true, true)).toBe('enforcing');
+    expect((await usersGet()).mode).toBe('forward');
+    expect(await usersGet({ path: 'admin/directory/v1/groups' })).toMatchObject({
+      mode: 'deny',
+      reason: 'default-deny',
+    });
   });
 });

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, AlertCircle, Trash2, Plus, ShieldCheck, Loader2 } from 'lucide-react';
 import { ToggleSwitch } from '@/components/ui';
 import { authFetch } from '../../config/api';
+import { relayStatus } from './relayStatus';
 import './RelayAccessSettings.css';
 
 /**
@@ -10,9 +11,12 @@ import './RelayAccessSettings.css';
  * allow rules an admin authors here can pass, each minted the minimal OAuth
  * scope its resource+method needs.
  *
- * Two gates must both be on for enforcement to bite:
- *   - the global `api_relay` feature flag (master enforcement switch), and
- *   - the per-org relay toggle.
+ * Two switches give three states, which the backend reports as `state`:
+ *   - `off`: the global `api_relay` flag is off. Requests pass through, for
+ *     administrators only.
+ *   - `refusing`: the flag is on and the per-org relay toggle is off. Every
+ *     request is refused.
+ *   - `enforcing`: both are on. Only the allow rules pass.
  * Writes/deletes need a third, separate toggle.
  */
 
@@ -20,7 +24,8 @@ interface RelayConfig {
   relay_enabled: boolean;
   writes_enabled: boolean;
   feature_flag_enabled: boolean;
-  enforcement_active: boolean;
+  /** `off` | `refusing` | `enforcing`, worked out by the backend. */
+  state: string;
 }
 
 interface RelayRule {
@@ -183,8 +188,9 @@ export function RelayAccessSettings() {
             API Relay Access (Least-Privilege Gate)
           </h3>
           <p>
-            Deny-by-default authorization for the Google API proxy. Only the allow rules below can
-            pass, each minted the minimal OAuth scope it needs.
+            Deny-by-default authorization for the Google API proxy. With enforcement on, only the
+            allow rules below pass, each with the minimal OAuth scope it needs. The line under
+            the switches says what the proxy is doing now.
           </p>
         </div>
         <button className="btn-icon" onClick={load} title="Refresh">
@@ -206,8 +212,8 @@ export function RelayAccessSettings() {
               <div className="relay-toggle-info">
                 <span className="relay-toggle-name">Enforcement (global flag)</span>
                 <span className="relay-toggle-desc">
-                  Master switch (<code>api_relay</code>). Off = proxy passes every request through
-                  unchanged (no enforcement).
+                  Master switch (<code>api_relay</code>). Off = no rules apply and the proxy
+                  forwards requests for administrators only.
                 </span>
               </div>
               <ToggleSwitch
@@ -222,8 +228,8 @@ export function RelayAccessSettings() {
               <div className="relay-toggle-info">
                 <span className="relay-toggle-name">Relay enabled</span>
                 <span className="relay-toggle-desc">
-                  Per-organization opt-in. With the flag on but this off, everything is denied
-                  (fail-closed).
+                  Per-organization opt-in. With enforcement on and this off, every request is
+                  refused.
                 </span>
               </div>
               <ToggleSwitch
@@ -251,10 +257,8 @@ export function RelayAccessSettings() {
             </div>
           </div>
 
-          <div className={`relay-status ${config.enforcement_active ? 'active' : 'inactive'}`}>
-            {config.enforcement_active
-              ? 'Enforcement is ACTIVE — the relay is applying deny-by-default with minimal scopes.'
-              : 'Enforcement is INACTIVE — turn on both the global flag and the relay toggle to enforce.'}
+          <div className={`relay-status ${relayStatus(config.state).tone}`} role="status">
+            {relayStatus(config.state).text}
           </div>
         </>
       )}
@@ -263,7 +267,7 @@ export function RelayAccessSettings() {
         <h4>Rules</h4>
         {rules.length === 0 ? (
           <div className="relay-empty">
-            No rules yet. With enforcement active and no allow rules, every request is denied.
+            No rules yet. With enforcement on and no allow rules, every request is refused.
           </div>
         ) : (
           <table className="relay-rules-table">

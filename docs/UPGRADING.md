@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The API Relay card says what the relay is doing.** Settings > Security >
+  API Relay Access showed "Enforcement is INACTIVE" whenever the two switches
+  were not both on, including when the global switch was on, the relay toggle
+  was off, and every request was therefore refused. It now names the three
+  states: off (requests pass through, for administrators only), enforcement on
+  with the relay off (every request is refused), and both on (only requests
+  that match an allow rule pass). `GET /api/v1/organization/relay/config`
+  reports the same as `state` (`off`, `refusing`, `enforcing`).
 - **API Relay rules for org units and domains now match.** With enforcement
   on, a rule for `admin.directory.orgunits` or `admin.directory.domains` (two
   of the presets in Settings > Security > API Relay Access) never matched a

@@ -28,6 +28,7 @@ import {
   descriptorFromPath,
   evaluate,
   type Decision,
+  type RelayConfig,
 } from './policy.js';
 import { authorizeGoogleBatch, parseGoogleBatch, type BatchDecision } from './batch.js';
 import { selectScopesForRequest, selectScopesForBatch } from './scopes.js';
@@ -40,6 +41,29 @@ export const RELAY_FEATURE_FLAG = 'api_relay';
 /** Are relay rules being enforced (the global switch)? */
 export function isRelayEnforcing(): Promise<boolean> {
   return featureFlagsService.isEnabled(RELAY_FEATURE_FLAG);
+}
+
+/**
+ * What the proxy does with a request right now, in one word. The two switches
+ * (the global flag and the organization's relay toggle) give three states, not
+ * two:
+ *
+ *   off        the flag is off: no rules apply and requests pass through, for
+ *              administrators only;
+ *   refusing   the flag is on and the relay is off: every request is refused
+ *              (`relay-disabled`), whatever the rules say;
+ *   enforcing  both are on: only requests that match an allow rule pass.
+ *
+ * This is the one place the state is worked out for display. The admin surface
+ * (routes/relay.routes.ts) reports it and the Settings card shows it; neither
+ * combines the switches itself. relay-enforcement.test.ts checks that each
+ * state names what enforceRelayAuthorization() actually does in it.
+ */
+export type RelayState = 'off' | 'refusing' | 'enforcing';
+
+export function relayState(flagOn: boolean, config: Pick<RelayConfig, 'relayEnabled'>): RelayState {
+  if (!flagOn) return 'off';
+  return config.relayEnabled ? 'enforcing' : 'refusing';
 }
 
 export interface RelayCallerInput {
