@@ -320,3 +320,107 @@ describe('fail-closed on storage errors', () => {
     await expect(usersGet()).rejects.toThrow('db down');
   });
 });
+
+describe('flag ON — org unit and domain rules match their customer-scoped paths', () => {
+  const ORGUNITS = 'admin/directory/v1/customer/my_customer/orgunits';
+  const DOMAINS = 'admin/directory/v1/customer/my_customer/domains';
+  const PRESET_RULES: RuleRow[] = [
+    { id: 'ou', effect: 'allow', match_pattern: 'admin.directory.orgunits:GET' },
+    { id: 'dom', effect: 'allow', match_pattern: 'admin.directory.domains:GET' },
+  ];
+
+  beforeEach(() => {
+    primeDb({ config: { relay_enabled: true, writes_enabled: false }, rules: PRESET_RULES });
+  });
+
+  it('GET .../customer/my_customer/orgunits forwards with only the org unit read scope', async () => {
+    const v = await usersGet({ path: ORGUNITS });
+    expect(v).toMatchObject({
+      mode: 'forward',
+      scopes: ['https://www.googleapis.com/auth/admin.directory.orgunit.readonly'],
+      audit: { allowed: true, resource: 'admin.directory.orgunits', matchedRuleId: 'ou' },
+    });
+  });
+
+  it('GET .../customer/my_customer/domains forwards with only the domain read scope', async () => {
+    const v = await usersGet({ path: DOMAINS });
+    expect(v).toMatchObject({
+      mode: 'forward',
+      scopes: ['https://www.googleapis.com/auth/admin.directory.domain.readonly'],
+      audit: { allowed: true, resource: 'admin.directory.domains', matchedRuleId: 'dom' },
+    });
+  });
+
+  it('a single org unit or domain is covered by the same rule', async () => {
+    expect((await usersGet({ path: `${ORGUNITS}/Sales/EMEA` })).mode).toBe('forward');
+    expect((await usersGet({ path: `${DOMAINS}/corp.test` })).mode).toBe('forward');
+  });
+
+  it('a GET rule does not allow a write to the same collection', async () => {
+    primeDb({ config: { relay_enabled: true, writes_enabled: true }, rules: PRESET_RULES });
+    const v = await usersGet({ path: ORGUNITS, method: 'POST' });
+    expect(v).toMatchObject({ mode: 'deny', reason: 'default-deny' });
+  });
+
+  it('an allowed org unit write mints the write scope, not the read one', async () => {
+    primeDb({
+      config: { relay_enabled: true, writes_enabled: true },
+      rules: [{ id: 'ouw', effect: 'allow', match_pattern: 'admin.directory.orgunits:POST' }],
+    });
+    const v = await usersGet({ path: ORGUNITS, method: 'POST' });
+    expect(v).toMatchObject({
+      mode: 'forward',
+      scopes: ['https://www.googleapis.com/auth/admin.directory.orgunit'],
+    });
+  });
+
+  it('those rules match nothing else under customer/<id>/', async () => {
+    for (const other of [
+      'schemas',
+      'roles',
+      'roleassignments',
+      'resources/calendars',
+      'devices/mobile',
+      'domainaliases',
+      'flooberize',
+      'users',
+    ]) {
+      const v = await usersGet({ path: `admin/directory/v1/customer/my_customer/${other}` });
+      expect({ other, mode: v.mode, reason: v.mode === 'deny' ? v.reason : null }).toEqual({
+        other,
+        mode: 'deny',
+        reason: 'default-deny',
+      });
+    }
+  });
+
+  it('a collection with no scope mapping is refused even with its own rule', async () => {
+    primeDb({
+      config: { relay_enabled: true, writes_enabled: false },
+      rules: [{ id: 's', effect: 'allow', match_pattern: 'admin.directory.schemas:GET' }],
+    });
+    const v = await usersGet({ path: 'admin/directory/v1/customer/my_customer/schemas' });
+    expect(v).toMatchObject({ mode: 'deny', reason: 'no-scope-mapping' });
+  });
+
+  it('a batch of org unit and domain reads forwards with the two read scopes', async () => {
+    const B = 'batch_boundary';
+    const body =
+      `--${B}\r\nContent-Type: application/http\r\n\r\nGET /admin/directory/v1/customer/my_customer/orgunits HTTP/1.1\r\n` +
+      `--${B}\r\nContent-Type: application/http\r\n\r\nGET /admin/directory/v1/customer/my_customer/domains HTTP/1.1\r\n` +
+      `--${B}--`;
+    const v = await usersGet({
+      path: 'batch/admin/directory_v1',
+      method: 'POST',
+      contentType: `multipart/mixed; boundary=${B}`,
+      body,
+    });
+    expect(v.mode).toBe('forward');
+    if (v.mode === 'forward') {
+      expect([...v.scopes].sort()).toEqual([
+        'https://www.googleapis.com/auth/admin.directory.domain.readonly',
+        'https://www.googleapis.com/auth/admin.directory.orgunit.readonly',
+      ]);
+    }
+  });
+});

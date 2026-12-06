@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **API Relay rules for org units and domains now match.** With enforcement
+  on, a rule for `admin.directory.orgunits` or `admin.directory.domains` (two
+  of the presets in Settings > Security > API Relay Access) never matched a
+  request, because Google's paths for them start with `customer/<id>/`. They
+  match now, so requests those rules allow go through. A rule written for
+  `admin.directory.customer` no longer covers org units, domains, schemas,
+  roles or the other collections under `customer/<id>/`; name the collection
+  instead (`admin.directory.orgunits`).
 - **The API proxy is for administrators.** `/api/google/...` and
   `/api/microsoft/graph/...` (used by the Developer Console and by API keys)
   now require an administrator: a signed-in person must have an administrator
