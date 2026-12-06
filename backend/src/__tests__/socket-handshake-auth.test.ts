@@ -127,6 +127,14 @@ describe('bulk operations gateway', () => {
     expect(socket.data.user).toMatchObject({ id: 'u-admin', organizationId: ORG });
   });
 
+  it('refuses a signed-in person who is not an administrator', async () => {
+    getSession.mockResolvedValue({ ...SESSION, user: { ...SESSION.user, id: 'u-staff', role: 'user' } });
+    const { socket, next } = await connect({ auth: { token: '', csrfToken: CSRF }, headers: { cookie: cookies() } });
+    expect(next.mock.calls[0][0]).toBeInstanceOf(Error);
+    expect((next.mock.calls[0][0] as Error).message).toBe('Authentication failed');
+    expect(socket.data.user).toBeUndefined();
+  });
+
   it('refuses a connection that is not signed in', async () => {
     getSession.mockResolvedValue(null);
     const { socket, next } = await connect({ auth: { token: '', csrfToken: CSRF }, headers: { cookie: cookies() } });

@@ -2,6 +2,7 @@ import { Server, Socket } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { logger } from '../utils/logger.js';
 import { authenticateSocketHandshake } from '../middleware/socket-auth.js';
+import { isAdminRole } from '../utils/roles.js';
 import { bulkOperationsService, BulkOperation } from '../services/bulk-operations.service.js';
 import { EventEmitter } from 'events';
 
@@ -43,7 +44,8 @@ export class BulkOperationsGateway {
     this.io.use(async (socket, next) => {
       try {
         const user = await authenticateSocketHandshake(socket.handshake);
-        if (!user) {
+        // Bulk operations are for administrators only, as over HTTP.
+        if (!user || !isAdminRole(user.role)) {
           return next(new Error('Authentication failed'));
         }
         socket.data.user = user;
