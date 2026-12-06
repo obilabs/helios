@@ -145,8 +145,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   for their account. A person the sync marked deleted comes back on a later
   sync if Google lists them again; a person an admin deleted stays deleted.
   Migration 125 adds `organization_users.deleted_reason` for this. People that
-  earlier builds marked deleted by mistake are not changed by the upgrade:
-  restore them from the Deleted tab.
+  earlier builds marked deleted by mistake are not changed by the upgrade and
+  stay deleted in Helios.
+- **The Users list's row menu stays on screen.** For a person near the bottom
+  of the window the menu opened below the visible area and could not be
+  reached. It now opens above the row when there is no room below.
 - **A person just created in Google shows "Setting up in Google" for a few
   seconds.** Google refuses changes to a brand-new account for a short while
   (measured: up to about 6 seconds). For 15 seconds after Helios creates the
