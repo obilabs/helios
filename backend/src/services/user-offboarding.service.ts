@@ -21,6 +21,7 @@ import { microsoftGraphService } from './microsoft-graph.service.js';
 import { DATA_TRANSFER_APPLICATION_IDS } from '../config/google-application-ids.js';
 import { googleScopesForPaths } from '../config/google-scopes.js';
 import { endSessions } from '../lib/session-gate.js';
+import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 
 /** Google's "already there" answers: HTTP 409, or the message says so. */
 function isAlreadyExists(error: any): boolean {
@@ -2296,6 +2297,7 @@ class UserOffboardingService {
       [status, userId]
     );
     await endSessions(userId);
+    if (status === 'deleted') await cancelUnusedSetupLinks(userId);
   }
 
   /**

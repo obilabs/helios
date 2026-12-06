@@ -14,18 +14,26 @@ import { db } from '../database/connection.js';
 
 export interface SessionGateRow {
   is_active: boolean | null;
-  /** organization_users.status: active, invited, suspended, deleted. */
+  /** organization_users.status: active, invited, staged, suspended, blocked, deleted. */
   status: string | null;
   deleted_at: Date | string | null;
 }
 
-const REFUSED_STATUSES = new Set(['suspended', 'deleted']);
+const REFUSED_STATUSES = new Set(['suspended', 'deleted', 'blocked']);
 
-export function mayHaveSession(row: SessionGateRow | undefined | null): boolean {
+/**
+ * A password setup link may be used by anyone who has not been suspended,
+ * blocked or deleted. An invited person is not active yet (the link is what
+ * activates them), so is_active is not part of this rule.
+ */
+export function maySetPassword(row: Pick<SessionGateRow, 'status' | 'deleted_at'> | undefined | null): boolean {
   if (!row) return false;
   if (row.deleted_at) return false;
-  if (row.status && REFUSED_STATUSES.has(String(row.status).toLowerCase())) return false;
-  return row.is_active !== false;
+  return !(row.status && REFUSED_STATUSES.has(String(row.status).toLowerCase()));
+}
+
+export function mayHaveSession(row: SessionGateRow | undefined | null): boolean {
+  return maySetPassword(row) && row?.is_active !== false;
 }
 
 export async function sessionAllowed(userId: string | undefined): Promise<boolean> {

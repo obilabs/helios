@@ -34,6 +34,7 @@ import { storeInitialPassword } from '../lib/initial-password-store.js';
 import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
 import { endSessions } from '../lib/session-gate.js';
+import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 
 const router = Router();
 
@@ -1705,7 +1706,8 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         newUser.id,
         organizationId,
         alternateEmail,
-        hours
+        hours,
+        req.user?.userId
       );
     }
 
@@ -2707,6 +2709,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
       [userId, organizationId]
     );
     await endSessions(userId);
+    await cancelUnusedSetupLinks(userId);
 
     // Log the user deletion using the new activity_logs table
     await db.query(
@@ -3227,7 +3230,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       });
     }
     const hours = 24;
-    const sent = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours);
+    const sent = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours, req.user?.userId);
     await securityAudit.log({
       actorId: req.user?.userId,
       actorEmail: req.user?.email,

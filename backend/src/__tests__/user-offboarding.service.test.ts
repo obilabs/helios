@@ -785,6 +785,8 @@ describe('UserOffboardingService', () => {
         });
         // The person is signed out of Helios as well: their sessions are removed.
         expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
+        // A suspension does not cancel setup links; the link itself is refused while suspended.
+        expect(mockQuery).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM password_setup_tokens'), expect.anything());
       });
 
       it('should skip suspension when set to suspend_on_last_day', async () => {
@@ -1286,6 +1288,11 @@ describe('UserOffboardingService', () => {
         expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev');
         // The person is signed out of Helios as well: their sessions are removed.
         expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
+        // ...and the password setup links they have not used are cancelled.
+        expect(mockQuery).toHaveBeenCalledWith(
+          expect.stringContaining('DELETE FROM password_setup_tokens'),
+          [config.userId, null]
+        );
       });
 
       it('skips deletion entirely when deleteAccount is false (suspend remains the default)', async () => {

@@ -138,6 +138,23 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Password setup links are stored and sent differently; links already sent
+  keep working.** Helios now keeps only a SHA-256 hash of each link's token.
+  Migration 126 adds `password_setup_tokens.token_hash`, converts the links
+  already there and clears the old `token` column, which is no longer
+  written. New links carry the token after `#`
+  (`/setup-password#token=...`), a part of the address a browser does not
+  send to a server; the setup page still accepts the older `?token=` form.
+  An organization's own `password_setup` email template needs no change. A
+  link is refused, with the reason, for a person who is suspended, blocked or
+  deleted. Sending a new link cancels the earlier ones the person has not
+  used, and so does deleting the person. Helios now records which admin sent
+  each link. Choosing a password no longer returns a sign-in token: the
+  person signs in on the sign-in page, where the setup page already sent
+  them. For anything that calls the API directly: `POST
+  /api/v1/auth/setup-password` no longer returns `user`, `organization` or
+  `tokens`, and `GET /api/v1/auth/verify-setup-token?token=` is replaced by
+  `POST /api/v1/auth/verify-setup-token` with the token in the body.
 - **Suspending, blocking, deleting or offboarding a person signs them out of
   Helios.** Earlier builds refused only a new sign-in, so a person who was
   already signed in could carry on until their session ran out. Now every
