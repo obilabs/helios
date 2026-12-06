@@ -14,6 +14,7 @@ import { logger } from '../utils/logger.js';
 import { orgPolicyService } from './org-policy.service.js';
 import { userSnapshotService } from './user-snapshot.service.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
+import { activityTracker } from './activity-tracker.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { fillTemplateVariables } from '../lib/template-variables.js';
@@ -1296,6 +1297,7 @@ class UserOffboardingService {
       result.errors.push(`Offboarding failed: ${error.message}`);
     }
 
+    await activityTracker.trackLifecycleRun(organizationId, 'offboarded', { userId: logOptions.userId, email: config.userEmail }, result, options.triggeredByUserId);
     return result;
   }
 

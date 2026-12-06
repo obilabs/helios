@@ -162,6 +162,25 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **The Users list's row menu stays on screen.** For a person near the bottom
   of the window the menu opened below the visible area and could not be
   reached. It now opens above the row when there is no room below.
+- **The Security Events page records more admin actions.** It now also gets
+  an event when a person is deleted (saying whether their Google account was
+  deleted, suspended or kept), when an onboarding or offboarding run finishes,
+  when an external share is revoked, when a group is created from the Groups
+  page, and when a mail delegation is added or removed. Group events now name
+  the group and the member. Expect the "unacknowledged" count to rise faster
+  than before. Actions taken before the upgrade are not added.
+- **Group and mail delegation changes are named in the audit log.** Creating,
+  editing or deleting a group, adding or removing a group member, and adding
+  or removing a mail delegate each write two rows: the request (for example
+  `group.member.add.requested`) and the outcome (`group.member.add`), naming
+  the group and the member, or the mailbox and the delegate. If the request
+  row cannot be written, the change is refused and nothing is changed. The
+  general row for a request under `/organization` is now named after what was
+  changed and how (`organization.delegations.create`,
+  `organization.access-groups.members.delete`); these were all stored as
+  `organization.read` or `organization.update`. Rows already in the log keep
+  the name they were written with, so a saved filter on the old names only
+  finds the older rows.
 - **A person just created in Google shows "Setting up in Google" for a few
   seconds.** Google refuses changes to a brand-new account for a short while
   (measured: up to about 6 seconds). For 15 seconds after Helios creates the

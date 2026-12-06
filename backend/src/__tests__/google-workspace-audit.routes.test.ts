@@ -70,6 +70,12 @@ jest.unstable_mockModule('../services/gw-credentials.js', () => ({
   decodeServiceAccountKey: jest.fn(() => ({})),
 }));
 
+// The Security Events row for a created group is covered in
+// security-events-coverage.test.ts.
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
+  activityTracker: { trackGroupChange: jest.fn(async () => undefined) },
+}));
+
 const mockAuditLog = jest.fn<(entry: any) => Promise<string>>(async () => 'audit-id');
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: mockAuditLog },

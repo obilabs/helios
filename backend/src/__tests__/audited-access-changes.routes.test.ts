@@ -1,0 +1,419 @@
+/**
+ * Changes to a group, to its members and to mail delegation are written to the
+ * audit log by name: the request first (and the change is refused when that
+ * row cannot be written), the outcome after, both under one request id.
+ *
+ * The real routers and the real audit service run through supertest; only the
+ * database, Google and sign-in are stand-ins. The audit rows are read from the
+ * INSERT the service sends.
+ */
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import express, { Express } from 'express';
+import request from 'supertest';
+
+const ORG_ID = '11111111-1111-4111-8111-111111111111';
+const ADMIN_ID = '22222222-2222-4222-8222-222222222222';
+const GROUP_ID = '33333333-3333-4333-8333-333333333333';
+const MEMBER_ID = '44444444-4444-4444-8444-444444444444';
+const NEW_GROUP_ID = '55555555-5555-4555-8555-555555555555';
+
+type AuditRow = {
+  actorId: string | null;
+  actorEmail: string | null;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  targetIdentifier: string | null;
+  organizationId: string;
+  requestId: string | null;
+  outcome: string;
+  errorMessage: string | null;
+  changesBefore: any;
+  changesAfter: any;
+};
+
+/** Everything that happened, in order: audit rows, database changes, Google calls. */
+let sequence: string[] = [];
+let auditRows: AuditRow[] = [];
+/** Refuse to store an audit row with this action. */
+let failAuditAction: string | null = null;
+let group: Record<string, any>;
+
+const mockQuery = jest.fn<(text: string, params?: any[]) => Promise<{ rows: any[] }>>();
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+jest.unstable_mockModule('../middleware/auth.js', () => ({
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: ADMIN_ID, email: 'admin@corp.test', role: 'admin', organizationId: ORG_ID };
+    next();
+  },
+  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  optionalAuth: (_req: any, _res: any, next: any) => next(),
+}));
+
+type GoogleResult = { success: boolean; error?: string };
+function googleCall(name: string) {
+  return jest.fn<(...args: any[]) => Promise<GoogleResult>>(async () => {
+    sequence.push(`google:${name}`);
+    return { success: true };
+  });
+}
+const google = {
+  updateGroup: googleCall('updateGroup'),
+  deleteGroup: googleCall('deleteGroup'),
+  addUserToGroup: googleCall('addUserToGroup'),
+  removeUserFromGroup: googleCall('removeUserFromGroup'),
+  addGmailDelegate: googleCall('addGmailDelegate'),
+  removeGmailDelegate: googleCall('removeGmailDelegate'),
+};
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
+  googleWorkspaceService: google,
+  GoogleWorkspaceService: class {},
+}));
+
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
+  activityTracker: {
+    track: jest.fn(async () => undefined),
+    trackGroupChange: jest.fn(async () => undefined),
+    trackUserChange: jest.fn(async () => undefined),
+  },
+}));
+
+jest.unstable_mockModule('../services/dynamic-group.service.js', () => ({
+  dynamicGroupService: {},
+  DynamicGroupField: {},
+  DynamicGroupOperator: {},
+  RuleLogic: {},
+}));
+
+jest.unstable_mockModule('../services/auth.service.js', () => ({
+  authService: { generateAccessToken: jest.fn(() => 'minted-token') },
+}));
+jest.unstable_mockModule('../services/password-setup.service.js', () => ({
+  PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => true) },
+}));
+jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({
+  syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) },
+}));
+
+const { default: accessGroupsRouter } = await import('../routes/access-groups.routes.js');
+const { default: organizationRouter } = await import('../routes/organization.routes.js');
+
+function buildApp(): Express {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1/organization/access-groups', accessGroupsRouter);
+  app.use('/api/v1/organization', organizationRouter);
+  return app;
+}
+
+function parse(value: unknown): any {
+  return typeof value === 'string' ? JSON.parse(value) : value ?? null;
+}
+
+beforeEach(() => {
+  sequence = [];
+  auditRows = [];
+  failAuditAction = null;
+  group = {
+    id: GROUP_ID,
+    name: 'Finance',
+    description: 'Finance team',
+    email: 'finance@corp.test',
+    platform: 'manual',
+    external_id: null,
+  };
+  for (const call of Object.values(google)) call.mockClear();
+
+  mockQuery.mockReset();
+  mockQuery.mockImplementation(async (text: string, params: any[] = []) => {
+    if (text.includes('INSERT INTO security_audit_logs')) {
+      const row: AuditRow = {
+        actorId: params[0],
+        actorEmail: params[2],
+        action: params[5],
+        targetType: params[7],
+        targetId: params[8],
+        targetIdentifier: params[9],
+        organizationId: params[11],
+        requestId: params[12],
+        outcome: params[14],
+        errorMessage: params[16],
+        changesBefore: parse(params[17]),
+        changesAfter: parse(params[18]),
+      };
+      if (row.action === failAuditAction) throw new Error('audit table is not writable');
+      auditRows.push(row);
+      sequence.push(`audit:${row.action}`);
+      return { rows: [{ id: `audit-${auditRows.length}` }] };
+    }
+    if (text.includes('FROM access_groups WHERE id = $1 AND organization_id = $2')) {
+      return { rows: [group] };
+    }
+    if (text.includes('FROM organization_users WHERE id = $1')) {
+      return { rows: [{ email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee' }] };
+    }
+    if (text.includes('INSERT INTO access_groups')) {
+      sequence.push('db:create group');
+      return { rows: [{ id: NEW_GROUP_ID, name: params[1], description: params[2], email: params[3] }] };
+    }
+    if (text.includes('UPDATE access_groups SET') && text.includes('is_active = false')) {
+      sequence.push('db:delete group');
+      return { rows: [] };
+    }
+    if (text.includes('UPDATE access_groups SET')) {
+      sequence.push('db:update group');
+      return { rows: [{ ...group, name: params[0] ?? group.name }] };
+    }
+    if (text.includes('INSERT INTO access_group_members')) {
+      sequence.push('db:add member');
+      return { rows: [] };
+    }
+    if (text.includes('UPDATE access_group_members')) {
+      sequence.push('db:remove member');
+      return { rows: [] };
+    }
+    return { rows: [] };
+  });
+});
+
+/** The request row and the outcome row of one change, and that they belong together. */
+function pair(action: string): { requested: AuditRow; outcome: AuditRow } {
+  const requested = auditRows.find((r) => r.action === `${action}.requested`);
+  const outcome = auditRows.find((r) => r.action === action);
+  expect(requested).toBeDefined();
+  expect(outcome).toBeDefined();
+  expect(requested!.requestId).toBeTruthy();
+  expect(outcome!.requestId).toBe(requested!.requestId);
+  for (const row of [requested!, outcome!]) {
+    expect(row.organizationId).toBe(ORG_ID);
+    expect(row.actorId).toBe(ADMIN_ID);
+    expect(row.actorEmail).toBe('admin@corp.test');
+  }
+  expect(requested!.outcome).toBe('success');
+  return { requested: requested!, outcome: outcome! };
+}
+
+describe('group changes are written to the audit log by name', () => {
+  it('create: names the new group and its address', async () => {
+    const res = await request(buildApp())
+      .post('/api/v1/organization/access-groups')
+      .send({ name: 'Finance', email: 'finance@corp.test', description: 'Finance team' });
+
+    expect(res.status).toBe(201);
+    expect(sequence).toEqual(['audit:group.create.requested', 'db:create group', 'audit:group.create']);
+    const { requested, outcome } = pair('group.create');
+    expect(requested.targetType).toBe('group');
+    expect(requested.targetIdentifier).toBe('Finance (finance@corp.test)');
+    expect(outcome).toMatchObject({ outcome: 'success', targetType: 'group', targetId: NEW_GROUP_ID });
+  });
+
+  it('update: names the group and records what changed', async () => {
+    const res = await request(buildApp())
+      .put(`/api/v1/organization/access-groups/${GROUP_ID}`)
+      .send({ name: 'Finance and Payroll' });
+
+    expect(res.status).toBe(200);
+    expect(sequence).toEqual(['audit:group.update.requested', 'db:update group', 'audit:group.update']);
+    const { requested, outcome } = pair('group.update');
+    expect(requested).toMatchObject({
+      targetType: 'group',
+      targetId: GROUP_ID,
+      targetIdentifier: 'Finance (finance@corp.test)',
+    });
+    expect(requested.changesBefore).toMatchObject({ name: 'Finance', requested: { name: 'Finance and Payroll' } });
+    expect(outcome.outcome).toBe('success');
+    expect(outcome.changesAfter).toEqual({ name: { from: 'Finance', to: 'Finance and Payroll' } });
+  });
+
+  it('delete: names the group, and the request is recorded before Google is asked', async () => {
+    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
+
+    const res = await request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`);
+
+    expect(res.status).toBe(200);
+    expect(sequence).toEqual([
+      'audit:group.delete.requested',
+      'google:deleteGroup',
+      'db:delete group',
+      'audit:group.delete',
+    ]);
+    const { requested, outcome } = pair('group.delete');
+    expect(requested).toMatchObject({
+      targetType: 'group',
+      targetId: GROUP_ID,
+      targetIdentifier: 'Finance (finance@corp.test)',
+    });
+    expect(outcome.outcome).toBe('success');
+  });
+
+  it('delete refused by Google: the outcome is a failure with the reason, and nothing is deleted here', async () => {
+    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
+    google.deleteGroup.mockImplementationOnce(async () => ({ success: false, error: 'Not authorised' }));
+
+    const res = await request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`);
+
+    expect(res.status).toBe(502);
+    expect(sequence).toEqual(['audit:group.delete.requested', 'audit:group.delete']);
+    const { outcome } = pair('group.delete');
+    expect(outcome.outcome).toBe('failure');
+    expect(outcome.errorMessage).toContain('Not authorised');
+  });
+
+  it('add member: names the group address and the member', async () => {
+    const res = await request(buildApp())
+      .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
+      .send({ userId: MEMBER_ID });
+
+    expect(res.status).toBe(200);
+    expect(sequence).toEqual(['audit:group.member.add.requested', 'db:add member', 'audit:group.member.add']);
+    const { requested, outcome } = pair('group.member.add');
+    expect(requested).toMatchObject({
+      targetType: 'group',
+      targetId: GROUP_ID,
+      targetIdentifier: 'Finance (finance@corp.test), member pat@corp.test',
+    });
+    expect(requested.changesBefore).toMatchObject({ memberId: MEMBER_ID, memberEmail: 'pat@corp.test' });
+    expect(outcome.outcome).toBe('success');
+  });
+
+  it('add member that Google does not accept is recorded as partial, with why', async () => {
+    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
+    google.addUserToGroup.mockImplementationOnce(async () => ({ success: false, error: 'Member already exists' }));
+
+    const res = await request(buildApp())
+      .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
+      .send({ userId: MEMBER_ID });
+
+    expect(res.status).toBe(200);
+    const { outcome } = pair('group.member.add');
+    expect(outcome.outcome).toBe('partial');
+    expect(outcome.errorMessage).toBe('Member already exists');
+  });
+
+  it('remove member: names the group address and the member', async () => {
+    const res = await request(buildApp())
+      .delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`);
+
+    expect(res.status).toBe(200);
+    expect(sequence).toEqual([
+      'audit:group.member.remove.requested',
+      'db:remove member',
+      'audit:group.member.remove',
+    ]);
+    const { requested, outcome } = pair('group.member.remove');
+    expect(requested).toMatchObject({
+      targetType: 'group',
+      targetId: GROUP_ID,
+      targetIdentifier: 'Finance (finance@corp.test), member pat@corp.test',
+    });
+    expect(outcome.outcome).toBe('success');
+  });
+
+  it.each([
+    ['create', 'group.create', () => request(buildApp()).post('/api/v1/organization/access-groups').send({ name: 'Finance' })],
+    ['update', 'group.update', () => request(buildApp()).put(`/api/v1/organization/access-groups/${GROUP_ID}`).send({ name: 'X' })],
+    ['delete', 'group.delete', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`)],
+    ['add member', 'group.member.add', () => request(buildApp()).post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: MEMBER_ID })],
+    ['remove member', 'group.member.remove', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`)],
+  ])('%s is refused, and nothing changes, when the request cannot be recorded', async (_name, action, send) => {
+    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
+    failAuditAction = `${action}.requested`;
+
+    const res = await send();
+
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(res.body)).toContain('could not be recorded in the audit log');
+    expect(sequence).toEqual([]);
+    for (const call of Object.values(google)) expect(call).not.toHaveBeenCalled();
+  });
+
+  it('a database error after the request is recorded as a failure', async () => {
+    const answer = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (text: string, params?: any[]) => {
+      if (text.includes('INSERT INTO access_group_members')) throw new Error('connection lost');
+      return answer(text, params);
+    });
+
+    const res = await request(buildApp())
+      .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
+      .send({ userId: MEMBER_ID });
+
+    expect(res.status).toBe(500);
+    const { outcome } = pair('group.member.add');
+    expect(outcome.outcome).toBe('failure');
+    // The reason stored is the one the admin was given, not database text.
+    expect(outcome.errorMessage).toBe('Failed to add member');
+    expect(auditRows.filter((r) => r.action === 'group.member.add')).toHaveLength(1);
+  });
+});
+
+describe('mail delegation changes are written to the audit log by name', () => {
+  const body = { mailbox: 'shared@corp.test', delegateEmail: 'pat@corp.test' };
+
+  it('add: names the mailbox and the delegate, request first', async () => {
+    const res = await request(buildApp()).post('/api/v1/organization/delegations').send(body);
+
+    expect(res.status).toBe(200);
+    expect(sequence).toEqual([
+      'audit:mail.delegation.add.requested',
+      'google:addGmailDelegate',
+      'audit:mail.delegation.add',
+    ]);
+    expect(google.addGmailDelegate).toHaveBeenCalledWith(ORG_ID, 'shared@corp.test', 'pat@corp.test');
+    const { requested, outcome } = pair('mail.delegation.add');
+    expect(requested).toMatchObject({
+      targetType: 'mail_delegation',
+      targetIdentifier: 'shared@corp.test, delegate pat@corp.test',
+    });
+    expect(requested.changesBefore).toEqual(body);
+    expect(outcome.outcome).toBe('success');
+  });
+
+  it('remove: names the mailbox and the delegate, request first', async () => {
+    const res = await request(buildApp()).delete('/api/v1/organization/delegations').send(body);
+
+    expect(res.status).toBe(200);
+    expect(sequence).toEqual([
+      'audit:mail.delegation.remove.requested',
+      'google:removeGmailDelegate',
+      'audit:mail.delegation.remove',
+    ]);
+    expect(google.removeGmailDelegate).toHaveBeenCalledWith(ORG_ID, 'shared@corp.test', 'pat@corp.test');
+    const { requested, outcome } = pair('mail.delegation.remove');
+    expect(requested).toMatchObject({
+      targetType: 'mail_delegation',
+      targetIdentifier: 'shared@corp.test, delegate pat@corp.test',
+    });
+    expect(outcome.outcome).toBe('success');
+  });
+
+  it('a change Google refuses is recorded as a failure with the reason', async () => {
+    google.addGmailDelegate.mockImplementationOnce(async () => ({ success: false, error: 'This user is already a delegate' }));
+
+    const res = await request(buildApp()).post('/api/v1/organization/delegations').send(body);
+
+    expect(res.status).toBe(400);
+    const { outcome } = pair('mail.delegation.add');
+    expect(outcome).toMatchObject({ outcome: 'failure', errorMessage: 'This user is already a delegate' });
+  });
+
+  it.each([
+    ['add', 'post' as const, 'mail.delegation.add'],
+    ['remove', 'delete' as const, 'mail.delegation.remove'],
+  ])('%s is refused, and Google is not asked, when the request cannot be recorded', async (_name, method, action) => {
+    failAuditAction = `${action}.requested`;
+
+    const res = await request(buildApp())[method]('/api/v1/organization/delegations').send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('could not be recorded in the audit log');
+    expect(google.addGmailDelegate).not.toHaveBeenCalled();
+    expect(google.removeGmailDelegate).not.toHaveBeenCalled();
+    expect(sequence).toEqual([]);
+  });
+});

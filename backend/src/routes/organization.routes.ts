@@ -16,6 +16,7 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { microsoftGraphService, chooseUpnDomain } from '../services/microsoft-graph.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { changeMailDelegation } from '../lib/mail-delegation.js';
 import {
   successResponse,
   errorResponse,
@@ -2727,6 +2728,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
         `User ${userToDelete.email} was soft deleted${googleSyncMessage}`
       ]
     );
+    await activityTracker.trackUserChange(organizationId, userId, req.user?.userId || '', req.user?.email || '', 'deleted', { userEmail: userToDelete.email, googleAction: googleWorkspaceId ? googleAction : null });
 
     logger.info('User soft deleted successfully', {
       userId: userToDelete.id,
@@ -4859,7 +4861,7 @@ router.post('/delegations', authenticateToken, requireAdmin, async (req: Request
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
     }
-    const result = await googleWorkspaceService.addGmailDelegate(organizationId, mailbox, delegateEmail);
+    const result = await changeMailDelegation(req, 'add', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
     return res.json({ success: true, data: { mailbox, delegateEmail } });
   } catch (error: any) {
@@ -4876,7 +4878,7 @@ router.delete('/delegations', authenticateToken, requireAdmin, async (req: Reque
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
     }
-    const result = await googleWorkspaceService.removeGmailDelegate(organizationId, mailbox, delegateEmail);
+    const result = await changeMailDelegation(req, 'remove', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
     return res.json({ success: true, data: { mailbox, delegateEmail } });
   } catch (error: any) {
