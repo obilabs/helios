@@ -158,6 +158,21 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   ids are gone from the API's transfer list as well: a request naming `sites`
   or `groups` is refused by name instead of being sent. `gw transfer drive` and
   `gw transfer calendar` are unchanged.
+- **Unassigning a signature removes it from Gmail at the next sync.** A
+  person whose signature assignment was removed kept the signature in Gmail:
+  the sync marked them skipped and changed nothing. The sync now clears the
+  Gmail signature for such a person, once, and only when its own record says
+  Helios deployed it. Signatures left behind by earlier builds are not
+  touched; clear those in Gmail, or assign and unassign again.
+- **The person panel's Signature tab shows the real sync state.** It showed
+  "Pending" and "Last synced: Never" after a successful deploy, because it read
+  a table nothing writes. It now reads the state the sync records.
+- **The Signatures page no longer has a Permissions tab.** The tab granted
+  signature roles (Designer, Campaign manager, Helpdesk, Viewer) to people
+  who are not administrators, but no screen is open to those people and the
+  signature API still asks for an administrator, so a grant did nothing. The
+  tab is behind an experimental flag (`signatures.delegated_permissions`) until
+  the roles are honoured. Grants already stored are kept and have no effect.
 - **Outgoing email goes through a queue, and a failed send is tried again.**
   Password setup links, welcome emails and lifecycle notifications used to get
   one attempt; a failure was only recorded. Each email is now a job in a queue

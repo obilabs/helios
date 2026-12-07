@@ -28,6 +28,10 @@ import { TemplateEditor, TemplatePreview, CampaignEditor, CampaignAnalytics, Sig
 import { authFetch } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
+import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
+
+/** The Permissions tab grants roles nothing honours yet, so a release does not show it. */
+const DELEGATED_PERMISSIONS_FLAG = 'signatures.delegated_permissions';
 
 interface SignatureTemplate {
   id: string;
@@ -81,6 +85,8 @@ interface TemplateFormData {
 
 const Signatures: React.FC = () => {
   const { showSuccess, showError } = useToast();
+  const { isEnabled } = useFeatureFlags();
+  const delegatedPermissionsOn = isEnabled(DELEGATED_PERMISSIONS_FLAG);
   const [activeTab, setActiveTab] = useState<'overview' | 'templates' | 'campaigns' | 'analytics' | 'permissions'>('overview');
   const [templates, setTemplates] = useState<SignatureTemplate[]>([]);
   const [campaigns, setCampaigns] = useState<SignatureCampaign[]>([]);
@@ -424,13 +430,15 @@ const Signatures: React.FC = () => {
           <BarChart3 size={16} />
           Analytics
         </button>
-        <button
-          className={`tab-button ${activeTab === 'permissions' ? 'active' : ''}`}
-          onClick={() => setActiveTab('permissions')}
-        >
-          <Shield size={16} />
-          Permissions
-        </button>
+        {delegatedPermissionsOn && (
+          <button
+            className={`tab-button ${activeTab === 'permissions' ? 'active' : ''}`}
+            onClick={() => setActiveTab('permissions')}
+          >
+            <Shield size={16} />
+            Permissions
+          </button>
+        )}
       </div>
 
       {activeTab === 'overview' && (
@@ -888,7 +896,7 @@ const Signatures: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'permissions' && (
+      {delegatedPermissionsOn && activeTab === 'permissions' && (
         <div className="permissions-section">
           <SignaturePermissions />
         </div>
