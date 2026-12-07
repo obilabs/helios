@@ -86,6 +86,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({ logger }));
 jest.unstable_mockModule('../config/public-address.js', () => ({ appUrl: () => 'https://helios.example.com' }));
 const mockSendEmail = jest.fn<(req: any) => Promise<any>>();
 jest.unstable_mockModule('../services/email-delivery.service.js', () => ({ sendEmail: mockSendEmail }));
+jest.unstable_mockModule('pg-boss', () => ({ PgBoss: class {} }));
 jest.unstable_mockModule('../lib/auth.js', () => ({
   auth: { api: { getSession: jest.fn(async () => null) } },
   googleSignInActive: () => false,
@@ -114,10 +115,18 @@ function person(overrides: Partial<PersonRow> = {}): PersonRow {
   };
 }
 
-/** Send a link and return the token the email carried. */
+/** The setup email as the outgoing queue hands it to the sender. */
+function queued(createdBy: string | undefined = ADMIN) {
+  return {
+    id: 'job-1', organizationId: 'org-1', purpose: 'password_setup', toEmail: 'ava.home@example.org',
+    subjectUserId: USER, inputs: { expiryHours: 48 }, requestedBy: createdBy ?? null, attempt: 1,
+  };
+}
+
+/** Send a link (the queue's send step, where the token is minted) and return the token the email carried. */
 async function sendLink(createdBy: string | undefined = ADMIN): Promise<string> {
-  const sentOk = await PasswordSetupService.sendPasswordSetupEmail(USER, 'org-1', 'ava.home@example.org', 48, createdBy);
-  expect(sentOk).toBe(true);
+  const sentOk = await PasswordSetupService.deliverPasswordSetupEmail(queued(createdBy));
+  expect(sentOk).toEqual({ sent: true });
   const text: string = mockSendEmail.mock.calls[mockSendEmail.mock.calls.length - 1][0].text;
   const match = text.match(/#token=([0-9a-f]{64})/);
   expect(match).not.toBeNull();
@@ -285,7 +294,7 @@ describe('cancelling links', () => {
   it('a link that could not be sent is removed, and the earlier link still works', async () => {
     const first = await sendLink();
     mockSendEmail.mockResolvedValue({ success: false, error: { code: 'email-not-configured', message: 'x' } });
-    expect(await PasswordSetupService.sendPasswordSetupEmail(USER, 'org-1', 'ava.home@example.org', 48, ADMIN)).toBe(false);
+    expect(await PasswordSetupService.deliverPasswordSetupEmail(queued())).toMatchObject({ sent: false });
     expect(links.map((l) => l.token_hash)).toEqual([sha256(first)]);
     expect((await PasswordSetupService.verifyToken(first)).valid).toBe(true);
   });

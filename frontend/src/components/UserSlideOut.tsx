@@ -97,7 +97,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const [isSaving, setIsSaving] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [isCreatingInGoogle, setIsCreatingInGoogle] = useState(false);
-  const { showSuccess, showError } = useToast();
+  const { showSuccess, showError, showWarning } = useToast();
 
   // Dropdown data for edit mode
   const [availableManagers, setAvailableManagers] = useState<any[]>([]);
@@ -637,7 +637,10 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       );
 
       const data = await response.json().catch(() => ({}));
-      if (response.ok && data.success) {
+      if (response.ok && data.success && data.data?.emailState === 'queued') {
+        // Not sent yet: the outgoing queue keeps trying (Settings > Email).
+        showWarning(data.message || 'The reset link has not been sent yet.');
+      } else if (response.ok && data.success) {
         showSuccess(data.message || 'Reset link sent');
       } else {
         showError(data.error || 'The reset link could not be sent');

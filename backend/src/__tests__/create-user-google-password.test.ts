@@ -25,7 +25,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   optionalAuth: (_req: any, _res: any, next: any) => next(),
 }));
 jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
-const sendPasswordSetupEmail = jest.fn<any>(async () => true);
+const sendPasswordSetupEmail = jest.fn<any>(async () => ({ state: 'sent', queueId: 'q' }));
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
   PasswordSetupService: { sendPasswordSetupEmail, createSetupLinkToken: jest.fn(async () => 'tok') },
 }));

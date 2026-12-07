@@ -5,6 +5,11 @@
  *   PUT  /settings/email           save provider, provider settings and sender
  *   POST /settings/email/test      send a test email to the signed-in admin
  *   GET  /settings/email/attempts  recent send attempts (the send log)
+ *   GET  /settings/email/queue     outgoing queue: switch, limit, counts, unsent emails
+ *   PUT  /settings/email/queue     pause or resume sending, change the limit
+ *   POST /settings/email/queue/:id/retry    try a failed or cancelled email again
+ *   POST /settings/email/queue/:id/cancel   do not send a waiting email
+ *   POST /settings/email/queue/cancel-waiting  cancel every waiting email
  *
  * Admin only: these read and change organization-wide configuration.
  * Credentials are validated with the @obilabs/email provider schemas, stored
@@ -20,6 +25,15 @@ import {
   sendTestEmail,
   validateEmailSettingsInput,
 } from '../services/email-delivery.service.js';
+import {
+  cancelAllWaiting,
+  cancelQueuedEmail,
+  getQueueOverview,
+  retryQueuedEmail,
+  setQueueControls,
+} from '../services/email-queue.service.js';
+import { MAX_RATE_PER_MINUTE, MIN_RATE_PER_MINUTE } from '../lib/email-queue-policy.js';
+import { securityAudit } from '../services/security-audit.service.js';
 import { successResponse, errorResponse, validationErrorResponse } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
 import { logger } from '../utils/logger.js';
@@ -188,6 +202,201 @@ router.get('/attempts', requireAuth, requireAdmin, async (req: Request, res: Res
   } catch (error: any) {
     logger.error('Failed to list email attempts', { error: error?.message });
     return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to list email attempts');
+  }
+});
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function auditQueueAction(
+  req: Request,
+  action: string,
+  changes: Record<string, unknown>,
+  targetId?: string,
+): Promise<void> {
+  await securityAudit.log({
+    action,
+    actionCategory: 'admin',
+    actorId: req.user?.userId,
+    actorEmail: req.user?.email,
+    actorIp: req.ip || undefined,
+    actorUserAgent: req.get('User-Agent') || undefined,
+    targetType: 'email_queue',
+    targetId,
+    organizationId: req.user?.organizationId,
+    outcome: 'success',
+    changesAfter: changes,
+  });
+}
+
+/**
+ * @openapi
+ * /settings/email/queue:
+ *   get:
+ *     summary: The outgoing email queue
+ *     description: |
+ *       Whether sending is paused, the sending limit per minute, how many
+ *       emails are waiting, sending, sent, failed or cancelled, and the ones
+ *       not sent (recipient, kind, attempts, last error). Never a message
+ *       body or a link. Admin only.
+ *     tags: [Settings]
+ *     security: [{ BearerAuth: [] }]
+ *     responses:
+ *       200: { description: Queue overview }
+ */
+router.get('/queue', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+    }
+    return successResponse(res, await getQueueOverview(organizationId));
+  } catch (error: any) {
+    logger.error('Failed to load the email queue', { error: error?.message });
+    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load the email queue');
+  }
+});
+
+/**
+ * @openapi
+ * /settings/email/queue:
+ *   put:
+ *     summary: Pause or resume sending, or change the sending limit
+ *     description: Body `{ paused?: boolean, ratePerMinute?: number }`. Admin only.
+ *     tags: [Settings]
+ *     security: [{ BearerAuth: [] }]
+ *     responses:
+ *       200: { description: Queue overview after the change }
+ *       400: { $ref: '#/components/responses/ValidationError' }
+ *       409: { description: Email has not been set up yet }
+ */
+router.put('/queue', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+    }
+    const { paused, ratePerMinute } = req.body ?? {};
+    const errors: Array<{ field: string; message: string }> = [];
+    if (paused !== undefined && typeof paused !== 'boolean') {
+      errors.push({ field: 'paused', message: 'Must be true or false' });
+    }
+    if (
+      ratePerMinute !== undefined &&
+      (!Number.isInteger(ratePerMinute) || ratePerMinute < MIN_RATE_PER_MINUTE || ratePerMinute > MAX_RATE_PER_MINUTE)
+    ) {
+      errors.push({
+        field: 'ratePerMinute',
+        message: `Must be a whole number from ${MIN_RATE_PER_MINUTE} to ${MAX_RATE_PER_MINUTE}`,
+      });
+    }
+    if (paused === undefined && ratePerMinute === undefined) {
+      errors.push({ field: 'body', message: 'Give paused or ratePerMinute' });
+    }
+    if (errors.length > 0) return validationErrorResponse(res, errors);
+
+    const saved = await setQueueControls(organizationId, { paused, ratePerMinute }, req.user?.userId ?? null);
+    if (!saved) {
+      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Set up email first.', null, 409);
+    }
+    await auditQueueAction(req, paused === true ? 'email.queue_paused' : paused === false ? 'email.queue_resumed' : 'email.queue_limit_changed', {
+      paused,
+      ratePerMinute,
+    });
+    return successResponse(res, await getQueueOverview(organizationId));
+  } catch (error: any) {
+    logger.error('Failed to change the email queue', { error: error?.message });
+    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to change the email queue');
+  }
+});
+
+/**
+ * @openapi
+ * /settings/email/queue/{id}/retry:
+ *   post:
+ *     summary: Try a failed or cancelled email again
+ *     description: The email is built again from the current data and tried now, unless sending is paused or at its limit. Admin only.
+ *     tags: [Settings]
+ *     security: [{ BearerAuth: [] }]
+ *     responses:
+ *       200: { description: Where the email stands now (sent, queued or failed) }
+ *       404: { description: No failed or cancelled email with this id }
+ *       409: { description: An equal email is already waiting }
+ */
+router.post('/queue/:id/retry', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+    }
+    const id = String(req.params['id']);
+    if (!UUID_RE.test(id)) return errorResponse(res, ErrorCode.NOT_FOUND, 'No failed or cancelled email with this id', null, 404);
+    const result = await retryQueuedEmail(organizationId, id);
+    if (result.result === 'not-found') {
+      return errorResponse(res, ErrorCode.NOT_FOUND, 'No failed or cancelled email with this id', null, 404);
+    }
+    if (result.result === 'duplicate') {
+      return errorResponse(res, ErrorCode.CONFLICT, 'An equal email is already waiting to be sent.', null, 409);
+    }
+    await auditQueueAction(req, 'email.queue_retry', { state: result.outcome.state }, id);
+    return successResponse(res, result.outcome);
+  } catch (error: any) {
+    logger.error('Failed to retry a queued email', { error: error?.message });
+    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to retry the email');
+  }
+});
+
+/**
+ * @openapi
+ * /settings/email/queue/{id}/cancel:
+ *   post:
+ *     summary: Do not send a waiting email
+ *     tags: [Settings]
+ *     security: [{ BearerAuth: [] }]
+ *     responses:
+ *       200: { description: Cancelled }
+ *       404: { description: No waiting email with this id }
+ */
+router.post('/queue/:id/cancel', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+    }
+    const id = String(req.params['id']);
+    if (!UUID_RE.test(id) || !(await cancelQueuedEmail(organizationId, id))) {
+      return errorResponse(res, ErrorCode.NOT_FOUND, 'No waiting email with this id', null, 404);
+    }
+    await auditQueueAction(req, 'email.queue_cancel', {}, id);
+    return successResponse(res, { cancelled: true });
+  } catch (error: any) {
+    logger.error('Failed to cancel a queued email', { error: error?.message });
+    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to cancel the email');
+  }
+});
+
+/**
+ * @openapi
+ * /settings/email/queue/cancel-waiting:
+ *   post:
+ *     summary: Cancel every waiting email
+ *     description: For stopping a run of unwanted emails, after pausing. Emails already sent are not affected. Admin only.
+ *     tags: [Settings]
+ *     security: [{ BearerAuth: [] }]
+ *     responses:
+ *       200: { description: How many were cancelled }
+ */
+router.post('/queue/cancel-waiting', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+    }
+    const cancelled = await cancelAllWaiting(organizationId);
+    await auditQueueAction(req, 'email.queue_cancel_waiting', { cancelled });
+    return successResponse(res, { cancelled });
+  } catch (error: any) {
+    logger.error('Failed to cancel waiting emails', { error: error?.message });
+    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to cancel the waiting emails');
   }
 });
 

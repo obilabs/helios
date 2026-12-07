@@ -21,6 +21,7 @@ import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
 import { EMAIL_NOT_CONFIGURED_MESSAGE, isEmailConfigured, listRecentAttempts } from './email-delivery.service.js';
 import { PasswordSetupService } from './password-setup.service.js';
+import { queuedReasonText } from './email-queue.service.js';
 import { isGoogleSetupRefusal, markGoogleAccountCreated, waitForGoogleSetup } from '../lib/google-setup.js';
 import {
   OnboardingTemplate,
@@ -31,8 +32,12 @@ import {
 
 /** What happened to the welcome email, in words an admin can be shown as they are. */
 export interface WelcomeEmailOutcome {
-  /** `sent` only when the configured email provider accepted the message. */
-  outcome: 'sent' | 'failed' | 'skipped';
+  /**
+   * `sent` only when the configured email provider accepted the message.
+   * `queued` when it has not gone yet and the outgoing queue keeps trying
+   * (Settings > Email shows it); never reported as sent.
+   */
+  outcome: 'sent' | 'queued' | 'failed' | 'skipped';
   message: string;
 }
 
@@ -1194,14 +1199,35 @@ class UserOnboardingService {
     }
 
     const startedAt = Date.now();
-    const sent = await PasswordSetupService.sendPasswordSetupEmail(userId, organizationId, to, WELCOME_LINK_HOURS);
-    if (sent) {
+    // An onboarding run again for the same person does not send a second
+    // welcome while the first link still works.
+    const email = await PasswordSetupService.sendPasswordSetupEmail(userId, organizationId, to, WELCOME_LINK_HOURS, undefined, {
+      skipIfSentWithinHours: WELCOME_LINK_HOURS,
+    });
+    if (email.state === 'sent') {
       return {
         outcome: 'sent',
         message: `A welcome email was sent to ${to}. It holds a link, good for ${WELCOME_LINK_HOURS} hours, to set a password. No password was emailed.`,
       };
     }
-    const reason = await this.welcomeEmailFailureReason(organizationId, to, startedAt);
+    if (email.state === 'duplicate') {
+      return email.existingStatus === 'sent'
+        ? {
+            outcome: 'skipped',
+            message: `No new welcome email was sent: one went to ${to} less than ${WELCOME_LINK_HOURS} hours ago and its link still works.${handOver}`,
+          }
+        : {
+            outcome: 'queued',
+            message: `A welcome email to ${to} is already waiting to be sent, so no second one was queued. Settings > Email shows its progress.${handOver}`,
+          };
+    }
+    if (email.state === 'queued') {
+      return {
+        outcome: 'queued',
+        message: `The welcome email to ${to} has not been sent yet: ${queuedReasonText(email)}. Settings > Email shows its progress. No password is emailed.${handOver}`,
+      };
+    }
+    const reason = (email.message || '').trim().replace(/\.+$/, '') || (await this.welcomeEmailFailureReason(organizationId, to, startedAt));
     return {
       outcome: 'failed',
       message: `The welcome email to ${to} was not sent: ${reason || 'Helios could not prepare it (the server log has the reason)'}.${handOver}`,

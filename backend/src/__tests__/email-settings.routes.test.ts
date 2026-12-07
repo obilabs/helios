@@ -10,7 +10,9 @@
  *   2. credentials are stored encrypted and never returned, by GET or PUT;
  *   3. a blank credential keeps the saved one; invalid input is a 400 and
  *      writes nothing;
- *   4. the test send goes to the signed-in admin, is logged, and is limited.
+ *   4. the test send goes to the signed-in admin, is logged, and is limited;
+ *   5. the outgoing queue routes: admin only, never show an email's inputs,
+ *      validate the pause and limit, and cancel only a waiting email.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -20,7 +22,20 @@ type QueryResult = { rows: any[]; rowCount?: number };
 let settings: Record<string, any> | null;
 let attempts: Array<Record<string, any>>;
 
+let auditRows: any[][];
+
 const mockQuery = jest.fn(async (text: string, params: any[] = []): Promise<QueryResult> => {
+  if (text.includes('UPDATE email_settings')) {
+    if (!settings) return { rows: [] };
+    const [, paused, rate] = params;
+    if (paused !== null) settings.queue_paused = paused;
+    if (rate !== null) settings.queue_rate_per_minute = rate;
+    return { rows: [{ organization_id: settings.organization_id }] };
+  }
+  if (text.includes('INSERT INTO security_audit_logs')) {
+    auditRows.push(params);
+    return { rows: [] };
+  }
   if (text.includes('FROM email_settings')) return { rows: settings ? [settings] : [] };
   if (text.includes('INSERT INTO email_settings')) {
     const [organization_id, provider, config_envelope, from_address, from_name, reply_to] = params;
@@ -60,6 +75,24 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
 
 const { default: emailSettingsRoutes, resetTestSendLimitForTests } = await import('../routes/email-settings.routes.js');
 const { resetLegacyImportForTests } = await import('../services/email-delivery.service.js');
+const { useEmailQueueEngineForTests } = await import('../services/email-queue.service.js');
+
+// The queue engine (pg-boss in the app) as the routes see it: a fixed list of jobs.
+let jobs: any[];
+const cancelled: string[][] = [];
+const stand: import('../services/email-queue.service.js').EmailQueueEngine = {
+  send: async () => null,
+  fetch: async () => [],
+  complete: async () => undefined,
+  fail: async () => undefined,
+  cancel: async (ids: string[]) => {
+    cancelled.push(ids);
+  },
+  resume: async () => undefined,
+  retry: async () => undefined,
+  find: async (o: { id?: string; data?: any }) =>
+    jobs.filter((j) => (o.id ? j.id === o.id : true) && (o.data ? j.data.organizationId === o.data.organizationId : true)),
+};
 
 const ORG = 'org-1';
 const ADMIN = { userId: 'admin-1', email: 'admin@example.com', organizationId: ORG, role: 'admin', isAdmin: true };
@@ -84,6 +117,10 @@ function app(): Express {
 beforeEach(() => {
   settings = null;
   attempts = [];
+  auditRows = [];
+  jobs = [];
+  cancelled.length = 0;
+  useEmailQueueEngineForTests(stand);
   currentUser = ADMIN;
   mockQuery.mockClear();
   resetLegacyImportForTests();
@@ -191,5 +228,102 @@ describe('POST /test and GET /attempts', () => {
     const res = await request(app()).post('/api/v1/settings/email/test');
     expect(res.status).toBe(429);
     expect(attempts).toHaveLength(5);
+  });
+});
+
+describe('outgoing queue', () => {
+  const WAITING = '11111111-1111-4111-8111-111111111111';
+  const SENT_ID = '22222222-2222-4222-8222-222222222222';
+  const job = (id: string, state: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: 'helios-email',
+    state,
+    retryCount: 0,
+    retryLimit: 4,
+    startedOn: null as Date | null,
+    startAfter: new Date(),
+    createdOn: new Date(),
+    output: null as object | null,
+    data: {
+      organizationId: ORG,
+      purpose: 'lifecycle_notification',
+      to: 'person@example.org',
+      subjectUserId: null as string | null,
+      inputs: { kind: 'task_assigned', variables: { taskTitle: 'Collect the laptop' } },
+      requestedBy: null as string | null,
+    },
+    ...extra,
+  });
+
+  it.each([
+    ['get', '/api/v1/settings/email/queue'],
+    ['put', '/api/v1/settings/email/queue'],
+    ['post', `/api/v1/settings/email/queue/${WAITING}/retry`],
+    ['post', `/api/v1/settings/email/queue/${WAITING}/cancel`],
+    ['post', '/api/v1/settings/email/queue/cancel-waiting'],
+  ])('%s %s refuses a non-admin with 403 and touches nothing', async (method, path) => {
+    currentUser = NON_ADMIN;
+    jobs = [job(WAITING, 'created')];
+    const res = await (request(app()) as any)[method](path).send({ paused: true });
+    expect(res.status).toBe(403);
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(cancelled).toHaveLength(0);
+  });
+
+  it('lists counts and the emails not sent, never what an email holds', async () => {
+    jobs = [job(WAITING, 'created'), job(SENT_ID, 'completed')];
+    const res = await request(app()).get('/api/v1/settings/email/queue');
+    expect(res.status).toBe(200);
+    expect(res.body.data.counts).toMatchObject({ pending: 1, sent: 1 });
+    expect(res.body.data.items).toHaveLength(1);
+    expect(res.body.data.items[0]).toMatchObject({ id: WAITING, status: 'pending', toEmail: 'person@example.org' });
+    expect(JSON.stringify(res.body)).not.toContain('Collect the laptop');
+  });
+
+  it.each([
+    [{ ratePerMinute: 0 }],
+    [{ ratePerMinute: 601 }],
+    [{ ratePerMinute: 2.5 }],
+    [{ paused: 'yes' }],
+    [{}],
+  ])('refuses %j with 400 and changes nothing', async (body) => {
+    await request(app()).put('/api/v1/settings/email').send(SMTP_BODY);
+    mockQuery.mockClear();
+    const res = await request(app()).put('/api/v1/settings/email/queue').send(body);
+    expect(res.status).toBe(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('asks for email to be set up before it can be paused', async () => {
+    const res = await request(app()).put('/api/v1/settings/email/queue').send({ paused: true });
+    expect(res.status).toBe(409);
+    expect(auditRows).toHaveLength(0);
+  });
+
+  it('pauses sending, records who did it, and reports it', async () => {
+    await request(app()).put('/api/v1/settings/email').send(SMTP_BODY);
+    const res = await request(app()).put('/api/v1/settings/email/queue').send({ paused: true });
+    expect(res.status).toBe(200);
+    expect(settings!.queue_paused).toBe(true);
+    expect(res.body.data.paused).toBe(true);
+    expect(JSON.stringify(auditRows)).toContain('email.queue_paused');
+  });
+
+  it('cancels a waiting email, and only a waiting one', async () => {
+    jobs = [job(WAITING, 'created'), job(SENT_ID, 'completed')];
+    expect((await request(app()).post(`/api/v1/settings/email/queue/${SENT_ID}/cancel`)).status).toBe(404);
+    expect((await request(app()).post('/api/v1/settings/email/queue/not-an-id/cancel')).status).toBe(404);
+    expect(cancelled).toHaveLength(0);
+
+    const res = await request(app()).post(`/api/v1/settings/email/queue/${WAITING}/cancel`);
+    expect(res.status).toBe(200);
+    expect(cancelled).toEqual([[WAITING]]);
+  });
+
+  it("will not touch an email that is not this organization's", async () => {
+    jobs = [job(WAITING, 'created', { data: { ...job(WAITING, 'created').data, organizationId: 'org-2' } })];
+    expect((await request(app()).post(`/api/v1/settings/email/queue/${WAITING}/cancel`)).status).toBe(404);
+    expect((await request(app()).post('/api/v1/settings/email/queue/cancel-waiting')).body.data.cancelled).toBe(0);
+    expect(cancelled).toHaveLength(0);
   });
 });

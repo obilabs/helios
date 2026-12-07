@@ -62,6 +62,10 @@ import { authenticateApiKey } from './middleware/api-key-auth.js';
 import { SignatureSchedulerService } from './services/signature-scheduler.service.js';
 import { initializeBulkOperationsGateway } from './websocket/bulk-operations.gateway.js';
 import { bulkOperationWorker } from './workers/bulk-operation.worker.js';
+import { startEmailQueueWorker, stopEmailQueueWorker } from './services/email-queue.service.js';
+// The modules that build queued emails register their senders when they load.
+import './services/password-setup.service.js';
+import './services/lifecycle-notification.service.js';
 import { startScheduledActionProcessor, stopScheduledActionProcessor } from './jobs/scheduled-action-processor.js';
 import { startSignatureSyncJob, stopSignatureSyncJob } from './jobs/signature-sync.job.js';
 import { startCampaignSchedulerJob, stopCampaignSchedulerJob } from './jobs/campaign-scheduler.job.js';
@@ -934,6 +938,15 @@ async function startServer(): Promise<void> {
     // operation was queued and stayed pending.
     bulkOperationWorker.start();
 
+    // Outgoing email queue (pg-boss on this database): sends waiting emails and
+    // retries failed ones. A failure here leaves the API up; emails then stay
+    // queued and the log says why.
+    try {
+      await startEmailQueueWorker();
+    } catch (err: any) {
+      logger.error('Email queue did not start; queued emails are not being sent', { error: err?.message });
+    }
+
     // Start scheduled action processor for user lifecycle
     const scheduledActionsEnabled = process.env['SCHEDULED_ACTIONS_ENABLED'] !== 'false';
     if (scheduledActionsEnabled) {
@@ -1054,6 +1067,7 @@ process.on('uncaughtException', (error) => {
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down gracefully');
   stopScheduledActionProcessor();
+  await stopEmailQueueWorker();
   stopSignatureSyncJob();
   stopCampaignSchedulerJob();
   stopTrackingRetentionJob();
@@ -1068,6 +1082,7 @@ process.on('SIGTERM', async () => {
 process.on('SIGINT', async () => {
   logger.info('SIGINT received, shutting down gracefully');
   stopScheduledActionProcessor();
+  await stopEmailQueueWorker();
   stopSignatureSyncJob();
   stopCampaignSchedulerJob();
   stopTrackingRetentionJob();

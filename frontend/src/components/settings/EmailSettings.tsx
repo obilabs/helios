@@ -2,11 +2,14 @@ import { useState, useEffect, useCallback } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Mail, RefreshCw, Send, XCircle } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import { PROVIDERS, DEFAULT_CONFIG, type ProviderId } from './emailProviders';
+import { EmailQueuePanel } from './EmailQueuePanel';
+import { EMAIL_PURPOSE_LABELS } from './emailQueue';
 import './EmailSettings.css';
 
 /**
  * Settings > Email: the provider Helios sends email through (password setup
- * links, lifecycle notifications), a test send, and the recent send log.
+ * links, lifecycle notifications), a test send, the outgoing queue
+ * (EmailQueuePanel), and the recent send log.
  *
  * Backed by /api/v1/settings/email (backend routes/email-settings.routes.ts),
  * which uses the shared @obilabs/email package. Credentials are never sent
@@ -43,11 +46,6 @@ interface EmailAttempt {
   attemptedAt: string;
 }
 
-const PURPOSE_LABELS: Record<string, string> = {
-  test: 'Test',
-  password_setup: 'Password setup',
-  lifecycle_notification: 'Lifecycle notification',
-};
 
 function formatDate(value: string | null): string {
   if (!value) return '';
@@ -72,6 +70,7 @@ export function EmailSettings() {
   const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [provider, setProvider] = useState<ProviderId>('gmail-relay');
   const [values, setValues] = useState<Record<string, unknown>>(DEFAULT_CONFIG['gmail-relay']);
@@ -105,6 +104,7 @@ export function EmailSettings() {
       const body = await res.json();
       applyView(body.data);
       await loadAttempts();
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load email settings');
     } finally {
@@ -374,6 +374,8 @@ export function EmailSettings() {
         )}
       </form>
 
+      <EmailQueuePanel refreshKey={refreshKey} configured={Boolean(view?.configured)} />
+
       <div className="email-settings-attempts">
         <h4>Recent emails</h4>
         {attempts.length === 0 ? (
@@ -394,7 +396,7 @@ export function EmailSettings() {
                 {attempts.map((a) => (
                   <tr key={a.id}>
                     <td className="nowrap">{formatDate(a.attemptedAt)}</td>
-                    <td>{PURPOSE_LABELS[a.purpose ?? ''] ?? a.purpose ?? ''}</td>
+                    <td>{EMAIL_PURPOSE_LABELS[a.purpose ?? ''] ?? a.purpose ?? ''}</td>
                     <td>{a.toAddress}</td>
                     <td className="email-settings-subject">{a.subject}</td>
                     <td className="email-settings-result-cell">

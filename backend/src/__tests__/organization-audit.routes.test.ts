@@ -44,7 +44,7 @@ jest.unstable_mockModule('../services/auth.service.js', () => ({
 }));
 
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
-  PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => true) },
+  PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => ({ state: 'sent', queueId: 'q' })) },
 }));
 
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({

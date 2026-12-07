@@ -120,6 +120,7 @@ const ADMIN_ONLY_READS: string[] = [
   'google-workspace.routes.ts GET /module-status/:organizationId',
   'email-settings.routes.ts GET /',
   'email-settings.routes.ts GET /attempts',
+  'email-settings.routes.ts GET /queue',
   // Org-wide reads a regular user could call before 2026-12-02 (non-admin sweep).
   'security.routes.ts GET /2fa-status',
   'security.routes.ts GET /unified-2fa',

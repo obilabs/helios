@@ -93,7 +93,9 @@ jest.unstable_mockModule('../services/email-delivery.service.js', () => ({
   listRecentAttempts: mockListRecentAttempts,
   sendEmail: mockSendEmail,
 }));
-const mockSendPasswordSetupEmail = jest.fn<(...args: any[]) => Promise<boolean>>();
+const mockSendPasswordSetupEmail = jest.fn<(...args: any[]) => Promise<any>>();
+const SENT = { state: 'sent', queueId: 'q' };
+const NOT_SENT = { state: 'failed', queueId: null, code: 'smtp-error', message: '' };
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
   PasswordSetupService: { sendPasswordSetupEmail: mockSendPasswordSetupEmail },
 }));
@@ -120,7 +122,7 @@ describe('UserOnboardingService', () => {
     mockListRecentAttempts.mockReset();
     mockListRecentAttempts.mockResolvedValue([]);
     mockSendPasswordSetupEmail.mockReset();
-    mockSendPasswordSetupEmail.mockResolvedValue(false);
+    mockSendPasswordSetupEmail.mockResolvedValue(NOT_SENT);
     mockStoreInitialPassword.mockReset();
     mockStoreInitialPassword.mockResolvedValue(undefined);
   });
@@ -696,12 +698,12 @@ describe('UserOnboardingService', () => {
       it('sends the account setup email when email is set up, and records it as sent', async () => {
         googleCreated();
         mockIsEmailConfigured.mockResolvedValue(true);
-        mockSendPasswordSetupEmail.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(SENT);
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
 
         expect(mockSendPasswordSetupEmail).toHaveBeenCalledTimes(1);
-        expect(mockSendPasswordSetupEmail).toHaveBeenCalledWith('new-user-id', testOrgId, PERSONAL, 48);
+        expect(mockSendPasswordSetupEmail).toHaveBeenCalledWith('new-user-id', testOrgId, PERSONAL, 48, undefined, { skipIfSentWithinHours: 48 });
         expect(result.stepsCompleted).toContain('send_welcome_email');
         expect(result.stepsSkipped).not.toContain('send_welcome_email');
         expect(result.stepsFailed).not.toContain('send_welcome_email');
@@ -720,7 +722,7 @@ describe('UserOnboardingService', () => {
       it('records a refused send as failed, with the reason from the send log, never as sent', async () => {
         googleCreated();
         mockIsEmailConfigured.mockResolvedValue(true);
-        mockSendPasswordSetupEmail.mockResolvedValue(false);
+        mockSendPasswordSetupEmail.mockResolvedValue(NOT_SENT);
         mockListRecentAttempts.mockResolvedValue([
           { purpose: 'test', toAddress: PERSONAL, status: 'failed', errorCode: 'x', errorMessage: 'a different email', attemptedAt: new Date() },
           { purpose: 'password_setup', toAddress: PERSONAL, status: 'failed', errorCode: 'auth-failed', errorMessage: 'The mail server refused the sign-in.', attemptedAt: new Date() },
@@ -743,7 +745,7 @@ describe('UserOnboardingService', () => {
       it('does not quote an older failure when this run recorded no attempt', async () => {
         answerQueries({ google: false });
         mockIsEmailConfigured.mockResolvedValue(true);
-        mockSendPasswordSetupEmail.mockResolvedValue(false);
+        mockSendPasswordSetupEmail.mockResolvedValue(NOT_SENT);
         mockListRecentAttempts.mockResolvedValue([
           { purpose: 'password_setup', toAddress: PERSONAL, status: 'failed', errorCode: 'old', errorMessage: 'Yesterday, another reason', attemptedAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
         ]);
@@ -799,7 +801,7 @@ describe('UserOnboardingService', () => {
       it('never hands the first password to the email, whatever the template text says', async () => {
         googleCreated();
         mockIsEmailConfigured.mockResolvedValue(true);
-        mockSendPasswordSetupEmail.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(SENT);
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, {
           ...withWelcome,

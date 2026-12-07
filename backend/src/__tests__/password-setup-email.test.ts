@@ -1,7 +1,9 @@
 /**
- * Add User's password setup email (PasswordSetupService.sendPasswordSetupEmail)
- * goes through the shared send module, and reports false when nothing was sent
- * (the Add User route then says "The password setup email was NOT sent").
+ * The password setup email as it is built and sent from the outgoing queue
+ * (PasswordSetupService.deliverPasswordSetupEmail): it goes through the shared
+ * send module, and reports a failure with the provider's code when nothing was
+ * sent, so the queue can retry it or show it. Queueing itself is covered in
+ * email-queue.service.test.ts.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 
@@ -21,20 +23,35 @@ jest.unstable_mockModule('../config/public-address.js', () => ({ appUrl: () => '
 
 const mockSendEmail = jest.fn<(req: any) => Promise<any>>();
 jest.unstable_mockModule('../services/email-delivery.service.js', () => ({ sendEmail: mockSendEmail }));
+jest.unstable_mockModule('pg-boss', () => ({ PgBoss: class {} }));
 
 const { PasswordSetupService } = await import('../services/password-setup.service.js');
+
+/** A queued setup email for user-1, as the queue hands it to the sender. */
+function item(to: string, expiryHours?: number) {
+  return {
+    id: 'job-1',
+    organizationId: 'org-1',
+    purpose: 'password_setup',
+    toEmail: to,
+    subjectUserId: 'user-1',
+    inputs: expiryHours === undefined ? {} : { expiryHours },
+    requestedBy: null as string | null,
+    attempt: 1,
+  };
+}
 
 beforeEach(() => {
   templateRows = [];
   mockSendEmail.mockReset();
 });
 
-describe('PasswordSetupService.sendPasswordSetupEmail', () => {
+describe('PasswordSetupService.deliverPasswordSetupEmail', () => {
   it('sends the setup link through the shared send module', async () => {
     mockSendEmail.mockResolvedValue({ success: true });
-    const sent = await PasswordSetupService.sendPasswordSetupEmail('user-1', 'org-1', 'ava.personal@example.org', 48);
+    const sent = await PasswordSetupService.deliverPasswordSetupEmail(item('ava.personal@example.org', 48));
 
-    expect(sent).toBe(true);
+    expect(sent).toEqual({ sent: true });
     expect(mockSendEmail).toHaveBeenCalledTimes(1);
     const req = mockSendEmail.mock.calls[0][0];
     expect(req).toMatchObject({
@@ -42,6 +59,7 @@ describe('PasswordSetupService.sendPasswordSetupEmail', () => {
       to: 'ava.personal@example.org',
       subject: 'Set up your Example Co account',
       purpose: 'password_setup',
+      queueItemId: 'job-1',
     });
     // The token is in the fragment, which a browser never sends to a server.
     expect(req.text).toMatch(/https:\/\/helios\.example\.com\/setup-password#token=[0-9a-f]{64}/);
@@ -53,15 +71,19 @@ describe('PasswordSetupService.sendPasswordSetupEmail', () => {
     expect(req.html).not.toContain('Ava <b>');
   });
 
-  it('returns false when email is not configured, so the caller can say so', async () => {
+  it("reports the provider's code when nothing was sent, so the queue can retry or show it", async () => {
     mockSendEmail.mockResolvedValue({ success: false, error: { code: 'email-not-configured', message: 'x' } });
-    expect(await PasswordSetupService.sendPasswordSetupEmail('user-1', 'org-1', 'a@example.org')).toBe(false);
+    expect(await PasswordSetupService.deliverPasswordSetupEmail(item('a@example.org'))).toEqual({
+      sent: false,
+      code: 'email-not-configured',
+      message: 'x',
+    });
   });
 
   it('uses an organization template when one is active', async () => {
     templateRows = [{ subject: 'Welcome to {organizationName}', body_html: '<p>Hi {firstName}: {setupLink}</p>' }];
     mockSendEmail.mockResolvedValue({ success: true });
-    await PasswordSetupService.sendPasswordSetupEmail('user-1', 'org-1', 'a@example.org');
+    await PasswordSetupService.deliverPasswordSetupEmail(item('a@example.org'));
     const req = mockSendEmail.mock.calls[0][0];
     expect(req.subject).toBe('Welcome to Example Co');
     expect(req.html).toMatch(/^<p>Hi Ava &lt;b&gt;: https:\/\/helios\.example\.com\/setup-password#token=[0-9a-f]{64}<\/p>$/);

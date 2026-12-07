@@ -11,6 +11,26 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { sendEmail } from './email-delivery.service.js';
+import { enqueueEmail, registerEmailIntent } from './email-queue.service.js';
+import { dedupeKey } from '../lib/email-queue-policy.js';
+
+/** The queue purpose of every lifecycle notification. */
+export const LIFECYCLE_NOTIFICATION_PURPOSE = 'lifecycle_notification';
+
+export type NotificationKind =
+  | 'task_assigned'
+  | 'task_reminder'
+  | 'task_overdue'
+  | 'request_approved'
+  | 'request_rejected';
+
+const NOTIFICATION_KINDS: ReadonlySet<string> = new Set<NotificationKind>([
+  'task_assigned',
+  'task_reminder',
+  'task_overdue',
+  'request_approved',
+  'request_rejected',
+]);
 
 export interface NotificationPreferences {
   email: {
@@ -69,16 +89,55 @@ export class LifecycleNotificationService {
   }
 
   /**
-   * Send one notification through the shared email module (which records the
-   * attempt). False when it was not sent, including when email is not set up.
+   * Queue one notification. The queue keeps the kind, the recipient and the
+   * template inputs; the message is built when it is sent
+   * (renderNotification). One waiting notification per kind, subject (task
+   * or request) and recipient.
+   *
+   * True when it was sent, is queued to be sent, or an equal one is already
+   * waiting; false when it could not be queued.
    */
-  private async sendEmail(message: { to: string; subject: string; html: string }): Promise<boolean> {
-    const result = await sendEmail({
+  private async queueNotification(
+    kind: NotificationKind,
+    to: string,
+    about: string,
+    variables: Record<string, string>
+  ): Promise<boolean> {
+    const outcome = await enqueueEmail({
       organizationId: this.organizationId,
-      purpose: 'lifecycle_notification',
-      ...message,
+      purpose: LIFECYCLE_NOTIFICATION_PURPOSE,
+      to,
+      inputs: { kind, variables },
+      dedupeKey: dedupeKey(LIFECYCLE_NOTIFICATION_PURPOSE, kind, about, to.toLowerCase()),
+      priority: 'high',
     });
-    return result.success;
+    if (outcome.state === 'queued') {
+      logger.info('Lifecycle notification queued, not sent yet', { kind, reason: outcome.reason });
+    }
+    return outcome.state !== 'failed';
+  }
+
+  /**
+   * Subject and HTML of a notification, built at send time from its kind and
+   * template inputs, with the organization's name and the links added now.
+   */
+  async renderNotification(
+    kind: NotificationKind,
+    inputs: Record<string, string>
+  ): Promise<{ subject: string; html: string }> {
+    const orgResult = await db.query('SELECT name FROM organizations WHERE id = $1', [this.organizationId]);
+    const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const variables: Record<string, string> = {
+      ...inputs,
+      organizationName: orgResult.rows[0]?.name || 'Helios',
+      taskUrl: `${baseUrl}/tasks`,
+      requestsUrl: `${baseUrl}/lifecycle/requests`,
+    };
+    const template = await this.getEmailTemplate(kind);
+    return {
+      subject: this.replaceVariables(template.subject, variables),
+      html: this.buildEmailHtml(this.replaceVariables(template.body, variables), variables),
+    };
   }
 
   /**
@@ -155,17 +214,7 @@ export class LifecycleNotificationService {
         return false;
       }
 
-      // Get organization name
-      const orgResult = await db.query(
-        'SELECT name FROM organizations WHERE id = $1',
-        [this.organizationId]
-      );
-      const orgName = orgResult.rows[0]?.name || 'Helios';
-
-      // Get email template or use default
-      const template = await this.getEmailTemplate('task_assigned');
-
-      const variables = {
+      const variables: Record<string, string> = {
         assigneeName: data.assigneeName,
         taskTitle: data.taskTitle,
         taskDescription: data.taskDescription || '',
@@ -173,18 +222,9 @@ export class LifecycleNotificationService {
         requestName: data.requestName,
         requestType: data.requestType === 'onboard' ? 'Onboarding' : 'Offboarding',
         category: data.category || 'General',
-        organizationName: orgName,
-        taskUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/tasks`,
       };
 
-      const subject = this.replaceVariables(template.subject, variables);
-      const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
-
-      return await this.sendEmail({
-        to: data.assigneeEmail,
-        subject,
-        html,
-      });
+      return await this.queueNotification('task_assigned', data.assigneeEmail, data.taskId, variables);
     } catch (error: any) {
       logger.error('Failed to send task assigned notification', { error: error.message, data });
       return false;
@@ -208,33 +248,16 @@ export class LifecycleNotificationService {
       const prefs = userResult.rows[0].prefs || DEFAULT_PREFERENCES;
       if (!prefs.email?.taskReminder) return false;
 
-      const orgResult = await db.query(
-        'SELECT name FROM organizations WHERE id = $1',
-        [this.organizationId]
-      );
-      const orgName = orgResult.rows[0]?.name || 'Helios';
-
-      const template = await this.getEmailTemplate('task_reminder');
-
-      const variables = {
+      const variables: Record<string, string> = {
         assigneeName: data.assigneeName,
         taskTitle: data.taskTitle,
         taskDescription: data.taskDescription || '',
         dueDate: data.dueDate ? this.formatDate(data.dueDate) : 'No due date',
         requestName: data.requestName,
         requestType: data.requestType === 'onboard' ? 'Onboarding' : 'Offboarding',
-        organizationName: orgName,
-        taskUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/tasks`,
       };
 
-      const subject = this.replaceVariables(template.subject, variables);
-      const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
-
-      return await this.sendEmail({
-        to: data.assigneeEmail,
-        subject,
-        html,
-      });
+      return await this.queueNotification('task_reminder', data.assigneeEmail, data.taskId, variables);
     } catch (error: any) {
       logger.error('Failed to send task reminder notification', { error: error.message });
       return false;
@@ -258,19 +281,11 @@ export class LifecycleNotificationService {
       const prefs = userResult.rows[0].prefs || DEFAULT_PREFERENCES;
       if (!prefs.email?.taskOverdue) return false;
 
-      const orgResult = await db.query(
-        'SELECT name FROM organizations WHERE id = $1',
-        [this.organizationId]
-      );
-      const orgName = orgResult.rows[0]?.name || 'Helios';
-
-      const template = await this.getEmailTemplate('task_overdue');
-
       const daysOverdue = data.dueDate
         ? Math.ceil((new Date().getTime() - new Date(data.dueDate).getTime()) / (1000 * 60 * 60 * 24))
         : 0;
 
-      const variables = {
+      const variables: Record<string, string> = {
         assigneeName: data.assigneeName,
         taskTitle: data.taskTitle,
         taskDescription: data.taskDescription || '',
@@ -278,18 +293,9 @@ export class LifecycleNotificationService {
         daysOverdue: daysOverdue.toString(),
         requestName: data.requestName,
         requestType: data.requestType === 'onboard' ? 'Onboarding' : 'Offboarding',
-        organizationName: orgName,
-        taskUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/tasks`,
       };
 
-      const subject = this.replaceVariables(template.subject, variables);
-      const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
-
-      return await this.sendEmail({
-        to: data.assigneeEmail,
-        subject,
-        html,
-      });
+      return await this.queueNotification('task_overdue', data.assigneeEmail, data.taskId, variables);
     } catch (error: any) {
       logger.error('Failed to send task overdue notification', { error: error.message });
       return false;
@@ -313,33 +319,16 @@ export class LifecycleNotificationService {
       const prefs = userResult.rows[0].prefs || DEFAULT_PREFERENCES;
       if (!prefs.email?.requestApproved) return false;
 
-      const orgResult = await db.query(
-        'SELECT name FROM organizations WHERE id = $1',
-        [this.organizationId]
-      );
-      const orgName = orgResult.rows[0]?.name || 'Helios';
-
-      const template = await this.getEmailTemplate('request_approved');
-
-      const variables = {
+      const variables: Record<string, string> = {
         requesterName: data.requesterName,
         userName: data.userName,
         userEmail: data.userEmail,
         requestType: data.requestType === 'onboard' ? 'Onboarding' : 'Offboarding',
         startDate: data.startDate ? this.formatDate(data.startDate) : 'Not specified',
         approverName: data.approverName || 'An administrator',
-        organizationName: orgName,
-        requestsUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/lifecycle/requests`,
       };
 
-      const subject = this.replaceVariables(template.subject, variables);
-      const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
-
-      return await this.sendEmail({
-        to: data.requesterEmail,
-        subject,
-        html,
-      });
+      return await this.queueNotification('request_approved', data.requesterEmail, data.requestId, variables);
     } catch (error: any) {
       logger.error('Failed to send request approved notification', { error: error.message });
       return false;
@@ -363,33 +352,16 @@ export class LifecycleNotificationService {
       const prefs = userResult.rows[0].prefs || DEFAULT_PREFERENCES;
       if (!prefs.email?.requestRejected) return false;
 
-      const orgResult = await db.query(
-        'SELECT name FROM organizations WHERE id = $1',
-        [this.organizationId]
-      );
-      const orgName = orgResult.rows[0]?.name || 'Helios';
-
-      const template = await this.getEmailTemplate('request_rejected');
-
-      const variables = {
+      const variables: Record<string, string> = {
         requesterName: data.requesterName,
         userName: data.userName,
         userEmail: data.userEmail,
         requestType: data.requestType === 'onboard' ? 'Onboarding' : 'Offboarding',
         rejectionReason: data.rejectionReason || 'No reason provided',
         approverName: data.approverName || 'An administrator',
-        organizationName: orgName,
-        requestsUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/lifecycle/requests`,
       };
 
-      const subject = this.replaceVariables(template.subject, variables);
-      const html = this.buildEmailHtml(this.replaceVariables(template.body, variables), variables);
-
-      return await this.sendEmail({
-        to: data.requesterEmail,
-        subject,
-        html,
-      });
+      return await this.queueNotification('request_rejected', data.requesterEmail, data.requestId, variables);
     } catch (error: any) {
       logger.error('Failed to send request rejected notification', { error: error.message });
       return false;
@@ -735,3 +707,27 @@ Best regards,
 }
 
 export default LifecycleNotificationService;
+
+// Lifecycle notifications are built at send time by this module, wherever they were queued.
+registerEmailIntent(LIFECYCLE_NOTIFICATION_PURPOSE, async (item) => {
+  const kind = String(item.inputs['kind'] ?? '');
+  const variables = item.inputs['variables'];
+  if (!NOTIFICATION_KINDS.has(kind) || !variables || typeof variables !== 'object') {
+    return { cancelled: 'This notification could not be read, so it was not sent.' };
+  }
+  const message = await new LifecycleNotificationService(item.organizationId).renderNotification(
+    kind as NotificationKind,
+    variables as Record<string, string>
+  );
+  const result = await sendEmail({
+    organizationId: item.organizationId,
+    to: item.toEmail,
+    subject: message.subject,
+    html: message.html,
+    purpose: LIFECYCLE_NOTIFICATION_PURPOSE,
+    queueItemId: item.id,
+  });
+  return result.success
+    ? { sent: true }
+    : { sent: false, code: result.error?.code ?? 'send-failed', message: result.error?.message ?? 'The email could not be sent.' };
+});
