@@ -33,7 +33,6 @@
   "components/navigation/ViewOnboarding.css": 3,
   "components/navigation/ViewSwitcher.css": 3,
   "components/OrgChartCard.css": 2,
-  "components/OrgChartList.css": 3,
   "components/PersonCard.css": 14,
   "components/PersonSlideOut.css": 18,
   "components/QuickAddUserSlideOut.css": 10,
