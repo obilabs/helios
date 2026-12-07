@@ -138,13 +138,6 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
-- **A restored person goes back into the org unit they were in.** Restoring a
-  deleted Google person put them in the top org unit whenever Helios held no
-  org unit for them, so they lost the settings their own unit applies. The
-  restore now uses the org unit recorded in the snapshot Helios takes just
-  before a deletion, then the one Helios holds, and the top unit only when
-  neither says. People restored before this build are not moved: check their
-  org unit in the person panel.
 - **`gw transfer all` in the Developer Console works again.** It sent a fixed
   list of application ids that included one for classic Google Sites, and
   Google refused the whole transfer with "[404] Application Id not found". It
@@ -168,6 +161,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   not been sent yet and why, instead of reporting it sent or failed; resetting
   a password then answers 202 rather than 200. An email that waits because
   email is not set up is not retried on its own: set up email, then press Retry.
+- **A restored person goes back into the org unit they were in.** Restoring a
+  deleted Google person put them in the top org unit whenever Helios held no
+  org unit for them, so they lost the settings their own unit applies. The
+  restore now uses the org unit recorded in the snapshot Helios takes just
+  before a deletion, then the one Helios holds, and the top unit only when
+  neither says. People restored before this build are not moved: check their
+  org unit in the person panel.
 - **Restore works for a person whose Google account was never deleted.** A
   person can be deleted in Helios while Google keeps the account: deleted with
   "keep" or "suspend", or marked deleted by an earlier build's sync. Restore
