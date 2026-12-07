@@ -180,6 +180,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   /organization/users/:id` still accepts the older `managerId`, and now passes
   the manager on to Google and Microsoft 365 under either name (it did so only
   for `managerId`).
+- **A group created on the Groups page shows in the list at once.** The
+  create succeeded in Google, but Helios then read Google's groups list, which
+  can take a few minutes to include a new group, so the group was missing
+  until a later "Sync Groups". Helios now adds the group from Google's answer
+  to the create. A sync also keeps a group added in the last 10 minutes even
+  if Google's list does not show it yet, so a group deleted in Google within
+  10 minutes of being added stays in the list until the next sync after that.
+  No migration.
 - **Signature tracking events older than the retention period are now
   removed.** The nightly job (3am) failed on every run and removed nothing.
   The first run after upgrading removes every signature tracking event older
@@ -187,6 +195,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   saved in the email tracking settings panel (an experimental feature). Open
   counts for dates before that period then read zero. Events inside the
   period are kept. No migration.
+- **Create Group offers a Helios-only group with rule-based membership.**
+  Rule-based (dynamic) membership is set on a group's Rules tab, which shows
+  only for groups that exist in Helios alone, and no screen could create one.
+  Create Group now has a "Helios only (rule-based membership)" choice: it needs
+  a name, no email address, and creates nothing in Google Workspace or
+  Microsoft 365. The new group opens with its Rules tab. Rules set the group's
+  members in Helios only; they do not change membership of any Google or
+  Microsoft 365 group. No migration.
 - **Signatures > Permissions opens.** The tab showed "Failed to fetch users"
   on every install. It now lists each active person with their signature
   level, shows the counts, and lets an admin grant, change and remove a level.

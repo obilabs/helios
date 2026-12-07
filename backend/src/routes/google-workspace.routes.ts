@@ -893,12 +893,15 @@ router.post('/groups', requireAdmin, [
     );
 
     if (result?.success) {
-      // The Groups page lists access_groups (local). Without this the new
-      // group exists in Google but is invisible in Helios until the next sync.
+      // The Groups page lists access_groups (local). Write the new group from
+      // Google's answer to the create: a full sync here read Google's groups
+      // list, which can take minutes to include a new group, so the group
+      // stayed missing until a later "Sync Groups".
       try {
-        await googleWorkspaceService.syncGroups(organizationId);
-      } catch (syncError: any) {
-        logger.warn('Group created in Google but local sync failed', { email, error: syncError?.message });
+        const localId = await googleWorkspaceService.recordCreatedGroup(organizationId, (result as any)?.data?.group ?? {});
+        if (localId && (result as any)?.data?.group) (result as any).data.group.localId = localId;
+      } catch (recordError: any) {
+        logger.warn('Group created in Google but not added to the local list', { email, error: recordError?.message });
       }
       const actor = auditActor(req);
       await securityAudit.log({
