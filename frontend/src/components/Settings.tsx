@@ -26,6 +26,7 @@ import type { LucideIcon } from 'lucide-react';
 import { authFetch } from '../config/api';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
+import { errorText } from '../lib/errorText';
 
 interface SettingsProps {
   organizationName: string;
@@ -210,7 +211,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
         setConfiguringModule('google-workspace');
         setShowModuleConfig(true);
       } else {
-        showError(`Failed to enable Google Workspace: ${data.error || 'Unknown error'}`);
+        showError(`Failed to enable Google Workspace: ${errorText(data.error, 'Unknown error')}`);
       }
     } catch (error: any) {
       showError(`Failed to enable Google Workspace: ${error.message}`);
@@ -729,14 +730,9 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                   <div className="form-hint">Used for SaaS integrations and user authentication</div>
                 </div>
 
-                <div className="form-group">
-                  <label>Organization Logo</label>
-                  <div className="logo-upload">
-                    <div className="logo-preview"><Building2 size={32} /></div>
-                    <button className="upload-btn">Upload Logo</button>
-                    <div className="form-hint">Recommended: 200x200px PNG or SVG</div>
-                  </div>
-                </div>
+                {/* An "Organization Logo" block sat here with an Upload Logo
+                    button connected to nothing: Helios does not store a logo.
+                    Removed rather than left as a control that does nothing. */}
               </div>
             </div>
             <LicenseLimitsSection />

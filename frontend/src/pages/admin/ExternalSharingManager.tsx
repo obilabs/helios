@@ -19,6 +19,7 @@ import {
 import { authFetch } from '../../config/api';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import './ExternalSharingManager.css';
+import { errorText } from '../../lib/errorText';
 
 // Types
 interface ExternalShare {
@@ -85,7 +86,7 @@ export const ExternalSharingManager: React.FC = () => {
       if (data.success) {
         setSummary(data.summary);
       } else {
-        setError(data.error || 'Failed to fetch summary');
+        setError(errorText(data.error, 'Failed to fetch summary'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to connect to server');
@@ -109,7 +110,7 @@ export const ExternalSharingManager: React.FC = () => {
         setSummary(data.summary);
         setSelectedShares(new Set());
       } else {
-        setError(data.error || 'Scan failed');
+        setError(errorText(data.error, 'Scan failed'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to connect to server');
@@ -186,7 +187,7 @@ export const ExternalSharingManager: React.FC = () => {
         );
         fetchSummary();
       } else {
-        setError(data.error || 'Failed to revoke access');
+        setError(errorText(data.error, 'Failed to revoke access'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to revoke access');
@@ -216,7 +217,7 @@ export const ExternalSharingManager: React.FC = () => {
         document.body.removeChild(a);
       } else {
         const data = await response.json();
-        setError(data.error || 'Export failed');
+        setError(errorText(data.error, 'Export failed'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to export report');

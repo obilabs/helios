@@ -90,6 +90,13 @@
 }
 
 /* Upload area */
+.asset-picker-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-gray-600);
+}
+
 .upload-area {
   padding: 16px 20px;
   border-bottom: 1px solid var(--color-gray-200);

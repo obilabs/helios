@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authFetch } from '../../config/api';
 import { googleSetupUntil } from '../../lib/googleSetup';
+import { errorText } from '../../lib/errorText';
 
 // Types
 export interface User {
@@ -110,12 +111,12 @@ async function fetchUsers(filters: UserFilters): Promise<User[]> {
       throw new Error('Session expired. Please log in again.');
     }
     const errorData = await safeParseJson(response, 'Failed to fetch users');
-    throw new Error(errorData.error || 'Failed to fetch users');
+    throw new Error(errorText(errorData.error, 'Failed to fetch users'));
   }
 
   const data = await safeParseJson(response, 'Failed to fetch users');
   if (!data.success) {
-    throw new Error(data.error || 'Failed to fetch users');
+    throw new Error(errorText(data.error, 'Failed to fetch users'));
   }
 
   // Transform API response to User type
@@ -243,7 +244,7 @@ async function updateUserStatus(userId: string, status: string): Promise<void> {
 
   if (!response.ok) {
     const data = await response.json();
-    throw new Error(data.error || 'Failed to update user status');
+    throw new Error(errorText(data.error, 'Failed to update user status'));
   }
 }
 
@@ -265,7 +266,7 @@ async function deleteUser(userId: string, googleAction?: GoogleDeleteAction): Pr
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || 'Failed to delete user');
+    throw new Error(errorText(data.error, 'Failed to delete user'));
   }
   return { message: data.message, google: data.data?.google ?? null };
 }

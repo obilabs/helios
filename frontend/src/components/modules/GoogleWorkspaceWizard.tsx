@@ -5,6 +5,7 @@ import { HelpWidget } from '../ai/HelpWidget';
 import { PermissionPicker } from './PermissionPicker';
 import { defaultSelection, delegationLink, enableApisLink, selectedApis, selectedScopes, selectionSummary, type PermissionFeature } from './googlePermissions';
 import './GoogleWorkspaceWizard.css';
+import { errorText } from '../../lib/errorText';
 
 interface DelegationInfo {
   /** Every permission Helios can use, grouped by the feature that needs it. */
@@ -217,7 +218,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
         // and the initial sync has started.
         setSetupComplete(true);
       } else {
-        setError(result.error || 'Failed to save configuration');
+        setError(errorText(result.error, 'Failed to save configuration'));
       }
     } catch (err) {
       setError('Failed to save configuration. Please try again.');

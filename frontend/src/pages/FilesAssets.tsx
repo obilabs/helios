@@ -24,6 +24,7 @@ import './FilesAssets.css';
 import { authFetch } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
+import { errorText } from '../lib/errorText';
 
 interface FilesAssetsProps {
   organizationId: string;
@@ -229,7 +230,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to setup storage');
+        throw new Error(errorText(data.error, 'Failed to setup storage'));
       }
 
       // Refresh status
@@ -263,7 +264,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to create folder');
+        throw new Error(errorText(data.error, 'Failed to create folder'));
       }
 
       setNewFolderName('');
@@ -290,7 +291,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Failed to delete asset');
+        throw new Error(errorText(data.error, 'Failed to delete asset'));
       }
 
       await fetchAssets(selectedFolder);
@@ -1044,7 +1045,7 @@ function UploadModal({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Upload failed');
+        throw new Error(errorText(data.error, 'Upload failed'));
       }
 
       onUploadComplete();

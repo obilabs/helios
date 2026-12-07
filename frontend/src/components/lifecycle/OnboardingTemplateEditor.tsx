@@ -24,6 +24,7 @@ import { authFetch } from '../../config/api';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css';
 import { GROUPS_LIST_PATH } from '../../config/apiPaths';
+import { errorText } from '../../lib/errorText';
 
 interface GoogleServices {
   gmail?: boolean;
@@ -253,7 +254,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Failed to save template');
+        throw new Error(errorText(data.error, 'Failed to save template'));
       }
 
       const data = await response.json();

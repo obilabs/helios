@@ -8,6 +8,7 @@ import { authFetch } from '../config/api';
 import { countPeople } from '../lib/orgChartList';
 import './OrgChart.css';
 import { useToast } from '../contexts/ToastContext';
+import { errorText } from '../lib/errorText';
 
 interface OrgNode {
   userId: string;
@@ -64,7 +65,7 @@ const OrgChart: React.FC = () => {
         const contentType = response.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
           const errorData = await response.json();
-          throw new Error(errorData.error || 'Failed to fetch organization chart');
+          throw new Error(errorText(errorData.error, 'Failed to fetch organization chart'));
         } else {
           throw new Error(`Server error: ${response.status} ${response.statusText}`);
         }
@@ -92,7 +93,7 @@ const OrgChart: React.FC = () => {
         }
         setExpandedNodes(nodesToExpand);
       } else {
-        throw new Error(result.error || 'Failed to load data');
+        throw new Error(errorText(result.error, 'Failed to load data'));
       }
     } catch (err) {
       let errorMessage = 'An error occurred while loading the organization chart';

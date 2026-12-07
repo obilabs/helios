@@ -4,6 +4,7 @@ import { Upload, UserPlus, Users, FileSpreadsheet, Trash2, AlertCircle, CheckCir
 import { authFetch } from '../config/api';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT, roleOptionsFor } from '../lib/userRoles';
 import './AddUser.css';
+import { errorText } from '../lib/errorText';
 
 type ViewMode = 'single' | 'bulk' | 'csv';
 type PasswordMethod = 'email_link' | 'admin_set';
@@ -432,7 +433,7 @@ export function AddUser() {
             successCount++;
           } else {
             failedCount++;
-            errorMessages.push(`${user.email}: ${data.error || 'Failed to create'}`);
+            errorMessages.push(`${user.email}: ${errorText(data.error, 'Failed to create')}`);
           }
         } catch (err: any) {
           failedCount++;
@@ -645,7 +646,7 @@ export function AddUser() {
       const data = await response.json();
 
       if (!data.success) {
-        throw new Error(data.error || `Failed to ${isEditMode ? 'update' : 'create'} user`);
+        throw new Error(errorText(data.error, `Failed to ${isEditMode ? 'update' : 'create'} user`));
       }
 
       // Check for partial success (e.g., user created but GW creation failed)

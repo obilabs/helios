@@ -29,6 +29,7 @@ import {
   CSV_MAX_BYTES,
   type CsvData,
 } from '../lib/consoleCsv';
+import { errorText } from '../lib/errorText';
 
 interface ConsoleOutput {
   type: 'command' | 'success' | 'error' | 'info';
@@ -1136,7 +1137,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('success', 'Sync completed successfully');
         addOutput('info', `  Users synced: ${result.data?.usersCreated || 0} created, ${result.data?.usersUpdated || 0} updated`);
       } else {
-        addOutput('error', `Sync failed: ${result.error || 'Unknown error'}`);
+        addOutput('error', `Sync failed: ${errorText(result.error, 'Unknown error')}`);
       }
     } catch (error: any) {
       addOutput('error', `Sync failed: ${error.message}`);
@@ -1204,7 +1205,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       const data = await response.json();
       if (!data.success) {
-        throw new Error(data.error || 'Failed to fetch 2FA status');
+        throw new Error(errorText(data.error, 'Failed to fetch 2FA status'));
       }
 
       const rawSummary = data.data?.summary || {};
@@ -1296,7 +1297,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         const data = await response.json();
         if (!data.success) {
-          throw new Error(data.error || 'Failed to fetch user tokens');
+          throw new Error(errorText(data.error, 'Failed to fetch user tokens'));
         }
 
         const tokens = (Array.isArray(data.data) ? data.data : data.data?.tokens || []).map((t: any) => ({
@@ -1336,7 +1337,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         const data = await response.json();
         if (!data.success) {
-          throw new Error(data.error || 'Failed to fetch OAuth apps');
+          throw new Error(errorText(data.error, 'Failed to fetch OAuth apps'));
         }
 
         const apps = (Array.isArray(data.data) ? data.data : data.data?.apps || []).map((a: any) => ({
@@ -1650,7 +1651,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       const data = await response.json();
       if (!data.success) {
-        throw new Error(data.error || 'Failed to fetch 2FA status');
+        throw new Error(errorText(data.error, 'Failed to fetch 2FA status'));
       }
 
       const status = data.data;
@@ -1708,7 +1709,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       const data = await response.json();
       if (!data.success) {
-        throw new Error(data.error || 'Failed to revoke token');
+        throw new Error(errorText(data.error, 'Failed to revoke token'));
       }
 
       addOutput('success', `✓ Successfully revoked token from ${email}`);

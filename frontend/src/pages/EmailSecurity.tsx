@@ -4,6 +4,7 @@ import './EmailSecurity.css';
 import { authFetch } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { groupCopies, searchSummary, type MatchRow, type JobRow } from '../lib/mailSearch';
+import { errorText } from '../lib/errorText';
 
 /**
  * Mail Search (D-083): find a named message in every mailbox, then move chosen
@@ -88,7 +89,7 @@ export const EmailSecurity: React.FC = () => {
         loadHistory();
       } else {
         if (data.code === 'scope_not_granted') loadStatus();
-        showError(data.error || 'The search could not be run.');
+        showError(errorText(data.error, 'The search could not be run.'));
       }
     } catch {
       showError('The search could not be run.');
@@ -102,7 +103,7 @@ export const EmailSecurity: React.FC = () => {
       const res = await authFetch(`/api/v1/email-security/searches/${id}`);
       const data = await res.json();
       if (data.success) show(data.data);
-      else showError(data.error || 'Could not load the search.');
+      else showError(errorText(data.error, 'Could not load the search.'));
     } catch {
       showError('Could not load the search.');
     }
@@ -142,7 +143,7 @@ export const EmailSecurity: React.FC = () => {
         setConfirm(null);
         setReason('');
       } else {
-        showError(data.error || 'Nothing was moved.');
+        showError(errorText(data.error, 'Nothing was moved.'));
       }
     } catch {
       showError('Nothing was moved.');

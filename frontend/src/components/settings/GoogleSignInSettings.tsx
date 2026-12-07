@@ -3,6 +3,7 @@ import { LogIn, ExternalLink, Copy, Check, Upload, Trash2, AlertTriangle, Loader
 import { authFetch } from '../../config/api';
 import { consoleLinks, signInSourceText, type GoogleSignInView } from '../../lib/googleSignIn';
 import './GoogleSignInSettings.css';
+import { errorText } from '../../lib/errorText';
 
 /**
  * Settings > Security > Sign in with Google (D-084). The admin creates an OAuth
@@ -25,7 +26,7 @@ export function GoogleSignInSettings() {
       const res = await authFetch('/api/v1/settings/google-sign-in');
       const data = await res.json();
       if (data.success) setView(data.data);
-      else setMessage({ kind: 'error', text: data.error || 'Could not load the Sign in with Google settings.' });
+      else setMessage({ kind: 'error', text: errorText(data.error, 'Could not load the Sign in with Google settings.') });
     } catch {
       setMessage({ kind: 'error', text: 'Could not load the Sign in with Google settings.' });
     }
@@ -51,7 +52,7 @@ export function GoogleSignInSettings() {
           ? { kind: 'warning', text: data.data.warning }
           : { kind: 'ok', text: `Saved ${file.name}. Sign in with Google is on: the sign-in page now shows the Google button.` });
       } else {
-        setMessage({ kind: 'error', text: data.error || 'The file could not be saved.' });
+        setMessage({ kind: 'error', text: errorText(data.error, 'The file could not be saved.') });
       }
     } catch {
       setMessage({ kind: 'error', text: 'The file could not be read or saved.' });
@@ -71,7 +72,7 @@ export function GoogleSignInSettings() {
         setView(data.data);
         setMessage({ kind: 'ok', text: data.data.on ? 'Removed from Settings. The client in the server settings is still in use.' : 'Removed. Sign in with Google is off; passwords still work.' });
       } else {
-        setMessage({ kind: 'error', text: data.error || 'The client could not be removed.' });
+        setMessage({ kind: 'error', text: errorText(data.error, 'The client could not be removed.') });
       }
     } finally {
       setBusy(false);

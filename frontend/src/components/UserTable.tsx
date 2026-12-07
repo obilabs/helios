@@ -51,7 +51,11 @@ import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup'
 import type { MenuAnchor } from '../lib/menuPlacement';
 import { restoreNotice as restoreNoticeFor } from '../lib/restoreNotice';
 import { AnchoredMenu } from './ui/AnchoredMenu';
+import { applyAdvancedFilters, hasAdvancedFilters } from '../lib/userFilters';
+import { canOffboard } from '../lib/rowActions';
+import type { FilterOptions } from './FilterPanel';
 import './UserTable.css';
+import { errorText } from '../lib/errorText';
 
 // Column helper for type-safe column definitions
 const columnHelper = createColumnHelper<User>();
@@ -63,6 +67,8 @@ interface UserTableProps {
   platformFilter?: string;
   purposeFilter?: string;
   searchQuery?: string;
+  /** The Advanced Filters panel's choices (department, role, dates, where the account lives). */
+  advancedFilters?: FilterOptions;
   onStatusCountsChange?: (counts: any) => void;
   onDepartmentsChange?: (departments: string[]) => void;
   onNavigate?: (page: string, params?: Record<string, string>) => void;
@@ -75,6 +81,7 @@ export function UserTable({
   platformFilter = 'all',
   purposeFilter = 'all',
   searchQuery = '',
+  advancedFilters,
   onStatusCountsChange,
   onDepartmentsChange,
   onNavigate,
@@ -182,9 +189,10 @@ export function UserTable({
 
   // Filter users by search query
   const filteredUsers = useMemo(() => {
-    if (!searchQuery) return users;
+    const listed = advancedFilters ? applyAdvancedFilters(users, advancedFilters) : users;
+    if (!searchQuery) return listed;
     const query = searchQuery.toLowerCase();
-    return users.filter(
+    return listed.filter(
       (user) =>
         user.firstName.toLowerCase().includes(query) ||
         user.lastName.toLowerCase().includes(query) ||
@@ -192,7 +200,7 @@ export function UserTable({
         user.department?.toLowerCase().includes(query) ||
         user.jobTitle?.toLowerCase().includes(query)
     );
-  }, [users, searchQuery]);
+  }, [users, searchQuery, advancedFilters]);
 
   // Get selected user IDs
   const selectedUserIds = useMemo(() => {
@@ -230,8 +238,8 @@ export function UserTable({
       const response = await authFetch(`/api/v1/organization/users/${target.id}/restore`, { method: 'PATCH' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) {
-        setRestoreError(data.error || 'Failed to restore user');
-        throw new Error(data.error || 'Failed to restore user');
+        setRestoreError(errorText(data.error, 'Failed to restore user'));
+        throw new Error(errorText(data.error, 'Failed to restore user'));
       }
       setRestoreDeletedUser(null);
       setRestoreError(null);
@@ -444,7 +452,7 @@ export function UserTable({
             </button>
           )}
 
-          {userType === 'staff' && user.status === 'active' && (
+          {canOffboard(user, userType) && (
             <button
               className="menu-item-warning"
               disabled={paused}
@@ -719,7 +727,7 @@ export function UserTable({
         emptyMessage={
           platformFilter !== 'all'
             ? `No users found with selected integration`
-            : statusFilter !== 'all'
+            : statusFilter !== 'all' || (advancedFilters && hasAdvancedFilters(advancedFilters))
               // A filtered view that happens to be empty is not a setup problem.
               // It used to tell admins to go connect Google Workspace, while
               // Google was connected, on a tab whose own count said 2.

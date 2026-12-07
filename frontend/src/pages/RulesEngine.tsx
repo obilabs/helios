@@ -29,6 +29,7 @@ import { authFetch } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './RulesEngine.css';
 import { useToast } from '../contexts/ToastContext';
+import { errorText } from '../lib/errorText';
 
 // Types
 interface NamedCondition {
@@ -236,7 +237,7 @@ const RulesEnginePage: React.FC = () => {
         setDeleteTarget(null);
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to delete');
+        showError(errorText(data.error, 'Failed to delete'));
       }
     } catch (error) {
       console.error('Error deleting:', error);

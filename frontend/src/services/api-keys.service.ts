@@ -4,6 +4,7 @@
  */
 
 import { apiPath, authFetch } from '../config/api';
+import { errorText } from '../lib/errorText';
 
 export interface ApiKey {
   id: string;
@@ -101,7 +102,7 @@ class ApiKeysService {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || result.error || 'Failed to create API key');
+      throw new Error(result.message || errorText(result.error, 'Failed to create API key'));
     }
 
     return result.data;
@@ -122,7 +123,7 @@ class ApiKeysService {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || result.error || 'Failed to fetch API keys');
+      throw new Error(result.message || errorText(result.error, 'Failed to fetch API keys'));
     }
 
     return result.data;
@@ -137,7 +138,7 @@ class ApiKeysService {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || result.error || 'Failed to fetch API key');
+      throw new Error(result.message || errorText(result.error, 'Failed to fetch API key'));
     }
 
     return result.data;
@@ -156,7 +157,7 @@ class ApiKeysService {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || result.error || 'Failed to update API key');
+      throw new Error(result.message || errorText(result.error, 'Failed to update API key'));
     }
   }
 
@@ -171,7 +172,7 @@ class ApiKeysService {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || result.error || 'Failed to revoke API key');
+      throw new Error(result.message || errorText(result.error, 'Failed to revoke API key'));
     }
   }
 
@@ -188,7 +189,7 @@ class ApiKeysService {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || result.error || 'Failed to renew API key');
+      throw new Error(result.message || errorText(result.error, 'Failed to renew API key'));
     }
 
     return result.data;
@@ -210,7 +211,7 @@ class ApiKeysService {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.message || result.error || 'Failed to fetch usage logs');
+      throw new Error(result.message || errorText(result.error, 'Failed to fetch usage logs'));
     }
 
     return result.data;

@@ -29,6 +29,12 @@ interface AssetPickerModalProps {
   title?: string;
   acceptedTypes?: string[]; // e.g., ['image/png', 'image/jpeg']
   category?: string; // Filter by category
+  /**
+   * Whether the person can add files. Adding to the organisation's files is
+   * for administrators (the server refuses anyone else), so for everyone else
+   * the Upload button is replaced by a line that says so.
+   */
+  canUpload?: boolean;
 }
 
 const API_BASE = '/api/v1';
@@ -40,6 +46,7 @@ export function AssetPickerModal({
   title = 'Select Asset',
   acceptedTypes,
   category,
+  canUpload = true,
 }: AssetPickerModalProps) {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -197,17 +204,25 @@ export function AssetPickerModal({
               onChange={e => setSearchQuery(e.target.value)}
             />
           </div>
-          <button
-            className="btn-secondary"
-            onClick={() => setShowUpload(!showUpload)}
-          >
-            <Upload size={16} />
-            Upload
-          </button>
+          {canUpload && (
+            <button
+              className="btn-secondary"
+              onClick={() => setShowUpload(!showUpload)}
+            >
+              <Upload size={16} />
+              Upload
+            </button>
+          )}
         </div>
 
+        {!canUpload && (
+          <p className="asset-picker-note">
+            Only an administrator can add files here. Choose one of the files below, or ask an administrator to add yours.
+          </p>
+        )}
+
         {/* Upload area */}
-        {showUpload && (
+        {canUpload && showUpload && (
           <div className="upload-area">
             <input
               type="file"

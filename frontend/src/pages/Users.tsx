@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { userKeys } from '../hooks/queries/useUsers';
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { UserPlus, ChevronDown, Download, RefreshCw, CheckCircle, PauseCircle, Trash2, FileSpreadsheet, FileJson, Filter } from 'lucide-react';
+import { UserPlus, ChevronDown, Download, RefreshCw, CheckCircle, FileSpreadsheet, FileJson, Filter } from 'lucide-react';
 import { UserTable } from '../components/UserTable';
 import { QuickAddUserSlideOut } from '../components/QuickAddUserSlideOut';
 import { FilterPanel } from '../components/FilterPanel';
@@ -28,7 +28,7 @@ type StatusFilter = 'all' | 'active' | 'pending' | 'suspended' | 'expired' | 'de
 type PlatformFilter = 'all' | 'local' | 'google_workspace' | 'microsoft_365';
 
 export function Users({ organizationId, onNavigate }: UsersProps) {
-  const { showError, showWarning } = useToast();
+  const { showError } = useToast();
   const queryClient = useQueryClient();
   // Get dynamic labels from context (allows customization like "People" instead of "Users")
   const userLabels = useEntityLabels(ENTITIES.USER);
@@ -200,19 +200,13 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
     }
   };
 
-  // Handle bulk actions
-  const handleBulkAction = async (action: 'activate' | 'suspend' | 'delete' | 'sync') => {
+  // Reload the list and its counts. Activate, suspend and delete for several
+  // people live on the bar that appears above the table once rows are ticked;
+  // this menu used to repeat them as three items that only showed a warning.
+  const handleRefreshList = () => {
     setShowActionsDropdown(false);
-
-    if (action === 'sync') {
-      // Refresh the user list
-      fetchCounts();
-      return;
-    }
-
-    // For bulk user actions, we'd need to get selected users from UserTable
-    // For now, show a message that selection is required
-    showWarning(`Please select users in the table to ${action} them.`);
+    fetchCounts();
+    queryClient.invalidateQueries({ queryKey: userKeys.all });
   };
 
   const getStatusTabs = () => {
@@ -288,13 +282,22 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
 
       {/* Actions Bar */}
       <div className="actions-bar">
-        <div className="add-user-dropdown" ref={addDropdownRef}>
+        {/* Guests and contacts are filed by the directory sync; nothing creates
+            one by hand. The button here used to read "Add Guest" / "Add Contact"
+            and open the staff forms, which created a regular member of staff. */}
+        {activeTab !== 'staff' && (
+          <p className="users-tab-note">
+            {activeTab === 'guests' ? 'Guests' : 'Contacts'} are filed here by the directory sync.
+            To add a member of staff, use the {userLabels.plural} tab.
+          </p>
+        )}
+        <div className="add-user-dropdown" ref={addDropdownRef} style={activeTab !== 'staff' ? { display: 'none' } : undefined}>
           <button
             className="btn-add-user-primary"
             onClick={() => setShowAddDropdown(!showAddDropdown)}
           >
             <UserPlus size={16} />
-            Add {activeTab === 'staff' ? userLabels.singular : activeTab === 'guests' ? 'Guest' : 'Contact'}
+            Add {userLabels.singular}
             <ChevronDown size={14} className={`dropdown-chevron ${showAddDropdown ? 'open' : ''}`} />
           </button>
           {showAddDropdown && (
@@ -466,23 +469,13 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
             </button>
             {showActionsDropdown && (
               <div className="filter-dropdown-menu">
-                <button className="filter-dropdown-item" onClick={() => handleBulkAction('sync')}>
+                <button className="filter-dropdown-item" onClick={handleRefreshList}>
                   <RefreshCw size={14} />
                   Refresh List
                 </button>
-                <div className="filter-dropdown-divider"></div>
-                <button className="filter-dropdown-item" onClick={() => handleBulkAction('activate')}>
-                  <CheckCircle size={14} />
-                  Activate Selected
-                </button>
-                <button className="filter-dropdown-item" onClick={() => handleBulkAction('suspend')}>
-                  <PauseCircle size={14} />
-                  Suspend Selected
-                </button>
-                <button className="filter-dropdown-item filter-dropdown-item-danger" onClick={() => handleBulkAction('delete')}>
-                  <Trash2 size={14} />
-                  Delete Selected
-                </button>
+                <div className="filter-dropdown-note">
+                  To activate, suspend or delete several people, tick their rows and use the bar above the table.
+                </div>
               </div>
             )}
           </div>
@@ -502,6 +495,7 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
           statusFilter={statusFilter}
           platformFilter={platformFilter}
           purposeFilter={activeTab === 'staff' ? purposeFilter : 'all'}
+          advancedFilters={advancedFilters}
           onStatusCountsChange={setStatusCounts}
           onDepartmentsChange={setDepartments}
           onNavigate={(page, params) => {

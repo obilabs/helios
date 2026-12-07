@@ -29,6 +29,8 @@ import { authFetch } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
+import { errorText } from '../lib/errorText';
+import { toCampaignView, campaignDates, campaignAudience, campaignActions, campaignStatusLabel, type CampaignView } from '../lib/campaignView';
 
 /** The Permissions tab grants roles nothing honours yet, so a release does not show it. */
 const DELEGATED_PERMISSIONS_FLAG = 'signatures.delegated_permissions';
@@ -53,26 +55,7 @@ interface SignatureTemplate {
   usage_count: number;
 }
 
-interface SignatureCampaign {
-  id: string;
-  name: string;
-  description: string;
-  template_id: string;
-  template_name: string;
-  target_type: 'all' | 'users' | 'groups' | 'departments' | 'org_units';
-  target_ids: string[];
-  priority: number;
-  status: 'draft' | 'pending_approval' | 'approved' | 'active' | 'paused' | 'completed' | 'cancelled';
-  start_date: string;
-  end_date: string;
-  created_at: string;
-  created_by_name: string;
-  approval_status?: string;
-  approved_by_name?: string;
-  approved_at?: string;
-  applied_count: number;
-  total_target_count: number;
-}
+type SignatureCampaign = CampaignView;
 
 interface TemplateFormData {
   name: string;
@@ -92,6 +75,7 @@ const Signatures: React.FC = () => {
   const [campaigns, setCampaigns] = useState<SignatureCampaign[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<SignatureTemplate | null>(null);
   const [editingCampaign, setEditingCampaign] = useState<SignatureCampaign | null>(null);
+  const [campaignDecision, setCampaignDecision] = useState<{ campaign: SignatureCampaign; kind: 'cancel' | 'delete' } | null>(null);
   const [analyticsCampaignId, setAnalyticsCampaignId] = useState<string | null>(null);
   const [showCampaignWizard, setShowCampaignWizard] = useState(false);
   const [showTemplateEditor, setShowTemplateEditor] = useState(false);
@@ -136,7 +120,7 @@ const Signatures: React.FC = () => {
       if (data.success) {
         setTemplates(data.data || []);
       } else {
-        setError(data.error || 'Failed to fetch templates');
+        setError(errorText(data.error, 'Failed to fetch templates'));
       }
     } catch (err) {
       console.error('Error fetching templates:', err);
@@ -150,12 +134,12 @@ const Signatures: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/signatures/campaigns');
+      const response = await authFetch('/api/signatures/campaigns?include_details=true');
       const data = await response.json();
       if (data.success) {
-        setCampaigns(data.data || []);
+        setCampaigns((data.data || []).map(toCampaignView));
       } else {
-        setError(data.error || 'Failed to fetch campaigns');
+        setError(errorText(data.error, 'Failed to fetch campaigns'));
       }
     } catch (err) {
       console.error('Error fetching campaigns:', err);
@@ -236,7 +220,7 @@ const Signatures: React.FC = () => {
         closeTemplateEditor();
         fetchTemplates();
       } else {
-        setError(data.error || 'Failed to save template');
+        setError(errorText(data.error, 'Failed to save template'));
       }
     } catch (err) {
       console.error('Error saving template:', err);
@@ -261,7 +245,7 @@ const Signatures: React.FC = () => {
       if (data.success) {
         fetchTemplates();
       } else {
-        setError(data.error || 'Failed to delete template');
+        setError(errorText(data.error, 'Failed to delete template'));
       }
     } catch (err) {
       console.error('Error deleting template:', err);
@@ -302,21 +286,46 @@ const Signatures: React.FC = () => {
     }
   };
 
-  const handleCampaignStatusChange = async (campaignId: string, newStatus: string) => {
+  // Launch, pause, resume and cancel are their own requests on the server.
+  // (The buttons used to PUT a status, including two the server does not
+  // have, and said nothing when that was refused.)
+  const runCampaignAction = async (campaignId: string, action: 'launch' | 'pause' | 'resume' | 'cancel') => {
+    const failed = `Could not ${action} the campaign`;
     try {
-      const response = await authFetch(`/api/signatures/campaigns/${campaignId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ status: newStatus }),
-      });
+      const response = await authFetch(`/api/signatures/campaigns/${campaignId}/${action}`, { method: 'POST' });
       const data = await response.json();
       if (data.success) {
+        showSuccess(typeof data.message === 'string' && data.message ? data.message : 'Campaign updated');
         fetchCampaigns();
+      } else {
+        showError(errorText(data.error, failed));
       }
     } catch (err) {
-      console.error('Error updating campaign status:', err);
+      console.error('Error updating campaign:', err);
+      showError(failed);
+    }
+  };
+
+  const confirmCampaignDecision = async () => {
+    if (!campaignDecision) return;
+    const { campaign, kind } = campaignDecision;
+    setCampaignDecision(null);
+    if (kind === 'cancel') {
+      await runCampaignAction(campaign.id, 'cancel');
+      return;
+    }
+    try {
+      const response = await authFetch(`/api/signatures/campaigns/${campaign.id}`, { method: 'DELETE' });
+      const data = await response.json();
+      if (data.success) {
+        showSuccess('Campaign deleted');
+        fetchCampaigns();
+      } else {
+        showError(errorText(data.error, 'Could not delete the campaign'));
+      }
+    } catch (err) {
+      console.error('Error deleting campaign:', err);
+      showError('Could not delete the campaign');
     }
   };
 
@@ -333,7 +342,7 @@ const Signatures: React.FC = () => {
         showSuccess(`Signature sync finished: ${r.successCount ?? 0} deployed, ${r.failureCount ?? 0} failed, ${r.skippedCount ?? 0} skipped`);
         fetchTemplates();
       } else {
-        showError(data.error || 'Sync not available');
+        showError(errorText(data.error, 'Sync not available'));
       }
     } catch (err) {
       console.error('Error initiating sync:', err);
@@ -344,9 +353,8 @@ const Signatures: React.FC = () => {
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
       case 'active': return 'badge-active';
-      case 'approved': return 'badge-approved';
+      case 'scheduled': return 'badge-pending';
       case 'draft': return 'badge-draft';
-      case 'pending_approval': return 'badge-pending';
       case 'paused': return 'badge-paused';
       case 'completed': return 'badge-completed';
       case 'cancelled': return 'badge-cancelled';
@@ -488,7 +496,7 @@ const Signatures: React.FC = () => {
               </div>
               <div className="stat-content">
                 <span className="stat-value">
-                  {campaigns.filter(c => c.status === 'approved' || c.status === 'pending_approval').length}
+                  {campaigns.filter(c => c.status === 'scheduled').length}
                 </span>
                 <span className="stat-label">Scheduled</span>
               </div>
@@ -554,11 +562,11 @@ const Signatures: React.FC = () => {
                     <div className="recent-info">
                       <span className="recent-name">{campaign.name}</span>
                       <span className="recent-meta">
-                        {campaign.template_name} &bull; {campaign.applied_count}/{campaign.total_target_count} users
+                        {campaign.templateName || 'No template'} &bull; {campaignAudience(campaign)}
                       </span>
                     </div>
                     <span className={`status-badge ${getStatusBadgeClass(campaign.status)}`}>
-                      {campaign.status.replace('_', ' ')}
+                      {campaignStatusLabel(campaign.status)}
                     </span>
                   </div>
                 ))}
@@ -717,8 +725,7 @@ const Signatures: React.FC = () => {
               <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
                 <option value="all">All Status</option>
                 <option value="draft">Draft</option>
-                <option value="pending_approval">Pending Approval</option>
-                <option value="approved">Approved</option>
+                <option value="scheduled">Scheduled</option>
                 <option value="active">Active</option>
                 <option value="paused">Paused</option>
                 <option value="completed">Completed</option>
@@ -749,69 +756,58 @@ const Signatures: React.FC = () => {
                       <p>{campaign.description}</p>
                     </div>
                     <span className={`status-badge ${getStatusBadgeClass(campaign.status)}`}>
-                      {campaign.status.replace('_', ' ')}
+                      {campaignStatusLabel(campaign.status)}
                     </span>
                   </div>
                   <div className="campaign-details">
                     <div className="detail-group">
                       <span className="detail-label">Template:</span>
-                      <span className="detail-value">{campaign.template_name}</span>
+                      <span className="detail-value">{campaign.templateName || 'No template'}</span>
                     </div>
                     <div className="detail-group">
-                      <span className="detail-label">Target:</span>
-                      <span className="detail-value">{campaign.target_type}</span>
+                      <span className="detail-label">Applies to:</span>
+                      <span className="detail-value">{campaignAudience(campaign)}</span>
                     </div>
                     <div className="detail-group">
-                      <span className="detail-label">Duration:</span>
-                      <span className="detail-value">
-                        {new Date(campaign.start_date).toLocaleDateString()} - {new Date(campaign.end_date).toLocaleDateString()}
-                      </span>
+                      <span className="detail-label">Dates:</span>
+                      <span className="detail-value">{campaignDates(campaign)}</span>
                     </div>
                     <div className="detail-group">
-                      <span className="detail-label">Progress:</span>
-                      <div className="progress-bar">
-                        <div
-                          className="progress-fill"
-                          style={{width: `${campaign.total_target_count ? (campaign.applied_count / campaign.total_target_count) * 100 : 0}%`}}
-                        />
-                      </div>
-                      <span className="detail-value">{campaign.applied_count}/{campaign.total_target_count}</span>
+                      <span className="detail-label">People reached:</span>
+                      <span className="detail-value">{campaign.enrolledCount}</span>
                     </div>
                   </div>
                   <div className="campaign-actions">
-                    {campaign.status === 'draft' && (
-                      <button
-                        className="btn-secondary"
-                        onClick={() => handleCampaignStatusChange(campaign.id, 'pending_approval')}
-                      >
-                        Submit for Approval
-                      </button>
-                    )}
-                    {campaign.status === 'approved' && (
-                      <button
-                        className="btn-primary"
-                        onClick={() => handleCampaignStatusChange(campaign.id, 'active')}
-                      >
+                    {campaignActions(campaign.status).launch && (
+                      <button className="btn-primary" onClick={() => runCampaignAction(campaign.id, 'launch')}>
                         <Play size={16} />
-                        Activate
+                        Launch
                       </button>
                     )}
-                    {campaign.status === 'active' && (
-                      <button
-                        className="btn-secondary"
-                        onClick={() => handleCampaignStatusChange(campaign.id, 'paused')}
-                      >
+                    {campaignActions(campaign.status).pause && (
+                      <button className="btn-secondary" onClick={() => runCampaignAction(campaign.id, 'pause')}>
                         <Pause size={16} />
                         Pause
                       </button>
                     )}
-                    {campaign.status === 'paused' && (
-                      <button
-                        className="btn-primary"
-                        onClick={() => handleCampaignStatusChange(campaign.id, 'active')}
-                      >
+                    {campaignActions(campaign.status).resume && (
+                      <button className="btn-primary" onClick={() => runCampaignAction(campaign.id, 'resume')}>
                         <Play size={16} />
                         Resume
+                      </button>
+                    )}
+                    {campaignActions(campaign.status).cancel && (
+                      <button className="btn-secondary" onClick={() => setCampaignDecision({ campaign, kind: 'cancel' })}>
+                        Cancel campaign
+                      </button>
+                    )}
+                    {campaignActions(campaign.status).remove && (
+                      <button
+                        className="btn-icon danger"
+                        onClick={() => setCampaignDecision({ campaign, kind: 'delete' })}
+                        title="Delete campaign"
+                      >
+                        <Trash2 size={16} />
                       </button>
                     )}
                     <button
@@ -869,18 +865,18 @@ const Signatures: React.FC = () => {
                       <div className="card-header">
                         <h3>{campaign.name}</h3>
                         <span className={`status-badge ${getStatusBadgeClass(campaign.status)}`}>
-                          {campaign.status.replace('_', ' ')}
+                          {campaignStatusLabel(campaign.status)}
                         </span>
                       </div>
                       <p className="card-description">{campaign.description || 'No description'}</p>
                       <div className="card-meta">
                         <span>
                           <Clock size={14} />
-                          {new Date(campaign.start_date).toLocaleDateString()} - {new Date(campaign.end_date).toLocaleDateString()}
+                          {campaignDates(campaign)}
                         </span>
                         <span>
                           <Users size={14} />
-                          {campaign.applied_count}/{campaign.total_target_count} users
+                          {campaign.enrolledCount} reached
                         </span>
                       </div>
                       <button className="btn-view-analytics">
@@ -1038,9 +1034,15 @@ const Signatures: React.FC = () => {
             id: editingCampaign.id,
             name: editingCampaign.name,
             description: editingCampaign.description,
-            template_id: editingCampaign.template_id,
-            start_date: editingCampaign.start_date,
-            end_date: editingCampaign.end_date,
+            template_id: editingCampaign.templateId,
+            banner_url: editingCampaign.bannerUrl,
+            banner_link: editingCampaign.bannerLink,
+            banner_alt_text: editingCampaign.bannerAltText,
+            start_date: editingCampaign.startDate ?? '',
+            end_date: editingCampaign.endDate ?? '',
+            timezone: editingCampaign.timezone,
+            tracking_enabled: editingCampaign.trackingEnabled,
+            auto_revert: editingCampaign.autoRevert,
             status: editingCampaign.status,
           } : undefined}
           preselectedTemplateId={selectedTemplate?.id}
@@ -1057,6 +1059,22 @@ const Signatures: React.FC = () => {
           }}
         />
       )}
+
+      {/* Cancel or delete a campaign */}
+      <ConfirmDialog
+        isOpen={campaignDecision !== null}
+        title={campaignDecision?.kind === 'cancel' ? 'Cancel Campaign' : 'Delete Campaign'}
+        message={
+          campaignDecision?.kind === 'cancel'
+            ? `Cancel "${campaignDecision.campaign.name}"? It stops applying to people's signatures and cannot be started again.`
+            : `Delete "${campaignDecision?.campaign.name ?? ''}"? This cannot be undone.`
+        }
+        variant="danger"
+        confirmText={campaignDecision?.kind === 'cancel' ? 'Cancel campaign' : 'Delete'}
+        cancelText={campaignDecision?.kind === 'cancel' ? 'Keep it' : 'Cancel'}
+        onConfirm={confirmCampaignDecision}
+        onCancel={() => setCampaignDecision(null)}
+      />
 
       {/* Delete Template Confirmation */}
       <ConfirmDialog

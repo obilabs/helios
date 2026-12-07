@@ -3,6 +3,7 @@ import { X, UserPlus, Loader2, CheckCircle, AlertCircle, ChevronDown, ChevronRig
 import { authFetch } from '../config/api';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT } from '../lib/userRoles';
 import './QuickAddUserSlideOut.css';
+import { errorText } from '../lib/errorText';
 
 interface QuickAddUserSlideOutProps {
     organizationId?: string;
@@ -266,7 +267,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             } else {
                 setSubmitResult({
                     success: false,
-                    message: data.error || 'Failed to create user'
+                    message: errorText(data.error, 'Failed to create user')
                 });
             }
         } catch (error: any) {

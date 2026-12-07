@@ -28,6 +28,7 @@ import {
 import { authFetch } from '../../config/api';
 import './UserSignatureStatus.css';
 import { signatureResyncPath } from '../../config/apiPaths';
+import { errorText } from '../../lib/errorText';
 
 type AssignmentSource = 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization' | null;
 type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipped';
@@ -154,7 +155,7 @@ const UserSignatureStatus: React.FC<UserSignatureStatusProps> = ({
         await fetchStatus();
         onSyncComplete?.();
       } else {
-        setError(data.error || 'Sync failed');
+        setError(errorText(data.error, 'Sync failed'));
       }
     } catch (err) {
       console.error('Error syncing signature:', err);

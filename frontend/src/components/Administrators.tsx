@@ -4,6 +4,7 @@ import { authFetch } from '../config/api';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import './Administrators.css';
 import { useToast } from '../contexts/ToastContext';
+import { errorText } from '../lib/errorText';
 
 interface Admin {
   id: string;
@@ -91,7 +92,7 @@ export function Administrators() {
         setSelectedUserId('');
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to promote user');
+        showError(errorText(data.error, 'Failed to promote user'));
       }
     } catch (err) {
       console.error('Failed to promote user:', err);
@@ -117,7 +118,7 @@ export function Administrators() {
         await fetchUsers();
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to demote administrator');
+        showError(errorText(data.error, 'Failed to demote administrator'));
       }
     } catch (err) {
       console.error('Failed to demote admin:', err);

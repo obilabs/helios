@@ -36,6 +36,7 @@ import {
 import { authFetch } from '../../config/api';
 import './CampaignEditor.css';
 import { ASSET_UPLOAD_PATH } from '../../config/apiPaths';
+import { errorText } from '../../lib/errorText';
 
 interface SignatureTemplate {
   id: string;
@@ -315,7 +316,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
       if (data.success) {
         setFormData(prev => ({ ...prev, banner_url: data.data.publicUrl }));
       } else {
-        setError(data.error || 'Failed to upload banner');
+        setError(errorText(data.error, 'Failed to upload banner'));
       }
     } catch (err) {
       console.error('Error uploading banner:', err);
@@ -417,7 +418,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
         onSave();
       } else {
-        setError(data.error || 'Failed to save campaign');
+        setError(errorText(data.error, 'Failed to save campaign'));
       }
     } catch (err) {
       console.error('Error saving campaign:', err);
@@ -456,7 +457,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
       const data = await response.json();
       if (!data.success) {
-        setError(data.error || 'Failed to save campaign');
+        setError(errorText(data.error, 'Failed to save campaign'));
         return;
       }
 
@@ -484,7 +485,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
       if (launchData.success) {
         onSave();
       } else {
-        setError(launchData.error || 'Failed to launch campaign');
+        setError(errorText(launchData.error, 'Failed to launch campaign'));
       }
     } catch (err) {
       console.error('Error launching campaign:', err);

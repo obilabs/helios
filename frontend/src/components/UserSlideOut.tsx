@@ -16,6 +16,7 @@ import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup'
 import { changedProfileFields, managerDisplay, managerLabel, managerOptions } from '../lib/personProfile';
 import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
 import { restoreNotice } from '../lib/restoreNotice';
+import { errorText } from '../lib/errorText';
 
 interface User {
   id: string;
@@ -141,7 +142,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       ]);
       const mineData = await mine.json().catch(() => ({}));
       if (!mine.ok || !mineData.success) {
-        setGLicenseError(mineData.error || 'Could not read the licence from Google');
+        setGLicenseError(errorText(mineData.error, 'Could not read the licence from Google'));
         setGLicenses([]);
       } else {
         setGLicenses(mineData.data?.licenses || []);
@@ -165,7 +166,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         body: JSON.stringify({ skuId: gSkuChoice }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) throw new Error(data.error || 'Failed to change the licence');
+      if (!response.ok || !data.success) throw new Error(errorText(data.error, 'Failed to change the licence'));
       showSuccess(data.data?.action === 'unchanged' ? 'Licence already assigned' : 'Google licence updated');
       setGSkuChoice('');
       fetchGoogleLicense();
@@ -185,7 +186,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         { method: 'DELETE' }
       );
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) throw new Error(data.error || 'Failed to remove the licence');
+      if (!response.ok || !data.success) throw new Error(errorText(data.error, 'Failed to remove the licence'));
       showSuccess('Google licence removed');
       fetchGoogleLicense();
       onUserUpdated?.();
@@ -391,7 +392,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         }
       } else {
         const err = await response.json().catch(() => ({}));
-        showError(err.error || 'Failed to load email settings');
+        showError(errorText(err.error, 'Failed to load email settings'));
       }
 
       // Staff list for the delegate picker (delegates must be in the same
@@ -462,7 +463,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) {
-      throw new Error(data.error || 'Request failed');
+      throw new Error(errorText(data.error, 'Request failed'));
     }
     return (data.data?.results || {}) as {
       forwarding?: { success: boolean; error?: string };
@@ -481,7 +482,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       const results = await postEmailSettings({ addDelegates: [delegate] });
       const outcome = results.delegatesAdded?.[0];
       if (outcome && !outcome.success) {
-        throw new Error(outcome.error || 'Google rejected the delegate');
+        throw new Error(errorText(outcome.error, 'Google rejected the delegate'));
       }
       showSuccess(`Added ${delegate} as delegate`);
       setNewDelegateEmail('');
@@ -499,7 +500,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       const results = await postEmailSettings({ removeDelegates: [delegateEmail] });
       const outcome = results.delegatesRemoved?.[0];
       if (outcome && !outcome.success) {
-        throw new Error(outcome.error || 'Google rejected the removal');
+        throw new Error(errorText(outcome.error, 'Google rejected the removal'));
       }
       showSuccess(`Removed ${delegateEmail} as delegate`);
       fetchEmailSettings();
@@ -523,7 +524,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         forwarding: { enabled: true, forwardTo: target, disposition: forwardingDisposition },
       });
       if (results.forwarding && !results.forwarding.success) {
-        throw new Error(results.forwarding.error || 'Google rejected the forwarding change');
+        throw new Error(errorText(results.forwarding.error, 'Google rejected the forwarding change'));
       }
       showSuccess(`Forwarding enabled to ${target}`);
       setShowForwardingModal(false);
@@ -541,7 +542,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     try {
       const results = await postEmailSettings({ forwarding: { enabled: false } });
       if (results.forwarding && !results.forwarding.success) {
-        throw new Error(results.forwarding.error || 'Google rejected the change');
+        throw new Error(errorText(results.forwarding.error, 'Google rejected the change'));
       }
       showSuccess('Forwarding disabled');
       fetchEmailSettings();
@@ -579,7 +580,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         onUserUpdated?.();
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to update user');
+        showError(errorText(data.error, 'Failed to update user'));
       }
     } catch (error: any) {
       showError(error.message || 'Failed to update user');
@@ -619,7 +620,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         onUserUpdated?.();
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to update status');
+        showError(errorText(data.error, 'Failed to update status'));
       }
     } catch (error: any) {
       showError(error.message || 'Failed to update status');
@@ -643,7 +644,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       } else if (response.ok && data.success) {
         showSuccess(data.message || 'Reset link sent');
       } else {
-        showError(data.error || 'The reset link could not be sent');
+        showError(errorText(data.error, 'The reset link could not be sent'));
       }
     } catch (error: any) {
       showError(error.message || 'Network error');
@@ -669,7 +670,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         }
       } else {
         const data = await response.json();
-        setInitialPasswordError(data.error || 'No initial password stored for this user');
+        setInitialPasswordError(errorText(data.error, 'No initial password stored for this user'));
       }
     } catch (error: any) {
       setInitialPasswordError('Failed to retrieve initial password');
@@ -734,7 +735,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         showSuccess('User created in Google Workspace successfully');
         onUserUpdated?.();
       } else {
-        showError(data.error || 'Failed to create user in Google Workspace');
+        showError(errorText(data.error, 'Failed to create user in Google Workspace'));
       }
     } catch (error: any) {
       showError(error.message || 'Failed to create user in Google Workspace');
@@ -766,7 +767,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         onClose();
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to delete user');
+        showError(errorText(data.error, 'Failed to delete user'));
       }
     } catch (error: any) {
       showError(error.message || 'Failed to delete user');
@@ -795,7 +796,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         onClose();
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to restore user');
+        showError(errorText(data.error, 'Failed to restore user'));
       }
     } catch (error: any) {
       showError(error.message || 'Failed to restore user');
@@ -834,7 +835,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
           } else {
             const data = await response.json();
             const groupName = availableGroups.find(g => g.id === groupId)?.name || groupId;
-            errors.push(`${groupName}: ${data.error || 'Failed'}`);
+            errors.push(`${groupName}: ${errorText(data.error, 'Failed')}`);
           }
         } catch (error: any) {
           const groupName = availableGroups.find(g => g.id === groupId)?.name || groupId;
@@ -886,7 +887,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         await fetchUserGroups();
       } else {
         const data = await response.json();
-        showError(data.error || 'Failed to remove user from group');
+        showError(errorText(data.error, 'Failed to remove user from group'));
       }
     } catch (error: any) {
       showError(error.message || 'Failed to remove user from group');

@@ -35,6 +35,7 @@ import {
   isPasskeySupported,
 } from '../lib/auth-client';
 import './UserSettings.css';
+import { errorText } from '../lib/errorText';
 
 interface UserSettingsProps {
   organizationId: string;
@@ -229,7 +230,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
         setTotpUri(result.totpUri);
         setBackupCodes(result.backupCodes || []);
       } else {
-        setTwoFactorError(result.error || 'Failed to start 2FA setup');
+        setTwoFactorError(errorText(result.error, 'Failed to start 2FA setup'));
       }
     } catch (error: any) {
       setTwoFactorError(error.message || 'Failed to start 2FA setup');
@@ -250,7 +251,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
         setTwoFactorStep('backup');
         setTwoFactorEnabled(true);
       } else {
-        setTwoFactorError(result.error || 'Invalid verification code');
+        setTwoFactorError(errorText(result.error, 'Invalid verification code'));
       }
     } catch (error: any) {
       setTwoFactorError(error.message || 'Verification failed');
@@ -273,7 +274,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
         setDisablePassword('');
         setTwoFactorStep('setup');
       } else {
-        setTwoFactorError(result.error || 'Failed to disable 2FA');
+        setTwoFactorError(errorText(result.error, 'Failed to disable 2FA'));
       }
     } catch (error: any) {
       setTwoFactorError(error.message || 'Failed to disable 2FA');
@@ -318,7 +319,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
         setShowPasskeyModal(false);
         setPasskeyName('');
       } else {
-        setPasskeyError(result.error || 'Failed to register passkey');
+        setPasskeyError(errorText(result.error, 'Failed to register passkey'));
       }
     } catch (error: any) {
       setPasskeyError(error.message || 'Failed to register passkey');
@@ -419,7 +420,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
           setPasswordSuccess(false);
         }, 2000);
       } else {
-        setPasswordError(data.error || 'Failed to change password');
+        setPasswordError(errorText(data.error, 'Failed to change password'));
       }
     } catch (error) {
       setPasswordError('An error occurred. Please try again.');

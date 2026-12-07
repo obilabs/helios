@@ -34,6 +34,7 @@ import {
   welcomeEmailPlan,
   type WelcomeEmailOutcome,
 } from '../lib/welcomeEmailNotice';
+import { errorText } from '../lib/errorText';
 
 interface OnboardingTemplate {
   id: string;
@@ -284,7 +285,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to create user');
+        throw new Error(errorText(data.error, 'Failed to create user'));
       }
 
       // What happened to the welcome email, as the server reports it. Absent

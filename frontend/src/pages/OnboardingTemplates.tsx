@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import './OnboardingTemplates.css';
 import { authFetch } from '../config/api';
+import { errorText } from '../lib/errorText';
 
 interface OnboardingTemplate {
   id: string;
@@ -80,7 +81,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
       if (data.success) {
         setTemplates(data.data || []);
       } else {
-        throw new Error(data.error || 'Failed to fetch templates');
+        throw new Error(errorText(data.error, 'Failed to fetch templates'));
       }
     } catch (err: any) {
       console.error('Error fetching templates:', err);

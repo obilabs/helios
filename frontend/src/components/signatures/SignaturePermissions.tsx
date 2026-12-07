@@ -23,6 +23,7 @@ import {
 import { authFetch } from '../../config/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './SignaturePermissions.css';
+import { errorText } from '../../lib/errorText';
 
 // Permission level type
 type PermissionLevel = 'admin' | 'designer' | 'campaign_manager' | 'helpdesk' | 'viewer';
@@ -178,7 +179,7 @@ const SignaturePermissions: React.FC = () => {
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error?.message || data.error || 'Failed to save permission');
+        throw new Error(data.error?.message || errorText(data.error, 'Failed to save permission'));
       }
 
       // Refresh data
@@ -209,7 +210,7 @@ const SignaturePermissions: React.FC = () => {
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error?.message || data.error || 'Failed to revoke permission');
+        throw new Error(data.error?.message || errorText(data.error, 'Failed to revoke permission'));
       }
 
       await fetchData();

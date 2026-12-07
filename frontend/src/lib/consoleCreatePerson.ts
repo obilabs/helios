@@ -1,3 +1,4 @@
+import { errorText } from './errorText';
 /**
  * Creating a person from the Developer Console.
  *
@@ -62,7 +63,7 @@ export async function createPersonFromConsole(api: ConsoleApi, p: NewPerson, out
       out('success', '  ✓ Created in Helios');
       return { created: true, platforms: p.inGoogle ? ['Helios', 'Google Workspace'] : ['Helios'] };
     }
-    message = result?.error || 'Unknown error';
+    message = errorText(result?.error, 'Unknown error');
   } catch (error: any) {
     message = error?.message || 'Unknown error';
   }

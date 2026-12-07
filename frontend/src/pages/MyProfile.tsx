@@ -18,9 +18,11 @@ import './MyProfile.css';
 
 interface MyProfileProps {
   organizationId: string; // Reserved for future org-specific settings
+  /** Administrators can add a photo to the organisation's files; others choose from what is there. */
+  isAdmin?: boolean;
 }
 
-export function MyProfile({ organizationId: _organizationId }: MyProfileProps) {
+export function MyProfile({ organizationId: _organizationId, isAdmin = false }: MyProfileProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [profileData, setProfileData] = useState<ProfileData | null>(null);
@@ -799,6 +801,7 @@ export function MyProfile({ organizationId: _organizationId }: MyProfileProps) {
         title="Choose Profile Photo"
         acceptedTypes={['image/*']}
         category="profiles"
+        canUpload={isAdmin}
       />
 
       {/* Delete Fun Fact Confirmation */}

@@ -31,6 +31,7 @@ import { authFetch } from '../../config/api';
 
 type AIRole = 'viewer' | 'operator' | 'admin';
 import './AISettings.css';
+import { errorText } from '../../lib/errorText';
 
 interface MCPToolsConfig {
   help: boolean;
@@ -688,7 +689,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
               ) : (
                 <>
                   <XCircle size={16} />
-                  <span>{testResult.result.error || 'Connection failed'}</span>
+                  <span>{errorText(testResult.result.error, 'Connection failed')}</span>
                 </>
               )}
             </div>
@@ -802,7 +803,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
                   ) : (
                     <>
                       <XCircle size={16} />
-                      <span>{testResult.result.error || 'Connection failed'}</span>
+                      <span>{errorText(testResult.result.error, 'Connection failed')}</span>
                     </>
                   )}
                 </div>
