@@ -165,6 +165,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   /organization/users/:id` still accepts the older `managerId`, and now passes
   the manager on to Google and Microsoft 365 under either name (it did so only
   for `managerId`).
+- **A group created on the Groups page shows in the list at once.** The
+  create succeeded in Google, but Helios then read Google's groups list, which
+  can take a few minutes to include a new group, so the group was missing
+  until a later "Sync Groups". Helios now adds the group from Google's answer
+  to the create. A sync also keeps a group added in the last 10 minutes even
+  if Google's list does not show it yet, so a group deleted in Google within
+  10 minutes of being added stays in the list until the next sync after that.
+  No migration.
 - **Signature tracking events older than the retention period are now
   removed.** The nightly job (3am) failed on every run and removed nothing.
   The first run after upgrading removes every signature tracking event older

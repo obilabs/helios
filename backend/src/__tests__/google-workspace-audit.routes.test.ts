@@ -48,6 +48,8 @@ const gw = {
   addGroupMember: jest.fn(async () => ({ success: true })),
   removeGroupMember: jest.fn(async () => ({ success: true })),
   createGroup: jest.fn(async () => ({ success: true, data: { id: 'grp-1' } })),
+  recordCreatedGroup: jest.fn(async (..._args: any[]) => 'local-grp-1'),
+  syncGroups: jest.fn(async (..._args: any[]) => ({ success: true })),
   updateGroup: jest.fn(async () => ({ success: true })),
   createUser: jest.fn(async () => ({ success: true, userId: 'gw-user-1' })),
   getSetupStatus: jest.fn(async () => ({ isConfigured: true })),
@@ -152,6 +154,23 @@ describe('google-workspace REST mutations write the audit trail', () => {
     expect(entry).toBeTruthy();
     expect(entry.targetType).toBe('group');
     expect(entry.organizationId).toBe(ORG_ID);
+  });
+
+  // On a real tenant the create returned 200 but the group stayed missing from
+  // the Groups page for about 3 minutes: the route synced from Google's groups
+  // list, which did not include the new group yet.
+  it("POST /gw/groups adds the new group to the local list from Google's create answer, with no list sync", async () => {
+    const created = { id: 'g-new', email: 'team@corp.test', name: 'Team', description: 'Team mail' };
+    gw.createGroup.mockResolvedValueOnce({ success: true, data: { group: created } } as any);
+
+    const res = await request(buildApp())
+      .post('/gw/groups')
+      .send({ organizationId: ORG_ID, email: 'team@corp.test', name: 'Team', description: 'Team mail' });
+
+    expect(res.status).toBe(200);
+    expect(gw.recordCreatedGroup).toHaveBeenCalledWith(ORG_ID, created);
+    expect(gw.syncGroups).not.toHaveBeenCalled();
+    expect(res.body.data.group.localId).toBe('local-grp-1');
   });
 
   it('PATCH /gw/groups/:groupId audits group update', async () => {

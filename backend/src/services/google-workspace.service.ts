@@ -1352,6 +1352,44 @@ export class GoogleWorkspaceService {
   /**
    * Sync groups from Google Workspace to database
    */
+  /**
+   * Add a group just created in Google to the local group list, from Google's
+   * own answer to the create call.
+   *
+   * The Groups page lists access_groups. Google's groups list can take minutes
+   * to include a new group (seen on a real tenant: about 3 minutes), so a sync
+   * straight after the create left the group missing. The create answer is
+   * consistent, so the group is written from it. Keyed on Google's id, the
+   * same way syncGroups writes it, so a later sync updates this row in place.
+   * Returns the Helios id of the row.
+   */
+  async recordCreatedGroup(
+    organizationId: string,
+    group: { id?: string | null; email?: string | null; name?: string | null; description?: string | null },
+  ): Promise<string | null> {
+    if (!group?.id) return null;
+    const result = await db.query(`
+      INSERT INTO access_groups
+      (organization_id, name, email, description, platform, group_type, external_id, synced_at, metadata)
+      VALUES ($1, $2, $3, $4, 'google_workspace', 'google_group', $5, NOW(), $6)
+      ON CONFLICT (organization_id, platform, external_id) DO UPDATE SET
+        name = EXCLUDED.name,
+        email = EXCLUDED.email,
+        description = EXCLUDED.description,
+        synced_at = NOW(),
+        updated_at = NOW()
+      RETURNING id
+    `, [
+      organizationId,
+      group.name || group.email || group.id,
+      group.email || null,
+      group.description || '',
+      group.id,
+      JSON.stringify({ directMembersCount: 0, adminCreated: true }),
+    ]);
+    return result.rows[0]?.id ?? null;
+  }
+
   async syncGroups(organizationId: string): Promise<any> {
     try {
       // Fetch groups from Google
@@ -1481,11 +1519,15 @@ export class GoogleWorkspaceService {
           }
         }
 
-        // Remove only the groups that no longer exist in Google.
+        // Remove only the groups that no longer exist in Google. A group added
+        // in the last 10 minutes is kept even when the list leaves it out:
+        // Google's groups list can take minutes to include a group just
+        // created, and removing it then hid a group Helios had just made.
         await db.query(
           `DELETE FROM access_groups
             WHERE organization_id = $1 AND platform = 'google_workspace'
-              AND NOT (external_id = ANY($2::text[]))`,
+              AND NOT (external_id = ANY($2::text[]))
+              AND created_at < NOW() - INTERVAL '10 minutes'`,
           [organizationId, syncedExternalIds]
         );
 
