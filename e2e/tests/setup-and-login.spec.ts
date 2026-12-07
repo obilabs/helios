@@ -309,4 +309,49 @@ test.describe('First-run: setup wizard and login form', () => {
     expect((await other.cookies()).find((c) => /helios\.session_token/.test(c.name)), 'session cookie').toBeTruthy();
     await other.close();
   });
+
+  // Rule-based (dynamic) membership lives on a group's Rules tab, which shows
+  // only for Helios-only groups. Until Create Group offered a Helios-only choice,
+  // no screen could reach it.
+  test('an admin creates a Helios-only group from Create Group and reaches its Rules tab', async ({
+    page,
+    context,
+  }) => {
+    // The sign-in library allows a few sign-in attempts per address in a short
+    // window, and the tests above have just used them from this one address.
+    await page.waitForTimeout(11_000);
+    await context.clearCookies();
+    await signInViaForm(page);
+
+    await page.goto('/admin/groups');
+    await page.getByRole('button', { name: 'Create Group' }).click();
+    await page.getByTestId('create-group-platform').selectOption('manual');
+
+    // A Helios-only group has no email address.
+    await expect(page.getByPlaceholder('group@example.com')).toHaveCount(0);
+    await page.getByPlaceholder('My Team').fill('E2E Rule Group');
+
+    const [created] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith('/api/v1/organization/access-groups') && r.request().method() === 'POST',
+      ),
+      page.locator('button.btn-primary', { hasText: 'Create Group' }).last().click(),
+    ]);
+    expect(created.status(), await created.text()).toBe(201);
+    const groupId = (await created.json()).data.id as string;
+
+    // The new group opens; its Rules tab is there and opens.
+    const panel = page.locator('.group-slideout');
+    await expect(panel.getByRole('heading', { level: 2, name: 'E2E Rule Group' })).toBeVisible({ timeout: 20_000 });
+    await panel.locator('.slideout-tab', { hasText: 'Rules' }).click();
+    await expect(panel.getByRole('heading', { name: 'Membership Rules' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Enable Dynamic' })).toBeVisible();
+
+    // Stored as a Helios-only group: no email, nothing in Google or Microsoft 365.
+    const read = await page.request.get(`/api/v1/organization/access-groups/${groupId}`);
+    const group = (await read.json()).data.group;
+    expect(group.platform).toBe('manual');
+    expect(group.email).toBeNull();
+    expect(group.external_id).toBeNull();
+  });
 });

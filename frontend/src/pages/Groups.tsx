@@ -5,7 +5,7 @@ import { Search, RefreshCw, Plus, Users, Loader2 } from 'lucide-react';
 import { PlatformIcon } from '../components/ui/PlatformIcon';
 import { GroupSlideOut } from '../components/GroupSlideOut';
 import { DataTable, createColumnHelper } from '../components/ui/DataTable';
-import { useGroups, useSyncGroups, useCreateGroup, useCreateMicrosoftGroup } from '../hooks/queries/useGroups';
+import { useGroups, useSyncGroups, useCreateGroup, useCreateMicrosoftGroup, useCreateHeliosGroup } from '../hooks/queries/useGroups';
 import type { Group } from '../hooks/queries/useGroups';
 import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import {
@@ -61,7 +61,10 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
   const syncMutation = useSyncGroups();
   const createMutation = useCreateGroup();
   const createMsMutation = useCreateMicrosoftGroup();
-  const creating = createMutation.isPending || createMsMutation.isPending || createFromScenarioMutation.isPending;
+  const createHeliosMutation = useCreateHeliosGroup();
+  const creating = createMutation.isPending || createMsMutation.isPending || createHeliosMutation.isPending || createFromScenarioMutation.isPending;
+  // Microsoft 365 security groups and Helios-only groups have no email address.
+  const needsEmail = newGroupPlatform === 'google_workspace';
   const showScenarios = scenariosOn && newGroupPlatform === 'google_workspace';
   const useScenario = showScenarios && scenarioKey !== '';
 
@@ -87,8 +90,8 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
 
   const handleCreateGroup = async () => {
     const isMicrosoft = newGroupPlatform === 'microsoft_365';
-    if (!newGroupName || (!isMicrosoft && !newGroupEmail)) {
-      setCreateError(isMicrosoft ? 'Please provide a group name' : 'Please provide both email and group name');
+    if (!newGroupName || (needsEmail && !newGroupEmail)) {
+      setCreateError(needsEmail ? 'Please provide both email and group name' : 'Please provide a group name');
       return;
     }
 
@@ -110,6 +113,18 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
           members,
         });
         setScenarioResult(result);
+        return;
+      }
+      if (newGroupPlatform === 'manual') {
+        // A Helios-only group: open it straight away, so its Rules tab (where
+        // rule-based membership is set up) is one click away.
+        const created = await createHeliosMutation.mutateAsync({
+          name: newGroupName,
+          description: newGroupDescription,
+        });
+        resetCreateForm();
+        if (onSelectGroup) onSelectGroup(created.id);
+        else setSelectedGroupId(created.id);
         return;
       }
       if (isMicrosoft) {
@@ -324,6 +339,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                 Platform
               </label>
               <select
+                data-testid="create-group-platform"
                 value={newGroupPlatform}
                 onChange={(e) => setNewGroupPlatform(e.target.value)}
                 style={{
@@ -337,7 +353,14 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
               >
                 <option value="google_workspace">Google Workspace</option>
                 <option value="microsoft_365">Microsoft 365 (security group)</option>
+                <option value="manual">Helios only (rule-based membership)</option>
               </select>
+              {newGroupPlatform === 'manual' && (
+                <p style={{ margin: '0.5rem 0 0', fontSize: '0.875rem', color: '#6b7280' }}>
+                  The group exists in Helios only, with no email address. Nothing is created in Google
+                  Workspace or Microsoft 365. Set its membership rules on the group&apos;s Rules tab.
+                </p>
+              )}
             </div>
 
             {showScenarios && (
@@ -352,7 +375,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
               />
             )}
 
-            {newGroupPlatform !== 'microsoft_365' && (
+            {needsEmail && (
               <div style={{ marginBottom: '1.5rem' }}>
                 <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
                   Group Email <span style={{ color: '#dc2626' }}>*</span>
@@ -457,7 +480,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
               <button
                 className="btn-primary"
                 onClick={handleCreateGroup}
-                disabled={creating || !newGroupName || (newGroupPlatform !== 'microsoft_365' && !newGroupEmail)}
+                disabled={creating || !newGroupName || (needsEmail && !newGroupEmail)}
               >
                 <Plus size={14} />
                 {creating ? (useScenario ? 'Creating and verifying...' : 'Creating...') : useScenario ? 'Create and verify' : 'Create Group'}

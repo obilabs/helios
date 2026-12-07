@@ -202,6 +202,44 @@ export function useDeleteGroup() {
 }
 
 // ---------------------------------------------------------------------------
+// Helios-only group create. The group lives in Helios alone (platform
+// 'manual'): no email address, nothing is created in Google or Microsoft 365.
+// Its membership can be set by rules on the group's Rules tab.
+// ---------------------------------------------------------------------------
+
+interface CreateHeliosGroupData {
+  name: string;
+  description?: string;
+}
+
+async function createHeliosGroup(data: CreateHeliosGroupData): Promise<{ id: string }> {
+  const response = await authFetch('/api/v1/organization/access-groups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: data.name, description: data.description || null }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success || !result.data?.id) {
+    throw new Error(result.error?.message || result.error || 'Failed to create group');
+  }
+  return result.data;
+}
+
+/**
+ * Hook to create a Helios-only group (rule-based membership).
+ */
+export function useCreateHeliosGroup() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: createHeliosGroup,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [GROUPS_KEY] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Microsoft 365 group create (the slideout uses authFetch directly for
 // update/delete/member ops, matching its own pattern).
 // ---------------------------------------------------------------------------
