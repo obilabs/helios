@@ -1205,6 +1205,27 @@ describe('UserOffboardingService', () => {
         expect(mockCancelFutureEvents).not.toHaveBeenCalled();
       });
 
+      it('skips the calendar step, with the reason, for an account that has no calendar yet', async () => {
+        primeGoogleDb();
+        mockCancelFutureEvents.mockResolvedValue({ success: true, cancelledCount: 0, declinedCount: 0, noCalendar: true });
+
+        const config: OffboardingConfig = { ...baseConfig, cancelFutureEvents: true };
+
+        const result = await userOffboardingService.executeOffboarding(testOrgId, config);
+
+        expect(result.stepsSkipped).toContain('cancel_future_events');
+        expect(result.stepsCompleted).not.toContain('cancel_future_events');
+        expect(result.stepsFailed).not.toContain('cancel_future_events');
+        expect(result.errors.join(' ')).not.toMatch(/calendar/i);
+        expect(mockLogSkipped).toHaveBeenCalledWith(
+          testOrgId,
+          'offboard',
+          'cancel_future_events',
+          'departing@obilabs.dev has no Google Calendar yet, so there were no events to cancel.',
+          expect.anything()
+        );
+      });
+
       it('marks the calendar step failed without aborting when the sweep errors', async () => {
         primeGoogleDb();
         mockCancelFutureEvents.mockResolvedValue({ success: false, error: 'calendar api down' });

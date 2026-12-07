@@ -45,6 +45,14 @@ describe('reading the offboarding answer', () => {
     expect(o.clean).toBe(false);
   });
 
+  it('a run that succeeded with a note is clean, and keeps the note', () => {
+    const note = 'Shared drives: Removing shared-drive membership is not implemented yet. The person was NOT removed from any shared drive; remove them in the Google Admin console.';
+    const o = readOffboardAnswer({ success: true, data: { stepsCompleted: ['suspend_account'], stepsFailed: [], stepsSkipped: ['remove_from_shared_drives'] }, errors: [note] });
+    expect(o.refused).toBe(false);
+    expect(o.clean).toBe(true);
+    expect(o.run.errors).toEqual([note]);
+  });
+
   it('a scheduled offboarding (no step lists) is clean', () => {
     const o = readOffboardAnswer({ success: true, data: { id: 'a1', actionType: 'offboard' }, message: 'Offboarding scheduled for 2027-01-04' });
     expect(o.refused).toBe(false);

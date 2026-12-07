@@ -23,7 +23,11 @@ export interface OffboardRun {
 export interface OffboardOutcome {
   /** The server did nothing: stay on the form and show `reasons`. */
   refused: boolean;
-  /** The run happened and nothing went wrong. */
+  /**
+   * The run happened and no step failed. It can still carry notes (`run.errors`):
+   * things the template asked for that Helios does not do yet, which the admin
+   * has to do by hand. Those are shown, but they are not failures.
+   */
   clean: boolean;
   /** Why, in the server's words. Never empty when `refused` is true. */
   reasons: string[];
@@ -57,7 +61,7 @@ export function readOffboardAnswer(body: unknown): OffboardOutcome {
         : [];
   return {
     refused,
-    clean: !said && run.failed.length === 0 && run.errors.length === 0,
+    clean: !said && run.failed.length === 0,
     reasons,
     run,
   };

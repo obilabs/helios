@@ -512,7 +512,9 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                     <strong>
                       {runOutcome.failed.length > 0
                         ? `${runOutcome.failed.length} step${runOutcome.failed.length === 1 ? '' : 's'} failed:`
-                        : 'The run reported a problem:'}
+                        : runOutcome.clean
+                          ? 'Not done by this run:'
+                          : 'The run reported a problem:'}
                     </strong>
                     <ul>
                       {runOutcome.errors.map((e, i) => <li key={i}>{e}</li>)}
