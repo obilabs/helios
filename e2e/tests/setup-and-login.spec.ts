@@ -345,7 +345,9 @@ test.describe('First-run: setup wizard and login form', () => {
     await expect(panel.getByRole('heading', { level: 2, name: 'E2E Rule Group' })).toBeVisible({ timeout: 20_000 });
     await panel.locator('.slideout-tab', { hasText: 'Rules' }).click();
     await expect(panel.getByRole('heading', { name: 'Membership Rules' })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Enable Dynamic' })).toBeVisible();
+    // Both ways to switch on rules: the tab header button and the static-group prompt.
+    await expect(panel.getByRole('button', { name: 'Enable Dynamic', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Enable Dynamic Membership', exact: true })).toBeVisible();
 
     // Stored as a Helios-only group: no email, nothing in Google or Microsoft 365.
     const read = await page.request.get(`/api/v1/organization/access-groups/${groupId}`);
