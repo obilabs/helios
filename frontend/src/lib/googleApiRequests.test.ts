@@ -413,8 +413,22 @@ describe('Data Transfer', () => {
     // google-workspace.service.ts:2482 documents 55656082996 as Google Drive.
     expect(g.DATA_TRANSFER_APPLICATION_IDS.drive).toBe('55656082996');
     expect(g.DATA_TRANSFER_APPLICATION_IDS.calendar).toBe('435070579839');
-    expect(g.DATA_TRANSFER_APPLICATION_IDS.sites).toBe('529327477839');
-    expect(g.DATA_TRANSFER_APPLICATION_IDS.groups).toBe('588034504559');
+  });
+
+  // A real tenant answered "[404] Application Id not found" to the classic
+  // Sites id and refused the whole transfer. Only Drive and Calendar remain.
+  it('keeps no hard-coded Sites or Groups id', () => {
+    expect(g.DATA_TRANSFER_APPLICATION_IDS).toEqual({ drive: '55656082996', calendar: '435070579839' });
+  });
+
+  it('applications.list -> GET admin/datatransfer/v1/applications for my_customer', () => {
+    expect(g.dataTransferApplicationsList()).toEqual({
+      method: 'GET',
+      path: '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100',
+    });
+    expect(g.dataTransferApplicationsList('P2').path).toBe(
+      '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100&pageToken=P2',
+    );
   });
 
   it('insert -> POST admin/datatransfer/v1/transfers with applicationDataTransfers[]', () => {

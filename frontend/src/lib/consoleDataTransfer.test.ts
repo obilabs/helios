@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { startDataTransfer, type RunGoogle } from './consoleDataTransfer';
+import { startDataTransfer, startFullDataTransfer, type RunGoogle } from './consoleDataTransfer';
 import { DATA_TRANSFER_APPLICATION_IDS, type GoogleApiRequest } from './googleApiRequests';
 
 const FROM = 'leaver@example.invalid';
@@ -77,6 +77,56 @@ describe('startDataTransfer (gw transfer drive / calendar / all)', () => {
     await expect(
       startDataTransfer(run, { fromEmail: FROM, toEmail: TO, applicationIds: [DATA_TRANSFER_APPLICATION_IDS.drive] }),
     ).rejects.toThrow(`Google Workspace returned no account id for ${FROM}`);
+    expect(run.mock.calls.some((c) => c[0].method === 'POST')).toBe(false);
+  });
+});
+
+describe('startFullDataTransfer (gw transfer all)', () => {
+  const APPS_PATH = '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100';
+
+  /** Google's applications.list answer for a tenant: Drive and Calendar, over two pages. */
+  function withApplications(pages: Record<string, unknown>) {
+    const base = fakeGoogle();
+    return vi.fn<RunGoogle>(async (req: GoogleApiRequest) => {
+      if (req.method === 'GET' && req.path.startsWith(APPS_PATH)) {
+        const token = /pageToken=([^&]+)/.exec(req.path)?.[1] ?? '';
+        const page = pages[token];
+        if (page instanceof Error) throw page;
+        return page;
+      }
+      return base(req);
+    });
+  }
+
+  it('sends the applications Google lists, never a hard-coded Sites id', async () => {
+    const run = withApplications({
+      '': { applications: [{ id: '55656082996', name: 'Drive and Docs' }], nextPageToken: 'P2' },
+      P2: { applications: [{ id: 435070579839, name: 'Calendar' }] },
+    });
+    const started = await startFullDataTransfer(run, { fromEmail: FROM, toEmail: TO });
+
+    const insert = run.mock.calls.map((c) => c[0]).find((r) => r.method === 'POST')!;
+    const sent = (insert.body as { applicationDataTransfers: Array<{ applicationId: string }> })
+      .applicationDataTransfers.map((a) => a.applicationId);
+    expect(sent).toEqual(['55656082996', '435070579839']);
+    expect(sent).not.toContain('529327477839');
+    expect(started.applications.map((a) => a.name)).toEqual(['Drive and Docs', 'Calendar']);
+    expect(run.mock.calls[0][0].path).toBe(APPS_PATH);
+  });
+
+  it('starts nothing when Google lists no applications', async () => {
+    const run = withApplications({ '': { applications: [] } });
+    await expect(startFullDataTransfer(run, { fromEmail: FROM, toEmail: TO })).rejects.toThrow(
+      'Google lists no applications that this account can transfer data for',
+    );
+    expect(run.mock.calls.some((c) => c[0].method === 'POST')).toBe(false);
+  });
+
+  it('starts nothing when the list cannot be read, and says why', async () => {
+    const run = withApplications({ '': new Error('[403] Not Authorized to access this resource/api') });
+    await expect(startFullDataTransfer(run, { fromEmail: FROM, toEmail: TO })).rejects.toThrow(
+      'Could not read the list of transferable applications from Google: [403] Not Authorized to access this resource/api',
+    );
     expect(run.mock.calls.some((c) => c[0].method === 'POST')).toBe(false);
   });
 });

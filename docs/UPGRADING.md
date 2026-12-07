@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **`gw transfer all` in the Developer Console works again.** It sent a fixed
+  list of application ids that included one for classic Google Sites, and
+  Google refused the whole transfer with "[404] Application Id not found". It
+  now asks Google which applications the account can transfer and sends those
+  (usually Drive and Calendar), and prints their names. The Sites and Groups
+  ids are gone from the API's transfer list as well: a request naming `sites`
+  or `groups` is refused by name instead of being sent. `gw transfer drive` and
+  `gw transfer calendar` are unchanged.
 - **Outgoing email goes through a queue, and a failed send is tried again.**
   Password setup links, welcome emails and lifecycle notifications used to get
   one attempt; a failure was only recorded. Each email is now a job in a queue

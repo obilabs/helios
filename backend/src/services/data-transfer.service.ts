@@ -1,13 +1,13 @@
 import { logger } from '../utils/logger.js';
 import {
   DATA_TRANSFER_APPLICATION_IDS,
-  type DataTransferApplication,
+  isDataTransferApplication,
 } from '../config/google-application-ids.js';
 
 interface DataTransferConfig {
   enabled: boolean;
   transferTo: string;
-  items: string[];  // ['drive', 'calendar', 'sites', 'groups']
+  items: string[];  // 'drive' and/or 'calendar'
 }
 
 // FIX: this file previously kept its OWN application-ID map with `drive` and
@@ -20,9 +20,19 @@ export async function initiateDataTransfer(
   config: DataTransferConfig,
   authToken: string
 ): Promise<{ success: boolean; transferId?: string; error?: string }> {
+  // An item with no known id used to be sent as an undefined applicationId,
+  // and Google refused the whole transfer. Refuse it here, by name.
+  const unknown = config.items.filter((item) => !isDataTransferApplication(item));
+  if (unknown.length > 0) {
+    return {
+      success: false,
+      error: `Cannot transfer ${unknown.join(', ')}: supported applications are ${Object.keys(DATA_TRANSFER_APPLICATION_IDS).join(', ')}`,
+    };
+  }
+
   try {
-    const applicationDataTransfers = config.items.map(item => ({
-      applicationId: DATA_TRANSFER_APPLICATION_IDS[item as DataTransferApplication],
+    const applicationDataTransfers = config.items.filter(isDataTransferApplication).map(item => ({
+      applicationId: DATA_TRANSFER_APPLICATION_IDS[item],
       applicationTransferParams: [] as any[]
     }));
 
