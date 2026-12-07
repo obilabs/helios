@@ -9,6 +9,7 @@ import { authenticateToken, optionalAuth, requireAdmin } from '../middleware/aut
 import { ADMIN_ROLES, isAdminRole } from '../utils/roles.js';
 import { setupTokenStore, presentedSetupToken } from '../services/setup-token.service.js';
 import { PasswordSetupService } from '../services/password-setup.service.js';
+import { queuedReasonText, type EmailOutcome } from '../services/email-queue.service.js';
 import { syncScheduler } from '../services/sync-scheduler.service.js';
 import { orgPolicyService } from '../services/org-policy.service.js';
 import { userSnapshotService } from '../services/user-snapshot.service.js';
@@ -1699,17 +1700,21 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       },
     });
 
-    // Send password setup email if method is email_link
+    // Send password setup email if method is email_link. It goes through the
+    // outgoing queue: "sent" only when the provider accepted it; "queued"
+    // when it has not gone yet and the queue keeps trying.
     let emailSent = false;
+    let setupEmail: EmailOutcome | null = null;
     if (method === 'email_link' && alternateEmail) {
       const hours = expiryHours || 48;
-      emailSent = await PasswordSetupService.sendPasswordSetupEmail(
+      setupEmail = await PasswordSetupService.sendPasswordSetupEmail(
         newUser.id,
         organizationId,
         alternateEmail,
         hours,
         req.user?.userId
       );
+      emailSent = setupEmail.state === 'sent';
     }
 
     logger.info('User created successfully', {
@@ -1950,7 +1955,11 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     // An invite that could not be emailed is not a successful invite: nobody will
     // ever receive the setup link. The server logged the failure; the admin saw
     // nothing. Say it in the result, and return the flag so the UI can style it.
-    if (method === 'email_link' && !emailSent) {
+    const setupEmailQueued = setupEmail?.state === 'queued' || setupEmail?.state === 'duplicate';
+    if (method === 'email_link' && setupEmailQueued) {
+      const why = setupEmail?.state === 'queued' ? queuedReasonText(setupEmail) : 'an earlier one is already waiting';
+      message += `. The password setup email has NOT been sent yet: ${why}. Settings > Email shows its progress`;
+    } else if (method === 'email_link' && !emailSent) {
       message += '. The password setup email was NOT sent, so nobody has the setup link yet. Email delivery may not be configured (Settings), or send the link another way';
     }
 
@@ -1959,6 +1968,7 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       message,
       data: {
         emailSent: method === 'email_link' ? emailSent : null,
+        emailQueued: method === 'email_link' ? setupEmailQueued : null,
         user: {
           id: newUser.id,
           email: newUser.email,
@@ -3291,7 +3301,9 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       });
     }
     const hours = 24;
-    const sent = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours, req.user?.userId);
+    const email = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours, req.user?.userId);
+    const sent = email.state === 'sent';
+    const accepted = sent || email.state === 'queued' || email.state === 'duplicate';
     await securityAudit.log({
       actorId: req.user?.userId,
       actorEmail: req.user?.email,
@@ -3301,13 +3313,28 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       targetId: user.id,
       targetIdentifier: user.email,
       organizationId,
-      outcome: sent ? 'success' : 'failure',
-      changesAfter: { sentTo: user.alternate_email, expiresInHours: hours, googleAccount: Boolean(user.google_workspace_id) },
+      outcome: accepted ? 'success' : 'failure',
+      changesAfter: {
+        sentTo: user.alternate_email,
+        expiresInHours: hours,
+        googleAccount: Boolean(user.google_workspace_id),
+        email: email.state,
+      },
     });
-    if (!sent) {
+    if (!accepted) {
       return res.status(502).json({
         success: false,
         error: 'The reset link could not be sent. Check Settings > Email; nothing was changed.',
+      });
+    }
+    if (!sent) {
+      // Not sent yet. The link is made when the email goes out, so nothing has
+      // changed for the person until then.
+      const why = email.state === 'queued' ? queuedReasonText(email) : 'an earlier reset link to them is already waiting';
+      return res.status(202).json({
+        success: true,
+        data: { emailState: 'queued' },
+        message: `The reset link to ${user.alternate_email} has not been sent yet: ${why}. Settings > Email shows its progress.`,
       });
     }
     return res.json({

@@ -2,9 +2,20 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import crypto from 'crypto';
 import { sendEmail } from './email-delivery.service.js';
+import {
+  enqueueEmail,
+  registerEmailIntent,
+  type DeliveryOutcome,
+  type EmailOutcome,
+  type QueueItem,
+} from './email-queue.service.js';
+import { dedupeKey } from '../lib/email-queue-policy.js';
 import { appUrl } from '../config/public-address.js';
 import { hashSetupToken, setupLinkFor, cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { maySetPassword } from '../lib/session-gate.js';
+
+/** The queue purpose of the account setup (and reset) link email. */
+export const PASSWORD_SETUP_PURPOSE = 'password_setup';
 
 interface PasswordSetupToken {
   id: string;
@@ -124,81 +135,109 @@ export class PasswordSetupService {
   }
 
   /**
-   * Send password setup email
+   * Queue the password setup email for a person: a link, to the given
+   * address, where they choose their own password. Nothing secret is queued:
+   * the row holds the person, the address and the link's lifetime, and the
+   * link itself is made when the email is sent (deliverPasswordSetupEmail).
+   *
+   * Returns where the email stands. Only `sent` means the provider accepted
+   * it; `queued` means it has not gone yet and the queue will keep trying.
+   * A second request while one is still waiting adds nothing (`duplicate`).
+   * skipIfSentWithinHours also treats a link sent that recently as done, for
+   * automated callers such as an onboarding run again.
    */
   static async sendPasswordSetupEmail(
     userId: string,
     organizationId: string,
     alternateEmail: string,
     expiryHours: number = 48,
-    sentBy?: string
-  ): Promise<boolean> {
+    sentBy?: string,
+    options: { skipIfSentWithinHours?: number } = {}
+  ): Promise<EmailOutcome> {
+    return enqueueEmail({
+      organizationId,
+      purpose: PASSWORD_SETUP_PURPOSE,
+      to: alternateEmail,
+      subjectUserId: userId,
+      inputs: { expiryHours },
+      dedupeKey: dedupeKey(PASSWORD_SETUP_PURPOSE, userId),
+      priority: 'critical',
+      requestedBy: sentBy ?? null,
+      skipIfSentWithinHours: options.skipIfSentWithinHours,
+    });
+  }
+
+  /**
+   * Build and send one queued password setup email, at send time and from
+   * the database as it is now. The token is minted here, so it exists only
+   * in the email that goes out; only its SHA-256 is stored. If the person is
+   * gone, suspended or blocked by now, nothing is sent.
+   *
+   * After a send that worked, the earlier links the person has not used stop
+   * working. After one that failed, this attempt's link is removed and the
+   * earlier links are left as they were.
+   */
+  static async deliverPasswordSetupEmail(item: QueueItem): Promise<DeliveryOutcome> {
+    const userId = item.subjectUserId;
+    if (!userId) return { cancelled: 'The person this email was for no longer exists.' };
+    const userResult = await db.query(
+      'SELECT email, first_name, status, deleted_at FROM organization_users WHERE id = $1',
+      [userId]
+    );
+    const user = userResult.rows[0];
+    if (!user) return { cancelled: 'The person this email was for no longer exists.' };
+    if (!maySetPassword(user)) {
+      return { cancelled: 'The person is suspended, blocked or deleted, so no setup link was sent.' };
+    }
+
+    const requested = Number(item.inputs['expiryHours']);
+    const expiryHours = Number.isFinite(requested) && requested > 0 ? requested : 48;
+
+    const token = await this.createSetupLinkToken(userId, expiryHours, item.requestedBy ?? undefined);
+    const tokenHash = hashSetupToken(token);
+    let result;
     try {
-      // Get user info
-      const userResult = await db.query(
-        'SELECT email, first_name FROM organization_users WHERE id = $1',
-        [userId]
-      );
-
-      if (userResult.rows.length === 0) {
-        throw new Error('User not found');
-      }
-
-      const user = userResult.rows[0];
-
-      // Create token
-      const token = await this.createSetupLinkToken(userId, expiryHours, sentBy);
-
-      // Build setup link (token in the fragment: lib/setup-link.ts)
-      const baseUrl = appUrl() || 'http://localhost:3000';
-      const setupLink = setupLinkFor(baseUrl, token);
-
-      // Send email (records an email_attempts row either way). When email is
-      // not configured this returns false and the caller says so.
-      const message = await this.buildPasswordSetupEmail(
-        organizationId,
-        user.first_name,
-        setupLink,
-        expiryHours
-      );
-      const result = await sendEmail({
-        organizationId,
-        to: alternateEmail,
+      // Token in the fragment: lib/setup-link.ts
+      const setupLink = setupLinkFor(appUrl() || 'http://localhost:3000', token);
+      const message = await this.buildPasswordSetupEmail(item.organizationId, user.first_name, setupLink, expiryHours);
+      result = await sendEmail({
+        organizationId: item.organizationId,
+        to: item.toEmail,
         subject: message.subject,
         html: message.html,
         text: message.text,
-        purpose: 'password_setup',
+        purpose: PASSWORD_SETUP_PURPOSE,
+        queueItemId: item.id,
       });
-
-      if (result.success) {
-        // The person now holds this link: the earlier ones they have not
-        // used stop working. The link has gone out either way, so a failure
-        // here is logged and the send is still reported as sent.
-        try {
-          await cancelUnusedSetupLinks(userId, hashSetupToken(token));
-        } catch (error: any) {
-          logger.error('Earlier password setup links could not be cancelled', { userId, error: error.message });
-        }
-        logger.info('Password setup email sent', { userId });
-      } else {
-        // Nobody received this link, so it is removed, and the earlier links
-        // are left as they were: the caller reports that nothing changed.
-        await db.query(
-          'DELETE FROM password_setup_tokens WHERE token_hash = $1 AND used IS NOT TRUE',
-          [hashSetupToken(token)]
-        );
-        logger.warn('Password setup email not sent', { userId, code: result.error?.code });
-      }
-
-      return result.success;
-
     } catch (error: any) {
-      logger.error('Failed to send password setup email', {
-        error: error.message,
-        userId
-      });
-      return false;
+      result = { success: false, error: { code: 'send-error', message: 'The email could not be built or sent.' } };
+      logger.error('Password setup email could not be built or sent', { userId, error: error?.message });
     }
+
+    if (result.success) {
+      // The person now holds this link: the earlier ones they have not used
+      // stop working. The link has gone out either way, so a failure here is
+      // logged and the send is still reported as sent.
+      try {
+        await cancelUnusedSetupLinks(userId, tokenHash);
+      } catch (error: any) {
+        logger.error('Earlier password setup links could not be cancelled', { userId, error: error.message });
+      }
+      logger.info('Password setup email sent', { userId });
+      return { sent: true };
+    }
+
+    // Nobody received this link, so it is removed; the earlier links are left.
+    await db.query(
+      'DELETE FROM password_setup_tokens WHERE token_hash = $1 AND used IS NOT TRUE',
+      [tokenHash]
+    );
+    logger.warn('Password setup email not sent', { userId, code: result.error?.code });
+    return {
+      sent: false,
+      code: result.error?.code ?? 'send-failed',
+      message: result.error?.message ?? 'The email could not be sent.',
+    };
   }
 
   /**
@@ -315,3 +354,6 @@ function passwordSetupHtml(text: string, setupLink: string): string {
     `<body style="font-family:Arial,sans-serif;line-height:1.6;color:#333333;">` +
     `<div style="max-width:600px;margin:0 auto;padding:20px;">${paragraphs}</div></body></html>`;
 }
+
+// The setup email is built at send time by this module, wherever it was queued.
+registerEmailIntent(PASSWORD_SETUP_PURPOSE, (item) => PasswordSetupService.deliverPasswordSetupEmail(item));

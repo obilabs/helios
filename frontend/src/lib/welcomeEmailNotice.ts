@@ -2,14 +2,15 @@
  * What the onboarding screens say about the welcome email.
  *
  * The server reports what happened to it (POST /lifecycle/onboard answers
- * `data.welcomeEmail`: sent, failed or skipped, with a sentence). These helpers
+ * `data.welcomeEmail`: sent, queued, failed or skipped, with a sentence;
+ * queued means it has not gone yet and the outgoing queue keeps trying). These helpers
  * decide what to show; they never claim more than the server reported. Until
  * 2026-12-06 the result screen always said "Helios does not send email yet",
  * also on an install where email was set up.
  */
 
 export interface WelcomeEmailOutcome {
-  outcome: 'sent' | 'failed' | 'skipped';
+  outcome: 'sent' | 'queued' | 'failed' | 'skipped';
   message: string;
 }
 
@@ -17,7 +18,7 @@ export interface WelcomeEmailOutcome {
 export function readWelcomeEmailOutcome(value: unknown): WelcomeEmailOutcome | null {
   if (!value || typeof value !== 'object') return null;
   const { outcome, message } = value as { outcome?: unknown; message?: unknown };
-  if (outcome !== 'sent' && outcome !== 'failed' && outcome !== 'skipped') return null;
+  if (outcome !== 'sent' && outcome !== 'queued' && outcome !== 'failed' && outcome !== 'skipped') return null;
   if (typeof message !== 'string' || !message) return null;
   return { outcome, message };
 }

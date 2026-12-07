@@ -2,7 +2,8 @@
  * Outgoing email: settings, sending, and the send log.
  *
  * Every email Helios sends goes through sendEmail() (or sendTestEmail() for the
- * Settings test button). This module is the only place that talks to the shared
+ * Settings test button). Product emails reach sendEmail() through the outgoing
+ * queue (services/email-queue.service.ts), which retries a failed send. This module is the only place that talks to the shared
  * @obilabs/email package, the same package Aegis and Web use, and it writes one
  * email_attempts row for every attempt, whether it worked or not.
  *
@@ -363,6 +364,8 @@ export interface SendEmailRequest {
   replyTo?: string;
   /** What the message is, for the send log: password_setup, lifecycle_notification, ... */
   purpose: string;
+  /** The queue job this attempt is for, kept in the send log (queue_job_id). */
+  queueItemId?: string;
 }
 
 function htmlToText(html: string): string {
@@ -482,8 +485,8 @@ async function recordAttempt(
     await db.query(
       `INSERT INTO email_attempts (
          organization_id, provider, purpose, to_address, subject, status,
-         error_code, error_message, provider_message_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+         error_code, error_message, provider_message_id, queue_job_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         request.organizationId,
         provider,
@@ -494,6 +497,7 @@ async function recordAttempt(
         result.error?.code ?? null,
         result.error?.message ?? null,
         result.providerMessageId ?? null,
+        request.queueItemId ?? null,
       ],
     );
     if (kind === 'send') {

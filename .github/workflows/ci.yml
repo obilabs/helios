@@ -345,7 +345,10 @@ jobs:
                 ('organizations','website_url'),
                 ('organizations','phone'),
                 -- 2026-09-13: flag defaults moved to the code registry; the table holds overrides only (migration 100).
-                ('feature_flags','is_override')
+                ('feature_flags','is_override'),
+                -- 2026-12-07: the outgoing email queue's pause switch and limit (migration 127).
+                ('email_settings','queue_paused'),
+                ('email_settings','queue_rate_per_minute')
               ) AS v(t,c)
              WHERE NOT EXISTS (
                SELECT 1 FROM information_schema.columns

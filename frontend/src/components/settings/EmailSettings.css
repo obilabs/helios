@@ -392,6 +392,34 @@
   color: var(--color-error);
 }
 
+.email-settings-queue-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.email-settings-queue-rate {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-gray-500);
+}
+
+.email-settings-queue-rate input {
+  width: 96px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-gray-200);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.email-settings-table td .email-settings-btn + .email-settings-btn {
+  margin-left: 8px;
+}
+
 @media (max-width: 640px) {
   .email-settings {
     padding: 16px;

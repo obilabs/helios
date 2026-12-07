@@ -146,6 +146,21 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   ids are gone from the API's transfer list as well: a request naming `sites`
   or `groups` is refused by name instead of being sent. `gw transfer drive` and
   `gw transfer calendar` are unchanged.
+- **Outgoing email goes through a queue, and a failed send is tried again.**
+  Password setup links, welcome emails and lifecycle notifications used to get
+  one attempt; a failure was only recorded. Each email is now a job in a queue
+  and is retried with a growing wait (from 30 seconds up to an hour) until it is
+  sent or reaches its limit, after which it shows as "Not sent: gave up" in
+  Settings > Email, Outgoing queue, with Retry and Cancel for an admin. The same
+  panel has a Pause sending switch and a limit per minute (30 unless changed;
+  migration 127 adds both to the email settings). The queue is pg-boss, which
+  creates its own `pgboss` schema in the Helios database the first time the
+  backend starts; nothing has to be set up. A queued job holds what the email
+  is for, never its text: the message, and a setup link's token, are made when
+  it is sent. When an email cannot be sent at once, the screen now says it has
+  not been sent yet and why, instead of reporting it sent or failed; resetting
+  a password then answers 202 rather than 200. An email that waits because
+  email is not set up is not retried on its own: set up email, then press Retry.
 - **Restore works for a person whose Google account was never deleted.** A
   person can be deleted in Helios while Google keeps the account: deleted with
   "keep" or "suspend", or marked deleted by an earlier build's sync. Restore
