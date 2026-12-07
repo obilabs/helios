@@ -35,7 +35,7 @@ import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
 import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
-import { endSessions } from '../lib/session-gate.js';
+import { endSessions, forgetRequestAccess } from '../lib/session-gate.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 
@@ -1044,11 +1044,18 @@ router.get('/users/export', authenticateToken, requireAdmin, async (req: Request
       params.push(dbUserType);
     }
 
-    // Add status filter if provided (use the next positional parameter)
-    if (status && status !== 'all') {
+    // The same people the Users list shows for this tab. With no status (the
+    // All tab) that is everyone who is not deleted: the file used to include
+    // deleted people the list does not show. Deleted people are exported only
+    // from the Deleted tab.
+    if (status === 'pending' || status === 'staged') {
+      whereClause += " AND status IN ('staged', 'invited', 'pending')";
+    } else if (status && status !== 'all') {
       const idx = params.length + 1;
       whereClause += ` AND status = $${idx}`;
-      params.push(status === 'pending' ? 'staged' : status);
+      params.push(status);
+    } else {
+      whereClause += " AND (status IS NULL OR status != 'deleted')";
     }
 
     const result = await db.query(`
@@ -3732,6 +3739,10 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
         error: 'User not found'
       });
     }
+
+    // The person's open sessions carry the old role; the next request reads
+    // the new one instead of waiting for the kept answer to age out.
+    forgetRequestAccess(userId);
 
     // AUDIT: demotion from admin must always leave an audit trail
     await db.query(

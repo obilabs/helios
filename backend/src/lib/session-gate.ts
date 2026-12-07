@@ -11,6 +11,7 @@
  * person was suspended or deleted after they signed in.
  */
 import { db } from '../database/connection.js';
+import { isAdminRole } from '../utils/roles.js';
 
 export interface SessionGateRow {
   is_active: boolean | null;
@@ -51,6 +52,21 @@ export interface RequestAccess {
   allowed: boolean;
   /** D-084 (1): an admin-set password must be changed before anything else. */
   mustChangePassword: boolean;
+  /** The person's role in the database now; null when the lookup has none. */
+  role: string | null;
+}
+
+/**
+ * The role a request acts with. A session cookie and a bearer token both
+ * carry the role the person had when they signed in, and both outlive a
+ * change to it. When the carried role is an administrator's and the database
+ * no longer says so, the database wins, so removing someone as an
+ * administrator takes effect on their open sessions too. Every other case
+ * keeps the carried role.
+ */
+export function roleForRequest(carried: string, access: Pick<RequestAccess, 'role'>): string {
+  if (isAdminRole(carried) && access.role && !isAdminRole(access.role)) return access.role;
+  return carried;
 }
 
 const TTL_MS = 30_000;
@@ -64,24 +80,25 @@ const cache = new Map<string, { value: RequestAccess; at: number }>();
  * a guess.
  */
 export async function requestAccess(userId: string | undefined, now = Date.now()): Promise<RequestAccess> {
-  if (!userId) return { allowed: false, mustChangePassword: false };
+  if (!userId) return { allowed: false, mustChangePassword: false, role: null };
   const hit = cache.get(userId);
   if (hit && now - hit.at < TTL_MS) return hit.value;
   const r = await db.query(
-    'SELECT is_active, status, deleted_at, must_change_password FROM organization_users WHERE id = $1',
+    'SELECT is_active, status, deleted_at, must_change_password, role FROM organization_users WHERE id = $1',
     [userId],
   );
   const row = r.rows[0];
   const value: RequestAccess = {
     allowed: mayHaveSession(row),
     mustChangePassword: row?.must_change_password === true,
+    role: typeof row?.role === 'string' && row.role ? row.role : null,
   };
   if (value.allowed) cache.set(userId, { value, at: now });
   else cache.delete(userId);
   return value;
 }
 
-/** Drop the kept answer for a person whose state or password flag just changed. */
+/** Drop the kept answer for a person whose state, role or password flag just changed. */
 export function forgetRequestAccess(userId: string): void {
   cache.delete(userId);
 }
