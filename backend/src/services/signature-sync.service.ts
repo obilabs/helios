@@ -94,7 +94,52 @@ class SignatureSyncService {
       const effectiveSignature = await signatureAssignmentService.getEffectiveSignature(userId);
 
       if (!effectiveSignature) {
-        // No signature assigned - skip
+        // Nothing is assigned any more. If the signature now in Gmail is one
+        // Helios put there, take it out: until 2026-12 an unassign followed by
+        // a sync left it in Gmail and marked the person "skipped".
+        // The record of a deployment is the template plus the hash; both are
+        // cleared once the removal succeeds, so this runs once per unassign
+        // and never touches a signature Helios did not deploy.
+        const deployed = await this.getUserSyncStatus(userId);
+        if (deployed?.currentTemplateId && deployed.googleSignatureHash) {
+          const removal = await googleWorkspaceService.setUserSignature(organizationId, userEmail, '');
+          if (!removal.success) {
+            const attempts = (deployed.syncAttempts || 0) + 1;
+            const newStatus: SyncStatus = attempts >= this.MAX_RETRIES ? 'failed' : 'pending';
+            await this.updateUserSyncStatus(userId, organizationId, {
+              syncStatus: newStatus,
+              syncError: `Could not remove the signature from Gmail: ${removal.error || 'unknown error'}`,
+              syncAttempts: attempts,
+            });
+            return {
+              success: false,
+              userId,
+              userEmail,
+              status: newStatus,
+              error: removal.error,
+            };
+          }
+          logger.info('Removed the deployed signature from Gmail', { userId, userEmail });
+          await this.updateUserSyncStatus(userId, organizationId, {
+            syncStatus: 'skipped',
+            syncError: 'No signature template assigned',
+            currentTemplateId: null,
+            assignmentId: null,
+            assignmentSource: null,
+            renderedHtml: null,
+            lastSyncedAt: new Date(),
+            syncAttempts: 0,
+            googleSignatureHash: null,
+          });
+          return {
+            success: true,
+            userId,
+            userEmail,
+            status: 'skipped',
+          };
+        }
+
+        // No signature assigned and none of ours in Gmail - skip
         await this.updateUserSyncStatus(userId, organizationId, {
           syncStatus: 'skipped',
           syncError: 'No signature template assigned',

@@ -1393,6 +1393,9 @@ router.get('/users/:userId', requireAuth, async (req: Request, res: Response) =>
     const organizationId = req.user?.organizationId;
     const { userId } = req.params;
 
+    // user_signature_status is the table the sync writes. This route read
+    // user_signatures, which nothing writes, so the person panel showed
+    // "Pending / Never" after a successful deploy.
     const result = await db.query(
       `SELECT
         us.*,
@@ -1400,7 +1403,7 @@ router.get('/users/:userId', requireAuth, async (req: Request, res: Response) =>
         st.html_content as template_html,
         ou.email as user_email,
         ou.first_name || ' ' || ou.last_name as user_name
-      FROM user_signatures us
+      FROM user_signature_status us
       LEFT JOIN signature_templates st ON st.id = us.current_template_id
       LEFT JOIN organization_users ou ON ou.id = us.user_id
       WHERE us.user_id = $1 AND us.organization_id = $2`,
