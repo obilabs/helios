@@ -7,8 +7,14 @@
  * (Directory users.get by address, the same lookup offboarding makes before its
  * own transfer). Until 2026-12-06 the commands sent the addresses themselves
  * and Google answered 400 "Invalid oldOwnerUserId".
+ *
+ * `gw transfer all` asks Google which applications can be transferred
+ * (applications.list) and sends exactly those. It used to send a hard-coded
+ * Sites id as well, and Google refused the whole transfer with
+ * "[404] Application Id not found".
  */
 import {
+  dataTransferApplicationsList,
   dataTransferInsert,
   usersGetId,
   type GoogleApiRequest,
@@ -27,6 +33,46 @@ export interface DataTransferStarted {
   transfer: DataTransferAnswer;
   oldOwnerUserId: string;
   newOwnerUserId: string;
+}
+
+/** One application Google can transfer data for (applications.list). */
+export interface TransferApplication {
+  id: string;
+  name: string;
+}
+
+/** Stop reading after this many pages, even if Google keeps returning page tokens. */
+const MAX_APPLICATION_PAGES = 10;
+
+/**
+ * The applications this Google Workspace account can transfer data for, as
+ * Google lists them. Throws when Google lists none, so nothing is started.
+ */
+export async function listTransferApplications(run: RunGoogle): Promise<TransferApplication[]> {
+  const found: TransferApplication[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < MAX_APPLICATION_PAGES; page++) {
+    let answer: unknown;
+    try {
+      answer = await run(dataTransferApplicationsList(pageToken));
+    } catch (error) {
+      const why = error instanceof Error && error.message ? error.message : 'unknown error';
+      throw new Error(`Could not read the list of transferable applications from Google: ${why}`);
+    }
+    const body = (answer ?? {}) as { applications?: unknown; nextPageToken?: unknown };
+    const apps = Array.isArray(body.applications) ? body.applications : [];
+    for (const app of apps as Array<{ id?: unknown; name?: unknown }>) {
+      const id = app?.id === undefined || app?.id === null ? '' : String(app.id);
+      if (!id || found.some((f) => f.id === id)) continue;
+      found.push({ id, name: typeof app.name === 'string' && app.name ? app.name : id });
+    }
+    pageToken = typeof body.nextPageToken === 'string' && body.nextPageToken ? body.nextPageToken : undefined;
+    if (!pageToken) break;
+  }
+  if (found.length === 0) {
+    throw new Error('Google lists no applications that this account can transfer data for');
+  }
+  return found;
 }
 
 /** The Google id of the account with this address. Throws, naming the address, when there is none. */
@@ -58,4 +104,20 @@ export async function startDataTransfer(
     dataTransferInsert({ oldOwnerUserId, newOwnerUserId, applicationIds: params.applicationIds }),
   )) ?? {}) as DataTransferAnswer;
   return { transfer, oldOwnerUserId, newOwnerUserId };
+}
+
+/**
+ * `gw transfer all`: every application Google lists for this account, in one
+ * transfer. Nothing is started when the list cannot be read or is empty.
+ */
+export async function startFullDataTransfer(
+  run: RunGoogle,
+  params: { fromEmail: string; toEmail: string },
+): Promise<DataTransferStarted & { applications: TransferApplication[] }> {
+  const applications = await listTransferApplications(run);
+  const started = await startDataTransfer(run, {
+    ...params,
+    applicationIds: applications.map((a) => a.id),
+  });
+  return { ...started, applications };
 }

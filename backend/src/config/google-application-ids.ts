@@ -12,16 +12,23 @@
  * data-integrity bug. The frontend request-builder
  * (frontend/src/lib/googleApiRequests.ts) was fixed to the values below; keep
  * every backend caller importing from here so the swap cannot recur.
+ *
+ * Only Drive and Calendar are kept: they are the two applications a real
+ * tenant has accepted. Ids for classic Sites and for Groups were removed after
+ * a transfer that included them failed with "[404] Application Id not found";
+ * Google refuses the whole transfer when one id is not one it lists
+ * (applications.list).
  */
 export const DATA_TRANSFER_APPLICATION_IDS = {
   /** Google Drive and Docs. */
   drive: '55656082996',
   /** Google Calendar. */
   calendar: '435070579839',
-  /** Google Sites (classic). */
-  sites: '529327477839',
-  /** Google Groups. */
-  groups: '588034504559',
 } as const;
 
 export type DataTransferApplication = keyof typeof DATA_TRANSFER_APPLICATION_IDS;
+
+/** True when `name` is an application this file has an id for. */
+export function isDataTransferApplication(name: string): name is DataTransferApplication {
+  return Object.prototype.hasOwnProperty.call(DATA_TRANSFER_APPLICATION_IDS, name);
+}
