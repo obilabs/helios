@@ -33,6 +33,7 @@ import { authFetch } from '../config/api';
 import './UserOffboarding.css';
 import { formatDateOnly } from '../utils/dateOnly';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
+import { readOffboardAnswer, type OffboardRun } from '../lib/offboardOutcome';
 
 interface User {
   id: string;
@@ -171,7 +172,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [runOutcome, setRunOutcome] = useState<{ completed: string[]; failed: string[]; skipped: string[]; errors: string[] } | null>(null);
+  const [runOutcome, setRunOutcome] = useState<(OffboardRun & { clean: boolean }) | null>(null);
   const [success, setSuccess] = useState(false);
 
   // Direct reports management
@@ -448,14 +449,14 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
       // The route answers 207 (still "ok" to fetch) when some steps failed.
       // On 2026-09-08 three steps failed and this screen said "Offboarding
       // Initiated" with nothing else. Surface what failed, loudly.
-      const failed: string[] = data?.data?.stepsFailed || [];
-      const errs: string[] = data?.errors || [];
-      setRunOutcome({
-        completed: data?.data?.stepsCompleted || [],
-        failed,
-        skipped: data?.data?.stepsSkipped || [],
-        errors: errs,
-      });
+      const outcome = readOffboardAnswer(data);
+      if (outcome.refused) {
+        // The server did nothing (for example: the template hands things to
+        // a manager this person does not have). Stay here and say why.
+        setError(`Offboarding did not start. ${outcome.reasons.join(' ')}`);
+        return;
+      }
+      setRunOutcome({ ...outcome.run, clean: outcome.clean });
       setSuccess(true);
     } catch (err: any) {
       console.error('Error initiating offboarding:', err);
@@ -495,7 +496,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
           <div className="success-icon">
             <CheckCircle size={64} />
           </div>
-          <h2>{runOutcome && runOutcome.failed.length > 0 ? 'Offboarding Completed With Failures' : 'Offboarding Initiated'}</h2>
+          <h2>{runOutcome && !runOutcome.clean ? 'Offboarding Completed With Failures' : 'Offboarding Initiated'}</h2>
           <p>
             {customization.scheduleFor === 'now'
               ? `${selectedUser?.firstName} ${selectedUser?.lastName}'s offboarding has run.`
@@ -504,11 +505,15 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
           </p>
           {runOutcome && customization.scheduleFor === 'now' && (
             <div className="offboarding-outcome">
-              {runOutcome.failed.length > 0 && (
+              {(runOutcome.failed.length > 0 || runOutcome.errors.length > 0) && (
                 <div className="error-banner">
                   <AlertCircle size={16} />
                   <div>
-                    <strong>{runOutcome.failed.length} step{runOutcome.failed.length === 1 ? '' : 's'} failed:</strong>
+                    <strong>
+                      {runOutcome.failed.length > 0
+                        ? `${runOutcome.failed.length} step${runOutcome.failed.length === 1 ? '' : 's'} failed:`
+                        : 'The run reported a problem:'}
+                    </strong>
                     <ul>
                       {runOutcome.errors.map((e, i) => <li key={i}>{e}</li>)}
                     </ul>

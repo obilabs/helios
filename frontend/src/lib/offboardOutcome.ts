@@ -1,0 +1,64 @@
+/**
+ * Reading the answer of POST /api/v1/lifecycle/offboard (pure, side-effect free).
+ *
+ * The route answers 200 for a clean run and 207 for anything else, and 207 is
+ * still "ok" to fetch. "Anything else" covers two different things:
+ *
+ *  - the run happened and some steps failed (steps are listed), and
+ *  - the server refused the run before its first step, for example a template
+ *    that hands things to the manager for a person who has none. Then no step
+ *    is listed at all, only `errors`.
+ *
+ * The screen used to tell them apart by the number of failed steps, so a
+ * refused run read as a success: "Offboarding Initiated ... has run.
+ * 0 completed, 0 failed, 0 skipped", with the reason dropped (2026-12-07).
+ */
+export interface OffboardRun {
+  completed: string[];
+  failed: string[];
+  skipped: string[];
+  errors: string[];
+}
+
+export interface OffboardOutcome {
+  /** The server did nothing: stay on the form and show `reasons`. */
+  refused: boolean;
+  /** The run happened and nothing went wrong. */
+  clean: boolean;
+  /** Why, in the server's words. Never empty when `refused` is true. */
+  reasons: string[];
+  run: OffboardRun;
+}
+
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [];
+
+/** The step name the server reports when it stops before the first step. */
+const PRE_RUN_STEP = 'validate_config';
+
+export function readOffboardAnswer(body: unknown): OffboardOutcome {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const data = (b.data && typeof b.data === 'object' ? b.data : {}) as Record<string, unknown>;
+  const run: OffboardRun = {
+    completed: strings(data.stepsCompleted),
+    failed: strings(data.stepsFailed),
+    skipped: strings(data.stepsSkipped),
+    errors: strings(b.errors),
+  };
+  const said = b.success === false;
+  const nothingRan = run.completed.length === 0 && run.failed.every((s) => s === PRE_RUN_STEP);
+  const refused = said && nothingRan;
+  const reasons = run.errors.length > 0
+    ? run.errors
+    : typeof b.error === 'string' && b.error.trim() !== ''
+      ? [b.error]
+      : refused
+        ? ['The server did not start this offboarding and gave no reason. Nothing was changed.']
+        : [];
+  return {
+    refused,
+    clean: !said && run.failed.length === 0 && run.errors.length === 0,
+    reasons,
+    run,
+  };
+}

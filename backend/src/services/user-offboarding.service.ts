@@ -1304,6 +1304,22 @@ class UserOffboardingService {
   }
 
   /**
+   * The address of a person in this organization, or null. Never throws: it
+   * is only used to label the audit row of an offboarding request.
+   */
+  async emailOfUser(organizationId: string, userId: string): Promise<string | null> {
+    try {
+      const r = await db.query(
+        'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+        [userId, organizationId]
+      );
+      return r.rows[0]?.email || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Execute offboarding from a template
    */
   async executeFromTemplate(
