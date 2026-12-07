@@ -95,7 +95,7 @@ jest.unstable_mockModule('../services/email-delivery.service.js', () => ({
 }));
 const mockSendPasswordSetupEmail = jest.fn<(...args: any[]) => Promise<any>>();
 const SENT = { state: 'sent', queueId: 'q' };
-const NOT_SENT = { state: 'failed', queueId: null, code: 'smtp-error', message: '' };
+const NOT_SENT = { state: 'failed', queueId: null as string | null, code: 'smtp-error', message: '' };
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
   PasswordSetupService: { sendPasswordSetupEmail: mockSendPasswordSetupEmail },
 }));

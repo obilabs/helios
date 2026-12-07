@@ -77,9 +77,16 @@ describe('sendEmail', () => {
     const attempts = calls('INSERT INTO email_attempts');
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toEqual([
-      ORG, 'smtp', 'password_setup', 'new.person@example.org', 'Set up your account', 'success', null, null, '<id@x>',
+      ORG, 'smtp', 'password_setup', 'new.person@example.org', 'Set up your account', 'success', null, null, '<id@x>', null,
     ]);
     expect(calls('SET last_send_at')[0]).toEqual([ORG, 'success', null]);
+  });
+
+  it('records the queue job an attempt belongs to', async () => {
+    mockSend.mockResolvedValue({ success: true, providerMessageId: '<id@x>' });
+    await sendEmail({ ...MESSAGE, queueItemId: 'job-7' });
+
+    expect(calls('INSERT INTO email_attempts')[0][9]).toBe('job-7');
   });
 
   it('records a failure attempt when the provider refuses', async () => {
@@ -90,7 +97,7 @@ describe('sendEmail', () => {
     const attempts = calls('INSERT INTO email_attempts');
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toEqual([
-      ORG, 'smtp', 'password_setup', 'new.person@example.org', 'Set up your account', 'failed', 'send-failed', 'Invalid login', null,
+      ORG, 'smtp', 'password_setup', 'new.person@example.org', 'Set up your account', 'failed', 'send-failed', 'Invalid login', null, null,
     ]);
     expect(calls('SET last_send_at')[0]).toEqual([ORG, 'failed', 'Invalid login']);
   });
