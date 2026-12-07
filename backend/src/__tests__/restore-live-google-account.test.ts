@@ -58,10 +58,11 @@ const EMAIL = 'pat@example.com';
 const NOTHING_TO_UNDELETE = { success: false, error: 'No deleted user to undelete', pastWindow: true };
 
 /** otherHolder: another Helios person already linked to the Google id being relinked to. */
-function primeDb(opts: { otherHolder?: boolean } = {}): void {
+function primeDb(opts: { otherHolder?: boolean; heliosOrgUnit?: string | null } = {}): void {
+  const heliosOrgUnit = 'heliosOrgUnit' in opts ? opts.heliosOrgUnit : '/Staff';
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('SELECT id, email, status, google_workspace_id, organizational_unit, deleted_at')) {
-      return { rows: [{ id: PERSON, email: EMAIL, status: 'deleted', google_workspace_id: 'g-1', organizational_unit: '/Staff', deleted_at: new Date(Date.now() - 3 * 86400000).toISOString() }] };
+      return { rows: [{ id: PERSON, email: EMAIL, status: 'deleted', google_workspace_id: 'g-1', organizational_unit: heliosOrgUnit, deleted_at: new Date(Date.now() - 3 * 86400000).toISOString() }] };
     }
     if (text.includes('google_workspace_id = $2 AND id <> $3')) return { rows: opts.otherHolder ? [{ id: 'u-2' }] : [] };
     return { rows: [], rowCount: 1 };
@@ -114,7 +115,6 @@ describe('restore when Google has nothing to undelete and the account is live', 
       `${EMAIL} is restored in Helios. Their Google account was not deleted, so nothing was changed in Google.`
     );
     // Nothing is re-created, and the link is left as it is.
-    expect(snapshots.latest).not.toHaveBeenCalled();
     expect(snapshots.recreate).not.toHaveBeenCalled();
     expect(relinkedTo()).toBeNull();
     expect(res.body.recreated).toBeNull();
@@ -225,5 +225,69 @@ describe('restore when Google undeletes the account', () => {
     expect(res.body.data).toMatchObject({ heliosOnly: false, googleRestored: true });
     expect(res.body.message).toBe('User restored successfully');
     expect(restoredAs()).toEqual({ status: 'suspended', isActive: false });
+  });
+});
+
+describe('the org unit a deleted account is restored into', () => {
+  /** The org unit path users.undelete was asked for. */
+  const askedFor = () => gws.undeleteUser.mock.calls[0]?.[2];
+  const snapshotOf = (googleId: string, orgUnitPath?: unknown) => ({
+    id: 'snap-1',
+    taken_at: '2026-11-20T00:00:00.000Z',
+    google_workspace_id: googleId,
+    snapshot: { profile: { primaryEmail: EMAIL, orgUnitPath } },
+  });
+
+  beforeEach(() => {
+    gws.undeleteUser.mockResolvedValue({ success: true });
+  });
+
+  it('is the one recorded just before the deletion, when Helios holds none', async () => {
+    primeDb({ heliosOrgUnit: null });
+    snapshots.latest.mockResolvedValue(snapshotOf('g-1', '/Staff/Sales'));
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(snapshots.latest).toHaveBeenCalledWith(ORG_ID, PERSON, EMAIL);
+    expect(gws.undeleteUser).toHaveBeenCalledWith(ORG_ID, 'g-1', '/Staff/Sales');
+    expect(snapshots.recreate).not.toHaveBeenCalled();
+  });
+
+  it('is the recorded one even when Helios holds a different one', async () => {
+    primeDb({ heliosOrgUnit: '/Staff' });
+    snapshots.latest.mockResolvedValue(snapshotOf('g-1', '/Contractors'));
+    await restore();
+    expect(askedFor()).toBe('/Contractors');
+  });
+
+  it('is the one Helios holds when the snapshot is of another Google account', async () => {
+    primeDb({ heliosOrgUnit: '/Staff' });
+    snapshots.latest.mockResolvedValue(snapshotOf('g-older', '/Contractors'));
+    await restore();
+    expect(askedFor()).toBe('/Staff');
+  });
+
+  it('is the one Helios holds when the snapshot has no usable path', async () => {
+    primeDb({ heliosOrgUnit: '/Staff' });
+    snapshots.latest.mockResolvedValue(snapshotOf('g-1', undefined));
+    await restore();
+    expect(askedFor()).toBe('/Staff');
+  });
+
+  it('is the top unit only when neither says', async () => {
+    primeDb({ heliosOrgUnit: null });
+    snapshots.latest.mockResolvedValue(null);
+    await restore();
+    expect(askedFor()).toBe('/');
+  });
+
+  it('a snapshot that cannot be read does not stop the restore', async () => {
+    primeDb({ heliosOrgUnit: '/Staff' });
+    snapshots.latest.mockRejectedValue(new Error('connection lost'));
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(askedFor()).toBe('/Staff');
+    expect(restoredAs()).toEqual({ status: 'active', isActive: true });
   });
 });

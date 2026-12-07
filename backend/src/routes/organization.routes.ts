@@ -37,6 +37,7 @@ import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from
 import { setMustChangePassword } from '../lib/password-change-required.js';
 import { endSessions } from '../lib/session-gate.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
+import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 
 const router = Router();
 
@@ -3076,10 +3077,19 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
     // the Helios record is restored.
     let heliosOnly: { suspended: boolean; relinked: boolean } | null = null;
     if (user.google_workspace_id) {
+      // Back into the org unit the account was in: the snapshot taken before
+      // the deletion records it. The Helios field is empty for some people,
+      // and the top unit is only the last resort.
+      let lastSnapshot: Awaited<ReturnType<typeof userSnapshotService.latest>> = null;
+      try {
+        lastSnapshot = await userSnapshotService.latest(organizationId, userId, user.email);
+      } catch (snapshotError: any) {
+        logger.warn('Could not read the snapshot before a restore', { userId, error: snapshotError?.message });
+      }
       const gw = await googleWorkspaceService.undeleteUser(
         organizationId,
         user.google_workspace_id,
-        user.organizational_unit || '/'
+        restoreOrgUnit(lastSnapshot, user)
       );
       // Google did not undelete. Before reading that as "too late", ask whether
       // the account is simply still there: a person can be deleted in Helios
@@ -3125,7 +3135,7 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
       } else if (!gw.success && gw.pastWindow) {
         // Google has neither a deleted nor a live account: re-create from the
         // snapshot taken before the account was suspended, offboarded or deleted.
-        const snapshot = await userSnapshotService.latest(organizationId, userId, user.email);
+        const snapshot = lastSnapshot;
         if (!snapshot) {
           return res.status(409).json({
             success: false,
