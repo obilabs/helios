@@ -182,6 +182,14 @@ router.post('/:key/groups', async (req: Request, res: Response) => {
     // invisible in Helios until the next scheduled one.
     try {
       const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
+      // Google's groups list can take minutes to include a new group, so add
+      // it from the create answer first; the sync then brings its members.
+      await googleWorkspaceService.recordCreatedGroup(organizationId, {
+        id: result.group.id,
+        email: result.group.email,
+        name: typeof body.name === 'string' ? body.name.trim() : undefined,
+        description: typeof body.description === 'string' ? body.description : undefined,
+      });
       const synced = await googleWorkspaceService.syncGroups(organizationId);
       if (synced && synced.success === false) throw new Error(synced.error || 'sync failed');
     } catch (syncError: any) {

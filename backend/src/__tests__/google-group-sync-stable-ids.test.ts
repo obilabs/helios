@@ -58,4 +58,33 @@ describe('syncGroups', () => {
     expect(calls[del][0]).toMatch(/NOT \(external_id = ANY\(\$2::text\[\]\)\)/);
     expect(calls[del][1]).toEqual([ORG, ['g-staff', 'g-support']]);
   });
+
+  // Google's groups list can take minutes to include a group just created. A
+  // sync in that window must not remove the group Helios has just added.
+  it("keeps a group added in the last 10 minutes even when Google's list leaves it out", async () => {
+    await googleWorkspaceService.syncGroups(ORG);
+    const del = query.mock.calls.map((c) => String(c[0])).find((s) => /DELETE FROM access_groups/.test(s))!;
+    expect(del).toMatch(/created_at < NOW\(\) - INTERVAL '10 minutes'/);
+  });
+});
+
+describe('recordCreatedGroup', () => {
+  it("writes the group from Google's create answer, keyed on the Google id like a sync", async () => {
+    const id = await googleWorkspaceService.recordCreatedGroup(ORG, {
+      id: 'g-new',
+      email: 'team@example.org',
+      name: 'Team',
+      description: 'Team mail',
+    });
+    expect(id).toBe('kept-id');
+    const [sql, params] = query.mock.calls.find((c) => /INSERT INTO access_groups/.test(String(c[0])))!;
+    expect(String(sql)).toMatch(/ON CONFLICT \(organization_id, platform, external_id\) DO UPDATE/);
+    expect(String(sql)).toMatch(/'google_workspace', 'google_group'/);
+    expect((params as unknown[]).slice(0, 5)).toEqual([ORG, 'Team', 'team@example.org', 'Team mail', 'g-new']);
+  });
+
+  it('writes nothing without a Google id', async () => {
+    expect(await googleWorkspaceService.recordCreatedGroup(ORG, { email: 'x@example.org' })).toBeNull();
+    expect(query).not.toHaveBeenCalled();
+  });
 });

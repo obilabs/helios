@@ -44,7 +44,7 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
 }));
 
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
-  googleWorkspaceService: { syncGroups: async () => ({ success: true }) },
+  googleWorkspaceService: { syncGroups: async () => ({ success: true }), recordCreatedGroup: async () => 'local-id' },
 }));
 
 const trackGroupChange = jest.fn(async (..._args: unknown[]) => undefined);
