@@ -365,6 +365,12 @@
   color: #92400e;
 }
 
+/* Some of it happened, some did not. */
+.result-partial {
+  background-color: #ffedd5;
+  color: #9a3412;
+}
+
 /* Result cell */
 .result-cell {
   white-space: nowrap;

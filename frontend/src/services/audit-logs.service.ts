@@ -1,7 +1,7 @@
 import { apiPath, authFetch } from '../config/api';
 
 export type ActorType = 'internal' | 'service' | 'vendor';
-export type ActionResult = 'success' | 'failure' | 'denied';
+export type ActionResult = 'success' | 'failure' | 'denied' | 'partial';
 
 export type AuditLog = {
   id: number;

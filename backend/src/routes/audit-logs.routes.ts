@@ -72,7 +72,7 @@ router.use(authenticateToken);
  *         name: result
  *         schema:
  *           type: string
- *           enum: [success, failure, denied]
+ *           enum: [success, partial, failure, denied]
  *         description: Filter by action result
  *       - in: query
  *         name: limit
@@ -124,7 +124,7 @@ router.use(authenticateToken);
  *                         type: string
  *                       result:
  *                         type: string
- *                         enum: [success, failure, denied]
+ *                         enum: [success, partial, failure, denied]
  *                       createdAt:
  *                         type: string
  *                         format: date-time
@@ -297,7 +297,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  *         name: result
  *         schema:
  *           type: string
- *           enum: [success, failure, denied]
+ *           enum: [success, partial, failure, denied]
  *         description: Filter by action result
  *     responses:
  *       200:
