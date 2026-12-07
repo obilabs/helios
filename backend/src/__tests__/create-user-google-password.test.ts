@@ -25,13 +25,21 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   optionalAuth: (_req: any, _res: any, next: any) => next(),
 }));
 jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
+const sendPasswordSetupEmail = jest.fn<any>(async () => true);
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
-  PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => true), createPasswordSetupToken: jest.fn(async () => 'tok') },
+  PasswordSetupService: { sendPasswordSetupEmail, createSetupLinkToken: jest.fn(async () => 'tok') },
 }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
 const createUser = jest.fn<any>(async () => ({ success: true, userId: 'g-new' }));
+const restoreUser = jest.fn<any>(async () => ({ success: true }));
+const assignGoogleLicense = jest.fn<any>(async () => ({ success: true }));
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
-  googleWorkspaceService: { createUser, assignGoogleLicense: jest.fn(async () => ({ success: true })) },
+  googleWorkspaceService: {
+    createUser,
+    assignGoogleLicense,
+    suspendUser: jest.fn(async () => ({ success: true })),
+    restoreUser,
+  },
   GoogleWorkspaceService: class {},
 }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
@@ -47,6 +55,8 @@ jest.unstable_mockModule('../lib/initial-password-store.js', () => ({
 }));
 
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
+const { markGoogleAccountCreated, resetGoogleSetupState, GOOGLE_SETUP_WINDOW_MS } = await import('../lib/google-setup.js');
+process.env.HELIOS_GOOGLE_SETUP_STEP_MS = '1';
 
 function app(): Express {
   const a = express();
@@ -77,6 +87,9 @@ describe('POST /users with Google', () => {
     expect(res.status).toBe(201);
     expect(createUser).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ password: CHOSEN, changePasswordAtNextLogin: true }));
     expect(storeInitialPassword).not.toHaveBeenCalled();
+    // D-084: the admin knows it, so Helios also requires a change at first sign-in.
+    const flag = mockQuery.mock.calls.find(([t]) => String(t).includes('must_change_password'));
+    expect(flag?.[1]).toEqual(['u-new', true]);
   });
 
   it('setup link: Google gets a random password that is stored for one reveal', async () => {
@@ -87,5 +100,159 @@ describe('POST /users with Google', () => {
     expect(sent.length).toBeGreaterThanOrEqual(16);
     expect(storeInitialPassword).toHaveBeenCalledWith(ORG_ID, BASE.email, sent, 'admin-1');
     expect(res.body.message).toMatch(/Show initial password/);
+    // The person chooses their own password on the link: no forced change.
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('must_change_password'))).toBe(false);
+  });
+
+  it('setup link: the admin who created the person is recorded as its sender', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(201);
+    expect(sendPasswordSetupEmail).toHaveBeenCalledWith('u-new', ORG_ID, 'personal@example.net', 48, 'admin-1');
+  });
+});
+
+describe('POST /users/:id/reset-password', () => {
+  it('records the admin who asked for the reset as the sender of the link', async () => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (text.includes('FROM organization_users WHERE id = $1 AND organization_id = $2')) {
+        return { rows: [{ id: 'u-1', email: BASE.email, status: 'active', alternate_email: 'personal@example.net', google_workspace_id: null }] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const res = await request(app()).post('/api/v1/organization/users/u-1/reset-password').send({});
+    expect(res.status).toBe(200);
+    expect(sendPasswordSetupEmail).toHaveBeenCalledWith('u-1', ORG_ID, 'personal@example.net', 24, 'admin-1');
+  });
+});
+
+describe('POST /users when Google refuses the account', () => {
+  // Until 2026-12-05 the Helios person was written first and kept when Google
+  // refused, so a create the admin asked for in both places left a person in
+  // Helios only.
+  it('creates nothing in Helios, sends no email, and says nothing was created', async () => {
+    createUser.mockResolvedValueOnce({ success: false, error: 'Domain not found.' });
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, email: 'nobody@example.invalid', passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(502);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error).toMatch(/Domain not found/);
+    expect(res.body.error).toMatch(/Nothing was created/);
+    expect(res.body.error).not.toContain('..');
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('INSERT INTO organization_users'))).toBe(false);
+    expect(sendPasswordSetupEmail).not.toHaveBeenCalled();
+    expect(storeInitialPassword).not.toHaveBeenCalled();
+  });
+
+  it('when Google accepts but Helios cannot save the person, says the account is in Google', async () => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (text.includes('INSERT INTO organization_users')) throw new Error('database unavailable');
+      return { rows: [], rowCount: 0 };
+    });
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+    expect(res.status).toBe(500);
+    expect(res.body.error).toMatch(/Created in Google Workspace, but Helios could not save/);
+  });
+
+  it('when Google accepts, the new person is linked to the Google account', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+    expect(res.status).toBe(201);
+    const order = mockQuery.mock.calls.map(([t]) => String(t));
+    const link = mockQuery.mock.calls.find(([t]) => String(t).includes('SET google_workspace_id'));
+    expect(link?.[1]).toEqual(['g-new', 'u-new']);
+    // Google is asked before the Helios row is written.
+    expect(createUser.mock.invocationCallOrder[0]).toBeLessThan(
+      mockQuery.mock.invocationCallOrder[order.findIndex((t) => t.includes('INSERT INTO organization_users'))],
+    );
+  });
+});
+
+describe('a new person is never listed without their Google link (2026-12-05)', () => {
+  // A suspend 1.4 s after Quick Add changed Helios only: the row was written,
+  // then audit rows and email, and only then the Google link. A suspend in that
+  // gap found no Google id and skipped Google with no error.
+  it('the Google id is written in the same insert as the person', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+    expect(res.status).toBe(201);
+    const insert = mockQuery.mock.calls.find(([t]) => String(t).includes('INSERT INTO organization_users'));
+    expect(insert?.[1]).toContain('g-new');
+  });
+
+  it('the link is finished before the audit rows and any email', async () => {
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(201);
+    const texts = mockQuery.mock.calls.map(([t]) => String(t));
+    const at = (needle: string) => mockQuery.mock.invocationCallOrder[texts.findIndex((t) => t.includes(needle))];
+    expect(at('SET google_workspace_id')).toBeLessThan(at('INSERT INTO audit_logs'));
+    expect(at('SET google_workspace_id')).toBeLessThan(sendPasswordSetupEmail.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => {
+  const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reporting_manager_id: null as string | null };
+  beforeEach(() => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (text.includes('FROM organization_users WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
+    });
+  });
+
+  it('a restore Google refuses changes nothing and says to try again', async () => {
+    restoreUser.mockResolvedValueOnce({ success: false, error: 'User creation is not complete.' });
+    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).toMatch(/User creation is not complete/);
+    expect(res.body.error).toMatch(/still setting up this new account\. Nothing was changed; try again in a minute\./);
+    expect(mockQuery.mock.calls.some(([t]) => /UPDATE organization_users\s+SET status/.test(String(t)))).toBe(false);
+  });
+
+  it('any other refusal gets no such hint', async () => {
+    restoreUser.mockResolvedValueOnce({ success: false, error: 'Not Authorized to access this resource/api' });
+    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).not.toMatch(/try again in a minute/);
+  });
+});
+
+describe('a new Google account is still being set up (2026-12-05)', () => {
+  const SETUP = { success: false, error: 'User creation is not complete.' };
+  // A Google licence id as the licence list gives it (product Google-Apps, SKU 1010020025).
+  const LICENCE_ID = 'gw-Google-Apps-1010020025';
+  beforeEach(() => resetGoogleSetupState());
+
+  it('the licence chosen at create waits for Google instead of failing', async () => {
+    assignGoogleLicense.mockResolvedValueOnce(SETUP).mockResolvedValueOnce(SETUP).mockResolvedValueOnce({ success: true });
+    const res = await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: LICENCE_ID });
+    expect(res.status).toBe(201);
+    expect(assignGoogleLicense).toHaveBeenCalledTimes(3);
+  });
+
+  it('any other licence refusal is not tried again', async () => {
+    assignGoogleLicense.mockResolvedValueOnce({ success: false, error: 'No licences left' });
+    await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: LICENCE_ID });
+    expect(assignGoogleLicense).toHaveBeenCalledTimes(1);
+  });
+
+  it('the Users list says how long changes to that person are paused', async () => {
+    mockQuery.mockImplementation(async (text: string) => {
+      if (/SELECT[\s\S]*FROM organization_users/.test(text)) {
+        return { rows: [
+          { id: 'u-new', email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-new' },
+          { id: 'u-old', email: 'old.hand@example.com', first_name: 'Old', last_name: 'Hand', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-old' },
+        ] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    markGoogleAccountCreated('New.Hire@example.com');
+    const res = await request(app()).get('/api/v1/organization/users?userType=staff');
+    expect(res.status).toBe(200);
+    const byEmail = Object.fromEntries((res.body.data as any[]).map((u) => [u.email, u]));
+    expect(byEmail['new.hire@example.com'].googleSetupRemainingMs).toBeGreaterThan(0);
+    expect(byEmail['new.hire@example.com'].googleSetupRemainingMs).toBeLessThanOrEqual(GOOGLE_SETUP_WINDOW_MS);
+    expect(byEmail['old.hand@example.com'].googleSetupRemainingMs).toBeUndefined();
   });
 });

@@ -43,7 +43,9 @@ describe('PasswordSetupService.sendPasswordSetupEmail', () => {
       subject: 'Set up your Example Co account',
       purpose: 'password_setup',
     });
-    expect(req.text).toMatch(/https:\/\/helios\.example\.com\/setup-password\?token=[0-9a-f]{64}/);
+    // The token is in the fragment, which a browser never sends to a server.
+    expect(req.text).toMatch(/https:\/\/helios\.example\.com\/setup-password#token=[0-9a-f]{64}/);
+    expect(req.text).not.toContain('?token=');
     expect(req.text).toContain('48 hours');
     expect(req.html).toContain('Set My Password');
     // The name is escaped in the HTML part.
@@ -62,6 +64,6 @@ describe('PasswordSetupService.sendPasswordSetupEmail', () => {
     await PasswordSetupService.sendPasswordSetupEmail('user-1', 'org-1', 'a@example.org');
     const req = mockSendEmail.mock.calls[0][0];
     expect(req.subject).toBe('Welcome to Example Co');
-    expect(req.html).toMatch(/^<p>Hi Ava &lt;b&gt;: https:\/\/helios\.example\.com\/setup-password\?token=/);
+    expect(req.html).toMatch(/^<p>Hi Ava &lt;b&gt;: https:\/\/helios\.example\.com\/setup-password#token=[0-9a-f]{64}<\/p>$/);
   });
 });

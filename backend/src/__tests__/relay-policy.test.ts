@@ -9,6 +9,7 @@ import {
   evaluate,
   classifyMethod,
   callerCeiling,
+  descriptorFromPath,
   type RuleSet,
   type RelayConfig,
   type RelayDescriptor,
@@ -312,5 +313,112 @@ describe('rule expiry', () => {
       [{ effect: 'deny', match: 'admin.directory.users:GET', expiresAt: NOW - 1 }],
     );
     expect(evaluate(desc('admin.directory.users', 'GET'), rs, ENABLED, NOW).allow).toBe(true);
+  });
+});
+
+describe('descriptorFromPath — the resource a request is matched on', () => {
+  const resourceOf = (path: string, cloud: 'google' | 'microsoft' = 'google') =>
+    descriptorFromPath(cloud, path, 'GET').resource;
+
+  it('top-level Directory collections are named by the collection', () => {
+    expect(resourceOf('/admin/directory/v1/users')).toBe('admin.directory.users');
+    expect(resourceOf('/admin/directory/v1/users/x@e.com')).toBe('admin.directory.users');
+    expect(resourceOf('/admin/directory/v1/groups/g@e.com/members')).toBe('admin.directory.groups');
+  });
+
+  it('org units and domains under customer/<id>/ are named by the collection', () => {
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/orgunits')).toBe(
+      'admin.directory.orgunits',
+    );
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/domains')).toBe(
+      'admin.directory.domains',
+    );
+    // A specific org unit or domain, and a real customer id, are the same resource.
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/orgunits/Sales/EMEA')).toBe(
+      'admin.directory.orgunits',
+    );
+    expect(resourceOf('/admin/directory/v1/customer/C01abc2de/domains/corp.test')).toBe(
+      'admin.directory.domains',
+    );
+    // With or without the leading slash (the proxy and batch parts differ).
+    expect(resourceOf('admin/directory/v1/customer/my_customer/orgunits')).toBe(
+      'admin.directory.orgunits',
+    );
+  });
+
+  it('the other Directory collections under customer/<id>/ each get their own resource', () => {
+    const cases: Array<[string, string]> = [
+      ['customer/my_customer/domainaliases', 'admin.directory.domainaliases'],
+      ['customer/my_customer/schemas', 'admin.directory.schemas'],
+      ['customer/my_customer/schemas/Employment', 'admin.directory.schemas'],
+      ['customer/my_customer/roles', 'admin.directory.roles'],
+      ['customer/my_customer/roles/ALL/privileges', 'admin.directory.roles'],
+      ['customer/my_customer/roleassignments', 'admin.directory.roleassignments'],
+      ['customer/my_customer/resources/calendars', 'admin.directory.resources'],
+      ['customer/my_customer/resources/buildings', 'admin.directory.resources'],
+      ['customer/my_customer/resources/features', 'admin.directory.resources'],
+      ['customer/my_customer/devices/mobile', 'admin.directory.devices'],
+      ['customer/my_customer/devices/chromeos', 'admin.directory.devices'],
+      ['customer/my_customer/notifications', 'admin.directory.notifications'],
+    ];
+    for (const [path, resource] of cases) {
+      expect({ path, resource: resourceOf(`/admin/directory/v1/${path}`) }).toEqual({ path, resource });
+    }
+    // All distinct from org units and domains, so their rules cannot match these.
+    const distinct = new Set(cases.map(([, resource]) => resource));
+    expect(distinct.has('admin.directory.orgunits')).toBe(false);
+    expect(distinct.has('admin.directory.domains')).toBe(false);
+  });
+
+  it('anything else under customer/<id>/ keeps the customer resource', () => {
+    // Not a Directory collection: it must not take the name of one.
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/flooberize')).toBe(
+      'admin.directory.customer',
+    );
+    // A top-level collection name does not become that collection under customer/.
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/users')).toBe(
+      'admin.directory.customer',
+    );
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/groups')).toBe(
+      'admin.directory.customer',
+    );
+    // Google's paths are case-sensitive; so is this.
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/OrgUnits')).toBe(
+      'admin.directory.customer',
+    );
+    // The customer prefix on its own, with or without an id.
+    expect(resourceOf('/admin/directory/v1/customer')).toBe('admin.directory.customer');
+    expect(resourceOf('/admin/directory/v1/customer/my_customer')).toBe('admin.directory.customer');
+    // The collection name must sit directly after the id, not further along.
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/x/orgunits')).toBe(
+      'admin.directory.customer',
+    );
+    // `customers/<id>` (the customer record itself) is a different collection.
+    expect(resourceOf('/admin/directory/v1/customers/my_customer')).toBe('admin.directory.customers');
+  });
+
+  it('the customer rule applies to the Google Directory only', () => {
+    expect(resourceOf('/admin/reports/v1/customer/my_customer/orgunits')).toBe(
+      'admin.reports.customer',
+    );
+    expect(resourceOf('/admin/directory/v1/customer/my_customer/orgunits', 'microsoft')).toBe(
+      'admin.directory.customer',
+    );
+  });
+
+  it('an org unit rule matches the org unit path and nothing else under customer/', () => {
+    const r = rules([{ effect: 'allow', match: 'admin.directory.orgunits:GET', id: 'ou' }]);
+    const at = (path: string) =>
+      evaluate(descriptorFromPath('google', path, 'GET'), r, READS_ONLY);
+    expect(at('/admin/directory/v1/customer/my_customer/orgunits')).toMatchObject({
+      allow: true,
+      matchedRuleId: 'ou',
+    });
+    for (const other of ['domains', 'schemas', 'roles', 'roleassignments', 'resources/calendars', 'flooberize']) {
+      expect(at(`/admin/directory/v1/customer/my_customer/${other}`)).toMatchObject({
+        allow: false,
+        reason: 'default-deny',
+      });
+    }
   });
 });

@@ -57,6 +57,10 @@ export const AuditActions = {
   GROUP_MEMBER_ADD: 'group.member.add',
   GROUP_MEMBER_REMOVE: 'group.member.remove',
 
+  // Mail delegation: one person's access to another person's mailbox
+  MAIL_DELEGATION_ADD: 'mail.delegation.add',
+  MAIL_DELEGATION_REMOVE: 'mail.delegation.remove',
+
   // API Keys
   API_KEY_CREATE: 'api.key.create',
   API_KEY_REVOKE: 'api.key.revoke',
@@ -90,6 +94,10 @@ export const AuditActions = {
   // (D-072 tier 1). The matching action above records the outcome afterwards.
   SECURITY_TOKEN_REVOKE_REQUESTED: 'security.token.revoke.requested',
   SECURITY_BULK_REVOKE_REQUESTED: 'security.bulk.revoke.requested',
+  // Removing a Drive share (External Sharing). Same pair: the request is
+  // recorded first and required, the outcome after.
+  SECURITY_SHARE_REVOKE_REQUESTED: 'security.share.revoke.requested',
+  SECURITY_SHARE_REVOKE: 'security.share.revoke',
 
   // Settings
   SETTINGS_UPDATE: 'settings.update',

@@ -1282,3 +1282,10 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
+
+/* A new Google account refuses changes for a few seconds (2026-12-05). */
+.setup-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--color-gray-600);
+}

@@ -18,6 +18,7 @@ import { Request, Response, NextFunction } from 'express';
 import { db } from '../database/connection.js';
 import crypto from 'crypto';
 import { recordAuditWriteFailure } from '../lib/audit-write-failures.js';
+import { redactSensitiveData } from '../lib/audit-redaction.js';
 
 // Routes that should NOT be logged (health checks, static assets, etc.)
 const EXCLUDED_ROUTES = [
@@ -38,32 +39,39 @@ const SENSITIVE_BODY_ROUTES = [
   '/settings/email', // Email provider credentials (both /api and /api/v1)
 ];
 
-// Fields to always redact from request bodies
-const REDACTED_FIELDS = [
-  'password',
-  'passwordHash',
-  'password_hash',
-  'confirmPassword',
-  'confirm_password',
-  'currentPassword',
-  'newPassword',
-  'token',
-  'accessToken',
-  'refreshToken',
-  'access_token',
-  'refresh_token',
-  'serviceAccountKey',
-  'service_account_key',
-  'apiKey',
-  'api_key',
-  'secret',
-  'privateKey',
-  'private_key',
-];
+
+
+// security_audit_logs.action is varchar(100).
+const MAX_ACTION_LENGTH = 100;
+
+/** The verb for a method. Only a method that reads is ever named a read. */
+function methodVerb(method: string): 'create' | 'update' | 'delete' | 'read' {
+  switch (method) {
+    case 'POST': return 'create';
+    case 'PUT':
+    case 'PATCH': return 'update';
+    case 'DELETE': return 'delete';
+    default: return 'read';
+  }
+}
+
+/**
+ * The plain route words of a path (lowercase, hyphenated), in order. Never an
+ * id, an email address or a username: naming an action after the last segment
+ * produced ":id.delete" and "<address>.delete", which put personal data into
+ * the action filter (2026-12-01).
+ */
+function routeWords(path: string): string[] {
+  return path
+    .replace(/\/[0-9a-f-]{36}/gi, '/:id') // a uuid is never a route word
+    .split('?')[0]
+    .split('/')
+    .filter((seg) => /^[a-z][a-z-]*$/.test(seg) && !['api', 'v1'].includes(seg));
+}
 
 // Map HTTP methods and routes to semantic action names
 export function getActionName(method: string, path: string): string {
-  const normalizedPath = path.replace(/\/[0-9a-f-]{36}/gi, '/:id'); // Replace UUIDs with :id
+  const verb = methodVerb(method);
 
   // Auth actions
   if (path.includes('/auth/login')) return 'auth.login';
@@ -78,11 +86,16 @@ export function getActionName(method: string, path: string): string {
     return 'user.read';
   }
 
-  // Organization actions
+  // Organization actions. Named after the sub-resource and the method:
+  // "organization.access-groups.members.create", "organization.delegations.delete".
+  // Every POST and DELETE under /organization used to be "organization.read",
+  // so adding a group member or a mail delegate was stored as a read.
   if (path.includes('/organization/setup')) return 'organization.setup';
   if (path.includes('/organization')) {
-    if (method === 'PUT' || method === 'PATCH') return 'organization.update';
-    return 'organization.read';
+    const words = routeWords(path);
+    const subResource = words.slice(words.indexOf('organization') + 1);
+    const action = ['organization', ...subResource, verb].join('.');
+    return action.length <= MAX_ACTION_LENGTH ? action : `organization.${verb}`;
   }
 
   // Module actions
@@ -101,31 +114,15 @@ export function getActionName(method: string, path: string): string {
   if (path.includes('/api-keys')) {
     if (method === 'POST') return 'api.key.create';
     if (method === 'DELETE') return 'api.key.revoke';
-    return 'api.key.read';
+    return `api.key.${verb}`;
   }
 
   // Settings actions
-  if (path.includes('/settings')) {
-    if (method === 'PUT' || method === 'PATCH') return 'settings.update';
-    return 'settings.read';
-  }
+  if (path.includes('/settings')) return `settings.${verb}`;
 
-  // Generic fallback based on method. Name it after the last plain route word
-  // (lowercase, hyphenated), never an id, an email address or a username: the
-  // last segment produced actions like ":id.delete" and "<address>.delete",
-  // which put personal data into the action filter (2026-12-01).
-  const resource = normalizedPath
-    .split('?')[0]
-    .split('/')
-    .filter((seg) => /^[a-z][a-z-]*$/.test(seg) && !['api', 'v1'].includes(seg))
-    .pop() || 'resource';
-  switch (method) {
-    case 'POST': return `${resource}.create`;
-    case 'PUT':
-    case 'PATCH': return `${resource}.update`;
-    case 'DELETE': return `${resource}.delete`;
-    default: return `${resource}.read`;
-  }
+  // Generic fallback based on method, named after the last plain route word.
+  const resource = routeWords(path).pop() || 'resource';
+  return `${resource}.${verb}`;
 }
 
 // Determine action category
@@ -139,27 +136,6 @@ function getActionCategory(action: string): string {
   return 'data';
 }
 
-// Recursively redact sensitive fields
-export function redactSensitiveData(obj: any, depth = 0): any {
-  if (depth > 10) return '[MAX_DEPTH]';
-  if (obj === null || obj === undefined) return obj;
-  if (typeof obj !== 'object') return obj;
-
-  if (Array.isArray(obj)) {
-    return obj.map(item => redactSensitiveData(item, depth + 1));
-  }
-
-  // Object.fromEntries defines own properties, so a body key such as
-  // "__proto__" stays an ordinary key instead of changing the copy's prototype.
-  return Object.fromEntries(
-    Object.entries(obj).map(([key, value]) => {
-      if (REDACTED_FIELDS.some(field => key.toLowerCase().includes(field.toLowerCase()))) {
-        return [key, '[REDACTED]'];
-      }
-      return [key, typeof value === 'object' ? redactSensitiveData(value, depth + 1) : value];
-    })
-  );
-}
 
 
 /**

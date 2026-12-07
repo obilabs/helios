@@ -95,6 +95,7 @@ import securityRoutes from './routes/security.routes.js';
 import mtpRoutes from './routes/mtp.routes.js';
 import relayRoutes from './routes/relay.routes.js';
 import emailSettingsRoutes from './routes/email-settings.routes.js';
+import googleSignInSettingsRoutes from './routes/google-sign-in-settings.routes.js';
 import { importLegacySmtpEnv } from './services/email-delivery.service.js';
 import { csrfProtection, CSRF_HEADER } from './middleware/csrf.js';
 import { requestIdMiddleware, REQUEST_ID_HEADER } from './middleware/request-id.js';
@@ -756,6 +757,7 @@ apiRouter.use('/organization/relay', relayRoutes);
 
 // Outgoing email (Settings > Email): provider settings, test send, send log.
 apiRouter.use('/settings/email', emailSettingsRoutes);
+apiRouter.use('/settings/google-sign-in', googleSignInSettingsRoutes);
 
 // Transparent Proxy for Google Workspace APIs (must be before catch-all)
 app.use(transparentProxyRouter);
@@ -844,6 +846,15 @@ async function startServer(): Promise<void> {
     // Idempotent + tracked in schema_migrations; a failure aborts boot rather
     // than let the app serve traffic on a drifted schema.
     await migrationRunner.runMigrations();
+
+    // Sign in with Google: pick up a client saved in Settings (D-084).
+    try {
+      const { reloadAuth, googleSignInActive } = await import('./lib/auth.js');
+      await reloadAuth();
+      logger.info(`Sign in with Google: ${googleSignInActive() ? 'on' : 'off'}`);
+    } catch (error: any) {
+      logger.warn('Sign in with Google settings could not be loaded; it stays as the environment sets it', { error: error?.message });
+    }
 
     // Seed default admin if configured via environment variables
     // This only runs ONCE if no organization exists yet

@@ -47,6 +47,10 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { authFetch } from '../config/api';
+import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
+import type { MenuAnchor } from '../lib/menuPlacement';
+import { restoreNotice as restoreNoticeFor } from '../lib/restoreNotice';
+import { AnchoredMenu } from './ui/AnchoredMenu';
 import './UserTable.css';
 
 // Column helper for type-safe column definitions
@@ -96,11 +100,14 @@ export function UserTable({
   // Server refusals worth reading (no-orphans policy names the people who still report to the user).
   const [suspendError, setSuspendError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number }>({ top: 0, right: 8 });
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
   const [restoreDeletedUser, setRestoreDeletedUser] = useState<User | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   // Set when Google could not undelete and Helios re-created the account from its snapshot.
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  // A Restore from the row menu that a platform refused. Until 2026-12-05 the
+  // error was dropped: the menu stayed open and nothing said why.
+  const [quickRestoreError, setQuickRestoreError] = useState<string | null>(null);
 
   // Column visibility (persisted in localStorage)
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => {
@@ -128,6 +135,16 @@ export function UserTable({
 
   // Fetch users with TanStack Query
   const { data: users = [], isLoading, error } = useUsers(filters);
+
+  // New Google accounts refuse changes for a few seconds. Tick once a second
+  // while any listed person is in that pause, so the menu re-opens itself.
+  const [now, setNow] = useState(() => Date.now());
+  const settingUpActive = users.some((u) => (u.googleSetupUntil ?? 0) > now);
+  useEffect(() => {
+    if (!settingUpActive) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [settingUpActive]);
 
   // The slide-out receives a snapshot; refresh it when the list refetches so a
   // save does not keep showing pre-save values (2026-09-08).
@@ -218,14 +235,8 @@ export function UserTable({
       }
       setRestoreDeletedUser(null);
       setRestoreError(null);
-      if (data.recreated) {
-        const r = data.recreated;
-        const parts = [`${target.email} was re-created in Google from the snapshot taken ${String(r.takenAt).slice(0, 10)}`];
-        if (r.restored) parts.push(`${r.restored.groups} group(s) and ${r.restored.licenses} licence(s) restored`);
-        if (Array.isArray(r.failures) && r.failures.length) parts.push(`not restored: ${r.failures.join(', ')}`);
-        parts.push('The user signs in with a one-time password set by an admin.');
-        setRestoreNotice(parts.join('. '));
-      }
+      const notice = restoreNoticeFor(target.email, data);
+      if (notice) setRestoreNotice(notice);
       queryClient.invalidateQueries({ queryKey: userKeys.all });
     } catch (e: any) {
       setRestoreError(e?.message || 'Failed to restore user');
@@ -234,8 +245,12 @@ export function UserTable({
   };
 
   const handleQuickRestore = async (user: User) => {
-    await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' });
     setActionMenuOpen(null);
+    try {
+      await updateStatusMutation.mutateAsync({ userId: user.id, status: 'active' });
+    } catch (e: any) {
+      setQuickRestoreError(e?.message || `Could not restore ${user.email}`);
+    }
   };
 
   const handleCopyEmail = (user: User) => {
@@ -346,6 +361,20 @@ export function UserTable({
     );
   };
 
+  // Status. For the few seconds Google is still setting up a new account the
+  // badge says so instead (the column is too narrow for two badges).
+  const renderStatus = (user: User) => {
+    if (googleSetupSecondsLeft(user.googleSetupUntil, now) > 0) {
+      return (
+        <span className="status-badge staged" title={GOOGLE_SETUP_REASON}>
+          <span className="status-dot staged" />
+          Setting up
+        </span>
+      );
+    }
+    return getStatusBadge(user.status || 'active');
+  };
+
   // Platform icon renderer
   const getPlatformIcon = (user: User) => {
     const platforms = [...(user.platforms || [])];
@@ -366,7 +395,11 @@ export function UserTable({
   };
 
   // Action menu renderer
-  const renderActions = (user: User) => (
+  const renderActions = (user: User) => {
+    const setupLeft = googleSetupSecondsLeft(user.googleSetupUntil, now);
+    const paused = setupLeft > 0;
+    const pausedTitle = paused ? GOOGLE_SETUP_REASON : undefined;
+    return (
     <div className="action-cell">
       <button
         className="btn-ellipsis"
@@ -376,30 +409,37 @@ export function UserTable({
           // is clipped by the scroll container at desktop widths (2026-09-08).
           // Anchor it to the viewport instead.
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setMenuPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+          // AnchoredMenu places it once its height is known (below, or
+          // above when the row is near the bottom of the window).
+          setMenuAnchor({ top: r.top, bottom: r.bottom, right: r.right });
           setActionMenuOpen(actionMenuOpen === user.id ? null : user.id);
         }}
       >
         <MoreVertical size={16} />
       </button>
 
-      {actionMenuOpen === user.id && (
-        <div className="action-menu" style={{ position: 'fixed', top: menuPos.top, right: menuPos.right }} onClick={(e) => e.stopPropagation()}>
+      {actionMenuOpen === user.id && menuAnchor && (
+        <AnchoredMenu anchor={menuAnchor} className="action-menu" onClick={(e) => e.stopPropagation()}>
           <button onClick={() => { setSelectedUser(user); setShowViewModal(true); setActionMenuOpen(null); }}>
             <Eye size={14} /> View Details
           </button>
           <div className="menu-divider" />
+          {paused && (
+            <div className="menu-note" role="status">
+              Setting up in Google ({setupLeft} s). Changes to this account are paused until Google finishes.
+            </div>
+          )}
 
           {user.status === 'deleted' ? (
             <button onClick={() => { setRestoreError(null); setRestoreDeletedUser(user); setActionMenuOpen(null); }}>
               <PlayCircle size={14} /> Restore user...
             </button>
           ) : user.status !== 'suspended' ? (
-            <button onClick={() => handleQuickSuspend(user)}>
+            <button onClick={() => handleQuickSuspend(user)} disabled={paused} title={pausedTitle}>
               <PauseCircle size={14} /> Suspend
             </button>
           ) : (
-            <button onClick={() => handleQuickRestore(user)}>
+            <button onClick={() => handleQuickRestore(user)} disabled={paused} title={pausedTitle}>
               <PlayCircle size={14} /> Restore
             </button>
           )}
@@ -407,6 +447,8 @@ export function UserTable({
           {userType === 'staff' && user.status === 'active' && (
             <button
               className="menu-item-warning"
+              disabled={paused}
+              title={pausedTitle}
               onClick={() => {
                 setActionMenuOpen(null);
                 if (onNavigate) {
@@ -425,13 +467,14 @@ export function UserTable({
             <Copy size={14} /> Copy Email
           </button>
           <div className="menu-divider" />
-          <button className="menu-item-danger" onClick={() => handleDeleteUser(user)}>
+          <button className="menu-item-danger" onClick={() => handleDeleteUser(user)} disabled={paused} title={pausedTitle}>
             <Trash2 size={14} /> Delete...
           </button>
-        </div>
+        </AnchoredMenu>
       )}
     </div>
-  );
+    );
+  };
 
   // Define columns based on user type
   const columns = useMemo(() => {
@@ -513,7 +556,7 @@ export function UserTable({
           header: 'Status',
           size: 100,
           minSize: 80,
-          cell: (info) => getStatusBadge(info.getValue() || 'active'),
+          cell: (info) => renderStatus(info.row.original),
         }),
         columnHelper.accessor('employeeType', {
           header: 'Employee Type',
@@ -569,7 +612,7 @@ export function UserTable({
           header: 'Status',
           size: 100,
           minSize: 80,
-          cell: (info) => getStatusBadge(info.getValue() || 'active'),
+          cell: (info) => renderStatus(info.row.original),
         }),
         columnHelper.accessor('lastLogin', {
           header: 'Last Login',
@@ -610,7 +653,7 @@ export function UserTable({
       }),
       createActionsColumn(renderActions),
     ];
-  }, [userType, actionMenuOpen, onNavigate, navigate]);
+  }, [userType, actionMenuOpen, onNavigate, navigate, now]);
 
   // Handle row click
   const handleRowClick = useCallback((user: User) => {
@@ -753,6 +796,15 @@ export function UserTable({
       >
         {suspendError && <p className="text-red-600" style={{ marginTop: 8 }}>{suspendError}</p>}
       </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={quickRestoreError !== null}
+        title="User not restored"
+        message={quickRestoreError || ''}
+        confirmText="OK"
+        variant="danger"
+        onConfirm={() => setQuickRestoreError(null)}
+        onCancel={() => setQuickRestoreError(null)}
+      />
       <ConfirmDialog
         isOpen={restoreNotice !== null}
         title="User re-created from snapshot"

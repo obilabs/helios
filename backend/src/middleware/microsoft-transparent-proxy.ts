@@ -23,6 +23,8 @@ import { encryptionService } from '../services/encryption.service.js';
 // useGraphReplay(); setting HELIOS_GRAPH_RECORD=1 captures sanitized fixtures.
 // See testing/graph-replay.ts.
 import { graphHttp } from '../testing/graph-replay.js';
+import { redactSensitiveData } from '../lib/audit-redaction.js';
+import { requireProxyAdmin } from './proxy-admin-gate.js';
 
 export const microsoftTransparentProxyRouter = Router();
 
@@ -101,6 +103,47 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
   authenticateToken(req, res, next);
 };
 
+/** /api/microsoft/graph/v1.0/users → v1.0/users */
+function graphApiPathOf(req: Request): string {
+  return req.path.replace('/api/microsoft/graph/', '');
+}
+
+/**
+ * Start the audit row for a proxy request. Used for a request that goes on to
+ * the handler and for one the administrator gate refuses, so both are recorded
+ * with the same fields.
+ */
+function openAuditEntry(req: Request): Promise<string> {
+  return createAuditLogEntry({
+    organizationId: req.user?.organizationId,
+    actor: extractActor(req),
+    method: req.method,
+    path: graphApiPathOf(req),
+    body: req.body,
+    query: req.query
+  });
+}
+
+/**
+ * Administrators only (utils/proxy-access.ts). Relay rules do not cover
+ * Microsoft Graph, so there is no narrower path for anyone else: a person who
+ * is not an administrator, and an API key without the `admin` permission, are
+ * always refused. A refusal is written to the audit trail like the proxy's
+ * other failures.
+ */
+const requireAdministrator = requireProxyAdmin({
+  source: 'microsoft-proxy',
+  recordRefusal: async (req, reason) => {
+    const auditLogId = await openAuditEntry(req);
+    await updateAuditLogEntry(auditLogId, {
+      status: 'failure',
+      statusCode: 403,
+      error: `access-denied: ${reason}`,
+      duration: 0
+    });
+  }
+});
+
 /**
  * @openapi
  * /microsoft/graph/{path}:
@@ -130,6 +173,8 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
  *         description: Response from Microsoft Graph API
  *       401:
  *         description: Not authenticated
+ *       403:
+ *         description: Administrator access required
  *       400:
  *         description: Microsoft 365 not configured
  *       500:
@@ -193,14 +238,13 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
  *       200:
  *         description: Response from Microsoft Graph API
  */
-microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, async (req: Request, res: Response) => {
+microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
   const startTime = Date.now();
   let auditLogId: string | null = null;
 
   try {
     // 1. EXTRACT GRAPH API PATH
-    // /api/microsoft/graph/v1.0/users → v1.0/users
-    const graphApiPath = req.path.replace('/api/microsoft/graph/', '');
+    const graphApiPath = graphApiPathOf(req);
 
     logger.info('Microsoft Graph proxy request received', {
       method: req.method,
@@ -208,18 +252,8 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, asyn
       organizationId: req.user?.organizationId
     });
 
-    // 2. EXTRACT ACTOR INFORMATION
-    const actor = extractActor(req);
-
-    // 3. CREATE AUDIT LOG ENTRY (START)
-    auditLogId = await createAuditLogEntry({
-      organizationId: req.user?.organizationId,
-      actor,
-      method: req.method,
-      path: graphApiPath,
-      body: req.body,
-      query: req.query
-    });
+    // 2-3. CREATE AUDIT LOG ENTRY (START), with the actor.
+    auditLogId = await openAuditEntry(req);
 
     // 4. GET MICROSOFT CREDENTIALS
     const msCreds = await getMicrosoftCredentials(req.user?.organizationId);
@@ -543,8 +577,9 @@ async function createAuditLogEntry(params: {
     JSON.stringify({
       method: params.method,
       path: params.path,
-      body: params.body,
-      query: params.query,
+      // Stored copies pass through the shared redaction: a password sent to Google is never kept.
+      body: redactSensitiveData(params.body),
+      query: redactSensitiveData(params.query),
       status: 'in_progress'
     }),
     null, // IP address
@@ -588,8 +623,8 @@ async function updateAuditLogEntry(
     JSON.stringify({
       status: update.status,
       statusCode: update.statusCode,
-      responseBody: update.responseBody ? JSON.stringify(update.responseBody).substring(0, 5000) : null,
-      error: update.error,
+      responseBody: update.responseBody ? JSON.stringify(redactSensitiveData(update.responseBody)).substring(0, 5000) : null,
+      error: redactSensitiveData(update.error),
       durationMs: update.duration,
       completedAt: new Date().toISOString()
     }),

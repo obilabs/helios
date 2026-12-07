@@ -15,6 +15,13 @@ import {
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
 import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
+import { markGoogleAccountCreated } from '../lib/google-setup.js';
+import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
+
+/** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
+export type LiveAccountAnswer =
+  | { answer: 'present'; googleId: string; suspended: boolean }
+  | { answer: 'gone' | 'unknown' };
 
 /** Upper bound on Reports API pages read by one login activity pull (1,000 events each). */
 export const LOGIN_ACTIVITY_MAX_PAGES = 20;
@@ -624,7 +631,8 @@ export class GoogleWorkspaceService {
     organizationId: string,
     domain: string,
     adminEmail?: string,
-    maxResults: number = 100
+    maxResults: number = 100,
+    opts: { allPages?: boolean } = {}
   ): Promise<{ success: boolean; users?: WorkspaceUser[]; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
@@ -645,15 +653,26 @@ export class GoogleWorkspaceService {
       // Get users with Domain-Wide Delegation
       // IMPORTANT: Filter out deleted users from Google Workspace
       // Fetch ALL fields including organizations, phones, and relations
-      const response = await adminClient.users.list({
-        customer: 'my_customer',
-        maxResults,
-        orderBy: 'email',
-        showDeleted: 'false',  // Exclude deleted users (use showDeleted, not query)
-        projection: 'full'  // Get all user fields including custom schemas
-      });
+      // allPages reads every page (the sync needs the whole directory: reading
+      // one page of 500 and treating everyone else as gone marked real people
+      // deleted). A page that fails fails the whole call, so a caller never
+      // acts on a partial list.
+      const raw: any[] = [];
+      let pageToken: string | undefined;
+      do {
+        const response = await adminClient.users.list({
+          customer: 'my_customer',
+          maxResults: Math.min(Math.max(1, maxResults), 500),
+          orderBy: 'email',
+          showDeleted: 'false',  // Exclude deleted users (use showDeleted, not query)
+          projection: 'full',  // Get all user fields including custom schemas
+          ...(pageToken ? { pageToken } : {}),
+        });
+        raw.push(...(response.data.users || []));
+        pageToken = opts.allPages ? (response.data.nextPageToken || undefined) : undefined;
+      } while (pageToken);
 
-      const users: WorkspaceUser[] = (response.data.users || []).map((user: any) => ({
+      const users: WorkspaceUser[] = raw.map((user: any) => ({
         id: user.id || '',
         primaryEmail: user.primaryEmail || '',
         name: {
@@ -1620,6 +1639,10 @@ export class GoogleWorkspaceService {
    * Restore a deleted Google Workspace user (users.undelete). Google keeps a
    * deleted user for 20 days; after that the call fails and the caller must
    * say so instead of pretending.
+   *
+   * `pastWindow` means Google has no deleted account under this id. That is
+   * the answer past the 20 days, and also for an account that was never
+   * deleted: the caller tells the two apart with findLiveAccount.
    */
   async undeleteUser(
     organizationId: string,
@@ -1657,6 +1680,58 @@ export class GoogleWorkspaceService {
    * pre-change snapshot. Nothing trimmed: emails, locations, externalIds,
    * addresses, customSchemas and recovery fields all matter to a re-create.
    */
+  /**
+   * Does Google still have this account? 'gone' only on Google's own 404; any
+   * other failure is 'unknown', so a caller never treats an outage as a deletion.
+   */
+  async googleAccountExists(organizationId: string, googleId: string): Promise<GoogleAccountAnswer> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!credentials || !adminEmail) return 'unknown';
+      const admin = this.createAdminClient(credentials, adminEmail);
+      const res = await admin.users.get({ userKey: googleId, fields: 'id' });
+      return res?.data?.id ? 'present' : 'unknown';
+    } catch (error: any) {
+      return answerFromError(error);
+    }
+  }
+
+  /**
+   * The live (not deleted) Google account for a Helios person. Looked up by
+   * the Google id Helios holds, then by the person's address, because an
+   * account re-created under the same address has a new id. An address that is
+   * only an alias on someone else's account is not this person.
+   *
+   * 'gone' only when Google itself answers "not found" for every lookup; any
+   * other failure is 'unknown', so a caller never treats an outage as an
+   * absence.
+   */
+  async findLiveAccount(organizationId: string, googleId: string | null, email: string): Promise<LiveAccountAnswer> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!credentials || !adminEmail) return { answer: 'unknown' };
+      const admin = this.createAdminClient(credentials, adminEmail);
+      for (const userKey of [googleId, email]) {
+        if (!userKey) continue;
+        try {
+          const res = await admin.users.get({ userKey, fields: 'id,primaryEmail,suspended' });
+          const found = res?.data;
+          if (!found?.id) return { answer: 'unknown' };
+          const byAddress = userKey !== googleId;
+          if (byAddress && String(found.primaryEmail || '').toLowerCase() !== email.toLowerCase()) continue;
+          return { answer: 'present', googleId: found.id, suspended: !!found.suspended };
+        } catch (error: any) {
+          if (answerFromError(error) !== 'gone') return { answer: 'unknown' };
+        }
+      }
+      return { answer: 'gone' };
+    } catch {
+      return { answer: 'unknown' };
+    }
+  }
+
   async getUserRaw(organizationId: string, userKey: string): Promise<{ success: boolean; user?: Record<string, any>; error?: string }> {
     try {
       const credentials = await this.getCredentials(organizationId);
@@ -1808,6 +1883,7 @@ export class GoogleWorkspaceService {
       requestBody.password = options.password;
       requestBody.changePasswordAtNextLogin = options.changePasswordAtNextLogin !== false;
       const res = await admin.users.insert({ requestBody });
+      markGoogleAccountCreated(requestBody.primaryEmail);
       return { success: true, userId: res.data.id || undefined };
     } catch (error: any) {
       const msg = error?.response?.data?.error?.message || error?.message || String(error);
@@ -1960,6 +2036,36 @@ export class GoogleWorkspaceService {
    * Update user in Google Workspace
    * Pushes local changes to Google
    */
+  /**
+   * D-084 (2): put the password a person chose on the setup link on their
+   * Google account too, with no forced change (the admin never saw it). Google
+   * applies its own password rules and may refuse; the caller then changes
+   * nothing in Helios either.
+   */
+  async setUserPassword(
+    organizationId: string,
+    googleWorkspaceId: string,
+    password: string
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      const credentials = await this.getCredentials(organizationId);
+      if (!credentials) return { success: false, error: 'Google Workspace not configured' };
+      const adminEmail = await this.getAdminEmail(organizationId);
+      if (!adminEmail) return { success: false, error: 'Admin email not configured' };
+      const { scopes } = googleScopesForPath('PUT', `admin/directory/v1/users/${googleWorkspaceId}`);
+      const admin = this.createAdminClient(credentials, adminEmail, scopes);
+      await admin.users.update({
+        userKey: googleWorkspaceId,
+        requestBody: { password, changePasswordAtNextLogin: false },
+      });
+      return { success: true };
+    } catch (error: any) {
+      const message = error?.response?.data?.error?.message || error?.message || 'Google refused the password';
+      logger.warn('Google password not set from the setup link', { googleWorkspaceId, error: message });
+      return { success: false, error: String(message).slice(0, 300) };
+    }
+  }
+
   async updateUser(
     organizationId: string,
     googleWorkspaceId: string,
@@ -2373,6 +2479,7 @@ export class GoogleWorkspaceService {
       const response = await admin.users.insert({
         requestBody
       });
+      markGoogleAccountCreated(userData.email);
 
       logger.info('User created in Google Workspace', {
         organizationId,

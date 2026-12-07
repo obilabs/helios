@@ -8,7 +8,8 @@
  *   2. Config GET/PUT: the two org toggles (relay_enabled, writes_enabled) and
  *      the global api_relay feature flag are reported and updated; a partial PUT
  *      merges over the current row and never clobbers the untouched toggle;
- *      enforcement_active is the AND of the flag and relay_enabled.
+ *      `state` names which of the three states the two switches give (off /
+ *      refusing / enforcing); enforcement_active is true only in `enforcing`.
  *   3. Rules CRUD: list / create / delete are org-scoped; create validates
  *      effect + match_pattern grammar (bad input → 400, never written);
  *      delete of a missing/foreign rule → 404.
@@ -164,8 +165,30 @@ describe('GET /config', () => {
       relay_enabled: true,
       writes_enabled: true,
       feature_flag_enabled: true,
+      state: 'enforcing',
       enforcement_active: true,
     });
+  });
+
+  // The two switches give three states. The middle one used to be reported
+  // only as "enforcement not active", while every request was being refused.
+  const STATES: Array<[string, boolean, { relay_enabled: boolean; writes_enabled: boolean } | null, string]> = [
+    ['global switch off, relay off', false, { relay_enabled: false, writes_enabled: false }, 'off'],
+    ['global switch off, relay on', false, { relay_enabled: true, writes_enabled: true }, 'off'],
+    ['global switch off, never configured', false, null, 'off'],
+    ['global switch on, relay off', true, { relay_enabled: false, writes_enabled: false }, 'refusing'],
+    ['global switch on, relay off, writes on', true, { relay_enabled: false, writes_enabled: true }, 'refusing'],
+    ['global switch on, never configured', true, null, 'refusing'],
+    ['global switch on, relay on', true, { relay_enabled: true, writes_enabled: false }, 'enforcing'],
+  ];
+
+  it.each(STATES)('reports the state: %s', async (_label, flagOn, row, state) => {
+    configRow = row;
+    mockIsEnabled.mockResolvedValue(flagOn);
+    const res = await request(buildApp()).get('/api/v1/organization/relay/config');
+    expect(res.status).toBe(200);
+    expect(res.body.data.state).toBe(state);
+    expect(res.body.data.enforcement_active).toBe(state === 'enforcing');
   });
 
   it('enforcement_active is false when the global flag is off even if relay_enabled', async () => {
@@ -205,6 +228,30 @@ describe('PUT /config', () => {
     expect(res.status).toBe(200);
     expect(mockSetFlag).toHaveBeenCalledWith('api_relay', true);
     expect(res.body.data.feature_flag_enabled).toBe(true);
+  });
+
+  it('answers with the state the change leaves the relay in', async () => {
+    // Enforcement switched on while the relay toggle is off: everything is refused.
+    configRow = { relay_enabled: false, writes_enabled: false };
+    mockIsEnabled.mockResolvedValue(false);
+    const on = await request(buildApp())
+      .put('/api/v1/organization/relay/config')
+      .send({ feature_flag_enabled: true });
+    expect(on.body.data).toMatchObject({ state: 'refusing', enforcement_active: false });
+
+    // Then the relay toggle: now the rules decide.
+    mockIsEnabled.mockResolvedValue(true);
+    const relayOn = await request(buildApp())
+      .put('/api/v1/organization/relay/config')
+      .send({ relay_enabled: true });
+    expect(relayOn.body.data).toMatchObject({ state: 'enforcing', enforcement_active: true });
+
+    // And the global switch off again.
+    configRow = { relay_enabled: true, writes_enabled: false };
+    const off = await request(buildApp())
+      .put('/api/v1/organization/relay/config')
+      .send({ feature_flag_enabled: false });
+    expect(off.body.data).toMatchObject({ state: 'off', enforcement_active: false });
   });
 
   it('does not touch the feature flag when feature_flag_enabled is omitted', async () => {

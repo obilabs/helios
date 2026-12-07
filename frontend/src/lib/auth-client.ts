@@ -547,3 +547,24 @@ export function isPasskeySupported(): boolean {
  * Export the full client for advanced use cases
  */
 export default authClient;
+
+/**
+ * Sign in with Google (D-084). Google sends the person back to Helios; a Google
+ * account that no Helios account is linked to is refused and comes back to the
+ * sign-in page with `signin=google-refused` and better-auth's `error` code.
+ */
+export async function signInWithGoogle(): Promise<{ success: boolean; error?: string }> {
+  try {
+    const result = await signIn.social({
+      provider: 'google',
+      callbackURL: `${window.location.origin}/`,
+      errorCallbackURL: `${window.location.origin}/?signin=google-refused`,
+    });
+    if ((result as any)?.error) {
+      return { success: false, error: (result as any).error.message || 'Google sign-in could not start' };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Google sign-in could not start' };
+  }
+}

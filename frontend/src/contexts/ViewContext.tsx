@@ -114,6 +114,16 @@ function getDefaultView(caps: UserCapabilities): ViewMode {
 }
 
 /**
+ * The view to show. A person without admin access never gets the admin view,
+ * whatever order capability updates and preference lookups finish in.
+ */
+export function allowedView(view: ViewMode, caps: UserCapabilities): ViewMode {
+  if (view === 'admin' && !caps.isAdmin && caps.isEmployee) return 'user';
+  if (view === 'user' && !caps.isEmployee && caps.isAdmin) return 'admin';
+  return view;
+}
+
+/**
  * View Provider Component
  *
  * Manages the current view (admin vs user) and determines
@@ -124,6 +134,9 @@ export const ViewProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [currentView, setCurrentViewState] = useState<ViewMode>('admin');
   const [isLoading, setIsLoading] = useState(false);
   const hasFetchedPreference = useRef(false);
+  // Each setCapabilities call gets a number; a preference lookup that finishes
+  // after a newer call is ignored (the newer call knows who is signed in).
+  const capabilitiesGeneration = useRef(0);
 
   // Derived access flags
   const canAccessAdminView = capabilities.isAdmin;
@@ -134,6 +147,7 @@ export const ViewProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
    * Set capabilities and load view preference from API or localStorage
    */
   const setCapabilities = useCallback(async (caps: UserCapabilities) => {
+    const generation = ++capabilitiesGeneration.current;
     setCapabilitiesState(caps);
 
     // External admin - always admin, no need to fetch
@@ -154,6 +168,10 @@ export const ViewProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setIsLoading(true);
 
       const apiPreference = await fetchViewPreference();
+      if (generation !== capabilitiesGeneration.current) {
+        setIsLoading(false);
+        return;
+      }
       if (apiPreference) {
         setCurrentViewState(apiPreference);
         // Sync to localStorage for faster loading next time
@@ -229,7 +247,7 @@ export const ViewProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   return (
     <ViewContext.Provider
       value={{
-        currentView,
+        currentView: allowedView(currentView, capabilities),
         setCurrentView,
         canAccessAdminView,
         canAccessUserView,

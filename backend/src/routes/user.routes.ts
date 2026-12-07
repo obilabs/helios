@@ -4,6 +4,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { mustChangePassword, setMustChangePassword } from '../lib/password-change-required.js';
 
 const router = Router();
 
@@ -167,14 +168,22 @@ router.post('/change-password', authenticateToken, asyncHandler(async (req, res)
       });
     }
 
+    if (newPassword === currentPassword) {
+      return res.status(400).json({
+        success: false,
+        error: 'Choose a password different from the current one'
+      });
+    }
+
     // Hash new password
     const newPasswordHash = await bcrypt.hash(newPassword, 12);
 
-    // Update password
+    // Update password. The person chose it, so a change is no longer required (D-084).
     await db.query(
       'UPDATE organization_users SET password_hash = $1 WHERE id = $2',
       [newPasswordHash, userId]
     );
+    await setMustChangePassword(userId, false);
 
     // Log the password change
     await db.query(
@@ -196,6 +205,15 @@ router.post('/change-password', authenticateToken, asyncHandler(async (req, res)
       error: 'Failed to change password'
     });
   }
+}));
+
+/**
+ * GET /api/v1/user/password-status
+ * Whether the signed-in person must choose their own password first (D-084).
+ * Allowed while a change is required, so the screen can ask for one.
+ */
+router.get('/password-status', authenticateToken, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: { mustChangePassword: await mustChangePassword(req.user?.userId) } });
 }));
 
 export default router;

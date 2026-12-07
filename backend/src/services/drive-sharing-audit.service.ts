@@ -4,6 +4,8 @@ import { logger } from '../utils/logger.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { db } from '../database/connection.js';
 import type { ServiceAccountCredentials } from './google-workspace.service.js';
+import { securityAudit, AuditActions } from './security-audit.service.js';
+import { activityTracker } from './activity-tracker.service.js';
 
 /**
  * Risk levels for external sharing
@@ -26,6 +28,13 @@ export interface ExternalShare {
   sharedAt?: Date;
   riskLevel: RiskLevel;
   webViewLink?: string;
+}
+
+/** Who removed a share, for the audit record. */
+export interface RevokeActor {
+  id?: string;
+  email: string;
+  requestId: string;
 }
 
 /**
@@ -127,18 +136,40 @@ export class DriveSharingAuditService {
   }
 
   /**
-   * Get organization domain
+   * The domains that count as this organization's own: the Google Workspace
+   * domain it is connected to, the admin's domain, every domain its synced
+   * Google accounts use (secondary domains), and the Helios organization's
+   * domain. Helios's own domain alone is not enough: it can differ from the
+   * Workspace's (an organization set up before its Google domain changed),
+   * which made every Workspace account look outside the organization.
    */
-  private async getOrganizationDomain(organizationId: string): Promise<string | null> {
+  private async getInternalDomains(organizationId: string): Promise<Set<string>> {
+    const domains = new Set<string>();
+    const add = (d: unknown) => {
+      const v = String(d ?? '').trim().toLowerCase().replace(/^@/, '');
+      if (v) domains.add(v);
+    };
     try {
-      const result = await db.query(
-        'SELECT domain FROM organizations WHERE id = $1',
+      const org = await db.query('SELECT domain FROM organizations WHERE id = $1', [organizationId]);
+      add(org.rows[0]?.domain);
+      const gw = await db.query('SELECT domain, admin_email FROM gw_credentials WHERE organization_id = $1', [organizationId]);
+      for (const row of gw.rows) {
+        add(row.domain);
+        add(String(row.admin_email || '').split('@')[1]);
+      }
+      const synced = await db.query(
+        `SELECT DISTINCT lower(split_part(email, '@', 2)) AS domain FROM gw_synced_users WHERE organization_id = $1`,
         [organizationId]
       );
-      return result.rows[0]?.domain || null;
-    } catch (error) {
-      return null;
+      for (const row of synced.rows) add(row.domain);
+    } catch {
+      // Fall through with whatever was found; an empty set stops the scan.
     }
+    return domains;
+  }
+
+  private static domainOf(email: string | null | undefined): string {
+    return String(email || '').split('@')[1]?.toLowerCase() || '';
   }
 
   /**
@@ -184,20 +215,19 @@ export class DriveSharingAuditService {
   private async getScanAccounts(
     organizationId: string,
     adminEmail: string,
-    orgDomain: string
+    internalDomains: Set<string>
   ): Promise<{ active: string[]; suspended: string[] }> {
     const result = await db.query(
       `SELECT email, is_suspended FROM gw_synced_users WHERE organization_id = $1 ORDER BY email`,
       [organizationId]
     );
 
-    const suffix = `@${orgDomain.toLowerCase()}`;
     const active = new Set<string>([adminEmail.toLowerCase()]);
     const suspended = new Set<string>();
     for (const row of result.rows) {
       const email = String(row.email || '').toLowerCase();
       // Only this organization's own accounts are ever impersonated.
-      if (!email.endsWith(suffix)) continue;
+      if (!internalDomains.has(DriveSharingAuditService.domainOf(email))) continue;
       if (row.is_suspended) suspended.add(email);
       else active.add(email);
     }
@@ -257,8 +287,8 @@ export class DriveSharingAuditService {
         return { success: false, error: 'No Google Workspace credentials configured' };
       }
 
-      const orgDomain = await this.getOrganizationDomain(organizationId);
-      if (!orgDomain) {
+      const internalDomains = await this.getInternalDomains(organizationId);
+      if (internalDomains.size === 0) {
         return { success: false, error: 'Organization domain not found' };
       }
 
@@ -272,7 +302,7 @@ export class DriveSharingAuditService {
 
       logger.info('Starting external sharing scan', {
         organizationId,
-        orgDomain,
+        internalDomains: [...internalDomains],
         options,
       });
 
@@ -299,7 +329,7 @@ export class DriveSharingAuditService {
             for (const perm of file.permissions || []) {
               // Skip owner permissions and internal domain permissions
               if (perm.role === 'owner') continue;
-              if (!this.isExternalPermission(perm, orgDomain)) continue;
+              if (!this.isExternalPermission(perm, internalDomains)) continue;
 
               const key = `${file.id}:${perm.id}`;
               if (seenShares.has(key)) continue;
@@ -350,7 +380,7 @@ export class DriveSharingAuditService {
       } else {
         // Whole-organization scan: each account's own files, then the shared
         // drives the admin can see.
-        const accounts = await this.getScanAccounts(organizationId, adminEmail, orgDomain);
+        const accounts = await this.getScanAccounts(organizationId, adminEmail, internalDomains);
         for (const email of accounts.suspended) {
           accountsNotScanned.push({ email, reason: 'Account is suspended' });
         }
@@ -431,28 +461,21 @@ export class DriveSharingAuditService {
    */
   private isExternalPermission(
     permission: drive_v3.Schema$Permission,
-    orgDomain: string
+    internalDomains: Set<string>
   ): boolean {
     // "anyone" or "anyoneWithLink" is always external
     if (permission.type === 'anyone') {
       return true;
     }
 
-    // Domain sharing - check if it's external
+    // Domain sharing - external unless it is one of the organization's domains
     if (permission.type === 'domain') {
-      return permission.domain?.toLowerCase() !== orgDomain.toLowerCase();
+      return !internalDomains.has(String(permission.domain || '').toLowerCase());
     }
 
-    // User sharing - check if email domain is external
-    if (permission.type === 'user' && permission.emailAddress) {
-      const emailDomain = permission.emailAddress.split('@')[1]?.toLowerCase();
-      return emailDomain !== orgDomain.toLowerCase();
-    }
-
-    // Group sharing - check domain
-    if (permission.type === 'group' && permission.emailAddress) {
-      const emailDomain = permission.emailAddress.split('@')[1]?.toLowerCase();
-      return emailDomain !== orgDomain.toLowerCase();
+    // User or group sharing - check the address's domain
+    if ((permission.type === 'user' || permission.type === 'group') && permission.emailAddress) {
+      return !internalDomains.has(DriveSharingAuditService.domainOf(permission.emailAddress));
     }
 
     return false;
@@ -474,54 +497,130 @@ export class DriveSharingAuditService {
     organizationId: string,
     fileId: string,
     permissionId: string,
-    ownerEmail?: string
+    ownerEmail: string | undefined,
+    actor: RevokeActor
   ): Promise<{ success: boolean; error?: string }> {
+    // A permission can only be removed by an account that can edit the file.
+    // For a file another user owns, that is the owner, not the admin. The
+    // owner must be one of this organization's accounts.
+    let drive: drive_v3.Drive | null;
+    const owner = ownerEmail?.trim().toLowerCase();
     try {
-      // A permission can only be removed by an account that can edit the file.
-      // For a file another user owns, that is the owner, not the admin. The
-      // owner must be one of this organization's accounts.
-      let drive: drive_v3.Drive | null;
-      const owner = ownerEmail?.trim().toLowerCase();
       if (owner) {
         const credentials = await this.getCredentials(organizationId);
-        const orgDomain = await this.getOrganizationDomain(organizationId);
-        if (!credentials || !orgDomain) {
+        const internalDomains = await this.getInternalDomains(organizationId);
+        if (!credentials || internalDomains.size === 0) {
           return { success: false, error: 'No Google Workspace credentials configured' };
         }
-        if (!owner.endsWith(`@${orgDomain.toLowerCase()}`)) {
+        if (!internalDomains.has(DriveSharingAuditService.domainOf(owner))) {
           return { success: false, error: 'The file owner is not an account in this organization' };
         }
         drive = this.createDriveClient(credentials, owner);
       } else {
         drive = await this.getDriveClient(organizationId);
       }
-      if (!drive) {
-        return { success: false, error: 'No Google Workspace credentials configured' };
-      }
+    } catch (error: any) {
+      return { success: false, error: this.formatError(error) };
+    }
+    if (!drive) {
+      return { success: false, error: 'No Google Workspace credentials configured' };
+    }
 
+    // The record names the file and who loses access, as Google describes the
+    // permission now, not as the page sent it. It is written before the
+    // permission is removed, and the removal is refused if it cannot be
+    // written; the outcome follows under the same request id.
+    // The Audit Log page shows target_identifier as the description, so it
+    // carries the file and who loses access; the full detail is in changes_before.
+    const share = await this.describeShare(drive, fileId, permissionId);
+    const file = share.fileName ? `${share.fileName} (${fileId})` : fileId;
+    const holder = share.sharedWith ? `, shared with ${share.sharedWith}${share.role ? ` as ${share.role}` : ''}` : '';
+    const audit = {
+      organizationId,
+      actorId: actor.id,
+      actorEmail: actor.email,
+      targetType: 'drive_permission',
+      targetIdentifier: `${file}${holder}`,
+      changesBefore: { fileId, permissionId, owner: owner ?? null, ...share },
+      requestId: actor.requestId,
+    };
+    try {
+      await securityAudit.logRequired({ ...audit, action: AuditActions.SECURITY_SHARE_REVOKE_REQUESTED, outcome: 'success' });
+    } catch {
+      return { success: false, error: 'Not revoked: the action could not be recorded in the audit log. Nothing was changed.' };
+    }
+
+    try {
       await drive.permissions.delete({
         fileId,
         permissionId,
         supportsAllDrives: true,
       });
-
-      logger.info('Revoked external access', {
-        organizationId,
-        fileId,
-        permissionId,
-      });
-
-      return { success: true };
     } catch (error: any) {
+      const message = this.formatError(error);
       logger.error('Failed to revoke access', {
         organizationId,
         fileId,
         permissionId,
         error: error.message,
       });
-
-      return { success: false, error: this.formatError(error) };
+      await securityAudit.log({ ...audit, action: AuditActions.SECURITY_SHARE_REVOKE, outcome: 'failure', errorMessage: message });
+      return { success: false, error: message };
     }
+
+    logger.info('Revoked external access', {
+      organizationId,
+      fileId,
+      permissionId,
+    });
+    await securityAudit.log({ ...audit, action: AuditActions.SECURITY_SHARE_REVOKE, outcome: 'success' });
+    // Also shown on the Security Events page.
+    await activityTracker.track({
+      organizationId,
+      actorId: actor.id,
+      actorEmail: actor.email,
+      type: 'share.revoked',
+      severity: 'info',
+      title: 'External share revoked',
+      description: `${actor.email} removed access to ${file}${holder}`,
+      metadata: { fileId, permissionId, owner: owner ?? null, ...share },
+    });
+    return { success: true };
+  }
+
+  /**
+   * The file's name and the permission's holder, type and role, read from
+   * Google. Best-effort: what cannot be read is left out, and the record still
+   * carries the file and permission ids.
+   */
+  private async describeShare(
+    drive: drive_v3.Drive,
+    fileId: string,
+    permissionId: string
+  ): Promise<{ fileName?: string; sharedWith?: string; shareType?: string; role?: string }> {
+    const out: { fileName?: string; sharedWith?: string; shareType?: string; role?: string } = {};
+    try {
+      const p = await drive.permissions.get({
+        fileId,
+        permissionId,
+        supportsAllDrives: true,
+        fields: 'id,type,role,emailAddress,domain',
+      });
+      const perm = p.data;
+      if (perm.type) out.shareType = perm.type;
+      if (perm.role) out.role = perm.role;
+      const holder = perm.emailAddress || perm.domain || (perm.type === 'anyone' ? 'anyone with the link' : undefined);
+      if (holder) out.sharedWith = holder;
+    } catch {
+      // Left out of the record; the revoke below reports its own error.
+    }
+    try {
+      const f = await drive.files.get({ fileId, supportsAllDrives: true, fields: 'name' });
+      if (f.data.name) out.fileName = f.data.name;
+    } catch {
+      // As above.
+    }
+    return out;
   }
 
   /**
@@ -529,7 +628,8 @@ export class DriveSharingAuditService {
    */
   async bulkRevokeAccess(
     organizationId: string,
-    shares: Array<{ fileId: string; permissionId: string; ownerEmail?: string }>
+    shares: Array<{ fileId: string; permissionId: string; ownerEmail?: string }>,
+    actor: RevokeActor
   ): Promise<{
     success: boolean;
     results: Array<{ fileId: string; permissionId: string; success: boolean; error?: string }>;
@@ -541,7 +641,7 @@ export class DriveSharingAuditService {
     let failureCount = 0;
 
     for (const share of shares) {
-      const result = await this.revokeAccess(organizationId, share.fileId, share.permissionId, share.ownerEmail);
+      const result = await this.revokeAccess(organizationId, share.fileId, share.permissionId, share.ownerEmail, actor);
 
       results.push({
         fileId: share.fileId,
@@ -602,8 +702,8 @@ export class DriveSharingAuditService {
         return { success: false, error: 'No Google Workspace credentials configured' };
       }
 
-      const orgDomain = await this.getOrganizationDomain(organizationId);
-      if (!orgDomain) {
+      const internalDomains = await this.getInternalDomains(organizationId);
+      if (internalDomains.size === 0) {
         return { success: false, error: 'Organization domain not found' };
       }
 
@@ -621,7 +721,7 @@ export class DriveSharingAuditService {
         emailAddress: p.emailAddress,
         domain: p.domain,
         displayName: p.displayName,
-        isExternal: this.isExternalPermission(p, orgDomain),
+        isExternal: this.isExternalPermission(p, internalDomains),
       }));
 
       return {

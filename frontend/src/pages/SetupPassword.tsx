@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { AlertTriangle, KeyRound } from 'lucide-react';
 import './SetupPassword.css';
+import { signOut } from '../lib/auth-client';
+import { setupTokenFromAddress, setupAddressWithFragment } from '../lib/setupLink';
 
 interface VerificationResult {
   success: boolean;
@@ -31,7 +33,7 @@ function errorText(error: unknown, fallback: string): string {
 export function SetupPassword() {
   const [loading, setLoading] = useState(true);
   const [token, setToken] = useState<string | null>(null);
-  const [userInfo, setUserInfo] = useState<any>(null);
+  const [userInfo, setUserInfo] = useState<VerificationResult['data'] | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -39,25 +41,34 @@ export function SetupPassword() {
   const [tokenError, setTokenError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Get token from URL
-    const urlParams = new URLSearchParams(window.location.search);
-    const tokenParam = urlParams.get('token');
+    // The token is in the fragment (#token=...), which the browser never
+    // sends to a server; links sent by earlier builds carry it in the query.
+    const found = setupTokenFromAddress({ hash: window.location.hash, search: window.location.search });
 
-    if (!tokenParam) {
+    if (!found) {
       setTokenError('No setup token provided');
       setLoading(false);
       return;
     }
 
-    setToken(tokenParam);
-    verifyToken(tokenParam);
+    // An older link: take the token out of the query, so it is not left in
+    // the address that later requests name as their referrer.
+    if (found.fromQuery) {
+      window.history.replaceState(null, '', setupAddressWithFragment(window.location.pathname, found.token));
+    }
+
+    setToken(found.token);
+    verifyToken(found.token);
   }, []);
 
   const verifyToken = async (tokenValue: string) => {
     try {
-      const response = await fetch(
-        `/api/v1/auth/verify-setup-token?token=${tokenValue}`
-      );
+      // In the body, not the address: a request address is written to logs.
+      const response = await fetch('/api/v1/auth/verify-setup-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tokenValue })
+      });
 
       const data: VerificationResult = await response.json();
 
@@ -66,8 +77,8 @@ export function SetupPassword() {
         return;
       }
 
-      setUserInfo(data.data);
-    } catch (err: any) {
+      setUserInfo(data.data ?? null);
+    } catch {
       setTokenError('Failed to verify token. Please contact your administrator.');
     } finally {
       setLoading(false);
@@ -113,22 +124,21 @@ export function SetupPassword() {
         return;
       }
 
-      // Store user and organization data for UI purposes (non-sensitive metadata)
-      if (data.data.user) {
-        localStorage.setItem('helios_user', JSON.stringify(data.data.user));
+      // The browser may already be signed in as someone else (an admin testing
+      // the link, a shared computer). Sign that session out and clear the saved
+      // copies, so the screen never shows the new person while the server still
+      // acts as the other one; the person then signs in with the new password.
+      try {
+        await signOut();
+      } catch {
+        // No session to sign out.
       }
+      localStorage.removeItem('helios_user');
+      localStorage.removeItem('helios_organization');
+      localStorage.removeItem('helios_token');
 
-      if (data.data.organization) {
-        localStorage.setItem('helios_organization', JSON.stringify({
-          organizationId: data.data.organization.id,
-          organizationName: data.data.organization.name,
-          domain: data.data.organization.domain
-        }));
-      }
-
-      // Redirect to login page - user will log in with their new password via session-based auth
-      window.location.href = '/?setup=complete';
-    } catch (err: any) {
+      window.location.href = data.data?.googlePasswordSet ? '/?setup=complete&google=1' : '/?setup=complete';
+    } catch {
       setError('An error occurred. Please try again.');
     } finally {
       setSubmitting(false);
@@ -245,7 +255,7 @@ export function SetupPassword() {
 
         <div className="setup-footer">
           <p>
-            After setting your password, you'll be automatically logged in to your account.
+            After setting your password, sign in with it on the next page.
           </p>
         </div>
       </div>

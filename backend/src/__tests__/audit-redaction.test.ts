@@ -1,5 +1,5 @@
 /**
- * Audit request-body redaction (middleware/audit.middleware.ts).
+ * Audit request-body redaction (lib/audit-redaction.ts).
  */
 import { jest, describe, it, expect } from '@jest/globals';
 
@@ -8,7 +8,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-const { redactSensitiveData } = await import('../middleware/audit.middleware.js');
+const { redactSensitiveData } = await import('../lib/audit-redaction.js');
 
 describe('redactSensitiveData', () => {
   it('redacts sensitive keys at any depth and keeps the rest', () => {

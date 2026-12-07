@@ -157,8 +157,9 @@ You finish it holding one JSON key file.
 
 Then, in Helios:
 
-1. In the left menu, click **Settings**. The **Google Workspace** tab is shown
-   first.
+1. In the left menu, click **Settings**, then open the **Google Workspace**
+   tab. (Settings opens on the tab you used last; on a first visit that is
+   already Google Workspace.)
 2. On the Google Workspace card, click **Enable**. A window titled **Google
    Workspace Setup** opens.
 

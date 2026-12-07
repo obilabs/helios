@@ -29,6 +29,23 @@ jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
   activityTracker: mockActivityTracker,
 }));
 
+// The audit rows these routes write are covered in
+// audited-access-changes.routes.test.ts. Here the audit service is a stand-in,
+// so the ordered database answers below are only the routes' own queries.
+jest.unstable_mockModule('../services/security-audit.service.js', () => ({
+  securityAudit: {
+    log: jest.fn(async () => 'audit-id'),
+    logRequired: jest.fn(async () => 'audit-id'),
+  },
+  AuditActions: {
+    GROUP_CREATE: 'group.create',
+    GROUP_UPDATE: 'group.update',
+    GROUP_DELETE: 'group.delete',
+    GROUP_MEMBER_ADD: 'group.member.add',
+    GROUP_MEMBER_REMOVE: 'group.member.remove',
+  },
+}));
+
 // Mock dynamic group service
 const mockDynamicGroupService = {
   getRules: jest.fn<(...args: any[]) => Promise<any>>(),
@@ -293,23 +310,18 @@ describe('Access Groups Routes', () => {
 
   describe('POST /api/organization/access-groups/:id/members', () => {
     it('should add a member to a group', async () => {
-      // Mock group check
+      // Mock group check (also the group's name, address and platform)
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: testGroupId }],
-      });
-
-      // Mock member insert
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      // Mock group info
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ name: 'Test Group', external_id: null, platform: 'manual' }],
+        rows: [{ id: testGroupId, name: 'Test Group', email: null, external_id: null, platform: 'manual' }],
       });
 
       // Mock user info
       mockQuery.mockResolvedValueOnce({
         rows: [{ email: 'newuser@example.com', first_name: 'New', last_name: 'User' }],
       });
+
+      // Mock member insert
+      mockQuery.mockResolvedValueOnce({ rows: [] });
 
       const response = await request(app)
         .post(`/api/organization/access-groups/${testGroupId}/members`)
@@ -322,18 +334,12 @@ describe('Access Groups Routes', () => {
     });
 
     it('should sync to Google Workspace if group is from GW', async () => {
-      // Mock group check
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ id: testGroupId }],
-      });
-
-      // Mock member insert
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      // Mock group info (Google Workspace group)
+      // Mock group check (Google Workspace group)
       mockQuery.mockResolvedValueOnce({
         rows: [{
+          id: testGroupId,
           name: 'GW Group',
+          email: 'gw-group@example.com',
           external_id: 'gw-group-id',
           platform: 'google_workspace',
         }],
@@ -343,6 +349,9 @@ describe('Access Groups Routes', () => {
       mockQuery.mockResolvedValueOnce({
         rows: [{ email: 'user@example.com', first_name: 'Test', last_name: 'User' }],
       });
+
+      // Mock member insert
+      mockQuery.mockResolvedValueOnce({ rows: [] });
 
       mockGoogleWorkspaceService.addUserToGroup.mockResolvedValueOnce({ success: true });
 
@@ -362,23 +371,18 @@ describe('Access Groups Routes', () => {
 
   describe('DELETE /api/organization/access-groups/:id/members/:userId', () => {
     it('should remove a member from a group', async () => {
-      // Mock group check
+      // Mock group check (also the group's name, address and platform)
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: testGroupId }],
-      });
-
-      // Mock member soft delete
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      // Mock group info
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ name: 'Test Group', external_id: null, platform: 'manual' }],
+        rows: [{ id: testGroupId, name: 'Test Group', email: null, external_id: null, platform: 'manual' }],
       });
 
       // Mock user info
       mockQuery.mockResolvedValueOnce({
         rows: [{ email: 'user@example.com', first_name: 'Test', last_name: 'User' }],
       });
+
+      // Mock member soft delete
+      mockQuery.mockResolvedValueOnce({ rows: [] });
 
       const response = await request(app)
         .delete(`/api/organization/access-groups/${testGroupId}/members/user-to-remove`)
@@ -440,6 +444,16 @@ describe('Access Groups Routes', () => {
         expect(response.body.success).toBe(true);
         expect(response.body.data.field).toBe('department');
         expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
+      });
+
+      it('should return 400 for a field or operator that is not on the list', async () => {
+        const response = await request(app)
+          .post(`/api/organization/access-groups/${testGroupId}/rules`)
+          .send({ field: 'password_hash', operator: 'is_not_empty', value: '' })
+          .expect(400);
+
+        expect(response.body.success).toBe(false);
+        expect(mockDynamicGroupService.addRule).not.toHaveBeenCalled();
       });
 
       it('should return 400 if required fields are missing', async () => {

@@ -1,9 +1,20 @@
 import { Router } from 'express';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
-import { driveSharingAuditService, type RiskLevel, type ExternalShare } from '../services/drive-sharing-audit.service.js';
+import { driveSharingAuditService, type RiskLevel, type ExternalShare, type RevokeActor } from '../services/drive-sharing-audit.service.js';
 import { logger } from '../utils/logger.js';
+import { randomUUID } from 'crypto';
+import type { Request } from 'express';
 
 const router = Router();
+
+/** The signed-in admin, for the audit record of a revoke. */
+function revokeActor(req: Request): RevokeActor {
+  return {
+    id: req.user?.userId,
+    email: req.user?.email || 'unknown',
+    requestId: req.requestId || randomUUID(),
+  };
+}
 
 // All routes require authentication and admin role
 router.use(authenticateToken);
@@ -352,7 +363,8 @@ router.post('/revoke', async (req, res) => {
       organizationId,
       fileId,
       permissionId,
-      typeof ownerEmail === 'string' ? ownerEmail : undefined
+      typeof ownerEmail === 'string' ? ownerEmail : undefined,
+      revokeActor(req)
     );
 
     if (!result.success) {
@@ -460,7 +472,7 @@ router.post('/bulk-revoke', async (req, res) => {
       requestId: req.headers['x-request-id'],
     });
 
-    const result = await driveSharingAuditService.bulkRevokeAccess(organizationId, shares);
+    const result = await driveSharingAuditService.bulkRevokeAccess(organizationId, shares, revokeActor(req));
 
     return res.json({
       success: result.success,

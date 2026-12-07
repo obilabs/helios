@@ -59,20 +59,25 @@ export function apiPathUnversioned(path: string): string {
   return `${API_BASE_URL}/api${normalizedPath}`;
 }
 
+/** The path the backend serves Socket.IO on (backend: websocket/bulk-operations.gateway.ts). */
+export const SOCKET_PATH = '/socket.io/';
+
 /**
- * Build a WebSocket URL
+ * The origin a Socket.IO client connects to: the API's origin when one is
+ * configured, otherwise undefined (the page's own origin).
  *
- * @param path - The WebSocket path (e.g., '/socket.io/')
- * @returns Full WebSocket URL
+ * Socket.IO reads the path of the URL it is given as a namespace name, not as
+ * the transport path, so the URL must never carry one: pass SOCKET_PATH as the
+ * `path` option instead. `io('wss://host/socket.io/')` asks the server for a
+ * namespace called "/socket.io/" and is refused with "Invalid namespace".
  */
-export function wsUrl(path: string): string {
-  if (API_BASE_URL) {
-    // Convert http(s) to ws(s)
-    return API_BASE_URL.replace(/^http/, 'ws') + path;
+export function socketOrigin(apiBaseUrl: string = API_BASE_URL): string | undefined {
+  if (!apiBaseUrl) return undefined;
+  try {
+    return new URL(apiBaseUrl).origin;
+  } catch {
+    return undefined;
   }
-  // For relative URLs, use current host with ws protocol
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}${path}`;
 }
 
 /**
@@ -87,6 +92,22 @@ export function wsUrl(path: string): string {
  * fetch(api('/auth/login'))      // fetches /api/v1/auth/login
  */
 export const api = apiPath;
+
+/** Event the app listens for to open Change Password when the API requires it (D-084). */
+export const PASSWORD_CHANGE_EVENT = 'helios:password-change-required';
+
+/** The API refuses with this header while an admin-set password is still in use. */
+// Reads only the status and a header, and returns nothing, so the response
+// itself never passes through it.
+function signalChangeRequired(status: number, headers: Headers): void {
+  if (status === 403 && headers.get('X-Helios-Password-Change-Required') === '1') {
+    try {
+      window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_EVENT));
+    } catch {
+      // Not in a browser (tests): nothing to notify.
+    }
+  }
+}
 
 /**
  * Authenticated fetch wrapper
@@ -123,7 +144,7 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
     authHeaders['Authorization'] = `Bearer ${token}`;
   }
 
-  return fetch(url, {
+  const response = await fetch(url, {
     ...restOptions,
     credentials: 'include', // Also send session cookies
     headers: {
@@ -131,6 +152,8 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
       ...headers,
     },
   });
+  signalChangeRequired(response.status, response.headers);
+  return response;
 }
 
 /**
@@ -168,6 +191,7 @@ export async function authFetchJson<T = any>(url: string, options: RequestInit =
       ...headers,
     },
   });
+  signalChangeRequired(response.status, response.headers);
 
   return response.json();
 }

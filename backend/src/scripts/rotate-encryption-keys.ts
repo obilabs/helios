@@ -76,6 +76,8 @@ interface Slot {
   table: string;
   column: string;
   cipher: 'main' | 'email' | 'initial';
+  /** The row's key column, when it is not `id`. */
+  key?: string;
 }
 /** Every encrypted column in the schema. Adding an encrypted column = adding a row here. */
 const SLOTS: Slot[] = [
@@ -85,6 +87,7 @@ const SLOTS: Slot[] = [
   { table: 'ai_config', column: 'primary_api_key_encrypted', cipher: 'main' },
   { table: 'ai_config', column: 'fallback_api_key_encrypted', cipher: 'main' },
   { table: 'email_settings', column: 'config_envelope', cipher: 'email' },
+  { table: 'google_sign_in_settings', column: 'secret_envelope', cipher: 'email', key: 'organization_id' },
   { table: 'user_initial_passwords', column: 'encrypted_password', cipher: 'initial' },
 ];
 
@@ -126,7 +129,7 @@ async function main(): Promise<void> {
         continue;
       }
       const rows = await client.query(
-        `SELECT id, ${slot.column} AS v FROM ${slot.table} WHERE ${slot.column} IS NOT NULL AND ${slot.column} <> '' FOR UPDATE`
+        `SELECT ${slot.key ?? 'id'} AS id, ${slot.column} AS v FROM ${slot.table} WHERE ${slot.column} IS NOT NULL AND ${slot.column} <> '' FOR UPDATE`
       );
       let n = 0;
       for (const row of rows.rows) {
@@ -139,7 +142,7 @@ async function main(): Promise<void> {
         }
         const fresh = nc.encrypt(plain);
         if (nc.decrypt(fresh) !== plain) throw new Error(`${slot.table}.${slot.column} id=${row.id}: round-trip mismatch. Aborting.`);
-        await client.query(`UPDATE ${slot.table} SET ${slot.column} = $1 WHERE id = $2`, [fresh, row.id]);
+        await client.query(`UPDATE ${slot.table} SET ${slot.column} = $1 WHERE ${slot.key ?? 'id'} = $2`, [fresh, row.id]);
         n++;
       }
       total += n;

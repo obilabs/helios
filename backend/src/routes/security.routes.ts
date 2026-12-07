@@ -79,7 +79,7 @@ router.use(authenticateToken);
  *       401:
  *         $ref: '#/components/responses/UnauthorizedError'
  */
-router.get('/2fa-status', async (req: Request, res: Response) => {
+router.get('/2fa-status', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -204,7 +204,7 @@ router.get('/2fa-status', async (req: Request, res: Response) => {
  *                             type: string
  *                             format: date-time
  */
-router.get('/unified-2fa', async (req: Request, res: Response) => {
+router.get('/unified-2fa', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -280,7 +280,7 @@ router.get('/unified-2fa', async (req: Request, res: Response) => {
  *       404:
  *         description: User not found
  */
-router.get('/unified-2fa/:email', async (req: Request, res: Response) => {
+router.get('/unified-2fa/:email', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -321,7 +321,7 @@ router.get('/unified-2fa/:email', async (req: Request, res: Response) => {
  *       404:
  *         description: User not found
  */
-router.get('/2fa-status/:email', async (req: Request, res: Response) => {
+router.get('/2fa-status/:email', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -432,7 +432,7 @@ router.get('/2fa-status/:email', async (req: Request, res: Response) => {
  *                             type: string
  *                             format: date-time
  */
-router.get('/oauth-apps', async (req: Request, res: Response) => {
+router.get('/oauth-apps', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -494,7 +494,7 @@ router.get('/oauth-apps', async (req: Request, res: Response) => {
  *       200:
  *         description: List of users with this app
  */
-router.get('/oauth-apps/:clientId/users', async (req: Request, res: Response) => {
+router.get('/oauth-apps/:clientId/users', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

@@ -50,7 +50,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'No organization context' });
     }
 
-    const { limit = '50', offset = '0', suspicious, country } = req.query;
+    const { limit = '50', offset = '0', suspicious, country, email } = req.query;
 
     let query = `
       SELECT
@@ -70,6 +70,13 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
     if (country) {
       query += ` AND country_code = $${paramIndex}`;
       params.push(country);
+      paramIndex++;
+    }
+
+    // One person's logins (the console's `list logins --user=<email>`).
+    if (typeof email === 'string' && email.trim()) {
+      query += ` AND lower(user_email) = lower($${paramIndex})`;
+      params.push(email.trim());
       paramIndex++;
     }
 

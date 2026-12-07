@@ -72,6 +72,92 @@ interface AuditLogEntry {
   createdAt: Date;
 }
 
+// The level each person holds is read from the user_signature_permissions
+// view (migration 120). It applies the same rules as
+// get_user_signature_permission_level(): an organisation admin is always
+// admin; otherwise an active, unexpired grant; otherwise viewer. The view has
+// no role, is_active, deleted_at or notes, so those come from the tables.
+const PERMISSION_SUMMARY_SQL = `
+  SELECT
+    usp.user_id,
+    usp.email,
+    usp.first_name,
+    usp.last_name,
+    ou.role,
+    ou.is_active,
+    usp.effective_permission,
+    usp.explicit_permission,
+    usp.granted_by,
+    gb.first_name || ' ' || gb.last_name AS granter_name,
+    usp.granted_at,
+    usp.expires_at,
+    sp.notes,
+    usp.is_org_admin
+  FROM user_signature_permissions usp
+  JOIN organization_users ou ON ou.id = usp.user_id
+  LEFT JOIN signature_permissions sp
+    ON sp.organization_id = usp.organization_id
+   AND sp.user_id = usp.user_id
+   AND usp.explicit_permission IS NOT NULL
+  LEFT JOIN organization_users gb ON gb.id = usp.granted_by
+  WHERE usp.organization_id = $1
+    AND ou.deleted_at IS NULL`;
+
+// $2: include people who are not active. $3: one level, or NULL for all.
+// The sort names the view's column (usp.effective_permission). Postgres does
+// not accept a SELECT-list alias inside an ORDER BY expression.
+const LIST_PERMISSIONS_SQL = `${PERMISSION_SUMMARY_SQL}
+    AND ($2::boolean OR ou.is_active = true)
+    AND ($3::text IS NULL OR usp.effective_permission = $3::text)
+  ORDER BY
+    CASE usp.effective_permission
+      WHEN 'admin' THEN 1
+      WHEN 'designer' THEN 2
+      WHEN 'campaign_manager' THEN 3
+      WHEN 'helpdesk' THEN 4
+      ELSE 5
+    END,
+    usp.last_name, usp.first_name`;
+
+const USER_PERMISSION_SQL = `${PERMISSION_SUMMARY_SQL}
+    AND usp.user_id = $2`;
+
+// Counts the people the list shows by default: active and not deleted.
+const PERMISSION_STATS_SQL = `
+  SELECT
+    COUNT(*) AS total,
+    COUNT(*) FILTER (WHERE usp.is_org_admin) AS org_admins,
+    COUNT(*) FILTER (WHERE usp.explicit_permission IS NOT NULL) AS with_explicit,
+    COUNT(*) FILTER (WHERE usp.effective_permission = 'admin') AS level_admin,
+    COUNT(*) FILTER (WHERE usp.effective_permission = 'designer') AS level_designer,
+    COUNT(*) FILTER (WHERE usp.effective_permission = 'campaign_manager') AS level_campaign_manager,
+    COUNT(*) FILTER (WHERE usp.effective_permission = 'helpdesk') AS level_helpdesk,
+    COUNT(*) FILTER (WHERE usp.effective_permission = 'viewer') AS level_viewer
+  FROM user_signature_permissions usp
+  JOIN organization_users ou ON ou.id = usp.user_id
+  WHERE usp.organization_id = $1
+    AND ou.is_active = true
+    AND ou.deleted_at IS NULL`;
+
+function mapRowToSummary(row: any): UserPermissionSummary {
+  return {
+    userId: row.user_id,
+    email: row.email,
+    firstName: row.first_name,
+    lastName: row.last_name,
+    role: row.role,
+    isActive: row.is_active,
+    effectivePermission: row.effective_permission,
+    explicitPermission: row.explicit_permission,
+    grantedBy: row.granted_by,
+    granterName: row.granter_name,
+    grantedAt: row.granted_at,
+    expiresAt: row.expires_at,
+    notes: row.notes,
+    isOrgAdmin: row.is_org_admin,
+  };
+}
+
 class SignaturePermissionsService {
   // ==========================================
   // PERMISSION QUERIES
@@ -89,78 +175,13 @@ class SignaturePermissionsService {
   ): Promise<UserPermissionSummary[]> {
     const { includeInactive = false, permissionLevel } = options;
 
-    let query = `
-      SELECT
-        ou.id AS user_id,
-        ou.email,
-        ou.first_name,
-        ou.last_name,
-        ou.role,
-        ou.is_active,
-        COALESCE(
-          CASE WHEN ou.role = 'admin' THEN 'admin' END,
-          sp.permission_level,
-          'viewer'
-        )::varchar AS effective_permission,
-        sp.permission_level AS explicit_permission,
-        sp.granted_by,
-        gb.first_name || ' ' || gb.last_name AS granter_name,
-        sp.granted_at,
-        sp.expires_at,
-        sp.notes,
-        ou.role = 'admin' AS is_org_admin
-      FROM organization_users ou
-      LEFT JOIN signature_permissions sp ON sp.user_id = ou.id
-        AND (sp.expires_at IS NULL OR sp.expires_at > NOW())
-      LEFT JOIN organization_users gb ON gb.id = sp.granted_by
-      WHERE ou.organization_id = $1
-        AND ou.deleted_at IS NULL
-    `;
+    const result = await db.query(LIST_PERMISSIONS_SQL, [
+      organizationId,
+      includeInactive,
+      permissionLevel || null,
+    ]);
 
-    const values: (string | boolean)[] = [organizationId];
-    let paramIndex = 2;
-
-    if (!includeInactive) {
-      query += ` AND ou.is_active = true`;
-    }
-
-    if (permissionLevel) {
-      query += ` AND (
-        CASE WHEN ou.role = 'admin' THEN 'admin'
-        ELSE COALESCE(sp.permission_level, 'viewer') END
-      ) = $${paramIndex}`;
-      values.push(permissionLevel);
-      paramIndex++;
-    }
-
-    query += ` ORDER BY
-      CASE effective_permission
-        WHEN 'admin' THEN 1
-        WHEN 'designer' THEN 2
-        WHEN 'campaign_manager' THEN 3
-        WHEN 'helpdesk' THEN 4
-        ELSE 5
-      END,
-      ou.last_name, ou.first_name`;
-
-    const result = await db.query(query, values);
-
-    return result.rows.map((row: any) => ({
-      userId: row.user_id,
-      email: row.email,
-      firstName: row.first_name,
-      lastName: row.last_name,
-      role: row.role,
-      isActive: row.is_active,
-      effectivePermission: row.effective_permission,
-      explicitPermission: row.explicit_permission,
-      grantedBy: row.granted_by,
-      granterName: row.granter_name,
-      grantedAt: row.granted_at,
-      expiresAt: row.expires_at,
-      notes: row.notes,
-      isOrgAdmin: row.is_org_admin,
-    }));
+    return result.rows.map(mapRowToSummary);
   }
 
   /**
@@ -170,59 +191,13 @@ class SignaturePermissionsService {
     userId: string,
     organizationId: string
   ): Promise<UserPermissionSummary | null> {
-    const result = await db.query(
-      `
-      SELECT
-        ou.id AS user_id,
-        ou.email,
-        ou.first_name,
-        ou.last_name,
-        ou.role,
-        ou.is_active,
-        COALESCE(
-          CASE WHEN ou.role = 'admin' THEN 'admin' END,
-          sp.permission_level,
-          'viewer'
-        )::varchar AS effective_permission,
-        sp.permission_level AS explicit_permission,
-        sp.granted_by,
-        gb.first_name || ' ' || gb.last_name AS granter_name,
-        sp.granted_at,
-        sp.expires_at,
-        sp.notes,
-        ou.role = 'admin' AS is_org_admin
-      FROM organization_users ou
-      LEFT JOIN signature_permissions sp ON sp.user_id = ou.id
-        AND (sp.expires_at IS NULL OR sp.expires_at > NOW())
-      LEFT JOIN organization_users gb ON gb.id = sp.granted_by
-      WHERE ou.id = $1
-        AND ou.organization_id = $2
-        AND ou.deleted_at IS NULL
-      `,
-      [userId, organizationId]
-    );
+    const result = await db.query(USER_PERMISSION_SQL, [organizationId, userId]);
 
     if (result.rows.length === 0) {
       return null;
     }
 
-    const row = result.rows[0];
-    return {
-      userId: row.user_id,
-      email: row.email,
-      firstName: row.first_name,
-      lastName: row.last_name,
-      role: row.role,
-      isActive: row.is_active,
-      effectivePermission: row.effective_permission,
-      explicitPermission: row.explicit_permission,
-      grantedBy: row.granted_by,
-      granterName: row.granter_name,
-      grantedAt: row.granted_at,
-      expiresAt: row.expires_at,
-      notes: row.notes,
-      isOrgAdmin: row.is_org_admin,
-    };
+    return mapRowToSummary(result.rows[0]);
   }
 
   /**
@@ -310,7 +285,9 @@ class SignaturePermissionsService {
       DO UPDATE SET
         permission_level = EXCLUDED.permission_level,
         granted_by = EXCLUDED.granted_by,
+        granted_at = NOW(),
         expires_at = EXCLUDED.expires_at,
+        is_active = true,
         notes = COALESCE(EXCLUDED.notes, signature_permissions.notes),
         updated_at = NOW()
       RETURNING *
@@ -469,22 +446,7 @@ class SignaturePermissionsService {
     withExplicit: number;
     orgAdmins: number;
   }> {
-    const result = await db.query(
-      `
-      SELECT
-        COUNT(*) FILTER (WHERE is_active) AS total,
-        COUNT(*) FILTER (WHERE role = 'admin' AND is_active) AS org_admins,
-        COUNT(*) FILTER (WHERE explicit_permission IS NOT NULL AND is_active) AS with_explicit,
-        COUNT(*) FILTER (WHERE effective_permission = 'admin' AND is_active) AS level_admin,
-        COUNT(*) FILTER (WHERE effective_permission = 'designer' AND is_active) AS level_designer,
-        COUNT(*) FILTER (WHERE effective_permission = 'campaign_manager' AND is_active) AS level_campaign_manager,
-        COUNT(*) FILTER (WHERE effective_permission = 'helpdesk' AND is_active) AS level_helpdesk,
-        COUNT(*) FILTER (WHERE effective_permission = 'viewer' AND is_active) AS level_viewer
-      FROM user_signature_permissions
-      WHERE organization_id = $1
-      `,
-      [organizationId]
-    );
+    const result = await db.query(PERMISSION_STATS_SQL, [organizationId]);
 
     const row = result.rows[0];
     return {

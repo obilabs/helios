@@ -1,3 +1,5 @@
+import { allowedWhileChangeRequired, PASSWORD_CHANGE_HEADER, PASSWORD_CHANGE_CODE } from '../lib/password-change-required.js';
+import { requestAccess } from '../lib/session-gate.js';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { logger } from '../utils/logger.js';
@@ -68,6 +70,14 @@ async function getUserFromSession(req: Request): Promise<AuthenticatedUser | nul
 }
 
 /**
+ * The same session lookup for a caller that holds only the request headers
+ * (the Socket.IO handshake has no Express request).
+ */
+export function userFromSessionHeaders(headers: Request['headers']): Promise<AuthenticatedUser | null> {
+  return getUserFromSession({ headers } as Request);
+}
+
+/**
  * The user carried by a valid `Authorization: Bearer <access token>`, or null.
  *
  * The token is always passed to jwt.verify (an absent or malformed header
@@ -96,6 +106,45 @@ function userFromBearerToken(req: Request): AuthenticatedUser | null {
   }
 }
 
+/** The answer to a request that carries no valid sign-in. */
+function refuseUnauthenticated(res: Response) {
+  return res.status(401).json({
+    success: false,
+    error: 'Authentication required',
+    message: 'No valid authorization token or session provided'
+  });
+}
+
+/**
+ * The checks every authenticated request passes, whichever way it signed in
+ * (bearer token or session cookie). Sends the refusal and returns false when
+ * the request must stop.
+ *
+ * 1. The person may still have a session (lib/session-gate.ts). Someone
+ *    suspended, deactivated or deleted after signing in is refused here, with
+ *    the same answer as a request that is not signed in: the cookie's cache
+ *    and a bearer token both outlive that change.
+ * 2. D-084 (1): an admin-set password must be changed before anything else.
+ */
+async function passesAccountChecks(req: Request, res: Response, user: AuthenticatedUser): Promise<boolean> {
+  const access = await requestAccess(user.userId);
+  if (!access.allowed) {
+    // req.user stays set so the audit record of this refusal names the person.
+    refuseUnauthenticated(res);
+    return false;
+  }
+  if (access.mustChangePassword && !allowedWhileChangeRequired(req.method, req.originalUrl)) {
+    res.setHeader(PASSWORD_CHANGE_HEADER, '1');
+    res.status(403).json({
+      success: false,
+      code: PASSWORD_CHANGE_CODE,
+      error: 'Choose your own password before using Helios.',
+    });
+    return false;
+  }
+  return true;
+}
+
 /**
  * Middleware to verify authentication (JWT token or session cookie)
  *
@@ -105,26 +154,13 @@ function userFromBearerToken(req: Request): AuthenticatedUser | null {
  */
 export const authenticateToken = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // Method 1: JWT Bearer token
-    const bearerUser = userFromBearerToken(req);
-    if (bearerUser) {
-      req.user = bearerUser;
-      return next();
-    }
+    // Method 1: JWT Bearer token, then Method 2: better-auth session cookie.
+    const user = userFromBearerToken(req) ?? (await getUserFromSession(req));
+    if (!user) return refuseUnauthenticated(res);
 
-    // Method 2: Check for better-auth session cookie
-    const sessionUser = await getUserFromSession(req);
-    if (sessionUser) {
-      req.user = sessionUser;
-      return next();
-    }
-
-    // No valid authentication found
-    return res.status(401).json({
-      success: false,
-      error: 'Authentication required',
-      message: 'No valid authorization token or session provided'
-    });
+    req.user = user;
+    if (!(await passesAccountChecks(req, res, user))) return;
+    return next();
   } catch (error) {
     logger.error('Auth middleware error', { error: (error as Error).message });
     return res.status(500).json({
@@ -240,17 +276,13 @@ export const requirePlatformOwner = (req: Request, res: Response, next: NextFunc
  * Supports both JWT tokens and better-auth session cookies.
  */
 export const optionalAuth = async (req: Request, res: Response, next: NextFunction) => {
-  // Method 1: JWT Bearer token
-  const bearerUser = userFromBearerToken(req);
-  if (bearerUser) {
-    req.user = bearerUser;
-    return next();
-  }
-
-  // Method 2: Check for better-auth session cookie
-  const sessionUser = await getUserFromSession(req);
-  if (sessionUser) {
-    req.user = sessionUser;
+  // Method 1: JWT Bearer token, then Method 2: better-auth session cookie.
+  const user = userFromBearerToken(req) ?? (await getUserFromSession(req));
+  // A person who may no longer have a session is treated as signed out. A
+  // failed lookup means the same here: this middleware never refuses.
+  const allowed = user ? await requestAccess(user.userId).then((a) => a.allowed, () => false) : false;
+  if (user && allowed) {
+    req.user = user;
   }
 
   next();
@@ -267,41 +299,17 @@ export const requireAuth = authenticateToken;
  * Supports both JWT tokens and better-auth session cookies.
  */
 export const requirePermission = (permission: string) => {
-  return async (req: Request, res: Response, next: NextFunction) => {
-    // Method 1: JWT Bearer token
-    const bearerUser = userFromBearerToken(req);
-    let authenticated = false;
-    if (bearerUser) {
-      req.user = bearerUser;
-      authenticated = true;
-    }
-
-    // Method 2: Check for better-auth session cookie
-    if (!authenticated) {
-      const sessionUser = await getUserFromSession(req);
-      if (sessionUser) {
-        req.user = sessionUser;
-        authenticated = true;
+  return (req: Request, res: Response, next: NextFunction) =>
+    // The same sign-in and account checks as every other route, then the role.
+    authenticateToken(req, res, () => {
+      if (permission === 'admin' && !isAdminRole(req.user!.role)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Insufficient permissions',
+          message: `${permission} permission required`
+        });
       }
-    }
 
-    if (!authenticated) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-        message: 'No valid authorization token or session provided'
-      });
-    }
-
-    // Now check permission
-    if (permission === 'admin' && !isAdminRole(req.user!.role)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Insufficient permissions',
-        message: `${permission} permission required`
-      });
-    }
-
-    next();
-  };
+      next();
+    });
 };

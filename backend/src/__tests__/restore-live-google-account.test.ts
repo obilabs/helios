@@ -1,0 +1,229 @@
+/**
+ * Restoring a person whose Google account was never deleted.
+ *
+ * A person can be deleted in Helios while Google keeps the account: deleted
+ * with "keep" or "suspend", or marked deleted by an earlier build's sync when
+ * Google's list lagged. Restore asked Google to undelete, Google answered that
+ * there is no deleted account, and Helios read that as "past the 20-day
+ * window": it refused with a reason that was not true and left the person
+ * deleted, with no way back in the UI.
+ */
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import express, { Express } from 'express';
+import request from 'supertest';
+
+const ORG_ID = 'org-1';
+type QueryResult = { rows: any[]; rowCount?: number };
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.unstable_mockModule('../middleware/auth.js', () => ({
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: ORG_ID };
+    next();
+  },
+  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  optionalAuth: (_req: any, _res: any, next: any) => next(),
+}));
+jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
+jest.unstable_mockModule('../services/password-setup.service.js', () => ({ PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => true) } }));
+jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
+const gws = {
+  undeleteUser: jest.fn<any>(),
+  findLiveAccount: jest.fn<any>(),
+  getUserByGoogleId: jest.fn<any>(async () => ({ suspended: false, orgUnitPath: '/' })),
+};
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws, GoogleWorkspaceService: class {} }));
+jest.unstable_mockModule('../services/microsoft-graph.service.js', () => ({ microsoftGraphService: {}, chooseUpnDomain: jest.fn(() => 'example.net') }));
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackUserChange: jest.fn(async () => undefined) } }));
+jest.unstable_mockModule('../services/security-audit.service.js', () => ({
+  securityAudit: { log: jest.fn(async () => 'audit') },
+  AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
+}));
+const snapshots = {
+  capture: jest.fn<any>(async () => ({ success: true, snapshot: { id: 's' } })),
+  latest: jest.fn<any>(async (): Promise<unknown> => null),
+  recreate: jest.fn<any>(),
+  list: jest.fn<any>(async (): Promise<unknown[]> => []),
+};
+jest.unstable_mockModule('../services/user-snapshot.service.js', () => ({ userSnapshotService: snapshots }));
+
+const { default: organizationRouter } = await import('../routes/organization.routes.js');
+
+const PERSON = 'u-1';
+const EMAIL = 'pat@example.com';
+/** Google's answer to users.undelete for an account that is not deleted. */
+const NOTHING_TO_UNDELETE = { success: false, error: 'No deleted user to undelete', pastWindow: true };
+
+/** otherHolder: another Helios person already linked to the Google id being relinked to. */
+function primeDb(opts: { otherHolder?: boolean } = {}): void {
+  mockQuery.mockImplementation(async (text: string) => {
+    if (text.includes('SELECT id, email, status, google_workspace_id, organizational_unit, deleted_at')) {
+      return { rows: [{ id: PERSON, email: EMAIL, status: 'deleted', google_workspace_id: 'g-1', organizational_unit: '/Staff', deleted_at: new Date(Date.now() - 3 * 86400000).toISOString() }] };
+    }
+    if (text.includes('google_workspace_id = $2 AND id <> $3')) return { rows: opts.otherHolder ? [{ id: 'u-2' }] : [] };
+    return { rows: [], rowCount: 1 };
+  });
+}
+
+/** The parameters of the UPDATE that clears the deleted state, if it ran. */
+function restoredAs(): { status: unknown; isActive: unknown } | null {
+  const call = mockQuery.mock.calls.find(([t]) => String(t).includes('SET status = $3, is_active = $4, deleted_at = NULL, deleted_reason = NULL'));
+  if (!call) return null;
+  const params = call[1] as unknown[];
+  return { status: params[2], isActive: params[3] };
+}
+
+/** The Google id the person was relinked to, if the link was changed. */
+function relinkedTo(): unknown {
+  const call = mockQuery.mock.calls.find(([t]) => String(t).includes('UPDATE organization_users SET google_workspace_id = $3'));
+  return call ? (call[1] as unknown[])[2] : null;
+}
+
+function app(): Express {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/v1/organization', organizationRouter);
+  return a;
+}
+
+const restore = () => request(app()).patch(`/api/v1/organization/users/${PERSON}/restore`).send();
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  primeDb();
+  gws.undeleteUser.mockResolvedValue(NOTHING_TO_UNDELETE);
+  gws.findLiveAccount.mockResolvedValue({ answer: 'gone' });
+  gws.getUserByGoogleId.mockResolvedValue({ suspended: false, orgUnitPath: '/' });
+  snapshots.latest.mockResolvedValue(null);
+});
+
+describe('restore when Google has nothing to undelete and the account is live', () => {
+  it('restores the Helios record only, and says so', async () => {
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-1', suspended: false });
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(gws.findLiveAccount).toHaveBeenCalledWith(ORG_ID, 'g-1', EMAIL);
+    expect(restoredAs()).toEqual({ status: 'active', isActive: true });
+    expect(res.body.data).toMatchObject({ heliosOnly: true, googleRestored: false, status: 'active' });
+    expect(res.body.message).toBe(
+      `${EMAIL} is restored in Helios. Their Google account was not deleted, so nothing was changed in Google.`
+    );
+    // Nothing is re-created, and the link is left as it is.
+    expect(snapshots.latest).not.toHaveBeenCalled();
+    expect(snapshots.recreate).not.toHaveBeenCalled();
+    expect(relinkedTo()).toBeNull();
+    expect(res.body.recreated).toBeNull();
+  });
+
+  it('restores the person as suspended when Google reports the account suspended', async () => {
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-1', suspended: true });
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(restoredAs()).toEqual({ status: 'suspended', isActive: false });
+    expect(res.body.data).toMatchObject({ heliosOnly: true, status: 'suspended' });
+    expect(res.body.message).toContain('is restored in Helios as suspended, as in Google.');
+  });
+
+  it('points the person at the newer Google account that uses their address', async () => {
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-2', suspended: false });
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(relinkedTo()).toBe('g-2');
+    expect(restoredAs()).toEqual({ status: 'active', isActive: true });
+    expect(res.body.message).toBe(
+      `${EMAIL} is restored in Helios. The Google account Helios had on record is gone, and a newer one uses this address: Helios now points at it. Nothing was changed in Google.`
+    );
+  });
+
+  it('refuses, changing nothing, when that Google account belongs to another person in Helios', async () => {
+    primeDb({ otherHolder: true });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-2', suspended: false });
+    const res = await restore();
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('The Google account that now uses this address is linked to another person in Helios. Nothing was changed.');
+    expect(relinkedTo()).toBeNull();
+    expect(restoredAs()).toBeNull();
+  });
+
+  it('does the same when Google refused the undelete for another reason but the account is live', async () => {
+    gws.undeleteUser.mockResolvedValue({ success: false, error: 'Precondition is not met', pastWindow: false });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'present', googleId: 'g-1', suspended: false });
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.heliosOnly).toBe(true);
+    expect(restoredAs()).toEqual({ status: 'active', isActive: true });
+  });
+});
+
+describe('restore when the Google account truly does not exist', () => {
+  it('refuses with the real reason when there is no snapshot, and leaves the person deleted', async () => {
+    const res = await restore();
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe(
+      'Google no longer has this account, deleted or active (Helios marked this person deleted 3 day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.'
+    );
+    expect(res.body.data).toMatchObject({ pastWindow: true, snapshot: false });
+    expect(restoredAs()).toBeNull();
+  });
+
+  it('still re-creates the account from a snapshot when there is one', async () => {
+    snapshots.latest.mockResolvedValue({ id: 'snap-1', taken_at: '2026-11-20T00:00:00.000Z' });
+    snapshots.recreate.mockResolvedValue({ success: true, googleWorkspaceId: 'g-new', restored: { groups: 2, licenses: 1 }, failures: [] });
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(snapshots.recreate).toHaveBeenCalledWith(ORG_ID, 'snap-1', { actorId: 'admin-1' });
+    expect(res.body.recreated).toMatchObject({ snapshotId: 'snap-1', googleWorkspaceId: 'g-new' });
+    expect(res.body.data).toMatchObject({ heliosOnly: false, googleRestored: true });
+    expect(restoredAs()).toEqual({ status: 'active', isActive: true });
+  });
+});
+
+describe('restore when Google cannot say whether the account exists', () => {
+  it('changes nothing and does not re-create the account', async () => {
+    gws.findLiveAccount.mockResolvedValue({ answer: 'unknown' });
+    snapshots.latest.mockResolvedValue({ id: 'snap-1', taken_at: '2026-11-20T00:00:00.000Z' });
+    const res = await restore();
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe(
+      'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.'
+    );
+    expect(snapshots.recreate).not.toHaveBeenCalled();
+    expect(restoredAs()).toBeNull();
+  });
+
+  it('reports Google\'s refusal when the undelete failed for another reason', async () => {
+    gws.undeleteUser.mockResolvedValue({ success: false, error: 'Not Authorized to access this resource/api', pastWindow: false });
+    gws.findLiveAccount.mockResolvedValue({ answer: 'unknown' });
+    const res = await restore();
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('Google Workspace rejected the restore: Not Authorized to access this resource/api');
+    expect(restoredAs()).toBeNull();
+  });
+});
+
+describe('restore when Google undeletes the account', () => {
+  it('is unchanged: Google is not asked again, and the status follows the restored account', async () => {
+    gws.undeleteUser.mockResolvedValue({ success: true });
+    gws.getUserByGoogleId.mockResolvedValue({ suspended: true, orgUnitPath: '/' });
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect(gws.findLiveAccount).not.toHaveBeenCalled();
+    expect(res.body.data).toMatchObject({ heliosOnly: false, googleRestored: true });
+    expect(res.body.message).toBe('User restored successfully');
+    expect(restoredAs()).toEqual({ status: 'suspended', isActive: false });
+  });
+});

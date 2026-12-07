@@ -566,6 +566,9 @@ router.post('/onboard', requireAdmin, async (req: Request, res: Response) => {
         stepsCompleted: result.stepsCompleted,
         stepsFailed: result.stepsFailed,
         stepsSkipped: result.stepsSkipped,
+        // What happened to the welcome email, when one was asked for:
+        // { outcome: 'sent' | 'failed' | 'skipped', message }.
+        welcomeEmail: result.welcomeEmail,
       },
       errors: result.errors.length > 0 ? result.errors : undefined,
     });
@@ -762,7 +765,7 @@ router.post('/offboard', requireAdmin, async (req: Request, res: Response) => {
  *       200:
  *         description: Scheduled actions
  */
-router.get('/scheduled-actions', async (req: Request, res: Response) => {
+router.get('/scheduled-actions', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -800,7 +803,7 @@ router.get('/scheduled-actions', async (req: Request, res: Response) => {
  *       200:
  *         description: Actions pending approval
  */
-router.get('/scheduled-actions/pending-approval', async (req: Request, res: Response) => {
+router.get('/scheduled-actions/pending-approval', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -836,7 +839,7 @@ router.get('/scheduled-actions/pending-approval', async (req: Request, res: Resp
  *       404:
  *         description: Action not found
  */
-router.get('/scheduled-actions/:id', async (req: Request, res: Response) => {
+router.get('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const action = await scheduledActionService.getAction(req.params.id, req.user?.organizationId);
 
@@ -1058,7 +1061,7 @@ router.delete('/scheduled-actions/:id', requireAdmin, async (req: Request, res: 
  *       200:
  *         description: Lifecycle logs
  */
-router.get('/logs', async (req: Request, res: Response) => {
+router.get('/logs', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1114,7 +1117,7 @@ router.get('/logs', async (req: Request, res: Response) => {
  *       200:
  *         description: Recent errors
  */
-router.get('/logs/errors', async (req: Request, res: Response) => {
+router.get('/logs/errors', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1155,7 +1158,7 @@ router.get('/logs/errors', async (req: Request, res: Response) => {
  *       404:
  *         description: Action not found
  */
-router.get('/actions/:id/summary', async (req: Request, res: Response) => {
+router.get('/actions/:id/summary', requireAdmin, async (req: Request, res: Response) => {
   try {
     const summary = await lifecycleLogService.getActionSummary(req.params.id);
 
@@ -1976,7 +1979,7 @@ router.post('/tasks/:id/start', async (req: Request, res: Response) => {
  *       200:
  *         description: Dashboard metrics
  */
-router.get('/dashboard/metrics', async (req: Request, res: Response) => {
+router.get('/dashboard/metrics', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -2033,7 +2036,7 @@ router.get('/dashboard/metrics', async (req: Request, res: Response) => {
  *       200:
  *         description: Active onboardings with progress
  */
-router.get('/dashboard/active-onboardings', async (req: Request, res: Response) => {
+router.get('/dashboard/active-onboardings', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -2097,7 +2100,7 @@ router.get('/dashboard/active-onboardings', async (req: Request, res: Response) 
  *       200:
  *         description: Attention items
  */
-router.get('/dashboard/attention', async (req: Request, res: Response) => {
+router.get('/dashboard/attention', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

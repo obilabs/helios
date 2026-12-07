@@ -103,6 +103,16 @@ describe('DELETE /users/:id', () => {
     expect(markedDeleted()).toBe(true);
   });
 
+  it('cancels the password setup links the person has not used', async () => {
+    primeDb(null);
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'keep' });
+    expect(res.status).toBe(200);
+    const cancelled = mockQuery.mock.calls.filter(([text]) => String(text).includes('DELETE FROM password_setup_tokens'));
+    expect(cancelled).toHaveLength(1);
+    expect(String(cancelled[0][0])).toMatch(/WHERE user_id = \$1 AND used IS NOT TRUE/);
+    expect(cancelled[0][1]).toEqual(['u-1', null]);
+  });
+
   it('with no choice, follows a saved "suspend" default', async () => {
     primeDb('suspend');
     const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
@@ -127,6 +137,7 @@ describe('DELETE /users/:id', () => {
     expect(res.status).toBe(502);
     expect(res.body.error).toMatch(/Nothing was changed in Helios/);
     expect(markedDeleted()).toBe(false);
+    expect(mockQuery.mock.calls.some(([text]) => String(text).includes('DELETE FROM password_setup_tokens'))).toBe(false);
   });
 
   it('treats an account already gone from Google as deleted', async () => {

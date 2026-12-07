@@ -133,6 +133,8 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
 // Import after mocks
 import type { OffboardingConfig, CreateOffboardingTemplateDTO } from '../types/user-lifecycle.js';
 const { userOffboardingService } = await import('../services/user-offboarding.service.js');
+const { JWT: MockJWT } = await import('google-auth-library');
+const { googleScopesForPath } = await import('../config/google-scopes.js');
 
 describe('UserOffboardingService', () => {
   const testOrgId = 'test-org-id';
@@ -783,6 +785,10 @@ describe('UserOffboardingService', () => {
             suspended: true,
           },
         });
+        // The person is signed out of Helios as well: their sessions are removed.
+        expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
+        // A suspension does not cancel setup links; the link itself is refused while suspended.
+        expect(mockQuery).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM password_setup_tokens'), expect.anything());
       });
 
       it('should skip suspension when set to suspend_on_last_day', async () => {
@@ -1003,6 +1009,34 @@ describe('UserOffboardingService', () => {
           userId: 'departing@obilabs.dev',
           requestBody: { delegateEmail: 'manager@obilabs.dev' },
         });
+      });
+
+      it('mints the mailbox token with every scope the scope table says forwarding needs', async () => {
+        // The console reaches the same two Google calls through the proxy and
+        // the scope table; this step mints its own token. Both must cover what
+        // Google asks for, or one works and the other answers 403.
+        primeGoogleDb();
+        mockForwardingAddressesCreate.mockResolvedValue({});
+        mockUpdateAutoForwarding.mockResolvedValue({});
+        mockDelegatesCreate.mockResolvedValue({});
+
+        await userOffboardingService.executeOffboarding(testOrgId, {
+          ...baseConfig,
+          emailAction: 'forward_manager',
+          managerEmail: 'manager@obilabs.dev',
+        });
+
+        const mailbox = (MockJWT as unknown as jest.Mock).mock.calls
+          .map((c) => c[0] as { subject?: string; scopes?: string[] })
+          .filter((o) => o?.subject === 'departing@obilabs.dev');
+        expect(mailbox.length).toBeGreaterThan(0);
+        const needed = [
+          ...googleScopesForPath('POST', 'gmail/v1/users/departing%40obilabs.dev/settings/forwardingAddresses').scopes,
+          ...googleScopesForPath('PUT', 'gmail/v1/users/departing%40obilabs.dev/settings/autoForwarding').scopes,
+        ];
+        for (const client of mailbox) {
+          for (const scope of needed) expect(client.scopes).toContain(scope);
+        }
       });
 
       it('forwards + delegates to the explicit forward-user when emailAction is forward_user', async () => {
@@ -1282,6 +1316,13 @@ describe('UserOffboardingService', () => {
 
         expect(result.stepsCompleted).toContain('delete_account');
         expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev');
+        // The person is signed out of Helios as well: their sessions are removed.
+        expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
+        // ...and the password setup links they have not used are cancelled.
+        expect(mockQuery).toHaveBeenCalledWith(
+          expect.stringContaining('DELETE FROM password_setup_tokens'),
+          [config.userId, null]
+        );
       });
 
       it('skips deletion entirely when deleteAccount is false (suspend remains the default)', async () => {

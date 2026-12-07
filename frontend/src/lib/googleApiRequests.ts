@@ -524,33 +524,43 @@ export function driveDeleteSharedDrive(driveId: string): GoogleApiRequest {
 // ===========================================================================
 
 /**
- * Canonical Google application IDs for the Data Transfer API.
+ * Google application IDs for the single-application Data Transfer commands
+ * (`gw transfer drive`, `gw transfer calendar`).
  *
- * FIX: `drive` and `calendar` were previously swapped in DeveloperConsole.tsx
- * (and are still swapped in backend/src/services/data-transfer.service.ts).
- * The authoritative in-repo reference — google-workspace.service.ts:2482 —
- * documents `55656082996` as the Google Drive application ID, which matches
- * Google's published value. Calendar is `435070579839`. A swap made
- * `gw transfer drive` actually move Calendar data and vice-versa.
+ * Drive is `55656082996` and Calendar `435070579839`; an earlier copy had the
+ * two swapped. `gw transfer all` does not use this list: it asks Google which
+ * applications the account can transfer (applications.list) and sends those.
+ * A hard-coded Sites id used to ride along and Google answered
+ * `[404] Application Id not found`, which failed the whole transfer.
  */
 export const DATA_TRANSFER_APPLICATION_IDS = {
   drive: '55656082996',
   calendar: '435070579839',
-  sites: '529327477839',
-  groups: '588034504559',
 } as const;
 
 export interface DataTransferInsertParams {
-  /** Google user ID or email of the current owner. */
+  /** Google's own id of the current owner (the `id` of users.get). Never an email address. */
   oldOwnerUserId: string;
-  /** Google user ID or email of the new owner. */
+  /** Google's own id of the new owner (the `id` of users.get). Never an email address. */
   newOwnerUserId: string;
   /** Application IDs to transfer (see DATA_TRANSFER_APPLICATION_IDS). */
   applicationIds: string[];
 }
 
-/** DataTransfer: transfers.insert — POST /admin/datatransfer/v1/transfers */
+/**
+ * DataTransfer: transfers.insert — POST /admin/datatransfer/v1/transfers
+ *
+ * Unlike the Directory API, Data Transfer does not accept an email address for
+ * an owner: Google answers 400 "Invalid oldOwnerUserId". Look the ids up first
+ * (see lib/consoleDataTransfer); an address here is refused before anything is
+ * sent.
+ */
 export function dataTransferInsert(params: DataTransferInsertParams): GoogleApiRequest {
+  for (const id of [params.oldOwnerUserId, params.newOwnerUserId]) {
+    if (!id || id.includes('@')) {
+      throw new Error('Data Transfer needs the Google user id of each owner, not an email address');
+    }
+  }
   return {
     method: 'POST',
     path: `${DATATRANSFER_BASE}/transfers`,
@@ -562,6 +572,18 @@ export function dataTransferInsert(params: DataTransferInsertParams): GoogleApiR
         applicationTransferParams: [],
       })),
     },
+  };
+}
+
+/**
+ * DataTransfer: applications.list — GET /admin/datatransfer/v1/applications
+ *
+ * The applications this account can transfer data for, as Google reports them.
+ */
+export function dataTransferApplicationsList(pageToken?: string): GoogleApiRequest {
+  return {
+    method: 'GET',
+    path: withQuery(`${DATATRANSFER_BASE}/applications`, { customerId: 'my_customer', maxResults: 100, pageToken }),
   };
 }
 
@@ -594,6 +616,20 @@ const DIRECTORY_BASE = '/api/google/admin/directory/v1';
 const MY_CUSTOMER = 'my_customer';
 
 // ----- Users: lifecycle -----
+
+/**
+ * Directory: users.get, asking only for the account's id and address —
+ * GET /admin/directory/v1/users/{userKey}?fields=id,primaryEmail
+ *
+ * `userKey` may be an email address or an id. The `id` in the answer is the
+ * one the Data Transfer API requires for an owner.
+ */
+export function usersGetId(userKey: string): GoogleApiRequest {
+  return {
+    method: 'GET',
+    path: withQuery(`${DIRECTORY_BASE}/users/${seg(userKey)}`, { fields: 'id,primaryEmail' }),
+  };
+}
 
 /**
  * Directory: users.undelete — POST /admin/directory/v1/users/{userKey}/undelete

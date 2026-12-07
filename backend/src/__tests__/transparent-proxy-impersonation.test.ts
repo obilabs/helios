@@ -18,6 +18,7 @@
  *   4. the impersonated subject is recorded on the audit row.
  */
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { randomUUID } from 'node:crypto';
 import express, { Express } from 'express';
 import request from 'supertest';
 import type { GoogleFixture } from '../testing/google-replay.js';
@@ -319,5 +320,40 @@ describe('audit records the impersonated subject', () => {
     await request(buildApp()).get(vacationPath(TARGET_USER)).expect(200);
 
     expect(auditMetadata()?.impersonatedSubject).toBeUndefined();
+  });
+});
+
+describe('audit never keeps a password sent through the proxy', () => {
+  const SECRET = `s-${randomUUID()}`; // generated per run: no fixed value for secret scanners
+
+  function createUserFixture(): GoogleFixture {
+    return {
+      family: 'admin',
+      name: 'directory.users.insert',
+      request: {
+        method: 'POST',
+        host: 'admin.googleapis.com',
+        path: 'admin/directory/v1/users',
+        query: null,
+        body: null,
+      },
+      // A response that echoes a password must not be stored either.
+      response: { status: 200, data: { id: 'g-1', primaryEmail: TARGET_USER, password: SECRET }, headers: {} },
+    };
+  }
+
+  it('hides the password in the stored request and response', async () => {
+    useGoogleReplay(createUserFixture() as any);
+
+    await request(buildApp())
+      .post('/api/google/admin/directory/v1/users')
+      .send({ primaryEmail: TARGET_USER, name: { givenName: 'A', familyName: 'B' }, password: SECRET, changePasswordAtNextLogin: true })
+      .expect(200);
+
+    expect(auditMetadata()?.body?.password).toBe('[REDACTED]');
+    expect(auditMetadata()?.body?.primaryEmail).toBe(TARGET_USER);
+    const writes = mockQuery.mock.calls.filter((c) => /activity_logs/.test(String(c[0])));
+    expect(writes.length).toBeGreaterThan(1); // the insert and the completion update
+    expect(JSON.stringify(writes)).not.toContain(SECRET);
   });
 });

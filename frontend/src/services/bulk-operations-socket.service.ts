@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client';
-import { wsUrl } from '../config/api';
+import { SOCKET_PATH, socketOrigin } from '../config/api';
+import { CSRF_COOKIE, readCookie } from '../lib/csrf';
 
 export interface BulkOperationProgressEvent {
   bulkOperationId: string;
@@ -14,6 +15,17 @@ export interface BulkOperationProgressEvent {
 
 export interface BulkOperationFailureEvent extends BulkOperationProgressEvent {
   error: string;
+}
+
+/**
+ * What the handshake carries so the server can tell who is connecting
+ * (backend: middleware/socket-auth.ts). A signed-in browser is known by its
+ * session cookie, which the browser attaches itself; the server accepts that
+ * cookie on a socket only with the CSRF token echoed here. The access token is
+ * the one a first-run setup stores, when there is one.
+ */
+export function socketAuth(token: string, cookie: string): { token: string; csrfToken: string } {
+  return { token, csrfToken: readCookie(cookie, CSRF_COOKIE) ?? '' };
 }
 
 type ProgressCallback = (data: BulkOperationProgressEvent) => void;
@@ -36,22 +48,29 @@ class BulkOperationsSocketService {
   /**
    * Connect to the WebSocket server
    */
-  connect(token: string): Promise<void> {
+  connect(token: string = ''): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.socket?.connected) {
         resolve();
         return;
       }
 
-      const socketUrl = wsUrl('/socket.io/');
-
-      this.socket = io(socketUrl, {
-        auth: { token },
+      // The URL names the server only; the transport path is an option. A path
+      // in the URL would be read as a namespace (see socketOrigin).
+      const options = {
+        path: SOCKET_PATH,
+        // Send the session cookie when the API is on another origin (development).
+        withCredentials: true,
+        // Read at every (re)connection, so a renewed CSRF cookie is the one sent.
+        auth: (cb: (data: object) => void) =>
+          cb(socketAuth(token || localStorage.getItem('helios_token') || '', document.cookie)),
         transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionAttempts: this.maxReconnectAttempts,
         reconnectionDelay: this.reconnectDelay,
-      });
+      };
+      const origin = socketOrigin();
+      this.socket = origin ? io(origin, options) : io(options);
 
       this.socket.on('connect', () => {
         console.log('[BulkOps WebSocket] Connected');

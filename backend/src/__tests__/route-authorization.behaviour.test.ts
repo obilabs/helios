@@ -13,7 +13,12 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
 type QueryResult = { rows: any[]; rowCount?: number };
-const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async () => ({ rows: [] }));
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async (text) =>
+  // The auth middleware's per-request check: every caller is an active person.
+  String(text).includes('must_change_password FROM organization_users')
+    ? { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }] }
+    : { rows: [] },
+);
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -168,12 +173,12 @@ describe('google-workspace: organization scoping and honest status codes', () =>
 
   it('a service success is 200; an upstream failure is 502 with the same body shape', async () => {
     gw.getGroups.mockResolvedValueOnce({ success: true, data: { groups: [] } });
-    const ok = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('user')}`);
+    const ok = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('admin')}`);
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({ success: true, data: { groups: [] } });
 
     gw.getGroups.mockResolvedValueOnce({ success: false, error: 'Request had insufficient authentication scopes.' });
-    const failed = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('user')}`);
+    const failed = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('admin')}`);
     expect(failed.status).toBe(502);
     expect(failed.body).toEqual({ success: false, error: 'Request had insufficient authentication scopes.' });
   });

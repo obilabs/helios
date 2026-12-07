@@ -14,16 +14,27 @@ import { db } from '../database/connection.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
+import { activityTracker } from './activity-tracker.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
+import { EMAIL_NOT_CONFIGURED_MESSAGE, isEmailConfigured, listRecentAttempts } from './email-delivery.service.js';
+import { PasswordSetupService } from './password-setup.service.js';
+import { isGoogleSetupRefusal, markGoogleAccountCreated, waitForGoogleSetup } from '../lib/google-setup.js';
 import {
   OnboardingTemplate,
   OnboardingConfig,
   CreateOnboardingTemplateDTO,
   UpdateOnboardingTemplateDTO,
 } from '../types/user-lifecycle.js';
+
+/** What happened to the welcome email, in words an admin can be shown as they are. */
+export interface WelcomeEmailOutcome {
+  /** `sent` only when the configured email provider accepted the message. */
+  outcome: 'sent' | 'failed' | 'skipped';
+  message: string;
+}
 
 interface OnboardingResult {
   success: boolean;
@@ -33,7 +44,12 @@ interface OnboardingResult {
   stepsCompleted: string[];
   stepsFailed: string[];
   stepsSkipped: string[];
+  /** Set when the onboarding asked for a welcome email. */
+  welcomeEmail?: WelcomeEmailOutcome;
 }
+
+/** How long the link in the welcome email works. */
+const WELCOME_LINK_HOURS = 48;
 
 interface ServiceAccountCredentials {
   type: string;
@@ -43,6 +59,9 @@ interface ServiceAccountCredentials {
   client_email: string;
   client_id: string;
 }
+
+/** Google Workspace is not set up here, so there was nothing to ask Google. */
+class GoogleNotSetUpError extends Error {}
 
 class UserOnboardingService {
   // ==========================================
@@ -340,11 +359,80 @@ class UserOnboardingService {
       );
       result.stepsCompleted.push('validate_config');
 
-      // Step 2: Create Helios user record
+      // An address Helios already has stops here, before Google is asked. Asked
+      // later, Google would create an account that Helios then cannot save.
+      const existing = await db.query(
+        'SELECT id FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        [config.email, organizationId]
+      );
+      if (existing.rows.length > 0) {
+        result.errors.push(`A user with the email ${config.email} already exists.`);
+        result.success = false;
+        result.stepsFailed.push('create_helios_user');
+        await lifecycleLogService.logFailure(
+          organizationId,
+          'onboard',
+          'create_helios_user',
+          'A user with this email already exists',
+          { ...logOptions, stepOrder: stepOrder + 1 }
+        );
+        return result;
+      }
+
+      // One first password for both accounts.
+      config.tempPassword = this.generateTempPassword();
+
+      // Step 2: Create the Google Workspace account first. Helios adds the
+      // person only once Google has accepted it. Until 2026-12-05 the Helios
+      // record was written first and kept when Google refused, which left a
+      // person in Helios only although the onboarding asked for both. When
+      // Google Workspace is not set up, the step is recorded as failed and the
+      // person is created in Helios only, as before.
+      stepOrder++;
+      const gwStart = Date.now();
+      let gwUser: { id: string } | null = null;
+      try {
+        gwUser = await this.createGoogleUser(organizationId, config);
+        result.googleUserId = gwUser.id;
+        await lifecycleLogService.logSuccess(
+          organizationId,
+          'onboard',
+          'create_google_account',
+          {
+            ...logOptions,
+            stepOrder,
+            durationMs: Date.now() - gwStart,
+            targetResourceType: 'google_user',
+            targetResourceId: gwUser.id,
+            targetResourceName: config.email,
+          }
+        );
+        result.stepsCompleted.push('create_google_account');
+      } catch (error: any) {
+        await lifecycleLogService.logFailure(
+          organizationId,
+          'onboard',
+          'create_google_account',
+          error,
+          { ...logOptions, stepOrder, durationMs: Date.now() - gwStart }
+        );
+        result.stepsFailed.push('create_google_account');
+        if (!(error instanceof GoogleNotSetUpError)) {
+          const reason = String(error?.message || 'unknown error').replace(/\.+$/, '');
+          result.errors.push(
+            `Google Workspace refused the new account: ${reason}. Nothing was created in Helios or Google Workspace.`
+          );
+          result.success = false;
+          return result;
+        }
+        result.errors.push(`Failed to create Google account: ${error.message}`);
+      }
+
+      // Step 3: Create the Helios user record
       stepOrder++;
       const heliosStart = Date.now();
       try {
-        const heliosUser = await this.createHeliosUser(organizationId, config);
+        const heliosUser = await this.createHeliosUser(organizationId, config, gwUser?.id);
         result.userId = heliosUser.id;
         await lifecycleLogService.logSuccess(
           organizationId,
@@ -361,10 +449,13 @@ class UserOnboardingService {
         result.stepsCompleted.push('create_helios_user');
       } catch (error: any) {
         const duplicate = error?.code === '23505' || /duplicate key/i.test(error?.message ?? '');
+        const why = duplicate
+          ? `A user with the email ${config.email} already exists.`
+          : `Failed to create Helios user: ${error.message}`;
         result.errors.push(
-          duplicate
-            ? `A user with the email ${config.email} already exists.`
-            : `Failed to create Helios user: ${error.message}`
+          gwUser
+            ? `${why} The Google Workspace account was created; the next directory sync adds the person to Helios.`
+            : why
         );
         result.success = false;
         await lifecycleLogService.logFailure(
@@ -379,31 +470,10 @@ class UserOnboardingService {
         return result;
       }
 
-      // Step 3: Create Google Workspace account
-      stepOrder++;
-      const gwStart = Date.now();
-      try {
-        const gwUser = await this.createGoogleUser(organizationId, config);
-        result.googleUserId = gwUser.id;
-        await lifecycleLogService.logSuccess(
-          organizationId,
-          'onboard',
-          'create_google_account',
-          {
-            ...logOptions,
-            userId: result.userId,
-            stepOrder,
-            durationMs: Date.now() - gwStart,
-            targetResourceType: 'google_user',
-            targetResourceId: gwUser.id,
-            targetResourceName: config.email,
-          }
-        );
-        result.stepsCompleted.push('create_google_account');
-
-        // Record the link. Kept apart from the creation step: if this fails the
-        // account still exists in Google, and the result must say so rather
-        // than report that the account was not created.
+      // Record the link. Kept apart from the creation step: if this fails the
+      // account still exists in Google, and the result must say so rather
+      // than report that the account was not created.
+      if (gwUser) {
         try {
           await this.linkGoogleUser(result.userId!, gwUser.id, config.email);
         } catch (linkError: any) {
@@ -417,17 +487,6 @@ class UserOnboardingService {
           });
           result.stepsFailed.push('link_google_account');
         }
-      } catch (error: any) {
-        result.errors.push(`Failed to create Google account: ${error.message}`);
-        await lifecycleLogService.logFailure(
-          organizationId,
-          'onboard',
-          'create_google_account',
-          error,
-          { ...logOptions, userId: result.userId, stepOrder, durationMs: Date.now() - gwStart }
-        );
-        result.stepsFailed.push('create_google_account');
-        // Continue with other steps even if Google creation fails
       }
 
       // Step 3b: Create Microsoft 365 account — opt-in via the template
@@ -512,19 +571,24 @@ class UserOnboardingService {
         stepOrder++;
         const licStart = Date.now();
         const skuName = GOOGLE_WORKSPACE_SKUS[config.googleLicenseSku]?.name ?? config.googleLicenseSku;
-        const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.googleLicenseSku);
+        // The account was created moments ago; Google may still be setting it
+        // up. Wait on that one answer only, and record the wait with the step.
+        const { result: lic, waits: setupWaits, waitedMs: setupWaitedMs } = await waitForGoogleSetup(
+          () => googleWorkspaceService.assignGoogleLicense(organizationId, config.email, config.googleLicenseSku!),
+          (r) => !r.success && isGoogleSetupRefusal(r.error),
+        );
         if (lic.success) {
           await lifecycleLogService.logSuccess(organizationId, 'onboard', 'assign_google_license', {
             ...logOptions,
             userId: result.userId,
             stepOrder,
             durationMs: Date.now() - licStart,
-            details: { skuId: config.googleLicenseSku, skuName, action: lic.action },
+            details: { skuId: config.googleLicenseSku, skuName, action: lic.action, ...(setupWaits ? { waitedForGoogleSetupMs: setupWaitedMs } : {}) },
           });
           result.stepsCompleted.push('assign_google_license');
         } else {
           result.errors.push(
-            `The Google account was created, but the ${skuName} licence was not assigned: ${lic.error || 'unknown error'}. Assign it from the person's page.`
+            `The Google account was created, but the ${skuName} licence was not assigned: ${lic.error || 'unknown error'}${setupWaits ? ` (Helios waited ${Math.round(setupWaitedMs / 1000)} s for Google to finish setting up the account)` : ''}. Assign it from the person's page.`
           );
           await lifecycleLogService.logFailure(
             organizationId,
@@ -637,10 +701,10 @@ class UserOnboardingService {
         result.stepsSkipped.push('set_signature');
       }
 
-      // Step 8b: Keep the first password so an admin can hand it over. Helios
-      // cannot send email yet, and the generated password was otherwise lost
-      // (nobody could sign in). Stored encrypted; the admin reveals it once from
-      // the person's page (Settings > Reveal Initial Password).
+      // Step 8b: Keep the first password so an admin can hand it over. It is
+      // never emailed, and was otherwise lost (nobody could sign in). Stored
+      // encrypted; the admin reveals it once from the person's page
+      // (Settings > Reveal Initial Password).
       if (config.tempPassword && result.userId) {
         try {
           await storeInitialPassword(organizationId, config.email, config.tempPassword, logOptions.triggeredByUserId ?? null);
@@ -651,20 +715,40 @@ class UserOnboardingService {
         }
       }
 
-      // Step 9: Welcome email. Helios has no way to send email yet. This step
-      // used to log "sent" while sending nothing, which left a false audit
-      // record and a new person with a password nobody had. Record it as
-      // skipped, with the reason, until sending is built.
-      if (config.sendWelcomeEmail && config.personalEmail) {
+      // Step 9: Welcome email. Recorded as what happened: sent only when the
+      // email provider accepted it, failed with the provider's reason, or
+      // skipped with the reason nothing could be sent. (Until 2026-12-06 it
+      // was always recorded as skipped, "Helios does not send email yet",
+      // also on an install where email was set up.)
+      if (config.sendWelcomeEmail && result.userId) {
         stepOrder++;
-        await lifecycleLogService.logSkipped(
+        const welcomeStart = Date.now();
+        const welcome = await this.sendWelcomeEmail(
           organizationId,
-          'onboard',
-          'send_welcome_email',
-          "Helios does not send email yet: no welcome email was sent. The first password is kept for you: open the person's page, Settings, Reveal Initial Password.",
-          { ...logOptions, userId: result.userId, stepOrder }
+          result.userId,
+          config.personalEmail,
+          result.stepsCompleted.includes('store_initial_password')
         );
-        result.stepsSkipped.push('send_welcome_email');
+        result.welcomeEmail = welcome;
+        const stepLog = { ...logOptions, userId: result.userId, stepOrder };
+        if (welcome.outcome === 'sent') {
+          await lifecycleLogService.logSuccess(organizationId, 'onboard', 'send_welcome_email', {
+            ...stepLog,
+            durationMs: Date.now() - welcomeStart,
+            details: { to: config.personalEmail, email: 'password_setup_link', linkValidHours: WELCOME_LINK_HOURS },
+          });
+          result.stepsCompleted.push('send_welcome_email');
+        } else if (welcome.outcome === 'failed') {
+          result.errors.push(welcome.message);
+          await lifecycleLogService.logFailure(organizationId, 'onboard', 'send_welcome_email', welcome.message, {
+            ...stepLog,
+            durationMs: Date.now() - welcomeStart,
+          });
+          result.stepsFailed.push('send_welcome_email');
+        } else {
+          await lifecycleLogService.logSkipped(organizationId, 'onboard', 'send_welcome_email', welcome.message, stepLog);
+          result.stepsSkipped.push('send_welcome_email');
+        }
       }
 
       // Step 10: Finalize
@@ -697,6 +781,7 @@ class UserOnboardingService {
       result.errors.push(`Onboarding failed: ${error.message}`);
     }
 
+    await activityTracker.trackLifecycleRun(organizationId, 'onboarded', { userId: result.userId, email: config.email }, result, options.triggeredByUserId);
     return result;
   }
 
@@ -776,12 +861,11 @@ class UserOnboardingService {
     return errors;
   }
 
-  private async createHeliosUser(organizationId: string, config: OnboardingConfig): Promise<{ id: string }> {
-    // Generate a temporary password hash (user will set their own on first login)
-    const tempPassword = this.generateTempPassword();
+  private async createHeliosUser(organizationId: string, config: OnboardingConfig, googleId?: string): Promise<{ id: string }> {
+    // The first password, shared with the Google account (set by
+    // executeOnboarding). The person replaces it at first sign-in.
+    const tempPassword = config.tempPassword || this.generateTempPassword();
     const passwordHash = await bcrypt.hash(tempPassword, 12);
-
-    // Store temp password in config for welcome email
     config.tempPassword = tempPassword;
 
     const query = `
@@ -798,8 +882,10 @@ class UserOnboardingService {
         is_active,
         email_verified,
         status,
-        user_type
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', true, false, 'active', 'staff')
+        user_type,
+        must_change_password,
+        google_workspace_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', true, false, 'active', 'staff', true, $9)
       RETURNING id
     `;
 
@@ -812,8 +898,14 @@ class UserOnboardingService {
       config.jobTitle || null,
       config.departmentId || null,
       config.managerId || null,
+      // The Google account made in step 2, in the same insert: the person is
+      // never listed without it, so a suspend straight away reaches Google.
+      googleId || null,
     ];
 
+    // D-084 (1): must_change_password is set in the insert above. This temporary
+    // password is known to the admin (it is never emailed); the person must
+    // replace it at their first Helios sign-in.
     const result = await db.query(query, values);
     return { id: result.rows[0].id };
   }
@@ -821,12 +913,12 @@ class UserOnboardingService {
   private async createGoogleUser(organizationId: string, config: OnboardingConfig): Promise<{ id: string }> {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) {
-      throw new Error('Google Workspace not configured');
+      throw new GoogleNotSetUpError('Google Workspace not configured');
     }
 
     const adminEmail = await this.getAdminEmail(organizationId);
     if (!adminEmail) {
-      throw new Error('Admin email not configured');
+      throw new GoogleNotSetUpError('Admin email not configured');
     }
 
     const adminClient = this.createAdminClient(credentials, adminEmail);
@@ -862,6 +954,7 @@ class UserOnboardingService {
         relations: managerEmail ? [{ type: 'manager', value: managerEmail }] : undefined,
       },
     });
+    markGoogleAccountCreated(config.email);
 
     return { id: response.data.id! };
   }
@@ -1071,6 +1164,73 @@ class UserOnboardingService {
     password += specialChars.charAt(Math.floor(Math.random() * specialChars.length));
 
     return password;
+  }
+
+  /**
+   * Send the new person their welcome email and say what happened.
+   *
+   * The email is the account setup email (PasswordSetupService): a link, sent
+   * to the personal address, where the person sets their own password for
+   * Helios and their Google account. It goes through the shared sender, so it
+   * shows in Settings > Email, Recent emails. A password is never emailed: the
+   * onboarding template's own welcome text has a {{temp_password}} variable,
+   * so that text is not sent.
+   */
+  private async sendWelcomeEmail(
+    organizationId: string,
+    userId: string,
+    personalEmail: string | undefined,
+    firstPasswordKept: boolean
+  ): Promise<WelcomeEmailOutcome> {
+    const handOver = firstPasswordKept
+      ? " The first password is kept for you: open the person's page, Settings, Reveal Initial Password."
+      : '';
+    const to = (personalEmail || '').trim();
+    if (!to) {
+      return { outcome: 'skipped', message: `No welcome email was sent: no personal email address was given.${handOver}` };
+    }
+    if (!(await isEmailConfigured(organizationId))) {
+      return { outcome: 'skipped', message: `No welcome email was sent. ${EMAIL_NOT_CONFIGURED_MESSAGE}${handOver}` };
+    }
+
+    const startedAt = Date.now();
+    const sent = await PasswordSetupService.sendPasswordSetupEmail(userId, organizationId, to, WELCOME_LINK_HOURS);
+    if (sent) {
+      return {
+        outcome: 'sent',
+        message: `A welcome email was sent to ${to}. It holds a link, good for ${WELCOME_LINK_HOURS} hours, to set a password. No password was emailed.`,
+      };
+    }
+    const reason = await this.welcomeEmailFailureReason(organizationId, to, startedAt);
+    return {
+      outcome: 'failed',
+      message: `The welcome email to ${to} was not sent: ${reason || 'Helios could not prepare it (the server log has the reason)'}.${handOver}`,
+    };
+  }
+
+  /**
+   * Why the setup email just attempted was not sent, from the send log (the
+   * record behind Settings > Email, Recent emails). The setup service reports
+   * only sent or not; every attempt it makes is recorded there with the
+   * provider's reason. Null when no attempt from this run is recorded.
+   */
+  private async welcomeEmailFailureReason(organizationId: string, to: string, startedAt: number): Promise<string | null> {
+    try {
+      const attempts = await listRecentAttempts(organizationId, 10);
+      const attempt = attempts.find(
+        (a) =>
+          a.purpose === 'password_setup' &&
+          a.toAddress.toLowerCase() === to.toLowerCase() &&
+          // Ten seconds of allowance for the database clock.
+          new Date(a.attemptedAt).getTime() >= startedAt - 10_000
+      );
+      if (!attempt || attempt.status !== 'failed') return null;
+      const reason = (attempt.errorMessage || attempt.errorCode || '').trim().replace(/\.+$/, '');
+      return reason || null;
+    } catch (error: any) {
+      logger.warn('Could not read the send log for a failed welcome email', { organizationId, error: error?.message });
+      return null;
+    }
   }
 
   private getDefaultWelcomeEmailBody(): string {

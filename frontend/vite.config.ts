@@ -23,8 +23,9 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
-      // Proxy asset proxy requests
-      '/a': {
+      // Proxy asset proxy requests (/a/<id> only: a bare '/a' prefix also
+      // matched /admin/* and /assets/*, sending the app's own pages away)
+      '^/a/': {
         target: process.env.DOCKER_ENV ? 'http://backend:3001' : 'http://localhost:3001',
         changeOrigin: true,
         secure: false,

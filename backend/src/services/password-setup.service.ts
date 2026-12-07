@@ -3,6 +3,8 @@ import { logger } from '../utils/logger.js';
 import crypto from 'crypto';
 import { sendEmail } from './email-delivery.service.js';
 import { appUrl } from '../config/public-address.js';
+import { hashSetupToken, setupLinkFor, cancelUnusedSetupLinks } from '../lib/setup-link.js';
+import { maySetPassword } from '../lib/session-gate.js';
 
 interface PasswordSetupToken {
   id: string;
@@ -21,9 +23,11 @@ export class PasswordSetupService {
   }
 
   /**
-   * Create a password setup token for a user
+   * Create a password setup token for a user. Only its SHA-256 is stored
+   * (lib/setup-link.ts); the token itself is returned for the link and kept
+   * nowhere. createdBy is the person who sent the link.
    */
-  static async createPasswordSetupToken(
+  static async createSetupLinkToken(
     userId: string,
     expiryHours: number = 48,
     createdBy?: string
@@ -33,9 +37,9 @@ export class PasswordSetupService {
       const expiresAt = new Date(Date.now() + expiryHours * 60 * 60 * 1000);
 
       await db.query(
-        `INSERT INTO password_setup_tokens (user_id, token, expires_at, created_by)
+        `INSERT INTO password_setup_tokens (user_id, token_hash, expires_at, created_by)
          VALUES ($1, $2, $3, $4)`,
-        [userId, token, expiresAt, createdBy || null]
+        [userId, hashSetupToken(token), expiresAt, createdBy || null]
       );
 
       logger.info('Password setup token created', {
@@ -56,15 +60,17 @@ export class PasswordSetupService {
   }
 
   /**
-   * Verify a password setup token
+   * Verify a password setup token: known, not used, not expired, and the
+   * person it belongs to has not been suspended, blocked or deleted.
    */
   static async verifyToken(token: string): Promise<{ valid: boolean; userId?: string; error?: string }> {
     try {
       const result = await db.query(
-        `SELECT id, user_id, expires_at, used
-         FROM password_setup_tokens
-         WHERE token = $1`,
-        [token]
+        `SELECT t.user_id, t.expires_at, t.used, u.status, u.deleted_at
+         FROM password_setup_tokens t
+         JOIN organization_users u ON u.id = t.user_id
+         WHERE t.token_hash = $1`,
+        [hashSetupToken(token)]
       );
 
       if (result.rows.length === 0) {
@@ -79,6 +85,13 @@ export class PasswordSetupService {
 
       if (new Date(tokenData.expires_at) < new Date()) {
         return { valid: false, error: 'Token expired' };
+      }
+
+      if (!maySetPassword(tokenData)) {
+        return {
+          valid: false,
+          error: 'This account is not active, so this link cannot be used. Ask your administrator.',
+        };
       }
 
       return { valid: true, userId: tokenData.user_id };
@@ -97,11 +110,12 @@ export class PasswordSetupService {
       await db.query(
         `UPDATE password_setup_tokens
          SET used = true, used_at = NOW()
-         WHERE token = $1`,
-        [token]
+         WHERE token_hash = $1`,
+        [hashSetupToken(token)]
       );
 
-      logger.info('Password setup token marked as used', { token: token.substring(0, 10) + '...' });
+      // No part of the token is logged.
+      logger.info('Password setup token marked as used');
 
     } catch (error: any) {
       logger.error('Failed to mark token as used', { error: error.message });
@@ -116,7 +130,8 @@ export class PasswordSetupService {
     userId: string,
     organizationId: string,
     alternateEmail: string,
-    expiryHours: number = 48
+    expiryHours: number = 48,
+    sentBy?: string
   ): Promise<boolean> {
     try {
       // Get user info
@@ -132,11 +147,11 @@ export class PasswordSetupService {
       const user = userResult.rows[0];
 
       // Create token
-      const token = await this.createPasswordSetupToken(userId, expiryHours);
+      const token = await this.createSetupLinkToken(userId, expiryHours, sentBy);
 
-      // Build setup link
+      // Build setup link (token in the fragment: lib/setup-link.ts)
       const baseUrl = appUrl() || 'http://localhost:3000';
-      const setupLink = `${baseUrl}/setup-password?token=${token}`;
+      const setupLink = setupLinkFor(baseUrl, token);
 
       // Send email (records an email_attempts row either way). When email is
       // not configured this returns false and the caller says so.
@@ -156,8 +171,22 @@ export class PasswordSetupService {
       });
 
       if (result.success) {
+        // The person now holds this link: the earlier ones they have not
+        // used stop working. The link has gone out either way, so a failure
+        // here is logged and the send is still reported as sent.
+        try {
+          await cancelUnusedSetupLinks(userId, hashSetupToken(token));
+        } catch (error: any) {
+          logger.error('Earlier password setup links could not be cancelled', { userId, error: error.message });
+        }
         logger.info('Password setup email sent', { userId });
       } else {
+        // Nobody received this link, so it is removed, and the earlier links
+        // are left as they were: the caller reports that nothing changed.
+        await db.query(
+          'DELETE FROM password_setup_tokens WHERE token_hash = $1 AND used IS NOT TRUE',
+          [hashSetupToken(token)]
+        );
         logger.warn('Password setup email not sent', { userId, code: result.error?.code });
       }
 

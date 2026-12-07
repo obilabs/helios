@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { authService } from '../services/auth.service.js';
+import { directoryView } from '../lib/directory-view.js';
 import { authenticateToken, optionalAuth, requireAdmin } from '../middleware/auth.js';
 import { ADMIN_ROLES, isAdminRole } from '../utils/roles.js';
 import { setupTokenStore, presentedSetupToken } from '../services/setup-token.service.js';
@@ -15,6 +16,7 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { microsoftGraphService, chooseUpnDomain } from '../services/microsoft-graph.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { changeMailDelegation } from '../lib/mail-delegation.js';
 import {
   successResponse,
   errorResponse,
@@ -30,6 +32,10 @@ import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose
 import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
+import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
+import { setMustChangePassword } from '../lib/password-change-required.js';
+import { endSessions } from '../lib/session-gate.js';
+import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 
 const router = Router();
 
@@ -535,7 +541,7 @@ router.post('/field-drift/:id/resolve', authenticateToken, requireAdmin, async (
  * The saved directory sync settings, merged over defaults. There was no GET at all:
  * the Advanced page could only ever show its built-in defaults.
  */
-router.get('/sync-settings', authenticateToken, async (req: Request, res: Response) => {
+router.get('/sync-settings', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
@@ -890,6 +896,13 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
     // Convert map to array
     users = Array.from(userEmailMap.values());
 
+    // A Google account Helios created seconds ago refuses changes for a short
+    // while. Say how long is left so the page can pause them and say why.
+    users = users.map((u: any) => {
+      const left = googleSetupRemainingMs(u.email);
+      return left > 0 ? { ...u, googleSetupRemainingMs: left } : u;
+    });
+
     logger.info('Users fetched', {
       organizationId,
       count: users.length,
@@ -899,7 +912,9 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
       }
     });
 
-    successResponse(res, users, {
+    // Admins see everything; anyone else gets directory fields only.
+    const visible = isAdminRole(req.user?.role) ? users : users.map((u: Record<string, unknown>) => directoryView(u));
+    successResponse(res, visible, {
       total: users.length,
       source: googleWorkspaceEnabled ? 'google_workspace' : 'local'
     });
@@ -913,7 +928,7 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
  * GET /api/organization/users/count
  * Get count of users by user type
  */
-router.get('/users/count', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/count', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user or query parameter (fallback to database)
     let organizationId = req.user?.organizationId || req.query.organizationId;
@@ -1136,7 +1151,7 @@ function escapeCsvValue(value: any): string {
  * GET /api/organization/users/stats
  * Get user statistics by role, status, and type
  */
-router.get('/users/stats', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     let organizationId = req.user?.organizationId;
 
@@ -1232,7 +1247,7 @@ router.get('/users/stats', authenticateToken, async (req: Request, res: Response
  * GET /api/organization/users/:userId
  * Get a single organization user by ID
  */
-router.get('/users/:userId', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -1362,6 +1377,8 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       // Provider creation options
       createInGoogle,
       createInMicrosoft,
+      // Google only: false lets the person keep the first password (default true)
+      changePasswordAtNextLogin,
       // License assignment
       licenseId
     } = req.body;
@@ -1457,6 +1474,68 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       });
     }
 
+    // Google first. When the admin asks for a Google account, Helios adds the
+    // person only once Google has accepted it. Until 2026-12-05 the Helios row
+    // was written first and kept when Google refused (a domain Google does not
+    // know, an address already taken there), which left a person in Helios only
+    // although the admin had asked for both.
+    //
+    // How the new person will first sign in to Google: with "I will set the
+    // password" Google gets that same password; otherwise a random one that is
+    // kept (encrypted) so an admin can reveal it once.
+    let googleWorkspaceUserId: string | null = null;
+    const adminChosePassword = method === 'admin_set' && typeof password === 'string' && password.length >= 8;
+    const googleFirstPassword = adminChosePassword
+      ? password
+      : crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
+    if (createInGoogle) {
+      // The manager picked in the form is a Helios id; Google wants the
+      // manager's email.
+      let createManagerEmail: string | undefined;
+      if (reportingManagerId) {
+        const mgrRow = await db.query(
+          'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+          [reportingManagerId, organizationId]
+        );
+        createManagerEmail = mgrRow.rows[0]?.email || undefined;
+      }
+
+      const phones = [
+        ...(mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : []),
+        ...(workPhone ? [{ type: 'work', value: workPhoneExtension ? `${workPhone} ext. ${workPhoneExtension}` : workPhone }] : []),
+      ];
+      const gwResult = await googleWorkspaceService.createUser(organizationId, {
+        email: email.toLowerCase(),
+        firstName,
+        lastName,
+        password: googleFirstPassword,
+        orgUnitPath: organizationalUnit || '/',
+        jobTitle: jobTitle || undefined,
+        department: department || undefined,
+        managerEmail: createManagerEmail,
+        changePasswordAtNextLogin: changePasswordAtNextLogin !== false,
+        phones: phones.length ? phones : undefined,
+        location: location || undefined,
+        secondaryEmails: Array.isArray(req.body.secondaryEmails) ? req.body.secondaryEmails : undefined,
+        externalIds: [
+          { customType: 'github', value: githubUsername || '' },
+          { customType: 'slack', value: slackUserId || '' },
+          { customType: 'jumpcloud', value: jumpcloudUserId || '' },
+          { customType: 'associate_id', value: associateId || '' },
+        ].filter(x => x.value)
+      });
+
+      if (!gwResult.success) {
+        const reason = (gwResult.error || 'unknown error').replace(/\.+$/, '');
+        logger.warn('Google Workspace refused the new account; nothing created', { email: email.toLowerCase(), error: reason });
+        return res.status(502).json({
+          success: false,
+          error: `Google Workspace refused the new account: ${reason}. Nothing was created in Helios or Google Workspace.`
+        });
+      }
+      googleWorkspaceUserId = gwResult.userId || null;
+    }
+
     // Hash password if admin is setting it, otherwise use a random placeholder
     let passwordHash = null;
     if (method === 'admin_set' && password) {
@@ -1476,63 +1555,101 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
 
     // Create user
     // Note: professional_designations and pronouns columns may not exist in all installations
-    const result = await db.query(
-      `INSERT INTO organization_users (
-        email, password_hash, first_name, last_name,
-        role, organization_id, is_active, email_verified,
-        alternate_email, password_setup_method, status,
-        job_title, department, department_id, organizational_unit, location,
-        reporting_manager_id, employee_id, employee_type, cost_center,
-        start_date, end_date, bio,
-        mobile_phone, work_phone, work_phone_extension, timezone, preferred_language,
-        google_workspace_id, microsoft_365_id, github_username, slack_user_id,
-        jumpcloud_user_id, associate_id,
-        avatar_url,
-        is_external_admin,
-        created_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, NOW())
-      RETURNING id, email, first_name, last_name, role, is_active, alternate_email, status as "userStatus", job_title, department, department_id, location, is_external_admin, created_at`,
-      [
-        email.toLowerCase(),
-        passwordHash,
-        firstName,
-        lastName,
-        userRole,
-        organizationId,
-        method === 'admin_set', // is_active
-        alternateEmail || null,
-        method,
-        userStatus,
-        jobTitle || null,
-        department || null,
-        departmentId || null,
-        organizationalUnit || null,
-        location || null,
-        reportingManagerId || null,
-        employeeId || null,
-        employeeType || 'Full Time',
-        costCenter || null,
-        startDate || null,
-        endDate || null,
-        bio || null,
-        mobilePhone || null,
-        workPhone || null,
-        workPhoneExtension || null,
-        timezone || 'UTC',
-        preferredLanguage || 'en',
-        googleWorkspaceId || null,
-        microsoft365Id || null,
-        githubUsername || null,
-        slackUserId || null,
-        jumpcloudUserId || null,
-        associateId || null,
-        avatarUrl || null,
-        externalAdmin
-      ]
-    );
+    let result;
+    try {
+      result = await db.query(
+        `INSERT INTO organization_users (
+          email, password_hash, first_name, last_name,
+          role, organization_id, is_active, email_verified,
+          alternate_email, password_setup_method, status,
+          job_title, department, department_id, organizational_unit, location,
+          reporting_manager_id, employee_id, employee_type, cost_center,
+          start_date, end_date, bio,
+          mobile_phone, work_phone, work_phone_extension, timezone, preferred_language,
+          google_workspace_id, microsoft_365_id, github_username, slack_user_id,
+          jumpcloud_user_id, associate_id,
+          avatar_url,
+          is_external_admin,
+          created_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, NOW())
+        RETURNING id, email, first_name, last_name, role, is_active, alternate_email, status as "userStatus", job_title, department, department_id, location, is_external_admin, created_at`,
+        [
+          email.toLowerCase(),
+          passwordHash,
+          firstName,
+          lastName,
+          userRole,
+          organizationId,
+          method === 'admin_set', // is_active
+          alternateEmail || null,
+          method,
+          userStatus,
+          jobTitle || null,
+          department || null,
+          departmentId || null,
+          organizationalUnit || null,
+          location || null,
+          reportingManagerId || null,
+          employeeId || null,
+          employeeType || 'Full Time',
+          costCenter || null,
+          startDate || null,
+          endDate || null,
+          bio || null,
+          mobilePhone || null,
+          workPhone || null,
+          workPhoneExtension || null,
+          timezone || 'UTC',
+          preferredLanguage || 'en',
+          // The Google account made above, in the same insert: a person must
+          // never be visible without their Google link, or a suspend made in
+          // that gap changes Helios only (seen 1.4 s after a Quick Add).
+          googleWorkspaceUserId || googleWorkspaceId || null,
+          microsoft365Id || null,
+          githubUsername || null,
+          slackUserId || null,
+          jumpcloudUserId || null,
+          associateId || null,
+          avatarUrl || null,
+          externalAdmin
+        ]
+      );
+    } catch (insertError: any) {
+      if (!createInGoogle) throw insertError;
+      // Google already has the account: say so rather than a bare 500.
+      logger.error('Created in Google Workspace but not saved in Helios', { email: email.toLowerCase(), error: insertError?.message });
+      return res.status(500).json({
+        success: false,
+        error: `Created in Google Workspace, but Helios could not save the person (${insertError?.message || 'database error'}). The next directory sync adds them to Helios.`
+      });
+    }
 
     const newUser = result.rows[0];
+
+    // Finish the Google link before anything slower (audit rows, email): the
+    // person is already listed, and every action on them reads this row.
+    if (createInGoogle && googleWorkspaceUserId) {
+      await db.query(
+        `UPDATE organization_users
+         SET google_workspace_id = $1,
+             -- An account Helios just created inside the organization's own Google
+             -- tenant is a member of it by construction. Without this the row kept
+             -- the column default 'local' ("no platform account") forever: syncs
+             -- did not correct it, so Google-backed staff were typed as Helios-only.
+             user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
+             google_workspace_sync_status = 'synced',
+             google_workspace_last_sync = NOW()
+         WHERE id = $2`,
+        [googleWorkspaceUserId, newUser.id]
+      );
+    }
+
+    // D-084 (1): the admin knows this password, so the person must replace it
+    // at their first Helios sign-in.
+    if (method === 'admin_set') {
+      await setMustChangePassword(newUser.id, true);
+    }
 
     // Log the user creation to security_events using activity tracker
     await activityTracker.trackUserChange(
@@ -1590,7 +1707,8 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         newUser.id,
         organizationId,
         alternateEmail,
-        hours
+        hours,
+        req.user?.userId
       );
     }
 
@@ -1609,118 +1727,47 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       }
     });
 
-    // Create user in external providers if requested
-    let googleWorkspaceUserId: string | null = null;
+    // Finish what Google needs now that the Helios row exists.
     let googleLicenseAssigned = false;
     let googleLicenseError: string | null = null;
-    let googleCreationError: string | null = null;
-
-    // How the new person will first sign in to Google. With "I will set the
-    // password" Google gets that same password; otherwise a random one that is
-    // kept (encrypted) so an admin can reveal it once. Until 2026-12-01 Google
-    // always got a random password that nobody could ever see.
     let googlePasswordStored = false;
     if (createInGoogle) {
-      const adminChosePassword = method === 'admin_set' && typeof password === 'string' && password.length >= 8;
-      const tempPassword = adminChosePassword
-        ? password
-        : crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
-
-      // The manager picked in the form is a Helios id; Google wants the
-      // manager's email. Until 2026-09-08 it was stored locally only.
-      let createManagerEmail: string | undefined;
-      if (reportingManagerId) {
-        const mgrRow = await db.query(
-          'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
-          [reportingManagerId, organizationId]
-        );
-        createManagerEmail = mgrRow.rows[0]?.email || undefined;
+      if (!adminChosePassword) {
+        try {
+          await storeInitialPassword(organizationId, email, googleFirstPassword, req.user?.userId || null);
+          googlePasswordStored = true;
+        } catch (e: any) {
+          logger.warn('Google first password not stored', { userId: newUser.id, error: e?.message });
+        }
       }
 
-      const gwResult = await googleWorkspaceService.createUser(organizationId, {
-        email: email.toLowerCase(),
-        firstName,
-        lastName,
-        password: tempPassword,
-        orgUnitPath: organizationalUnit || '/',
-        jobTitle: jobTitle || undefined,
-        department: department || undefined,
-        managerEmail: createManagerEmail,
-        changePasswordAtNextLogin: true,
-        phones: [
-          ...(mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : []),
-          ...(workPhone ? [{ type: 'work', value: workPhoneExtension ? `${workPhone} ext. ${workPhoneExtension}` : workPhone }] : []),
-        ].length ? [
-          ...(mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : []),
-          ...(workPhone ? [{ type: 'work', value: workPhoneExtension ? `${workPhone} ext. ${workPhoneExtension}` : workPhone }] : []),
-        ] : undefined,
-        location: location || undefined,
-        secondaryEmails: Array.isArray(req.body.secondaryEmails) ? req.body.secondaryEmails : undefined,
-        externalIds: [
-          { customType: 'github', value: githubUsername || '' },
-          { customType: 'slack', value: slackUserId || '' },
-          { customType: 'jumpcloud', value: jumpcloudUserId || '' },
-          { customType: 'associate_id', value: associateId || '' },
-        ].filter(x => x.value)
+
+      // Google licence chosen in the form (licence ids from /organization/licenses
+      // look like gw-<productId>-<skuId>).
+      if (licenseId && String(licenseId).startsWith('gw-')) {
+        const parts = String(licenseId).split('-');
+        const skuId = parts[parts.length - 1];
+        const productId = parts.length >= 4 ? parts.slice(1, -1).join('-') : 'Google-Apps';
+        // The account was created moments ago; Google may still be setting it
+        // up. Wait on that one answer only (bounded), and log the wait.
+        const { result: lic, waits: setupWaits, waitedMs: setupWaitedMs } = await waitForGoogleSetup(
+          () => googleWorkspaceService.assignGoogleLicense(organizationId, email.toLowerCase(), skuId, productId),
+          (r) => !r.success && isGoogleSetupRefusal(r.error),
+        );
+        if (setupWaits) logger.info('Waited for Google to finish setting up a new account before the licence', { userId: newUser.id, waitedMs: setupWaitedMs, assigned: lic.success });
+        if (lic.success) {
+          googleLicenseAssigned = true;
+        } else {
+          googleLicenseError = lic.error || 'unknown error';
+          logger.warn('Google licence not assigned at create', { userId: newUser.id, skuId, error: googleLicenseError });
+        }
+      }
+
+      logger.info('User created in Google Workspace and linked to Helios', {
+        userId: newUser.id,
+        googleWorkspaceId: googleWorkspaceUserId,
+        email: email.toLowerCase()
       });
-
-      if (gwResult.success && gwResult.userId) {
-        googleWorkspaceUserId = gwResult.userId;
-        if (!adminChosePassword) {
-          try {
-            await storeInitialPassword(organizationId, email, tempPassword, req.user?.userId || null);
-            googlePasswordStored = true;
-          } catch (e: any) {
-            logger.warn('Google first password not stored', { userId: newUser.id, error: e?.message });
-          }
-        }
-
-        // Update the Helios user record with the Google Workspace ID
-        await db.query(
-          `UPDATE organization_users
-           SET google_workspace_id = $1,
-               -- An account Helios just created inside the organization's own Google
-               -- tenant is a member of it by construction. Without this the row kept
-               -- the column default 'local' ("no platform account") forever: syncs
-               -- did not correct it, so Google-backed staff were typed as Helios-only.
-               user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
-               google_workspace_sync_status = 'synced',
-               google_workspace_last_sync = NOW()
-           WHERE id = $2`,
-          [googleWorkspaceUserId, newUser.id]
-        );
-
-        // Google licence chosen in the form (licence ids from /organization/licenses
-        // look like gw-<productId>-<skuId>). Until 2026-09-08 the create path
-        // only handled Microsoft licences and silently ignored this.
-        if (licenseId && String(licenseId).startsWith('gw-')) {
-          const parts = String(licenseId).split('-');
-          const skuId = parts[parts.length - 1];
-          const productId = parts.length >= 4 ? parts.slice(1, -1).join('-') : 'Google-Apps';
-          const lic = await googleWorkspaceService.assignGoogleLicense(organizationId, email.toLowerCase(), skuId, productId);
-          if (lic.success) {
-            googleLicenseAssigned = true;
-          } else {
-            googleLicenseError = lic.error || 'unknown error';
-            logger.warn('Google licence not assigned at create', { userId: newUser.id, skuId, error: googleLicenseError });
-          }
-        }
-
-        logger.info('User created in Google Workspace and linked to Helios', {
-          userId: newUser.id,
-          googleWorkspaceId: googleWorkspaceUserId,
-          email: email.toLowerCase()
-        });
-      } else {
-        // Log the error but don't fail the entire operation
-        // The Helios user was already created
-        googleCreationError = gwResult.error || 'Unknown error creating Google Workspace user';
-        logger.warn('Failed to create user in Google Workspace', {
-          userId: newUser.id,
-          email: email.toLowerCase(),
-          error: googleCreationError
-        });
-      }
     }
 
     // Microsoft 365 user creation (+ optional license). Best-effort like Google:
@@ -1874,7 +1921,8 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
 
     // Build response message based on what was created
     let message = 'User created successfully';
-    if (createInGoogle && googleWorkspaceUserId) {
+    if (createInGoogle) {
+      // Reaching here means Google accepted the account (a refusal returned above).
       message = 'User created in Helios and Google Workspace';
       message += googlePasswordStored
         ? '. Their first Google password is under Show initial password in their panel (they must change it at first sign-in)'
@@ -1884,8 +1932,6 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       if (licenseId && String(licenseId).startsWith('gw-') && !googleLicenseAssigned) {
         message += `. Google licence NOT assigned: ${googleLicenseError || 'unknown error'}`;
       }
-    } else if (createInGoogle && googleCreationError) {
-      message = 'User created in Helios. Google Workspace creation failed: ' + googleCreationError;
     }
     if (requestedGroups.length > 0) {
       message += `. Groups: ${groupsAdded}/${requestedGroups.length} added`;
@@ -1927,9 +1973,9 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         providerStatus: {
           google: createInGoogle ? {
             requested: true,
-            success: !!googleWorkspaceUserId,
+            success: true,
             userId: googleWorkspaceUserId,
-            error: googleCreationError
+            error: null
           } : null,
           microsoft: createInMicrosoft ? {
             requested: true,
@@ -2084,8 +2130,10 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       externalAdminValue = newRole === 'admin' ? isExternalAdmin : false;
     }
 
-    // Manager: the UI sends `managerId`; some callers send `reportingManagerId`.
-    // Accept either, and only write the column when one was actually provided —
+    // Manager: the field is `reportingManagerId`, as every read returns it;
+    // `managerId` is still accepted from older callers. Everything below (the
+    // column, Google, Microsoft 365) acts on the one resolved value, so both
+    // names behave the same. Only write the column when one was actually provided —
     // a partial update that omits it must NOT wipe the existing manager. (The
     // historical bug bound the always-undefined `reportingManagerId` to a
     // non-COALESCE assignment, so every save from the UI nulled the manager.)
@@ -2204,13 +2252,13 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
     if (userDetailsResult.rows[0]?.google_workspace_id) {
       const googleWorkspaceId = userDetailsResult.rows[0].google_workspace_id;
 
-      // Get manager email if managerId is provided
+      // Get manager email if a manager was provided
       let managerEmail = undefined;
-      if (req.body.managerId !== undefined) {
-        if (req.body.managerId) {
+      if (managerProvided) {
+        if (managerIdValue) {
           const managerResult = await db.query(
             'SELECT email FROM organization_users WHERE id = $1',
-            [req.body.managerId]
+            [managerIdValue]
           );
           managerEmail = managerResult.rows[0]?.email;
         } else {
@@ -2317,17 +2365,17 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
         }
 
         // Manager: set to the target user's M365 id, or clear it.
-        if (req.body.managerId !== undefined) {
-          if (req.body.managerId) {
+        if (managerProvided) {
+          if (managerIdValue) {
             const mgr = await db.query(
               'SELECT microsoft_365_id FROM organization_users WHERE id = $1 AND organization_id = $2',
-              [req.body.managerId, organizationId]
+              [managerIdValue, organizationId]
             );
             const managerMsId = mgr.rows[0]?.microsoft_365_id;
             if (managerMsId) {
               await microsoftGraphService.setUserManager(linkedMs365Id, managerMsId);
             } else {
-              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, managerId: req.body.managerId });
+              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, managerId: managerIdValue });
             }
           } else {
             await microsoftGraphService.removeUserManager(linkedMs365Id);
@@ -2659,10 +2707,12 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
     // 20-day Google undelete window shown on restore)
     await db.query(
       `UPDATE organization_users
-       SET status = 'deleted', is_active = false, deleted_at = NOW(), updated_at = NOW()
+       SET status = 'deleted', is_active = false, deleted_at = NOW(), deleted_reason = NULL, updated_at = NOW()
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
+    await endSessions(userId);
+    await cancelUnusedSetupLinks(userId);
 
     // Log the user deletion using the new activity_logs table
     await db.query(
@@ -2685,6 +2735,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
         `User ${userToDelete.email} was soft deleted${googleSyncMessage}`
       ]
     );
+    await activityTracker.trackUserChange(organizationId, userId, req.user?.userId || '', req.user?.email || '', 'deleted', { userEmail: userToDelete.email, googleAction: googleWorkspaceId ? googleAction : null });
 
     logger.info('User soft deleted successfully', {
       userId: userToDelete.id,
@@ -2741,9 +2792,14 @@ export async function applyStatusToPlatforms(
   const failed = platforms.filter(p => !p.success);
   if (failed.length > 0) {
     const names = failed.map(f => f.platform === 'google' ? 'Google Workspace' : 'Microsoft 365').join(' and ');
+    // Google answers 412 "User creation is not complete." for an account made
+    // seconds ago. Nothing was changed; say when it is worth trying again.
+    const notReady = failed.some(f => isGoogleSetupRefusal(f.error))
+      ? ' Google is still setting up this new account. Nothing was changed; try again in a minute.'
+      : '';
     return {
       ok: false,
-      error: 'Could not ' + action + ' ' + user.email + ' on ' + names + ': ' + failed.map(f => f.error).join('; '),
+      error: 'Could not ' + action + ' ' + user.email + ' on ' + names + ': ' + failed.map(f => f.error).join('; ') + notReady,
       platforms,
     };
   }
@@ -2884,6 +2940,7 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
        WHERE id = $3 AND organization_id = $4`,
       [status, isActive, userId, organizationId]
     );
+    if (!isActive) await endSessions(userId);
 
     // Log the status change to security_events using activity tracker
     const actionType = status === 'suspended' ? 'suspended' : status === 'active' ? 'activated' : 'updated';
@@ -3005,20 +3062,64 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
     // the local row and the Google account stayed deleted.
     let googleRestored = false;
     let recreated: { snapshotId: string; takenAt: string; googleWorkspaceId: string; restored?: { groups: number; licenses: number }; failures: string[] } | null = null;
+    // Set when the Google account turned out not to be deleted at all, so only
+    // the Helios record is restored.
+    let heliosOnly: { suspended: boolean; relinked: boolean } | null = null;
     if (user.google_workspace_id) {
       const gw = await googleWorkspaceService.undeleteUser(
         organizationId,
         user.google_workspace_id,
         user.organizational_unit || '/'
       );
-      if (!gw.success && gw.pastWindow) {
-        // Past Google's window: re-create from the snapshot taken before the
-        // account was suspended, offboarded or deleted.
+      // Google did not undelete. Before reading that as "too late", ask whether
+      // the account is simply still there: a person can be deleted in Helios
+      // while Google keeps the account (deleted with "keep" or "suspend", or
+      // marked deleted by an earlier build's sync), and then Google has nothing
+      // to undelete. Treating that as past the 20-day window refused the
+      // restore with a wrong reason and left the person deleted for good.
+      const live = gw.success
+        ? null
+        : await googleWorkspaceService.findLiveAccount(organizationId, user.google_workspace_id, user.email);
+      if (live?.answer === 'present') {
+        const relinked = live.googleId !== user.google_workspace_id;
+        if (relinked) {
+          // The address belongs to a newer Google account. Point this person
+          // at it, unless another person in Helios already is.
+          const holder = await db.query(
+            'SELECT id FROM organization_users WHERE organization_id = $1 AND google_workspace_id = $2 AND id <> $3',
+            [organizationId, live.googleId, userId]
+          );
+          if (holder.rows.length > 0) {
+            return res.status(409).json({
+              success: false,
+              error: 'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
+              data: { daysSinceDeleted, pastWindow: false }
+            });
+          }
+          await db.query(
+            'UPDATE organization_users SET google_workspace_id = $3 WHERE id = $1 AND organization_id = $2',
+            [userId, organizationId, live.googleId]
+          );
+          user.google_workspace_id = live.googleId;
+        }
+        heliosOnly = { suspended: live.suspended, relinked };
+      } else if (!gw.success && gw.pastWindow && live?.answer !== 'gone') {
+        // Nothing to undelete, and Google would not say whether the account
+        // exists. Do not guess: re-creating an account that is still there, or
+        // reviving a person whose account is gone, are both wrong.
+        return res.status(409).json({
+          success: false,
+          error: 'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
+          data: { daysSinceDeleted, pastWindow: false }
+        });
+      } else if (!gw.success && gw.pastWindow) {
+        // Google has neither a deleted nor a live account: re-create from the
+        // snapshot taken before the account was suspended, offboarded or deleted.
         const snapshot = await userSnapshotService.latest(organizationId, userId, user.email);
         if (!snapshot) {
           return res.status(409).json({
             success: false,
-            error: `Google can no longer restore this account (deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days) and Helios has no snapshot to re-create it from.`,
+            error: `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
             data: { daysSinceDeleted, pastWindow: true, snapshot: false }
           });
         }
@@ -3049,13 +3150,15 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
           data: { daysSinceDeleted, pastWindow: false }
         });
       }
-      googleRestored = true;
+      googleRestored = !heliosOnly;
     }
 
     // Google restores the account in the state it was deleted in (usually
     // suspended after an offboarding). Mirror that instead of asserting active.
     let restoredStatus: 'active' | 'suspended' = 'active';
-    if (googleRestored && !recreated) {
+    if (heliosOnly) {
+      if (heliosOnly.suspended) restoredStatus = 'suspended';
+    } else if (googleRestored && !recreated) {
       try {
         const g = await googleWorkspaceService.getUserByGoogleId(organizationId, user.google_workspace_id);
         if (g?.suspended) restoredStatus = 'suspended';
@@ -3064,7 +3167,7 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
 
     await db.query(
       `UPDATE organization_users
-       SET status = $3, is_active = $4, deleted_at = NULL, updated_at = NOW()
+       SET status = $3, is_active = $4, deleted_at = NULL, deleted_reason = NULL, updated_at = NOW()
        WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId, restoredStatus, restoredStatus === 'active']
     );
@@ -3098,11 +3201,22 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
       daysSinceDeleted
     });
 
+    // Restored in Helios only: say what was found in Google and that it was left alone.
+    const heliosOnlyMessage = heliosOnly
+      ? `${user.email} is restored in Helios${restoredStatus === 'suspended' ? ' as suspended, as in Google' : ''}. ${
+          heliosOnly.relinked
+            ? 'The Google account Helios had on record is gone, and a newer one uses this address: Helios now points at it. Nothing was changed in Google.'
+            : 'Their Google account was not deleted, so nothing was changed in Google.'
+        }`
+      : null;
+
     res.json({
       success: true,
-      message: 'User restored successfully',
+      message: heliosOnlyMessage ?? 'User restored successfully',
       data: {
         googleRestored,
+        heliosOnly: heliosOnly !== null,
+        status: restoredStatus,
         userId: user.id,
         email: user.email,
         daysSinceDeleted
@@ -3145,7 +3259,8 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
 
     // Get user details
     const userResult = await db.query(
-      `SELECT id, email, first_name, last_name, status FROM organization_users WHERE id = $1 AND organization_id = $2`,
+      `SELECT id, email, first_name, last_name, status, alternate_email, google_workspace_id
+         FROM organization_users WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
 
@@ -3165,13 +3280,39 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       });
     }
 
-    // Helios has no email sending yet. This route used to store a token and
-    // answer success while sending nothing, so the screen said "Password reset
-    // email sent" (found on a real tenant, 2026-12-01). Say what to do instead.
-    return res.status(501).json({
-      success: false,
-      error:
-        "Helios cannot send password reset emails yet. Use Reveal Initial Password for a new person, or reset the password in the Google Admin console (Users > the person > Reset password).",
+    // D-084: a reset sends the person a setup link, so they choose the new
+    // password and the admin never knows it. It goes to their personal address:
+    // someone who cannot sign in cannot read their work mailbox. Someone with a
+    // Google account gets the chosen password on Google too (setup link).
+    if (!user.alternate_email) {
+      return res.status(400).json({
+        success: false,
+        error: 'Add a personal email address to this person first. The reset link goes there, because someone who cannot sign in cannot read their work mailbox.',
+      });
+    }
+    const hours = 24;
+    const sent = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours, req.user?.userId);
+    await securityAudit.log({
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip,
+      action: 'user.password_reset_link',
+      targetType: 'user',
+      targetId: user.id,
+      targetIdentifier: user.email,
+      organizationId,
+      outcome: sent ? 'success' : 'failure',
+      changesAfter: { sentTo: user.alternate_email, expiresInHours: hours, googleAccount: Boolean(user.google_workspace_id) },
+    });
+    if (!sent) {
+      return res.status(502).json({
+        success: false,
+        error: 'The reset link could not be sent. Check Settings > Email; nothing was changed.',
+      });
+    }
+    return res.json({
+      success: true,
+      message: `A reset link was sent to ${user.alternate_email}. It works for ${hours} hours.${user.google_workspace_id ? ' The password they choose becomes their Google password too.' : ''}`,
     });
 
   } catch (error: any) {
@@ -3187,7 +3328,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
  * GET /api/organization/users/:userId/activity
  * Get activity log for a specific user
  */
-router.get('/users/:userId/activity', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId/activity', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const limit = parseInt(req.query.limit as string) || 50;
@@ -3263,7 +3404,7 @@ router.get('/users/:userId/activity', authenticateToken, async (req: Request, re
  * GET /api/organization/users/:userId/groups
  * Get groups for a specific user (both access groups and GW groups)
  */
-router.get('/users/:userId/groups', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId/groups', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3323,7 +3464,7 @@ router.get('/users/:userId/groups', authenticateToken, async (req: Request, res:
 });
 
 // Get organization statistics (Platform-specific)
-router.get('/stats', authenticateToken, async (req: Request, res: Response) => {
+router.get('/stats', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user or query parameter (fallback to database)
     let organizationId = req.user?.organizationId || req.query.organizationId;
@@ -3360,7 +3501,7 @@ router.get('/stats', authenticateToken, async (req: Request, res: Response) => {
 });
 
 // Get all administrators for the organization
-router.get('/admins', authenticateToken, async (req: Request, res: Response) => {
+router.get('/admins', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user
     let organizationId = req.user?.organizationId;
@@ -3836,6 +3977,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
         updated_at = NOW()
       WHERE id = $3
     `, [req.user?.userId, reason || 'Security lockout', userId]);
+    await endSessions(userId);
 
     // 9. Create security event
     await db.query(`
@@ -3954,7 +4096,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/users/validate-delegate', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const { email } = req.query;
     const organizationId = req.user?.organizationId;
@@ -4785,7 +4927,7 @@ router.post('/delegations', authenticateToken, requireAdmin, async (req: Request
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
     }
-    const result = await googleWorkspaceService.addGmailDelegate(organizationId, mailbox, delegateEmail);
+    const result = await changeMailDelegation(req, 'add', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
     return res.json({ success: true, data: { mailbox, delegateEmail } });
   } catch (error: any) {
@@ -4802,7 +4944,7 @@ router.delete('/delegations', authenticateToken, requireAdmin, async (req: Reque
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
     }
-    const result = await googleWorkspaceService.removeGmailDelegate(organizationId, mailbox, delegateEmail);
+    const result = await changeMailDelegation(req, 'remove', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
     return res.json({ success: true, data: { mailbox, delegateEmail } });
   } catch (error: any) {
@@ -4817,7 +4959,7 @@ router.delete('/delegations', authenticateToken, requireAdmin, async (req: Reque
  * null means "use the provider-reported total" (or, for Google whose total is
  * not reliably reported, means "not tracked"). Stored as a single JSON setting.
  */
-router.get('/license-limits', authenticateToken, async (req: Request, res: Response) => {
+router.get('/license-limits', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });

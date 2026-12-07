@@ -413,28 +413,55 @@ describe('Data Transfer', () => {
     // google-workspace.service.ts:2482 documents 55656082996 as Google Drive.
     expect(g.DATA_TRANSFER_APPLICATION_IDS.drive).toBe('55656082996');
     expect(g.DATA_TRANSFER_APPLICATION_IDS.calendar).toBe('435070579839');
-    expect(g.DATA_TRANSFER_APPLICATION_IDS.sites).toBe('529327477839');
-    expect(g.DATA_TRANSFER_APPLICATION_IDS.groups).toBe('588034504559');
+  });
+
+  // A real tenant answered "[404] Application Id not found" to the classic
+  // Sites id and refused the whole transfer. Only Drive and Calendar remain.
+  it('keeps no hard-coded Sites or Groups id', () => {
+    expect(g.DATA_TRANSFER_APPLICATION_IDS).toEqual({ drive: '55656082996', calendar: '435070579839' });
+  });
+
+  it('applications.list -> GET admin/datatransfer/v1/applications for my_customer', () => {
+    expect(g.dataTransferApplicationsList()).toEqual({
+      method: 'GET',
+      path: '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100',
+    });
+    expect(g.dataTransferApplicationsList('P2').path).toBe(
+      '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100&pageToken=P2',
+    );
   });
 
   it('insert -> POST admin/datatransfer/v1/transfers with applicationDataTransfers[]', () => {
     const req = g.dataTransferInsert({
-      oldOwnerUserId: 'from@corp.com',
-      newOwnerUserId: 'to@corp.com',
+      oldOwnerUserId: '100000000000000000001',
+      newOwnerUserId: '100000000000000000002',
       applicationIds: [g.DATA_TRANSFER_APPLICATION_IDS.drive, g.DATA_TRANSFER_APPLICATION_IDS.calendar],
     });
     expect(req).toEqual({
       method: 'POST',
       path: '/api/google/admin/datatransfer/v1/transfers',
       body: {
-        oldOwnerUserId: 'from@corp.com',
-        newOwnerUserId: 'to@corp.com',
+        oldOwnerUserId: '100000000000000000001',
+        newOwnerUserId: '100000000000000000002',
         applicationDataTransfers: [
           { applicationId: '55656082996', applicationTransferParams: [] },
           { applicationId: '435070579839', applicationTransferParams: [] },
         ],
       },
     });
+  });
+
+  // Google's Data Transfer API identifies an owner by the account's id and
+  // answers 400 "Invalid oldOwnerUserId" to an email address. The builder
+  // refuses one, so no command can send it.
+  it('insert refuses an email address for either owner', () => {
+    const applicationIds = [g.DATA_TRANSFER_APPLICATION_IDS.drive];
+    expect(() => g.dataTransferInsert({ oldOwnerUserId: 'from@corp.com', newOwnerUserId: '100000000000000000002', applicationIds }))
+      .toThrow(/Google user id/);
+    expect(() => g.dataTransferInsert({ oldOwnerUserId: '100000000000000000001', newOwnerUserId: 'to@corp.com', applicationIds }))
+      .toThrow(/Google user id/);
+    expect(() => g.dataTransferInsert({ oldOwnerUserId: '', newOwnerUserId: '100000000000000000002', applicationIds }))
+      .toThrow(/Google user id/);
   });
 
   it('get -> GET admin/datatransfer/v1/transfers/{id}', () => {
@@ -461,6 +488,13 @@ const GROUP = 'team@corp.com';
 const GROUP_ENC = 'team%40corp.com';
 
 describe('Directory — user lifecycle', () => {
+  it('usersGetId -> GET users/{userKey}?fields=id,primaryEmail (no body, admin context)', () => {
+    expect(g.usersGetId(USER)).toEqual({
+      method: 'GET',
+      path: `/api/google/admin/directory/v1/users/${USER_ENC}?fields=id%2CprimaryEmail`,
+    });
+  });
+
   it('undelete -> POST users/{userKey}/undelete with {orgUnitPath}', () => {
     expect(g.usersUndelete('112233445566778899', '/Staff')).toEqual({
       method: 'POST',
@@ -685,7 +719,8 @@ describe('impersonation targeting', () => {
       g.driveAddPermission('D1', { role: 'writer', type: 'user', emailAddress: 'u@corp.com' }),
       g.driveListPermissions('D1'),
       g.driveDeleteSharedDrive('D1'),
-      g.dataTransferInsert({ oldOwnerUserId: 'a@corp.com', newOwnerUserId: 'b@corp.com', applicationIds: ['55656082996'] }),
+      g.dataTransferInsert({ oldOwnerUserId: '100000000000000000001', newOwnerUserId: '100000000000000000002', applicationIds: ['55656082996'] }),
+      g.usersGetId('a@corp.com'),
       g.dataTransferGet('T1'),
       g.dataTransferList(),
     ];
