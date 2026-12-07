@@ -180,6 +180,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   saved in the email tracking settings panel (an experimental feature). Open
   counts for dates before that period then read zero. Events inside the
   period are kept. No migration.
+- **Create Group offers a Helios-only group with rule-based membership.**
+  Rule-based (dynamic) membership is set on a group's Rules tab, which shows
+  only for groups that exist in Helios alone, and no screen could create one.
+  Create Group now has a "Helios only (rule-based membership)" choice: it needs
+  a name, no email address, and creates nothing in Google Workspace or
+  Microsoft 365. The new group opens with its Rules tab. Rules set the group's
+  members in Helios only; they do not change membership of any Google or
+  Microsoft 365 group. No migration.
 - **Signatures > Permissions opens.** The tab showed "Failed to fetch users"
   on every install. It now lists each active person with their signature
   level, shows the counts, and lets an admin grant, change and remove a level.
