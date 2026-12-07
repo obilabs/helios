@@ -367,8 +367,9 @@
 
 /* Some of it happened, some did not. */
 .result-partial {
-  background-color: #ffedd5;
-  color: #9a3412;
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-hover);
+  border: 1px solid var(--color-warning-border);
 }
 
 /* Result cell */
