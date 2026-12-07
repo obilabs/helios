@@ -138,6 +138,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A restored person goes back into the org unit they were in.** Restoring a
+  deleted Google person put them in the top org unit whenever Helios held no
+  org unit for them, so they lost the settings their own unit applies. The
+  restore now uses the org unit recorded in the snapshot Helios takes just
+  before a deletion, then the one Helios holds, and the top unit only when
+  neither says. People restored before this build are not moved: check their
+  org unit in the person panel.
 - **`gw transfer all` in the Developer Console works again.** It sent a fixed
   list of application ids that included one for classic Google Sites, and
   Google refused the whole transfer with "[404] Application Id not found". It
