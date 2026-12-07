@@ -164,6 +164,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   Gmail signature for such a person, once, and only when its own record says
   Helios deployed it. Signatures left behind by earlier builds are not
   touched; clear those in Gmail, or assign and unassign again.
+- **Saves made of several steps run as one transaction on one database
+  connection.** First-run setup, the directory syncs, saving dashboard
+  widgets, renewing an API key and setting up Drive storage each began a
+  transaction and then ran their statements through the connection pool, which
+  can give each statement a different connection when other requests arrive at
+  the same moment. First-run setup could then fail with a server error. Each
+  now runs on one connection and commits or rolls back as a whole. No action
+  is needed.
 - **The person panel's Signature tab shows the real sync state.** It showed
   "Pending" and "Last synced: Never" after a successful deploy, because it read
   a table nothing writes. It now reads the state the sync records.

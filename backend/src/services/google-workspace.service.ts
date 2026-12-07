@@ -872,9 +872,7 @@ export class GoogleWorkspaceService {
       const orgUnits = fetchResult.data.orgUnits;
 
       // Begin transaction
-      await db.query('BEGIN');
-
-      try {
+      await db.inTransaction(async () => {
         // Clear existing org units for this organization
         await db.query(
           'DELETE FROM gw_org_units WHERE organization_id = $1',
@@ -913,20 +911,14 @@ export class GoogleWorkspaceService {
             WHERE organization_id = $1 AND module_id = $2
           `, [organizationId, moduleId, orgUnits.length]);
         }
+      });
 
-        await db.query('COMMIT');
-
-        return {
-          success: true,
-          message: `Successfully synced ${orgUnits.length} organizational units`,
-          count: orgUnits.length,
-          orgUnits
-        };
-
-      } catch (dbError) {
-        await db.query('ROLLBACK');
-        throw dbError;
-      }
+      return {
+        success: true,
+        message: `Successfully synced ${orgUnits.length} organizational units`,
+        count: orgUnits.length,
+        orgUnits
+      };
 
     } catch (error: any) {
       logger.error('Failed to sync org units', {
@@ -1402,9 +1394,7 @@ export class GoogleWorkspaceService {
       const groups = fetchResult.data.groups;
 
       // Begin transaction
-      await db.query('BEGIN');
-
-      try {
+      await db.inTransaction(async () => {
         // Update groups in place, keyed on Google's id, so each keeps its Helios
         // id. Until 2026-12-01 this deleted every Google group and inserted it
         // again with a new id: onboarding templates lost their groups, and the
@@ -1546,20 +1536,14 @@ export class GoogleWorkspaceService {
             WHERE organization_id = $1 AND module_id = $2
           `, [organizationId, moduleId, groups.length]);
         }
+      });
 
-        await db.query('COMMIT');
-
-        return {
-          success: true,
-          message: `Successfully synced ${groups.length} groups`,
-          count: groups.length,
-          groups
-        };
-
-      } catch (dbError) {
-        await db.query('ROLLBACK');
-        throw dbError;
-      }
+      return {
+        success: true,
+        message: `Successfully synced ${groups.length} groups`,
+        count: groups.length,
+        groups
+      };
 
     } catch (error: any) {
       logger.error('Failed to sync groups', {

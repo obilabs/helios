@@ -887,14 +887,12 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
     }
 
     // Start transaction
-    await db.query('BEGIN');
-
-    try {
+    const result = await db.inTransaction(async () => {
       // Revoke old key
       await db.query('UPDATE api_keys SET is_active = false WHERE id = $1', [id]);
 
       // Create new key with same config
-      const result = await db.query(
+      const inserted = await db.query(
         `INSERT INTO api_keys (
           organization_id,
           name,
@@ -928,34 +926,31 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
         ]
       );
 
-      await db.query('COMMIT');
+      return inserted;
+    });
 
-      const newKey = result.rows[0];
+    const newKey = result.rows[0];
 
-      logger.info('API key renewed', {
-        oldKeyId: id,
-        newKeyId: newKey.id,
-        keyName: newKey.name,
-      });
+    logger.info('API key renewed', {
+      oldKeyId: id,
+      newKeyId: newKey.id,
+      keyName: newKey.name,
+    });
 
-      // Return new key (ONLY ONCE!)
-      res.status(201).json({
-        success: true,
-        data: {
-          key, // Full key - shown only once!
-          id: newKey.id,
-          name: newKey.name,
-          type: newKey.type,
-          keyPrefix: newKey.key_prefix,
-          createdAt: newKey.created_at,
-          expiresAt: newKey.expires_at,
-        },
-        message: 'API key renewed successfully. Save it securely - it will not be shown again.',
-      });
-    } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
-    }
+    // Return new key (ONLY ONCE!)
+    res.status(201).json({
+      success: true,
+      data: {
+        key, // Full key - shown only once!
+        id: newKey.id,
+        name: newKey.name,
+        type: newKey.type,
+        keyPrefix: newKey.key_prefix,
+        createdAt: newKey.created_at,
+        expiresAt: newKey.expires_at,
+      },
+      message: 'API key renewed successfully. Save it securely - it will not be shown again.',
+    });
   } catch (error: any) {
     logger.error('Failed to renew API key', { error: error.message });
     res.status(500).json({

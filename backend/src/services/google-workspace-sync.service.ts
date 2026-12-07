@@ -72,9 +72,7 @@ export class GoogleWorkspaceSyncService {
       const admin = google.admin({ version: 'directory_v1', auth: jwtClient });
 
       // Start transaction
-      await db.query('BEGIN');
-
-      try {
+      const { userResult, groupResult, orgUnitResult } = await db.inTransaction(async () => {
         // Sync users
         const userResult = await this.syncUsers(admin, organizationId, domain);
 
@@ -87,43 +85,38 @@ export class GoogleWorkspaceSyncService {
         // Sync organizational units
         const orgUnitResult = await this.syncOrgUnits(admin, organizationId, domain);
 
-        // Commit transaction
-        await db.query('COMMIT');
+        return { userResult, groupResult, orgUnitResult };
+      });
 
-        const duration = Date.now() - startTime;
-        logger.info('Google Workspace sync completed', {
-          organizationId,
-          domain,
-          duration,
-          usersCreated: userResult.created,
-          usersUpdated: userResult.updated,
-          groupsCreated: groupResult.created,
-          groupsUpdated: groupResult.updated
-        });
+      const duration = Date.now() - startTime;
+      logger.info('Google Workspace sync completed', {
+        organizationId,
+        domain,
+        duration,
+        usersCreated: userResult.created,
+        usersUpdated: userResult.updated,
+        groupsCreated: groupResult.created,
+        groupsUpdated: groupResult.updated
+      });
 
-        // Track sync command for telemetry
-        telemetryService.trackCommand('sync_google_workspace');
+      // Track sync command for telemetry
+      telemetryService.trackCommand('sync_google_workspace');
 
-        return {
-          success: true,
-          usersCreated: userResult.created,
-          usersUpdated: userResult.updated,
-          usersRemoved: userResult.removed,
-          groupsCreated: groupResult.created,
-          groupsUpdated: groupResult.updated,
-          orgUnitsCreated: orgUnitResult.created,
-          totalUsers: userResult.total,
-          totalGroups: groupResult.total,
-          details: {
-            syncDuration: duration,
-            domain
-          }
-        };
-
-      } catch (error) {
-        await db.query('ROLLBACK');
-        throw error;
-      }
+      return {
+        success: true,
+        usersCreated: userResult.created,
+        usersUpdated: userResult.updated,
+        usersRemoved: userResult.removed,
+        groupsCreated: groupResult.created,
+        groupsUpdated: groupResult.updated,
+        orgUnitsCreated: orgUnitResult.created,
+        totalUsers: userResult.total,
+        totalGroups: groupResult.total,
+        details: {
+          syncDuration: duration,
+          domain
+        }
+      };
 
     } catch (error: any) {
       logger.error('Google Workspace sync failed', {

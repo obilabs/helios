@@ -182,9 +182,7 @@ export class DatabaseInitializer {
       logger.info('Seeding default organization and admin...');
 
       // Start transaction
-      await db.query('BEGIN');
-
-      try {
+      await db.inTransaction(async () => {
         // Create organization
         const orgInsert = await db.query(
           `INSERT INTO organizations (name, domain, is_setup_complete)
@@ -244,20 +242,15 @@ export class DatabaseInitializer {
             [module.name, module.slug, module.description]
           );
         }
+      });
 
-        await db.query('COMMIT');
+      logger.info('✅ Default admin seeded successfully', {
+        email: defaultEmail,
+        organization: defaultOrgName
+      });
+      logger.info('⚠️  Please change the default password after first login!');
 
-        logger.info('✅ Default admin seeded successfully', {
-          email: defaultEmail,
-          organization: defaultOrgName
-        });
-        logger.info('⚠️  Please change the default password after first login!');
-
-        return true;
-      } catch (error) {
-        await db.query('ROLLBACK');
-        throw error;
-      }
+      return true;
     } catch (error) {
       logger.error('Failed to seed default admin', error);
       throw error;
