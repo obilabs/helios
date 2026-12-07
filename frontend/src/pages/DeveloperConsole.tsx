@@ -9,7 +9,7 @@ import { stripHtmlTags } from '../lib/html-text';
 import { generateStrongPassword, generatePin } from '../lib/password-generator';
 import { createPersonFromConsole } from '../lib/consoleCreatePerson';
 import { formatLoginLine, loginEventsFromResponse } from '../lib/consoleLogins';
-import { startDataTransfer } from '../lib/consoleDataTransfer';
+import { startDataTransfer, startFullDataTransfer } from '../lib/consoleDataTransfer';
 import {
   tokenizeCommand,
   normalizeCommandWords,
@@ -4155,7 +4155,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       case 'all': {
         if (args.length < 2) {
           addOutput('error', 'Usage: gw transfer all <from-email> --to=<to-email>');
-          addOutput('info', 'Transfers Drive, Calendar, and Sites from one user to another');
+          addOutput('info', 'Transfers the data of every application Google lists as transferable (for example Drive and Calendar)');
           return;
         }
         const fromEmail = args[0];
@@ -4170,19 +4170,15 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', `[SYNC]Initiating full data transfer...`);
         addOutput('info', `   From: ${fromEmail}`);
         addOutput('info', `   To: ${toEmail}`);
-        addOutput('info', `   Applications: Drive, Calendar, Sites`);
-
         try {
-          const { transfer: response } = await startDataTransfer(runGoogle, {
+          // Google says which applications this account can transfer; a
+          // hard-coded list once included one Google no longer accepts.
+          const { transfer: response, applications } = await startFullDataTransfer(runGoogle, {
             fromEmail,
-            toEmail,
-            applicationIds: [
-              APPLICATION_IDS.drive,
-              APPLICATION_IDS.calendar,
-              APPLICATION_IDS.sites
-            ]
+            toEmail
           });
 
+          addOutput('info', `   Applications: ${applications.map((a) => a.name).join(', ')}`);
           addOutput('success', `[OK]Full data transfer initiated!`);
           addOutput('info', `   Transfer ID: ${response.id}`);
           addOutput('info', `   Status: ${response.overallTransferStatusCode || 'pending'}`);
@@ -4224,7 +4220,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           if (response.applicationDataTransfers) {
             addOutput('info', '\nApplication Details:');
             for (const app of response.applicationDataTransfers) {
-              const appName = Object.entries(APPLICATION_IDS).find(([_, id]) => id === app.applicationId)?.[0] || 'Unknown';
+              const appName = Object.entries(APPLICATION_IDS).find(([_, id]) => id === app.applicationId)?.[0] || String(app.applicationId);
               addOutput('info', `  ${appName.padEnd(12)}: ${app.applicationTransferStatus}`);
             }
           }
@@ -6480,7 +6476,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
                     </tr>
                     <tr>
                       <td className="command-name">gw transfer all &lt;from&gt; --to=&lt;to&gt;</td>
-                      <td className="command-desc">Transfer Drive, Calendar, and Sites to another user</td>
+                      <td className="command-desc">Transfer every application Google lists as transferable to another user</td>
                     </tr>
                     <tr>
                       <td className="command-name">gw transfer status &lt;transfer-id&gt;</td>

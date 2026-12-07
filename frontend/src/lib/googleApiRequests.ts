@@ -524,20 +524,18 @@ export function driveDeleteSharedDrive(driveId: string): GoogleApiRequest {
 // ===========================================================================
 
 /**
- * Canonical Google application IDs for the Data Transfer API.
+ * Google application IDs for the single-application Data Transfer commands
+ * (`gw transfer drive`, `gw transfer calendar`).
  *
- * FIX: `drive` and `calendar` were previously swapped in DeveloperConsole.tsx
- * (and are still swapped in backend/src/services/data-transfer.service.ts).
- * The authoritative in-repo reference — google-workspace.service.ts:2482 —
- * documents `55656082996` as the Google Drive application ID, which matches
- * Google's published value. Calendar is `435070579839`. A swap made
- * `gw transfer drive` actually move Calendar data and vice-versa.
+ * Drive is `55656082996` and Calendar `435070579839`; an earlier copy had the
+ * two swapped. `gw transfer all` does not use this list: it asks Google which
+ * applications the account can transfer (applications.list) and sends those.
+ * A hard-coded Sites id used to ride along and Google answered
+ * `[404] Application Id not found`, which failed the whole transfer.
  */
 export const DATA_TRANSFER_APPLICATION_IDS = {
   drive: '55656082996',
   calendar: '435070579839',
-  sites: '529327477839',
-  groups: '588034504559',
 } as const;
 
 export interface DataTransferInsertParams {
@@ -574,6 +572,18 @@ export function dataTransferInsert(params: DataTransferInsertParams): GoogleApiR
         applicationTransferParams: [],
       })),
     },
+  };
+}
+
+/**
+ * DataTransfer: applications.list — GET /admin/datatransfer/v1/applications
+ *
+ * The applications this account can transfer data for, as Google reports them.
+ */
+export function dataTransferApplicationsList(pageToken?: string): GoogleApiRequest {
+  return {
+    method: 'GET',
+    path: withQuery(`${DATATRANSFER_BASE}/applications`, { customerId: 'my_customer', maxResults: 100, pageToken }),
   };
 }
 

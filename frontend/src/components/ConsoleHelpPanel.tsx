@@ -88,7 +88,7 @@ const COMMAND_SECTIONS: CommandSection[] = [
     commands: [
       { command: 'gw transfer drive <from> --to=<to>', description: 'Transfer Drive ownership', example: 'gw transfer drive john@example.com --to=manager@example.com' },
       { command: 'gw transfer calendar <from> --to=<to>', description: 'Transfer Calendar events', example: 'gw transfer calendar john@example.com --to=manager@example.com' },
-      { command: 'gw transfer all <from> --to=<to>', description: 'Transfer Drive, Calendar, Sites', example: 'gw transfer all john@example.com --to=manager@example.com' },
+      { command: 'gw transfer all <from> --to=<to>', description: 'Transfer every application Google lists', example: 'gw transfer all john@example.com --to=manager@example.com' },
       { command: 'gw transfer status <id>', description: 'Check transfer status', example: 'gw transfer status transfer-id-here' },
       { command: 'gw transfer list', description: 'List recent transfers', example: 'gw transfer list' }
     ]
