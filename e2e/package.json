@@ -9,7 +9,9 @@
     "test:debug": "playwright test --debug",
     "test:report": "playwright show-report",
     "test:auth-flows": "playwright test --config=playwright.auth-flows.config.ts",
-    "e2e:auth-flows": "bash run-auth-flows.sh"
+    "e2e:auth-flows": "bash run-auth-flows.sh",
+    "test:recorded": "playwright test --config=playwright.recorded.config.ts",
+    "e2e:recorded": "bash run-recorded.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.40.0",
