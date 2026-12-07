@@ -17,6 +17,7 @@ import { lifecycleRequestService, RequestStatus, RequestType } from '../services
 import { lifecycleTaskService, TaskStatus, AssigneeType } from '../services/lifecycle-task.service.js';
 import { timelineGeneratorService } from '../services/timeline-generator.service.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
 import { isBeforeToday } from '../lib/date-only.js';
@@ -645,6 +646,7 @@ router.post('/offboard', requireAdmin, async (req: Request, res: Response) => {
         });
       }
 
+      enrichAuditLog(req, { targetIdentifier: userEmail });
       const result = await userOffboardingService.executeOffboardingFromConfig(
         organizationId,
         { ...config, userEmail },
@@ -672,6 +674,11 @@ router.post('/offboard', requireAdmin, async (req: Request, res: Response) => {
         error: 'User ID is required',
       });
     }
+
+    // The audit row names the person by address: the URL carries no id and
+    // the request body only a user id, which nobody searches for.
+    const personEmail = await userOffboardingService.emailOfUser(organizationId, userId);
+    if (personEmail) enrichAuditLog(req, { targetIdentifier: personEmail });
 
     // If scheduledFor is provided, schedule the action
     if (scheduledFor) {

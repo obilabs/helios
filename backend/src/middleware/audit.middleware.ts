@@ -19,6 +19,7 @@ import { db } from '../database/connection.js';
 import crypto from 'crypto';
 import { recordAuditWriteFailure } from '../lib/audit-write-failures.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
+import { auditEnrichment } from '../lib/audit-enrichment.js';
 
 // Routes that should NOT be logged (health checks, static assets, etc.)
 const EXCLUDED_ROUTES = [
@@ -233,10 +234,10 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
       user?.organizationId || user?.organization_id || req.body?.organizationId || null;
 
     const duration = Date.now() - startTime;
-    const outcome = res.statusCode >= 200 && res.statusCode < 400 ? 'success' : 'failure';
-    const errorMessage = outcome === 'failure' && responseBody?.error?.message
-      ? responseBody.error.message
-      : null;
+    const { outcome, errorMessage } = auditOutcome(res.statusCode, responseBody);
+    // Set by a route through enrichAuditLog(): who the action was about, in
+    // words a person searches for (an address), when the URL carries no id.
+    const targetIdentifier = auditEnrichment(req).targetIdentifier || null;
 
     try {
       // previous_hash and record_hash are NOT passed. The BEFORE INSERT
@@ -261,7 +262,7 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
         actionCategory,
         targetType,
         targetId,
-        null, // target_identifier - can be enriched by route handlers
+        targetIdentifier,
         organizationId,
         outcome,
         errorMessage,
@@ -274,6 +275,8 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
           request_body: requestBody,
           response_status: res.statusCode,
           duration_ms: duration,
+          // Also here so the audit page's search finds the row by address.
+          ...(targetIdentifier ? { target: targetIdentifier } : {}),
         }),
       ]);
     } catch (err) {
@@ -292,18 +295,41 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
 }
 
 /**
- * Enrichment helper - call from route handlers to add context to the current request's log
- * This is useful for adding semantic information that the middleware can't infer
+ * The outcome a request is recorded with.
+ *
+ * The status code alone is not enough: some routes answer 2xx with
+ * `success: false` in the body (a lifecycle run answers 207 when it did not
+ * go cleanly, and that includes a run the server refused before its first
+ * step). Recording those as "success" made the log say an action happened
+ * when nothing did. With `success: false` the outcome is `partial` when the
+ * body lists steps that completed, otherwise `failure`, and the reasons the
+ * body gives are kept as the error message.
  */
-export function enrichAuditLog(req: Request, enrichment: {
-  targetIdentifier?: string;
-  targetType?: string;
-  action?: string;
-  metadata?: Record<string, any>;
-}) {
-  // Store enrichment data on request for the middleware to pick up
-  (req as any)._auditEnrichment = {
-    ...(req as any)._auditEnrichment,
-    ...enrichment,
+export function auditOutcome(
+  statusCode: number,
+  body: any
+): { outcome: 'success' | 'failure' | 'partial'; errorMessage: string | null } {
+  const reasons = (): string | null => {
+    if (!body || typeof body !== 'object') return null;
+    if (typeof body.error?.message === 'string') return body.error.message;
+    const list = Array.isArray(body.errors) ? body.errors.filter((e: unknown) => typeof e === 'string') : [];
+    if (list.length > 0) return list.join('; ').slice(0, 1000);
+    if (typeof body.error === 'string') return body.error.slice(0, 1000);
+    return null;
   };
+
+  if (statusCode < 200 || statusCode >= 400) {
+    // As before: only the structured error message is kept for an HTTP error.
+    const message = typeof body?.error?.message === 'string' ? body.error.message : null;
+    return { outcome: 'failure', errorMessage: message };
+  }
+  if (body && typeof body === 'object' && body.success === false) {
+    const completed = Array.isArray(body.data?.stepsCompleted) ? body.data.stepsCompleted.length : 0;
+    return { outcome: completed > 0 ? 'partial' : 'failure', errorMessage: reasons() };
+  }
+  return { outcome: 'success', errorMessage: null };
 }
+
+// Routes add context to their own record with enrichAuditLog(). It lives in a
+// module with no imports so a route can use it without loading this one.
+export { enrichAuditLog } from '../lib/audit-enrichment.js';

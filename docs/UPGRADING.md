@@ -138,6 +138,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **An offboarding that could not start says so, on the screen and in the
+  audit log.** When the server refuses an offboarding before its first step
+  (for example the template hands the calendar to the person's manager and the
+  person has none), the wizard used to show "Offboarding Initiated ... has run"
+  with zero steps and no reason, and the audit log recorded the request as a
+  success. The wizard now stays on the last step and shows the reason. In the
+  audit log such a request is a failure with the reason; a run where some steps
+  completed and some failed is recorded as partial (shown as a success with its
+  error text, as before for partial events). Offboarding requests are also
+  recorded with the person's address, so searching the audit log for the
+  address finds them. Existing rows are not rewritten. The API answer is
+  unchanged (207 with `success: false`).
 - **`gw transfer all` in the Developer Console works again.** It sent a fixed
   list of application ids that included one for classic Google Sites, and
   Google refused the whole transfer with "[404] Application Id not found". It
