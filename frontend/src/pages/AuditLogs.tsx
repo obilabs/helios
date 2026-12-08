@@ -1,12 +1,19 @@
 import React, { useState, useMemo } from 'react';
-import { Activity, Clock, Search, Download, Filter, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, User, Building2, Ticket, Loader2 } from 'lucide-react';
+import { Activity, Clock, Search, Download, Filter, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, AlertTriangle, User, Building2, Ticket, Loader2 } from 'lucide-react';
 import { DataTable, createColumnHelper } from '../components/ui/DataTable';
 import { useAuditLogs, useAuditLogActions } from '../hooks/queries/useAuditLogs';
 import { auditLogsService } from '../services';
 import type { AuditLog, ActorType, ActionResult, AuditLogFilters } from '../services';
+import { auditResultBadge } from '../lib/auditResult';
 import './AuditLogs.css';
 
 const columnHelper = createColumnHelper<AuditLog>();
+
+const RESULT_ICONS = { success: CheckCircle, failure: XCircle, denied: AlertCircle, partial: AlertTriangle };
+const getResultBadge = (result: ActionResult | undefined) => {
+  const badge = auditResultBadge(result);
+  return { icon: RESULT_ICONS[badge.kind], label: badge.label, className: badge.className };
+};
 
 const AuditLogs: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -115,17 +122,6 @@ const AuditLogs: React.FC = () => {
     }
   };
 
-  const getResultBadge = (result: ActionResult | undefined) => {
-    switch (result) {
-      case 'failure':
-        return { icon: XCircle, label: 'Failed', className: 'result-failure' };
-      case 'denied':
-        return { icon: AlertCircle, label: 'Denied', className: 'result-denied' };
-      case 'success':
-      default:
-        return { icon: CheckCircle, label: 'Success', className: 'result-success' };
-    }
-  };
 
   // Define columns using TanStack Table
   const columns = useMemo(() => [
@@ -304,6 +300,7 @@ const AuditLogs: React.FC = () => {
             >
               <option value="">All Results</option>
               <option value="success">Success</option>
+              <option value="partial">Partial</option>
               <option value="failure">Failure</option>
               <option value="denied">Denied</option>
             </select>

@@ -710,21 +710,34 @@ class UserOffboardingService {
           if (!cancelResult.success) {
             throw new Error(cancelResult.error || 'Failed to cancel future calendar events');
           }
-          await lifecycleLogService.logSuccess(
-            organizationId,
-            'offboard',
-            'cancel_future_events',
-            {
-              ...logOptions,
-              stepOrder,
-              durationMs: Date.now() - calStart,
-              details: {
-                cancelledCount: cancelResult.cancelledCount ?? 0,
-                declinedCount: cancelResult.declinedCount ?? 0,
-              },
-            }
-          );
-          result.stepsCompleted.push('cancel_future_events');
+          if (cancelResult.noCalendar) {
+            // A new account has no calendar for its first minutes. Nothing to
+            // cancel is a skip with its reason, not a failed step.
+            await lifecycleLogService.logSkipped(
+              organizationId,
+              'offboard',
+              'cancel_future_events',
+              `${config.userEmail} has no Google Calendar yet, so there were no events to cancel.`,
+              { ...logOptions, stepOrder }
+            );
+            result.stepsSkipped.push('cancel_future_events');
+          } else {
+            await lifecycleLogService.logSuccess(
+              organizationId,
+              'offboard',
+              'cancel_future_events',
+              {
+                ...logOptions,
+                stepOrder,
+                durationMs: Date.now() - calStart,
+                details: {
+                  cancelledCount: cancelResult.cancelledCount ?? 0,
+                  declinedCount: cancelResult.declinedCount ?? 0,
+                },
+              }
+            );
+            result.stepsCompleted.push('cancel_future_events');
+          }
         } catch (error: any) {
           result.errors.push(`Failed to cancel future calendar events: ${error.message}`);
           await lifecycleLogService.logFailure(

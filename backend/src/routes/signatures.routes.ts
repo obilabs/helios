@@ -518,7 +518,7 @@ router.get('/templates', requireAuth, async (req: Request, res: Response) => {
         u.first_name || ' ' || u.last_name as created_by_name,
         pa.public_url as thumbnail_url,
         (SELECT COUNT(*) FROM signature_assignments sa WHERE sa.template_id = st.id AND sa.is_active = true) as assignment_count,
-        (SELECT COUNT(*) FROM user_signatures us WHERE us.current_template_id = st.id) as usage_count
+        (SELECT COUNT(*) FROM user_signature_status us WHERE us.current_template_id = st.id) as usage_count
       FROM signature_templates st
       LEFT JOIN organization_users u ON u.id = st.created_by
       LEFT JOIN public_assets pa ON pa.id = st.thumbnail_asset_id
@@ -628,7 +628,7 @@ router.get('/templates/:templateId', requireAuth, async (req: Request, res: Resp
         u.first_name || ' ' || u.last_name as created_by_name,
         pa.public_url as thumbnail_url,
         (SELECT COUNT(*) FROM signature_assignments sa WHERE sa.template_id = st.id AND sa.is_active = true) as assignment_count,
-        (SELECT COUNT(*) FROM user_signatures us WHERE us.current_template_id = st.id) as usage_count
+        (SELECT COUNT(*) FROM user_signature_status us WHERE us.current_template_id = st.id) as usage_count
       FROM signature_templates st
       LEFT JOIN organization_users u ON u.id = st.created_by
       LEFT JOIN public_assets pa ON pa.id = st.thumbnail_asset_id
@@ -922,16 +922,19 @@ router.delete('/templates/:templateId', requireAuth, requirePermission('admin'),
       });
     }
 
-    // Check if template is in use
+    // Is it in anyone's mailbox? The sync records what it deployed in
+    // user_signature_status. (This read user_signatures, which nothing writes,
+    // so the guard never fired and the card always said "0 users".)
     const usageCheck = await db.query(
-      `SELECT COUNT(*) as count FROM user_signatures WHERE current_template_id = $1`,
+      `SELECT COUNT(*) as count FROM user_signature_status WHERE current_template_id = $1`,
       [templateId]
     );
 
-    if (parseInt(usageCheck.rows[0].count) > 0) {
+    const inUse = parseInt(usageCheck.rows[0].count);
+    if (inUse > 0) {
       return res.status(400).json({
         success: false,
-        error: 'Cannot delete template - it is currently assigned to users',
+        error: `This template is the signature of ${inUse} ${inUse === 1 ? 'person' : 'people'} right now. Remove its assignments, run a sync so their signatures are cleared, then delete it.`,
         usage_count: usageCheck.rows[0].count,
       });
     }

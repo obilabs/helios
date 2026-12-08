@@ -138,6 +138,29 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Audit log page shows "Partial" as its own result.** An action where
+  some of the work happened and some did not (an offboarding with a failed
+  step) was listed as Success beside its error text. It is now listed as
+  Partial, and the Result filter has a Partial choice. Migration 128 replaces
+  the `audit_logs_unified` view; no stored rows change, and rows already
+  recorded as partial show as Partial after the upgrade. Anything that reads
+  the view or `GET /api/v1/audit-logs` can now see `result: "partial"`.
+- **Offboarding a person who has never opened Google Calendar no longer
+  reports a failed step.** Google answers "must be signed up for Google
+  Calendar" for an account that has no calendar yet (typically one created
+  minutes ago). The "cancel future events" step is now recorded as skipped,
+  with that reason, since there are no events to cancel. Other calendar
+  errors are still failures.
+- **A finished offboarding with notes is headed "Offboarding Initiated", not
+  "Completed With Failures".** A run in which no step failed but the server
+  added a note (for example a step that is not available yet) now lists the
+  notes under "Not done by this run".
+- **Signature template cards count the people who have the template, and a
+  template in use cannot be deleted.** The "users" figure on a template card
+  and the check before deleting a template read a table nothing writes, so the
+  figure was always 0 and the check never refused. Both now read what the sync
+  deployed. Deleting a template that is someone's current signature is refused
+  with what to do: remove its assignments, run a sync, then delete.
 - **An offboarding that could not start says so, on the screen and in the
   audit log.** When the server refuses an offboarding before its first step
   (for example the template hands the calendar to the person's manager and the
@@ -145,8 +168,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   with zero steps and no reason, and the audit log recorded the request as a
   success. The wizard now stays on the last step and shows the reason. In the
   audit log such a request is a failure with the reason; a run where some steps
-  completed and some failed is recorded as partial (shown as a success with its
-  error text, as before for partial events). Offboarding requests are also
+  completed and some failed is recorded as partial. Offboarding requests are also
   recorded with the person's address, so searching the audit log for the
   address finds them. Existing rows are not rewritten. The API answer is
   unchanged (207 with `success: false`).
