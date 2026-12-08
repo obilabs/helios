@@ -1,6 +1,9 @@
 import './lib/csrf-init'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+// Shared ObiLabs theme variables (light/dark bases, accents). Load first:
+// every Helios stylesheet below reads them.
+import '@obilabs/ui-foundation/themes.css'
 import './index.css'
 import './styles/tokens.css'  // Design tokens - must load before themes
 import './styles/themes.css'

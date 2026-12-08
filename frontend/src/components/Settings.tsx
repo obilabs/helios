@@ -335,7 +335,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                         <h3>Google Workspace</h3>
                         <p>Manage users, groups, and settings</p>
                         {googleWorkspaceStatus.isEnabled && (
-                          <p style={{ fontSize: '0.875rem', color: '#666', marginTop: '4px' }}>
+                          <p style={{ fontSize: '0.875rem', color: 'var(--ob-text-muted)', marginTop: '4px' }}>
                             {googleWorkspaceStatus.userCount} user{googleWorkspaceStatus.userCount !== 1 ? 's' : ''} synced
                           </p>
                         )}
@@ -343,7 +343,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     </div>
                     <div className="module-status">
                       {isLoadingStatus ? (
-                        <span className="status-badge" style={{ backgroundColor: '#f0f0f0', color: '#666' }}>Loading...</span>
+                        <span className="status-badge" style={{ backgroundColor: 'var(--ob-surface-page)', color: 'var(--ob-text-muted)' }}>Loading...</span>
                       ) : (
                         <>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -537,22 +537,22 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     )}
                     {googleWorkspaceStatus.isEnabled && <GooglePermissionsPanel />}
                     {googleWorkspaceStatus.isEnabled && (
-                      <div style={{ marginTop: '12px', padding: '12px', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: '600', marginBottom: '6px' }}>
+                      <div style={{ marginTop: '12px', padding: '12px', background: 'rgb(var(--ob-green-bg-950))', border: '1px solid rgb(var(--ob-green-300))', borderRadius: '6px' }}>
+                        <div style={{ fontSize: '0.75rem', color: 'rgb(var(--ob-green-tx-400))', fontWeight: '600', marginBottom: '6px' }}>
                           Configuration Details:
                         </div>
                         {googleWorkspaceStatus.configuration?.projectId && (
-                          <div style={{ fontSize: '0.75rem', color: '#166534', marginBottom: '4px' }}>
-                            <strong>Project ID:</strong> <code style={{ background: '#dcfce7', padding: '2px 6px', borderRadius: '3px' }}>{googleWorkspaceStatus.configuration.projectId}</code>
+                          <div style={{ fontSize: '0.75rem', color: 'rgb(var(--ob-green-tx-200))', marginBottom: '4px' }}>
+                            <strong>Project ID:</strong> <code style={{ background: 'rgb(var(--ob-green-bg-900))', padding: '2px 6px', borderRadius: '3px' }}>{googleWorkspaceStatus.configuration.projectId}</code>
                           </div>
                         )}
                         {googleWorkspaceStatus.configuration?.clientEmail && (
-                          <div style={{ fontSize: '0.75rem', color: '#166534', marginBottom: '4px' }}>
-                            <strong>Service Account:</strong> <code style={{ background: '#dcfce7', padding: '2px 6px', borderRadius: '3px', fontSize: '0.7rem' }}>{googleWorkspaceStatus.configuration.clientEmail}</code>
+                          <div style={{ fontSize: '0.75rem', color: 'rgb(var(--ob-green-tx-200))', marginBottom: '4px' }}>
+                            <strong>Service Account:</strong> <code style={{ background: 'rgb(var(--ob-green-bg-900))', padding: '2px 6px', borderRadius: '3px', fontSize: '0.7rem' }}>{googleWorkspaceStatus.configuration.clientEmail}</code>
                           </div>
                         )}
                         {googleWorkspaceStatus.lastSync && (
-                          <div style={{ fontSize: '0.75rem', color: '#166534', marginTop: '6px' }}>
+                          <div style={{ fontSize: '0.75rem', color: 'rgb(var(--ob-green-tx-200))', marginTop: '6px' }}>
                             <strong>Last synced:</strong> {new Date(googleWorkspaceStatus.lastSync).toLocaleString()}
                           </div>
                         )}
@@ -570,7 +570,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                         <h3>Microsoft 365</h3>
                         <p>Manage Entra ID users, groups, and licenses</p>
                         {microsoftStatus.isConfigured && (
-                          <p style={{ fontSize: '0.875rem', color: '#666', marginTop: '4px' }}>
+                          <p style={{ fontSize: '0.875rem', color: 'var(--ob-text-muted)', marginTop: '4px' }}>
                             {microsoftStatus.stats.users} user{microsoftStatus.stats.users !== 1 ? 's' : ''} synced
                           </p>
                         )}
@@ -578,7 +578,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     </div>
                     <div className="module-status">
                       {isLoadingStatus ? (
-                        <span className="status-badge" style={{ backgroundColor: '#f0f0f0', color: '#666' }}>Loading...</span>
+                        <span className="status-badge" style={{ backgroundColor: 'var(--ob-surface-page)', color: 'var(--ob-text-muted)' }}>Loading...</span>
                       ) : (
                         <>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -647,15 +647,15 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                       <span className="feature-tag">License Management</span>
                     </div>
                     {microsoftStatus.isConfigured && (
-                      <div style={{ marginTop: '12px', padding: '12px', background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '0.75rem', color: '#1d4ed8', fontWeight: '600', marginBottom: '6px' }}>
+                      <div style={{ marginTop: '12px', padding: '12px', background: 'rgb(var(--ob-blue-bg-950))', border: '1px solid rgb(var(--ob-blue-300))', borderRadius: '6px' }}>
+                        <div style={{ fontSize: '0.75rem', color: 'rgb(var(--ob-blue-tx-400))', fontWeight: '600', marginBottom: '6px' }}>
                           Sync Status: {microsoftStatus.syncStatus}
                         </div>
-                        <div style={{ fontSize: '0.75rem', color: '#1e40af', marginBottom: '4px' }}>
+                        <div style={{ fontSize: '0.75rem', color: 'rgb(var(--ob-blue-tx-200))', marginBottom: '4px' }}>
                           <strong>Users:</strong> {microsoftStatus.stats.users} | <strong>Groups:</strong> {microsoftStatus.stats.groups} | <strong>Licenses:</strong> {microsoftStatus.stats.licenses}
                         </div>
                         {microsoftStatus.lastSyncAt && (
-                          <div style={{ fontSize: '0.75rem', color: '#1e40af', marginTop: '6px' }}>
+                          <div style={{ fontSize: '0.75rem', color: 'rgb(var(--ob-blue-tx-200))', marginTop: '6px' }}>
                             <strong>Last synced:</strong> {new Date(microsoftStatus.lastSyncAt).toLocaleString()}
                           </div>
                         )}
@@ -878,23 +878,23 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     <div className="policy-row">
                       <label className="checkbox-label">
                         <input type="checkbox" disabled />
-                        <span style={{ color: '#9ca3af' }}>Require Two-Factor Authentication for all users</span>
+                        <span style={{ color: 'var(--ob-text-faint)' }}>Require Two-Factor Authentication for all users</span>
                       </label>
                     </div>
                     <div className="policy-row">
                       <label className="checkbox-label">
                         <input type="checkbox" disabled />
-                        <span style={{ color: '#9ca3af' }}>Require SSO for all users</span>
+                        <span style={{ color: 'var(--ob-text-faint)' }}>Require SSO for all users</span>
                       </label>
                     </div>
                   </div>
-                  <p style={{ fontSize: '12px', color: '#9ca3af', marginTop: '8px' }}>Contact your administrator to enable these features.</p>
+                  <p style={{ fontSize: '12px', color: 'var(--ob-text-faint)', marginTop: '8px' }}>Contact your administrator to enable these features.</p>
                 </div>
 
                 <div className="security-card">
                   <h3><Shield size={16} style={{ verticalAlign: 'middle', marginRight: '8px' }} />Single Sign-On (SSO)</h3>
                   <p>Configure SAML or OAuth for your organization</p>
-                  <div style={{ padding: '16px', background: '#f9fafb', borderRadius: '8px', color: '#6b7280', fontSize: '13px' }}>
+                  <div style={{ padding: '16px', background: 'var(--ob-surface-raised)', borderRadius: '8px', color: 'var(--ob-text-muted)', fontSize: '13px' }}>
                     SSO configuration requires enterprise setup. Contact support for assistance.
                   </div>
                 </div>
@@ -974,7 +974,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                           disabled
                         />
                       </div>
-                      <p style={{ fontSize: '12px', color: '#9ca3af', marginTop: '12px' }}>
+                      <p style={{ fontSize: '12px', color: 'var(--ob-text-faint)', marginTop: '12px' }}>
                         These settings are stored in organization configuration. Contact your system administrator to update.
                       </p>
                     </div>
@@ -1052,7 +1052,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
 
                   <div className="sync-setting-group" style={{ marginTop: '24px' }}>
                     <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 600 }}>User Deletion Policy</h4>
-                    <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#6b7280' }}>
+                    <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: 'var(--ob-text-muted)' }}>
                       Choose what happens in Google Workspace when a user is deleted in Helios
                     </p>
                     <div className="sync-options">
@@ -1077,7 +1077,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     {/* A single "sync direction" was offered here and nothing ever read it.
                         Sync already runs both ways per operation; the real question is who
                         wins when a field differs, and that is decided per field. */}
-                    <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#6b7280' }}>
+                    <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: 'var(--ob-text-muted)' }}>
                       Users created in either place appear in both, and edits you save in Helios go to Google
                       straight away. When the sync finds a field that differs, the owner decides: a Google-owned
                       field takes Google&apos;s value, a Helios-owned field is listed for you to resolve on the

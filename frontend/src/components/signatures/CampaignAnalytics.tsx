@@ -321,8 +321,8 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
       {/* Stats Cards */}
       <div className="stats-grid">
         <div className="stat-card">
-          <div className="stat-icon" style={{ backgroundColor: '#dbeafe' }}>
-            <MousePointer size={20} style={{ color: '#3b82f6' }} />
+          <div className="stat-icon" style={{ backgroundColor: 'rgb(var(--ob-blue-bg-900))' }}>
+            <MousePointer size={20} style={{ color: 'var(--ob-info)' }} />
           </div>
           <div className="stat-content">
             <div className="stat-value">{stats?.totalOpens?.toLocaleString() || 0}</div>
@@ -331,8 +331,8 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon" style={{ backgroundColor: '#dcfce7' }}>
-            <Users size={20} style={{ color: '#22c55e' }} />
+          <div className="stat-icon" style={{ backgroundColor: 'rgb(var(--ob-green-bg-900))' }}>
+            <Users size={20} style={{ color: 'rgb(var(--ob-green-500))' }} />
           </div>
           <div className="stat-content">
             <div className="stat-value">{stats?.uniqueOpens?.toLocaleString() || 0}</div>
@@ -341,8 +341,8 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon" style={{ backgroundColor: '#f3e8ff' }}>
-            <TrendingUp size={20} style={{ color: '#8b5cf6' }} />
+          <div className="stat-icon" style={{ backgroundColor: 'rgb(var(--ob-purple-bg-900))' }}>
+            <TrendingUp size={20} style={{ color: 'var(--ob-accent)' }} />
           </div>
           <div className="stat-content">
             <div className="stat-value">{(stats?.openRate || 0).toFixed(1)}%</div>
@@ -351,8 +351,8 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon" style={{ backgroundColor: '#fef3c7' }}>
-            <Mail size={20} style={{ color: '#f59e0b' }} />
+          <div className="stat-icon" style={{ backgroundColor: 'rgb(var(--ob-amber-bg-900))' }}>
+            <Mail size={20} style={{ color: 'var(--ob-warning)' }} />
           </div>
           <div className="stat-content">
             <div className="stat-value">{stats?.targetUserCount?.toLocaleString() || 0}</div>

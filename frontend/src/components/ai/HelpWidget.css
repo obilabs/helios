@@ -26,14 +26,14 @@
   background-color: var(--theme-primary) !important;
   color: white !important;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.35) !important;
+  box-shadow: 0 4px 12px rgb(var(--ob-accent-500) / 0.35) !important;
   transition: all 0.2s ease;
   pointer-events: auto;
 }
 
 .help-widget-button:hover {
   transform: scale(1.05);
-  box-shadow: 0 6px 16px var(--helios-purple-shadow, rgba(139, 92, 246, 0.45));
+  box-shadow: 0 6px 16px var(--helios-purple-shadow, rgb(var(--ob-accent-500) / 0.45));
 }
 
 .help-widget-button.active {
@@ -43,7 +43,7 @@
 
 .help-widget-button:focus {
   outline: none;
-  box-shadow: 0 0 0 3px var(--helios-purple-light, rgba(139, 92, 246, 0.3)), 0 4px 12px var(--helios-purple-shadow, rgba(139, 92, 246, 0.35));
+  box-shadow: 0 0 0 3px var(--helios-purple-light, rgb(var(--ob-accent-500) / 0.3)), 0 4px 12px var(--helios-purple-shadow, rgb(var(--ob-accent-500) / 0.35));
 }
 
 /* Slide-in Panel from Right */
@@ -100,7 +100,7 @@
 }
 
 .help-widget-title svg {
-  color: var(--helios-purple, #8b5cf6);
+  color: var(--helios-purple, var(--ob-accent));
 }
 
 .help-header-actions {
@@ -153,7 +153,7 @@
 }
 
 .help-widget-disabled .disabled-icon {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 16px;
 }
 
@@ -166,7 +166,7 @@
 
 .help-widget-disabled .configure-btn {
   padding: 10px 20px;
-  background: var(--helios-purple, #8b5cf6);
+  background: var(--helios-purple, var(--ob-accent));
   color: white;
   border: none;
   border-radius: 6px;
@@ -177,7 +177,7 @@
 }
 
 .help-widget-disabled .configure-btn:hover {
-  background: var(--helios-purple-hover, #7c3aed);
+  background: var(--helios-purple-hover, var(--ob-accent-hover));
 }
 
 /* Suggestions - scrollable area */
@@ -224,7 +224,7 @@
 
 .suggestion-btn:hover {
   background: var(--color-gray-100);
-  border-color: var(--helios-purple, #8b5cf6);
+  border-color: var(--helios-purple, var(--ob-accent));
 }
 
 .suggestion-text {
@@ -244,18 +244,18 @@
 }
 
 .category-badge.quick {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-tx-400));
 }
 
 .category-badge.how-to {
-  background: #d1fae5;
-  color: #047857;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-400));
 }
 
 .category-badge.explain {
-  background: #fef3c7;
-  color: #b45309;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-400));
 }
 
 /* Quick Answer */
@@ -271,7 +271,7 @@
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--helios-purple, #8b5cf6);
+  color: var(--helios-purple, var(--ob-accent));
   margin-bottom: 10px;
 }
 
@@ -298,8 +298,8 @@
 
 .expand-chat-btn:hover {
   background: var(--card-bg);
-  border-color: var(--helios-purple, #8b5cf6);
-  color: var(--helios-purple, #8b5cf6);
+  border-color: var(--helios-purple, var(--ob-accent));
+  color: var(--helios-purple, var(--ob-accent));
 }
 
 /* Loading State */
@@ -340,7 +340,7 @@
   align-items: center;
   gap: 6px;
   padding: 10px 16px;
-  background: var(--helios-purple, #8b5cf6);
+  background: var(--helios-purple, var(--ob-accent));
   color: white;
   border: none;
   border-radius: 6px;
@@ -351,7 +351,7 @@
 }
 
 .open-chat-btn:hover {
-  background: var(--helios-purple-hover, #7c3aed);
+  background: var(--helios-purple-hover, var(--ob-accent-hover));
 }
 
 .keyboard-hint {
@@ -407,8 +407,8 @@
 
 .configure-link:hover {
   background: var(--color-gray-100);
-  border-color: var(--helios-purple, #8b5cf6);
-  color: var(--helios-purple, #8b5cf6);
+  border-color: var(--helios-purple, var(--ob-accent));
+  color: var(--helios-purple, var(--ob-accent));
 }
 
 /* Responsive */
@@ -466,7 +466,7 @@
 }
 
 .help-search-loading {
-  color: var(--helios-purple, #8b5cf6);
+  color: var(--helios-purple, var(--ob-accent));
 }
 
 /* Content Area */
@@ -647,7 +647,7 @@
   gap: 8px;
   margin-top: 20px;
   padding: 10px 16px !important;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #a78bfa 100%) !important;
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-accent-400)) 100%) !important;
   border: none !important;
   border-radius: 8px !important;
   font-size: 13px !important;
@@ -655,13 +655,13 @@
   color: white !important;
   cursor: pointer;
   transition: all 0.2s ease;
-  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.3) !important;
+  box-shadow: 0 2px 8px rgb(var(--ob-accent-500) / 0.3) !important;
 }
 
 .help-widget .help-ask-ai-btn:hover,
 .help-ask-ai-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.4) !important;
+  box-shadow: 0 4px 12px rgb(var(--ob-accent-500) / 0.4) !important;
 }
 
 .help-widget .help-ask-ai-btn:active,
@@ -680,7 +680,7 @@
 }
 
 .help-empty-icon {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 12px;
 }
 
@@ -695,82 +695,6 @@
   animation: spin 1s linear infinite;
 }
 
-/* Dark mode support */
-@media (prefers-color-scheme: dark) {
-  .help-widget-popup {
-    background: #1f2937;
-    border-color: var(--color-gray-700);
-  }
-
-  .help-widget-header {
-    background: #111827;
-    border-color: var(--color-gray-700);
-  }
-
-  .help-widget-title {
-    color: #f9fafb;
-  }
-
-  .help-page-context {
-    background: #374151;
-    color: #d1d5db;
-  }
-
-  .help-suggestions {
-    background: #1f2937;
-  }
-
-  .suggestions-label {
-    color: var(--color-gray-400);
-  }
-
-  .suggestion-btn {
-    background: #111827;
-    border-color: var(--color-gray-700);
-    color: #f3f4f6;
-  }
-
-  .suggestion-btn:hover {
-    background: #374151;
-    border-color: var(--helios-purple, #8b5cf6);
-  }
-
-  .quick-answer {
-    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
-    border-color: var(--color-gray-700);
-  }
-
-  .quick-answer p {
-    color: #f3f4f6;
-  }
-
-  .expand-chat-btn {
-    background: #374151;
-    border-color: var(--color-gray-600);
-    color: #d1d5db;
-  }
-
-  .help-widget-footer {
-    background: #111827;
-    border-color: var(--color-gray-700);
-  }
-
-  .keyboard-hint kbd {
-    background: #374151;
-    border-color: var(--color-gray-600);
-    color: #d1d5db;
-  }
-
-  .help-close-btn {
-    color: var(--color-gray-400);
-  }
-
-  .help-close-btn:hover {
-    background: #374151;
-    color: #f3f4f6;
-  }
-}
-
 /* Inline clickable nav link inside KB article content ([[nav:/path|label]]) */
 .help-nav-link {
   background: none;
@@ -782,7 +706,7 @@
   font-weight: 500;
   cursor: pointer;
   text-decoration: none;
-  border-bottom: 1px solid rgba(139, 92, 246, 0.4);
+  border-bottom: 1px solid rgb(var(--ob-accent-500) / 0.4);
   line-height: inherit;
 }
 .help-nav-link:hover {

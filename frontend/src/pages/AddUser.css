@@ -38,7 +38,7 @@
 }
 
 .page-description {
-  color: #718096;
+  color: var(--ob-text-muted);
   margin: 0;
   font-size: 1rem;
 }
@@ -58,7 +58,7 @@
   padding: 1rem 1.5rem;
   font-size: 1rem;
   font-weight: 500;
-  color: #718096;
+  color: var(--ob-text-muted);
   cursor: pointer;
   border-bottom: 3px solid transparent;
   margin-bottom: -2px;
@@ -69,7 +69,7 @@
 }
 
 .view-mode-tabs .tab:hover {
-  color: #4a5568;
+  color: var(--ob-text-muted);
   background: var(--color-gray-50);
 }
 
@@ -89,15 +89,15 @@
 }
 
 .error-message {
-  background: #fed7d7;
-  color: #c53030;
-  border: 1px solid #fc8181;
+  background: rgb(var(--ob-rose-bg-800));
+  color: rgb(var(--ob-red-600));
+  border: 1px solid rgb(var(--ob-rose-400));
 }
 
 .success-message {
-  background: #c6f6d5;
-  color: #276749;
-  border: 1px solid #9ae6b4;
+  background: rgb(var(--ob-green-bg-800));
+  color: rgb(var(--ob-green-tx-200));
+  border: 1px solid rgb(var(--ob-green-300));
 }
 
 /* Page Content */
@@ -147,12 +147,12 @@
   display: block;
   margin-bottom: 0.5rem;
   font-weight: 500;
-  color: #4a5568;
+  color: var(--ob-text-muted);
   font-size: 0.95rem;
 }
 
 .required {
-  color: #e53e3e;
+  color: var(--ob-error);
 }
 
 .form-group input,
@@ -171,7 +171,7 @@
 .form-group textarea:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .form-group input:disabled,
@@ -185,7 +185,7 @@
 .field-hint {
   margin: 0.5rem 0 0 0;
   font-size: 0.85rem;
-  color: #a0aec0;
+  color: var(--ob-text-faint);
 }
 
 /* Password Method Selector */
@@ -234,7 +234,7 @@
 
 .method-description {
   font-size: 0.9rem;
-  color: #718096;
+  color: var(--ob-text-muted);
 }
 
 /* Multi-Input (for secondary emails and groups) */
@@ -290,7 +290,7 @@
 .tag button {
   background: none;
   border: none;
-  color: #a0aec0;
+  color: var(--ob-text-faint);
   font-size: 1.25rem;
   cursor: pointer;
   padding: 0;
@@ -303,7 +303,7 @@
 }
 
 .tag button:hover:not(:disabled) {
-  color: #e53e3e;
+  color: var(--ob-error);
 }
 
 .tag button:disabled {
@@ -332,13 +332,13 @@
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #a78bfa 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-accent-400)) 100%);
   color: white;
 }
 
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 10px 20px rgba(139, 92, 246, 0.3);
+  box-shadow: 0 10px 20px rgb(var(--ob-accent-500) / 0.3);
 }
 
 .btn-primary:disabled {
@@ -382,7 +382,7 @@
 
 .bulk-info p {
   margin: 0;
-  color: #718096;
+  color: var(--ob-text-muted);
   font-size: 0.95rem;
 }
 
@@ -407,7 +407,7 @@
 .bulk-empty {
   text-align: center;
   padding: 4rem 2rem;
-  color: #a0aec0;
+  color: var(--ob-text-faint);
 }
 
 .bulk-empty svg {
@@ -421,7 +421,7 @@
 
 .bulk-empty .hint {
   font-size: 0.9rem;
-  color: #cbd5e0;
+  color: var(--ob-text-faint);
 }
 
 /* Bulk Table */
@@ -440,7 +440,7 @@
   text-align: left;
   padding: 0.75rem;
   background: var(--color-gray-50);
-  color: #4a5568;
+  color: var(--ob-text-muted);
   font-weight: 600;
   border-bottom: 2px solid var(--color-gray-200);
   white-space: nowrap;
@@ -467,7 +467,7 @@
 }
 
 .bulk-table .input-error {
-  border-color: #fc8181;
+  border-color: rgb(var(--ob-rose-400));
   background: var(--color-gray-50);
 }
 
@@ -491,7 +491,7 @@
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  color: #e53e3e;
+  color: var(--ob-error);
   font-size: 0.85rem;
   cursor: help;
 }
@@ -499,7 +499,7 @@
 .btn-remove-row {
   background: none;
   border: none;
-  color: #a0aec0;
+  color: var(--ob-text-faint);
   cursor: pointer;
   padding: 0.5rem;
   border-radius: 4px;
@@ -507,14 +507,14 @@
 }
 
 .btn-remove-row:hover {
-  color: #e53e3e;
+  color: var(--ob-error);
   background: var(--color-gray-50);
 }
 
 /* Bulk Results */
 .bulk-results {
   background: var(--color-gray-100);
-  border: 1px solid #9ae6b4;
+  border: 1px solid rgb(var(--ob-green-300));
   border-radius: 8px;
   padding: 1rem;
   margin-bottom: 1.5rem;
@@ -522,7 +522,7 @@
 
 .bulk-results.has-errors {
   background: var(--color-gray-50);
-  border-color: #fbd38d;
+  border-color: rgb(var(--ob-amber-bd-800));
 }
 
 .results-summary {
@@ -535,14 +535,14 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: #276749;
+  color: rgb(var(--ob-green-tx-200));
 }
 
 .failed-count {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: #c53030;
+  color: rgb(var(--ob-red-600));
 }
 
 .results-errors {
@@ -554,13 +554,13 @@
 .results-errors p {
   margin: 0 0 0.5rem 0;
   font-weight: 500;
-  color: #c53030;
+  color: rgb(var(--ob-red-600));
 }
 
 .results-errors ul {
   margin: 0;
   padding-left: 1.25rem;
-  color: #718096;
+  color: var(--ob-text-muted);
   font-size: 0.9rem;
 }
 
@@ -584,7 +584,7 @@
 }
 
 .summary-stats .total {
-  color: #4a5568;
+  color: var(--ob-text-muted);
   font-weight: 500;
 }
 
@@ -593,7 +593,7 @@
 }
 
 .summary-stats .invalid {
-  color: #e53e3e;
+  color: var(--ob-error);
 }
 
 .bulk-actions {
@@ -619,7 +619,7 @@
 
 .csv-header p {
   margin: 0;
-  color: #718096;
+  color: var(--ob-text-muted);
   font-size: 0.95rem;
 }
 
@@ -639,7 +639,7 @@
 }
 
 .dropzone-content {
-  color: #a0aec0;
+  color: var(--ob-text-faint);
 }
 
 .dropzone-content svg {
@@ -653,7 +653,7 @@
 
 .dropzone-content .hint {
   font-size: 0.85rem;
-  color: #cbd5e0;
+  color: var(--ob-text-faint);
 }
 
 .csv-template {
@@ -686,13 +686,13 @@
 }
 
 .csv-status.parsing {
-  background: #e9d8fd;
+  background: rgb(var(--ob-purple-bg-800));
   color: #6b46c1;
 }
 
 .csv-status.error {
-  background: #fed7d7;
-  color: #c53030;
+  background: rgb(var(--ob-rose-bg-800));
+  color: rgb(var(--ob-red-600));
 }
 
 /* CSV Preview */
@@ -722,7 +722,7 @@
   text-align: left;
   padding: 0.5rem;
   background: var(--color-gray-50);
-  color: #4a5568;
+  color: var(--ob-text-muted);
   font-weight: 600;
   border-bottom: 1px solid var(--color-gray-200);
 }
@@ -730,7 +730,7 @@
 .preview-table td {
   padding: 0.5rem;
   border-bottom: 1px solid var(--color-gray-50);
-  color: #4a5568;
+  color: var(--ob-text-muted);
 }
 
 .preview-table .invalid-row {
@@ -739,7 +739,7 @@
 
 .preview-more {
   text-align: center;
-  color: #a0aec0;
+  color: var(--ob-text-faint);
   font-size: 0.9rem;
   margin: 0.5rem 0 0 0;
 }
@@ -756,7 +756,7 @@
 }
 
 .csv-summary .invalid {
-  color: #e53e3e;
+  color: var(--ob-error);
 }
 
 .csv-actions {

@@ -10,7 +10,7 @@
 
 .person-card:hover {
   border-color: var(--theme-primary);
-  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.15);
+  box-shadow: 0 4px 12px rgb(var(--ob-accent-500) / 0.15);
   transform: translateY(-2px);
 }
 
@@ -38,7 +38,7 @@
   width: 80px;
   height: 80px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #6366f1 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-indigo-500)) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -54,7 +54,7 @@
   bottom: -4px;
   left: 50%;
   transform: translateX(-50%);
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, var(--ob-success) 0%, rgb(var(--ob-emerald-600)) 100%);
   color: white;
   font-size: 10px;
   font-weight: 600;
@@ -86,13 +86,13 @@
 }
 
 .media-badge.voice {
-  background: #fef3c7;
-  color: #d97706;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-600));
 }
 
 .media-badge.video {
-  background: #dbeafe;
-  color: #2563eb;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-600));
 }
 
 .person-card-body {
@@ -135,7 +135,7 @@
 
 .meta-item.location {
   background: var(--color-gray-100);
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .person-card-footer {
@@ -155,7 +155,7 @@
 }
 
 .tag-count.expertise {
-  color: #d97706;
+  color: rgb(var(--ob-amber-600));
 }
 
 .tag-count.interests {
@@ -230,7 +230,7 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #6366f1 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-indigo-500)) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -245,7 +245,7 @@
   right: -2px;
   width: 16px;
   height: 16px;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, var(--ob-success) 0%, rgb(var(--ob-emerald-600)) 100%);
   color: white;
   border-radius: 50%;
   display: flex;
@@ -303,8 +303,8 @@
 }
 
 .media-indicator.expertise {
-  background: #fef3c7;
-  color: #d97706;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-600));
 }
 
 .media-indicator.interests {

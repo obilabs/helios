@@ -985,7 +985,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       disabled={isSaving}
                       style={{
                         padding: '6px 12px',
-                        backgroundColor: '#10b981',
+                        backgroundColor: 'var(--ob-success)',
                         color: 'white',
                         border: 'none',
                         borderRadius: '4px',
@@ -1251,7 +1251,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
               </div>
 
               {groups.length === 0 ? (
-                <div className="empty-state" style={{ textAlign: 'center', padding: '40px 20px', color: '#6b7280' }}>
+                <div className="empty-state" style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ob-text-muted)' }}>
                   <p>This user is not a member of any groups yet.</p>
                 </div>
               ) : (
@@ -1262,22 +1262,22 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       padding: '12px',
-                      backgroundColor: '#f9fafb',
+                      backgroundColor: 'var(--ob-surface-raised)',
                       borderRadius: '8px',
-                      border: '1px solid #e5e7eb'
+                      border: '1px solid var(--ob-border)'
                     }}>
                       <div className="group-info">
                         <div style={{ fontWeight: '600', marginBottom: '4px' }}>{group.name}</div>
-                        <div style={{ fontSize: '12px', color: '#6b7280' }}>{group.email || group.description}</div>
+                        <div style={{ fontSize: '12px', color: 'var(--ob-text-muted)' }}>{group.email || group.description}</div>
                       </div>
                       <button
                         className="btn-secondary btn-sm"
                         onClick={() => handleRemoveFromGroup(group.id)}
                         style={{
                           padding: '4px 12px',
-                          backgroundColor: 'white',
-                          color: '#dc2626',
-                          border: '1px solid #fecaca',
+                          backgroundColor: 'var(--ob-surface-card)',
+                          color: 'rgb(var(--ob-red-600))',
+                          border: '1px solid rgb(var(--ob-red-bd-800))',
                           borderRadius: '4px',
                           cursor: 'pointer',
                           fontSize: '12px',
@@ -1504,15 +1504,15 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     }}>
                       {securityData.twoFactor.anyEnrolled ? (
                         <>
-                          <CheckCircle size={16} style={{ color: '#22c55e' }} />
-                          <span style={{ color: '#15803d', fontWeight: 500 }}>
+                          <CheckCircle size={16} style={{ color: 'rgb(var(--ob-green-500))' }} />
+                          <span style={{ color: 'rgb(var(--ob-green-tx-400))', fontWeight: 500 }}>
                             {securityData.twoFactor.allEnrolled ? 'Enrolled in all sources' : 'Enrolled in some sources'}
                           </span>
                         </>
                       ) : (
                         <>
-                          <AlertTriangle size={16} style={{ color: '#ef4444' }} />
-                          <span style={{ color: '#dc2626', fontWeight: 500 }}>Not enrolled in any 2FA</span>
+                          <AlertTriangle size={16} style={{ color: 'var(--ob-error)' }} />
+                          <span style={{ color: 'rgb(var(--ob-red-600))', fontWeight: 500 }}>Not enrolled in any 2FA</span>
                         </>
                       )}
                     </div>
@@ -1523,9 +1523,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       {securityData.twoFactor.helios !== null && (
                         <div style={{
                           padding: '12px 16px',
-                          backgroundColor: '#f9fafb',
+                          backgroundColor: 'var(--ob-surface-raised)',
                           borderRadius: '8px',
-                          border: '1px solid #e5e7eb',
+                          border: '1px solid var(--ob-border)',
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center'
@@ -1534,7 +1534,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             <div style={{
                               width: '28px',
                               height: '28px',
-                              backgroundColor: '#8b5cf6',
+                              backgroundColor: 'var(--ob-accent)',
                               borderRadius: '6px',
                               display: 'flex',
                               alignItems: 'center',
@@ -1545,7 +1545,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             }}>H</div>
                             <div>
                               <div style={{ fontWeight: 500, fontSize: '14px' }}>Helios (Local)</div>
-                              <div style={{ fontSize: '12px', color: '#6b7280' }}>TOTP Authenticator</div>
+                              <div style={{ fontSize: '12px', color: 'var(--ob-text-muted)' }}>TOTP Authenticator</div>
                             </div>
                           </div>
                           <div style={{
@@ -1572,9 +1572,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       {securityData.twoFactor.google !== null && (
                         <div style={{
                           padding: '12px 16px',
-                          backgroundColor: '#f9fafb',
+                          backgroundColor: 'var(--ob-surface-raised)',
                           borderRadius: '8px',
-                          border: '1px solid #e5e7eb',
+                          border: '1px solid var(--ob-border)',
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center'
@@ -1594,7 +1594,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             }}>G</div>
                             <div>
                               <div style={{ fontWeight: 500, fontSize: '14px' }}>Google Workspace</div>
-                              <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                              <div style={{ fontSize: '12px', color: 'var(--ob-text-muted)' }}>
                                 {securityData.twoFactor.google.isEnforced ? 'Enforced by policy' : 'Optional'}
                               </div>
                             </div>
@@ -1632,11 +1632,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     {!securityData.passkeys || securityData.passkeys.count === 0 ? (
                       <div style={{
                         padding: '16px',
-                        backgroundColor: '#f9fafb',
+                        backgroundColor: 'var(--ob-surface-raised)',
                         borderRadius: '8px',
-                        border: '1px solid #e5e7eb',
+                        border: '1px solid var(--ob-border)',
                         textAlign: 'center',
-                        color: '#6b7280',
+                        color: 'var(--ob-text-muted)',
                         fontSize: '14px'
                       }}>
                         No passkeys registered
@@ -1648,9 +1648,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             key={device.id}
                             style={{
                               padding: '12px 16px',
-                              backgroundColor: '#f9fafb',
+                              backgroundColor: 'var(--ob-surface-raised)',
                               borderRadius: '8px',
-                              border: '1px solid #e5e7eb',
+                              border: '1px solid var(--ob-border)',
                               display: 'flex',
                               justifyContent: 'space-between',
                               alignItems: 'center'
@@ -1660,7 +1660,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                               <div style={{
                                 width: '28px',
                                 height: '28px',
-                                backgroundColor: '#8b5cf6',
+                                backgroundColor: 'var(--ob-accent)',
                                 borderRadius: '6px',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1673,7 +1673,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                                 <div style={{ fontWeight: 500, fontSize: '14px' }}>
                                   {device.name || 'Unnamed passkey'}
                                 </div>
-                                <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                                <div style={{ fontSize: '12px', color: 'var(--ob-text-muted)' }}>
                                   Added {new Date(device.createdAt).toLocaleDateString()}
                                 </div>
                               </div>
@@ -1684,8 +1684,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                               gap: '6px',
                               padding: '4px 10px',
                               borderRadius: '12px',
-                              backgroundColor: '#dcfce7',
-                              color: '#15803d',
+                              backgroundColor: 'rgb(var(--ob-green-bg-900))',
+                              color: 'rgb(var(--ob-green-tx-400))',
                               fontSize: '12px',
                               fontWeight: 500
                             }}>
@@ -1708,9 +1708,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       <div style={{
                         padding: '24px',
                         textAlign: 'center',
-                        backgroundColor: '#f9fafb',
+                        backgroundColor: 'var(--ob-surface-raised)',
                         borderRadius: '8px',
-                        color: '#6b7280'
+                        color: 'var(--ob-text-muted)'
                       }}>
                         No third-party apps connected
                       </div>
@@ -1721,9 +1721,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             key={app.clientId}
                             style={{
                               padding: '16px',
-                              backgroundColor: '#f9fafb',
+                              backgroundColor: 'var(--ob-surface-raised)',
                               borderRadius: '8px',
-                              border: '1px solid #e5e7eb'
+                              border: '1px solid var(--ob-border)'
                             }}
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -1735,14 +1735,14 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                                       marginLeft: '8px',
                                       fontSize: '11px',
                                       padding: '2px 6px',
-                                      backgroundColor: '#e5e7eb',
+                                      backgroundColor: 'rgb(var(--ob-n-bg-700))',
                                       borderRadius: '4px'
                                     }}>
                                       Native
                                     </span>
                                   )}
                                 </div>
-                                <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '8px' }}>
+                                <div style={{ fontSize: '12px', color: 'var(--ob-text-muted)', marginBottom: '8px' }}>
                                   {app.scopes.length > 0 ? (
                                     <span title={app.scopes.join(', ')}>
                                       {app.scopes.slice(0, 3).join(', ')}
@@ -1753,7 +1753,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                                   )}
                                 </div>
                                 {app.lastTimeUsed && (
-                                  <div style={{ fontSize: '11px', color: '#9ca3af' }}>
+                                  <div style={{ fontSize: '11px', color: 'var(--ob-text-faint)' }}>
                                     Last used: {new Date(app.lastTimeUsed).toLocaleDateString()}
                                   </div>
                                 )}
@@ -1763,9 +1763,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                                 disabled={revokingToken === app.clientId}
                                 style={{
                                   padding: '6px 12px',
-                                  backgroundColor: 'white',
-                                  color: '#ef4444',
-                                  border: '1px solid #ef4444',
+                                  backgroundColor: 'var(--ob-surface-card)',
+                                  color: 'var(--ob-error)',
+                                  border: '1px solid var(--ob-error)',
                                   borderRadius: '4px',
                                   fontSize: '12px',
                                   cursor: revokingToken === app.clientId ? 'not-allowed' : 'pointer',
@@ -1787,9 +1787,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 <div style={{
                   padding: '24px',
                   textAlign: 'center',
-                  backgroundColor: '#f9fafb',
+                  backgroundColor: 'var(--ob-surface-raised)',
                   borderRadius: '8px',
-                  color: '#6b7280'
+                  color: 'var(--ob-text-muted)'
                 }}>
                   No security data available for this user
                 </div>
@@ -1846,7 +1846,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                         <div className="sync-notice" style={{ marginTop: '12px' }}>
                           <span className="notice-icon"><Info size={16} /></span>
                           <div>
-                            <p style={{ fontSize: '13px', color: '#6b7280', margin: 0 }}>
+                            <p style={{ fontSize: '13px', color: 'var(--ob-text-muted)', margin: 0 }}>
                               This user is synced with Google Workspace. Changes made here will be pushed to Google.
                             </p>
                           </div>
@@ -1879,7 +1879,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                           <span style={{
                             width: '20px',
                             height: '20px',
-                            backgroundColor: 'white',
+                            backgroundColor: 'var(--ob-surface-card)',
                             borderRadius: '4px',
                             display: 'flex',
                             alignItems: 'center',
@@ -1997,8 +1997,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                         alignItems: 'center',
                         gap: '6px',
                         padding: '6px 12px',
-                        backgroundColor: '#fee2e2',
-                        color: '#991b1b',
+                        backgroundColor: 'rgb(var(--ob-red-bg-900))',
+                        color: 'rgb(var(--ob-red-tx-200))',
                         borderRadius: '6px',
                         fontWeight: 500,
                         fontSize: '14px'
@@ -2050,7 +2050,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       <div className="license-list">
                         {gLicenses.map((lic) => (
                           <div key={`${lic.productId}-${lic.skuId}`} className="license-row" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <span>{lic.skuName} <small style={{ color: '#6b7280' }}>({lic.skuId})</small></span>
+                            <span>{lic.skuName} <small style={{ color: 'var(--ob-text-muted)' }}>({lic.skuId})</small></span>
                             <button className="btn-secondary" disabled={gBusy} onClick={() => setGLicenseToRemove(lic)}>Remove</button>
                           </div>
                         ))}
@@ -2119,14 +2119,14 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 </p>
                 {initialPassword && (
                   <div className="initial-password-reveal" style={{
-                    background: '#fef3c7',
-                    border: '1px solid #f59e0b',
+                    background: 'rgb(var(--ob-amber-bg-900))',
+                    border: '1px solid var(--ob-warning)',
                     borderRadius: '6px',
                     padding: '12px',
                     marginBottom: '12px'
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <span style={{ fontWeight: 500, color: '#92400e' }}>Initial Password</span>
+                      <span style={{ fontWeight: 500, color: 'rgb(var(--ob-amber-tx-200))' }}>Initial Password</span>
                       <button
                         className="btn-secondary"
                         onClick={handleClearInitialPassword}
@@ -2138,18 +2138,18 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     </div>
                     <code style={{
                       display: 'block',
-                      background: '#fff',
+                      background: 'var(--ob-surface-card)',
                       padding: '8px 12px',
                       borderRadius: '4px',
                       fontFamily: 'monospace',
                       fontSize: '14px',
                       fontWeight: 600,
-                      color: '#1f2937',
+                      color: 'var(--ob-text)',
                       marginBottom: '8px'
                     }}>
                       {initialPassword.password}
                     </code>
-                    <p style={{ fontSize: '11px', color: '#92400e', margin: 0 }}>
+                    <p style={{ fontSize: '11px', color: 'rgb(var(--ob-amber-tx-200))', margin: 0 }}>
                       Created: {new Date(initialPassword.createdAt).toLocaleString()}
                       <br />
                       Clear this after the user has set their own password.
@@ -2157,7 +2157,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                   </div>
                 )}
                 {initialPasswordError && (
-                  <p className="setting-hint" style={{ color: '#6b7280' }}>{initialPasswordError}</p>
+                  <p className="setting-hint" style={{ color: 'var(--ob-text-muted)' }}>{initialPasswordError}</p>
                 )}
                 {user.status === 'deleted' && (
                   <p className="setting-hint">Cannot reset password for deleted users</p>
@@ -2238,7 +2238,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500' }}>
                   Select groups to add {user.firstName} {user.lastName} to:
                 </label>
-                <div style={{ fontSize: '13px', color: '#6b7280' }}>
+                <div style={{ fontSize: '13px', color: 'var(--ob-text-muted)' }}>
                   {selectedNewGroupIds.length > 0 && (
                     <span>{selectedNewGroupIds.length} group(s) selected</span>
                   )}
@@ -2248,12 +2248,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
               <div style={{
                 maxHeight: '300px',
                 overflowY: 'auto',
-                border: '1px solid #e5e7eb',
+                border: '1px solid var(--ob-border)',
                 borderRadius: '6px',
-                backgroundColor: 'white'
+                backgroundColor: 'var(--ob-surface-card)'
               }}>
                 {availableGroups.filter(g => !groups.some(ug => ug.id === g.id)).length === 0 ? (
-                  <p style={{ padding: '16px', textAlign: 'center', color: '#6b7280', fontSize: '14px' }}>
+                  <p style={{ padding: '16px', textAlign: 'center', color: 'var(--ob-text-muted)', fontSize: '14px' }}>
                     User is already a member of all available groups.
                   </p>
                 ) : (
@@ -2266,7 +2266,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                           display: 'flex',
                           alignItems: 'flex-start',
                           padding: '12px 16px',
-                          borderBottom: '1px solid #f3f4f6',
+                          borderBottom: '1px solid rgb(var(--ob-n-bd-900))',
                           cursor: 'pointer',
                           transition: 'background 0.15s',
                           backgroundColor: selectedNewGroupIds.includes(group.id) ? '#f5f3ff' : 'white'
@@ -2299,12 +2299,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             {group.name}
                           </div>
                           {group.description && (
-                            <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                            <div style={{ fontSize: '12px', color: 'var(--ob-text-muted)' }}>
                               {group.description}
                             </div>
                           )}
                           {group.member_count !== undefined && (
-                            <div style={{ fontSize: '11px', color: '#9ca3af', marginTop: '4px' }}>
+                            <div style={{ fontSize: '11px', color: 'var(--ob-text-faint)', marginTop: '4px' }}>
                               {group.member_count} current member(s)
                             </div>
                           )}
@@ -2346,7 +2346,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         <div className="modal-overlay" onClick={() => setShowForwardingModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '450px' }}>
             <h2>Set Up Email Forwarding</h2>
-            <p style={{ color: '#6b7280', marginBottom: '20px' }}>
+            <p style={{ color: 'var(--ob-text-muted)', marginBottom: '20px' }}>
               Forward emails from <strong>{user.email}</strong> to another address.
             </p>
 
@@ -2362,7 +2362,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 style={{
                   width: '100%',
                   padding: '10px 12px',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '6px',
                   fontSize: '14px'
                 }}
@@ -2379,10 +2379,10 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 style={{
                   width: '100%',
                   padding: '10px 12px',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '6px',
                   fontSize: '14px',
-                  backgroundColor: 'white'
+                  backgroundColor: 'var(--ob-surface-card)'
                 }}
               >
                 <option value="leaveInInbox">Keep email in inbox</option>

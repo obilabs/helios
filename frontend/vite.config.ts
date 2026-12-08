@@ -1,10 +1,30 @@
 import path from 'path'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { PRODUCT_DEFAULTS, themeAttributes, themeBootScript } from '@obilabs/ui-foundation'
+
+// Shared ObiLabs theme: put Helios's default theme and mode on <html> and run
+// the boot script in <head>, so the cached theme and mode paint before React
+// loads (no flash of the wrong colours). Both come from the package.
+const { theme: defaultTheme, mode: defaultMode } = PRODUCT_DEFAULTS.helios
+function obilabsTheme(): Plugin {
+  return {
+    name: 'obilabs-theme',
+    transformIndexHtml(html) {
+      const attrs = Object.entries(themeAttributes(defaultTheme, defaultMode))
+        .map(([k, v]) => `${k}="${v}"`)
+        .join(' ')
+      return html
+        .replace('<html lang="en">', `<html lang="en" ${attrs}>`)
+        .replace('<head>', `<head>
+    <script>${themeBootScript({ defaultTheme, defaultMode })}</script>`)
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), obilabsTheme()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

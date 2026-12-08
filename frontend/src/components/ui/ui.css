@@ -8,46 +8,46 @@
    ======================================== */
 
 :root {
-  /* Primary - Purple */
-  --primary-50: #faf5ff;
-  --primary-100: #f3e8ff;
-  --primary-200: #e9d5ff;
-  --primary-300: #d8b4fe;
-  --primary-400: #c084fc;
-  --primary-500: #a855f7;
+  /* Primary: the theme's accent (shared ObiLabs theme) */
+  --primary-50: rgb(var(--ob-accent-bg-950));
+  --primary-100: rgb(var(--ob-accent-bg-900));
+  --primary-200: rgb(var(--ob-accent-bg-800));
+  --primary-300: rgb(var(--ob-accent-300));
+  --primary-400: rgb(var(--ob-accent-400));
+  --primary-500: var(--ob-accent);
   --primary-600: var(--theme-primary);
   --primary-700: var(--theme-primary-hover);
-  --primary-800: #6d28d9;
-  --primary-900: #5b21b6;
+  --primary-800: rgb(var(--ob-accent-tx-200));
+  --primary-900: rgb(var(--ob-accent-tx-100));
 
-  /* Neutral Grays */
-  --gray-50: #fafbfc;
-  --gray-100: #f9fafb;
-  --gray-200: #f3f4f6;
-  --gray-300: #e5e7eb;
-  --gray-400: #d1d5db;
-  --gray-500: #9ca3af;
-  --gray-600: #6b7280;
-  --gray-700: #374151;
-  --gray-800: #1f2937;
-  --gray-900: #1a1a1a;
+  /* Neutral greys: this scale sits one step lighter than tokens.css */
+  --gray-50: var(--color-gray-50);
+  --gray-100: var(--color-gray-50);
+  --gray-200: var(--color-gray-100);
+  --gray-300: var(--color-gray-200);
+  --gray-400: var(--color-gray-300);
+  --gray-500: var(--color-gray-400);
+  --gray-600: var(--color-gray-500);
+  --gray-700: var(--color-gray-700);
+  --gray-800: var(--color-gray-800);
+  --gray-900: var(--color-gray-900);
 
   /* Semantic Colors */
-  --success-50: #f0fdf4;
-  --success-500: #22c55e;
-  --success-600: #10b981;
+  --success-50: rgb(var(--ob-green-bg-950));
+  --success-500: rgb(var(--ob-green-500));
+  --success-600: var(--ob-success);
 
-  --warning-50: #fef3c7;
-  --warning-500: #f59e0b;
-  --warning-600: #d97706;
+  --warning-50: rgb(var(--ob-amber-bg-900));
+  --warning-500: var(--ob-warning);
+  --warning-600: rgb(var(--ob-amber-600));
 
-  --error-50: #fee2e2;
-  --error-500: #ef4444;
-  --error-600: #dc2626;
+  --error-50: rgb(var(--ob-red-bg-900));
+  --error-500: var(--ob-error);
+  --error-600: rgb(var(--ob-red-600));
 
-  --info-50: #eff6ff;
-  --info-500: #3b82f6;
-  --info-600: #2563eb;
+  --info-50: rgb(var(--ob-blue-bg-950));
+  --info-500: var(--ob-info);
+  --info-600: rgb(var(--ob-blue-600));
 
   /* Spacing */
   --space-xs: 4px;
@@ -80,116 +80,80 @@
   --transition-slow: 0.3s ease;
 }
 /* ========================================
-   THEME VARIANTS
+   EXTRA ACCENTS (preview: `ui.extra_themes`, set by theme.service.ts)
    ======================================== */
 
-/* Helios Purple (Default) */
-[data-theme="helios-purple"] {
-  --primary-50: #faf5ff;
-  --primary-100: #f3e8ff;
-  --primary-200: #e9d5ff;
-  --primary-300: #d8b4fe;
-  --primary-400: #c084fc;
-  --primary-500: #a855f7;
-  --primary-600: var(--theme-primary);
-  --primary-700: var(--theme-primary-hover);
-  --primary-800: #6d28d9;
-  --primary-900: #5b21b6;
-}
 
 /* Corporate Blue */
-[data-theme="corporate-blue"] {
-  --primary-50: #eff6ff;
-  --primary-100: #dbeafe;
-  --primary-200: #bfdbfe;
-  --primary-300: #93c5fd;
-  --primary-400: #60a5fa;
-  --primary-500: #3b82f6;
-  --primary-600: #2563eb;
-  --primary-700: #1d4ed8;
-  --primary-800: #1e40af;
-  --primary-900: #1e3a8a;
+:root[data-helios-theme="corporate-blue"] {
+  --primary-50: rgb(var(--ob-blue-50));
+  --primary-100: rgb(var(--ob-blue-100));
+  --primary-200: rgb(var(--ob-blue-200));
+  --primary-300: rgb(var(--ob-blue-300));
+  --primary-400: rgb(var(--ob-blue-400));
+  --primary-500: var(--ob-info);
+  --primary-600: rgb(var(--ob-blue-600));
+  --primary-700: rgb(var(--ob-blue-700));
+  --primary-800: rgb(var(--ob-blue-800));
+  --primary-900: rgb(var(--ob-blue-900));
 }
 
 /* Sophisticated Purple */
-[data-theme="sophisticated-purple"] {
-  --primary-50: #f5f3ff;
-  --primary-100: #ede9fe;
-  --primary-200: #ddd6fe;
-  --primary-300: #c4b5fd;
+:root[data-helios-theme="sophisticated-purple"] {
+  --primary-50: rgb(var(--ob-accent-50));
+  --primary-100: rgb(var(--ob-accent-100));
+  --primary-200: rgb(var(--ob-accent-200));
+  --primary-300: rgb(var(--ob-accent-300));
   --primary-400: var(--theme-primary-end);
   --primary-500: var(--theme-primary);
   --primary-600: var(--theme-primary-hover);
-  --primary-700: #6d28d9;
-  --primary-800: #5b21b6;
-  --primary-900: #4c1d95;
+  --primary-700: rgb(var(--ob-accent-700));
+  --primary-800: rgb(var(--ob-accent-800));
+  --primary-900: rgb(var(--ob-accent-900));
 }
 
 /* Google Blue */
-[data-theme="google-blue"] {
-  --primary-50: #e8f0fe;
-  --primary-100: #d2e3fc;
-  --primary-200: #aecbfa;
-  --primary-300: #8ab4f8;
-  --primary-400: #669df6;
+:root[data-helios-theme="google-blue"] {
+  --primary-50: rgb(var(--ob-indigo-50));
+  --primary-100: rgb(var(--ob-blue-100));
+  --primary-200: rgb(var(--ob-blue-200));
+  --primary-300: rgb(var(--ob-blue-300));
+  --primary-400: rgb(var(--ob-blue-400));
   --primary-500: #4285f4;
   --primary-600: #1a73e8;
   --primary-700: #1967d2;
   --primary-800: #185abc;
-  --primary-900: #174ea6;
+  --primary-900: rgb(var(--ob-blue-800));
 }
 
 /* Modern Teal */
-[data-theme="modern-teal"] {
-  --primary-50: #f0fdfa;
-  --primary-100: #ccfbf1;
-  --primary-200: #99f6e4;
-  --primary-300: #5eead4;
-  --primary-400: #2dd4bf;
-  --primary-500: #14b8a6;
-  --primary-600: #0d9488;
-  --primary-700: #0f766e;
-  --primary-800: #115e59;
-  --primary-900: #134e4a;
+:root[data-helios-theme="modern-teal"] {
+  --primary-50: rgb(var(--ob-teal-50));
+  --primary-100: rgb(var(--ob-teal-100));
+  --primary-200: rgb(var(--ob-teal-200));
+  --primary-300: rgb(var(--ob-teal-300));
+  --primary-400: rgb(var(--ob-teal-400));
+  --primary-500: rgb(var(--ob-teal-500));
+  --primary-600: rgb(var(--ob-teal-600));
+  --primary-700: rgb(var(--ob-teal-700));
+  --primary-800: rgb(var(--ob-teal-800));
+  --primary-900: rgb(var(--ob-teal-900));
 }
 
 /* Soft Purple */
-[data-theme="default"] {
-  --primary-50: #faf5ff;
-  --primary-100: #f3e8ff;
-  --primary-200: #e9d5ff;
-  --primary-300: #d8b4fe;
-  --primary-400: #c084fc;
-  --primary-500: #a855f7;
-  --primary-600: #9333ea;
-  --primary-700: #7e22ce;
-  --primary-800: #6b21a8;
-  --primary-900: #581c87;
+:root[data-helios-theme="default"] {
+  --primary-50: rgb(var(--ob-purple-50));
+  --primary-100: rgb(var(--ob-purple-100));
+  --primary-200: rgb(var(--ob-purple-200));
+  --primary-300: rgb(var(--ob-purple-300));
+  --primary-400: rgb(var(--ob-purple-400));
+  --primary-500: rgb(var(--ob-purple-500));
+  --primary-600: rgb(var(--ob-purple-600));
+  --primary-700: rgb(var(--ob-purple-700));
+  --primary-800: rgb(var(--ob-purple-800));
+  --primary-900: rgb(var(--ob-purple-900));
 }
 
-/* Dark Mode */
-[data-theme="helios-dark"] {
-  --primary-50: #1e1b4b;
-  --primary-100: #312e81;
-  --primary-200: #3730a3;
-  --primary-300: #4338ca;
-  --primary-400: #4f46e5;
-  --primary-500: #6366f1;
-  --primary-600: #818cf8;
-  --primary-700: #a5b4fc;
-  --primary-800: #c7d2fe;
-  --primary-900: #e0e7ff;
-  --gray-50: #111827;
-  --gray-100: #1f2937;
-  --gray-200: #374151;
-  --gray-300: #4b5563;
-  --gray-400: #6b7280;
-  --gray-500: #9ca3af;
-  --gray-600: #d1d5db;
-  --gray-700: #e5e7eb;
-  --gray-800: #f3f4f6;
-  --gray-900: #f9fafb;
-}
 
 
 
@@ -432,7 +396,7 @@
 }
 
 .helios-btn-primary:hover {
-  background: linear-gradient(135deg, var(--primary-700) 0%, #9333ea 100%);
+  background: linear-gradient(135deg, var(--primary-700) 0%, rgb(var(--ob-purple-600)) 100%);
   box-shadow: var(--shadow-sm);
 }
 
@@ -470,7 +434,7 @@
 .helios-user-selector-field:focus {
   outline: none;
   border-color: var(--primary-600);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.08);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.08);
 }
 
 .helios-user-selector-field::placeholder {
@@ -827,7 +791,7 @@
 
 .helios-tree-select-trigger.open {
   border-color: var(--primary-600);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.08);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.08);
 }
 
 .helios-tree-select-icon {
@@ -923,7 +887,7 @@
 .helios-tree-select-search input:focus {
   outline: none;
   border-color: var(--primary-500);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .helios-tree-select-search input::placeholder {
@@ -1144,7 +1108,7 @@
 }
 
 .helios-toggle.checked .helios-toggle-track {
-  background: var(--primary-600, #8b5cf6);
+  background: var(--primary-600, var(--ob-accent));
 }
 
 .helios-toggle-thumb {

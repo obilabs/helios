@@ -94,13 +94,13 @@
   margin-top: 12px;
   padding: 12px 16px;
   background: var(--color-gray-50);
-  border: 1px solid #fcd34d;
+  border: 1px solid rgb(var(--ob-amber-300));
   border-radius: 8px;
 }
 
 .save-bar span {
   font-size: 13px;
-  color: #92400e;
+  color: rgb(var(--ob-amber-tx-200));
 }
 
 .save-actions {
@@ -276,7 +276,7 @@
 .form-group textarea:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .form-group textarea {
@@ -357,8 +357,8 @@
 }
 
 .tags-list.expertise .tag {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-tx-400));
 }
 
 .tag-remove {
@@ -395,7 +395,7 @@
 .add-tag input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 /* Media Section */
@@ -544,7 +544,7 @@
 }
 
 .btn-text.delete {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .btn-icon {
@@ -563,7 +563,7 @@
 
 .btn-icon:hover {
   background: var(--color-gray-200);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 /* Responsive */

@@ -109,7 +109,7 @@
 
 .rules-engine-page .btn-icon.danger:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .rules-engine-page .btn-icon:disabled {
@@ -187,7 +187,7 @@
 
 .rules-engine-page .search-box:focus-within {
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .rules-engine-page .search-box svg {
@@ -425,7 +425,7 @@
 }
 
 .rules-engine-page .toggle-btn.on {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .rules-engine-page .toggle-btn.off {
@@ -467,23 +467,23 @@
 }
 
 .rules-engine-page .type-badge.type-group {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-tx-400));
 }
 
 .rules-engine-page .type-badge.type-template {
-  background: #fef3c7;
-  color: #b45309;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-400));
 }
 
 .rules-engine-page .type-badge.type-training {
-  background: #d1fae5;
-  color: #047857;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-400));
 }
 
 .rules-engine-page .type-badge.type-notification {
   background: var(--color-gray-100);
-  color: #be185d;
+  color: rgb(var(--ob-pink-tx-400));
 }
 
 .rules-engine-page .type-badge.type-workflow {
@@ -519,7 +519,7 @@
 }
 
 .rules-engine-page .match-count {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .rules-engine-page .never-run {
@@ -615,7 +615,7 @@
 .rules-engine-page .form-group textarea:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .rules-engine-page .form-group .hint {
@@ -635,13 +635,13 @@
 }
 
 .rules-engine-page .test-result.matched {
-  background: #d1fae5;
-  color: #047857;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-400));
 }
 
 .rules-engine-page .test-result.not-matched {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .rules-engine-page .test-result .errors {

@@ -9,62 +9,63 @@ export default {
     extend: {
       colors: {
         // Helios brand colors
+        // Helios brand colours: the shared ObiLabs theme's accent
         helios: {
-          purple: "#8b5cf6",
-          "purple-hover": "#7c3aed",
-          "purple-light": "rgba(139, 92, 246, 0.1)",
-          "purple-lighter": "rgba(139, 92, 246, 0.05)",
+          purple: "var(--ob-accent)",
+          "purple-hover": "var(--ob-accent-hover)",
+          "purple-light": "rgb(var(--ob-accent-500) / 0.1)",
+          "purple-lighter": "rgb(var(--ob-accent-500) / 0.05)",
         },
         // shadcn/ui semantic colors (CSS variables)
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
+        border: "rgb(var(--border) / <alpha-value>)",
+        input: "rgb(var(--input) / <alpha-value>)",
+        ring: "rgb(var(--ring) / <alpha-value>)",
+        background: "rgb(var(--background) / <alpha-value>)",
+        foreground: "rgb(var(--foreground) / <alpha-value>)",
         primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
+          DEFAULT: "rgb(var(--primary) / <alpha-value>)",
+          foreground: "rgb(var(--primary-foreground) / <alpha-value>)",
         },
         secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
+          DEFAULT: "rgb(var(--secondary) / <alpha-value>)",
+          foreground: "rgb(var(--secondary-foreground) / <alpha-value>)",
         },
         destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
+          DEFAULT: "rgb(var(--destructive) / <alpha-value>)",
+          foreground: "rgb(var(--destructive-foreground) / <alpha-value>)",
         },
         muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
+          DEFAULT: "rgb(var(--muted) / <alpha-value>)",
+          foreground: "rgb(var(--muted-foreground) / <alpha-value>)",
         },
         accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
+          DEFAULT: "rgb(var(--accent) / <alpha-value>)",
+          foreground: "rgb(var(--accent-foreground) / <alpha-value>)",
         },
         popover: {
-          DEFAULT: "hsl(var(--popover))",
-          foreground: "hsl(var(--popover-foreground))",
+          DEFAULT: "rgb(var(--popover) / <alpha-value>)",
+          foreground: "rgb(var(--popover-foreground) / <alpha-value>)",
         },
         card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
+          DEFAULT: "rgb(var(--card) / <alpha-value>)",
+          foreground: "rgb(var(--card-foreground) / <alpha-value>)",
         },
         // Status colors
         success: {
-          DEFAULT: "#10b981",
-          light: "rgba(16, 185, 129, 0.1)",
+          DEFAULT: "var(--ob-success)",
+          light: "rgb(var(--ob-emerald-500) / 0.1)",
         },
         warning: {
-          DEFAULT: "#f59e0b",
-          light: "rgba(245, 158, 11, 0.1)",
+          DEFAULT: "var(--ob-warning)",
+          light: "rgb(var(--ob-amber-500) / 0.1)",
         },
         error: {
-          DEFAULT: "#ef4444",
-          light: "rgba(239, 68, 68, 0.1)",
+          DEFAULT: "var(--ob-error)",
+          light: "rgb(var(--ob-red-500) / 0.1)",
         },
         info: {
-          DEFAULT: "#3b82f6",
-          light: "rgba(59, 130, 246, 0.1)",
+          DEFAULT: "var(--ob-info)",
+          light: "rgb(var(--ob-blue-500) / 0.1)",
         },
       },
       borderRadius: {

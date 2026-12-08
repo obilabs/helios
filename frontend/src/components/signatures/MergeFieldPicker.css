@@ -159,7 +159,7 @@
   font-size: 11px;
   font-family: 'SF Mono', 'Monaco', 'Inconsolata', monospace;
   color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.08);
+  background: rgb(var(--ob-accent-500) / 0.08);
   padding: 2px 6px;
   border-radius: 4px;
 }

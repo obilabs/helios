@@ -21,7 +21,7 @@
 }
 
 .widget-error {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   flex-direction: column;
   text-align: center;
 }
@@ -31,9 +31,9 @@
   padding: 4px 12px;
   font-size: 12px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 4px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   cursor: pointer;
 }
 
@@ -113,11 +113,11 @@
 }
 
 .trend-up {
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .trend-down {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .trend-stable {
@@ -129,11 +129,11 @@
 }
 
 .trend-text.trend-up {
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .trend-text.trend-down {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .widget-chart {
@@ -162,7 +162,7 @@
 .chart-bar {
   width: 100%;
   max-width: 24px;
-  background: linear-gradient(180deg, var(--theme-primary) 0%, #a78bfa 100%);
+  background: linear-gradient(180deg, var(--theme-primary) 0%, rgb(var(--ob-accent-400)) 100%);
   border-radius: 2px 2px 0 0;
   transition: height 0.2s ease;
   min-height: 4px;

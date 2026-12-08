@@ -92,7 +92,7 @@
 .filter-select:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .filter-stats {
@@ -141,7 +141,7 @@
 
 .api-key-card:hover {
   border-color: var(--theme-primary);
-  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 2px 8px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .key-header {
@@ -184,14 +184,14 @@
 
 .type-badge.type-service {
   background: var(--color-gray-100);
-  color: #2563eb;
-  border: 1px solid #dbeafe;
+  color: rgb(var(--ob-blue-600));
+  border: 1px solid rgb(var(--ob-blue-bd-900));
 }
 
 .type-badge.type-vendor {
   background: var(--color-gray-100);
-  color: #16a34a;
-  border: 1px solid #dcfce7;
+  color: rgb(var(--ob-green-600));
+  border: 1px solid rgb(var(--ob-green-bd-900));
 }
 
 .key-actions {
@@ -226,7 +226,7 @@
   padding: 6px 8px;
   border: 1px solid var(--color-gray-200);
   background: var(--card-bg);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 12px;
   border-radius: 5px;
   cursor: pointer;
@@ -234,7 +234,7 @@
 }
 
 .btn-danger-sm:hover {
-  border-color: #dc2626;
+  border-color: rgb(var(--ob-red-600));
   background: var(--color-gray-200);
 }
 
@@ -300,7 +300,7 @@
 
 .permission-tag.more {
   background: var(--theme-primary-lighter);
-  border-color: #e9d5ff;
+  border-color: rgb(var(--ob-purple-bd-800));
   color: var(--theme-primary);
 }
 

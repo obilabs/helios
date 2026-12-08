@@ -70,9 +70,9 @@
   gap: 8px;
   padding: 12px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #b91c1c;
+  color: rgb(var(--ob-red-tx-400));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -139,8 +139,8 @@
 
 .relay-status.enforcing {
   background: var(--color-gray-100);
-  border: 1px solid #a7f3d0;
-  color: #047857;
+  border: 1px solid rgb(var(--ob-emerald-bd-800));
+  color: rgb(var(--ob-emerald-tx-400));
 }
 
 /* Everything is being refused: this needs to be noticed. */
@@ -214,12 +214,12 @@
 
 .relay-effect-allow {
   background: var(--color-gray-100);
-  color: #047857;
+  color: rgb(var(--ob-emerald-tx-400));
 }
 
 .relay-effect-deny {
   background: var(--color-gray-100);
-  color: #b91c1c;
+  color: rgb(var(--ob-red-tx-400));
 }
 
 .relay-subject-cell {
@@ -233,7 +233,7 @@
   padding: 2px 6px;
   border-radius: 4px;
   background: var(--color-gray-100);
-  color: #4f46e5;
+  color: rgb(var(--ob-indigo-600));
   font-size: 11px;
 }
 
@@ -253,7 +253,7 @@
 
 .relay-delete:hover {
   background: var(--color-gray-100);
-  color: #b91c1c;
+  color: rgb(var(--ob-red-tx-400));
 }
 
 .relay-delete:disabled {
@@ -303,7 +303,7 @@
 .relay-add-form input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.15);
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.15);
 }
 
 .relay-checkbox {

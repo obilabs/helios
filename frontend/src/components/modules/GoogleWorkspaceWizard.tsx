@@ -253,13 +253,13 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
         {setupComplete ? (
           <div className="gw-wizard-content">
             <div className="gw-wizard-step-content gw-wizard-success">
-              <CheckCircle size={56} style={{ color: '#10b981', display: 'block', margin: '8px auto 16px' }} />
+              <CheckCircle size={56} style={{ color: 'var(--ob-success)', display: 'block', margin: '8px auto 16px' }} />
               <h3 style={{ textAlign: 'center', margin: '0 0 8px' }}>Module enabled</h3>
-              <p style={{ textAlign: 'center', color: '#4b5563', maxWidth: 460, margin: '0 auto 8px' }}>
+              <p style={{ textAlign: 'center', color: 'var(--ob-text-muted)', maxWidth: 460, margin: '0 auto 8px' }}>
                 Google Workspace is now active. The initial sync has started — your
                 team members will appear in the Directory in a few minutes.
               </p>
-              <p style={{ textAlign: 'center', color: '#6b7280', fontSize: 13, maxWidth: 460, margin: '0 auto 24px' }}>
+              <p style={{ textAlign: 'center', color: 'var(--ob-text-muted)', fontSize: 13, maxWidth: 460, margin: '0 auto 24px' }}>
                 Domain <strong>{domain}</strong>{adminEmail ? <> · Admin <strong>{adminEmail}</strong></> : null}
               </p>
               <div style={{ display: 'flex', justifyContent: 'center' }}>
@@ -311,7 +311,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                 <label htmlFor="service-account-file" className="gw-wizard-upload-label">
                   {serviceAccountFile ? (
                     <div>
-                      <p><CheckCircle size={16} style={{ color: '#10b981', verticalAlign: 'middle', marginRight: 4 }} /> File uploaded: {serviceAccountFile.name}</p>
+                      <p><CheckCircle size={16} style={{ color: 'var(--ob-success)', verticalAlign: 'middle', marginRight: 4 }} /> File uploaded: {serviceAccountFile.name}</p>
                       {serviceAccountData && (
                         <p className="gw-wizard-file-info">
                           Service Account: {serviceAccountData.client_email}
@@ -387,7 +387,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                       onClick={() => setHelpOpen(true)}
                       title="Help with authorizing API scopes"
                       aria-label="Help with authorizing API scopes"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', background: 'none', border: '1px solid #e5e7eb', borderRadius: 6, color: '#8b5cf6', cursor: 'pointer', fontSize: 12 }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', background: 'none', border: '1px solid var(--ob-border)', borderRadius: 6, color: 'var(--ob-accent)', cursor: 'pointer', fontSize: 12 }}
                     >
                       <HelpCircle size={14} />
                       Help
@@ -406,7 +406,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyScopes}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', color: '#374151', cursor: 'pointer', fontSize: 13 }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid var(--ob-border-strong)', borderRadius: 6, background: 'var(--ob-surface-card)', color: 'rgb(var(--ob-n-tx-300))', cursor: 'pointer', fontSize: 13 }}
                     >
                       {scopesCopied ? <Check size={15} /> : <Copy size={15} />}
                       {scopesCopied ? 'Copied' : 'Copy scopes'}
@@ -416,7 +416,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                         href={delegationLink(serviceAccountData.client_id, selectedScopes(delegationInfo.features, selectedFeatures))}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid #8b5cf6', borderRadius: 6, background: '#8b5cf6', color: '#fff', textDecoration: 'none', fontSize: 13 }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid var(--ob-accent)', borderRadius: 6, background: 'var(--ob-accent)', color: '#fff', textDecoration: 'none', fontSize: 13 }}
                       >
                         <ExternalLink size={15} />
                         Open pre-filled authorization
@@ -433,7 +433,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                     href={enableApisLink(selectedApis(delegationInfo.features, selectedFeatures).map((a) => a.id), serviceAccountData?.project_id)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', color: '#374151', textDecoration: 'none', fontSize: 13 }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', border: '1px solid var(--ob-border-strong)', borderRadius: 6, background: 'var(--ob-surface-card)', color: 'rgb(var(--ob-n-tx-300))', textDecoration: 'none', fontSize: 13 }}
                   >
                     <ExternalLink size={15} />
                     Turn on the APIs in Google Cloud
@@ -462,7 +462,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
 
                 {testStatus === 'success' && (
                   <div className="gw-wizard-test-success">
-                    <h4><CheckCircle size={16} style={{ color: '#10b981', verticalAlign: 'middle', marginRight: 6 }} /> Connection Verified!</h4>
+                    <h4><CheckCircle size={16} style={{ color: 'var(--ob-success)', verticalAlign: 'middle', marginRight: 6 }} /> Connection Verified!</h4>
                     <p>Successfully connected to Google Workspace domain: {domain}</p>
                     <p>Service Account: {serviceAccountData?.client_email}</p>
                     <p>Admin Email: {adminEmail}</p>
@@ -514,7 +514,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                   top: '50%',
                   left: '50%',
                   transform: 'translate(-50%, -50%)',
-                  background: 'white',
+                  background: 'var(--ob-surface-card)',
                   border: '2px solid var(--color-warning)',
                   borderRadius: '8px',
                   padding: '20px',
@@ -524,15 +524,15 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
                 }}>
                   <h3 style={{ marginTop: 0, color: 'var(--color-warning)', display: 'flex', alignItems: 'center', gap: '8px' }}><AlertTriangle size={20} /> Configuration Already Exists</h3>
                   <p>Google Workspace is already configured for this organization. Do you want to overwrite the existing configuration?</p>
-                  <p style={{ fontSize: '0.9em', color: '#666' }}>This will replace your current service account and settings.</p>
+                  <p style={{ fontSize: '0.9em', color: 'var(--ob-text-muted)' }}>This will replace your current service account and settings.</p>
                   <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '20px' }}>
                     <button
                       onClick={() => setShowOverwriteDialog(false)}
                       style={{
                         padding: '8px 16px',
-                        border: '1px solid #ccc',
+                        border: '1px solid var(--ob-border-strong)',
                         borderRadius: '4px',
-                        background: 'white',
+                        background: 'var(--ob-surface-card)',
                         cursor: 'pointer'
                       }}
                     >

@@ -231,7 +231,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
       </div>
 
       {(error || syncMutation.error) && (
-        <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '8px', color: '#dc2626' }}>
+        <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: 'rgb(var(--ob-red-bg-900))', border: '1px solid rgb(var(--ob-red-bd-800))', borderRadius: '8px', color: 'rgb(var(--ob-red-600))' }}>
           {(error as Error)?.message || (syncMutation.error as Error)?.message}
         </div>
       )}
@@ -305,7 +305,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
         >
           <div
             style={{
-              backgroundColor: 'white',
+              backgroundColor: 'var(--ob-surface-card)',
               borderRadius: '12px',
               padding: '2rem',
               width: '90%',
@@ -329,13 +329,13 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
             <>
 
             {createError && (
-              <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '8px', color: '#dc2626' }}>
+              <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: 'rgb(var(--ob-red-bg-900))', border: '1px solid rgb(var(--ob-red-bd-800))', borderRadius: '8px', color: 'rgb(var(--ob-red-600))' }}>
                 {createError}
               </div>
             )}
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Platform
               </label>
               <select
@@ -345,7 +345,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem'
                 }}
@@ -356,7 +356,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                 <option value="manual">Helios only (rule-based membership)</option>
               </select>
               {newGroupPlatform === 'manual' && (
-                <p style={{ margin: '0.5rem 0 0', fontSize: '0.875rem', color: '#6b7280' }}>
+                <p style={{ margin: '0.5rem 0 0', fontSize: '0.875rem', color: 'var(--ob-text-muted)' }}>
                   The group exists in Helios only, with no email address. Nothing is created in Google
                   Workspace or Microsoft 365. Set its membership rules on the group&apos;s Rules tab.
                 </p>
@@ -377,8 +377,8 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
 
             {needsEmail && (
               <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
-                  Group Email <span style={{ color: '#dc2626' }}>*</span>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
+                  Group Email <span style={{ color: 'rgb(var(--ob-red-600))' }}>*</span>
                 </label>
                 <input
                   type="email"
@@ -388,7 +388,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                   style={{
                     width: '100%',
                     padding: '0.75rem',
-                    border: '1px solid #d1d5db',
+                    border: '1px solid var(--ob-border-strong)',
                     borderRadius: '8px',
                     fontSize: '1rem'
                   }}
@@ -398,8 +398,8 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
             )}
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
-                Group Name <span style={{ color: '#dc2626' }}>*</span>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
+                Group Name <span style={{ color: 'rgb(var(--ob-red-600))' }}>*</span>
               </label>
               <input
                 type="text"
@@ -409,7 +409,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem'
                 }}
@@ -418,7 +418,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Description (Optional)
               </label>
               <textarea
@@ -429,7 +429,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem',
                   resize: 'vertical'
@@ -441,7 +441,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
             {useScenario && (
               <>
                 <div style={{ marginBottom: '1.5rem' }}>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                     Aliases (optional)
                   </label>
                   <input
@@ -449,12 +449,12 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                     value={aliasesText}
                     onChange={(e) => setAliasesText(e.target.value)}
                     placeholder="info@example.com, sales@example.com"
-                    style={{ width: '100%', padding: '0.75rem', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '1rem' }}
+                    style={{ width: '100%', padding: '0.75rem', border: '1px solid var(--ob-border-strong)', borderRadius: '8px', fontSize: '1rem' }}
                     disabled={creating}
                   />
                 </div>
                 <div style={{ marginBottom: '1.5rem' }}>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                     Members (optional, one per line: email and OWNER, MANAGER or MEMBER)
                   </label>
                   <textarea
@@ -462,7 +462,7 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
                     onChange={(e) => setMembersText(e.target.value)}
                     placeholder={'owner@example.com OWNER\nstaff@example.com MANAGER'}
                     rows={3}
-                    style={{ width: '100%', padding: '0.75rem', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '1rem', resize: 'vertical' }}
+                    style={{ width: '100%', padding: '0.75rem', border: '1px solid var(--ob-border-strong)', borderRadius: '8px', fontSize: '1rem', resize: 'vertical' }}
                     disabled={creating}
                   />
                 </div>

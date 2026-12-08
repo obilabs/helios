@@ -48,14 +48,14 @@
 
 .settings-alert.error {
   background: var(--color-gray-100);
-  color: #dc2626;
-  border: 1px solid #fecaca;
+  color: rgb(var(--ob-red-600));
+  border: 1px solid rgb(var(--ob-red-bd-800));
 }
 
 .settings-alert.success {
   background: var(--color-gray-100);
-  color: #16a34a;
-  border: 1px solid #bbf7d0;
+  color: rgb(var(--ob-green-600));
+  border: 1px solid rgb(var(--ob-green-bd-800));
 }
 
 .settings-form {
@@ -146,7 +146,7 @@
 }
 
 .toggle-switch input:focus + .toggle-slider {
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.2);
 }
 
 .toggle-switch input:checked + .toggle-slider:before {
@@ -175,7 +175,7 @@
 .retention-select:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 /* Privacy Notice */

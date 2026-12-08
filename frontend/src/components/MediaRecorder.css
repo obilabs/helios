@@ -24,9 +24,9 @@
   gap: 8px;
   padding: 10px 12px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -57,7 +57,7 @@
 .recording-indicator {
   width: 10px;
   height: 10px;
-  background: #dc2626;
+  background: rgb(var(--ob-red-600));
   border-radius: 50%;
   animation: pulse 1s ease-in-out infinite;
 }
@@ -109,13 +109,13 @@
 }
 
 .btn-stop {
-  background: #dc2626;
+  background: rgb(var(--ob-red-600));
   color: #ffffff;
   border: none;
 }
 
 .btn-stop:hover {
-  background: #b91c1c;
+  background: rgb(var(--ob-red-700));
 }
 
 .btn-play, .btn-pause {
@@ -137,18 +137,18 @@
 
 .btn-delete:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
-  border-color: #fecaca;
+  color: rgb(var(--ob-red-600));
+  border-color: rgb(var(--ob-red-bd-800));
 }
 
 .btn-upload {
-  background: #10b981;
+  background: var(--ob-success);
   color: #ffffff;
   border: none;
 }
 
 .btn-upload:hover {
-  background: #059669;
+  background: rgb(var(--ob-emerald-600));
 }
 
 .uploading-state {

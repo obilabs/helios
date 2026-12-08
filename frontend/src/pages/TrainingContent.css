@@ -148,7 +148,7 @@
 
 .card-actions .btn-icon.btn-danger:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .card-body {
@@ -195,8 +195,8 @@
 
 .mandatory-badge {
   padding: 2px 8px;
-  background: #fef3c7;
-  color: #92400e;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-200));
   border-radius: 10px;
 }
 

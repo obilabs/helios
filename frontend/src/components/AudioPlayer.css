@@ -10,8 +10,8 @@
 
 .audio-player.error {
   background: var(--color-gray-100);
-  border-color: #fecaca;
-  color: #dc2626;
+  border-color: rgb(var(--ob-red-bd-800));
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
   text-align: center;
   padding: 16px;
@@ -113,7 +113,7 @@
 }
 
 .control-btn:disabled {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   cursor: not-allowed;
 }
 

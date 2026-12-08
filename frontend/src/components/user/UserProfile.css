@@ -51,8 +51,8 @@
 }
 
 .profile-tab.active {
-  color: #3b82f6;
-  border-bottom-color: #3b82f6;
+  color: var(--ob-info);
+  border-bottom-color: var(--ob-info);
 }
 
 .profile-message {
@@ -63,15 +63,15 @@
 }
 
 .profile-message.success {
-  background: #d1fae5;
-  color: #065f46;
-  border: 1px solid #6ee7b7;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
+  border: 1px solid rgb(var(--ob-emerald-300));
 }
 
 .profile-message.error {
   background: var(--color-gray-200);
-  color: #991b1b;
-  border: 1px solid #fca5a5;
+  color: rgb(var(--ob-red-tx-200));
+  border: 1px solid rgb(var(--ob-red-300));
 }
 
 .user-profile-content {
@@ -128,8 +128,8 @@
 
 .profile-field input:focus {
   outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+  border-color: var(--ob-info);
+  box-shadow: 0 0 0 3px rgb(var(--ob-blue-500) / 0.1);
 }
 
 .profile-field input:disabled,
@@ -147,7 +147,7 @@
 }
 
 .field-note.warning {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .profile-actions {
@@ -169,14 +169,14 @@
 }
 
 .btn-primary {
-  background: #3b82f6;
+  background: var(--ob-info);
   color: white;
-  border-color: #3b82f6;
+  border-color: var(--ob-info);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: rgb(var(--ob-blue-600));
+  border-color: rgb(var(--ob-blue-600));
 }
 
 .btn-primary:disabled {
@@ -195,21 +195,21 @@
 }
 
 .btn-danger {
-  background: #ef4444;
+  background: var(--ob-error);
   color: white;
-  border-color: #ef4444;
+  border-color: var(--ob-error);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #dc2626;
-  border-color: #dc2626;
+  background: rgb(var(--ob-red-600));
+  border-color: rgb(var(--ob-red-600));
 }
 
 .btn-danger-small {
   padding: 6px 12px;
   background: var(--color-gray-200);
-  color: #991b1b;
-  border: 1px solid #fca5a5;
+  color: rgb(var(--ob-red-tx-200));
+  border: 1px solid rgb(var(--ob-red-300));
   border-radius: 4px;
   font-size: 12px;
   font-weight: 500;
@@ -218,7 +218,7 @@
 }
 
 .btn-danger-small:hover {
-  background: #fca5a5;
+  background: rgb(var(--ob-red-300));
 }
 
 /* Two-Factor Authentication Styles */
@@ -238,7 +238,7 @@
 }
 
 .tfa-status.success {
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .tfa-setup {
@@ -287,7 +287,7 @@
   display: inline-block;
   padding: 8px 12px;
   background: #111827;
-  color: #10b981;
+  color: var(--ob-success);
   border-radius: 4px;
   font-family: 'Courier New', monospace;
   font-size: 14px;
@@ -307,19 +307,19 @@
 .tfa-backup-codes {
   margin-top: 24px;
   padding: 20px;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
+  background: rgb(var(--ob-amber-bg-900));
+  border: 1px solid rgb(var(--ob-amber-300));
   border-radius: 8px;
 }
 
 .tfa-backup-codes h4 {
   margin: 0 0 12px 0;
-  color: #92400e;
+  color: rgb(var(--ob-amber-tx-200));
 }
 
 .tfa-backup-codes p {
   margin: 0 0 16px 0;
-  color: #78350f;
+  color: rgb(var(--ob-amber-tx-100));
   font-size: 14px;
 }
 
@@ -332,7 +332,7 @@
 .backup-codes-grid code {
   padding: 8px;
   background: var(--card-bg);
-  border: 1px solid #fbbf24;
+  border: 1px solid rgb(var(--ob-amber-400));
   border-radius: 4px;
   text-align: center;
   font-family: monospace;
@@ -397,8 +397,8 @@
 
 .session-current {
   padding: 4px 12px;
-  background: #d1fae5;
-  color: #065f46;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
   border-radius: 4px;
   font-size: 12px;
   font-weight: 500;

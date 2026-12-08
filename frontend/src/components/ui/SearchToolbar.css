@@ -53,7 +53,7 @@
 .toolbar-search-icon {
   position: absolute;
   left: var(--spacing-3, 12px);
-  color: var(--text-tertiary, #9ca3af);
+  color: var(--text-tertiary, var(--ob-text-faint));
   pointer-events: none;
 }
 
@@ -61,25 +61,25 @@
   width: 100%;
   height: 100%;
   padding: 0 var(--spacing-3, 12px) 0 var(--spacing-10, 40px);
-  border: 1px solid var(--input-border, #e5e7eb);
+  border: 1px solid var(--input-border, var(--ob-border));
   border-radius: inherit;
-  background: var(--input-bg, #ffffff);
+  background: var(--input-bg, var(--ob-surface-card));
   font-size: inherit;
-  color: var(--text-primary, #111827);
+  color: var(--text-primary, var(--ob-text));
 }
 
 .toolbar-search-input::placeholder {
-  color: var(--input-placeholder, #9ca3af);
+  color: var(--input-placeholder, var(--ob-text-faint));
 }
 
 .toolbar-search-input:hover {
-  border-color: var(--input-border-hover, #d1d5db);
+  border-color: var(--input-border-hover, var(--ob-border-strong));
 }
 
 .toolbar-search-input:focus {
   outline: none;
-  border-color: var(--input-border-focus, #8b5cf6);
-  box-shadow: var(--shadow-focus, 0 0 0 3px rgba(139, 92, 246, 0.1));
+  border-color: var(--input-border-focus, var(--ob-accent));
+  box-shadow: var(--shadow-focus, 0 0 0 3px rgb(var(--ob-accent-500) / 0.1));
 }
 
 .toolbar-search-clear {
@@ -92,15 +92,15 @@
   height: 20px;
   padding: 0;
   border: none;
-  background: var(--bg-tertiary, #f3f4f6);
+  background: var(--bg-tertiary, var(--ob-surface-page));
   border-radius: var(--radius-full, 9999px);
-  color: var(--text-tertiary, #9ca3af);
+  color: var(--text-tertiary, var(--ob-text-faint));
   cursor: pointer;
 }
 
 .toolbar-search-clear:hover {
-  background: var(--bg-active, #e5e7eb);
-  color: var(--text-secondary, #6b7280);
+  background: var(--bg-active, rgb(var(--ob-n-bg-700)));
+  color: var(--text-secondary, var(--ob-text-muted));
 }
 
 /* ============================================
@@ -117,30 +117,30 @@
   width: 100%;
   height: 100%;
   padding: 0 var(--spacing-8, 32px) 0 var(--spacing-3, 12px);
-  border: 1px solid var(--input-border, #e5e7eb);
+  border: 1px solid var(--input-border, var(--ob-border));
   border-radius: inherit;
-  background: var(--input-bg, #ffffff);
+  background: var(--input-bg, var(--ob-surface-card));
   font-size: inherit;
-  color: var(--text-primary, #111827);
+  color: var(--text-primary, var(--ob-text));
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
 }
 
 .toolbar-select-input:hover {
-  border-color: var(--input-border-hover, #d1d5db);
+  border-color: var(--input-border-hover, var(--ob-border-strong));
 }
 
 .toolbar-select-input:focus {
   outline: none;
-  border-color: var(--input-border-focus, #8b5cf6);
-  box-shadow: var(--shadow-focus, 0 0 0 3px rgba(139, 92, 246, 0.1));
+  border-color: var(--input-border-focus, var(--ob-accent));
+  box-shadow: var(--shadow-focus, 0 0 0 3px rgb(var(--ob-accent-500) / 0.1));
 }
 
 .toolbar-select-icon {
   position: absolute;
   right: var(--spacing-3, 12px);
-  color: var(--text-tertiary, #9ca3af);
+  color: var(--text-tertiary, var(--ob-text-faint));
   pointer-events: none;
 }
 
@@ -176,38 +176,38 @@
 
 /* Primary Button */
 .toolbar-button-primary {
-  background: var(--button-primary-bg, #8b5cf6);
+  background: var(--button-primary-bg, var(--ob-accent));
   border-color: var(--button-primary-border, transparent);
   color: var(--button-primary-text, #ffffff);
 }
 
 .toolbar-button-primary:hover:not(:disabled) {
-  background: var(--button-primary-bg-hover, #7c3aed);
+  background: var(--button-primary-bg-hover, var(--ob-accent-hover));
 }
 
 /* Secondary Button */
 .toolbar-button-secondary {
-  background: var(--button-secondary-bg, #ffffff);
-  border-color: var(--button-secondary-border, #e5e7eb);
-  color: var(--button-secondary-text, #374151);
+  background: var(--button-secondary-bg, var(--ob-surface-card));
+  border-color: var(--button-secondary-border, var(--ob-border));
+  color: var(--button-secondary-text, rgb(var(--ob-n-tx-300)));
 }
 
 .toolbar-button-secondary:hover:not(:disabled) {
-  background: var(--button-secondary-bg-hover, #f9fafb);
-  border-color: var(--color-primary, #8b5cf6);
-  color: var(--color-primary, #8b5cf6);
+  background: var(--button-secondary-bg-hover, var(--ob-surface-raised));
+  border-color: var(--color-primary, var(--ob-accent));
+  color: var(--color-primary, var(--ob-accent));
 }
 
 /* Ghost Button */
 .toolbar-button-ghost {
   background: var(--button-ghost-bg, transparent);
   border-color: transparent;
-  color: var(--button-ghost-text, #6b7280);
+  color: var(--button-ghost-text, var(--ob-text-muted));
 }
 
 .toolbar-button-ghost:hover:not(:disabled) {
-  background: var(--button-ghost-bg-hover, #f9fafb);
-  color: var(--button-ghost-text-hover, #374151);
+  background: var(--button-ghost-bg-hover, var(--ob-surface-raised));
+  color: var(--button-ghost-text-hover, rgb(var(--ob-n-tx-300)));
 }
 
 /* ============================================

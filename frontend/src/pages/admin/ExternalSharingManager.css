@@ -26,7 +26,7 @@
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #6d28d9 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-accent-700)) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -90,12 +90,12 @@
 }
 
 .btn-danger {
-  background: #ef4444;
+  background: var(--ob-error);
   color: white;
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #dc2626;
+  background: rgb(var(--ob-red-600));
 }
 
 .btn-sm {
@@ -112,7 +112,7 @@
 
 .btn-icon:hover {
   background: var(--color-gray-100);
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 /* Spinning animation */
@@ -138,8 +138,8 @@
 
 .alert-error {
   background: var(--color-gray-100);
-  color: #991b1b;
-  border: 1px solid #fecaca;
+  color: rgb(var(--ob-red-tx-200));
+  border: 1px solid rgb(var(--ob-red-bd-800));
 }
 
 .alert button {
@@ -189,7 +189,7 @@
 
 .summary-card.clickable:hover {
   border-color: var(--theme-primary);
-  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.15);
+  box-shadow: 0 4px 12px rgb(var(--ob-accent-500) / 0.15);
 }
 
 .card-icon {
@@ -208,17 +208,17 @@
 
 .card-icon.high {
   background: var(--color-gray-200);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .card-icon.personal {
-  background: #fef3c7;
-  color: #d97706;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-600));
 }
 
 .card-icon.anyone {
-  background: #dbeafe;
-  color: #2563eb;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-600));
 }
 
 .card-value {
@@ -421,8 +421,8 @@
 
 .personal-badge {
   padding: 2px 6px;
-  background: #fef3c7;
-  color: #92400e;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-200));
   font-size: 10px;
   font-weight: 500;
   border-radius: 4px;
@@ -450,17 +450,17 @@
 
 .risk-high {
   background: var(--color-gray-200);
-  color: #b91c1c;
+  color: rgb(var(--ob-red-tx-400));
 }
 
 .risk-medium {
-  background: #fef3c7;
-  color: #92400e;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-200));
 }
 
 .risk-low {
-  background: #d1fae5;
-  color: #065f46;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
 }
 
 .owner-cell {

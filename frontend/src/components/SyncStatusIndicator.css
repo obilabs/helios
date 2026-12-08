@@ -3,10 +3,10 @@
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--gray-200, #e5e7eb);
+  border: 1px solid var(--gray-200, var(--ob-border));
   border-radius: 999px;
   background: transparent;
-  color: var(--gray-500, #6b7280);
+  color: var(--gray-500, var(--ob-text-muted));
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
@@ -14,8 +14,8 @@
 }
 
 .sync-status:hover:not(:disabled) {
-  background: var(--gray-50, #f9fafb);
-  color: var(--gray-700, #374151);
+  background: var(--gray-50, var(--ob-surface-raised));
+  color: var(--gray-700, rgb(var(--ob-n-tx-300)));
 }
 
 .sync-status:disabled {
@@ -24,14 +24,14 @@
 
 /* An hour or more since the last sync: worth doubting what is on screen. */
 .sync-status.is-stale {
-  color: #b45309;
-  border-color: #fcd34d;
+  color: rgb(var(--ob-amber-tx-400));
+  border-color: rgb(var(--ob-amber-300));
   background: var(--color-gray-50);
 }
 
 .sync-status.has-error {
-  color: #b91c1c;
-  border-color: #fecaca;
+  color: rgb(var(--ob-red-tx-400));
+  border-color: rgb(var(--ob-red-bd-800));
   background: var(--color-gray-100);
 }
 
@@ -93,32 +93,32 @@
   min-width: 240px;
   padding: 12px 14px;
   background: var(--color-bg-card);
-  border: 1px solid var(--gray-200, #e5e7eb);
+  border: 1px solid var(--gray-200, var(--ob-border));
   border-radius: 10px;
   box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.25);
   font-size: 12.5px;
-  color: var(--gray-700, #374151);
+  color: var(--gray-700, rgb(var(--ob-n-tx-300)));
   text-align: left;
 }
 .sync-status-details-title {
   display: flex; align-items: center; gap: 8px;
-  font-weight: 600; color: var(--gray-900, #111827); margin-bottom: 8px;
+  font-weight: 600; color: var(--gray-900, var(--ob-text)); margin-bottom: 8px;
 }
 .sync-status-details dl { margin: 0 0 10px; display: grid; gap: 6px; }
 .sync-status-details dl > div { display: flex; justify-content: space-between; gap: 12px; }
-.sync-status-details dt { color: var(--gray-500, #6b7280); margin: 0; }
+.sync-status-details dt { color: var(--gray-500, var(--ob-text-muted)); margin: 0; }
 .sync-status-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.sync-status-abs { display: block; font-size: 11px; color: var(--gray-500, #6b7280); }
+.sync-status-abs { display: block; font-size: 11px; color: var(--gray-500, var(--ob-text-muted)); }
 .sync-status-now { width: 100%; justify-content: center; display: inline-flex; align-items: center; gap: 6px; }
-.sync-status-note { margin: 0; font-size: 11.5px; color: var(--gray-500, #6b7280); }
-.sync-status-error { margin: 0 0 8px; color: #b91c1c; font-size: 12px; }
+.sync-status-note { margin: 0; font-size: 11.5px; color: var(--gray-500, var(--ob-text-muted)); }
+.sync-status-error { margin: 0 0 8px; color: rgb(var(--ob-red-tx-400)); font-size: 12px; }
 
 /* The failure sign on the stamp: always visible, reason on hover. */
 .sync-status-warn {
-  color: #b45309;
+  color: rgb(var(--ob-amber-tx-400));
   flex: 0 0 auto;
   margin-left: 2px;
 }
 .sync-status.has-error .sync-status-warn {
-  color: #b91c1c;
+  color: rgb(var(--ob-red-tx-400));
 }

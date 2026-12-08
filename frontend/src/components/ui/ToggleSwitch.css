@@ -67,12 +67,12 @@
  * Checked State - Uses Theme Color
  * ============================================ */
 .toggle-switch input:checked + .toggle-slider {
-  background-color: var(--theme-primary, #8b5cf6);
+  background-color: var(--theme-primary, var(--ob-accent));
 }
 
 /* Focus state */
 .toggle-switch input:focus-visible + .toggle-slider {
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.2);
 }
 
 /* ============================================
@@ -146,6 +146,6 @@
 }
 
 .toggle-switch.disabled input:checked + .toggle-slider {
-  background-color: var(--theme-primary, #8b5cf6);
+  background-color: var(--theme-primary, var(--ob-accent));
   opacity: 0.6;
 }

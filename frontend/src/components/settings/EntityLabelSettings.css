@@ -87,14 +87,14 @@
 
 .entity-label-settings .status-message.success {
   background: var(--color-gray-100);
-  color: #047857;
-  border: 1px solid #a7f3d0;
+  color: rgb(var(--ob-emerald-tx-400));
+  border: 1px solid rgb(var(--ob-emerald-bd-800));
 }
 
 .entity-label-settings .status-message.error {
   background: var(--color-gray-100);
-  color: #b91c1c;
-  border: 1px solid #fecaca;
+  color: rgb(var(--ob-red-tx-400));
+  border: 1px solid rgb(var(--ob-red-bd-800));
 }
 
 .entity-label-settings .info-box {
@@ -103,9 +103,9 @@
   gap: 8px;
   padding: 12px 16px;
   background: var(--color-gray-50);
-  border: 1px solid #bae6fd;
+  border: 1px solid rgb(var(--ob-sky-bd-800));
   border-radius: 6px;
-  color: #0369a1;
+  color: rgb(var(--ob-sky-tx-400));
   font-size: 13px;
   margin-bottom: 24px;
 }
@@ -205,7 +205,7 @@
 .entity-label-settings .label-field input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .entity-label-settings .label-field input:disabled {
@@ -237,9 +237,9 @@
   gap: 8px;
   padding: 12px 16px;
   background: var(--color-gray-50);
-  border: 1px solid #fcd34d;
+  border: 1px solid rgb(var(--ob-amber-300));
   border-radius: 6px;
-  color: #92400e;
+  color: rgb(var(--ob-amber-tx-200));
   font-size: 13px;
   margin-top: 24px;
 }

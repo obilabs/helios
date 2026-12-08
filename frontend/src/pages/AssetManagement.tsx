@@ -261,7 +261,7 @@ export function AssetManagement({ organizationId: _organizationId }: AssetManage
           <span className="empty-icon"><HardDrive size={32} /></span>
           <h3>Software Management</h3>
           <p>Track installed software, versions, and compliance across your organization.</p>
-          <p style={{ fontSize: '13px', color: '#9ca3af', marginTop: '8px' }}>Requires device enrollment integration</p>
+          <p style={{ fontSize: '13px', color: 'var(--ob-text-faint)', marginTop: '8px' }}>Requires device enrollment integration</p>
         </div>
       )}
 
@@ -270,7 +270,7 @@ export function AssetManagement({ organizationId: _organizationId }: AssetManage
           <span className="empty-icon"><Key size={32} /></span>
           <h3>License Management</h3>
           <p>Manage software licenses, renewals, and compliance tracking.</p>
-          <p style={{ fontSize: '13px', color: '#9ca3af', marginTop: '8px' }}>Requires software tracking integration</p>
+          <p style={{ fontSize: '13px', color: 'var(--ob-text-faint)', marginTop: '8px' }}>Requires software tracking integration</p>
         </div>
       )}
     </div>

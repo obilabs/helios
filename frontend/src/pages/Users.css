@@ -51,15 +51,15 @@
 
 /* Status-specific colors for stat values */
 .stat-item .stat-value.stat-active {
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .stat-item .stat-value.stat-pending {
-  color: #d97706;
+  color: rgb(var(--ob-amber-600));
 }
 
 .stat-item .stat-value.stat-suspended {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .stat-item .stat-value.stat-deleted {
@@ -67,7 +67,7 @@
 }
 
 .stat-divider {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   font-size: 14px;
   font-weight: 300;
 }
@@ -96,13 +96,13 @@
 
 .type-tab:hover {
   color: var(--color-gray-700);
-  background: rgba(139, 92, 246, 0.05);
+  background: rgb(var(--ob-accent-500) / 0.05);
 }
 
 .type-tab.active {
   color: var(--theme-primary);
   border-bottom-color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.08);
+  background: rgb(var(--ob-accent-500) / 0.08);
   font-weight: 600;
 }
 
@@ -300,7 +300,7 @@
 .search-input:focus {
   border-color: var(--theme-primary);
   background: var(--card-bg);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.1);
 }
 
 /* Icon Buttons */
@@ -327,7 +327,7 @@
 
 .btn-icon.active {
   border-color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.08);
+  background: rgb(var(--ob-accent-500) / 0.08);
   color: var(--theme-primary);
 }
 
@@ -394,7 +394,7 @@
 
 .btn-filter-pill.active {
   border-color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.08);
+  background: rgb(var(--ob-accent-500) / 0.08);
   color: var(--theme-primary);
 }
 
@@ -440,7 +440,7 @@
 }
 
 .filter-dropdown-item.selected {
-  background: rgba(139, 92, 246, 0.08);
+  background: rgb(var(--ob-accent-500) / 0.08);
   color: var(--theme-primary);
 }
 
@@ -456,7 +456,7 @@
 }
 
 .filter-dropdown-item-danger {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .filter-dropdown-item-danger:hover {
@@ -464,7 +464,7 @@
 }
 
 .filter-dropdown-item-danger svg {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .filter-dropdown-divider {

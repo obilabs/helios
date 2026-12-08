@@ -63,8 +63,8 @@
 
 .search-box input:focus {
   outline: none;
-  border-color: var(--theme-primary, #8b5cf6);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+  border-color: var(--theme-primary, var(--ob-accent));
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .filter-select {
@@ -162,7 +162,7 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #a78bfa 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-accent-400)) 100%);
   display: flex;
   align-items: center;
   justify-content: center;

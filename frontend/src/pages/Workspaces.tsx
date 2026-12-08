@@ -82,7 +82,7 @@ export function Workspaces({ organizationId }: WorkspacesProps) {
                         <strong>{workspace.name}</strong>
                       </div>
                       {workspace.description && (
-                        <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '4px' }}>
+                        <div style={{ fontSize: '0.875rem', color: 'var(--ob-text-muted)', marginTop: '4px' }}>
                           {workspace.description}
                         </div>
                       )}

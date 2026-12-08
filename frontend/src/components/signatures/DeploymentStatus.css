@@ -49,7 +49,7 @@
 }
 
 .header-left svg {
-  color: var(--theme-primary, #8b5cf6);
+  color: var(--theme-primary, var(--ob-accent));
   margin-top: 2px;
 }
 
@@ -87,9 +87,9 @@
   gap: 8px;
   padding: 10px 12px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -100,9 +100,9 @@
   gap: 8px;
   padding: 10px 12px;
   background: var(--color-gray-100);
-  border: 1px solid #bbf7d0;
+  border: 1px solid rgb(var(--ob-green-bd-800));
   border-radius: 6px;
-  color: #166534;
+  color: rgb(var(--ob-green-tx-200));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -131,9 +131,9 @@
   border: 1px solid var(--color-gray-200);
 }
 
-.stat-card.synced .stat-icon { color: #10b981; }
-.stat-card.pending .stat-icon { color: #f59e0b; }
-.stat-card.failed .stat-icon { color: #ef4444; }
+.stat-card.synced .stat-icon { color: var(--ob-success); }
+.stat-card.pending .stat-icon { color: var(--ob-warning); }
+.stat-card.failed .stat-icon { color: var(--ob-error); }
 .stat-card.skipped .stat-icon { color: var(--color-gray-400); }
 
 .stat-icon {
@@ -181,9 +181,9 @@
   transition: width 0.3s ease;
 }
 
-.progress-segment.synced { background: #10b981; }
-.progress-segment.pending { background: #f59e0b; }
-.progress-segment.failed { background: #ef4444; }
+.progress-segment.synced { background: var(--ob-success); }
+.progress-segment.pending { background: var(--ob-warning); }
+.progress-segment.failed { background: var(--ob-error); }
 
 .progress-label {
   display: block;
@@ -218,12 +218,12 @@
 }
 
 .status-actions .btn-primary {
-  background: var(--theme-primary, #8b5cf6);
+  background: var(--theme-primary, var(--ob-accent));
   color: white;
 }
 
 .status-actions .btn-primary:hover:not(:disabled) {
-  background: var(--theme-primary-hover, #7c3aed);
+  background: var(--theme-primary-hover, var(--ob-accent-hover));
 }
 
 .status-actions .btn-primary:disabled {
@@ -281,9 +281,9 @@
   font-weight: 500;
 }
 
-.compact-stats .stat.synced { color: #10b981; }
-.compact-stats .stat.pending { color: #f59e0b; }
-.compact-stats .stat.failed { color: #ef4444; }
+.compact-stats .stat.synced { color: var(--ob-success); }
+.compact-stats .stat.pending { color: var(--ob-warning); }
+.compact-stats .stat.failed { color: var(--ob-error); }
 
 /* Spinning animation for loader */
 .spinning {

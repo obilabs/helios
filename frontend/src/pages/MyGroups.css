@@ -83,7 +83,7 @@
 
 .search-input:focus {
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .search-input::placeholder {
@@ -106,7 +106,7 @@
 }
 
 .my-groups-page .error-state {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .my-groups-page .retry-btn {
@@ -179,7 +179,7 @@
 
 .group-card:hover {
   border-color: var(--theme-primary);
-  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 4px 12px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .group-avatar {
@@ -189,7 +189,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #6366f1 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-indigo-500)) 100%);
   color: white;
   flex-shrink: 0;
 }
@@ -223,8 +223,8 @@
   font-size: 10px;
   font-weight: 600;
   padding: 3px 8px;
-  background: #fef3c7;
-  color: #92400e;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-200));
   border-radius: 10px;
   text-transform: uppercase;
 }
@@ -270,7 +270,7 @@
   padding: 3px 8px;
   border-radius: 6px;
   background: var(--color-gray-100);
-  color: #15803d;
+  color: rgb(var(--ob-green-tx-400));
 }
 
 .group-type.dynamic {

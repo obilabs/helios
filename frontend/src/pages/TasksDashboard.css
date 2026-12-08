@@ -102,12 +102,12 @@
 
 .card-icon.overdue {
   background: var(--color-gray-100);
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .card-icon.completed {
   background: var(--color-gray-100);
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .card-content {
@@ -230,7 +230,7 @@
 }
 
 .empty-state svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 16px;
 }
 
@@ -271,19 +271,19 @@
 }
 
 .section-title.overdue {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .section-title.overdue svg {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .section-title.today {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .section-title.today svg {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .section-title.upcoming {
@@ -291,11 +291,11 @@
 }
 
 .section-title.completed {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .section-title.completed svg {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .task-list {

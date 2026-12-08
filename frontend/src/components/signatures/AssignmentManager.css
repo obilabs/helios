@@ -43,9 +43,9 @@
   padding: 12px 16px;
   margin: 12px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
 }
 
@@ -55,7 +55,7 @@
   border: none;
   cursor: pointer;
   padding: 2px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 /* New Assignment Form */
@@ -249,7 +249,7 @@
   gap: 12px;
   padding: 16px;
   background: var(--theme-primary-lighter);
-  border: 1px solid #ddd6fe;
+  border: 1px solid rgb(var(--ob-accent-bd-800));
   border-radius: 8px;
 }
 
@@ -486,9 +486,9 @@
 }
 
 .btn-toggle.active {
-  background: #dcfce7;
-  border-color: #86efac;
-  color: #16a34a;
+  background: rgb(var(--ob-green-bg-900));
+  border-color: rgb(var(--ob-green-300));
+  color: rgb(var(--ob-green-600));
 }
 
 /* Spinner Animation */
@@ -572,5 +572,5 @@
 
 .assignment-manager .btn-icon.danger:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }

@@ -12,7 +12,7 @@
   justify-content: center;
   padding: 40px;
   background: var(--color-gray-200);
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   border-radius: 8px;
   margin: 16px;
 }
@@ -23,7 +23,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 10px 16px;
-  background: linear-gradient(135deg, var(--theme-primary, #8b5cf6) 0%, var(--theme-primary-end, #7c3aed) 100%);
+  background: linear-gradient(135deg, var(--theme-primary, var(--ob-accent)) 0%, var(--theme-primary-end, var(--ob-accent-hover)) 100%);
   color: white;
   animation: slideDown 0.2s ease-out;
 }
@@ -90,7 +90,7 @@
 }
 
 .btn-bulk-action.btn-danger:hover {
-  background: rgba(239, 68, 68, 0.3);
+  background: rgb(var(--ob-red-500) / 0.3);
 }
 
 /* Cell styles */
@@ -105,12 +105,12 @@
 
 /* Login status colors */
 .login-recent {
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
   font-weight: 600;
 }
 
 .login-active {
-  color: #047857;
+  color: rgb(var(--ob-emerald-tx-400));
 }
 
 .login-inactive {
@@ -118,7 +118,7 @@
 }
 
 .login-warning {
-  color: #d97706;
+  color: rgb(var(--ob-amber-600));
 }
 
 .login-never {
@@ -181,7 +181,7 @@
 }
 
 .menu-item-danger {
-  color: #dc2626 !important;
+  color: rgb(var(--ob-red-600)) !important;
 }
 
 .menu-item-danger:hover {
@@ -189,7 +189,7 @@
 }
 
 .menu-item-warning {
-  color: #d97706 !important;
+  color: rgb(var(--ob-amber-600)) !important;
 }
 
 .menu-item-warning:hover {
@@ -277,7 +277,7 @@
 }
 
 .delete-option.selected {
-  border-color: var(--theme-primary, #8b5cf6);
+  border-color: var(--theme-primary, var(--ob-accent));
   background: var(--theme-primary-lighter);
 }
 
@@ -297,11 +297,11 @@
 }
 
 .warning-text {
-  color: #dc2626 !important;
+  color: rgb(var(--ob-red-600)) !important;
 }
 
 .success-text {
-  color: #059669 !important;
+  color: rgb(var(--ob-emerald-600)) !important;
 }
 
 .modal-buttons {
@@ -333,13 +333,13 @@
 }
 
 .btn-danger {
-  background: #dc2626;
+  background: rgb(var(--ob-red-600));
   color: white;
   border: none;
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #b91c1c;
+  background: rgb(var(--ob-red-700));
 }
 
 .btn-danger:disabled {
@@ -356,9 +356,9 @@
   font-size: 11px;
   font-weight: 500;
   line-height: 16px;
-  color: #6d28d9;
+  color: rgb(var(--ob-accent-tx-400));
   background: var(--theme-primary-lighter);
-  border: 1px solid #ddd6fe;
+  border: 1px solid rgb(var(--ob-accent-bd-800));
   white-space: nowrap;
   vertical-align: middle;
 }

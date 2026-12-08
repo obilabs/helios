@@ -103,12 +103,12 @@
 }
 
 .view-option-card-icon.admin {
-  background: linear-gradient(135deg, var(--theme-primary), #a855f7);
+  background: linear-gradient(135deg, var(--theme-primary), rgb(var(--ob-purple-500)));
   color: white;
 }
 
 .view-option-card-icon.user {
-  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  background: linear-gradient(135deg, var(--ob-info), rgb(var(--ob-indigo-500)));
   color: white;
 }
 

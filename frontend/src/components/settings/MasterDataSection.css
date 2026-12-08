@@ -34,7 +34,7 @@
 }
 
 .masterdata-tab .badge {
-  background: #ef4444;
+  background: var(--ob-error);
   color: white;
   font-size: 11px;
   padding: 2px 6px;
@@ -148,7 +148,7 @@
 
 .action-btn.danger:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .tree-children {
@@ -215,8 +215,8 @@
 }
 
 .status-badge.active {
-  background: #d1fae5;
-  color: #059669;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-600));
 }
 
 .status-badge.inactive {
@@ -248,7 +248,7 @@
 
 .issue-card {
   background: var(--color-gray-100);
-  border: 1px solid #fed7aa;
+  border: 1px solid rgb(var(--ob-orange-bd-800));
   border-radius: 8px;
   padding: 16px;
 }
@@ -263,7 +263,7 @@
 .issue-field {
   font-size: 12px;
   font-weight: 600;
-  color: #92400e;
+  color: rgb(var(--ob-amber-tx-200));
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -287,7 +287,7 @@
 }
 
 .suggested-match {
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .issue-actions {
@@ -312,7 +312,7 @@
 }
 
 .empty-state svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 16px;
 }
 
@@ -330,7 +330,7 @@
 }
 
 .empty-state.success svg {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 /* Loading State */
@@ -420,8 +420,8 @@
 
 .modal-error {
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
-  color: #dc2626;
+  border: 1px solid rgb(var(--ob-red-bd-800));
+  color: rgb(var(--ob-red-600));
   padding: 12px 16px;
   border-radius: 6px;
   margin-bottom: 16px;
@@ -464,7 +464,7 @@
 .form-input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .form-input::placeholder {

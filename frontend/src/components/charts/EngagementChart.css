@@ -28,7 +28,7 @@
 }
 
 .legend-dot.unique {
-  background: #22c55e;
+  background: rgb(var(--ob-green-500));
 }
 
 .chart-container {
@@ -112,7 +112,7 @@
 }
 
 .bar-opens {
-  background: linear-gradient(180deg, var(--theme-primary) 0%, #a78bfa 100%);
+  background: linear-gradient(180deg, var(--theme-primary) 0%, rgb(var(--ob-accent-400)) 100%);
 }
 
 .bar-opens:hover {
@@ -120,11 +120,11 @@
 }
 
 .bar-unique {
-  background: linear-gradient(180deg, #22c55e 0%, #4ade80 100%);
+  background: linear-gradient(180deg, rgb(var(--ob-green-500)) 0%, rgb(var(--ob-green-400)) 100%);
 }
 
 .bar-unique:hover {
-  background: linear-gradient(180deg, #16a34a 0%, #22c55e 100%);
+  background: linear-gradient(180deg, rgb(var(--ob-green-600)) 0%, rgb(var(--ob-green-500)) 100%);
 }
 
 .bar-value {

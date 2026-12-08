@@ -138,6 +138,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Helios uses the shared ObiLabs colours.** Light and dark mode now come
+  from the same base as the other ObiLabs products, with Helios's violet as
+  the accent. Helios still opens in light mode. Greys and some text shades
+  differ slightly from before; "Dark Mode" in Settings now uses the shared dark
+  base. A person's own light / dark / device choice in Personal settings is
+  remembered by the browser and applied before the page draws.
+
 - **The Audit log page shows "Partial" as its own result.** An action where
   some of the work happened and some did not (an offboarding with a failed
   step) was listed as Success beside its error text. It is now listed as

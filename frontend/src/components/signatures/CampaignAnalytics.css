@@ -26,7 +26,7 @@
   width: 48px;
   height: 48px;
   border: 3px solid var(--color-gray-200);
-  border-top-color: var(--theme-primary, #8b5cf6);
+  border-top-color: var(--theme-primary, var(--ob-accent));
   border-radius: 50%;
   animation: spin 1s linear infinite;
   margin-bottom: 1rem;
@@ -37,7 +37,7 @@
 }
 
 .analytics-error svg {
-  color: #ef4444;
+  color: var(--ob-error);
   margin-bottom: 1rem;
 }
 
@@ -111,18 +111,18 @@
 }
 
 .badge-active {
-  background-color: #dcfce7;
-  color: #15803d;
+  background-color: rgb(var(--ob-green-bg-900));
+  color: rgb(var(--ob-green-tx-400));
 }
 
 .badge-completed {
-  background-color: #dbeafe;
-  color: #1d4ed8;
+  background-color: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-tx-400));
 }
 
 .badge-paused {
-  background-color: #fef3c7;
-  color: #b45309;
+  background-color: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-400));
 }
 
 .badge-draft {
@@ -132,7 +132,7 @@
 
 .badge-cancelled {
   background-color: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .date-range {
@@ -165,8 +165,8 @@
 
 .date-range-select:focus {
   outline: none;
-  border-color: var(--theme-primary, #8b5cf6);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+  border-color: var(--theme-primary, var(--ob-accent));
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .btn-secondary {
@@ -205,7 +205,7 @@
   padding: 0.5rem 0.875rem;
   border: none;
   border-radius: 6px;
-  background-color: var(--theme-primary, #8b5cf6);
+  background-color: var(--theme-primary, var(--ob-accent));
   color: white;
   font-size: 0.875rem;
   font-weight: 500;
@@ -214,7 +214,7 @@
 }
 
 .btn-primary:hover {
-  background-color: var(--theme-primary-dark, #7c3aed);
+  background-color: var(--theme-primary-dark, var(--ob-accent-hover));
 }
 
 /* Stats Grid */
@@ -371,12 +371,12 @@
 }
 
 .bar.total-bar {
-  background-color: #dbeafe;
+  background-color: rgb(var(--ob-blue-bg-900));
   opacity: 0.6;
 }
 
 .bar.unique-bar {
-  background-color: #3b82f6;
+  background-color: var(--ob-info);
   max-width: 12px;
 }
 
@@ -415,11 +415,11 @@
 }
 
 .legend-color.total {
-  background-color: #dbeafe;
+  background-color: rgb(var(--ob-blue-bg-900));
 }
 
 .legend-color.unique {
-  background-color: #3b82f6;
+  background-color: var(--ob-info);
 }
 
 /* Device Breakdown */
@@ -542,7 +542,7 @@
 
 .geo-bar-fill {
   height: 100%;
-  background-color: var(--theme-primary, #8b5cf6);
+  background-color: var(--theme-primary, var(--ob-accent));
   border-radius: 3px;
   transition: width 0.5s ease-out;
 }

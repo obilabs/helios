@@ -4,36 +4,37 @@
 
 @layer base {
   :root {
-    /* shadcn/ui CSS variables - Helios Purple Theme */
-    --background: 0 0% 100%;
-    --foreground: 222.2 47.4% 11.2%;
+    /* shadcn/ui colour variables, as RGB channels from the shared ObiLabs
+       theme (@obilabs/ui-foundation). They follow light and dark mode and the
+       organisation's accent; tailwind.config.js reads them with rgb(). */
+    --background: var(--ob-n-bg-900);
+    --foreground: var(--ob-n-tx-100);
 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: var(--ob-n-bg-950);
+    --muted-foreground: var(--ob-n-tx-500);
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 47.4% 11.2%;
+    --popover: var(--ob-n-bg-900);
+    --popover-foreground: var(--ob-n-tx-100);
 
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 47.4% 11.2%;
+    --card: var(--ob-n-bg-900);
+    --card-foreground: var(--ob-n-tx-100);
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 220 13% 80%; /* Darker for switch visibility */
+    --border: var(--ob-n-bd-800);
+    --input: var(--ob-n-bd-700);
 
-    /* Helios Purple: #8b5cf6 = hsl(262, 90%, 66%) */
-    --primary: 262 90% 66%;
-    --primary-foreground: 0 0% 100%;
+    --primary: var(--ob-accent-500);
+    --primary-foreground: 255 255 255;
 
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    --secondary: var(--ob-n-bg-950);
+    --secondary-foreground: var(--ob-n-tx-100);
 
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
+    --accent: var(--ob-n-bg-950);
+    --accent-foreground: var(--ob-n-tx-100);
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: var(--ob-red-500);
+    --destructive-foreground: 255 255 255;
 
-    --ring: 262 90% 66%;
+    --ring: var(--ob-accent-500);
 
     --radius: 0.5rem;
 
@@ -47,44 +48,6 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-  }
-
-  /* The component library's own dark palette. It used to hang off a .dark
-     class that nothing sets, so its surfaces (and the page background) stayed
-     white in the dark themes. It now follows the selected theme, with the
-     same slate values the dark theme defines in styles/themes.css. */
-  .dark,
-  :root[data-theme="helios-dark"],
-  :root[data-theme="dark"] {
-    --background: 222 47% 11%;
-    --foreground: 210 40% 96%;
-
-    --muted: 217 33% 17%;
-    --muted-foreground: 215 20.2% 65.1%;
-
-    --popover: 217 33% 17%;
-    --popover-foreground: 210 40% 98%;
-
-    --card: 217 33% 17%;
-    --card-foreground: 210 40% 98%;
-
-    --border: 215 25% 27%;
-    --input: 215 19% 35%;
-
-    /* Helios Purple stays the same for brand consistency */
-    --primary: 262 90% 66%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 215 25% 27%;
-    --secondary-foreground: 210 40% 98%;
-
-    --accent: 215 25% 27%;
-    --accent-foreground: 210 40% 98%;
-
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 100%;
-
-    --ring: 262 90% 66%;
   }
 
   * {
@@ -111,12 +74,12 @@ html, body {
 
 a {
   font-weight: 500;
-  color: var(--theme-primary, #8b5cf6);
+  color: var(--theme-primary);
   text-decoration: none;
 }
 
 a:hover {
-  color: var(--theme-primary-hover, #7c3aed);
+  color: var(--theme-primary-hover);
   text-decoration: underline;
 }
 
@@ -127,7 +90,7 @@ button {
 
 button:focus,
 button:focus-visible {
-  outline: 2px solid hsl(var(--ring));
+  outline: 2px solid rgb(var(--ring));
   outline-offset: 2px;
 }
 
@@ -195,9 +158,9 @@ button:focus-visible {
 
 .page-search-input:focus {
   outline: none;
-  border-color: var(--theme-primary, #8b5cf6);
+  border-color: var(--theme-primary);
   background: var(--card-bg);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.1);
 }
 
 /* Action Buttons - Consistent 32px height */
@@ -225,14 +188,14 @@ button:focus-visible {
 
 .btn-action:focus {
   outline: none;
-  border-color: var(--theme-primary, #8b5cf6);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+  border-color: var(--theme-primary);
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .btn-action.active {
-  border-color: var(--theme-primary, #8b5cf6);
-  background: rgba(139, 92, 246, 0.08);
-  color: var(--theme-primary, #8b5cf6);
+  border-color: var(--theme-primary);
+  background: rgb(var(--ob-accent-500) / 0.08);
+  color: var(--theme-primary);
 }
 
 .btn-action svg {
@@ -251,7 +214,7 @@ button:focus-visible {
   gap: 6px;
   border: none;
   border-radius: 6px;
-  background: var(--theme-primary, #8b5cf6);
+  background: var(--theme-primary, var(--ob-accent));
   color: white;
   font-size: 13px;
   font-weight: 500;
@@ -260,12 +223,12 @@ button:focus-visible {
 }
 
 .btn-action-primary:hover {
-  background: var(--theme-primary-hover, #7c3aed);
+  background: var(--theme-primary-hover, var(--ob-accent-hover));
 }
 
 .btn-action-primary:focus {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.3);
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.3);
 }
 
 .btn-action-primary svg {
@@ -296,9 +259,9 @@ button:focus-visible {
 }
 
 .btn-action-icon.active {
-  border-color: var(--theme-primary, #8b5cf6);
-  background: rgba(139, 92, 246, 0.08);
-  color: var(--theme-primary, #8b5cf6);
+  border-color: var(--theme-primary);
+  background: rgb(var(--ob-accent-500) / 0.08);
+  color: var(--theme-primary);
 }
 
 .btn-action-icon svg {
@@ -321,9 +284,9 @@ button:focus-visible {
   .responsive-table thead { display: none; }
   .responsive-table tr {
     margin-bottom: 12px;
-    border: 1px solid var(--color-border, #e5e7eb);
+    border: 1px solid var(--color-border, var(--ob-border));
     border-radius: 8px;
-    background: var(--color-bg-card, #fff);
+    background: var(--color-bg-card, var(--ob-surface-card));
     overflow: hidden;
   }
   .responsive-table td {
@@ -333,7 +296,7 @@ button:focus-visible {
     padding: 10px 14px;
     text-align: right;
     border: none;
-    border-bottom: 1px solid var(--color-border-light, #f3f4f6);
+    border-bottom: 1px solid var(--color-border-light, rgb(var(--ob-n-bd-900)));
     white-space: normal;
   }
   .responsive-table td:last-child { border-bottom: none; }
@@ -343,7 +306,7 @@ button:focus-visible {
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--color-text-muted, #6b7280);
+    color: var(--color-text-muted, var(--ob-text-muted));
     text-align: left;
     flex: 0 0 40%;
   }

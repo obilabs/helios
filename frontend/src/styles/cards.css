@@ -93,7 +93,7 @@
 }
 
 .card-badge.enabled {
-  background: rgba(16, 185, 129, 0.1);
+  background: rgb(var(--ob-emerald-500) / 0.1);
   color: var(--color-success);
 }
 
@@ -103,6 +103,6 @@
 }
 
 .card-badge.warning {
-  background: rgba(245, 158, 11, 0.1);
+  background: rgb(var(--ob-amber-500) / 0.1);
   color: var(--color-warning);
 }

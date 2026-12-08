@@ -66,7 +66,7 @@
 .progress-step.active .step-number {
   background: var(--theme-primary);
   color: white;
-  box-shadow: 0 4px 12px var(--theme-primary-shadow, rgba(139, 92, 246, 0.4));
+  box-shadow: 0 4px 12px var(--theme-primary-shadow, rgb(var(--ob-accent-500) / 0.4));
 }
 
 .step-label {
@@ -137,7 +137,7 @@
 .form-group input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px var(--theme-primary-light, rgba(139, 92, 246, 0.1));
+  box-shadow: 0 0 0 3px var(--theme-primary-light, rgb(var(--ob-accent-500) / 0.1));
 }
 
 .form-hint {
@@ -148,7 +148,7 @@
 
 .info-box {
   background: var(--color-gray-100);
-  border: 1px solid #bfdbfe;
+  border: 1px solid rgb(var(--ob-blue-bd-800));
   border-radius: 6px;
   padding: 1rem;
   margin-top: 1.5rem;
@@ -156,13 +156,13 @@
 
 .info-box strong {
   display: block;
-  color: #1e40af;
+  color: rgb(var(--ob-blue-tx-200));
   margin-bottom: 0.5rem;
   font-size: 0.875rem;
 }
 
 .info-box p {
-  color: #1e40af;
+  color: rgb(var(--ob-blue-tx-200));
   font-size: 0.875rem;
   line-height: 1.5;
   margin: 0;
@@ -173,8 +173,8 @@
   align-items: center;
   gap: 8px;
   background: var(--color-gray-200);
-  border: 1px solid #fecaca;
-  color: #dc2626;
+  border: 1px solid rgb(var(--ob-red-bd-800));
+  color: rgb(var(--ob-red-600));
   padding: 1rem;
   border-radius: 6px;
   margin-bottom: 1.5rem;
@@ -211,7 +211,7 @@
 
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px var(--theme-primary-shadow, rgba(139, 92, 246, 0.4));
+  box-shadow: 0 4px 12px var(--theme-primary-shadow, rgb(var(--ob-accent-500) / 0.4));
 }
 
 .btn-primary:disabled {
@@ -257,23 +257,23 @@
 }
 
 .theme-card.selected {
-  border-color: var(--theme-primary, #8b5cf6);
-  box-shadow: 0 0 0 3px var(--theme-primary-light, rgba(139, 92, 246, 0.15));
+  border-color: var(--theme-primary, var(--ob-accent));
+  box-shadow: 0 0 0 3px var(--theme-primary-light, rgb(var(--ob-accent-500) / 0.15));
 }
 
 .theme-preview {
   height: 90px;
   display: flex;
   flex-direction: column;
-  background: #f9fafb;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--ob-surface-raised);
+  border-bottom: 1px solid var(--ob-border);
   overflow: hidden;
 }
 
 /* Main gradient header - prominent color display */
 .theme-preview-header {
   height: 36px;
-  background: linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%);
+  background: linear-gradient(135deg, var(--ob-accent-hover) 0%, var(--ob-accent) 100%);
   flex-shrink: 0;
 }
 
@@ -281,7 +281,7 @@
 .theme-preview-content {
   flex: 1;
   display: flex;
-  background: #f9fafb;
+  background: var(--ob-surface-raised);
 }
 
 /* Sidebar mockup */
@@ -297,10 +297,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: white;
+  background: var(--ob-surface-card);
   margin: 6px;
   border-radius: 3px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--ob-border);
 }
 
 /* ============================================
@@ -309,17 +309,17 @@
 
 /* Helios Purple (default brand) */
 .theme-preview-helios-purple .theme-preview-header {
-  background: linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%);
+  background: linear-gradient(135deg, var(--ob-accent-hover) 0%, var(--ob-accent) 100%);
 }
 
 /* Corporate Blue */
 .theme-preview-corporate-blue .theme-preview-header {
-  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+  background: linear-gradient(135deg, rgb(var(--ob-blue-600)) 0%, var(--ob-info) 100%);
 }
 
 /* Sophisticated Purple */
 .theme-preview-sophisticated-purple .theme-preview-header {
-  background: linear-gradient(135deg, #6d28d9 0%, #7c3aed 100%);
+  background: linear-gradient(135deg, rgb(var(--ob-accent-700)) 0%, var(--ob-accent-hover) 100%);
 }
 
 /* Google Blue */
@@ -329,12 +329,12 @@
 
 /* Modern Teal */
 .theme-preview-modern-teal .theme-preview-header {
-  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
+  background: linear-gradient(135deg, rgb(var(--ob-teal-600)) 0%, rgb(var(--ob-teal-500)) 100%);
 }
 
 /* Soft Purple (default/light) */
 .theme-preview-default .theme-preview-header {
-  background: linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%);
+  background: linear-gradient(135deg, var(--ob-accent-hover) 0%, rgb(var(--ob-accent-400)) 100%);
 }
 
 /* Dark Mode - special handling */
@@ -342,7 +342,7 @@
   background: #0f172a;
 }
 .theme-preview-helios-dark .theme-preview-header {
-  background: linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%);
+  background: linear-gradient(135deg, var(--ob-accent-hover) 0%, var(--ob-accent) 100%);
 }
 .theme-preview-helios-dark .theme-preview-content {
   background: #0f172a;
@@ -375,7 +375,7 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  background: var(--theme-primary, #8b5cf6);
+  background: var(--theme-primary, var(--ob-accent));
   color: white;
   border-radius: 50%;
 }

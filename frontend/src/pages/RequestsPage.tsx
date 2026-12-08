@@ -204,19 +204,19 @@ export const RequestsPage = () => {
     <div className="p-6 max-w-7xl mx-auto">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Requests</h1>
-          <p className="text-sm text-gray-500 mt-1">Manage onboarding and offboarding requests</p>
+          <h1 className="text-2xl font-semibold text-[color:var(--ob-text)]">Requests</h1>
+          <p className="text-sm text-[color:var(--ob-text-muted)] mt-1">Manage onboarding and offboarding requests</p>
         </div>
         <div className="flex gap-3">
           <button
             onClick={() => { fetchRequests(); fetchCounts(); }}
-            className="flex items-center gap-2 px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+            className="flex items-center gap-2 px-3 py-2 bg-[color:var(--ob-surface-card)] border border-[color:var(--ob-border-strong)] rounded-lg text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] hover:bg-[color:var(--ob-surface-raised)]"
           >
             <RefreshCw size={16} />
           </button>
           <button
             onClick={() => setShowNewRequestModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700"
+            className="flex items-center gap-2 px-4 py-2 bg-[color:var(--ob-accent-hover)] text-white rounded-lg text-sm font-medium hover:bg-[color:rgb(var(--ob-accent-700))]"
           >
             <Plus size={16} />
             New Request
@@ -263,22 +263,22 @@ export const RequestsPage = () => {
       )}
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-gray-200 flex flex-col sm:flex-row gap-4">
+      <div className="bg-[color:var(--ob-surface-card)] rounded-xl border border-[color:var(--ob-border)] shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-[color:var(--ob-border)] flex flex-col sm:flex-row gap-4">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--ob-text-faint)]" size={20} />
             <input
               type="text"
               placeholder="Search by name or email..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+              className="w-full pl-10 pr-4 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)] focus:border-transparent"
             />
           </div>
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as RequestType | '')}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+            className="px-4 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)] focus:border-transparent"
           >
             <option value="">All Types</option>
             <option value="onboard">Onboarding</option>
@@ -289,34 +289,34 @@ export const RequestsPage = () => {
 
         {/* Table */}
         {loading ? (
-          <div className="p-12 text-center text-gray-500">
+          <div className="p-12 text-center text-[color:var(--ob-text-muted)]">
             <RefreshCw className="animate-spin mx-auto mb-4" size={32} />
             <p>Loading requests...</p>
           </div>
         ) : requests.length === 0 ? (
-          <div className="p-12 text-center text-gray-500">
-            <FileText className="mx-auto mb-4 text-gray-300" size={48} />
-            <p className="text-lg font-medium text-gray-900 mb-1">No requests found</p>
+          <div className="p-12 text-center text-[color:var(--ob-text-muted)]">
+            <FileText className="mx-auto mb-4 text-[color:var(--ob-text-faint)]" size={48} />
+            <p className="text-lg font-medium text-[color:var(--ob-text)] mb-1">No requests found</p>
             <p className="text-sm">Create a new request to get started</p>
           </div>
         ) : (
           <div className="responsive-table">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
+          <table className="min-w-full divide-y divide-[color:var(--ob-border)]">
+            <thead className="bg-[color:var(--ob-surface-raised)]">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[color:var(--ob-text-muted)] uppercase tracking-wider">
                   Person
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[color:var(--ob-text-muted)] uppercase tracking-wider">
                   Type
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[color:var(--ob-text-muted)] uppercase tracking-wider">
                   Status
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[color:var(--ob-text-muted)] uppercase tracking-wider">
                   Date
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-[color:var(--ob-text-muted)] uppercase tracking-wider">
                   Progress
                 </th>
                 <th className="relative px-6 py-3">
@@ -324,19 +324,19 @@ export const RequestsPage = () => {
                 </th>
               </tr>
             </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
+            <tbody className="bg-[color:var(--ob-surface-card)] divide-y divide-[color:var(--ob-border)]">
               {requests.map((request) => (
-                <tr key={request.id} className="hover:bg-gray-50">
+                <tr key={request.id} className="hover:bg-[color:var(--ob-surface-raised)]">
                   <td className="px-6 py-4 whitespace-nowrap" data-label="Person">
                     <div className="flex items-center">
-                      <div className="flex-shrink-0 h-10 w-10 bg-purple-100 rounded-full flex items-center justify-center text-purple-600 font-medium">
+                      <div className="flex-shrink-0 h-10 w-10 bg-[color:rgb(var(--ob-accent-bg-900))] rounded-full flex items-center justify-center text-[color:var(--ob-accent-hover)] font-medium">
                         {request.first_name[0]}{request.last_name[0]}
                       </div>
                       <div className="ml-4">
-                        <div className="text-sm font-medium text-gray-900">
+                        <div className="text-sm font-medium text-[color:var(--ob-text)]">
                           {request.first_name} {request.last_name}
                         </div>
-                        <div className="text-sm text-gray-500">{request.email}</div>
+                        <div className="text-sm text-[color:var(--ob-text-muted)]">{request.email}</div>
                       </div>
                     </div>
                   </td>
@@ -346,7 +346,7 @@ export const RequestsPage = () => {
                   <td className="px-6 py-4 whitespace-nowrap" data-label="Status">
                     <StatusBadge status={request.status} />
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500" data-label="Date">
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[color:var(--ob-text-muted)]" data-label="Date">
                     <div className="flex items-center gap-1">
                       <Calendar size={14} />
                       {request.start_date
@@ -355,26 +355,26 @@ export const RequestsPage = () => {
                           ? formatDateOnly(request.end_date)
                           : 'No date'}
                     </div>
-                    <div className="text-xs text-gray-400 mt-0.5">
+                    <div className="text-xs text-[color:var(--ob-text-faint)] mt-0.5">
                       Requested: {new Date(request.created_at).toLocaleDateString()}
                     </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap" data-label="Progress">
                     {request.tasks_total > 0 ? (
                       <div className="w-32">
-                        <div className="flex justify-between text-xs text-gray-500 mb-1">
+                        <div className="flex justify-between text-xs text-[color:var(--ob-text-muted)] mb-1">
                           <span>{request.tasks_completed}/{request.tasks_total} tasks</span>
                           <span>{getProgressPercentage(request)}%</span>
                         </div>
-                        <div className="w-full bg-gray-200 rounded-full h-1.5">
+                        <div className="w-full bg-[color:rgb(var(--ob-n-bg-700))] rounded-full h-1.5">
                           <div
-                            className="bg-purple-600 h-1.5 rounded-full transition-all"
+                            className="bg-[color:var(--ob-accent-hover)] h-1.5 rounded-full transition-all"
                             style={{ width: `${getProgressPercentage(request)}%` }}
                           />
                         </div>
                       </div>
                     ) : (
-                      <span className="text-sm text-gray-400">No tasks</span>
+                      <span className="text-sm text-[color:var(--ob-text-faint)]">No tasks</span>
                     )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium" data-label="">
@@ -383,13 +383,13 @@ export const RequestsPage = () => {
                         <>
                           <button
                             onClick={() => handleApprove(request.id)}
-                            className="px-3 py-1.5 bg-green-600 text-white rounded-md text-xs font-medium hover:bg-green-700"
+                            className="px-3 py-1.5 bg-[color:rgb(var(--ob-green-600))] text-white rounded-md text-xs font-medium hover:bg-[color:rgb(var(--ob-green-700))]"
                           >
                             Approve
                           </button>
                           <button
                             onClick={() => openRejectDialog(request.id)}
-                            className="px-3 py-1.5 bg-red-600 text-white rounded-md text-xs font-medium hover:bg-red-700"
+                            className="px-3 py-1.5 bg-[color:rgb(var(--ob-red-600))] text-white rounded-md text-xs font-medium hover:bg-[color:rgb(var(--ob-red-700))]"
                           >
                             Reject
                           </button>
@@ -397,14 +397,14 @@ export const RequestsPage = () => {
                       )}
                       <button
                         onClick={() => viewRequest(request)}
-                        className="p-1.5 text-gray-400 hover:text-gray-600 rounded"
+                        className="p-1.5 text-[color:var(--ob-text-faint)] hover:text-[color:var(--ob-text-muted)] rounded"
                       >
                         <Eye size={16} />
                       </button>
                       {!['completed', 'cancelled', 'rejected'].includes(request.status) && (
                         <button
                           onClick={() => handleCancel(request.id)}
-                          className="p-1.5 text-gray-400 hover:text-red-600 rounded"
+                          className="p-1.5 text-[color:var(--ob-text-faint)] hover:text-[color:rgb(var(--ob-red-600))] rounded"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -438,7 +438,7 @@ export const RequestsPage = () => {
           value={rejectReason}
           onChange={(e) => setRejectReason(e.target.value)}
           placeholder="Enter rejection reason..."
-          className="w-full p-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+          className="w-full p-3 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
           rows={3}
         />
       </ConfirmDialog>
@@ -489,24 +489,24 @@ const SummaryCard = ({
   onClick: () => void;
 }) => {
   const colors = {
-    yellow: 'bg-yellow-50 border-yellow-200 text-yellow-700',
-    blue: 'bg-blue-50 border-blue-200 text-blue-700',
-    green: 'bg-green-50 border-green-200 text-green-700',
-    gray: 'bg-gray-50 border-gray-200 text-gray-700',
+    yellow: 'bg-[color:rgb(var(--ob-yellow-bg-950))] border-[color:rgb(var(--ob-yellow-bd-800))] text-[color:rgb(var(--ob-yellow-tx-400))]',
+    blue: 'bg-[color:rgb(var(--ob-blue-bg-950))] border-[color:rgb(var(--ob-blue-bd-800))] text-[color:rgb(var(--ob-blue-tx-400))]',
+    green: 'bg-[color:rgb(var(--ob-green-bg-950))] border-[color:rgb(var(--ob-green-bd-800))] text-[color:rgb(var(--ob-green-tx-400))]',
+    gray: 'bg-[color:var(--ob-surface-raised)] border-[color:var(--ob-border)] text-[color:rgb(var(--ob-n-tx-300))]',
   };
 
   return (
     <button
       onClick={onClick}
       className={`p-4 rounded-xl border-2 text-left transition-all ${
-        active ? colors[color] : 'bg-white border-gray-200 hover:border-gray-300'
+        active ? colors[color] : 'bg-[color:var(--ob-surface-card)] border-[color:var(--ob-border)] hover:border-[color:var(--ob-border-strong)]'
       }`}
     >
       <div className="flex items-center gap-3">
-        <Icon size={20} className={active ? '' : 'text-gray-400'} />
+        <Icon size={20} className={active ? '' : 'text-[color:var(--ob-text-faint)]'} />
         <div>
           <div className="text-2xl font-semibold">{count}</div>
-          <div className="text-sm text-gray-500">{label}</div>
+          <div className="text-sm text-[color:var(--ob-text-muted)]">{label}</div>
         </div>
       </div>
     </button>
@@ -515,12 +515,12 @@ const SummaryCard = ({
 
 const StatusBadge = ({ status }: { status: RequestStatus }) => {
   const styles: Record<RequestStatus, string> = {
-    pending: 'bg-yellow-100 text-yellow-800',
-    approved: 'bg-blue-100 text-blue-800',
-    rejected: 'bg-red-100 text-red-800',
-    in_progress: 'bg-purple-100 text-purple-800',
-    completed: 'bg-green-100 text-green-800',
-    cancelled: 'bg-gray-100 text-gray-800',
+    pending: 'bg-[color:rgb(var(--ob-yellow-bg-900))] text-[color:rgb(var(--ob-yellow-tx-200))]',
+    approved: 'bg-[color:rgb(var(--ob-blue-bg-900))] text-[color:rgb(var(--ob-blue-tx-200))]',
+    rejected: 'bg-[color:rgb(var(--ob-red-bg-900))] text-[color:rgb(var(--ob-red-tx-200))]',
+    in_progress: 'bg-[color:rgb(var(--ob-accent-bg-900))] text-[color:rgb(var(--ob-accent-tx-200))]',
+    completed: 'bg-[color:rgb(var(--ob-green-bg-900))] text-[color:rgb(var(--ob-green-tx-200))]',
+    cancelled: 'bg-[color:var(--ob-surface-page)] text-[color:var(--ob-text)]',
   };
 
   const icons: Record<RequestStatus, typeof Clock> = {
@@ -544,9 +544,9 @@ const StatusBadge = ({ status }: { status: RequestStatus }) => {
 
 const TypeBadge = ({ type }: { type: RequestType }) => {
   const styles: Record<RequestType, string> = {
-    onboard: 'bg-green-100 text-green-800',
-    offboard: 'bg-orange-100 text-orange-800',
-    transfer: 'bg-blue-100 text-blue-800',
+    onboard: 'bg-[color:rgb(var(--ob-green-bg-900))] text-[color:rgb(var(--ob-green-tx-200))]',
+    offboard: 'bg-[color:rgb(var(--ob-orange-bg-900))] text-[color:rgb(var(--ob-orange-tx-200))]',
+    transfer: 'bg-[color:rgb(var(--ob-blue-bg-900))] text-[color:rgb(var(--ob-blue-tx-200))]',
   };
 
   return (
@@ -629,19 +629,19 @@ const NewRequestModal = ({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
-        <div className="p-6 border-b border-gray-200">
-          <h2 className="text-lg font-semibold text-gray-900">New Request</h2>
-          <p className="text-sm text-gray-500 mt-1">Create an onboarding or offboarding request</p>
+      <div className="bg-[color:var(--ob-surface-card)] rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
+        <div className="p-6 border-b border-[color:var(--ob-border)]">
+          <h2 className="text-lg font-semibold text-[color:var(--ob-text)]">New Request</h2>
+          <p className="text-sm text-[color:var(--ob-text-muted)] mt-1">Create an onboarding or offboarding request</p>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Request Type</label>
+            <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Request Type</label>
             <select
               value={formData.request_type}
               onChange={(e) => setFormData({ ...formData, request_type: e.target.value as RequestType })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
             >
               <option value="onboard">Onboarding (New Hire)</option>
               <option value="offboard">Offboarding (Departure)</option>
@@ -651,78 +651,78 @@ const NewRequestModal = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">First Name *</label>
+              <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">First Name *</label>
               <input
                 type="text"
                 required
                 value={formData.first_name}
                 onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Last Name *</label>
+              <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Last Name *</label>
               <input
                 type="text"
                 required
                 value={formData.last_name}
                 onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Work Email *</label>
+            <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Work Email *</label>
             <input
               type="email"
               required
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
               placeholder="will.be.created@company.com"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Personal Email</label>
+            <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Personal Email</label>
             <input
               type="email"
               value={formData.personal_email}
               onChange={(e) => setFormData({ ...formData, personal_email: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
               placeholder="For pre-start communications"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">
               {formData.request_type === 'offboard' ? 'Last Day' : 'Start Date'}
             </label>
             <input
               type="date"
               value={formData.start_date}
               onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Job Title</label>
+            <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Job Title</label>
             <input
               type="text"
               value={formData.job_title}
               onChange={(e) => setFormData({ ...formData, job_title: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
+            <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Department</label>
             <select
               value={formData.department_id}
               onChange={(e) => setFormData({ ...formData, department_id: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
             >
               <option value="">Select department...</option>
               {departments.map((dept) => (
@@ -732,11 +732,11 @@ const NewRequestModal = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Manager</label>
+            <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Manager</label>
             <select
               value={formData.manager_id}
               onChange={(e) => setFormData({ ...formData, manager_id: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
             >
               <option value="">Select manager...</option>
               {managers.map((mgr) => (
@@ -747,11 +747,11 @@ const NewRequestModal = ({
 
           {formData.request_type === 'onboard' && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Onboarding Template</label>
+              <label className="block text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] mb-1">Onboarding Template</label>
               <select
                 value={formData.template_id}
                 onChange={(e) => setFormData({ ...formData, template_id: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-[color:var(--ob-border-strong)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--ob-accent)]"
               >
                 <option value="">Select template...</option>
                 {templates.map((tpl) => (
@@ -761,18 +761,18 @@ const NewRequestModal = ({
             </div>
           )}
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+          <div className="flex justify-end gap-3 pt-4 border-t border-[color:var(--ob-border)]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+              className="px-4 py-2 bg-[color:var(--ob-surface-card)] border border-[color:var(--ob-border-strong)] rounded-lg text-sm font-medium text-[color:rgb(var(--ob-n-tx-300))] hover:bg-[color:var(--ob-surface-raised)]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 disabled:opacity-50"
+              className="px-4 py-2 bg-[color:var(--ob-accent-hover)] text-white rounded-lg text-sm font-medium hover:bg-[color:rgb(var(--ob-accent-700))] disabled:opacity-50"
             >
               {submitting ? 'Creating...' : 'Create Request'}
             </button>
@@ -832,22 +832,22 @@ const RequestDetailModal = ({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-        <div className="p-6 border-b border-gray-200 flex justify-between items-start">
+      <div className="bg-[color:var(--ob-surface-card)] rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="p-6 border-b border-[color:var(--ob-border)] flex justify-between items-start">
           <div>
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 bg-purple-100 rounded-full flex items-center justify-center text-purple-600 font-semibold text-lg">
+              <div className="h-12 w-12 bg-[color:rgb(var(--ob-accent-bg-900))] rounded-full flex items-center justify-center text-[color:var(--ob-accent-hover)] font-semibold text-lg">
                 {request.first_name[0]}{request.last_name[0]}
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-gray-900">
+                <h2 className="text-lg font-semibold text-[color:var(--ob-text)]">
                   {request.first_name} {request.last_name}
                 </h2>
-                <p className="text-sm text-gray-500">{request.email}</p>
+                <p className="text-sm text-[color:var(--ob-text-muted)]">{request.email}</p>
               </div>
             </div>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+          <button onClick={onClose} className="text-[color:var(--ob-text-faint)] hover:text-[color:var(--ob-text-muted)]">
             <XCircle size={24} />
           </button>
         </div>
@@ -856,50 +856,50 @@ const RequestDetailModal = ({
           {/* Request Info */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-xs text-gray-500 uppercase">Type</label>
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">Type</label>
               <div className="mt-1"><TypeBadge type={request.request_type} /></div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 uppercase">Status</label>
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">Status</label>
               <div className="mt-1"><StatusBadge status={request.status} /></div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 uppercase">
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">
                 {request.request_type === 'offboard' ? 'Last Day' : 'Start Date'}
               </label>
-              <div className="mt-1 text-sm text-gray-900">
+              <div className="mt-1 text-sm text-[color:var(--ob-text)]">
                 {request.start_date ? formatDateOnly(request.start_date) : 'Not set'}
               </div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 uppercase">Job Title</label>
-              <div className="mt-1 text-sm text-gray-900">{request.job_title || 'Not set'}</div>
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">Job Title</label>
+              <div className="mt-1 text-sm text-[color:var(--ob-text)]">{request.job_title || 'Not set'}</div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 uppercase">Department</label>
-              <div className="mt-1 text-sm text-gray-900">{request.department_name || 'Not set'}</div>
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">Department</label>
+              <div className="mt-1 text-sm text-[color:var(--ob-text)]">{request.department_name || 'Not set'}</div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 uppercase">Manager</label>
-              <div className="mt-1 text-sm text-gray-900">{request.manager_name || 'Not set'}</div>
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">Manager</label>
+              <div className="mt-1 text-sm text-[color:var(--ob-text)]">{request.manager_name || 'Not set'}</div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 uppercase">Requested By</label>
-              <div className="mt-1 text-sm text-gray-900">{request.requested_by_name || 'Unknown'}</div>
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">Requested By</label>
+              <div className="mt-1 text-sm text-[color:var(--ob-text)]">{request.requested_by_name || 'Unknown'}</div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 uppercase">Template</label>
-              <div className="mt-1 text-sm text-gray-900">{request.template_name || 'None'}</div>
+              <label className="text-xs text-[color:var(--ob-text-muted)] uppercase">Template</label>
+              <div className="mt-1 text-sm text-[color:var(--ob-text)]">{request.template_name || 'None'}</div>
             </div>
           </div>
 
           {request.rejection_reason && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+            <div className="bg-[color:rgb(var(--ob-red-bg-950))] border border-[color:rgb(var(--ob-red-bd-800))] rounded-lg p-4">
               <div className="flex items-start gap-3">
-                <AlertCircle className="text-red-500 flex-shrink-0 mt-0.5" size={20} />
+                <AlertCircle className="text-[color:rgb(var(--ob-red-500))] flex-shrink-0 mt-0.5" size={20} />
                 <div>
-                  <p className="text-sm font-medium text-red-800">Rejection Reason</p>
-                  <p className="text-sm text-red-700 mt-1">{request.rejection_reason}</p>
+                  <p className="text-sm font-medium text-[color:rgb(var(--ob-red-tx-200))]">Rejection Reason</p>
+                  <p className="text-sm text-[color:rgb(var(--ob-red-tx-400))] mt-1">{request.rejection_reason}</p>
                 </div>
               </div>
             </div>
@@ -907,19 +907,19 @@ const RequestDetailModal = ({
 
           {/* Tasks */}
           <div>
-            <h3 className="text-sm font-semibold text-gray-900 mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-[color:var(--ob-text)] mb-3 flex items-center justify-between">
               <span>Tasks ({tasks.length})</span>
               {request.tasks_total > 0 && (
-                <span className="text-xs font-normal text-gray-500">
+                <span className="text-xs font-normal text-[color:var(--ob-text-muted)]">
                   {request.tasks_completed}/{request.tasks_total} completed
                 </span>
               )}
             </h3>
 
             {loadingTasks ? (
-              <div className="text-center py-4 text-gray-500">Loading tasks...</div>
+              <div className="text-center py-4 text-[color:var(--ob-text-muted)]">Loading tasks...</div>
             ) : tasks.length === 0 ? (
-              <div className="text-center py-4 text-gray-500 bg-gray-50 rounded-lg">
+              <div className="text-center py-4 text-[color:var(--ob-text-muted)] bg-[color:var(--ob-surface-raised)] rounded-lg">
                 No tasks generated yet
               </div>
             ) : (
@@ -929,24 +929,24 @@ const RequestDetailModal = ({
                     key={task.id}
                     className={`p-3 rounded-lg border ${
                       task.status === 'completed'
-                        ? 'bg-green-50 border-green-200'
+                        ? 'bg-[color:rgb(var(--ob-green-bg-950))] border-[color:rgb(var(--ob-green-bd-800))]'
                         : task.status === 'skipped'
-                          ? 'bg-gray-50 border-gray-200'
-                          : 'bg-white border-gray-200'
+                          ? 'bg-[color:var(--ob-surface-raised)] border-[color:var(--ob-border)]'
+                          : 'bg-[color:var(--ob-surface-card)] border-[color:var(--ob-border)]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         {task.status === 'completed' ? (
-                          <CheckCircle className="text-green-500" size={16} />
+                          <CheckCircle className="text-[color:rgb(var(--ob-green-500))]" size={16} />
                         ) : task.status === 'skipped' ? (
-                          <XCircle className="text-gray-400" size={16} />
+                          <XCircle className="text-[color:var(--ob-text-faint)]" size={16} />
                         ) : (
-                          <Clock className="text-gray-400" size={16} />
+                          <Clock className="text-[color:var(--ob-text-faint)]" size={16} />
                         )}
                         <div>
-                          <div className="text-sm font-medium text-gray-900">{task.title}</div>
-                          <div className="text-xs text-gray-500 flex items-center gap-2">
+                          <div className="text-sm font-medium text-[color:var(--ob-text)]">{task.title}</div>
+                          <div className="text-xs text-[color:var(--ob-text-muted)] flex items-center gap-2">
                             <span className="capitalize">{task.assignee_type}</span>
                             {task.due_date && (
                               <>
@@ -960,7 +960,7 @@ const RequestDetailModal = ({
                       {task.status === 'pending' && (
                         <button
                           onClick={() => handleCompleteTask(task.id)}
-                          className="px-3 py-1 bg-purple-600 text-white rounded text-xs font-medium hover:bg-purple-700"
+                          className="px-3 py-1 bg-[color:var(--ob-accent-hover)] text-white rounded text-xs font-medium hover:bg-[color:rgb(var(--ob-accent-700))]"
                         >
                           Complete
                         </button>
@@ -973,10 +973,10 @@ const RequestDetailModal = ({
           </div>
         </div>
 
-        <div className="p-6 border-t border-gray-200">
+        <div className="p-6 border-t border-[color:var(--ob-border)]">
           <button
             onClick={onClose}
-            className="w-full px-4 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-200"
+            className="w-full px-4 py-2 bg-[color:var(--ob-surface-page)] text-[color:rgb(var(--ob-n-tx-300))] rounded-lg text-sm font-medium hover:bg-[color:rgb(var(--ob-n-bg-700))]"
           >
             Close
           </button>

@@ -41,7 +41,7 @@
 .field-drift-head h3 { margin: 0; font-size: 16px; }
 .field-drift-close { background: none; border: 0; cursor: pointer; color: var(--color-text-secondary); }
 .field-drift-intro { margin: 8px 0 12px; font-size: 12.5px; color: var(--color-text-secondary); }
-.field-drift-error { margin: 0 0 10px; color: #b91c1c; font-size: 12.5px; }
+.field-drift-error { margin: 0 0 10px; color: rgb(var(--ob-red-tx-400)); font-size: 12.5px; }
 .field-drift-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .field-drift-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
 .field-drift-table td { padding: 8px; border-bottom: 1px solid var(--color-border); vertical-align: top; }
