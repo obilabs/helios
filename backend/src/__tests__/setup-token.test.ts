@@ -12,7 +12,10 @@ import { join } from 'path';
 // ---- mocks for the route test (registered before dynamic imports) ----
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({
+  // The real inTransaction runs the work on one connection; here the work just runs.
+  db: { query: mockQuery, inTransaction: (work: () => Promise<unknown>) => work() },
+}));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));

@@ -5,6 +5,8 @@ const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
     query: mockQuery,
+    // The real one runs the work on one connection; here the work just runs.
+    inTransaction: (work: () => Promise<unknown>) => work(),
   },
 }));
 
@@ -399,12 +401,10 @@ describe('MediaAssetStorageService', () => {
         ],
       });
 
-      // Mock transaction queries
-      mockQuery.mockResolvedValueOnce({ rows: [] }); // BEGIN
+      // The statements inside the transaction
       mockQuery.mockResolvedValueOnce({ rows: [] }); // INSERT settings
       mockQuery.mockResolvedValueOnce({ rows: [] }); // UPDATE folder 1
       mockQuery.mockResolvedValueOnce({ rows: [] }); // UPDATE folder 2
-      mockQuery.mockResolvedValueOnce({ rows: [] }); // COMMIT
 
       const result = await service.setupStorage(testOrgId, 'google_drive');
 
