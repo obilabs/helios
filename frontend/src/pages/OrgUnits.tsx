@@ -4,6 +4,7 @@ import { Building2, MapPin, User, FolderTree, Pencil, Check, AlertTriangle, File
 import { useEntityLabels } from '../contexts/LabelsContext';
 import { ENTITIES } from '../config/entities';
 import './Pages.css';
+import { errorText } from '../lib/errorText';
 
 interface OrgUnit {
   id: string;
@@ -98,7 +99,7 @@ export function OrgUnits({ organizationId, customLabel }: OrgUnitsProps) {
       if (result.success) {
         await fetchOrgUnits();
       } else {
-        setSyncError(result.error || 'Failed to sync organizational units');
+        setSyncError(errorText(result.error, 'Failed to sync organizational units'));
       }
     } catch (error: any) {
       console.error('Sync failed:', error);

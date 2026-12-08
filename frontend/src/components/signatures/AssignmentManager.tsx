@@ -24,6 +24,7 @@ import {
 import { authFetch } from '../../config/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './AssignmentManager.css';
+import { errorText } from '../../lib/errorText';
 
 type AssignmentType = 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization';
 
@@ -147,7 +148,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
       if (data.success) {
         setAssignments(data.data || []);
       } else {
-        setError(data.error || 'Failed to fetch assignments');
+        setError(errorText(data.error, 'Failed to fetch assignments'));
       }
     } catch (err) {
       console.error('Error fetching assignments:', err);
@@ -261,7 +262,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
         fetchAssignments();
         onAssignmentChange?.();
       } else {
-        setError(data.error || 'Failed to create assignment');
+        setError(errorText(data.error, 'Failed to create assignment'));
       }
     } catch (err) {
       console.error('Error creating assignment:', err);
@@ -287,7 +288,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
         fetchAssignments();
         onAssignmentChange?.();
       } else {
-        setError(data.error || 'Failed to delete assignment');
+        setError(errorText(data.error, 'Failed to delete assignment'));
       }
     } catch (err) {
       console.error('Error deleting assignment:', err);

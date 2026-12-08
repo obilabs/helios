@@ -3,6 +3,7 @@ import { RefreshCw, UserPlus, X, Mail, AlertTriangle } from 'lucide-react';
 import { authFetch, apiPath } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Delegations.css';
+import { errorText } from '../lib/errorText';
 
 /**
  * Org-wide Gmail delegation overview: which mailboxes have delegates (who can
@@ -52,7 +53,7 @@ export default function Delegations() {
         body: JSON.stringify({ mailbox: mailbox.trim(), delegateEmail: delegateEmail.trim() }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || 'Failed to add delegate');
+      if (!res.ok || !json.success) throw new Error(errorText(json.error, 'Failed to add delegate'));
       setMailbox('');
       setDelegateEmail('');
       await load();
@@ -80,7 +81,7 @@ export default function Delegations() {
         body: JSON.stringify({ mailbox: mb, delegateEmail: del }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || 'Failed to remove delegate');
+      if (!res.ok || !json.success) throw new Error(errorText(json.error, 'Failed to remove delegate'));
       await load();
     } catch (e: any) {
       setError(e.message);

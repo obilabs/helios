@@ -1,0 +1,88 @@
+/**
+ * The Users export holds the people the list shows for the same tab.
+ *
+ * With no status (the All tab) the list leaves deleted people out, and the
+ * export did not: a file of 47 rows for a list of 10. "Pending" also meant one
+ * status in the export and three in the list.
+ */
+import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import express, { Express } from 'express';
+import request from 'supertest';
+
+const ORG_ID = 'org-1';
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[] }>>();
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.unstable_mockModule('../middleware/auth.js', () => ({
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: ORG_ID };
+    next();
+  },
+  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  optionalAuth: (_req: any, _res: any, next: any) => next(),
+}));
+jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
+jest.unstable_mockModule('../services/password-setup.service.js', () => ({ PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => ({ state: 'sent', queueId: 'q' })) } }));
+jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
+
+const { default: organizationRouter } = await import('../routes/organization.routes.js');
+
+function app(): Express {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/v1/organization', organizationRouter);
+  return a;
+}
+
+const flat = (sql: string) => sql.replace(/\s+/g, ' ').trim();
+
+/** The export's SELECT and its parameters. */
+function exportCall(): [string, unknown[] | undefined] {
+  const call = mockQuery.mock.calls.find(([text]) => /FROM organization_users\s+WHERE organization_id = \$1/.test(text));
+  if (!call) throw new Error('the export did not query organization_users');
+  return [flat(call[0]), call[1]];
+}
+
+beforeEach(() => {
+  mockQuery.mockReset().mockResolvedValue({ rows: [] });
+});
+
+describe('GET /organization/users/export', () => {
+  it('leaves deleted people out when no status is chosen (the All tab)', async () => {
+    const res = await request(app()).get('/api/v1/organization/users/export?userType=staff&format=json');
+    expect(res.status).toBe(200);
+    const [sql, params] = exportCall();
+    expect(sql).toContain("AND (status IS NULL OR status != 'deleted')");
+    expect(params).toEqual([ORG_ID]);
+  });
+
+  it('does the same for status=all', async () => {
+    await request(app()).get('/api/v1/organization/users/export?userType=staff&format=csv&status=all');
+    expect(exportCall()[0]).toContain("AND (status IS NULL OR status != 'deleted')");
+  });
+
+  it('exports deleted people from the Deleted tab', async () => {
+    await request(app()).get('/api/v1/organization/users/export?userType=staff&format=csv&status=deleted');
+    const [sql, params] = exportCall();
+    expect(sql).toContain('AND status = $2');
+    expect(sql).not.toContain("!= 'deleted'");
+    expect(params).toEqual([ORG_ID, 'deleted']);
+  });
+
+  it('pending means the same three statuses as in the list', async () => {
+    await request(app()).get('/api/v1/organization/users/export?userType=staff&format=csv&status=pending');
+    const [sql, params] = exportCall();
+    expect(sql).toContain("AND status IN ('staged', 'invited', 'pending')");
+    expect(params).toEqual([ORG_ID]);
+  });
+
+  it('keeps the status parameter after the user type for guests', async () => {
+    await request(app()).get('/api/v1/organization/users/export?userType=guests&format=csv&status=active');
+    const [sql, params] = exportCall();
+    expect(sql).toContain('AND user_type = $2');
+    expect(sql).toContain('AND status = $3');
+    expect(params).toEqual([ORG_ID, 'guest', 'active']);
+  });
+});

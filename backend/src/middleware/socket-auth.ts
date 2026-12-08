@@ -4,7 +4,7 @@ import type { IncomingHttpHeaders } from 'http';
 import { db } from '../database/connection.js';
 import { userFromSessionHeaders } from './auth.js';
 import { CSRF_COOKIE, verifyCsrfToken } from './csrf.js';
-import { mayHaveSession, requestAccess } from '../lib/session-gate.js';
+import { mayHaveSession, requestAccess, roleForRequest } from '../lib/session-gate.js';
 
 export interface SocketUser {
   id: string;
@@ -95,9 +95,12 @@ export async function authenticateSocketHandshake(handshake: SocketHandshake): P
   // The same per-request gate as the API: a person who may no longer have a
   // session (suspended, blocked, deleted, deactivated) or who must still
   // choose their own password gets no socket. A failed lookup refuses.
+  let role = session.role;
   try {
     const access = await requestAccess(session.userId);
     if (!access.allowed || access.mustChangePassword) return null;
+    // A person who is no longer an administrator does not connect as one.
+    role = roleForRequest(session.role, access);
   } catch {
     return null;
   }
@@ -106,6 +109,6 @@ export async function authenticateSocketHandshake(handshake: SocketHandshake): P
     id: session.userId,
     email: session.email,
     organizationId: session.organizationId,
-    role: session.role,
+    role,
   };
 }

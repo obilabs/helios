@@ -54,7 +54,7 @@ beforeEach(() => {
   changeLib.clearPasswordChangeCacheForTests();
   flag = false;
   mockQuery.mockImplementation(async (text: string, params: unknown[] = []) => {
-    if (text.includes('must_change_password FROM organization_users')) {
+    if (text.includes('must_change_password, role FROM organization_users')) {
       return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: flag }] };
     }
     if (text.includes('SET must_change_password')) { flag = params[1] as boolean; return { rows: [] }; }

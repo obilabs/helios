@@ -1,3 +1,4 @@
+import { errorText } from '../lib/errorText';
 import React from 'react';
 import { WIDGET_REGISTRY, type WidgetId } from '../config/widgets';
 import type { MetricCardSize, MetricState } from '../components/MetricCard';
@@ -327,7 +328,7 @@ export const getWidgetData = (
       value: errors.length,
       label: errors.length === 1 ? 'failed sync' : 'failed syncs',
       footer: errors.length > 0
-        ? `${names.join(' and ')}: ${errors[0].error || 'last sync failed'}`.slice(0, 120)
+        ? `${names.join(' and ')}: ${errorText(errors[0].error, 'last sync failed')}`.slice(0, 120)
         : 'Last syncs succeeded',
       state: errors.length > 0 ? 'error' : 'success',
     };

@@ -4,6 +4,7 @@ import { authFetch } from '../../config/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './MasterDataSection.css';
 import { useToast } from '../../contexts/ToastContext';
+import { errorText } from '../../lib/errorText';
 
 interface MasterDataSectionProps {
   organizationId: string;
@@ -352,7 +353,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
       if (data.success) {
         fetchData();
       } else {
-        showError(data.error || 'Failed to delete');
+        showError(errorText(data.error, 'Failed to delete'));
       }
     } catch (error) {
       console.error('Delete failed:', error);
@@ -464,7 +465,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         closeModal();
         fetchData();
       } else {
-        setModalError(data.error || 'Failed to save department');
+        setModalError(errorText(data.error, 'Failed to save department'));
       }
     } catch (error: any) {
       setModalError(error.message || 'Failed to save department');
@@ -510,7 +511,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         closeModal();
         fetchData();
       } else {
-        setModalError(data.error || 'Failed to save location');
+        setModalError(errorText(data.error, 'Failed to save location'));
       }
     } catch (error: any) {
       setModalError(error.message || 'Failed to save location');
@@ -550,7 +551,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         closeModal();
         fetchData();
       } else {
-        setModalError(data.error || 'Failed to save cost center');
+        setModalError(errorText(data.error, 'Failed to save cost center'));
       }
     } catch (error: any) {
       setModalError(error.message || 'Failed to save cost center');

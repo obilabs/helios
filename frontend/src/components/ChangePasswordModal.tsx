@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { Key } from 'lucide-react';
 import { authFetch } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
+import { errorText } from '../lib/errorText';
 
 interface Props {
   open: boolean;
@@ -69,7 +70,7 @@ export function ChangePasswordModal({ open, onClose, required = false, onChanged
         if (required) onChanged?.();
         else onClose();
       } else {
-        showError(data.error || 'Failed to change password');
+        showError(errorText(data.error, 'Failed to change password'));
       }
     } catch (err: any) {
       showError(`Error: ${err.message}`);

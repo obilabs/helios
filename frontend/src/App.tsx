@@ -78,6 +78,7 @@ import { FeatureNotEnabled } from './components/FeatureNotEnabled'
 import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
+import { errorText } from './lib/errorText';
 
 // Loading fallback for lazy-loaded components
 const PageLoader = () => (
@@ -575,7 +576,7 @@ function AppContent() {
         setStats(data.data);
         setStatsError(null);
       } else {
-        setStatsError(data.error || 'Failed to load dashboard stats');
+        setStatsError(errorText(data.error, 'Failed to load dashboard stats'));
       }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -1619,7 +1620,7 @@ function AppContent() {
           )}
 
           {currentPage === 'my-profile' && (
-            <MyProfile organizationId={config?.organizationId || ''} />
+            <MyProfile organizationId={config?.organizationId || ''} isAdmin={isAdminUser} />
           )}
 
           {currentPage === 'people' && (

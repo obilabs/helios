@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import './UserSyncStatusTable.css';
+import { errorText } from '../../lib/errorText';
 
 type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipped';
 type AssignmentSource = 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization' | null;
@@ -108,7 +109,7 @@ const UserSyncStatusTable: React.FC<UserSyncStatusTableProps> = ({
         setUsers(data.data.users || []);
         setTotal(data.data.total || 0);
       } else {
-        setError(data.error || 'Failed to fetch users');
+        setError(errorText(data.error, 'Failed to fetch users'));
       }
     } catch (err) {
       console.error('Error fetching user sync statuses:', err);
@@ -144,7 +145,7 @@ const UserSyncStatusTable: React.FC<UserSyncStatusTableProps> = ({
         await fetchUsers();
         onSyncComplete?.();
       } else {
-        setError(data.error || 'Sync failed');
+        setError(errorText(data.error, 'Sync failed'));
       }
     } catch (err) {
       console.error('Error syncing user:', err);

@@ -3,6 +3,7 @@ import { Copy, Check, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import { grantStatusText, isOff, permissionSummary, shortScope, type PermissionStatus } from './googlePermissions';
 import './GooglePermissions.css';
+import { errorText } from '../../lib/errorText';
 
 const DWD_URL = 'https://admin.google.com/ac/owl/domainwidedelegation';
 
@@ -22,7 +23,7 @@ export function GooglePermissionsPanel() {
       const res = await authFetch('/api/v1/google-workspace/permissions');
       const body = await res.json();
       if (res.ok && body.success) { setStatus(body.data); setError(null); }
-      else setError(body.error || 'Could not load the permissions');
+      else setError(errorText(body.error, 'Could not load the permissions'));
     } catch {
       setError('Could not load the permissions');
     }
@@ -36,7 +37,7 @@ export function GooglePermissionsPanel() {
       const res = await authFetch('/api/v1/google-workspace/permissions/check', { method: 'POST' });
       const body = await res.json();
       if (res.ok && body.success) { setStatus(body.data); setError(null); }
-      else setError(body.error || 'The check did not run');
+      else setError(errorText(body.error, 'The check did not run'));
     } catch {
       setError('The check did not run');
     } finally {

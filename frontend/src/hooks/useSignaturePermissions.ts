@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { authFetch } from '../config/api';
+import { errorText } from '../lib/errorText';
 
 export type PermissionLevel = 'admin' | 'designer' | 'campaign_manager' | 'helpdesk' | 'viewer';
 
@@ -83,7 +84,7 @@ export function useSignaturePermissions(): UseSignaturePermissionsResult {
           error: null,
         });
       } else {
-        throw new Error(data.error || 'Failed to fetch permissions');
+        throw new Error(errorText(data.error, 'Failed to fetch permissions'));
       }
     } catch (err) {
       setState(s => ({

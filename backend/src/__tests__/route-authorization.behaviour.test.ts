@@ -15,7 +15,7 @@ import jwt from 'jsonwebtoken';
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async (text) =>
   // The auth middleware's per-request check: every caller is an active person.
-  String(text).includes('must_change_password FROM organization_users')
+  String(text).includes('must_change_password, role FROM organization_users')
     ? { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }] }
     : { rows: [] },
 );

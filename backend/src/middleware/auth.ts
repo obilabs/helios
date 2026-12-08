@@ -1,5 +1,5 @@
 import { allowedWhileChangeRequired, PASSWORD_CHANGE_HEADER, PASSWORD_CHANGE_CODE } from '../lib/password-change-required.js';
-import { requestAccess } from '../lib/session-gate.js';
+import { requestAccess, roleForRequest } from '../lib/session-gate.js';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { logger } from '../utils/logger.js';
@@ -106,6 +106,15 @@ function userFromBearerToken(req: Request): AuthenticatedUser | null {
   }
 }
 
+/** Lower the carried role to the database's when the person is no longer an administrator. */
+function applyCurrentRole(user: AuthenticatedUser, access: { role: string | null }): void {
+  const role = roleForRequest(user.role, access);
+  if (role !== user.role) {
+    user.role = role;
+    user.isAdmin = isAdminRole(role);
+  }
+}
+
 /** The answer to a request that carries no valid sign-in. */
 function refuseUnauthenticated(res: Response) {
   return res.status(401).json({
@@ -125,6 +134,8 @@ function refuseUnauthenticated(res: Response) {
  *    the same answer as a request that is not signed in: the cookie's cache
  *    and a bearer token both outlive that change.
  * 2. D-084 (1): an admin-set password must be changed before anything else.
+ * 3. A person who is no longer an administrator does not act as one: the
+ *    cookie and the token carry the role from sign-in (roleForRequest).
  */
 async function passesAccountChecks(req: Request, res: Response, user: AuthenticatedUser): Promise<boolean> {
   const access = await requestAccess(user.userId);
@@ -133,6 +144,7 @@ async function passesAccountChecks(req: Request, res: Response, user: Authentica
     refuseUnauthenticated(res);
     return false;
   }
+  applyCurrentRole(user, access);
   if (access.mustChangePassword && !allowedWhileChangeRequired(req.method, req.originalUrl)) {
     res.setHeader(PASSWORD_CHANGE_HEADER, '1');
     res.status(403).json({
@@ -280,8 +292,9 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
   const user = userFromBearerToken(req) ?? (await getUserFromSession(req));
   // A person who may no longer have a session is treated as signed out. A
   // failed lookup means the same here: this middleware never refuses.
-  const allowed = user ? await requestAccess(user.userId).then((a) => a.allowed, () => false) : false;
-  if (user && allowed) {
+  const access = user ? await requestAccess(user.userId).catch((): null => null) : null;
+  if (user && access?.allowed) {
+    applyCurrentRole(user, access);
     req.user = user;
   }
 

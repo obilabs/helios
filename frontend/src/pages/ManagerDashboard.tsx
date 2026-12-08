@@ -20,6 +20,7 @@ import {
 import { API_URL } from '../config/api';
 import './ManagerDashboard.css';
 import { formatDateOnly, isPastDateOnly, daysUntilDateOnly } from '../utils/dateOnly';
+import { errorText } from '../lib/errorText';
 
 // Types
 interface TeamOnboarding {
@@ -98,7 +99,7 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
       if (result.success) {
         setData(result.data);
       } else {
-        throw new Error(result.error || 'Failed to load dashboard');
+        throw new Error(errorText(result.error, 'Failed to load dashboard'));
       }
     } catch (err: any) {
       setError(err.message);

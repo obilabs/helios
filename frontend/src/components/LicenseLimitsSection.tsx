@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { authFetch } from '../config/api';
+import { errorText } from '../lib/errorText';
 
 /**
  * Per-platform "available licenses" configuration. The dashboard uses these to
@@ -47,7 +48,7 @@ export function LicenseLimitsSection() {
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || 'Failed to save license limits');
+      if (!res.ok || !json.success) throw new Error(errorText(json.error, 'Failed to save license limits'));
       setGoogle(json.data.google != null ? String(json.data.google) : '');
       setMicrosoft(json.data.microsoft != null ? String(json.data.microsoft) : '');
       setSaved(true);

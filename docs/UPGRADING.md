@@ -712,3 +712,40 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **Google client libraries updated** to their current majors.
 - **Upload handling, mail sending and routing libraries updated** to their
   current majors. No configuration change.
+- **My Profile > Fun Facts & Interests: the three Add buttons work.** Adding a
+  fun fact, an interest or an "ask me about" topic failed every time.
+  Migration 129 relaxes one unused required column and adds two unique indexes
+  (one row per person per interest, and per topic). Nothing to do.
+- **A refused request no longer replaces the whole app with "Something went
+  wrong".** Several screens put the server's error on the page as it came;
+  when the error was the `{ code, message }` form the page could not draw it.
+  They now show its message. Seen at Person panel > Reveal Initial Password
+  when none is stored.
+- **Users page.** Advanced Filters (department, role, created, last sign-in,
+  where the account lives) now filter the list. The export holds the people
+  the list shows for the same tab: deleted people are exported only from the
+  Deleted tab, where before the All tab's file included them. The Actions
+  menu's Activate / Suspend / Delete Selected items, which only showed a
+  warning, are gone: tick rows and use the bar above the table. The Guests and
+  Contacts tabs no longer offer "Add Guest" / "Add Contact", which opened the
+  staff forms and created a member of staff; both are filed by the directory
+  sync. The row menu offers Offboard only for a person with a Google account.
+- **Settings > Organization has no "Upload Logo".** The button was connected
+  to nothing; Helios does not store a logo.
+- **Settings > Roles & Admins shows the three built-in roles with their
+  counts.** The former "Role Management" block looked like an editor, but its
+  permission tags were enforced by nothing and Create Role and Assign Users
+  did nothing. Administrators are granted and removed in the section above,
+  as before.
+- **Signature campaigns list.** A campaign now lists with its template, how
+  many assignments it has, its dates and how many people it has reached,
+  where before those read blank, "Invalid Date" and 0/0. The buttons match
+  what the server supports: Launch a draft, Pause, Resume, Cancel campaign,
+  and Delete (not while a campaign is active). The status filter lists Draft,
+  Scheduled, Active, Paused, Completed and Cancelled.
+- **My Profile > Change Photo, for a person who is not an administrator.** The
+  picker no longer offers Upload, which the server refuses for them; it says
+  that an administrator adds files and lets them choose from what is there.
+- **Removing someone as an administrator applies to sessions they already have
+  open**, from their next request, instead of when the session is next
+  refreshed.

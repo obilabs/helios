@@ -3,6 +3,7 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { authFetch } from '../config/api';
 import { PlatformIcon } from './ui/PlatformIcon';
 import './SyncStatusIndicator.css';
+import { errorText } from '../lib/errorText';
 
 interface PlatformSync {
   lastSync: string | null;
@@ -148,7 +149,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
           const d2 = await r2.json().catch(() => ({}));
           const ms = d2?.data?.microsoft;
           if (d2?.success) setStatus(d2.data);
-          if (ms?.state === 'failed') { setError(ms.error || 'Microsoft 365 sync failed'); return; }
+          if (ms?.state === 'failed') { setError(errorText(ms.error, 'Microsoft 365 sync failed')); return; }
           if (ms?.lastSync && ms.lastSync !== before) return;
         }
         setError('The sync has not finished after a minute. It may still be running; check back shortly.');

@@ -4,6 +4,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authFetch } from '../../config/api';
+import { errorText } from '../../lib/errorText';
 
 export interface ScheduledAction {
   id: string;
@@ -71,7 +72,7 @@ async function fetchScheduledActions(filters: ScheduledActionsFilters): Promise<
 
   const data = await response.json();
   if (!data.success) {
-    throw new Error(data.error || 'Failed to fetch scheduled actions');
+    throw new Error(errorText(data.error, 'Failed to fetch scheduled actions'));
   }
 
   return data.data || [];

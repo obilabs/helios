@@ -1,3 +1,4 @@
+import { errorText } from '../lib/errorText';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { authFetch } from '../config/api';
@@ -59,7 +60,7 @@ export function FieldDriftPanel({ isAdmin }: { isAdmin: boolean }) {
         body: JSON.stringify({ keep }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) setError(data.error || `Could not resolve (${res.status})`);
+      if (!res.ok || !data.success) setError(errorText(data.error, `Could not resolve (${res.status})`));
       await load();
     } finally {
       setBusy(null);

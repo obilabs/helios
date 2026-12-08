@@ -34,6 +34,7 @@ import './UserOffboarding.css';
 import { formatDateOnly } from '../utils/dateOnly';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
 import { readOffboardAnswer, type OffboardRun } from '../lib/offboardOutcome';
+import { errorText } from '../lib/errorText';
 
 interface User {
   id: string;
@@ -293,6 +294,12 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         if (preselectedUserId) {
           const user = (data.data || []).find((u: User) => u.id === preselectedUserId);
           setSelectedUser(user || null);
+          if (!user) {
+            setCurrentStep(1);
+            // Reached with a person the list does not hold. Say so, rather
+            // than open on step one with nobody selected and no reason.
+            setError('That person is not in the list below. Offboarding covers people with a Google account; a person who exists only in Helios can be suspended or deleted from the Users page.');
+          }
         }
       }
 
@@ -408,7 +415,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
 
           if (!reassignResponse.ok) {
             const data = await reassignResponse.json();
-            throw new Error(data.error || 'Failed to reassign direct reports');
+            throw new Error(errorText(data.error, 'Failed to reassign direct reports'));
           }
         }
       }
@@ -443,7 +450,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to initiate offboarding');
+        throw new Error(errorText(data.error, 'Failed to initiate offboarding'));
       }
 
       // The route answers 207 (still "ok" to fetch) when some steps failed.

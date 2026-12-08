@@ -4,6 +4,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authFetch } from '../../config/api';
+import { errorText } from '../../lib/errorText';
 
 export interface Group {
   id: string;
@@ -40,7 +41,7 @@ async function fetchGroups(): Promise<Group[]> {
       throw new Error('Session expired. Please log in again.');
     }
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to load groups');
+    throw new Error(errorText(errorData.error, 'Failed to load groups'));
   }
 
   const result = await response.json();
@@ -100,7 +101,7 @@ async function createGroup(data: CreateGroupData): Promise<Group> {
   const result = await response.json();
 
   if (!result.success) {
-    throw new Error(result.error || 'Failed to create group');
+    throw new Error(errorText(result.error, 'Failed to create group'));
   }
 
   return result.data;
@@ -119,7 +120,7 @@ async function syncGroups(organizationId: string): Promise<void> {
   const result = await response.json();
 
   if (!result.success) {
-    throw new Error(result.error || 'Failed to sync groups');
+    throw new Error(errorText(result.error, 'Failed to sync groups'));
   }
 }
 
@@ -132,7 +133,7 @@ async function deleteGroup(groupId: string): Promise<void> {
   const result = await response.json();
 
   if (!result.success) {
-    throw new Error(result.error || 'Failed to delete group');
+    throw new Error(errorText(result.error, 'Failed to delete group'));
   }
 }
 
@@ -220,7 +221,7 @@ async function createHeliosGroup(data: CreateHeliosGroupData): Promise<{ id: str
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.success || !result.data?.id) {
-    throw new Error(result.error?.message || result.error || 'Failed to create group');
+    throw new Error(result.error?.message || errorText(result.error, 'Failed to create group'));
   }
   return result.data;
 }
@@ -264,7 +265,7 @@ async function createMicrosoftGroup(data: CreateMicrosoftGroupData): Promise<any
     // while google routes return a plain string — handle both. This surfaces the
     // capability-guard message (distribution/dynamic/role-assignable /"Microsoft
     // 365 not configured") instead of "[object Object]".
-    throw new Error(result.error?.message || result.error || 'Failed to create Microsoft 365 group');
+    throw new Error(result.error?.message || errorText(result.error, 'Failed to create Microsoft 365 group'));
   }
   return result.data;
 }

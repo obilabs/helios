@@ -28,6 +28,7 @@ import {
 import './OffboardingTemplates.css';
 import { authFetch } from '../config/api';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
+import { errorText } from '../lib/errorText';
 
 type DriveAction = 'transfer_manager' | 'transfer_user' | 'archive' | 'keep' | 'delete';
 type EmailAction = 'forward_manager' | 'forward_user' | 'auto_reply' | 'archive' | 'keep';
@@ -104,7 +105,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
       if (data.success) {
         setTemplates(data.data || []);
       } else {
-        throw new Error(data.error || 'Failed to fetch templates');
+        throw new Error(errorText(data.error, 'Failed to fetch templates'));
       }
     } catch (err: any) {
       console.error('Error fetching templates:', err);

@@ -3,6 +3,7 @@ import { Shield, Fingerprint, Loader2, LogIn } from 'lucide-react';
 import { signInWithEmail, getSession, verify2FACode, signInWithPasskey, isPasskeySupported, signInWithGoogle } from '../lib/auth-client';
 import { googleRefusalText, googleStartAddress } from '../lib/googleSignIn';
 import './LoginPage.css';
+import { errorText } from '../lib/errorText';
 
 interface LoginPageProps {
   onLoginSuccess: (organizationData: any) => void;
@@ -54,7 +55,7 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
     setError(null);
     const r = await signInWithGoogle();
     if (!r.success) {
-      setError(r.error || 'Google sign-in could not start');
+      setError(errorText(r.error, 'Google sign-in could not start'));
       setGoogleLoading(false);
     }
     // On success the browser goes to Google and comes back signed in.
@@ -93,7 +94,7 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
       }
 
       if (!authResult.success) {
-        throw new Error(authResult.error || 'Sign in failed');
+        throw new Error(errorText(authResult.error, 'Sign in failed'));
       }
 
       // Get the session to access user data
@@ -162,7 +163,7 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
       const authResult = await verify2FACode(totpCode);
 
       if (!authResult.success) {
-        throw new Error(authResult.error || 'Invalid verification code');
+        throw new Error(errorText(authResult.error, 'Invalid verification code'));
       }
 
       // Get the session to access user data
@@ -235,7 +236,7 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
       const authResult = await signInWithPasskey();
 
       if (!authResult.success) {
-        setError(authResult.error || 'Passkey authentication failed');
+        setError(errorText(authResult.error, 'Passkey authentication failed'));
         setPasskeyLoading(false);
         return;
       }

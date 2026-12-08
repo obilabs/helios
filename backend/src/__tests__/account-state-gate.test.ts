@@ -158,7 +158,7 @@ describe('the per-request lookup', () => {
     const queries = mockQuery.mock.calls.filter(([t]) => String(t).includes('FROM organization_users'));
     expect(queries).toHaveLength(1);
     expect(String(queries[0][0])).toBe(
-      'SELECT is_active, status, deleted_at, must_change_password FROM organization_users WHERE id = $1',
+      'SELECT is_active, status, deleted_at, must_change_password, role FROM organization_users WHERE id = $1',
     );
   });
 

@@ -1,4 +1,5 @@
 import { apiPath, authFetch } from '../config/api';
+import { errorText } from '../lib/errorText';
 
 export interface BulkOperation {
   id: string;
@@ -52,7 +53,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to upload CSV');
+      throw new Error(errorText(error.error, 'Failed to upload CSV'));
     }
 
     return await response.json();
@@ -70,7 +71,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to preview operation');
+      throw new Error(errorText(error.error, 'Failed to preview operation'));
     }
 
     const result = await response.json();
@@ -93,7 +94,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to execute operation');
+      throw new Error(errorText(error.error, 'Failed to execute operation'));
     }
 
     const result = await response.json();
@@ -108,7 +109,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to get operation status');
+      throw new Error(errorText(error.error, 'Failed to get operation status'));
     }
 
     const result = await response.json();
@@ -123,7 +124,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to get operation history');
+      throw new Error(errorText(error.error, 'Failed to get operation history'));
     }
 
     const result = await response.json();
@@ -212,7 +213,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to get templates');
+      throw new Error(errorText(error.error, 'Failed to get templates'));
     }
 
     const result = await response.json();
@@ -227,7 +228,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to get template');
+      throw new Error(errorText(error.error, 'Failed to get template'));
     }
 
     const result = await response.json();
@@ -251,7 +252,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to create template');
+      throw new Error(errorText(error.error, 'Failed to create template'));
     }
 
     const result = await response.json();
@@ -274,7 +275,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to update template');
+      throw new Error(errorText(error.error, 'Failed to update template'));
     }
 
     const result = await response.json();
@@ -291,7 +292,7 @@ export class BulkOperationsService {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.error || 'Failed to delete template');
+      throw new Error(errorText(error.error, 'Failed to delete template'));
     }
   }
 }

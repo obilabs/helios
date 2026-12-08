@@ -3,6 +3,7 @@ import { CheckCircle, Smartphone, Monitor } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './UserProfile.css';
+import { errorText } from '../../lib/errorText';
 
 interface UserData {
   id: string;
@@ -113,7 +114,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
         setUserData(result.user);
         setIsEditing(false);
       } else {
-        setMessage({ type: 'error', text: result.error || 'Failed to update profile' });
+        setMessage({ type: 'error', text: errorText(result.error, 'Failed to update profile') });
       }
     } catch (error) {
       setMessage({ type: 'error', text: 'Failed to update profile' });
@@ -160,7 +161,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
           confirmPassword: ''
         });
       } else {
-        setMessage({ type: 'error', text: result.error || 'Failed to change password' });
+        setMessage({ type: 'error', text: errorText(result.error, 'Failed to change password') });
       }
     } catch (error) {
       setMessage({ type: 'error', text: 'Failed to change password' });
@@ -188,7 +189,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
           backupCodes: result.backupCodes
         });
       } else {
-        setMessage({ type: 'error', text: result.error || 'Failed to setup 2FA' });
+        setMessage({ type: 'error', text: errorText(result.error, 'Failed to setup 2FA') });
       }
     } catch (error) {
       setMessage({ type: 'error', text: 'Failed to setup 2FA' });
@@ -224,7 +225,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
           backupCodes: result.backupCodes
         });
       } else {
-        setMessage({ type: 'error', text: result.error || 'Invalid verification code' });
+        setMessage({ type: 'error', text: errorText(result.error, 'Invalid verification code') });
       }
     } catch (error) {
       setMessage({ type: 'error', text: 'Failed to verify 2FA' });

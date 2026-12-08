@@ -23,6 +23,7 @@ import {
 import { authFetch } from '../../config/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './DeploymentStatus.css';
+import { errorText } from '../../lib/errorText';
 
 interface SyncSummary {
   totalUsers: number;
@@ -68,7 +69,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
       if (data.success) {
         setSummary(data.data);
       } else {
-        setError(data.error || 'Failed to fetch sync status');
+        setError(errorText(data.error, 'Failed to fetch sync status'));
       }
     } catch (err) {
       console.error('Error fetching sync status:', err);
@@ -105,7 +106,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
         await fetchSummary();
         onSyncComplete?.();
       } else {
-        setError(data.error || 'Deployment failed');
+        setError(errorText(data.error, 'Deployment failed'));
       }
     } catch (err) {
       console.error('Error deploying signatures:', err);
@@ -140,7 +141,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
         await fetchSummary();
         onSyncComplete?.();
       } else {
-        setError(data.error || 'Force resync failed');
+        setError(errorText(data.error, 'Force resync failed'));
       }
     } catch (err) {
       console.error('Error force resyncing signatures:', err);
@@ -169,7 +170,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
         await fetchSummary();
         onSyncComplete?.();
       } else {
-        setError(data.error || 'Retry failed');
+        setError(errorText(data.error, 'Retry failed'));
       }
     } catch (err) {
       console.error('Error retrying failed signatures:', err);

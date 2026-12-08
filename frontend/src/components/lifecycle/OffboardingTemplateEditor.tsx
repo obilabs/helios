@@ -330,7 +330,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || 'Failed to save template');
+        throw new Error(errorText(data.error, 'Failed to save template'));
       }
 
       const data = await response.json();
@@ -1203,3 +1203,5 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 };
 
 export default OffboardingTemplateEditor;
+
+import { errorText } from '../../lib/errorText';

@@ -5,6 +5,7 @@ import { PlatformBadge } from '../components/ui/PlatformBadge';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Pages.css';
 import { authFetch } from '../config/api';
+import { errorText } from '../lib/errorText';
 
 type GroupDetailTab = 'members' | 'settings' | 'activity';
 
@@ -84,7 +85,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
       if (result.success && result.data?.members) {
         setMembers(result.data.members);
       } else {
-        setError(result.error || 'Failed to fetch group members');
+        setError(errorText(result.error, 'Failed to fetch group members'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to fetch group members');
@@ -126,7 +127,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
         setNewMemberRole('MEMBER');
         await fetchGroupMembers(); // Refresh member list
       } else {
-        setError(result.error || 'Failed to add member');
+        setError(errorText(result.error, 'Failed to add member'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to add member');
@@ -158,7 +159,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
       if (result.success) {
         await fetchGroupMembers(); // Refresh member list
       } else {
-        setError(result.error || 'Failed to remove member');
+        setError(errorText(result.error, 'Failed to remove member'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to remove member');
@@ -194,7 +195,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
         setIsEditingSettings(false);
         await fetchGroupDetails(); // Refresh group details
       } else {
-        setError(result.error || 'Failed to update group');
+        setError(errorText(result.error, 'Failed to update group'));
       }
     } catch (err: any) {
       setError(err.message || 'Failed to update group');
