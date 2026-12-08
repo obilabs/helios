@@ -17,6 +17,7 @@ import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '
 import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
+import { isNoCalendarError } from '../lib/google-calendar-errors.js';
 
 /** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
 export type LiveAccountAnswer =
@@ -4862,7 +4863,7 @@ export class GoogleWorkspaceService {
     organizationId: string,
     userEmail: string,
     options: { timeBudgetMs?: number; skipOrganized?: boolean } = {}
-  ): Promise<{ success: boolean; cancelledCount?: number; declinedCount?: number; skippedOrganized?: number; partial?: boolean; remaining?: number; error?: string }> {
+  ): Promise<{ success: boolean; cancelledCount?: number; declinedCount?: number; skippedOrganized?: number; partial?: boolean; remaining?: number; noCalendar?: boolean; error?: string }> {
     // Observed 2026-09-10 on a migrated mailbox: 263 future instances, all from
     // a handful of recurring series, deleted one by one with Google throttling
     // the deletes: the step ran silently for 20+ minutes. Two changes:
@@ -4986,6 +4987,11 @@ export class GoogleWorkspaceService {
 
       return { success: true, cancelledCount, declinedCount, skippedOrganized, partial, remaining };
     } catch (error: any) {
+      if (isNoCalendarError(error)) {
+        // No calendar yet (a new account), so no events to cancel.
+        logger.info('No Google Calendar for this account: nothing to cancel', { userEmail });
+        return { success: true, cancelledCount: 0, declinedCount: 0, noCalendar: true };
+      }
       logger.error('Failed to cancel future calendar events', {
         userEmail,
         error: error.message
