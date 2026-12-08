@@ -262,9 +262,7 @@ router.post('/setup', async (req: Request, res: Response) => {
     }
 
     // Start transaction
-    await db.query('BEGIN');
-
-    try {
+    const { organization, admin } = await db.inTransaction(async () => {
       // Create organization
       const orgResult = await db.query(
         `INSERT INTO organizations (name, domain, is_setup_complete)
@@ -330,69 +328,65 @@ router.post('/setup', async (req: Request, res: Response) => {
         );
       }
 
-      // Commit transaction
-      await db.query('COMMIT');
+      return { organization, admin };
+    });
 
-      // Setup is done: the one-time token must never work again.
-      setupTokenStore.destroy();
+    // Setup is done: the one-time token must never work again.
+    setupTokenStore.destroy();
 
-      // Generate token for auto-login with organizationId
-      const token = authService.generateAccessToken(
-        admin.id,
-        admin.email,
-        admin.role,
-        organization.id
-      );
+    // Generate token for auto-login with organizationId
+    const token = authService.generateAccessToken(
+      admin.id,
+      admin.email,
+      admin.role,
+      organization.id
+    );
 
-      logger.info('Organization setup completed', {
-        organizationId: organization.id,
-        adminId: admin.id
-      });
+    logger.info('Organization setup completed', {
+      organizationId: organization.id,
+      adminId: admin.id
+    });
 
-      // Log organization setup to security audit
-      // Note: The database triggers will also log user.create and organizations.create,
-      // but this provides the "setup complete" context with IP/user-agent
-      await securityAudit.log({
-        action: 'setup.complete',
-        actionCategory: 'admin',
-        actorType: 'anonymous', // No user yet during setup
-        actorEmail: adminEmail,
-        actorIp: req.ip || undefined,
-        actorUserAgent: req.get('User-Agent'),
-        targetType: 'organization',
-        targetId: organization.id,
-        targetIdentifier: organization.name,
-        organizationId: organization.id,
-        requestId: req.requestId,
-        outcome: 'success',
-        changesAfter: {
-          organizationName: organization.name,
-          domain: organization.domain,
-          adminEmail: admin.email,
-          adminName: `${admin.first_name} ${admin.last_name}`
-        }
-      });
+    // Log organization setup to security audit
+    // Note: The database triggers will also log user.create and organizations.create,
+    // but this provides the "setup complete" context with IP/user-agent
+    await securityAudit.log({
+      action: 'setup.complete',
+      actionCategory: 'admin',
+      actorType: 'anonymous', // No user yet during setup
+      actorEmail: adminEmail,
+      actorIp: req.ip || undefined,
+      actorUserAgent: req.get('User-Agent'),
+      targetType: 'organization',
+      targetId: organization.id,
+      targetIdentifier: organization.name,
+      organizationId: organization.id,
+      requestId: req.requestId,
+      outcome: 'success',
+      changesAfter: {
+        organizationName: organization.name,
+        domain: organization.domain,
+        adminEmail: admin.email,
+        adminName: `${admin.first_name} ${admin.last_name}`
+      }
+    });
 
-      successResponse(res, {
-        message: 'Organization setup completed successfully',
-        organization: {
-          id: organization.id,
-          name: organization.name,
-          domain: organization.domain
-        },
-        admin: {
-          id: admin.id,
-          email: admin.email,
-          firstName: admin.first_name,
-          lastName: admin.last_name,
-          role: admin.role
-        },
-        token
-      });
-    } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
-    }
+    successResponse(res, {
+      message: 'Organization setup completed successfully',
+      organization: {
+        id: organization.id,
+        name: organization.name,
+        domain: organization.domain
+      },
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        firstName: admin.first_name,
+        lastName: admin.last_name,
+        role: admin.role
+      },
+      token
+    });
   } catch (error) {
     logger.error('Failed to setup organization', error);
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to setup organization');

@@ -727,9 +727,7 @@ router.put('/widgets', async (req: Request, res: Response): Promise<void> => {
     }
 
     // Begin transaction
-    await db.query('BEGIN');
-
-    try {
+    await db.inTransaction(async () => {
       // Clear existing widgets
       await db.query('DELETE FROM user_dashboard_widgets WHERE user_id = $1', [userId]);
 
@@ -741,17 +739,12 @@ router.put('/widgets', async (req: Request, res: Response): Promise<void> => {
           VALUES ($1, $2, $3, $4, $5)
         `, [userId, widget.widgetId, i, widget.isVisible !== false, JSON.stringify(widget.config || {})]);
       }
+    });
 
-      await db.query('COMMIT');
+    // Clear cache
+    await cacheService.del(cacheService.keys.dashboardWidgets(userId));
 
-      // Clear cache
-      await cacheService.del(cacheService.keys.dashboardWidgets(userId));
-
-      successResponse(res, { message: 'Widget preferences saved' });
-    } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
-    }
+    successResponse(res, { message: 'Widget preferences saved' });
   } catch (error: any) {
     logger.error('Failed to save widgets', { error: error.message });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to save widget preferences');

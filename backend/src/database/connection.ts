@@ -1,8 +1,11 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Pool, PoolClient } from 'pg';
 import { logger } from '../utils/logger.js';
 
 class DatabaseConnection {
   private pool: Pool;
+  /** The transaction the current request or job is inside, if any. */
+  private readonly openTransaction = new AsyncLocalStorage<{ client: PoolClient; open: boolean }>();
   private static instance: DatabaseConnection;
 
   private constructor() {
@@ -52,7 +55,12 @@ class DatabaseConnection {
   public async query(text: string, params?: any[]): Promise<any> {
     const start = Date.now();
     try {
-      const result = await this.pool.query(text, params);
+      // Inside inTransaction(), every statement uses that transaction's
+      // connection. Anywhere else the pool picks one per statement.
+      const tx = this.openTransaction.getStore();
+      const result = tx && tx.open
+        ? await tx.client.query(text, params)
+        : await this.pool.query(text, params);
       const duration = Date.now() - start;
       logger.debug('Executed query', { text, duration, rows: result.rowCount });
       return result;
@@ -78,6 +86,43 @@ class DatabaseConnection {
       throw error;
     } finally {
       client.release();
+    }
+  }
+
+  /**
+   * Runs `work` as one transaction on one connection.
+   *
+   * Every `db.query` made while `work` runs, in the functions it calls too,
+   * uses that connection, so the statements see each other's rows and commit
+   * or roll back together. The pool hands out a connection per statement, so
+   * `db.query('BEGIN')` followed by more `db.query` calls is not a
+   * transaction: the statements can land on different connections.
+   *
+   * Commits when `work` resolves and rolls back when it throws. A call made
+   * inside another one joins the outer transaction. Work that is still
+   * running after the transaction has ended (a promise nobody awaited) goes
+   * back to the pool.
+   */
+  public async inTransaction<T>(work: () => Promise<T>): Promise<T> {
+    const outer = this.openTransaction.getStore();
+    if (outer && outer.open) return work();
+
+    const tx = { client: await this.getClient(), open: true };
+    try {
+      await tx.client.query('BEGIN');
+      const result = await this.openTransaction.run(tx, work);
+      await tx.client.query('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        await tx.client.query('ROLLBACK');
+      } catch (rollbackError) {
+        logger.error('Could not roll back a transaction', rollbackError);
+      }
+      throw error;
+    } finally {
+      tx.open = false;
+      tx.client.release();
     }
   }
 

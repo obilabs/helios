@@ -468,9 +468,7 @@ export class MediaAssetStorageService {
       }
 
       // Update database with Drive IDs
-      await db.query('BEGIN');
-
-      try {
+      await db.inTransaction(async () => {
         // Save settings
         await this.updateSettings(organizationId, {
           storageBackend: 'google_drive',
@@ -489,20 +487,15 @@ export class MediaAssetStorageService {
             );
           }
         }
+      });
 
-        await db.query('COMMIT');
+      logger.info('Google Drive storage setup complete', {
+        organizationId,
+        sharedDriveId: setupResult.sharedDriveId,
+        folderCount: setupResult.folders?.length || 0,
+      });
 
-        logger.info('Google Drive storage setup complete', {
-          organizationId,
-          sharedDriveId: setupResult.sharedDriveId,
-          folderCount: setupResult.folders?.length || 0,
-        });
-
-        return { success: true };
-      } catch (dbError) {
-        await db.query('ROLLBACK');
-        throw dbError;
-      }
+      return { success: true };
     } catch (error: any) {
       logger.error('Failed to setup Google Drive storage', { organizationId, error: error.message });
       return { success: false, error: error.message };

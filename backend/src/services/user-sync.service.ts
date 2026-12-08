@@ -59,9 +59,7 @@ export class UserSyncService {
       let usersDisabled = 0;
 
       // Start transaction
-      await db.query('BEGIN');
-
-      try {
+      await db.inTransaction(async () => {
         // Process each Google user
         for (const googleUser of googleUsers) {
           // Check if user already exists
@@ -197,40 +195,33 @@ export class UserSyncService {
             logger.info('Disabled user not found in Google Workspace', { email: localUser.email });
           }
         }
+      });
 
-        // Commit transaction
-        await db.query('COMMIT');
+      // Update sync log
+      await this.completeSyncLog(syncLogId, 'completed', {
+        usersFound: googleUsers.length,
+        usersCreated,
+        usersUpdated,
+        usersDisabled,
+        duration: Date.now() - startTime
+      });
 
-        // Update sync log
-        await this.completeSyncLog(syncLogId, 'completed', {
-          usersFound: googleUsers.length,
-          usersCreated,
-          usersUpdated,
-          usersDisabled,
-          duration: Date.now() - startTime
-        });
+      // Update module user count
+      await this.updateModuleUserCount(organizationId, 'google_workspace');
 
-        // Update module user count
-        await this.updateModuleUserCount(organizationId, 'google_workspace');
+      logger.info('Google Workspace user sync completed', {
+        organizationId,
+        usersCreated,
+        usersUpdated,
+        usersDisabled
+      });
 
-        logger.info('Google Workspace user sync completed', {
-          organizationId,
-          usersCreated,
-          usersUpdated,
-          usersDisabled
-        });
-
-        return {
-          success: true,
-          usersCreated,
-          usersUpdated,
-          usersDisabled
-        };
-
-      } catch (error) {
-        await db.query('ROLLBACK');
-        throw error;
-      }
+      return {
+        success: true,
+        usersCreated,
+        usersUpdated,
+        usersDisabled
+      };
 
     } catch (error: any) {
       logger.error('Google Workspace user sync failed', {
@@ -282,8 +273,7 @@ export class UserSyncService {
     let linked = 0;
     let created = 0;
 
-    await db.query('BEGIN');
-    try {
+    await db.inTransaction(async () => {
       for (const u of msUsers.rows) {
         // Identity key: prefer the mailbox email, fall back to the UPN.
         const email = String(u.email || u.upn || '').toLowerCase();
@@ -355,15 +345,13 @@ export class UserSyncService {
           created++;
         }
       }
-      await db.query('COMMIT');
-    } catch (error: any) {
-      await db.query('ROLLBACK');
+    }).catch((error: any) => {
       logger.error('Failed to reconcile Microsoft 365 users to organization_users', {
         organizationId,
         error: error.message,
       });
       throw error;
-    }
+    });
 
     logger.info('Reconciled Microsoft 365 users into organization_users', {
       organizationId,
