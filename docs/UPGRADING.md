@@ -142,8 +142,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   Settings > Organization > Themes picks the color everyone in the
   organization sees: the built-in Helios or Aegis theme, or one the
   organization makes, which is checked for readable text in light and dark
-  mode. Each person's Light / Dark / Match my device choice under My Settings
-  is now saved on their account instead of in the browser. Migration 130 adds
+  mode. Each person's Light / Dark / Match my device choice is now in the menu
+  under their initials and saved on their account instead of in the browser. Migration 130 adds
   `ui_themes`, `ui_theme_settings` and `organization_users.theme_mode`; the
   routes are under `/api/v1/themes`. The older colour choices (Corporate Blue,
   Modern Teal, Google Workspace Blue and the others) and the `ui.extra_themes`

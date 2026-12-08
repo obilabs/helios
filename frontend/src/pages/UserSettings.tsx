@@ -1,6 +1,4 @@
 import { useState, useEffect } from 'react';
-import { currentModePreference, type ModePreference } from '@obilabs/ui-foundation';
-import { HELIOS, fetchThemeState, saveMode } from '../services/theme.service';
 import {
   Settings,
   Bell,
@@ -11,9 +9,6 @@ import {
   Loader2,
   Check,
   AlertCircle,
-  Moon,
-  Sun,
-  Monitor,
   Shield,
   ShieldCheck,
   ShieldOff,
@@ -43,7 +38,6 @@ interface UserSettingsProps {
   organizationId: string;
 }
 
-type ThemePreference = ModePreference;
 
 interface LifecycleNotifications {
   taskAssigned: boolean;
@@ -55,7 +49,6 @@ interface LifecycleNotifications {
 }
 
 interface UserPreferences {
-  theme: ThemePreference;
   emailNotifications: boolean;
   desktopNotifications: boolean;
   digestEmail: 'none' | 'daily' | 'weekly';
@@ -94,7 +87,6 @@ const LANGUAGES = [
 export function UserSettings({ organizationId: _organizationId }: UserSettingsProps) {
   const [activeSection, setActiveSection] = useState<'appearance' | 'notifications' | 'regional' | 'security'>('appearance');
   const [preferences, setPreferences] = useState<UserPreferences>({
-    theme: currentModePreference() ?? HELIOS.mode,
     emailNotifications: true,
     desktopNotifications: false,
     digestEmail: 'weekly',
@@ -111,7 +103,6 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
   });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [modeError, setModeError] = useState<string | null>(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
@@ -150,32 +141,17 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
   const [deletingPasskeyId, setDeletingPasskeyId] = useState<string | null>(null);
   const passkeySupported = isPasskeySupported();
 
-  // The light / dark / device choice is saved on the person's account
-  // (/api/v1/themes/mode), so it follows them to every browser.
-  const chooseMode = async (mode: ThemePreference) => {
-    setModeError(null);
-    if (!(await saveMode(mode))) setModeError('Shown here, but not saved to your account. Try again later.');
-  };
-
   // Load preferences from localStorage on mount
   useEffect(() => {
     const savedPrefs = localStorage.getItem('helios_user_preferences');
     if (savedPrefs) {
       try {
         const parsed = JSON.parse(savedPrefs);
-        // The mode is not taken from here: the account holds it.
-        delete parsed.theme;
         setPreferences((prev) => ({ ...prev, ...parsed }));
       } catch (e) {
         console.error('Failed to parse saved preferences');
       }
     }
-  }, []);
-
-  useEffect(() => {
-    fetchThemeState().then((state) => {
-      if (state) setPreferences((prev) => ({ ...prev, theme: state.mode ?? HELIOS.mode }));
-    });
   }, []);
 
   // Check 2FA status on mount
@@ -354,15 +330,10 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
     key: K,
     value: UserPreferences[K]
   ) => {
-    // A change of mode is applied and saved to the account at once.
-    if (key === 'theme') {
-      void chooseMode(value as ThemePreference);
-    }
     setPreferences((prev) => {
       const updated = { ...prev, [key]: value };
       // Save to localStorage
       localStorage.setItem('helios_user_preferences', JSON.stringify(updated));
-
 
       return updated;
     });
@@ -427,17 +398,6 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
     }
   };
 
-  const getThemeIcon = (theme: ThemePreference) => {
-    switch (theme) {
-      case 'light':
-        return <Sun size={16} />;
-      case 'dark':
-        return <Moon size={16} />;
-      case 'system':
-        return <Monitor size={16} />;
-    }
-  };
-
   const renderNavigation = () => (
     <nav className="settings-sidebar">
       <button
@@ -482,27 +442,10 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
 
       <div className="setting-group">
         <label className="setting-label">Light or dark</label>
-        <div className="theme-options">
-          {(['light', 'dark', 'system'] as ThemePreference[]).map((theme) => (
-            <button
-              key={theme}
-              className={`theme-option ${preferences.theme === theme ? 'selected' : ''}`}
-              onClick={() => handlePreferenceChange('theme', theme)}
-            >
-              {getThemeIcon(theme)}
-              <span>{theme === 'system' ? 'Match my device' : theme.charAt(0).toUpperCase() + theme.slice(1)}</span>
-              {preferences.theme === theme && <Check size={14} className="check-icon" />}
-            </button>
-          ))}
-        </div>
         <p className="setting-hint">
-          {preferences.theme === 'system'
-            ? 'Automatically matches your device settings'
-            : preferences.theme === 'dark'
-            ? 'Easy on the eyes in low light'
-            : 'Classic light appearance'}
+          Choose Light, Dark or Match my device in the menu under your initials, at the top right. It is saved on
+          your account. The color is set for the whole organization by an administrator.
         </p>
-        {modeError && <p className="setting-hint">{modeError}</p>}
       </div>
     </div>
   );

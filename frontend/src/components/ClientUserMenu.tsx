@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Key, LogOut, ChevronDown, User } from 'lucide-react';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { ThemeModeMenuSection } from './ThemeModeMenuSection';
 import './ClientUserMenu.css';
 
 interface ClientUserMenuProps {
@@ -13,7 +14,8 @@ interface ClientUserMenuProps {
 }
 
 /**
- * The user menu is about the signed-in person only: profile, password, sign out.
+ * The user menu is about the signed-in person only: profile, password, light or
+ * dark, sign out.
  * Organization settings, administrators, API keys, API documentation and the
  * Developer Console each have one home, in Settings (Roles and Advanced), so
  * they are deliberately not duplicated here.
@@ -100,6 +102,10 @@ export function ClientUserMenu({ userName, userEmail, userRole, onLogout, onChan
               </button>
             )}
           </div>
+
+          <div className="menu-divider"></div>
+
+          <ThemeModeMenuSection />
 
           <div className="menu-divider"></div>
 

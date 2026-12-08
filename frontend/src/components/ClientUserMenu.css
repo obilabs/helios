@@ -185,3 +185,12 @@
     min-width: 260px;
   }
 }
+.menu-theme-mode {
+  padding: 8px 16px;
+}
+
+.menu-theme-mode-error {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: rgb(var(--ob-amber-600));
+}

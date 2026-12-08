@@ -24,7 +24,7 @@ type Draft = ThemeDraft & { id: string | null };
 /**
  * Settings > Organization > Themes. An administrator picks the colour the
  * whole organisation sees: a built-in theme or one of the organisation's own.
- * Each person picks light or dark for themselves, under My Settings.
+ * Each person picks light or dark for themselves, in the menu under their initials.
  */
 export function OrganizationThemes() {
   const [themes, setThemes] = useState<CustomTheme[]>([]);
@@ -166,8 +166,8 @@ export function OrganizationThemes() {
     <div className="org-themes">
       <h3>Themes</h3>
       <p className="org-themes-intro">
-        The organization's theme sets the color everyone sees. Each person chooses light or dark for themselves, under
-        My Settings. Every ObiLabs product offers the same built-in themes. To make another ObiLabs product match, copy a
+        The organization's theme sets the color everyone sees. Each person chooses light or dark for themselves, in the
+        menu under their initials. Every ObiLabs product offers the same built-in themes. To make another ObiLabs product match, copy a
         theme's code here and add it there.
       </p>
 
