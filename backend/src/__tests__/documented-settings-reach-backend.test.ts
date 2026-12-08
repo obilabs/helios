@@ -38,7 +38,6 @@ const NOT_PASSED_ON_PURPOSE: Record<string, string> = {
   HTTPS_PORT: 'read by the proxy service, not the backend',
   NGINX_CONFIG: 'read by the proxy service, not the backend',
   HELIOS_VERSION: 'selects the image tag',
-  VITE_DEFAULT_THEME: 'a frontend build setting',
   INITIAL_PASSWORD_KEY: 'optional; falls back to ENCRYPTION_KEY. Not yet passed: an empty value must first be shown to mean unset',
 };
 

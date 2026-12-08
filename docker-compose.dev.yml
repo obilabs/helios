@@ -185,7 +185,6 @@ services:
       # Empty VITE_API_URL means use relative URLs (same origin via nginx proxy)
       # This allows remote access without hardcoding localhost
       VITE_API_URL: ""
-      VITE_DEFAULT_THEME: ${VITE_DEFAULT_THEME:-helios-purple}
     depends_on:
       backend:
         condition: service_healthy

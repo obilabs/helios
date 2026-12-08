@@ -1,178 +1,77 @@
-// Theme Service for Helios Client Portal
+// Themes in Helios.
 //
-// Colours come from the shared ObiLabs theme (@obilabs/ui-foundation): the
-// <html> element carries its data-theme / data-accent / data-mode attributes,
-// set before first paint by the boot script in index.html (vite.config.ts).
-// The choices kept here map onto it: "Dark Mode" switches the shared base to
-// dark, and the extra accents (preview) are applied through data-helios-theme.
-import { applyModePreference, currentModePreference } from '@obilabs/ui-foundation';
+// Colours come from the shared ObiLabs theme (@obilabs/ui-foundation). Two
+// choices decide what a person sees, and both are kept on the server
+// (/api/v1/themes):
+//   - the organisation's theme, an accent colour an administrator picks: a
+//     built-in one (Helios, Aegis) or one of the organisation's own;
+//   - each person's mode: light, dark or match my device.
+// The boot script in index.html (vite.config.ts) paints what this browser saw
+// last time before the first frame; syncThemeFromServer() then applies what
+// the server says.
+import {
+  PRODUCT_DEFAULTS,
+  applyModePreference,
+  applyTheme,
+  isThemeId,
+  type CustomTheme,
+  type ModePreference,
+} from '@obilabs/ui-foundation';
+import { authFetch } from '../config/api';
 
-export type ThemeName = 'default' | 'helios-purple' | 'google-blue' | 'modern-teal' | 'corporate-blue' | 'sophisticated-purple' | 'helios-dark';
+export const HELIOS = PRODUCT_DEFAULTS.helios;
 
-export interface Theme {
-  id: ThemeName;
-  name: string;
-  description: string;
+export interface ThemeState {
+  themes: CustomTheme[];
+  organizationTheme: string;
+  mode: ModePreference | null;
+  canManage: boolean;
 }
 
-export const availableThemes: Theme[] = [
-  {
-    id: 'helios-purple',
-    name: 'Helios Purple',
-    description: 'Original Helios brand purple (Default)'
-  },
-  {
-    id: 'corporate-blue',
-    name: 'Corporate Blue',
-    description: 'Professional, trustworthy, and calm'
-  },
-  {
-    id: 'sophisticated-purple',
-    name: 'Sophisticated Purple',
-    description: 'Modern, sophisticated, and focused'
-  },
-  {
-    id: 'helios-dark',
-    name: 'Dark Mode',
-    description: 'Sleek, functional, and tech-forward'
-  },
-  {
-    id: 'google-blue',
-    name: 'Google Workspace Blue',
-    description: 'Google Workspace inspired blue'
-  },
-  {
-    id: 'modern-teal',
-    name: 'Modern Teal',
-    description: 'Fresh modern teal gradient'
-  },
-  {
-    id: 'default',
-    name: 'Soft Purple',
-    description: 'Lighter, softer purple variant'
-  }
-];
+/** Show the organisation's theme, given its key and the organisation's own themes. */
+export function applyOrganizationTheme(key: string, themes: CustomTheme[]): void {
+  const custom = themes.find((t) => t.id === key);
+  applyTheme(custom ?? (isThemeId(key) ? key : HELIOS.theme));
+}
 
-/**
- * The themes a release ships: one light, one dark. The rest are behind the
- * `ui.extra_themes` feature flag (preview).
- */
-export const CORE_THEME_IDS: readonly ThemeName[] = ['helios-purple', 'helios-dark'];
-export const coreThemes: Theme[] = availableThemes.filter(t => CORE_THEME_IDS.includes(t.id));
+/** Show a person's light / dark / device choice (null: the Helios default). */
+export function applyMode(mode: ModePreference | null): void {
+  applyModePreference(mode, HELIOS.mode);
+}
 
-class ThemeService {
-  private currentTheme: ThemeName;
-  private initialized: boolean = false;
-  private readonly DEFAULT_THEME: ThemeName;
-
-  constructor() {
-    // Get default theme from env variable (single source of truth)
-    const envTheme = import.meta.env.VITE_DEFAULT_THEME as ThemeName;
-    this.DEFAULT_THEME = this.isValidTheme(envTheme) ? envTheme : 'helios-purple';
-    this.currentTheme = this.DEFAULT_THEME;
-  }
-
-  private loadTheme(): void {
-    try {
-      // Check localStorage for saved theme (only if available)
-      if (typeof localStorage !== 'undefined') {
-        const savedTheme = localStorage.getItem('helios_theme') as ThemeName | null;
-
-        if (savedTheme && this.isValidTheme(savedTheme)) {
-          this.currentTheme = savedTheme;
-        } else {
-          this.currentTheme = this.DEFAULT_THEME;
-        }
-      } else {
-        this.currentTheme = this.DEFAULT_THEME;
-      }
-
-      this.applyTheme(this.currentTheme);
-    } catch (error) {
-      console.error('Error loading theme:', error);
-      this.currentTheme = this.DEFAULT_THEME;
-      this.applyTheme(this.DEFAULT_THEME);
-    }
-  }
-
-  private isValidTheme(theme: string): theme is ThemeName {
-    return ['default', 'helios-purple', 'google-blue', 'modern-teal', 'corporate-blue', 'sophisticated-purple', 'helios-dark'].includes(theme);
-  }
-
-  public setTheme(theme: ThemeName, skipAuthCheck: boolean = false): void {
-    // Security check - only admins can change themes (unless during setup)
-    if (!skipAuthCheck && typeof localStorage !== 'undefined') {
-      const userStr = localStorage.getItem('helios_user');
-      if (userStr) {
-        try {
-          const user = JSON.parse(userStr);
-          if (user.role !== 'admin') {
-            console.warn('Only administrators can change themes');
-            return;
-          }
-        } catch (e) {
-          console.error('Error parsing user data');
-          return;
-        }
-      }
-    }
-
-    if (!this.isValidTheme(theme)) {
-      console.warn(`Invalid theme: ${theme}. Using helios-purple.`);
-      theme = 'helios-purple';
-    }
-
-    this.currentTheme = theme;
-
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('helios_theme', theme);
-    }
-
-    this.applyTheme(theme);
-  }
-
-  /**
-   * Set theme during initial setup (bypasses auth check)
-   */
-  public setInitialTheme(theme: ThemeName): void {
-    this.setTheme(theme, true);
-  }
-
-  private applyTheme(theme: ThemeName): void {
-    try {
-      if (typeof document !== 'undefined' && document.documentElement) {
-        const root = document.documentElement;
-        root.setAttribute('data-helios-theme', theme);
-        if (theme === 'helios-dark') {
-          root.setAttribute('data-mode', 'dark');
-        } else {
-          // Light, unless the person has chosen otherwise in their settings.
-          applyModePreference(currentModePreference(), 'light');
-        }
-      }
-    } catch (error) {
-      console.error('Error applying theme:', error);
-    }
-  }
-
-  public getTheme(): ThemeName {
-    return this.currentTheme;
-  }
-
-  public getThemeInfo(): Theme | undefined {
-    return availableThemes.find(t => t.id === this.currentTheme);
-  }
-
-  public getAllThemes(): Theme[] {
-    return availableThemes;
-  }
-
-  public init(): void {
-    if (!this.initialized) {
-      this.initialized = true;
-      this.loadTheme();
-    }
+/** The themes, the organisation's theme and the caller's mode. Null when not signed in or on error. */
+export async function fetchThemeState(): Promise<ThemeState | null> {
+  try {
+    const res = await authFetch('/api/v1/themes');
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body?.success ? (body.data as ThemeState) : null;
+  } catch {
+    return null;
   }
 }
 
-export const themeService = new ThemeService();
+/** Load both choices from the server and apply them. Call once signed in. */
+export async function syncThemeFromServer(): Promise<ThemeState | null> {
+  const state = await fetchThemeState();
+  if (state) {
+    applyOrganizationTheme(state.organizationTheme, state.themes);
+    applyMode(state.mode);
+  }
+  return state;
+}
+
+/** Apply and save the caller's own mode. Resolves false when it could not be saved. */
+export async function saveMode(mode: ModePreference): Promise<boolean> {
+  applyMode(mode);
+  try {
+    const res = await authFetch('/api/v1/themes/mode', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

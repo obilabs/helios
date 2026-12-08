@@ -138,6 +138,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Themes are saved on the server, and an administrator can make new ones.**
+  Settings > Organization > Themes picks the color everyone in the
+  organization sees: the built-in Helios or Aegis theme, or one the
+  organization makes, which is checked for readable text in light and dark
+  mode. Each person's Light / Dark / Match my device choice under My Settings
+  is now saved on their account instead of in the browser. Migration 130 adds
+  `ui_themes`, `ui_theme_settings` and `organization_users.theme_mode`; the
+  routes are under `/api/v1/themes`. The older colour choices (Corporate Blue,
+  Modern Teal, Google Workspace Blue and the others) and the `ui.extra_themes`
+  preview flag are gone: after upgrading everyone sees the Helios theme in
+  light mode until an administrator or the person picks otherwise. A matching
+  theme can be made from that color in Themes.
+
 - **Helios uses the shared ObiLabs colours.** Light and dark mode now come
   from the same base as the other ObiLabs products, with Helios's violet as
   the accent. Helios still opens in light mode. Greys and some text shades

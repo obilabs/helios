@@ -10,13 +10,6 @@ import './styles/themes.css'
 import './styles/cards.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
-import { themeService } from './services/theme.service'
-
-
-// Initialize theme system after DOM is ready
-if (typeof window !== 'undefined') {
-  themeService.init();
-}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

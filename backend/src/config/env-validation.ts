@@ -282,11 +282,6 @@ const baseSchema = Joi.object({
     .default(443)
     .description('HTTPS port (nginx)'),
 
-  // Theme configuration (frontend passes through)
-  VITE_DEFAULT_THEME: Joi.string()
-    .default('helios-purple')
-    .description('Default UI theme'),
-
   // Legacy environment variables (deprecated but still used)
   APPURL: Joi.string()
     .allow('')

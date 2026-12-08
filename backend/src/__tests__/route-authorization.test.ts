@@ -67,6 +67,8 @@ const SELF_SERVICE_ROUTERS: Record<string, string> = {
  * action itself.
  */
 const NON_ADMIN_MUTATIONS: Record<string, string> = {
+  'themes.routes.ts PUT /mode':
+    "The caller's own light / dark / device choice; the handler writes only the session user's row.",
   'organization.routes.ts POST /setup':
     'First-run bootstrap: public, but requires the one-time setup token and is closed (409) once an organization exists.',
   'organization.routes.ts PATCH /users/:userId/status':

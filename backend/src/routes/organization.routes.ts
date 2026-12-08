@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import { isThemeId } from '@obilabs/ui-foundation';
 import crypto from 'crypto';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
@@ -215,7 +216,8 @@ router.post('/setup', async (req: Request, res: Response) => {
       adminEmail,
       adminPassword,
       adminFirstName,
-      adminLastName
+      adminLastName,
+      theme
     } = req.body;
 
     // Closed for good once an organization exists (checked before the token so
@@ -286,6 +288,18 @@ router.post('/setup', async (req: Request, res: Response) => {
         [adminEmail, passwordHash, adminFirstName, adminLastName, organization.id]
       );
       const admin = userResult.rows[0];
+
+      // The built-in theme picked in the setup wizard, if any. Custom themes
+      // are added later, on Settings > Themes. Anything else is ignored and
+      // the Helios default applies.
+      if (isThemeId(theme)) {
+        await db.query(
+          `INSERT INTO ui_theme_settings (organization_id, theme_key, updated_by)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (organization_id) DO NOTHING`,
+          [organization.id, theme, admin.id]
+        );
+      }
 
       // Create auth_accounts entry for better-auth login.
       // account_id is the user's id. The sign-in library matches a credential

@@ -124,7 +124,6 @@ jobs:
           labels: ${{ steps.meta-frontend.outputs.labels }}
           build-args: |
             VITE_API_URL=
-            VITE_DEFAULT_THEME=helios-purple
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false

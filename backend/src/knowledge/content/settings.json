@@ -71,6 +71,20 @@
       "lastUpdated": "2025-12-21T00:00:00Z"
     },
     {
+      "id": "setting-themes",
+      "type": "setting",
+      "title": "Themes: color and light or dark",
+      "category": "organization",
+      "subcategory": "general",
+      "summary": "The organization's color, set by an administrator, and each person's light or dark choice",
+      "content": "Themes decide the color Helios is drawn in. There are two separate choices.\n\n**The organization's theme** (administrators): Settings > Organization > Themes. Pick one of the built-in themes (Helios violet, Aegis green), which look the same in every ObiLabs product, or make your own: give it a name and a color, and Helios checks that buttons, links and text stay readable in both light and dark mode before it can be saved. Everyone in the organization sees the theme you choose. The theme in use cannot be removed; choose another first.\n\n**Light or dark** (everyone): My Settings > Appearance. Choose Light, Dark or Match my device. The choice is saved on your account, so it follows you to any browser.\n\n**Matching another ObiLabs product**: each theme has a Copy code button. Paste the code into Add from a code on the Themes page of the other product, and it gets the same name and color. The code carries nothing else.\n\nThe theme picked in the setup wizard becomes the organization's theme. Theme changes are recorded in the audit log.",
+      "keywords": ["theme", "themes", "colour", "color", "dark mode", "light mode", "branding", "accent"],
+      "aliases": ["dark mode", "change colour", "organization theme", "match my device"],
+      "examples": [],
+      "relatedIds": ["setting-organization", "setting-user-preferences"],
+      "lastUpdated": "2026-12-08T00:00:00Z"
+    },
+    {
       "id": "setting-security-settings",
       "type": "setting",
       "title": "Security Settings",
@@ -119,7 +133,7 @@
       "category": "users",
       "subcategory": "preferences",
       "summary": "Personal user settings and preferences",
-      "content": "Configure personal preferences in your User Settings (click avatar > Settings).\n\n**Appearance**:\n- **Theme**: Light, Dark, or System (follows OS preference)\n- **Compact Mode**: Reduce spacing for more content\n- **Sidebar Collapsed**: Start with collapsed sidebar\n\n**Notifications**:\n- **Email Notifications**: Receive email for important events\n- **Desktop Notifications**: Browser push notifications\n- **Digest Emails**: Daily or weekly summary emails\n\n**Regional Settings**:\n- **Time Zone**: Your local time zone\n- **Date Format**: MM/DD/YYYY, DD/MM/YYYY, or YYYY-MM-DD\n- **Language**: Interface language (English currently)\n\n**Dashboard**:\n- **Default View**: Admin or User view on login\n- **Widget Layout**: Customize dashboard widgets",
+      "content": "Configure personal preferences in your User Settings (click avatar > Settings).\n\n**Appearance**:\n- **Light or dark**: Light, Dark, or Match my device; saved on your account (see Themes)\n- **Compact Mode**: Reduce spacing for more content\n- **Sidebar Collapsed**: Start with collapsed sidebar\n\n**Notifications**:\n- **Email Notifications**: Receive email for important events\n- **Desktop Notifications**: Browser push notifications\n- **Digest Emails**: Daily or weekly summary emails\n\n**Regional Settings**:\n- **Time Zone**: Your local time zone\n- **Date Format**: MM/DD/YYYY, DD/MM/YYYY, or YYYY-MM-DD\n- **Language**: Interface language (English currently)\n\n**Dashboard**:\n- **Default View**: Admin or User view on login\n- **Widget Layout**: Customize dashboard widgets",
       "keywords": ["preferences", "theme", "notifications", "timezone", "language", "personal"],
       "aliases": ["my settings", "personal settings", "user config"],
       "examples": [],

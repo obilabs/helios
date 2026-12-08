@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Check, Palette, AlertTriangle } from 'lucide-react';
-import { themeService, coreThemes, type ThemeName } from '../services/theme.service';
+import { THEMES, applyTheme, type ThemeId } from '@obilabs/ui-foundation';
+import { ThemePreview } from '@obilabs/ui-foundation/react';
+import { HELIOS } from '../services/theme.service';
 import { signInWithEmail } from '../lib/auth-client';
 import './AccountSetup.css';
 
@@ -12,7 +14,7 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedTheme, setSelectedTheme] = useState<ThemeName>('helios-purple');
+  const [selectedTheme, setSelectedTheme] = useState<ThemeId>(HELIOS.theme);
 
   const [formData, setFormData] = useState({
     setupToken: '',
@@ -25,10 +27,10 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
     confirmPassword: ''
   });
 
-  const handleThemeSelect = (themeId: ThemeName) => {
+  const handleThemeSelect = (themeId: ThemeId) => {
     setSelectedTheme(themeId);
-    // Apply theme immediately for preview
-    themeService.setInitialTheme(themeId);
+    // Show it straight away; it is saved with the organization below.
+    applyTheme(themeId);
   };
 
   const handleSubmit = async () => {
@@ -64,7 +66,8 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
           adminEmail: formData.adminEmail,
           adminPassword: formData.adminPassword,
           adminFirstName: formData.adminFirstName,
-          adminLastName: formData.adminLastName
+          adminLastName: formData.adminLastName,
+          theme: selectedTheme
         })
       });
 
@@ -95,9 +98,6 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
         organizationName: data.data.organization.name,
         domain: data.data.organization.domain
       }));
-
-      // Save the selected theme
-      localStorage.setItem('helios_theme', selectedTheme);
 
       // Sign in properly, the same way the sign-in form does, so the browser
       // holds a session cookie. The token below only lives in this page: on
@@ -285,23 +285,20 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
             <div className="setup-step">
               <h2>Choose Your Theme</h2>
               <p className="step-description">
-                Select a color theme for your admin portal. You can change this later in Settings.
+                Select a color for your organization. Each person chooses light or dark for themselves. You can
+                change the color, or make your own, later in Settings.
               </p>
 
               <div className="theme-grid">
-                {coreThemes.map((theme) => (
+                {THEMES.map((theme) => (
                   <button
                     key={theme.id}
                     className={`theme-card ${selectedTheme === theme.id ? 'selected' : ''}`}
                     onClick={() => handleThemeSelect(theme.id)}
                     type="button"
                   >
-                    <div className={`theme-preview theme-preview-${theme.id}`}>
-                      <div className="theme-preview-header"></div>
-                      <div className="theme-preview-content">
-                        <div className="theme-preview-sidebar"></div>
-                        <div className="theme-preview-card"></div>
-                      </div>
+                    <div className="theme-preview">
+                      <ThemePreview choice={theme.id} mode={HELIOS.mode} />
                     </div>
                     <div className="theme-card-info">
                       <div className="theme-card-name">
@@ -312,7 +309,7 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
                           </span>
                         )}
                       </div>
-                      <div className="theme-card-description">{theme.description}</div>
+                      <div className="theme-card-description">Built in, the same in every ObiLabs product</div>
                     </div>
                   </button>
                 ))}

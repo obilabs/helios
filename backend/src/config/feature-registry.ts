@@ -112,7 +112,6 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   { key: 'settings.master_data', name: 'Master Data', description: 'Departments, locations, cost centers and job titles', category: 'platform', maturity: 'experimental' },
   { key: 'settings.email_tracking', name: 'Email tracking settings', description: 'Signature tracking-pixel settings panel (its settings API is not mounted yet)', category: 'platform', maturity: 'experimental' },
   { key: 'settings.security_policies', name: 'Password and session policies', description: 'Organization password, lockout and session policy editor', category: 'platform', maturity: 'experimental' },
-  { key: 'ui.extra_themes', name: 'Extra themes', description: 'Additional colour themes beyond the default light and dark', category: 'platform', maturity: 'preview' },
 ];
 
 const BY_KEY: ReadonlyMap<string, FeatureDefinition> = new Map(FEATURE_REGISTRY.map((f) => [f.key, f]));

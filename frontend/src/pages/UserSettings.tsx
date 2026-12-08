@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { applyModePreference } from '@obilabs/ui-foundation';
+import { currentModePreference, type ModePreference } from '@obilabs/ui-foundation';
+import { HELIOS, fetchThemeState, saveMode } from '../services/theme.service';
 import {
   Settings,
   Bell,
@@ -42,7 +43,7 @@ interface UserSettingsProps {
   organizationId: string;
 }
 
-type ThemePreference = 'light' | 'dark' | 'system';
+type ThemePreference = ModePreference;
 
 interface LifecycleNotifications {
   taskAssigned: boolean;
@@ -93,7 +94,7 @@ const LANGUAGES = [
 export function UserSettings({ organizationId: _organizationId }: UserSettingsProps) {
   const [activeSection, setActiveSection] = useState<'appearance' | 'notifications' | 'regional' | 'security'>('appearance');
   const [preferences, setPreferences] = useState<UserPreferences>({
-    theme: 'system',
+    theme: currentModePreference() ?? HELIOS.mode,
     emailNotifications: true,
     desktopNotifications: false,
     digestEmail: 'weekly',
@@ -110,6 +111,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
   });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [modeError, setModeError] = useState<string | null>(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
@@ -148,10 +150,11 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
   const [deletingPasskeyId, setDeletingPasskeyId] = useState<string | null>(null);
   const passkeySupported = isPasskeySupported();
 
-  // Apply the person's light / dark / device choice through the shared theme,
-  // which also remembers it so the next page load paints in it straight away.
-  const applyTheme = (theme: ThemePreference) => {
-    applyModePreference(theme, 'light');
+  // The light / dark / device choice is saved on the person's account
+  // (/api/v1/themes/mode), so it follows them to every browser.
+  const chooseMode = async (mode: ThemePreference) => {
+    setModeError(null);
+    if (!(await saveMode(mode))) setModeError('Shown here, but not saved to your account. Try again later.');
   };
 
   // Load preferences from localStorage on mount
@@ -160,15 +163,19 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
     if (savedPrefs) {
       try {
         const parsed = JSON.parse(savedPrefs);
+        // The mode is not taken from here: the account holds it.
+        delete parsed.theme;
         setPreferences((prev) => ({ ...prev, ...parsed }));
-        // Apply saved theme
-        if (parsed.theme) {
-          applyTheme(parsed.theme);
-        }
       } catch (e) {
         console.error('Failed to parse saved preferences');
       }
     }
+  }, []);
+
+  useEffect(() => {
+    fetchThemeState().then((state) => {
+      if (state) setPreferences((prev) => ({ ...prev, theme: state.mode ?? HELIOS.mode }));
+    });
   }, []);
 
   // Check 2FA status on mount
@@ -347,15 +354,15 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
     key: K,
     value: UserPreferences[K]
   ) => {
+    // A change of mode is applied and saved to the account at once.
+    if (key === 'theme') {
+      void chooseMode(value as ThemePreference);
+    }
     setPreferences((prev) => {
       const updated = { ...prev, [key]: value };
       // Save to localStorage
       localStorage.setItem('helios_user_preferences', JSON.stringify(updated));
 
-      // Apply theme immediately if theme changed
-      if (key === 'theme') {
-        applyTheme(value as ThemePreference);
-      }
 
       return updated;
     });
@@ -474,7 +481,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
       <p className="section-description">Customize how Helios looks for you</p>
 
       <div className="setting-group">
-        <label className="setting-label">Theme</label>
+        <label className="setting-label">Light or dark</label>
         <div className="theme-options">
           {(['light', 'dark', 'system'] as ThemePreference[]).map((theme) => (
             <button
@@ -483,7 +490,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
               onClick={() => handlePreferenceChange('theme', theme)}
             >
               {getThemeIcon(theme)}
-              <span>{theme.charAt(0).toUpperCase() + theme.slice(1)}</span>
+              <span>{theme === 'system' ? 'Match my device' : theme.charAt(0).toUpperCase() + theme.slice(1)}</span>
               {preferences.theme === theme && <Check size={14} className="check-icon" />}
             </button>
           ))}
@@ -495,6 +502,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
             ? 'Easy on the eyes in low light'
             : 'Classic light appearance'}
         </p>
+        {modeError && <p className="setting-hint">{modeError}</p>}
       </div>
     </div>
   );
