@@ -143,8 +143,15 @@ describe('flag registry is used', () => {
 const PLACEHOLDERS_BEHIND_FLAGS: Record<string, string> = {
   'pages/RulesEngine.tsx': 'automation.rules_engine',
   'pages/UserOnboardingPortal.tsx': 'employee.onboarding_portal',
-  'pages/UserSettings.tsx': 'employee.settings',
 };
+
+describe('My Account', () => {
+  it('is on in every release: password and two-factor sign-in cannot sit behind an experimental flag', () => {
+    const flag = FEATURE_REGISTRY.find((f) => f.key === PAGES['my-account'].flag);
+    expect(flag?.maturity).toBe('stable');
+    expect(flag?.required).toBe(true);
+  });
+});
 
 describe('release surfaces carry no "coming soon" placeholders', () => {
   it('only files behind non-stable flags mention "coming soon"', () => {
@@ -205,6 +212,9 @@ describe('canOpenPage', () => {
   });
   it('lets everyone open employee pages', () => {
     expect(canOpenPage('my-profile', false)).toBe(true);
+    // My Account (password, two-factor) is for everyone, under the stable profile flag.
+    expect(canOpenPage('my-account', false)).toBe(true);
+    expect(getPageFromPath('/my-account')).toBe('my-account');
     expect(canOpenPage('dashboard', false)).toBe(true);
   });
   it('gives managers and task assignees their own routes (they are not administrators)', () => {

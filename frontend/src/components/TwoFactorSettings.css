@@ -1,0 +1,148 @@
+.two-factor-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.two-factor-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.two-factor h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.two-factor p,
+.two-factor-modal p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.two-factor-passkeys {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-border);
+}
+
+.two-factor-empty {
+  margin-top: 12px !important;
+}
+
+.two-factor-passkey-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.two-factor-passkey-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  color: var(--theme-primary);
+}
+
+.two-factor-passkey-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.two-factor-passkey-name {
+  font-weight: 500;
+  color: var(--color-text-primary) !important;
+}
+
+.two-factor-error {
+  margin-top: 8px !important;
+  color: var(--color-error-hover) !important;
+}
+
+.two-factor-ok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px !important;
+  color: var(--color-success-hover) !important;
+  font-weight: 500;
+}
+
+.two-factor-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.two-factor-modal form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.two-factor-modal label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.two-factor-qr {
+  align-self: center;
+  padding: 12px;
+  background: #ffffff; /* the code must stay dark on light to scan */
+  border-radius: 8px;
+}
+
+.two-factor-code {
+  max-width: 160px;
+  font-family: ui-monospace, monospace;
+  font-size: 18px;
+  letter-spacing: 4px;
+}
+
+.two-factor-codes-head {
+  display: flex;
+  gap: 8px;
+}
+
+.two-factor-codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.two-factor-codes code {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.two-factor-codes-hidden code {
+  filter: blur(5px);
+  user-select: none;
+}
+
+.two-factor-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-width: 600px) {
+  .two-factor-row {
+    flex-direction: column;
+  }
+}
