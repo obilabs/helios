@@ -5,7 +5,7 @@
  * releases, so a released Helios had no way to turn on two-factor sign-in.
  * Aegis's My Account has the same part under the same name.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Eye, EyeOff, Fingerprint, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { authFetch } from '../config/api';
@@ -38,6 +38,10 @@ export function TwoFactorSettings() {
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const [step, setStep] = useState<AppStep | null>(null);
+  // The dialog keeps its last title while it closes, instead of flicking back.
+  const lastStep = useRef<AppStep>('password');
+  if (step) lastStep.current = step;
+  const titleStep = step ?? lastStep.current;
   const [password, setPassword] = useState('');
   const [totpUri, setTotpUri] = useState<string | null>(null);
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
@@ -250,9 +254,9 @@ export function TwoFactorSettings() {
         onClose={closeApp}
         closeOnBackdrop={step !== 'codes'}
         title={
-          step === 'turn-off'
+          titleStep === 'turn-off'
             ? 'Turn off two-factor authentication'
-            : step === 'codes'
+            : titleStep === 'codes'
             ? 'Save your backup codes'
             : 'Turn on two-factor authentication'
         }

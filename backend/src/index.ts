@@ -565,7 +565,9 @@ app.use('/api', setupCheckMiddleware);
 // =============================================================================
 // Custom 2FA Status Endpoint
 // =============================================================================
-// Check if the current user has 2FA enabled (queries two_factor table)
+// Whether the current user has 2FA on. better-auth records that on the user
+// (organization_users.two_factor_enabled, mapped in lib/auth.ts); the
+// two_factor row's own `enabled` column is never set by it.
 app.get('/api/v1/auth/two-factor/status', async (req, res) => {
   try {
     // Get session from better-auth
@@ -577,11 +579,11 @@ app.get('/api/v1/auth/two-factor/status', async (req, res) => {
 
     // Check if user has 2FA enabled
     const result = await db.query(
-      'SELECT enabled FROM two_factor WHERE user_id = $1',
+      'SELECT two_factor_enabled FROM organization_users WHERE id = $1',
       [session.user.id]
     );
 
-    const enabled = result.rows.length > 0 && result.rows[0].enabled === true;
+    const enabled = result.rows[0]?.two_factor_enabled === true;
 
     res.json({ success: true, enabled });
   } catch (error: any) {

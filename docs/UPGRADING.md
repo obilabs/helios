@@ -138,6 +138,22 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **My Account, in the menu under your initials, holds your password and
+  two-factor authentication.** It replaces the menu's Change Password item
+  and has the same parts as My Account in Aegis: Profile, Change password, and
+  Two-factor authentication (an authenticator app, and passkeys). These used to
+  be only in Personal settings, which is experimental and off in releases.
+  Turning on two-factor authentication now asks for your password.
+- **If you run your own copy of `nginx/nginx.conf` or `nginx/nginx.prod.conf`,
+  add the three `proxy_buffer_*` lines from the bundled file.** Turning on
+  two-factor authentication, and signing in with a code, answer with several
+  cookies at once; the default nginx header buffer refused that answer, so the
+  browser showed an error while the server had finished. Installs that mount
+  the bundled file get the change with the upgrade.
+- **Two-factor status is read from where the sign-in library records it.**
+  My Account, the dashboard's two-factor figures and the Developer Console's
+  two-factor commands counted Helios sign-ins as not enrolled. No stored data
+  changes.
 - **The Audit log page shows "Partial" as its own result.** An action where
   some of the work happened and some did not (an offboarding with a failed
   step) was listed as Success beside its error text. It is now listed as
