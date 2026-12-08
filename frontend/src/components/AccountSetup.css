@@ -265,8 +265,9 @@
   height: 90px;
   display: flex;
   flex-direction: column;
-  background: var(--ob-surface-raised);
-  border-bottom: 1px solid var(--ob-border);
+  /* A picture of the light theme: fixed light colours, whatever mode the page is in. */
+  background: rgb(var(--ob-slate-50));
+  border-bottom: 1px solid rgb(var(--ob-slate-200));
   overflow: hidden;
 }
 
@@ -281,7 +282,7 @@
 .theme-preview-content {
   flex: 1;
   display: flex;
-  background: var(--ob-surface-raised);
+  background: rgb(var(--ob-slate-50));
 }
 
 /* Sidebar mockup */
@@ -297,10 +298,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--ob-surface-card);
+  background: #ffffff;
   margin: 6px;
   border-radius: 3px;
-  border: 1px solid var(--ob-border);
+  border: 1px solid rgb(var(--ob-slate-200));
 }
 
 /* ============================================
@@ -339,20 +340,21 @@
 
 /* Dark Mode - special handling */
 .theme-preview-helios-dark {
-  background: #0f172a;
+  background: rgb(var(--ob-slate-900));
+  border-bottom-color: rgb(var(--ob-slate-700));
 }
 .theme-preview-helios-dark .theme-preview-header {
   background: linear-gradient(135deg, var(--ob-accent-hover) 0%, var(--ob-accent) 100%);
 }
 .theme-preview-helios-dark .theme-preview-content {
-  background: #0f172a;
+  background: rgb(var(--ob-slate-900));
 }
 .theme-preview-helios-dark .theme-preview-sidebar {
-  background: #1e293b;
+  background: rgb(var(--ob-slate-800));
 }
 .theme-preview-helios-dark .theme-preview-card {
-  background: #1e293b;
-  border-color: #334155;
+  background: rgb(var(--ob-slate-800));
+  border-color: rgb(var(--ob-slate-700));
 }
 
 .theme-card-info {
