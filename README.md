@@ -34,7 +34,7 @@ This project is currently in active development. Features, database schemas, and
 
 ## What is Helios?
 
-Helios is a web-based admin portal for Google Workspace, with Microsoft 365 alongside it. It gives you a modern UI for managing users, groups, email signatures, lifecycle automation and licences — while keeping your data, and the credentials that reach your tenant, on your own infrastructure — apart from optional, off-by-default connections listed under [Privacy & Telemetry](#privacy--telemetry). Every action is logged: who did what, when.
+Helios is a web-based admin portal for Google Workspace, with Microsoft 365 alongside it. It gives you a modern UI for managing users, groups, email signatures, lifecycle automation and licences — while keeping your data, and the credentials that reach your tenant, on your own infrastructure — apart from a once-a-day install count (install ID and version only, one switch to turn off) and optional, off-by-default connections listed under [Privacy & Telemetry](#privacy--telemetry). Every action is logged: who did what, when.
 
 Google Workspace is the primary platform. Microsoft 365 support covers users, groups and licences (create, update, licence, disable, delete) and is CLI-first; deeper Microsoft management (Exchange, mailboxes, SharePoint) is deliberately out of scope.
 
@@ -56,7 +56,7 @@ Google Workspace is the primary platform. Microsoft 365 support covers users, gr
 
 ### Why Self-Hosted?
 
-- **Data Sovereignty** - Your data stays on your infrastructure and talks only to your own Google / Microsoft tenant, except for optional connections that are off by default (usage telemetry, an AI provider you configure, licence validation when a licence key is set)
+- **Data Sovereignty** - Your data stays on your infrastructure and talks only to your own Google / Microsoft tenant, except for a daily install count you can turn off and optional connections that are off by default (usage telemetry, an AI provider you configure, licence validation when a licence key is set)
 - **No Per-User Fees** - One fixed cost, not $3-5/user/month like SaaS alternatives
 - **Full Control** - Customize, extend, integrate however you want
 - **Compliance Ready** - Every action logged for audit
@@ -126,11 +126,15 @@ Not available yet. When it is: we run the server, you keep full admin access, an
 
 ## Privacy & Telemetry
 
-### What We Collect (If Enabled)
+Helios follows the same rule as every ObiLabs product: one small "I'm running" signal is on by default, anything more is opt-in, and one switch turns it all off.
 
-Telemetry is **disabled by default** for self-hosted instances.
+### On by default: the alive ping
 
-If you choose to enable it (`HELIOS_TELEMETRY_ENABLED=true`), the instance sends a heartbeat (daily, or hourly when a licence key is set) containing:
+Once a day a free install sends two things to `api.obilabs.dev`: its random install ID (made on first boot, not tied to your organization) and the Helios version. That is how we count installs. It sends nothing else. It is skipped when a licence key is set, because the licence check already counts the install.
+
+### Opt-in: the usage report
+
+Off unless you set `HELIOS_TELEMETRY_ENABLED=true`. When on, it is sent instead of the alive ping (daily, or hourly when a licence key is set) and contains:
 - A random instance ID, the Helios version and uptime
 - A user count range and the list of enabled modules
 - Last sync status (success / error / none)
@@ -142,13 +146,14 @@ We **never** collect:
 - User names, emails, or any PII
 - Your Google Workspace data
 
-The payload is defined in [`backend/src/services/telemetry.service.ts`](backend/src/services/telemetry.service.ts).
+The payloads are defined in [`backend/src/services/alive-ping-config.ts`](backend/src/services/alive-ping-config.ts) and [`backend/src/services/telemetry.service.ts`](backend/src/services/telemetry.service.ts).
 
-### How to Control Telemetry
+### How to control it
 
 ```env
 # In your .env file
-HELIOS_TELEMETRY_ENABLED=false  # Default: disabled
+TELEMETRY_ENABLED=false         # Turns off the alive ping and the usage report
+HELIOS_TELEMETRY_ENABLED=true   # Opts in to the usage report (default: off)
 ```
 
 ### Other optional outbound connections

@@ -224,6 +224,12 @@ services:
       # exists: docker compose logs backend | grep 'setup token'
       HELIOS_SETUP_TOKEN: ${HELIOS_SETUP_TOKEN:-}
 
+      # Alive ping (ON by default): once a day a free install sends only its
+      # random install id and the Helios version, so we can count installs.
+      # TELEMETRY_ENABLED=false turns it off, and every other report with it.
+      TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-}
+      TELEMETRY_URL: ${TELEMETRY_URL:-}
+
       # Usage reporting (optional, OFF unless you turn it on). Anonymous counts
       # only; see the Telemetry section of .env.example for exactly what is sent.
       HELIOS_TELEMETRY_ENABLED: ${HELIOS_TELEMETRY_ENABLED:-false}
