@@ -138,6 +138,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A free install now sends a daily install count.** Once a day it sends
+  its random install ID and the Helios version, nothing else, so installs
+  can be counted. It is skipped when a licence key is set. Set
+  `TELEMETRY_ENABLED=false` to turn it off; that also turns off the opt-in
+  usage report. See Privacy & Telemetry in the README.
+
 - **The Audit log page shows "Partial" as its own result.** An action where
   some of the work happened and some did not (an offboarding with a failed
   step) was listed as Success beside its error text. It is now listed as
