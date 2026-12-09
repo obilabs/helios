@@ -152,14 +152,14 @@ The payloads are defined in [`backend/src/services/alive-ping-config.ts`](backen
 
 ```env
 # In your .env file
-TELEMETRY_ENABLED=false         # Turns off the alive ping and the usage report
+TELEMETRY_ENABLED=false         # Nothing is sent: no alive ping, usage report or licence check
 HELIOS_TELEMETRY_ENABLED=true   # Opts in to the usage report (default: off)
 ```
 
 ### Other optional outbound connections
 
 - **AI assistant** — disabled until an admin enables it and configures an endpoint. When enabled, prompts and the data the assistant is asked about go to the endpoint you choose (which can be a model you host yourself).
-- **Licence validation** — only when `HELIOS_LICENSE_KEY` is set. Without a key, Helios runs in community mode and makes no licence calls.
+- **Licence validation** — only when `HELIOS_LICENSE_KEY` is set. Without a key, Helios runs in community mode and makes no licence calls. `TELEMETRY_ENABLED=false` skips it too; nothing in Helios depends on it.
 
 ---
 

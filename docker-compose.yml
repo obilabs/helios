@@ -226,7 +226,7 @@ services:
 
       # Alive ping (ON by default): once a day a free install sends only its
       # random install id and the Helios version, so we can count installs.
-      # TELEMETRY_ENABLED=false turns it off, and every other report with it.
+      # TELEMETRY_ENABLED=false turns it off, with the usage report and licence check.
       TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-}
       TELEMETRY_URL: ${TELEMETRY_URL:-}
 
