@@ -18,6 +18,7 @@
 
 import { betterAuth } from 'better-auth';
 import { createAuthMiddleware, isAPIError } from 'better-auth/api';
+import { accountSecurityEvent } from './account-security-events.js';
 import { twoFactor } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { Pool } from 'pg';
@@ -81,11 +82,23 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
     },
   },
 
-  // Record every email sign-in attempt in the security audit log. These
-  // endpoints are served by the library, so no Express route or middleware
-  // sees them. Best-effort: a failure to record never changes the answer.
+  // Record every email and Google sign-in attempt, and every two-factor and
+  // passkey change or check, in the security audit log. These endpoints are
+  // served by the library before the request audit middleware is mounted, so
+  // no Express route or middleware sees them. Best-effort: a failure to record
+  // never changes the answer.
   hooks: {
     after: createAuthMiddleware(async (ctx) => {
+      if (accountSecurityEvent(ctx.path)) {
+        try {
+          const { recordAccountSecurityRequest } = await import('./account-security-audit.js');
+          await recordAccountSecurityRequest(ctx);
+        } catch (error: any) {
+          console.error('[auth] could not record the account change:', error?.message);
+        }
+        return;
+      }
+
       // Google sign-in ends at the OAuth callback (D-084).
       const isGoogle = ctx.path === '/callback/:id';
       if (ctx.path !== '/sign-in/email' && !isGoogle) return;
@@ -95,7 +108,8 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
       const newSession = (ctx.context as any)?.newSession;
       const failed = isGoogle ? !newSession : isAPIError(returned);
       // A first step that still needs a second factor is neither a completed
-      // sign-in nor a refusal; the two-factor step records its own outcome.
+      // sign-in nor a refusal. The code step that follows is recorded above, as
+      // auth.mfa.verify with its outcome (lib/account-security-audit.ts).
       if (!failed && returned?.twoFactorRedirect) return;
       try {
         const { recordSignInAttempt } = await import('./sign-in-audit.js');
