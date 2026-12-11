@@ -98,7 +98,7 @@
 .two-factor-qr {
   align-self: center;
   padding: 12px;
-  background: #ffffff; /* the code must stay dark on light to scan */
+  background: white; /* fixed, not a theme token: the code must stay dark on light to scan in every theme */
   border-radius: 8px;
 }
 
