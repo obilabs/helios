@@ -170,6 +170,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **The audit log records two-factor and passkey activity**: turning
   two-factor on and off, each code or backup code check with its result, and
   adding, removing and signing in with a passkey. Codes are never stored.
+  The password step of a two-factor sign-in is recorded as
+  `auth.mfa.challenge` (code requested), not as a completed sign-in.
+- **Two-factor setup shows the key as text** under the QR code ("Can't scan?
+  Enter this key"), for an authenticator app on the same device.
 - **The Audit log page shows "Partial" as its own result.** An action where
   some of the work happened and some did not (an offboarding with a failed
   step) was listed as Success beside its error text. It is now listed as

@@ -23,6 +23,40 @@ export interface SignInAttempt {
   userAgent?: string;
   /** How the person signed in; 'google' for Sign in with Google (D-084). */
   method?: 'password' | 'google';
+  /**
+   * The password was right and the account has two-factor on, so a code was
+   * asked for. Not a completed sign-in: that is the auth.mfa.verify success
+   * written when the code is accepted (lib/account-security-audit.ts).
+   */
+  codeRequested?: boolean;
+}
+
+/**
+ * Whether an accepted password still needs a second factor before the person
+ * is signed in.
+ *
+ * Our after-hook runs before the two-factor plugin's, so the response does not
+ * yet carry `twoFactorRedirect` and the session the plugin is about to drop is
+ * still in `newSession`. The plugin's own check is asked when it offers one
+ * (it shares its cached answer with the plugin's hook); otherwise a code is
+ * needed unless the request carried a signed trusted-device cookie.
+ */
+export async function codeStillNeeded(ctx: any): Promise<boolean> {
+  if (ctx?.context?.returned?.twoFactorRedirect === true) return true;
+  const user = ctx?.context?.newSession?.user;
+  if (user?.twoFactorEnabled !== true) return false;
+  const plugin = ctx.context.getPlugin?.('two-factor');
+  if (typeof plugin?.shouldRequireTwoFactor === 'function') {
+    try {
+      return (await plugin.shouldRequireTwoFactor(ctx)) === true;
+    } catch { /* fall through to the cookie check */ }
+  }
+  try {
+    const cookie = ctx.context.createAuthCookie('trust_device');
+    return !(await ctx.getSignedCookie(cookie.name, ctx.context.secret));
+  } catch {
+    return true;
+  }
 }
 
 const MAX_EMAIL_LENGTH = 254;
@@ -46,6 +80,20 @@ export async function recordSignInAttempt(attempt: SignInAttempt): Promise<void>
   if (!organizationId) {
     const org = await db.query('SELECT id FROM organizations ORDER BY created_at NULLS LAST, id LIMIT 1');
     organizationId = org.rows[0]?.id ?? null;
+  }
+
+  if (attempt.codeRequested && !attempt.failed) {
+    await securityAudit.logAuth({
+      action: AuditActions.AUTH_MFA_CHALLENGE,
+      outcome: 'success',
+      userId,
+      email: email || undefined,
+      organizationId: organizationId as unknown as string,
+      ip: attempt.ip,
+      userAgent: attempt.userAgent,
+      errorMessage: 'Password accepted; two-factor code requested',
+    });
+    return;
   }
 
   await securityAudit.logAuth({

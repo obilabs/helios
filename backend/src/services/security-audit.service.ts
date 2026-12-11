@@ -39,6 +39,7 @@ export const AuditActions = {
   AUTH_SESSION_REVOKE: 'auth.session.revoke',
   AUTH_MFA_SETUP: 'auth.mfa.setup',
   AUTH_MFA_VERIFY: 'auth.mfa.verify',
+  AUTH_MFA_CHALLENGE: 'auth.mfa.challenge',
   AUTH_MFA_ENABLE: 'auth.mfa.enable',
   AUTH_MFA_DISABLE: 'auth.mfa.disable',
   AUTH_PASSKEY_ADD: 'auth.passkey.add',

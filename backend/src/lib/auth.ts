@@ -107,14 +107,15 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
       // is the only sign that the Google sign-in completed.
       const newSession = (ctx.context as any)?.newSession;
       const failed = isGoogle ? !newSession : isAPIError(returned);
-      // A first step that still needs a second factor is neither a completed
-      // sign-in nor a refusal. The code step that follows is recorded above, as
-      // auth.mfa.verify with its outcome (lib/account-security-audit.ts).
-      if (!failed && returned?.twoFactorRedirect) return;
       try {
-        const { recordSignInAttempt } = await import('./sign-in-audit.js');
+        const { recordSignInAttempt, codeStillNeeded } = await import('./sign-in-audit.js');
         const headers = ctx.request?.headers ?? ctx.headers;
+        // A right password on an account with two-factor on is not a completed
+        // sign-in: it is recorded as "code requested". The code step is
+        // recorded above, as auth.mfa.verify with its outcome.
+        const codeRequested = !failed && !isGoogle && (await codeStillNeeded(ctx));
         await recordSignInAttempt({
+          codeRequested,
           email: isGoogle ? newSession?.user?.email : (ctx.body as { email?: string } | undefined)?.email,
           method: isGoogle ? 'google' : 'password',
           failed,
