@@ -17,6 +17,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Files allowed to import @obilabs/email directly. */
 const PACKAGE_IMPORTERS = new Set([
   'services/email-delivery.service.ts', // the send module
+  'services/email-queue.service.ts', // the queue; its handlers send through the send module
   'lib/email-envelope-key.ts', // type-only: EnvelopeKeys
   'scripts/rotate-encryption-keys.ts', // re-encrypts the stored envelope
   'services/google-sign-in-settings.service.ts', // same envelope for the Google sign-in client secret
