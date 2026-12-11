@@ -138,6 +138,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A free install now sends a daily install count.** Once a day it sends
+  its random install ID and the Helios version, nothing else, so installs
+  can be counted. It is skipped when a licence key is set. Set
+  `TELEMETRY_ENABLED=false` to turn it off; that also skips the licence check and the opt-in
+  usage report. If your `.env` still has `HELIOS_TELEMETRY_ENABLED=false`
+  from an older `.env.example`, that is kept as off too, so nothing new is
+  sent. See Privacy & Telemetry in the README.
+
 - **My Account, in the menu under your initials, holds your password and
   two-factor authentication.** It replaces the menu's Change Password item
   and has the same parts as My Account in Aegis: Profile, Change password, and

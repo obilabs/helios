@@ -102,7 +102,10 @@ describe('documented settings reach the backend', () => {
   });
 
   it('keeps usage reporting off unless it is switched on', () => {
-    expect(read('docker-compose.yml')).toMatch(/HELIOS_TELEMETRY_ENABLED: \$\{HELIOS_TELEMETRY_ENABLED:-false\}/);
-    expect(read('.env.example')).toMatch(/^HELIOS_TELEMETRY_ENABLED=false$/m);
+    // Unset by default (the report needs an explicit "true"); an older
+    // "false" is still honoured as off by the alive ping.
+    expect(read('docker-compose.yml')).toMatch(/HELIOS_TELEMETRY_ENABLED: \$\{HELIOS_TELEMETRY_ENABLED:-\}/);
+    expect(read('.env.example')).not.toMatch(/^HELIOS_TELEMETRY_ENABLED=true$/m);
+    expect(read('backend/src/services/telemetry.service.ts')).toMatch(/HELIOS_TELEMETRY_ENABLED === 'true'/);
   });
 });

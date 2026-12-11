@@ -74,6 +74,7 @@ import { syncScheduler } from './services/sync-scheduler.service.js';
 import { geoipService } from './services/geoip.service.js';
 import { telemetryService } from './services/telemetry.service.js';
 import { licenseService } from './services/license.service.js';
+import { startAlivePing, stopAlivePing } from './services/alive-ping.service.js';
 
 import transparentProxyRouter from './middleware/transparent-proxy.js';
 import microsoftTransparentProxyRouter from './middleware/microsoft-transparent-proxy.js';
@@ -994,6 +995,14 @@ async function startServer(): Promise<void> {
       logger.warn('License initialization failed (non-critical, fail-open)', err);
     }
 
+    // Alive ping: a free install tells Web it is running, once a day (install id
+    // and version only). Off with TELEMETRY_ENABLED=false. Never blocks boot.
+    try {
+      startAlivePing();
+    } catch (err) {
+      logger.warn('Alive ping failed to start (non-critical)', err);
+    }
+
     // Location database for the Login Locations block: download it if missing
     // or a month old (unless GEOIP_DATABASE_AUTO_DOWNLOAD=false). Not awaited;
     // lookups run locally and simply return nothing until a file is present.
@@ -1077,6 +1086,7 @@ process.on('SIGTERM', async () => {
   geoipService.stop();
   telemetryService.shutdown();
   licenseService.shutdown();
+  stopAlivePing();
   await db.close();
   process.exit(0);
 });
@@ -1092,6 +1102,7 @@ process.on('SIGINT', async () => {
   geoipService.stop();
   telemetryService.shutdown();
   licenseService.shutdown();
+  stopAlivePing();
   await db.close();
   process.exit(0);
 });

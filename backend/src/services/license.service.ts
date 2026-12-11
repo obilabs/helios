@@ -71,6 +71,14 @@ class LicenseService {
     // runs whenever a key is present. A community install (no key) never phones
     // home from here.
     this.cachedSnapshot = await this.loadCachedSnapshot();
+    // TELEMETRY_ENABLED=false means nothing leaves the install, the same as
+    // Aegis. Helios gates nothing on a licence, so skipping the check costs
+    // nothing; the last saved result is still shown.
+    if (process.env.TELEMETRY_ENABLED === 'false') {
+      logger.info('[License] TELEMETRY_ENABLED=false — licence check skipped (nothing is gated).');
+      return;
+    }
+
     await this.validate();
 
     const intervalMs = this.resolveIntervalMs();
