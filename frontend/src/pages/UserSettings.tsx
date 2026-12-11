@@ -87,7 +87,7 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
   const [saved, setSaved] = useState(false);
   // Apply theme to document
   const applyTheme = (theme: ThemePreference) => {
-    let effectiveTheme: 'light' | 'dark' = 'light';
+    let effectiveTheme: 'light' | 'dark';
 
     if (theme === 'system') {
       // Check system preference
