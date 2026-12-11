@@ -154,6 +154,22 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   My Account, the dashboard's two-factor figures and the Developer Console's
   two-factor commands counted Helios sign-ins as not enrolled. No stored data
   changes.
+- **Two-factor sign-in asks for the code on the web page only.** Passkey and
+  Sign in with Google do not ask for the authenticator code: a passkey is
+  already a strong sign-in on its own, and Google sign-in uses Google's own
+  2-Step Verification. On the code step, "Use a backup code" signs you in with
+  one of your saved backup codes instead.
+- **`POST /api/v1/auth/login` issues no token for an account with two-factor
+  sign-in on.** It answers 403 and asks the person to sign in on the web page.
+  Scripts that sign in this way need an account without two-factor. The route
+  also refuses further attempts, with 429, after 10 refused attempts in 15
+  minutes from one address or for one account; correct sign-ins do not count.
+- **Changing your password signs you out on your other devices.** The device
+  you changed it on stays signed in. Five refused attempts (a wrong current
+  password) in 15 minutes pause the form for 15 minutes.
+- **The audit log records two-factor and passkey activity**: turning
+  two-factor on and off, each code or backup code check with its result, and
+  adding, removing and signing in with a passkey. Codes are never stored.
 - **The Audit log page shows "Partial" as its own result.** An action where
   some of the work happened and some did not (an offboarding with a failed
   step) was listed as Success beside its error text. It is now listed as

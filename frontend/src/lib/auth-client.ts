@@ -176,28 +176,24 @@ export async function signInWithEmail(
   }
 }
 
-/**
- * Verify 2FA TOTP code during login
- *
- * @param code - 6-digit TOTP code from authenticator app
- * @returns Success status and user if verified
- */
-export async function verify2FACode(
-  code: string
-): Promise<{
+type SecondStepResult = {
   success: boolean;
   error?: string;
   user?: HeliosUser;
-}> {
+};
+
+/** The second step of a sign-in, whichever code was used. */
+async function completeSecondStep(
+  verify: () => Promise<{ error?: { message?: string } | null }>,
+  refusal: string
+): Promise<SecondStepResult> {
   try {
-    const result = await twoFactor.verifyTotp({
-      code,
-    });
+    const result = await verify();
 
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || 'Invalid verification code',
+        error: result.error.message || refusal,
       };
     }
 
@@ -215,6 +211,27 @@ export async function verify2FACode(
       error: error.message || 'Verification failed',
     };
   }
+}
+
+/**
+ * Verify 2FA TOTP code during login
+ *
+ * @param code - 6-digit TOTP code from authenticator app
+ * @returns Success status and user if verified
+ */
+export function verify2FACode(code: string): Promise<SecondStepResult> {
+  return completeSecondStep(() => twoFactor.verifyTotp({ code }), 'Invalid verification code');
+}
+
+/**
+ * Sign in with one of the backup codes shown when two-factor was turned on,
+ * instead of an authenticator code. Each backup code works once.
+ */
+export function verify2FABackupCode(code: string): Promise<SecondStepResult> {
+  return completeSecondStep(
+    () => twoFactor.verifyBackupCode({ code: code.trim() }),
+    'That backup code was not accepted'
+  );
 }
 
 /**
