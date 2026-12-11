@@ -385,6 +385,7 @@ function formatPageName(page: string): string {
     'email-security': 'Mail Search',
     administrators: 'Administrators',
     'my-profile': 'My Profile',
+    'my-account': 'My Account',
     'my-team': 'My Team',
     'my-groups': 'My Groups',
   };

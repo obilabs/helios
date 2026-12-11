@@ -2,6 +2,10 @@
 
 ## Quick Method: Login via API
 
+This route has no code step. An account with two-factor sign-in on gets 403
+here and must sign in on the web page instead. After 10 refused attempts in 15
+minutes from one address, or for one account, it answers 429.
+
 Run this in PowerShell (update password):
 
 ```powershell

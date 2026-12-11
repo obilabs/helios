@@ -117,3 +117,16 @@ export async function endSessions(userId: string): Promise<void> {
   forgetRequestAccess(userId);
   await db.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
 }
+
+/**
+ * Sign a person out everywhere except the session they are using: used after
+ * they change their own password. `keepToken` is the current session's token;
+ * without one (a bearer-token request) every session is removed.
+ */
+export async function endOtherSessions(userId: string, keepToken?: string | null): Promise<number> {
+  forgetRequestAccess(userId);
+  const result = keepToken
+    ? await db.query('DELETE FROM auth_sessions WHERE user_id = $1 AND token <> $2', [userId, keepToken])
+    : await db.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
+  return result?.rowCount ?? 0;
+}

@@ -756,14 +756,15 @@ export class OAuthTokenSyncService {
       if (row.updatedAt) existing.updatedAt = row.updatedAt;
     };
 
-    // Helios 2FA (better-auth two_factor table)
+    // Helios 2FA: better-auth records it on the user (two_factor_enabled);
+    // two_factor.enabled is never set by it.
     if (source === 'all' || source === 'helios') {
       let heliosQuery = `
         SELECT
           ou.email,
           ou.first_name,
           ou.last_name,
-          COALESCE(tf.enabled, false) as is_enrolled,
+          COALESCE(ou.two_factor_enabled, false) as is_enrolled,
           tf.updated_at
         FROM organization_users ou
         LEFT JOIN two_factor tf ON ou.id = tf.user_id
@@ -906,7 +907,7 @@ export class OAuthTokenSyncService {
     // Check Helios 2FA
     const heliosResult = await db.query(`
       SELECT
-        COALESCE(tf.enabled, false) as is_enrolled,
+        COALESCE(ou.two_factor_enabled, false) as is_enrolled,
         tf.updated_at
       FROM organization_users ou
       LEFT JOIN two_factor tf ON ou.id = tf.user_id

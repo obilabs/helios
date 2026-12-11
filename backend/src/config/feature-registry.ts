@@ -51,7 +51,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   { key: 'core.dashboard', name: 'Home', description: 'Setup checklist, alerts and recent activity', category: 'core', maturity: 'stable', required: true },
   { key: 'core.users', name: 'Users', description: 'User directory and user creation', category: 'core', maturity: 'stable', required: true },
   { key: 'core.settings', name: 'Settings', description: 'Google Workspace connection, organization, roles, security and advanced settings', category: 'core', maturity: 'stable', required: true },
-  { key: 'core.profile', name: 'My Profile', description: 'The signed-in user\'s own profile', category: 'core', maturity: 'stable', required: true },
+  { key: 'core.profile', name: 'My Profile', description: 'The signed-in user\'s own profile, and My Account (password, two-factor authentication)', category: 'core', maturity: 'stable', required: true },
 
   // ── Directory ──────────────────────────────────────────────────────────────
   { key: 'directory.groups', name: 'Groups', description: 'Google Groups management', category: 'directory', maturity: 'stable' },

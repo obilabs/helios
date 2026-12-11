@@ -26,6 +26,7 @@ import { googleSignInActive } from '../lib/auth.js';
 const router = Router();
 
 import { getJwtSecret } from '../config/secrets.js';
+import { signInLimits } from '../middleware/rate-limits.js';
 
 /**
  * @openapi
@@ -99,8 +100,19 @@ import { getJwtSecret } from '../config/secrets.js';
  *               error:
  *                 code: UNAUTHORIZED
  *                 message: Invalid email or password
+ *       403:
+ *         description: |
+ *           Two-factor sign-in is on for this account. This route issues no
+ *           token for it; sign in on the web page, which asks for the code.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       429:
+ *         description: Too many refused attempts from this address or for this account (10 per 15 minutes)
  */
 router.post('/login',
+  ...signInLimits(),
   [
     body('email').isEmail().withMessage('Valid email is required').normalizeEmail(),
     body('password').notEmpty().withMessage('Password is required')
@@ -120,6 +132,7 @@ router.post('/login',
     const result = await db.query(
       `SELECT id, email, password_hash, first_name, last_name, role, is_active, status, deleted_at, organization_id,
               COALESCE(is_external_admin, false) as is_external_admin,
+              COALESCE(two_factor_enabled, false) as two_factor_enabled,
               default_view
        FROM organization_users
        WHERE email = $1`,
@@ -171,6 +184,27 @@ router.post('/login',
         errorMessage: 'Invalid password',
       });
       return unauthorizedResponse(res, 'Invalid email or password');
+    }
+
+    // This route has no code step. A person with two-factor sign-in on gets no
+    // token here; the web sign-in page asks for the code.
+    if (user.two_factor_enabled === true) {
+      await securityAudit.logAuth({
+        action: AuditActions.AUTH_LOGIN_FAILURE,
+        outcome: 'blocked',
+        userId: user.id,
+        email: user.email,
+        organizationId: user.organization_id,
+        ip: req.ip || undefined,
+        userAgent: req.get('User-Agent'),
+        requestId: req.requestId,
+        errorMessage: 'Two-factor sign-in is on; use the web sign-in page',
+      });
+      return errorResponse(
+        res,
+        ErrorCode.FORBIDDEN,
+        'Two-factor sign-in is on for this account. Sign in on the Helios web page, which asks for your code.'
+      );
     }
 
     // Determine if user is external admin

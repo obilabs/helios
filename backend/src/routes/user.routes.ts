@@ -3,7 +3,9 @@ import bcrypt from 'bcryptjs';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, currentSessionToken } from '../middleware/auth.js';
+import { perUserLimit, PASSWORD_CHANGE_ATTEMPTS } from '../middleware/rate-limits.js';
+import { endOtherSessions } from '../lib/session-gate.js';
 import { mustChangePassword, setMustChangePassword } from '../lib/password-change-required.js';
 
 const router = Router();
@@ -80,6 +82,12 @@ router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
   }
 }));
 
+// Refused attempts (a wrong current password) per signed-in person.
+const changePasswordLimit = perUserLimit(
+  PASSWORD_CHANGE_ATTEMPTS,
+  'Too many attempts to change the password. Wait 15 minutes and try again.'
+);
+
 /**
  * @openapi
  * /api/v1/user/change-password:
@@ -118,8 +126,10 @@ router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
  *         description: Cannot change another user's password
  *       404:
  *         description: User not found
+ *       429:
+ *         description: Too many refused attempts (5 per 15 minutes)
  */
-router.post('/change-password', authenticateToken, asyncHandler(async (req, res) => {
+router.post('/change-password', authenticateToken, changePasswordLimit, asyncHandler(async (req, res) => {
   try {
     const { userId, currentPassword, newPassword } = req.body;
 
@@ -179,11 +189,21 @@ router.post('/change-password', authenticateToken, asyncHandler(async (req, res)
     const newPasswordHash = await bcrypt.hash(newPassword, 12);
 
     // Update password. The person chose it, so a change is no longer required (D-084).
+    // The web sign-in checks auth_accounts (provider 'credential'), so both
+    // copies change together, as in lib/admin-password-reset.ts.
     await db.query(
       'UPDATE organization_users SET password_hash = $1 WHERE id = $2',
       [newPasswordHash, userId]
     );
+    await db.query(
+      `UPDATE auth_accounts SET password = $1, updated_at = NOW()
+        WHERE user_id = $2 AND provider_id = 'credential'`,
+      [newPasswordHash, userId]
+    );
     await setMustChangePassword(userId, false);
+
+    // Sign the person out on every other device; this one stays signed in.
+    const endedSessions = await endOtherSessions(userId, await currentSessionToken(req));
 
     // Log the password change
     await db.query(
@@ -192,7 +212,7 @@ router.post('/change-password', authenticateToken, asyncHandler(async (req, res)
       [userId, req.ip, req.get('User-Agent') || 'Unknown']
     );
 
-    logger.info('Password changed successfully', { userId });
+    logger.info('Password changed successfully', { userId, endedSessions });
 
     res.json({
       success: true,

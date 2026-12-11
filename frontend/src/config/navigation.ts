@@ -67,6 +67,7 @@ export const PAGES = {
   'add-user': { title: 'Add user', flag: 'core.users', adminPath: '/add-user' },
   'settings': { title: 'Settings', flag: 'core.settings', adminPath: '/admin/settings', aliases: ['/settings', '/admin/administrators'] },
   'my-profile': { title: 'My Profile', flag: 'core.profile', userPath: '/my-profile' },
+  'my-account': { title: 'My Account', flag: 'core.profile', userPath: '/my-account' },
 
   // Directory
   'groups': { title: 'Groups', flag: 'directory.groups', adminPath: '/admin/groups', aliases: ['/groups'] },

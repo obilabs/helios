@@ -1,9 +1,6 @@
 /**
- * Change your own password. Opened from the account menu on any page.
- *
- * It used to live inside the admin Settings page, so choosing "Change Password"
- * took everyone there, including people who are not administrators, who then saw
- * the admin settings screens (2026-12-01, trial run).
+ * The password form Helios shows on its own, over any page, when a person must
+ * change their password. Changing it at any other time is in My Account.
  *
  * `required` (D-084): the person's password was set by an admin, so Helios will
  * not do anything else until they choose their own. The form cannot be closed;
@@ -11,9 +8,8 @@
  */
 import { useState } from 'react';
 import { Key } from 'lucide-react';
-import { authFetch } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
-import { errorText } from '../lib/errorText';
+import { changeOwnPassword, passwordFormProblem } from '../lib/changeOwnPassword';
 
 interface Props {
   open: boolean;
@@ -24,14 +20,6 @@ interface Props {
 }
 
 const EMPTY = { currentPassword: '', newPassword: '', confirmPassword: '' };
-
-function signedInUserId(): string | undefined {
-  try {
-    return JSON.parse(localStorage.getItem('helios_user') || 'null')?.id;
-  } catch {
-    return undefined;
-  }
-}
 
 export function ChangePasswordModal({ open, onClose, required = false, onChanged, onSignOut }: Props) {
   const { showSuccess, showError, showWarning } = useToast();
@@ -47,35 +35,21 @@ export function ChangePasswordModal({ open, onClose, required = false, onChanged
   };
 
   const submit = async () => {
-    if (form.newPassword !== form.confirmPassword) {
-      showWarning('Passwords do not match');
-      return;
-    }
-    if (form.newPassword.length < 8) {
-      showWarning('Password must be at least 8 characters');
+    const problem = passwordFormProblem(form.newPassword, form.confirmPassword);
+    if (problem) {
+      showWarning(problem);
       return;
     }
     setSaving(true);
-    try {
-      const response = await authFetch('/api/v1/user/change-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // The route checks the id matches the signed-in user.
-        body: JSON.stringify({ userId: signedInUserId(), currentPassword: form.currentPassword, newPassword: form.newPassword }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (data.success) {
-        showSuccess('Password changed successfully');
-        setForm(EMPTY);
-        if (required) onChanged?.();
-        else onClose();
-      } else {
-        showError(errorText(data.error, 'Failed to change password'));
-      }
-    } catch (err: any) {
-      showError(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
+    const result = await changeOwnPassword(form.currentPassword, form.newPassword);
+    setSaving(false);
+    if (result.ok) {
+      showSuccess('Password changed successfully');
+      setForm(EMPTY);
+      if (required) onChanged?.();
+      else onClose();
+    } else {
+      showError(result.error);
     }
   };
 

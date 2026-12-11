@@ -1,0 +1,97 @@
+.my-account-page {
+  max-width: 720px;
+  padding: 24px;
+}
+
+.my-account-page h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.my-account-intro {
+  margin: 4px 0 24px;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+}
+
+.my-account-section {
+  margin-bottom: 16px;
+  padding: 24px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border, var(--color-border));
+  border-radius: 8px;
+}
+
+.my-account-section > h2 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.my-account-profile {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 24px;
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.my-account-profile dt {
+  color: var(--color-text-secondary);
+}
+
+.my-account-profile dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.my-account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.my-account-form label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.my-account-form .form-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.my-account-form > button {
+  align-self: flex-start;
+}
+
+.my-account-note {
+  margin: 0;
+  font-size: 14px;
+}
+
+.my-account-note.ok {
+  color: var(--color-success-hover);
+}
+
+.my-account-note.bad {
+  color: var(--color-error-hover);
+}
+
+@media (max-width: 600px) {
+  .my-account-page {
+    padding: 16px;
+  }
+  .my-account-section {
+    padding: 16px;
+  }
+}

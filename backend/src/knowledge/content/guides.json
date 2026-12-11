@@ -387,7 +387,7 @@
       "category": "security",
       "subcategory": "access-control",
       "summary": "Guide to authentication options and security settings",
-      "content": "Helios authentication options:\n\n**Password Authentication**:\n- Email and password login\n- Password requirements configurable\n- Account lockout after failed attempts\n\n**Session Management**:\n- Access tokens expire after 8 hours\n- Refresh tokens valid for 7 days\n- Sessions tracked and can be revoked\n\n**Two-Factor Authentication** (Coming Soon):\n- TOTP authenticator apps\n- SMS verification\n\n**Single Sign-On** (Coming Soon):\n- Google OAuth\n- Microsoft Azure AD\n- SAML 2.0\n\n**Password Reset**:\nUsers can reset passwords via email link from the login page.",
+      "content": "Helios authentication options:\n\n**Password Authentication**:\n- Email and password login\n- Password requirements configurable\n- Account lockout after failed attempts\n\n**Session Management**:\n- Access tokens expire after 8 hours\n- Refresh tokens valid for 7 days\n- Sessions tracked and can be revoked\n\n**Two-Factor Authentication**:\nEach person turns it on for themselves in My Account, in the menu under their initials: a code from an authenticator app, and passkeys (fingerprint, face or security key).\n\n**Single Sign-On** (Coming Soon):\n- Google OAuth\n- Microsoft Azure AD\n- SAML 2.0\n\n**Password Reset**:\nUsers can reset passwords via email link from the login page.",
       "keywords": [
         "login",
         "password",
