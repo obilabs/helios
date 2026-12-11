@@ -34,20 +34,37 @@ interface AuthenticatedUser {
  * Try to get user from better-auth session cookie
  * Returns null if no valid session
  */
+/** The Express request's headers as a Headers object, for better-auth. */
+function headersOf(req: Pick<Request, 'headers'>): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (typeof value === 'string') {
+      headers.set(key, value);
+    } else if (Array.isArray(value)) {
+      value.forEach(v => headers.append(key, v));
+    }
+  }
+  return headers;
+}
+
+/**
+ * The token of the session cookie this request carries, or null (a bearer
+ * token request, or no valid session). Used to keep the current session when
+ * the person's other sessions are ended.
+ */
+export async function currentSessionToken(req: Pick<Request, 'headers'>): Promise<string | null> {
+  try {
+    const session = await auth.api.getSession({ headers: headersOf(req) });
+    return (session?.session as { token?: string } | undefined)?.token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function getUserFromSession(req: Request): Promise<AuthenticatedUser | null> {
   try {
-    // Convert Express request to a Headers object for better-auth
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (typeof value === 'string') {
-        headers.set(key, value);
-      } else if (Array.isArray(value)) {
-        value.forEach(v => headers.append(key, v));
-      }
-    }
-
     // Get session from better-auth
-    const session = await auth.api.getSession({ headers });
+    const session = await auth.api.getSession({ headers: headersOf(req) });
 
     if (!session || !session.user) {
       return null;

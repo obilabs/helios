@@ -1,0 +1,107 @@
+/**
+ * POST /api/v1/user/change-password (routes/user.routes.ts):
+ *
+ * 1. After a change, the person's other sessions are ended; the one they are
+ *    using stays.
+ * 2. The new password is stored where the web sign-in reads it
+ *    (auth_accounts, provider 'credential') as well as organization_users.
+ * 3. Refused attempts are limited per signed-in person.
+ */
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import request from 'supertest';
+import express from 'express';
+import bcrypt from 'bcryptjs';
+
+const query = jest.fn<(...args: any[]) => Promise<any>>();
+const currentSessionToken = jest.fn<(...args: any[]) => Promise<string | null>>();
+
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
+jest.unstable_mockModule('../middleware/auth.js', () => ({
+  // Signed in as the id in the X-Test-User header.
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: req.get('X-Test-User'), role: 'user' };
+    next();
+  },
+  currentSessionToken,
+}));
+
+const { PASSWORD_CHANGE_ATTEMPTS } = await import('../middleware/rate-limits.js');
+const { default: userRoutes } = await import('../routes/user.routes.js');
+
+const CURRENT = 'current-password-1';
+const hash = await bcrypt.hash(CURRENT, 4);
+
+const server = (() => {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/v1/user', userRoutes);
+  return a;
+})();
+
+const change = (userId: string, currentPassword: string, newPassword = 'a-new-password-2') =>
+  request(server)
+    .post('/api/v1/user/change-password')
+    .set('X-Test-User', userId)
+    .send({ userId, currentPassword, newPassword });
+
+const calls = (re: RegExp) => query.mock.calls.filter((c) => re.test(String(c[0])));
+
+beforeEach(() => {
+  query.mockReset();
+  currentSessionToken.mockReset();
+  query.mockImplementation(async (sql: string) =>
+    /SELECT password_hash FROM organization_users/.test(String(sql))
+      ? { rows: [{ password_hash: hash }] }
+      : { rows: [], rowCount: 2 }
+  );
+});
+
+describe('after a password change', () => {
+  it('ends the other sessions and keeps the current one', async () => {
+    currentSessionToken.mockResolvedValue('tok-current');
+    const res = await change('u-1', CURRENT);
+
+    expect(res.status).toBe(200);
+    expect(calls(/DELETE FROM auth_sessions/)).toEqual([
+      [expect.stringMatching(/WHERE user_id = \$1 AND token <> \$2/), ['u-1', 'tok-current']],
+    ]);
+  });
+
+  it('ends every session when the request carried no session (bearer token)', async () => {
+    currentSessionToken.mockResolvedValue(null);
+    expect((await change('u-2', CURRENT)).status).toBe(200);
+    expect(calls(/DELETE FROM auth_sessions/)).toEqual([[expect.not.stringContaining('token'), ['u-2']]]);
+  });
+
+  it('stores the new password for the web sign-in as well', async () => {
+    currentSessionToken.mockResolvedValue('tok');
+    expect((await change('u-3', CURRENT, 'brand-new-password')).status).toBe(200);
+
+    const [[, accountParams]] = calls(/UPDATE auth_accounts SET password/);
+    const [[, userParams]] = calls(/UPDATE organization_users SET password_hash/);
+    expect(accountParams[1]).toBe('u-3');
+    expect(accountParams[0]).toBe(userParams[0]);
+    expect(await bcrypt.compare('brand-new-password', accountParams[0])).toBe(true);
+  });
+
+  it('ends no session when the current password is wrong', async () => {
+    const res = await change('u-4', 'wrong-password');
+    expect(res.status).toBe(401);
+    expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);
+    expect(calls(/UPDATE auth_accounts/)).toEqual([]);
+  });
+});
+
+describe('limit on refused attempts', () => {
+  it(`refuses after ${PASSWORD_CHANGE_ATTEMPTS} wrong current passwords, for that person only`, async () => {
+    for (let i = 0; i < PASSWORD_CHANGE_ATTEMPTS; i++) {
+      expect((await change('u-limited', 'wrong-password')).status).toBe(401);
+    }
+    const res = await change('u-limited', CURRENT);
+    expect(res.status).toBe(429);
+    expect(res.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+
+    currentSessionToken.mockResolvedValue('tok');
+    expect((await change('u-other', CURRENT)).status).toBe(200);
+  });
+});
