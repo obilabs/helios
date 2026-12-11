@@ -3,13 +3,13 @@ import { logger } from '../utils/logger.js';
 import crypto from 'crypto';
 import { sendEmail } from './email-delivery.service.js';
 import {
+  dedupeKey,
   enqueueEmail,
   registerEmailIntent,
   type DeliveryOutcome,
   type EmailOutcome,
   type QueueItem,
 } from './email-queue.service.js';
-import { dedupeKey } from '../lib/email-queue-policy.js';
 import { appUrl } from '../config/public-address.js';
 import { hashSetupToken, setupLinkFor, cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { maySetPassword } from '../lib/session-gate.js';

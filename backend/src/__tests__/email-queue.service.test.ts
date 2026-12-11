@@ -165,7 +165,7 @@ jest.unstable_mockModule('pg-boss', () => ({ PgBoss: class {} }));
 
 const queue = await import('../services/email-queue.service.js');
 const { PasswordSetupService } = await import('../services/password-setup.service.js');
-const { PRIORITY_CONFIG } = await import('../lib/email-queue-policy.js');
+const { PRIORITY_CONFIG } = await import('@obilabs/email');
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const USER = '33333333-3333-4333-8333-333333333333';
@@ -192,6 +192,10 @@ function notice(person = USER, extra: Partial<Parameters<typeof queue.enqueueEma
 
 beforeEach(() => {
   now = Date.parse('2026-12-07T10:00:00Z');
+  // The service compares job times with Date.now(); keep it on the same clock
+  // as the stand-in, or the 72-hour window test starts failing three days after
+  // the fixed date above.
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
   jobs = new Map();
   gate = { paused: false, rate: 30, recent: 0 };
   people = { [USER]: { email: 'ava@example.com', first_name: 'Ava', status: 'invited', deleted_at: null } };
