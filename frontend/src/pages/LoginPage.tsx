@@ -383,23 +383,25 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
               {loading ? 'Verifying...' : 'Verify'}
             </button>
 
-            <button
-              type="button"
-              className="back-link"
-              onClick={toggleBackupCode}
-              disabled={loading}
-            >
-              {useBackupCode ? 'Use your authenticator app' : 'Use a backup code'}
-            </button>
+            <div className="twofa-links">
+              <button
+                type="button"
+                className="back-link"
+                onClick={toggleBackupCode}
+                disabled={loading}
+              >
+                {useBackupCode ? 'Use your authenticator app' : 'Use a backup code'}
+              </button>
 
-            <button
-              type="button"
-              className="back-link"
-              onClick={handleBackToLogin}
-              disabled={loading}
-            >
-              Back to login
-            </button>
+              <button
+                type="button"
+                className="back-link"
+                onClick={handleBackToLogin}
+                disabled={loading}
+              >
+                Back to login
+              </button>
+            </div>
           </form>
         ) : (
           <form className="login-form" onSubmit={handleSubmit}>
