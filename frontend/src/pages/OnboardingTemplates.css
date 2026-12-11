@@ -80,7 +80,7 @@
   align-items: center;
   gap: 6px;
   padding: 10px 16px;
-  background: #ef4444;
+  background: var(--ob-error);
   color: white;
   border: none;
   border-radius: 6px;
@@ -91,7 +91,7 @@
 }
 
 .btn-danger:hover {
-  background: #dc2626;
+  background: rgb(var(--ob-red-600));
 }
 
 .btn-danger:disabled,
@@ -107,9 +107,9 @@
   gap: 8px;
   padding: 12px 16px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   font-size: 14px;
   margin-bottom: 16px;
 }
@@ -118,7 +118,7 @@
   margin-left: auto;
   background: none;
   border: none;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   cursor: pointer;
   font-size: 13px;
   text-decoration: underline;
@@ -166,9 +166,9 @@
 }
 
 .search-box input:focus {
-  border-color: var(--theme-primary, #8b5cf6);
+  border-color: var(--theme-primary, var(--ob-accent));
   background: var(--card-bg);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 2px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .filters {
@@ -334,8 +334,8 @@
 }
 
 .status-badge.active {
-  background: #d1fae5;
-  color: #065f46;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
 }
 
 .status-badge.inactive {
@@ -401,12 +401,12 @@
 }
 
 .action-btn.danger {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .action-btn.danger:hover {
   background: var(--color-gray-100);
-  border-color: #fecaca;
+  border-color: rgb(var(--ob-red-bd-800));
 }
 
 .action-btn.toggle {
@@ -428,7 +428,7 @@
 }
 
 .chevron {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
 }
 
 /* Modal */

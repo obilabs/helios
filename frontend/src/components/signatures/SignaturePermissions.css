@@ -65,7 +65,7 @@
   border: 1px solid var(--color-gray-200);
   border-radius: 8px;
   padding: 12px 16px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
   margin-bottom: 24px;
 }
@@ -75,7 +75,7 @@
   background: none;
   border: none;
   cursor: pointer;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   padding: 2px;
 }
 
@@ -456,7 +456,7 @@
 }
 
 .admin-icon {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 /* Permission badge */
@@ -477,20 +477,20 @@
 
 .badge-blue,
 .level-dot.badge-blue {
-  background: #dbeafe;
-  color: #2563eb;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-600));
 }
 
 .badge-green,
 .level-dot.badge-green {
-  background: #dcfce7;
-  color: #16a34a;
+  background: rgb(var(--ob-green-bg-900));
+  color: rgb(var(--ob-green-600));
 }
 
 .badge-orange,
 .level-dot.badge-orange {
-  background: #ffedd5;
-  color: #ea580c;
+  background: rgb(var(--ob-orange-bg-900));
+  color: rgb(var(--ob-orange-600));
 }
 
 .badge-gray,
@@ -507,8 +507,8 @@
 }
 
 .source-tag.org-admin {
-  background: #fef3c7;
-  color: #b45309;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-400));
 }
 
 .source-tag.explicit {
@@ -556,8 +556,8 @@
 
 .action-btn.danger:hover {
   background: var(--color-gray-100);
-  border-color: #fecaca;
-  color: #dc2626;
+  border-color: rgb(var(--ob-red-bd-800));
+  color: rgb(var(--ob-red-600));
 }
 
 /* Empty state */
@@ -572,7 +572,7 @@
 }
 
 .empty-state svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 16px;
 }
 
@@ -637,18 +637,18 @@
 }
 
 .action-badge.action-grant {
-  background: #dcfce7;
-  color: #16a34a;
+  background: rgb(var(--ob-green-bg-900));
+  color: rgb(var(--ob-green-600));
 }
 
 .action-badge.action-revoke {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .action-badge.action-update {
-  background: #dbeafe;
-  color: #2563eb;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-600));
 }
 
 .change-cell {
@@ -776,7 +776,7 @@
 .form-group textarea:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 /* Level options */

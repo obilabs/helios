@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { applyModePreference } from '@obilabs/ui-foundation';
 import {
   Settings,
   Bell,
@@ -147,18 +148,10 @@ export function UserSettings({ organizationId: _organizationId }: UserSettingsPr
   const [deletingPasskeyId, setDeletingPasskeyId] = useState<string | null>(null);
   const passkeySupported = isPasskeySupported();
 
-  // Apply theme to document
+  // Apply the person's light / dark / device choice through the shared theme,
+  // which also remembers it so the next page load paints in it straight away.
   const applyTheme = (theme: ThemePreference) => {
-    let effectiveTheme: 'light' | 'dark' = 'light';
-
-    if (theme === 'system') {
-      // Check system preference
-      effectiveTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    } else {
-      effectiveTheme = theme;
-    }
-
-    document.documentElement.setAttribute('data-theme', effectiveTheme);
+    applyModePreference(theme, 'light');
   };
 
   // Load preferences from localStorage on mount

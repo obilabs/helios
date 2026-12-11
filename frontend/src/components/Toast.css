@@ -67,23 +67,23 @@
 
 /* Toast Types */
 .toast-success {
-  border-left: 4px solid #10b981;
-  background: linear-gradient(to right, rgba(16, 185, 129, 0.1), white);
+  border-left: 4px solid var(--ob-success);
+  background: linear-gradient(to right, rgb(var(--ob-emerald-500) / 0.1), var(--ob-surface-card));
 }
 
 .toast-error {
-  border-left: 4px solid #ef4444;
-  background: linear-gradient(to right, rgba(239, 68, 68, 0.1), white);
+  border-left: 4px solid var(--ob-error);
+  background: linear-gradient(to right, rgb(var(--ob-red-500) / 0.1), var(--ob-surface-card));
 }
 
 .toast-warning {
-  border-left: 4px solid #f59e0b;
-  background: linear-gradient(to right, rgba(245, 158, 11, 0.1), white);
+  border-left: 4px solid var(--ob-warning);
+  background: linear-gradient(to right, rgb(var(--ob-amber-500) / 0.1), var(--ob-surface-card));
 }
 
 .toast-info {
-  border-left: 4px solid #3b82f6;
-  background: linear-gradient(to right, rgba(59, 130, 246, 0.1), white);
+  border-left: 4px solid var(--ob-info);
+  background: linear-gradient(to right, rgb(var(--ob-blue-500) / 0.1), var(--ob-surface-card));
 }
 
 /* Mobile responsiveness */

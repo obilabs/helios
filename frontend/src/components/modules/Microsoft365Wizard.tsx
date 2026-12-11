@@ -240,7 +240,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                     Found in: Azure Portal &rarr; Azure Active Directory &rarr; Overview &rarr; <strong>Tenant ID</strong>
                   </small>
                   {tenantId && !isValidGuid(tenantId) && (
-                    <small style={{ color: '#dc2626' }}>Invalid format. Should be a GUID like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</small>
+                    <small style={{ color: 'rgb(var(--ob-red-600))' }}>Invalid format. Should be a GUID like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</small>
                   )}
                 </div>
 
@@ -256,7 +256,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                     Found in: Azure Portal &rarr; App Registrations &rarr; Your App &rarr; <strong>Application (client) ID</strong>
                   </small>
                   {clientId && !isValidGuid(clientId) && (
-                    <small style={{ color: '#dc2626' }}>Invalid format. Should be a GUID like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</small>
+                    <small style={{ color: 'rgb(var(--ob-red-600))' }}>Invalid format. Should be a GUID like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</small>
                   )}
                 </div>
 
@@ -282,7 +282,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                         border: 'none',
                         cursor: 'pointer',
                         padding: '4px',
-                        color: '#6b7280'
+                        color: 'var(--ob-text-muted)'
                       }}
                     >
                       {showSecret ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -294,8 +294,8 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                 </div>
               </div>
 
-              <div className="gw-wizard-info" style={{ marginTop: '1.5rem', background: '#fef3c7', borderColor: '#fcd34d' }}>
-                <h4 style={{ color: '#92400e' }}>Important Security Notes:</h4>
+              <div className="gw-wizard-info" style={{ marginTop: '1.5rem', background: 'rgb(var(--ob-amber-bg-900))', borderColor: 'rgb(var(--ob-amber-300))' }}>
+                <h4 style={{ color: 'rgb(var(--ob-amber-tx-200))' }}>Important Security Notes:</h4>
                 <ul>
                   <li>Client secrets expire. Set a calendar reminder to rotate before expiration.</li>
                   <li>The secret is encrypted before storage and never displayed again.</li>
@@ -324,7 +324,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
 
                 {testStatus === 'success' && testDetails && (
                   <div className="gw-wizard-test-success">
-                    <h4><CheckCircle size={16} style={{ color: '#10b981', verticalAlign: 'middle', marginRight: 6 }} /> Connection Verified!</h4>
+                    <h4><CheckCircle size={16} style={{ color: 'var(--ob-success)', verticalAlign: 'middle', marginRight: 6 }} /> Connection Verified!</h4>
                     <p>Successfully connected to Microsoft 365</p>
                     {testDetails.displayName && <p>Organization: {testDetails.displayName}</p>}
                     <p>Tenant ID: {tenantId}</p>
@@ -390,7 +390,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                   top: '50%',
                   left: '50%',
                   transform: 'translate(-50%, -50%)',
-                  background: 'white',
+                  background: 'var(--ob-surface-card)',
                   border: '2px solid var(--color-warning)',
                   borderRadius: '8px',
                   padding: '20px',
@@ -400,15 +400,15 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                 }}>
                   <h3 style={{ marginTop: 0, color: 'var(--color-warning)' }}>Configuration Already Exists</h3>
                   <p>Microsoft 365 is already configured for this organization. Do you want to overwrite the existing configuration?</p>
-                  <p style={{ fontSize: '0.9em', color: '#666' }}>This will replace your current credentials and trigger a new sync.</p>
+                  <p style={{ fontSize: '0.9em', color: 'var(--ob-text-muted)' }}>This will replace your current credentials and trigger a new sync.</p>
                   <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '20px' }}>
                     <button
                       onClick={() => setShowOverwriteDialog(false)}
                       style={{
                         padding: '8px 16px',
-                        border: '1px solid #ccc',
+                        border: '1px solid var(--ob-border-strong)',
                         borderRadius: '4px',
-                        background: 'white',
+                        background: 'var(--ob-surface-card)',
                         cursor: 'pointer'
                       }}
                     >

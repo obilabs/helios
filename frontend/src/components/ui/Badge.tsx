@@ -11,14 +11,14 @@ export interface BadgeProps {
 }
 
 const variantClasses: Record<string, string> = {
-  default: 'bg-gray-100 text-gray-800',
-  outline: 'border border-gray-300 text-gray-600 bg-transparent',
-  blue: 'bg-blue-100 text-blue-800',
-  green: 'bg-green-100 text-green-800',
-  purple: 'bg-purple-100 text-purple-800',
-  gray: 'bg-gray-100 text-gray-600',
-  red: 'bg-red-100 text-red-800',
-  yellow: 'bg-yellow-100 text-yellow-800',
+  default: 'bg-[color:var(--ob-surface-page)] text-[color:var(--ob-text)]',
+  outline: 'border border-[color:var(--ob-border-strong)] text-[color:var(--ob-text-muted)] bg-transparent',
+  blue: 'bg-[color:rgb(var(--ob-blue-bg-900))] text-[color:rgb(var(--ob-blue-tx-200))]',
+  green: 'bg-[color:rgb(var(--ob-green-bg-900))] text-[color:rgb(var(--ob-green-tx-200))]',
+  purple: 'bg-[color:rgb(var(--ob-accent-bg-900))] text-[color:rgb(var(--ob-accent-tx-200))]',
+  gray: 'bg-[color:var(--ob-surface-page)] text-[color:var(--ob-text-muted)]',
+  red: 'bg-[color:rgb(var(--ob-red-bg-900))] text-[color:rgb(var(--ob-red-tx-200))]',
+  yellow: 'bg-[color:rgb(var(--ob-yellow-bg-900))] text-[color:rgb(var(--ob-yellow-tx-200))]',
 }
 
 const sizeClasses: Record<string, string> = {

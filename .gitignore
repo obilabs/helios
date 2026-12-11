@@ -105,3 +105,6 @@ projects/
 # Per-developer agent tool settings (local permission allowlists — never shared)
 .claude/settings.local.json
 .claude_settings_autonomous.json
+
+# Locally built packages used only for a local build before they are published
+.local-pkg/

@@ -24,9 +24,9 @@
   gap: 8px;
   padding: 10px 12px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -162,7 +162,7 @@
 }
 
 .upload-status.success {
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .preview-actions {
@@ -213,8 +213,8 @@
 
 .btn-delete:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
-  border-color: #fecaca;
+  color: rgb(var(--ob-red-600));
+  border-color: rgb(var(--ob-red-bd-800));
 }
 
 /* Upload progress */

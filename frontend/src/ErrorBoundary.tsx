@@ -51,13 +51,13 @@ export class ErrorBoundary extends Component<Props, State> {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#f9fafb',
+          backgroundColor: 'var(--ob-surface-raised)',
           padding: '2rem'
         }}>
           <div style={{
             maxWidth: '32rem',
             width: '100%',
-            backgroundColor: 'white',
+            backgroundColor: 'var(--ob-surface-card)',
             borderRadius: '0.75rem',
             boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
             padding: '2rem',
@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <div style={{
               width: '4rem',
               height: '4rem',
-              backgroundColor: '#fef2f2',
+              backgroundColor: 'rgb(var(--ob-red-bg-950))',
               borderRadius: '50%',
               display: 'flex',
               alignItems: 'center',
@@ -79,14 +79,14 @@ export class ErrorBoundary extends Component<Props, State> {
             <h1 style={{
               fontSize: '1.5rem',
               fontWeight: 600,
-              color: '#111827',
+              color: 'var(--ob-text)',
               marginBottom: '0.5rem'
             }}>
               Something went wrong
             </h1>
 
             <p style={{
-              color: '#6b7280',
+              color: 'var(--ob-text-muted)',
               marginBottom: '1.5rem',
               lineHeight: 1.5
             }}>
@@ -106,7 +106,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   alignItems: 'center',
                   gap: '0.5rem',
                   padding: '0.625rem 1rem',
-                  backgroundColor: '#8b5cf6',
+                  backgroundColor: 'var(--ob-accent)',
                   color: 'white',
                   border: 'none',
                   borderRadius: '0.5rem',
@@ -126,9 +126,9 @@ export class ErrorBoundary extends Component<Props, State> {
                   alignItems: 'center',
                   gap: '0.5rem',
                   padding: '0.625rem 1rem',
-                  backgroundColor: 'white',
-                  color: '#374151',
-                  border: '1px solid #d1d5db',
+                  backgroundColor: 'var(--ob-surface-card)',
+                  color: 'rgb(var(--ob-n-tx-300))',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '0.5rem',
                   fontSize: '0.875rem',
                   fontWeight: 500,
@@ -143,7 +143,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {this.state.error && (
               <details style={{
                 textAlign: 'left',
-                backgroundColor: '#f9fafb',
+                backgroundColor: 'var(--ob-surface-raised)',
                 borderRadius: '0.5rem',
                 padding: '1rem',
                 marginTop: '1rem'
@@ -152,7 +152,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   cursor: 'pointer',
                   fontSize: '0.875rem',
                   fontWeight: 500,
-                  color: '#374151'
+                  color: 'rgb(var(--ob-n-tx-300))'
                 }}>
                   Error Details
                 </summary>
@@ -160,7 +160,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   marginTop: '0.75rem',
                   fontSize: '0.75rem',
                   fontFamily: 'monospace',
-                  color: '#dc2626',
+                  color: 'rgb(var(--ob-red-600))',
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
                   maxHeight: '200px',

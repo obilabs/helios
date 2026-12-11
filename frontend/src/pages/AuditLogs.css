@@ -142,7 +142,7 @@
 .date-input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .error-banner {
@@ -151,9 +151,9 @@
   gap: 8px;
   padding: 12px 16px;
   background-color: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -288,23 +288,23 @@
 }
 
 .action-create {
-  background-color: #d1fae5;
-  color: #065f46;
+  background-color: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
 }
 
 .action-update {
-  background-color: #dbeafe;
-  color: #1e40af;
+  background-color: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-tx-200));
 }
 
 .action-delete {
   background-color: var(--color-gray-200);
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
 }
 
 .action-auth {
-  background-color: #e0e7ff;
-  color: #3730a3;
+  background-color: rgb(var(--ob-indigo-bg-900));
+  color: rgb(var(--ob-indigo-tx-200));
 }
 
 .action-default {
@@ -324,13 +324,13 @@
 }
 
 .actor-type-internal {
-  background-color: #dbeafe;
-  color: #1e40af;
+  background-color: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-tx-200));
 }
 
 .actor-type-service {
-  background-color: #fef3c7;
-  color: #92400e;
+  background-color: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-200));
 }
 
 .actor-type-vendor {
@@ -351,18 +351,18 @@
 }
 
 .result-success {
-  background-color: #d1fae5;
-  color: #065f46;
+  background-color: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
 }
 
 .result-failure {
   background-color: var(--color-gray-200);
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
 }
 
 .result-denied {
-  background-color: #fef3c7;
-  color: #92400e;
+  background-color: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-200));
 }
 
 /* Some of it happened, some did not. */
@@ -411,7 +411,7 @@
 .filter-input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .filter-input::placeholder {

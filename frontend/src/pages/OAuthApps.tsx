@@ -34,13 +34,13 @@ const columnHelper = createColumnHelper<OAuthApp>();
 const getRiskBadgeStyle = (level: string) => {
   switch (level) {
     case 'high':
-      return { backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' };
+      return { backgroundColor: 'rgb(var(--ob-red-bg-950))', color: 'rgb(var(--ob-red-600))', border: '1px solid rgb(var(--ob-red-bd-800))' };
     case 'medium':
-      return { backgroundColor: '#fffbeb', color: '#d97706', border: '1px solid #fde68a' };
+      return { backgroundColor: 'rgb(var(--ob-amber-bg-950))', color: 'rgb(var(--ob-amber-600))', border: '1px solid rgb(var(--ob-amber-bd-800))' };
     case 'low':
-      return { backgroundColor: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' };
+      return { backgroundColor: 'rgb(var(--ob-green-bg-950))', color: 'rgb(var(--ob-green-600))', border: '1px solid rgb(var(--ob-green-bd-800))' };
     default:
-      return { backgroundColor: '#f3f4f6', color: '#6b7280', border: '1px solid #e5e7eb' };
+      return { backgroundColor: 'var(--ob-surface-page)', color: 'var(--ob-text-muted)', border: '1px solid var(--ob-border)' };
   }
 };
 
@@ -170,7 +170,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
       header: 'App Name',
       cell: (info) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <AppWindow size={16} style={{ color: '#6b7280' }} />
+          <AppWindow size={16} style={{ color: 'var(--ob-text-muted)' }} />
           <span style={{ fontWeight: 500 }}>{info.getValue() || 'Unknown App'}</span>
         </div>
       ),
@@ -180,7 +180,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
       header: 'Users',
       cell: (info) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <Users size={14} style={{ color: '#6b7280' }} />
+          <Users size={14} style={{ color: 'var(--ob-text-muted)' }} />
           <span>{info.getValue()}</span>
         </div>
       ),
@@ -210,9 +210,9 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
       header: 'Scopes',
       cell: (info) => {
         const scopes = info.getValue() || [];
-        if (scopes.length === 0) return <span style={{ color: '#9ca3af' }}>None</span>;
+        if (scopes.length === 0) return <span style={{ color: 'var(--ob-text-faint)' }}>None</span>;
         return (
-          <span title={scopes.join(', ')} style={{ color: '#6b7280', fontSize: '13px' }}>
+          <span title={scopes.join(', ')} style={{ color: 'var(--ob-text-muted)', fontSize: '13px' }}>
             {scopes.slice(0, 2).join(', ')}
             {scopes.length > 2 && ` +${scopes.length - 2}`}
           </span>
@@ -293,32 +293,32 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
       }}>
         <div style={{
           padding: '16px',
-          backgroundColor: 'white',
+          backgroundColor: 'var(--ob-surface-card)',
           borderRadius: '8px',
-          border: '1px solid #e5e7eb'
+          border: '1px solid var(--ob-border)'
         }}>
           <div style={{ fontSize: '24px', fontWeight: 600 }}>{totalApps}</div>
-          <div style={{ color: '#6b7280', fontSize: '14px' }}>Connected Apps</div>
+          <div style={{ color: 'var(--ob-text-muted)', fontSize: '14px' }}>Connected Apps</div>
         </div>
         <div style={{
           padding: '16px',
-          backgroundColor: 'white',
+          backgroundColor: 'var(--ob-surface-card)',
           borderRadius: '8px',
-          border: '1px solid #e5e7eb'
+          border: '1px solid var(--ob-border)'
         }}>
           <div style={{ fontSize: '24px', fontWeight: 600 }}>{totalGrants}</div>
-          <div style={{ color: '#6b7280', fontSize: '14px' }}>Total Grants</div>
+          <div style={{ color: 'var(--ob-text-muted)', fontSize: '14px' }}>Total Grants</div>
         </div>
         <div style={{
           padding: '16px',
-          backgroundColor: 'white',
+          backgroundColor: 'var(--ob-surface-card)',
           borderRadius: '8px',
-          border: '1px solid #e5e7eb'
+          border: '1px solid var(--ob-border)'
         }}>
-          <div style={{ fontSize: '24px', fontWeight: 600, color: '#dc2626' }}>
+          <div style={{ fontSize: '24px', fontWeight: 600, color: 'rgb(var(--ob-red-600))' }}>
             {apps.filter(a => a.riskLevel === 'high').length}
           </div>
-          <div style={{ color: '#6b7280', fontSize: '14px' }}>High Risk Apps</div>
+          <div style={{ color: 'var(--ob-text-muted)', fontSize: '14px' }}>High Risk Apps</div>
         </div>
       </div>
 
@@ -357,12 +357,12 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
         <div style={{
           textAlign: 'center',
           padding: '48px',
-          backgroundColor: '#f9fafb',
+          backgroundColor: 'var(--ob-surface-raised)',
           borderRadius: '8px'
         }}>
-          <AppWindow size={48} style={{ color: '#9ca3af', marginBottom: '16px' }} />
+          <AppWindow size={48} style={{ color: 'var(--ob-text-faint)', marginBottom: '16px' }} />
           <h3 style={{ marginBottom: '8px' }}>No OAuth Apps Found</h3>
-          <p style={{ color: '#6b7280' }}>
+          <p style={{ color: 'var(--ob-text-muted)' }}>
             Run a sync to discover third-party apps connected to your organization
           </p>
         </div>
@@ -392,14 +392,14 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
               alignItems: 'center',
               marginBottom: '16px',
               padding: '12px',
-              backgroundColor: '#f9fafb',
+              backgroundColor: 'var(--ob-surface-raised)',
               borderRadius: '8px'
             }}>
               <div>
                 <div style={{ fontWeight: 500, marginBottom: '4px' }}>
                   {selectedApp.userCount} users have granted access
                 </div>
-                <div style={{ fontSize: '13px', color: '#6b7280' }}>
+                <div style={{ fontSize: '13px', color: 'var(--ob-text-muted)' }}>
                   Scopes: {selectedApp.scopes.join(', ') || 'None'}
                 </div>
               </div>
@@ -426,7 +426,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
                 onClick={() => setShowRevokeConfirm(true)}
                 style={{
                   padding: '8px 16px',
-                  backgroundColor: '#ef4444',
+                  backgroundColor: 'var(--ob-error)',
                   color: 'white',
                   border: 'none',
                   borderRadius: '4px',
@@ -449,11 +449,11 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
               <div className="responsive-table" style={{ maxHeight: '400px', overflow: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
-                    <tr style={{ backgroundColor: '#f9fafb' }}>
-                      <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>
+                    <tr style={{ backgroundColor: 'var(--ob-surface-raised)' }}>
+                      <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--ob-border)' }}>
                         Email
                       </th>
-                      <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>
+                      <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid var(--ob-border)' }}>
                         Last Synced
                       </th>
                     </tr>
@@ -461,10 +461,10 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
                   <tbody>
                     {appUsers.map(user => (
                       <tr key={user.email}>
-                        <td data-label="Email" style={{ padding: '12px', borderBottom: '1px solid #e5e7eb' }}>
+                        <td data-label="Email" style={{ padding: '12px', borderBottom: '1px solid var(--ob-border)' }}>
                           {user.email}
                         </td>
-                        <td data-label="Last Synced" style={{ padding: '12px', borderBottom: '1px solid #e5e7eb', color: '#6b7280' }}>
+                        <td data-label="Last Synced" style={{ padding: '12px', borderBottom: '1px solid var(--ob-border)', color: 'var(--ob-text-muted)' }}>
                           {new Date(user.syncedAt).toLocaleDateString()}
                         </td>
                       </tr>

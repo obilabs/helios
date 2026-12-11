@@ -101,7 +101,7 @@ export function LicenseLimitsSection() {
             Leave blank to use the seat count Microsoft reports. Enter a value to override it.
           </div>
         </div>
-        {error && <div className="form-hint" style={{ color: '#b91c1c' }}>{error}</div>}
+        {error && <div className="form-hint" style={{ color: 'rgb(var(--ob-red-tx-400))' }}>{error}</div>}
         <div>
           <button className="btn-primary" onClick={save} disabled={saving || loading}>
             {saving ? 'Saving…' : saved ? 'Saved' : 'Save license limits'}

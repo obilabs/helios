@@ -1,4 +1,11 @@
 // Theme Service for Helios Client Portal
+//
+// Colours come from the shared ObiLabs theme (@obilabs/ui-foundation): the
+// <html> element carries its data-theme / data-accent / data-mode attributes,
+// set before first paint by the boot script in index.html (vite.config.ts).
+// The choices kept here map onto it: "Dark Mode" switches the shared base to
+// dark, and the extra accents (preview) are applied through data-helios-theme.
+import { applyModePreference, currentModePreference } from '@obilabs/ui-foundation';
 
 export type ThemeName = 'default' | 'helios-purple' | 'google-blue' | 'modern-teal' | 'corporate-blue' | 'sophisticated-purple' | 'helios-dark';
 
@@ -134,7 +141,14 @@ class ThemeService {
   private applyTheme(theme: ThemeName): void {
     try {
       if (typeof document !== 'undefined' && document.documentElement) {
-        document.documentElement.setAttribute('data-theme', theme);
+        const root = document.documentElement;
+        root.setAttribute('data-helios-theme', theme);
+        if (theme === 'helios-dark') {
+          root.setAttribute('data-mode', 'dark');
+        } else {
+          // Light, unless the person has chosen otherwise in their settings.
+          applyModePreference(currentModePreference(), 'light');
+        }
       }
     } catch (error) {
       console.error('Error applying theme:', error);

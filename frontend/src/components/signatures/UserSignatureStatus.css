@@ -61,8 +61,8 @@
   gap: 8px;
   padding: 10px 16px;
   background: var(--color-gray-100);
-  border-bottom: 1px solid #fecaca;
-  color: #dc2626;
+  border-bottom: 1px solid rgb(var(--ob-red-bd-800));
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
 }
 
@@ -133,7 +133,7 @@
 }
 
 .user-signature-status .no-assignment svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 10px;
 }
 
@@ -190,7 +190,7 @@
 }
 
 .user-signature-status .detail-row.error .value {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 /* Preview */
@@ -216,8 +216,8 @@
 .user-signature-status .signature-preview {
   margin-top: 12px;
   padding: 16px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--ob-surface-card);
+  border: 1px solid var(--ob-border);
   border-radius: 6px;
   overflow-x: auto;
 }
@@ -260,7 +260,7 @@
 
 .user-signature-status .btn-resync:hover {
   background: var(--theme-primary-lighter);
-  border-color: #ddd6fe;
+  border-color: rgb(var(--ob-accent-bd-800));
 }
 
 .user-signature-status .btn-resync:disabled {

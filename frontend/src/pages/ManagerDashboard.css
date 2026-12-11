@@ -124,7 +124,7 @@
 
 .metric-card.warning {
   border-color: var(--color-warning);
-  background: rgba(245, 158, 11, 0.05);
+  background: rgb(var(--ob-amber-500) / 0.05);
 }
 
 .metric-icon {
@@ -137,23 +137,23 @@
 }
 
 .metric-icon.team {
-  background: rgba(139, 92, 246, 0.1);
+  background: rgb(var(--ob-accent-500) / 0.1);
   color: var(--color-primary);
 }
 
 .metric-icon.tasks {
-  background: rgba(59, 130, 246, 0.1);
-  color: #3b82f6;
+  background: rgb(var(--ob-blue-500) / 0.1);
+  color: var(--ob-info);
 }
 
 .metric-icon.upcoming {
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
+  background: rgb(var(--ob-emerald-500) / 0.1);
+  color: var(--ob-success);
 }
 
 .metric-icon.overdue {
-  background: rgba(245, 158, 11, 0.1);
-  color: #f59e0b;
+  background: rgb(var(--ob-amber-500) / 0.1);
+  color: var(--ob-warning);
 }
 
 .metric-content {
@@ -358,7 +358,7 @@
 }
 
 .task-item.overdue {
-  background: rgba(239, 68, 68, 0.05);
+  background: rgb(var(--ob-red-500) / 0.05);
 }
 
 .task-content {
@@ -460,9 +460,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(16, 185, 129, 0.1);
+  background: rgb(var(--ob-emerald-500) / 0.1);
   border-radius: 50%;
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .upcoming-info {
@@ -490,7 +490,7 @@
   flex-direction: column;
   align-items: center;
   padding: 8px 12px;
-  background: rgba(16, 185, 129, 0.1);
+  background: rgb(var(--ob-emerald-500) / 0.1);
   border-radius: 8px;
   min-width: 50px;
 }
@@ -498,13 +498,13 @@
 .days-count {
   font-size: 20px;
   font-weight: 600;
-  color: #10b981;
+  color: var(--ob-success);
   line-height: 1;
 }
 
 .days-label {
   font-size: 10px;
-  color: #10b981;
+  color: var(--ob-success);
   text-transform: uppercase;
   margin-top: 2px;
 }

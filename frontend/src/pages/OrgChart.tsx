@@ -117,7 +117,7 @@ const OrgChart: React.FC = () => {
 
       const canvas = await html2canvas(element, {
         scale: 2,
-        backgroundColor: '#ffffff',
+        backgroundColor: 'var(--ob-surface-card)',
         logging: false
       });
 
@@ -165,7 +165,7 @@ const OrgChart: React.FC = () => {
 
       const canvas = await html2canvas(element, {
         scale: 2,
-        backgroundColor: '#ffffff',
+        backgroundColor: 'var(--ob-surface-card)',
         logging: false
       });
 

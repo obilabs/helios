@@ -38,7 +38,7 @@
 }
 
 .error-state {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .retry-btn {
@@ -126,13 +126,13 @@
 }
 
 .section-icon.peers {
-  background: #dbeafe;
-  color: #2563eb;
+  background: rgb(var(--ob-blue-bg-900));
+  color: rgb(var(--ob-blue-600));
 }
 
 .section-icon.reports {
   background: var(--color-gray-100);
-  color: #059669;
+  color: rgb(var(--ob-emerald-600));
 }
 
 .section-header h2 {
@@ -190,7 +190,7 @@
 .team-member-card:hover {
   background: var(--card-bg);
   border-color: var(--theme-primary);
-  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 2px 8px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .member-avatar-wrapper {
@@ -209,7 +209,7 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #6366f1 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-indigo-500)) 100%);
   display: flex;
   align-items: center;
   justify-content: center;

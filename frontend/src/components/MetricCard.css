@@ -6,8 +6,8 @@
  */
 
 .metric-card {
-  background: var(--card-bg, #ffffff);
-  border: 1px solid var(--card-border, #e5e7eb);
+  background: var(--card-bg, var(--ob-surface-card));
+  border: 1px solid var(--card-border, var(--ob-border));
   border-radius: var(--card-radius, 8px);
   box-shadow: var(--card-shadow, 0 1px 3px rgba(0, 0, 0, 0.08));
   padding: var(--spacing-3, 12px) var(--spacing-4, 16px);
@@ -19,7 +19,7 @@
 
 .metric-card:hover {
   box-shadow: var(--shadow-md, 0 4px 6px rgba(0, 0, 0, 0.08));
-  background: var(--bg-hover, #f9fafb);
+  background: var(--bg-hover, var(--ob-surface-raised));
 }
 
 .metric-card.clickable {
@@ -27,7 +27,7 @@
 }
 
 .metric-card.clickable:hover {
-  border-color: var(--color-primary, #8b5cf6);
+  border-color: var(--color-primary, var(--ob-accent));
 }
 
 /* Header row with icon and title */
@@ -42,7 +42,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary, #9ca3af);
+  color: var(--text-tertiary, var(--ob-text-faint));
 }
 
 .metric-card-icon svg {
@@ -53,7 +53,7 @@
 .metric-card-title {
   font-size: var(--font-size-xs, 11px);
   font-weight: var(--font-weight-semibold, 600);
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary, var(--ob-text-muted));
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -72,13 +72,13 @@
   gap: var(--spacing-2, 8px);
   font-size: var(--font-size-xl, 18px);
   font-weight: var(--font-weight-bold, 700);
-  color: var(--text-primary, #111827);
+  color: var(--text-primary, var(--ob-text));
   line-height: var(--line-height-tight, 1.25);
 }
 
 .metric-card-label {
   font-size: var(--font-size-sm, 13px);
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary, var(--ob-text-muted));
   margin-top: var(--spacing-1, 4px);
 }
 
@@ -89,7 +89,7 @@
   justify-content: space-between;
   padding-top: var(--spacing-2, 8px);
   margin-top: var(--spacing-2, 8px);
-  border-top: 1px solid var(--border-light, #f3f4f6);
+  border-top: 1px solid var(--border-light, rgb(var(--ob-n-bd-900)));
 }
 
 .metric-card-trend {
@@ -101,32 +101,32 @@
 }
 
 .metric-card-trend.up {
-  color: var(--color-success, #10b981);
+  color: var(--color-success, var(--ob-success));
 }
 
 .metric-card-trend.down {
-  color: var(--color-error, #ef4444);
+  color: var(--color-error, var(--ob-error));
 }
 
 .metric-card-timestamp {
   font-size: var(--font-size-xs, 11px);
-  color: var(--text-tertiary, #9ca3af);
+  color: var(--text-tertiary, var(--ob-text-faint));
 }
 
 /* State variants */
 .metric-card.state-success .metric-card-icon,
 .metric-card.state-success .metric-card-value {
-  color: var(--color-success, #10b981);
+  color: var(--color-success, var(--ob-success));
 }
 
 .metric-card.state-warning .metric-card-icon,
 .metric-card.state-warning .metric-card-value {
-  color: var(--color-warning, #f59e0b);
+  color: var(--color-warning, var(--ob-warning));
 }
 
 .metric-card.state-error .metric-card-icon,
 .metric-card.state-error .metric-card-value {
-  color: var(--color-error, #ef4444);
+  color: var(--color-error, var(--ob-error));
 }
 
 /* Size variants */

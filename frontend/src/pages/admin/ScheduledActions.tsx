@@ -46,21 +46,21 @@ interface ScheduledActionsProps {
 
 // Action type labels and icons
 const actionTypeConfig: Record<string, { label: string; color: string }> = {
-  onboard: { label: 'Onboard', color: '#10b981' },
-  offboard: { label: 'Offboard', color: '#f59e0b' },
-  suspend: { label: 'Suspend', color: '#ef4444' },
-  unsuspend: { label: 'Unsuspend', color: '#3b82f6' },
-  delete: { label: 'Delete', color: '#dc2626' },
-  restore: { label: 'Restore', color: '#8b5cf6' },
-  manual: { label: 'Manual', color: '#6b7280' },
+  onboard: { label: 'Onboard', color: 'var(--ob-success)' },
+  offboard: { label: 'Offboard', color: 'var(--ob-warning)' },
+  suspend: { label: 'Suspend', color: 'var(--ob-error)' },
+  unsuspend: { label: 'Unsuspend', color: 'var(--ob-info)' },
+  delete: { label: 'Delete', color: 'rgb(var(--ob-red-600))' },
+  restore: { label: 'Restore', color: 'var(--ob-accent)' },
+  manual: { label: 'Manual', color: 'var(--ob-text-muted)' },
 };
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string }> = {
-  pending: { label: 'Pending', color: '#6b7280', bgColor: '#f3f4f6' },
-  in_progress: { label: 'In Progress', color: '#6d28d9', bgColor: '#ede9fe' },
-  completed: { label: 'Completed', color: '#065f46', bgColor: '#d1fae5' },
-  failed: { label: 'Failed', color: '#991b1b', bgColor: '#fee2e2' },
-  cancelled: { label: 'Cancelled', color: '#6b7280', bgColor: '#f3f4f6' },
+  pending: { label: 'Pending', color: 'var(--ob-text-muted)', bgColor: '#f3f4f6' },
+  in_progress: { label: 'In Progress', color: 'rgb(var(--ob-accent-tx-400))', bgColor: '#ede9fe' },
+  completed: { label: 'Completed', color: 'rgb(var(--ob-emerald-tx-200))', bgColor: '#d1fae5' },
+  failed: { label: 'Failed', color: 'rgb(var(--ob-red-tx-200))', bgColor: '#fee2e2' },
+  cancelled: { label: 'Cancelled', color: 'var(--ob-text-muted)', bgColor: '#f3f4f6' },
 };
 
 // Get action type icon

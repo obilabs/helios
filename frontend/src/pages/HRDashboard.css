@@ -95,7 +95,7 @@
 }
 
 .metric-icon.pending {
-  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  background: linear-gradient(135deg, var(--ob-warning) 0%, rgb(var(--ob-amber-600)) 100%);
 }
 
 .metric-icon.active {
@@ -103,11 +103,11 @@
 }
 
 .metric-icon.overdue {
-  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  background: linear-gradient(135deg, var(--ob-error) 0%, rgb(var(--ob-red-600)) 100%);
 }
 
 .metric-icon.tasks {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, var(--ob-success) 0%, rgb(var(--ob-emerald-600)) 100%);
 }
 
 .metric-content {
@@ -207,7 +207,7 @@
 
 .dashboard-card .card-header .badge.critical {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .dashboard-card .card-content {
@@ -278,7 +278,7 @@
 }
 
 .empty-state.success {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 /* Requests Queue */
@@ -335,7 +335,7 @@
 }
 
 .waiting-time {
-  color: #f59e0b;
+  color: var(--ob-warning);
   font-weight: 500;
 }
 
@@ -364,14 +364,14 @@
 
 .btn-icon.approve:hover {
   background: var(--color-gray-100);
-  border-color: #10b981;
-  color: #10b981;
+  border-color: var(--ob-success);
+  color: var(--ob-success);
 }
 
 .btn-icon.reject:hover {
   background: var(--color-gray-100);
-  border-color: #dc2626;
-  color: #dc2626;
+  border-color: rgb(var(--ob-red-600));
+  color: rgb(var(--ob-red-600));
 }
 
 /* Attention Alerts */
@@ -396,7 +396,7 @@
 }
 
 .attention-item.warning:hover {
-  background: #fef3c7;
+  background: rgb(var(--ob-amber-bg-900));
 }
 
 .attention-item.critical {
@@ -417,11 +417,11 @@
 }
 
 .attention-item.warning .attention-icon {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .attention-item.critical .attention-icon {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .attention-info {
@@ -448,7 +448,7 @@
   font-weight: 600;
   padding: 4px 8px;
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   border-radius: 10px;
   white-space: nowrap;
 }
@@ -534,15 +534,15 @@
 }
 
 .progress-fill.status-success {
-  background: #10b981;
+  background: var(--ob-success);
 }
 
 .progress-fill.status-warning {
-  background: #f59e0b;
+  background: var(--ob-warning);
 }
 
 .progress-fill.status-danger {
-  background: #ef4444;
+  background: var(--ob-error);
 }
 
 .progress-text {
@@ -564,17 +564,17 @@
 
 .status-badge.status-success {
   background: var(--color-gray-100);
-  color: #166534;
+  color: rgb(var(--ob-green-tx-200));
 }
 
 .status-badge.status-warning {
   background: var(--color-gray-50);
-  color: #92400e;
+  color: rgb(var(--ob-amber-tx-200));
 }
 
 .status-badge.status-danger {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 /* Animations */

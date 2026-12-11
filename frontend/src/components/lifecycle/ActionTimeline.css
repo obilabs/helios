@@ -99,17 +99,17 @@
 
 /* Status-based dot colors */
 .timeline-step.success .step-dot {
-  border-color: #10b981;
+  border-color: var(--ob-success);
   background: var(--color-gray-100);
 }
 
 .timeline-step.failed .step-dot {
-  border-color: #ef4444;
+  border-color: var(--ob-error);
   background: var(--color-gray-100);
 }
 
 .timeline-step.warning .step-dot {
-  border-color: #f59e0b;
+  border-color: var(--ob-warning);
   background: var(--color-gray-50);
 }
 
@@ -134,15 +134,15 @@
 }
 
 .status-icon.success {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .status-icon.failed {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .status-icon.warning {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .status-icon.pending {
@@ -216,18 +216,18 @@
 }
 
 .step-status.success {
-  background: #d1fae5;
-  color: #065f46;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
 }
 
 .step-status.failed {
   background: var(--color-gray-200);
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
 }
 
 .step-status.warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: rgb(var(--ob-amber-bg-900));
+  color: rgb(var(--ob-amber-tx-200));
 }
 
 .step-status.pending {
@@ -242,7 +242,7 @@
 
 .step-status.in_progress {
   background: var(--theme-primary-light);
-  color: #6d28d9;
+  color: rgb(var(--ob-accent-tx-400));
 }
 
 /* Step Description */
@@ -261,10 +261,10 @@
   margin-top: 8px;
   padding: 10px 12px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
   font-size: 13px;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
 }
 
 .step-error svg {
@@ -283,10 +283,10 @@
   gap: 4px;
   padding: 4px 8px;
   background: var(--card-bg);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 4px;
   font-size: 12px;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   cursor: pointer;
   flex-shrink: 0;
 }

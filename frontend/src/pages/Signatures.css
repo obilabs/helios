@@ -197,13 +197,13 @@
 }
 
 .template-preview {
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--ob-surface-raised);
+  border: 1px solid var(--ob-border);
   border-radius: 8px;
   padding: 12px;
   margin-bottom: 16px;
   font-size: 12px;
-  color: #4b5563;
+  color: var(--ob-text-muted);
   max-height: 100px;
   overflow: hidden;
   position: relative;
@@ -216,7 +216,7 @@
   left: 0;
   right: 0;
   height: 30px;
-  background: linear-gradient(to bottom, transparent, #f9fafb);
+  background: linear-gradient(to bottom, transparent, var(--ob-surface-raised));
 }
 
 .template-actions {
@@ -273,12 +273,12 @@
 }
 
 .badge-active {
-  background: #10b981;
+  background: var(--ob-success);
   color: white;
 }
 
 .badge-approved {
-  background: #3b82f6;
+  background: var(--ob-info);
   color: white;
 }
 
@@ -288,12 +288,12 @@
 }
 
 .badge-pending {
-  background: #f59e0b;
+  background: var(--ob-warning);
   color: white;
 }
 
 .badge-paused {
-  background: #ef4444;
+  background: var(--ob-error);
   color: white;
 }
 
@@ -475,7 +475,7 @@
 }
 
 .activity-icon.success {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .activity-content {
@@ -501,7 +501,7 @@
 }
 
 .empty-state svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 16px;
 }
 
@@ -540,7 +540,7 @@
 }
 
 .badge-active {
-  background: #10b981;
+  background: var(--ob-success);
   color: white;
 }
 
@@ -572,7 +572,7 @@
 .btn-primary:hover {
   background: var(--theme-primary-hover);
   transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.3);
+  box-shadow: 0 2px 8px rgb(var(--ob-accent-500) / 0.3);
 }
 
 .btn-secondary {
@@ -766,7 +766,7 @@
   background: var(--color-gray-100);
   border: 1px solid var(--color-gray-200);
   border-radius: 8px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 14px;
 }
 
@@ -774,14 +774,14 @@
   margin-left: auto;
   background: none;
   border: none;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
 }
 
 .error-banner button:hover {
-  background: rgba(220, 38, 38, 0.1);
+  background: rgb(var(--ob-red-600) / 0.1);
 }
 
 /* Template Editor Modal */
@@ -830,7 +830,7 @@
 .form-field input:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .checkbox-label {
@@ -878,8 +878,8 @@
 }
 
 .template-preview-box {
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--ob-surface-raised);
+  border: 1px solid var(--ob-border);
   border-radius: 8px;
   padding: 12px;
   margin-bottom: 16px;
@@ -890,7 +890,7 @@
 
 .template-preview-content {
   font-size: 12px;
-  color: #4b5563;
+  color: var(--ob-text-muted);
 }
 
 .template-preview-fade {
@@ -899,17 +899,17 @@
   left: 0;
   right: 0;
   height: 30px;
-  background: linear-gradient(to bottom, transparent, #f9fafb);
+  background: linear-gradient(to bottom, transparent, var(--ob-surface-raised));
 }
 
 .btn-icon.danger {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .btn-icon.danger:hover {
   background: var(--color-gray-100);
-  border-color: #fecaca;
-  color: #b91c1c;
+  border-color: rgb(var(--ob-red-bd-800));
+  color: rgb(var(--ob-red-tx-400));
 }
 
 .badge-primary {
@@ -925,7 +925,7 @@
 }
 
 .coming-soon-placeholder svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 16px;
 }
 
@@ -947,7 +947,7 @@
 .selected-template-info {
   margin-top: 16px;
   padding: 12px 16px;
-  background: rgba(139, 92, 246, 0.08);
+  background: rgb(var(--ob-accent-500) / 0.08);
   border-radius: 8px;
   font-size: 14px;
   color: var(--color-gray-500);
@@ -1018,7 +1018,7 @@
 
 .campaign-analytics-card:hover {
   border-color: var(--theme-primary);
-  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 4px 12px rgb(var(--ob-accent-500) / 0.1);
   transform: translateY(-2px);
 }
 
@@ -1125,19 +1125,19 @@
 }
 
 .overview-stats .stat-icon.templates {
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #6d28d9 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-accent-700)) 100%);
 }
 
 .overview-stats .stat-icon.campaigns {
-  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  background: linear-gradient(135deg, var(--ob-info) 0%, rgb(var(--ob-blue-600)) 100%);
 }
 
 .overview-stats .stat-icon.scheduled {
-  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  background: linear-gradient(135deg, var(--ob-warning) 0%, rgb(var(--ob-amber-600)) 100%);
 }
 
 .overview-stats .stat-icon.analytics {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, var(--ob-success) 0%, rgb(var(--ob-emerald-600)) 100%);
 }
 
 .overview-stats .stat-content {

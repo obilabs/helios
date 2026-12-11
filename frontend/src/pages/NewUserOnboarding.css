@@ -76,7 +76,7 @@
 }
 
 .step.completed .step-icon {
-  background: #22c55e;
+  background: rgb(var(--ob-green-500));
   color: white;
 }
 
@@ -91,7 +91,7 @@
 }
 
 .step.completed .step-title {
-  color: #22c55e;
+  color: rgb(var(--ob-green-500));
 }
 
 .step-connector {
@@ -103,7 +103,7 @@
 }
 
 .step-connector.completed {
-  background: #22c55e;
+  background: rgb(var(--ob-green-500));
 }
 
 /* Loading & Success States */
@@ -128,7 +128,7 @@
 }
 
 .success-icon {
-  color: #22c55e;
+  color: rgb(var(--ob-green-500));
 }
 
 .success-state h2 {
@@ -173,9 +173,9 @@
   gap: 8px;
   padding: 12px 16px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   font-size: 14px;
   margin-bottom: 16px;
 }
@@ -184,7 +184,7 @@
   margin-left: auto;
   background: none;
   border: none;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
   cursor: pointer;
   font-size: 13px;
   text-decoration: underline;
@@ -257,7 +257,7 @@
 .form-group select:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .form-group input::placeholder {
@@ -592,10 +592,10 @@
   align-items: flex-start;
   gap: 8px;
   padding: 12px 16px;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
+  background: rgb(var(--ob-amber-bg-900));
+  border: 1px solid rgb(var(--ob-amber-300));
   border-radius: 6px;
-  color: #92400e;
+  color: rgb(var(--ob-amber-tx-200));
   font-size: 13px;
 }
 

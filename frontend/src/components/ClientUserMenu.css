@@ -134,7 +134,7 @@
 }
 
 .menu-item.danger {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .menu-item.danger:hover {

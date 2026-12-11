@@ -96,15 +96,15 @@
 }
 
 .result-message.success {
-  background: #d1fae5;
-  color: #065f46;
-  border: 1px solid #6ee7b7;
+  background: rgb(var(--ob-emerald-bg-900));
+  color: rgb(var(--ob-emerald-tx-200));
+  border: 1px solid rgb(var(--ob-emerald-300));
 }
 
 .result-message.error {
   background: var(--color-gray-200);
-  color: #991b1b;
-  border: 1px solid #fca5a5;
+  color: rgb(var(--ob-red-tx-200));
+  border: 1px solid rgb(var(--ob-red-300));
 }
 
 /* Form Sections - matches UserSlideOut tab-content h3 */
@@ -157,7 +157,7 @@
 }
 
 .quick-add-panel .form-group label .required {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .quick-add-panel .form-group input,
@@ -175,21 +175,21 @@
 .quick-add-panel .form-group select:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .quick-add-panel .form-group input.error,
 .quick-add-panel .form-group select.error {
-  border-color: #ef4444;
+  border-color: var(--ob-error);
 }
 
 .quick-add-panel .form-group input.error:focus {
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-red-500) / 0.1);
 }
 
 .error-text {
   font-size: 0.75rem;
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 /* Input with Icon */
@@ -231,7 +231,7 @@
 
 .provider-checkbox:hover {
   border-color: var(--theme-primary);
-  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 2px 8px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .provider-checkbox input {
@@ -374,7 +374,7 @@
 
 .quick-add-footer .btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.3);
+  box-shadow: 0 4px 12px rgb(var(--ob-accent-500) / 0.3);
 }
 
 .quick-add-footer .btn-primary:disabled {

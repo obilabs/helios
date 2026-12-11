@@ -242,7 +242,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
             <div className="item-icon" style={{ fontSize: '2rem' }}><UsersRound size={32} /></div>
             <div>
               <h1>{group?.name || 'Loading...'}</h1>
-              <p style={{ margin: '0.25rem 0', color: '#6b7280' }}>
+              <p style={{ margin: '0.25rem 0', color: 'var(--ob-text-muted)' }}>
                 {group?.email} • {members.length} member{members.length !== 1 ? 's' : ''}
               </p>
               <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
@@ -255,13 +255,13 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
       </div>
 
       {error && (
-        <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '8px', color: '#dc2626' }}>
+        <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: 'rgb(var(--ob-red-bg-900))', border: '1px solid rgb(var(--ob-red-bd-800))', borderRadius: '8px', color: 'rgb(var(--ob-red-600))' }}>
           {error}
         </div>
       )}
 
       {/* Tabs */}
-      <div className="tabs-container" style={{ marginTop: '2rem', borderBottom: '2px solid #e5e7eb' }}>
+      <div className="tabs-container" style={{ marginTop: '2rem', borderBottom: '2px solid var(--ob-border)' }}>
         <button
           className={`tab ${activeTab === 'members' ? 'active' : ''}`}
           onClick={() => setActiveTab('members')}
@@ -436,7 +436,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Group Name
               </label>
               <input
@@ -447,7 +447,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem',
                   backgroundColor: !isEditingSettings ? '#f9fafb' : 'white'
@@ -456,7 +456,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Description
               </label>
               <textarea
@@ -467,7 +467,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem',
                   resize: 'vertical',
@@ -477,7 +477,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Group Email
               </label>
               <input
@@ -487,20 +487,20 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem',
-                  backgroundColor: '#f9fafb',
-                  color: '#6b7280'
+                  backgroundColor: 'var(--ob-surface-raised)',
+                  color: 'var(--ob-text-muted)'
                 }}
               />
-              <p style={{ fontSize: '0.875rem', color: '#6b7280', marginTop: '0.5rem' }}>
+              <p style={{ fontSize: '0.875rem', color: 'var(--ob-text-muted)', marginTop: '0.5rem' }}>
                 Email address cannot be changed
               </p>
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Group ID
               </label>
               <input
@@ -510,11 +510,11 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem',
-                  backgroundColor: '#f9fafb',
-                  color: '#6b7280'
+                  backgroundColor: 'var(--ob-surface-raised)',
+                  color: 'var(--ob-text-muted)'
                 }}
               />
             </div>
@@ -549,7 +549,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
         >
           <div
             style={{
-              backgroundColor: 'white',
+              backgroundColor: 'var(--ob-surface-card)',
               borderRadius: '12px',
               padding: '2rem',
               width: '90%',
@@ -561,13 +561,13 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
             <h2 style={{ marginTop: 0, marginBottom: '1.5rem' }}>Add Member to Group</h2>
 
             {error && (
-              <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '8px', color: '#dc2626' }}>
+              <div className="error-message" style={{ margin: '1rem 0', padding: '1rem', background: 'rgb(var(--ob-red-bg-900))', border: '1px solid rgb(var(--ob-red-bd-800))', borderRadius: '8px', color: 'rgb(var(--ob-red-600))' }}>
                 {error}
               </div>
             )}
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Email Address
               </label>
               <input
@@ -578,7 +578,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem'
                 }}
@@ -587,7 +587,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: '#374151' }}>
+              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', color: 'rgb(var(--ob-n-tx-300))' }}>
                 Role
               </label>
               <select
@@ -596,7 +596,7 @@ export function GroupDetail({ organizationId, groupId, onBack }: GroupDetailProp
                 style={{
                   width: '100%',
                   padding: '0.75rem',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--ob-border-strong)',
                   borderRadius: '8px',
                   fontSize: '1rem'
                 }}

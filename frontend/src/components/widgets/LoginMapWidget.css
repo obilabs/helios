@@ -19,7 +19,7 @@
 
 .login-map-widget.error button {
   padding: 8px 16px;
-  background: var(--theme-primary, #8b5cf6);
+  background: var(--theme-primary, var(--ob-accent));
   color: white;
   border: none;
   border-radius: 6px;
@@ -50,7 +50,7 @@
   gap: 4px;
   padding: 2px 8px;
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   border-radius: 12px;
   font-size: 12px;
   font-weight: 500;
@@ -115,14 +115,14 @@
 }
 
 .marker-circle {
-  fill: var(--theme-primary, #8b5cf6);
+  fill: var(--theme-primary, var(--ob-accent));
   opacity: 0.8;
   stroke: white;
   stroke-width: 2;
 }
 
 .country-marker.suspicious .marker-circle {
-  fill: #dc2626;
+  fill: rgb(var(--ob-red-600));
 }
 
 .country-marker.selected .marker-circle {
@@ -132,7 +132,7 @@
 
 .marker-alert-ring {
   fill: none;
-  stroke: #dc2626;
+  stroke: rgb(var(--ob-red-600));
   stroke-width: 2;
   opacity: 0.5;
   animation: pulse-ring 1.5s infinite;
@@ -185,7 +185,7 @@
 }
 
 .country-stats .suspicious {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-weight: 500;
 }
 
@@ -246,7 +246,7 @@
 }
 
 .login-map-empty .empty-icon {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 12px;
 }
 
@@ -268,7 +268,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 20px;
-  background: var(--theme-primary, #8b5cf6);
+  background: var(--theme-primary, var(--ob-accent));
   color: white;
   border: none;
   border-radius: 8px;

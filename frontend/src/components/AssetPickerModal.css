@@ -266,7 +266,7 @@
 }
 
 .empty-state svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
 }
 
 .error-state button,
@@ -417,7 +417,7 @@
 }
 
 .asset-picker-footer .btn-primary:disabled {
-  background: #c4b5fd;
+  background: rgb(var(--ob-accent-300));
   cursor: not-allowed;
 }
 

@@ -105,7 +105,7 @@
 
 .date-range-selector button.active {
   color: var(--color-primary);
-  background: rgba(139, 92, 246, 0.1);
+  background: rgb(var(--ob-accent-500) / 0.1);
   font-weight: 500;
 }
 
@@ -178,23 +178,23 @@
 }
 
 .metric-icon.avg-days {
-  background: rgba(59, 130, 246, 0.1);
-  color: #3b82f6;
+  background: rgb(var(--ob-blue-500) / 0.1);
+  color: var(--ob-info);
 }
 
 .metric-icon.completion-rate {
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
+  background: rgb(var(--ob-emerald-500) / 0.1);
+  color: var(--ob-success);
 }
 
 .metric-icon.on-time {
-  background: rgba(139, 92, 246, 0.1);
+  background: rgb(var(--ob-accent-500) / 0.1);
   color: var(--color-primary);
 }
 
 .metric-icon.total {
-  background: rgba(245, 158, 11, 0.1);
-  color: #f59e0b;
+  background: rgb(var(--ob-amber-500) / 0.1);
+  color: var(--ob-warning);
 }
 
 .metric-content {
@@ -385,18 +385,18 @@
 }
 
 .rate-badge.excellent {
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
+  background: rgb(var(--ob-emerald-500) / 0.1);
+  color: var(--ob-success);
 }
 
 .rate-badge.good {
-  background: rgba(245, 158, 11, 0.1);
-  color: #f59e0b;
+  background: rgb(var(--ob-amber-500) / 0.1);
+  color: var(--ob-warning);
 }
 
 .rate-badge.needs-improvement {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
+  background: rgb(var(--ob-red-500) / 0.1);
+  color: var(--ob-error);
 }
 
 /* Bottleneck Analysis */
@@ -458,15 +458,15 @@
 }
 
 .bottleneck-item.severity-low .bottleneck-bar {
-  background: #10b981;
+  background: var(--ob-success);
 }
 
 .bottleneck-item.severity-medium .bottleneck-bar {
-  background: #f59e0b;
+  background: var(--ob-warning);
 }
 
 .bottleneck-item.severity-high .bottleneck-bar {
-  background: #ef4444;
+  background: var(--ob-error);
 }
 
 .bottleneck-score {
@@ -476,15 +476,15 @@
 }
 
 .bottleneck-score.severity-low {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .bottleneck-score.severity-medium {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .bottleneck-score.severity-high {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .bottleneck-legend {
@@ -504,15 +504,15 @@
 }
 
 .bottleneck-legend .legend-dot.low {
-  background: #10b981;
+  background: var(--ob-success);
 }
 
 .bottleneck-legend .legend-dot.medium {
-  background: #f59e0b;
+  background: var(--ob-warning);
 }
 
 .bottleneck-legend .legend-dot.high {
-  background: #ef4444;
+  background: var(--ob-error);
 }
 
 /* Timeline Stats */
@@ -550,9 +550,9 @@
 }
 
 .timeline-stat.warning .stat-bar {
-  background: #ef4444;
+  background: var(--ob-error);
 }
 
 .timeline-stat.warning .stat-value {
-  color: #ef4444;
+  color: var(--ob-error);
 }

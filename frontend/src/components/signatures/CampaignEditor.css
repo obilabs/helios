@@ -87,7 +87,7 @@
 }
 
 .campaign-step.completed .step-indicator {
-  background: #10b981;
+  background: var(--ob-success);
   color: white;
 }
 
@@ -103,7 +103,7 @@
 }
 
 .campaign-step.completed .step-title {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 /* Error Banner */
@@ -114,7 +114,7 @@
   padding: 12px 24px;
   background: var(--color-gray-100);
   border-bottom: 1px solid var(--color-gray-200);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 14px;
 }
 
@@ -122,14 +122,14 @@
   margin-left: auto;
   background: none;
   border: none;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
 }
 
 .campaign-error button:hover {
-  background: rgba(220, 38, 38, 0.1);
+  background: rgb(var(--ob-red-600) / 0.1);
 }
 
 /* Body */
@@ -192,7 +192,7 @@
 .form-field select:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .form-field textarea {
@@ -284,7 +284,7 @@
 }
 
 .empty-templates svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 12px;
 }
 
@@ -310,7 +310,7 @@
 
 .template-option.selected {
   border-color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.04);
+  background: rgb(var(--ob-accent-500) / 0.04);
 }
 
 .template-option-header {
@@ -362,8 +362,8 @@
 }
 
 .template-preview-box {
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--ob-surface-raised);
+  border: 1px solid var(--ob-border);
   border-radius: 8px;
   padding: 16px;
   max-height: 200px;
@@ -396,7 +396,7 @@
 
 .banner-upload:hover {
   border-color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.04);
+  background: rgb(var(--ob-accent-500) / 0.04);
 }
 
 .banner-upload input {
@@ -439,7 +439,7 @@
   right: 8px;
   width: 32px;
   height: 32px;
-  background: #ef4444;
+  background: var(--ob-error);
   border: none;
   border-radius: 50%;
   color: white;
@@ -451,7 +451,7 @@
 }
 
 .remove-banner:hover {
-  background: #dc2626;
+  background: rgb(var(--ob-red-600));
   transform: scale(1.1);
 }
 
@@ -516,7 +516,7 @@
 
 .type-button.active {
   border-color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.08);
+  background: rgb(var(--ob-accent-500) / 0.08);
   color: var(--theme-primary);
 }
 
@@ -586,7 +586,7 @@
 
 .target-item:hover {
   border-color: var(--theme-primary);
-  background: rgba(139, 92, 246, 0.04);
+  background: rgb(var(--ob-accent-500) / 0.04);
 }
 
 .target-name {
@@ -695,7 +695,7 @@
 
 .remove-assignment:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 /* Review Section */
@@ -821,7 +821,7 @@
 }
 
 .option-status.enabled {
-  background: #10b981;
+  background: var(--ob-success);
   color: white;
 }
 
@@ -877,11 +877,11 @@
 }
 
 .btn-primary.launch {
-  background: #10b981;
+  background: var(--ob-success);
 }
 
 .btn-primary.launch:hover:not(:disabled) {
-  background: #059669;
+  background: rgb(var(--ob-emerald-600));
 }
 
 .btn-secondary {

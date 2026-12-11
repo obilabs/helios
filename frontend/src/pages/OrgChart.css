@@ -205,7 +205,7 @@
 }
 
 .org-chart-error {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .org-chart-error h2 {
@@ -249,7 +249,7 @@
 }
 
 .org-chart-empty svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
 }
 
 .org-chart-empty h2 {
@@ -298,7 +298,7 @@
   margin-top: 32px;
   padding: 16px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 8px;
 }
 
@@ -309,11 +309,11 @@
   margin: 0 0 12px;
   font-size: 14px;
   font-weight: 600;
-  color: #991b1b;
+  color: rgb(var(--ob-red-tx-200));
 }
 
 .orphans-section svg {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .orphans-list {

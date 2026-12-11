@@ -290,7 +290,7 @@
 }
 
 .copy-btn.copied {
-  background: #10b981;
+  background: var(--ob-success);
   color: white;
 }
 

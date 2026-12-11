@@ -1178,28 +1178,28 @@ function AppContent() {
               {/* Dashboard Widget Grid */}
               <div className="dashboard-widget-grid">
                 {widgetsLoading || statsLoading ? (
-                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
+                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: 'var(--ob-text-muted)' }}>
                     <RefreshCw size={20} className="animate-spin" style={{ display: 'inline-block', marginRight: '0.5rem' }} />
                     Loading dashboard...
                   </div>
                 ) : widgetsError ? (
-                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#ef4444' }}>
+                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: 'var(--ob-error)' }}>
                     <AlertCircle size={20} style={{ display: 'inline-block', marginRight: '0.5rem', verticalAlign: 'middle' }} />
                     {widgetsError}
                   </div>
                 ) : statsError ? (
-                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#d97706', background: '#fef3c7', borderRadius: '8px' }}>
+                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: 'rgb(var(--ob-amber-600))', background: 'rgb(var(--ob-amber-bg-900))', borderRadius: '8px' }}>
                     <AlertCircle size={20} style={{ display: 'inline-block', marginRight: '0.5rem', verticalAlign: 'middle' }} />
                     {statsError}
                     <button
                       onClick={() => config?.organizationId && fetchOrganizationStats(config.organizationId)}
-                      style={{ marginLeft: '1rem', padding: '4px 12px', fontSize: '13px', background: 'white', border: '1px solid #d97706', borderRadius: '4px', cursor: 'pointer' }}
+                      style={{ marginLeft: '1rem', padding: '4px 12px', fontSize: '13px', background: 'var(--ob-surface-card)', border: '1px solid rgb(var(--ob-amber-600))', borderRadius: '4px', cursor: 'pointer' }}
                     >
                       Retry
                     </button>
                   </div>
                 ) : visibleWidgets.length === 0 ? (
-                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
+                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: 'var(--ob-text-muted)' }}>
                     No widgets configured. Click "Customize Dashboard" to add widgets.
                   </div>
                 ) : (

@@ -86,11 +86,11 @@
 }
 
 .status-icon.success {
-  color: #22c55e;
+  color: rgb(var(--ob-green-500));
 }
 
 .status-icon.warning {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .status-info {
@@ -171,11 +171,11 @@
 }
 
 .prereq-icon.success {
-  color: #22c55e;
+  color: rgb(var(--ob-green-500));
 }
 
 .prereq-icon.warning {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 .prereq-note {
@@ -417,7 +417,7 @@
 
 .asset-card.selected {
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .asset-preview {
@@ -679,13 +679,13 @@
 }
 
 .danger-zone h3 {
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .danger-zone p {
   margin: 0 0 16px 0;
   font-size: 13px;
-  color: #b91c1c;
+  color: rgb(var(--ob-red-tx-400));
 }
 
 /* Empty State */
@@ -700,7 +700,7 @@
 }
 
 .empty-state svg {
-  color: #d1d5db;
+  color: var(--ob-text-faint);
   margin-bottom: 16px;
 }
 
@@ -748,7 +748,7 @@
   justify-content: center;
   gap: 12px;
   padding: 48px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
 }
 
@@ -759,9 +759,9 @@
   gap: 10px;
   padding: 12px 16px;
   background: var(--color-gray-100);
-  border: 1px solid #fecaca;
+  border: 1px solid rgb(var(--ob-red-bd-800));
   border-radius: 6px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -839,11 +839,11 @@
 }
 
 .prereq-check li.complete svg {
-  color: #22c55e;
+  color: rgb(var(--ob-green-500));
 }
 
 .prereq-check li.incomplete svg {
-  color: #f59e0b;
+  color: var(--ob-warning);
 }
 
 /* Upload Modal */
@@ -870,7 +870,7 @@
 
 .drop-zone.has-file {
   border-style: solid;
-  border-color: #22c55e;
+  border-color: rgb(var(--ob-green-500));
   background: var(--color-gray-100);
 }
 
@@ -898,7 +898,7 @@
 }
 
 .selected-file-info svg {
-  color: #22c55e;
+  color: rgb(var(--ob-green-500));
   margin-bottom: 0;
 }
 
@@ -946,7 +946,7 @@
   gap: 6px;
   padding: 8px 16px;
   border: none;
-  background: #dc2626;
+  background: rgb(var(--ob-red-600));
   color: #fff;
   font-size: 13px;
   font-weight: 500;
@@ -956,7 +956,7 @@
 }
 
 .btn-danger:hover {
-  background: #b91c1c;
+  background: rgb(var(--ob-red-700));
 }
 
 .btn-danger:disabled {
@@ -1064,7 +1064,7 @@
 .form-group select:focus {
   outline: none;
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .form-group input:disabled,

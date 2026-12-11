@@ -22,11 +22,11 @@
 }
 
 .task-card.overdue {
-  border-left: 3px solid #ef4444;
+  border-left: 3px solid var(--ob-error);
 }
 
 .task-card.today {
-  border-left: 3px solid #f59e0b;
+  border-left: 3px solid var(--ob-warning);
 }
 
 .task-card.completed {
@@ -49,7 +49,7 @@
 }
 
 .status-icon.completed {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .status-icon.in-progress {
@@ -57,7 +57,7 @@
 }
 
 .status-icon.overdue {
-  color: #ef4444;
+  color: var(--ob-error);
 }
 
 .status-icon.pending {
@@ -153,17 +153,17 @@
 }
 
 .task-due-date.overdue {
-  color: #ef4444;
+  color: var(--ob-error);
   font-weight: 500;
 }
 
 .task-due-date.today {
-  color: #f59e0b;
+  color: var(--ob-warning);
   font-weight: 500;
 }
 
 .task-completed-date {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 /* Actions */
@@ -198,12 +198,12 @@
 }
 
 .btn-complete {
-  color: #10b981;
+  color: var(--ob-success);
 }
 
 .btn-complete:hover {
   background: var(--color-gray-100);
-  border-color: #10b981;
+  border-color: var(--ob-success);
 }
 
 .chevron {

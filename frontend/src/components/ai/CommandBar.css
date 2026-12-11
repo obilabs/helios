@@ -49,7 +49,7 @@
 }
 
 .command-bar-icon {
-  color: #64748b;
+  color: var(--ob-text-muted);
   flex-shrink: 0;
 }
 
@@ -67,12 +67,12 @@
   border: none;
   outline: none;
   font-size: 16px;
-  color: #1e293b;
+  color: var(--ob-text);
   background: transparent;
 }
 
 .command-bar-input::placeholder {
-  color: #94a3b8;
+  color: var(--ob-text-faint);
 }
 
 .command-bar-input:disabled {
@@ -89,13 +89,13 @@
   background: var(--color-gray-100);
   border-radius: 6px;
   cursor: pointer;
-  color: #64748b;
+  color: var(--ob-text-muted);
   transition: all 0.15s;
 }
 
 .command-bar-clear:hover {
   background: var(--color-gray-200);
-  color: #475569;
+  color: var(--ob-text-muted);
 }
 
 .command-bar-shortcut {
@@ -106,7 +106,7 @@
   background: var(--color-gray-100);
   border-radius: 6px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--ob-text-muted);
 }
 
 .command-bar-content {
@@ -117,7 +117,7 @@
 .command-bar-error {
   padding: 12px 20px;
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 14px;
 }
 
@@ -155,7 +155,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
+  color: var(--ob-text-muted);
 }
 
 .section-items {
@@ -193,7 +193,7 @@
   height: 32px;
   background: var(--color-gray-100);
   border-radius: 8px;
-  color: #64748b;
+  color: var(--ob-text-muted);
 }
 
 .command-bar-item:hover .item-icon {
@@ -208,7 +208,7 @@
 }
 
 .item-arrow {
-  color: #cbd5e1;
+  color: var(--ob-text-faint);
   transition: transform 0.15s;
 }
 
@@ -220,7 +220,7 @@
 .command-bar-hint {
   padding: 12px 20px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--ob-text-muted);
   border-top: 1px solid var(--color-gray-200);
 }
 
@@ -234,7 +234,7 @@
   border-radius: 4px;
   font-family: inherit;
   font-size: 12px;
-  color: #475569;
+  color: var(--ob-text-muted);
 }
 
 .command-bar-hint.ai-disabled {
@@ -242,7 +242,7 @@
   align-items: center;
   gap: 8px;
   background: var(--color-gray-100);
-  color: #854d0e;
+  color: rgb(var(--ob-yellow-tx-200));
 }
 
 .command-bar-hint.ai-disabled a {
@@ -257,7 +257,7 @@
   background: var(--color-gray-50);
   border-top: 1px solid var(--color-gray-200);
   font-size: 12px;
-  color: #64748b;
+  color: var(--ob-text-muted);
 }
 
 .command-bar-footer kbd {
@@ -270,7 +270,7 @@
   border-radius: 4px;
   font-family: inherit;
   font-size: 11px;
-  color: #475569;
+  color: var(--ob-text-muted);
   margin: 0 4px;
 }
 
@@ -289,7 +289,7 @@
 }
 
 .command-bar-content::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: rgb(var(--ob-n-bg-500));
 }
 
 /* Mobile styles */

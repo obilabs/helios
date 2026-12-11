@@ -19,7 +19,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--theme-primary) 0%, #6366f1 100%);
+  background: linear-gradient(135deg, var(--theme-primary) 0%, rgb(var(--ob-indigo-500)) 100%);
   color: white;
 }
 
@@ -161,7 +161,7 @@
 }
 
 .theme-option:hover {
-  border-color: #c4b5fd;
+  border-color: rgb(var(--ob-accent-300));
   background: var(--card-bg);
 }
 
@@ -257,7 +257,7 @@
 
 .setting-select:focus {
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 /* Security Actions */
@@ -420,7 +420,7 @@
 
 .form-group input:focus {
   border-color: var(--theme-primary);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+  box-shadow: 0 0 0 3px rgb(var(--ob-accent-500) / 0.1);
 }
 
 .form-error {
@@ -430,7 +430,7 @@
   padding: 12px;
   background: var(--color-gray-100);
   border-radius: 8px;
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -442,7 +442,7 @@
   padding: 12px;
   background: var(--color-gray-100);
   border-radius: 8px;
-  color: #15803d;
+  color: rgb(var(--ob-green-tx-400));
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -576,7 +576,7 @@
 
 .btn-icon.btn-danger-text:hover {
   background: var(--color-gray-100);
-  color: #dc2626;
+  color: rgb(var(--ob-red-600));
 }
 
 .btn-icon:disabled {

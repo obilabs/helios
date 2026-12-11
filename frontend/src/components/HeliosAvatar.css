@@ -114,11 +114,11 @@
 @keyframes error-pulse {
   0% {
     opacity: 0.3;
-    stroke: #f87171;
+    stroke: rgb(var(--ob-red-400));
   }
   100% {
     opacity: 0.7;
-    stroke: #ef4444;
+    stroke: var(--ob-error);
   }
 }
 
@@ -190,33 +190,33 @@
 }
 
 .helios-avatar__state-label--thinking {
-  background: rgba(167, 139, 250, 0.15);
+  background: rgb(var(--ob-accent-400) / 0.15);
   color: var(--theme-primary-hover);
 }
 
 .helios-avatar__state-label--searching {
-  background: rgba(96, 165, 250, 0.15);
-  color: #2563eb;
+  background: rgb(var(--ob-blue-400) / 0.15);
+  color: rgb(var(--ob-blue-600));
 }
 
 .helios-avatar__state-label--speaking {
-  background: rgba(139, 92, 246, 0.15);
+  background: rgb(var(--ob-accent-500) / 0.15);
   color: var(--theme-primary-hover);
 }
 
 .helios-avatar__state-label--happy {
-  background: rgba(52, 211, 153, 0.15);
-  color: #059669;
+  background: rgb(var(--ob-emerald-400) / 0.15);
+  color: rgb(var(--ob-emerald-600));
 }
 
 .helios-avatar__state-label--concerned {
-  background: rgba(251, 191, 36, 0.15);
-  color: #d97706;
+  background: rgb(var(--ob-amber-400) / 0.15);
+  color: rgb(var(--ob-amber-600));
 }
 
 .helios-avatar__state-label--error {
-  background: rgba(248, 113, 113, 0.15);
-  color: #dc2626;
+  background: rgb(var(--ob-red-400) / 0.15);
+  color: rgb(var(--ob-red-600));
 }
 
 /* Hover effects */
@@ -226,27 +226,27 @@
 
 /* State-specific head modifications */
 .helios-avatar--thinking .helios-avatar__svg {
-  filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.4));
+  filter: drop-shadow(0 0 8px rgb(var(--ob-accent-400) / 0.4));
 }
 
 .helios-avatar--searching .helios-avatar__svg {
-  filter: drop-shadow(0 0 8px rgba(96, 165, 250, 0.4));
+  filter: drop-shadow(0 0 8px rgb(var(--ob-blue-400) / 0.4));
 }
 
 .helios-avatar--speaking .helios-avatar__svg {
-  filter: drop-shadow(0 0 8px rgba(139, 92, 246, 0.4));
+  filter: drop-shadow(0 0 8px rgb(var(--ob-accent-500) / 0.4));
 }
 
 .helios-avatar--happy .helios-avatar__svg {
-  filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.4));
+  filter: drop-shadow(0 0 8px rgb(var(--ob-emerald-400) / 0.4));
 }
 
 .helios-avatar--concerned .helios-avatar__svg {
-  filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.4));
+  filter: drop-shadow(0 0 8px rgb(var(--ob-amber-400) / 0.4));
 }
 
 .helios-avatar--error .helios-avatar__svg {
-  filter: drop-shadow(0 0 8px rgba(248, 113, 113, 0.4));
+  filter: drop-shadow(0 0 8px rgb(var(--ob-red-400) / 0.4));
   animation: shake 0.5s ease-in-out;
 }
 
@@ -288,32 +288,5 @@
 @media (max-width: 768px) {
   .helios-avatar--large {
     font-size: 12px;
-  }
-}
-
-/* Dark mode support */
-@media (prefers-color-scheme: dark) {
-  .helios-avatar__state-label--thinking {
-    background: rgba(167, 139, 250, 0.25);
-  }
-
-  .helios-avatar__state-label--searching {
-    background: rgba(96, 165, 250, 0.25);
-  }
-
-  .helios-avatar__state-label--speaking {
-    background: rgba(139, 92, 246, 0.25);
-  }
-
-  .helios-avatar__state-label--happy {
-    background: rgba(52, 211, 153, 0.25);
-  }
-
-  .helios-avatar__state-label--concerned {
-    background: rgba(251, 191, 36, 0.25);
-  }
-
-  .helios-avatar__state-label--error {
-    background: rgba(248, 113, 113, 0.25);
   }
 }

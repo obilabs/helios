@@ -19,9 +19,9 @@
 .license-banner svg { flex-shrink: 0; }
 .license-banner-msg { flex: 1; }
 
-.license-banner.near { background: var(--color-gray-50); border-color: #fde68a; color: #92400e; }
-.license-banner.at   { background: var(--color-gray-100); border-color: #fed7aa; color: #9a3412; }
-.license-banner.over { background: var(--color-gray-100); border-color: #fecaca; color: #b91c1c; }
+.license-banner.near { background: var(--color-gray-50); border-color: rgb(var(--ob-amber-bd-800)); color: rgb(var(--ob-amber-tx-200)); }
+.license-banner.at   { background: var(--color-gray-100); border-color: rgb(var(--ob-orange-bd-800)); color: rgb(var(--ob-orange-tx-200)); }
+.license-banner.over { background: var(--color-gray-100); border-color: rgb(var(--ob-red-bd-800)); color: rgb(var(--ob-red-tx-400)); }
 
 .license-banner-dismiss {
   background: none;
@@ -36,11 +36,3 @@
 }
 .license-banner-dismiss:hover { opacity: 1; }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .license-banner.near { background: #3a2e0a; border-color: #78560f; color: #fde68a; }
-  :root:not([data-theme="light"]) .license-banner.at   { background: #3a220a; border-color: #7c3f12; color: #fed7aa; }
-  :root:not([data-theme="light"]) .license-banner.over { background: #3a1414; border-color: #7f1d1d; color: #fecaca; }
-}
-:root[data-theme="dark"] .license-banner.near { background: #3a2e0a; border-color: #78560f; color: #fde68a; }
-:root[data-theme="dark"] .license-banner.at   { background: #3a220a; border-color: #7c3f12; color: #fed7aa; }
-:root[data-theme="dark"] .license-banner.over { background: #3a1414; border-color: #7f1d1d; color: #fecaca; }
