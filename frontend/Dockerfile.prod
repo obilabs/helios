@@ -15,10 +15,8 @@ COPY . .
 
 # Build arguments for environment configuration
 ARG VITE_API_URL=""
-ARG VITE_DEFAULT_THEME="helios-purple"
 
 ENV VITE_API_URL=$VITE_API_URL
-ENV VITE_DEFAULT_THEME=$VITE_DEFAULT_THEME
 
 # Build the application
 RUN npm run build

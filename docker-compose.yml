@@ -282,7 +282,6 @@ services:
       dockerfile: Dockerfile.prod
       args:
         VITE_API_URL: ""  # Empty = relative URLs via nginx
-        VITE_DEFAULT_THEME: ${VITE_DEFAULT_THEME:-helios-purple}
     container_name: helios_frontend
     # NO ports exposed - internal only (nginx proxies / requests)
     networks:

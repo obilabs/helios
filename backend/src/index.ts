@@ -40,6 +40,7 @@ import accessGroupsRoutes from './routes/access-groups.routes.js';
 import securityEventsRoutes from './routes/security-events.routes.js';
 import auditLogsRoutes from './routes/audit-logs.routes.js';
 import userPreferencesRoutes from './routes/user-preferences.routes.js';
+import themesRoutes from './routes/themes.routes.js';
 import emailSecurityRoutes from './routes/email-security.routes.js';
 import orgChartRoutes from './routes/org-chart.routes.js';
 import signaturesRoutes from './routes/signatures.routes.js';
@@ -697,6 +698,7 @@ apiRouter.use('/signatures', signaturesRoutes);
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/user', userRoutes);
 apiRouter.use('/user-preferences', userPreferencesRoutes);
+apiRouter.use('/themes', themesRoutes);
 apiRouter.use('/me', meRoutes);
 
 // People & Bulk operations

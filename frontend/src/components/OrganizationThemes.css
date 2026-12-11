@@ -1,0 +1,134 @@
+.org-themes {
+  padding: 24px;
+  background: var(--ob-surface-card);
+  border: 1px solid var(--ob-border);
+  border-radius: 8px;
+}
+
+.org-themes h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ob-text);
+}
+
+.org-themes-intro {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ob-text-muted);
+}
+
+.org-themes-error {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid rgb(var(--ob-red-bd-800));
+  border-radius: 6px;
+  font-size: 14px;
+  color: rgb(var(--ob-red-600));
+}
+
+.org-themes-list {
+  margin-top: 16px;
+  border: 1px solid var(--ob-border);
+  border-radius: 8px;
+}
+
+.org-themes-list h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ob-text);
+}
+
+.org-themes-list > h4,
+.org-themes-list-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ob-border);
+}
+
+.org-themes-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.org-themes-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.org-themes-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-theme-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.org-theme-row + .org-theme-row {
+  border-top: 1px solid var(--ob-border);
+}
+
+.org-theme-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.org-theme-name p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ob-text);
+}
+
+.org-theme-name .org-theme-detail {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ob-text-muted);
+}
+
+.org-theme-row button,
+.org-themes-actions button,
+.org-themes-modal-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.org-theme-remove {
+  color: rgb(var(--ob-red-600));
+}
+
+.org-themes-empty {
+  margin: 0;
+  padding: 20px 16px;
+  font-size: 14px;
+  color: var(--ob-text-muted);
+}
+
+.org-themes-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.org-themes-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

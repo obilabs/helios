@@ -4,7 +4,7 @@ import './Settings.css';
 import { Administrators } from './Administrators';
 import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import { RolesManagement } from './RolesManagement';
-import { ThemeSelector } from './ThemeSelector';
+import { OrganizationThemes } from './OrganizationThemes';
 import GoogleWorkspaceWizard from './modules/GoogleWorkspaceWizard';
 import { GooglePermissionsPanel } from './modules/GooglePermissionsPanel';
 import Microsoft365Wizard from './modules/Microsoft365Wizard';
@@ -738,7 +738,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
             <LicenseLimitsSection />
             {currentUser?.role === 'admin' && (
               <div className="settings-section" style={{ marginTop: 24 }}>
-                <ThemeSelector />
+                <OrganizationThemes />
               </div>
             )}
             </>

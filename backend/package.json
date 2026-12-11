@@ -26,6 +26,7 @@
     "@microsoft/microsoft-graph-client": "^3.0.7",
     "@modelcontextprotocol/sdk": "^1.24.3",
     "@obilabs/email": "^0.3.0",
+    "@obilabs/ui-foundation": "^0.1.0",
     "@obilabs/licensing": "^0.2.0",
     "@types/cron": "^2.4.3",
     "@types/handlebars": "^4.1.0",

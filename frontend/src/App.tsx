@@ -79,6 +79,7 @@ import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { errorText } from './lib/errorText';
+import { syncThemeFromServer } from './services/theme.service';
 
 // Loading fallback for lazy-loaded components
 const PageLoader = () => (
@@ -164,6 +165,13 @@ function AppContent() {
   const [statsError, setStatsError] = useState<string | null>(null);
   const [syncLoading, setSyncLoading] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
+
+  // Once someone is signed in, show the organisation's theme and their own
+  // light / dark choice as the server has them.
+  const currentUserId = currentUser?.id ?? null;
+  useEffect(() => {
+    if (currentUserId) void syncThemeFromServer();
+  }, [currentUserId]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // Mobile/tablet off-canvas navigation drawer (used at <=768px)
   const [mobileNavOpen, setMobileNavOpen] = useState(false);

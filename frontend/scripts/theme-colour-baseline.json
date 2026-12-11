@@ -1,6 +1,5 @@
 {
   "App.css": 3,
-  "components/AccountSetup.css": 4,
   "components/Administrators.css": 6,
   "components/ai/ChatPanel.css": 3,
   "components/ai/HelpWidget.css": 1,
@@ -15,9 +14,7 @@
   "components/signatures/PreviewModal.css": 4,
   "components/signatures/TemplatePreview.css": 4,
   "components/signatures/UserSignatureStatus.css": 1,
-  "components/ThemeSelector.css": 18,
   "components/ui/SearchToolbar.css": 1,
-  "components/ui/ui.css": 4,
   "components/user/UserProfile.css": 1,
   "components/UserSlideOut.css": 2,
   "components/VideoPlayer.css": 8,
