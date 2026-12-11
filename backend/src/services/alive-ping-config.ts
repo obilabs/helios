@@ -9,6 +9,7 @@
  *   - ON by default. Sends ONLY the install id (`helios_<random>`, made on first
  *     boot) and the Helios version. No users, domains, modules or counts.
  *   - TELEMETRY_ENABLED=false turns it off, along with every other report.
+ *     HELIOS_TELEMETRY_ENABLED=false (the older setting) turns it off too.
  *   - Skipped when a licence key is set: the licence check already counts the
  *     install.
  *   - Skipped when the opt-in usage report (HELIOS_TELEMETRY_ENABLED=true) is on:
@@ -21,9 +22,14 @@ const DEFAULT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const FLOOR_INTERVAL_MS = 60 * 60 * 1000;
 export const PUBLIC_HEARTBEAT_URL = 'https://api.obilabs.dev/api/instances/heartbeat';
 
-/** The one off switch shared by every ObiLabs product. */
+/**
+ * The one off switch shared by every ObiLabs product. An explicit
+ * HELIOS_TELEMETRY_ENABLED=false is honoured as off too: older releases
+ * documented that line as "telemetry disabled", and an install that kept it
+ * must not start sending after an upgrade.
+ */
 export function telemetryAllowed(env: Env = process.env): boolean {
-  return env.TELEMETRY_ENABLED !== 'false';
+  return env.TELEMETRY_ENABLED !== 'false' && env.HELIOS_TELEMETRY_ENABLED !== 'false';
 }
 
 export function heartbeatUrl(env: Env = process.env): string {

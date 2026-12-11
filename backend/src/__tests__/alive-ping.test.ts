@@ -18,6 +18,11 @@ describe('alive ping', () => {
     expect(skipReason({ TELEMETRY_ENABLED: 'false' })).toBe('off');
   });
 
+  it('an explicit HELIOS_TELEMETRY_ENABLED=false (the older setting) also turns it off', () => {
+    expect(skipReason({ HELIOS_TELEMETRY_ENABLED: 'false' })).toBe('off');
+    expect(skipReason({ HELIOS_TELEMETRY_ENABLED: '' })).toBeNull();
+  });
+
   it('is skipped when licensed or when the usage report is on', () => {
     expect(skipReason({ HELIOS_LICENSE_KEY: 'k' })).toBe('licensed');
     expect(skipReason({ HELIOS_TELEMETRY_ENABLED: 'true' })).toBe('usage-report-on');

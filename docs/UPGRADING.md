@@ -142,7 +142,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   its random install ID and the Helios version, nothing else, so installs
   can be counted. It is skipped when a licence key is set. Set
   `TELEMETRY_ENABLED=false` to turn it off; that also skips the licence check and the opt-in
-  usage report. See Privacy & Telemetry in the README.
+  usage report. If your `.env` still has `HELIOS_TELEMETRY_ENABLED=false`
+  from an older `.env.example`, that is kept as off too, so nothing new is
+  sent. See Privacy & Telemetry in the README.
 
 - **The Audit log page shows "Partial" as its own result.** An action where
   some of the work happened and some did not (an offboarding with a failed
