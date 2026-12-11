@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Key, LogOut, ChevronDown, User } from 'lucide-react';
+import { LogOut, ChevronDown, User, UserCog } from 'lucide-react';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import './ClientUserMenu.css';
 
@@ -8,17 +8,18 @@ interface ClientUserMenuProps {
   userEmail: string;
   userRole: string;
   onLogout: () => void;
-  onChangePassword?: () => void;
   onNavigateToMyProfile?: () => void;
+  onNavigateToMyAccount?: () => void;
 }
 
 /**
- * The user menu is about the signed-in person only: profile, password, sign out.
+ * The user menu is about the signed-in person only: profile, account (password,
+ * two-factor authentication), sign out.
  * Organization settings, administrators, API keys, API documentation and the
  * Developer Console each have one home, in Settings (Roles and Advanced), so
  * they are deliberately not duplicated here.
  */
-export function ClientUserMenu({ userName, userEmail, userRole, onLogout, onChangePassword, onNavigateToMyProfile }: ClientUserMenuProps) {
+export function ClientUserMenu({ userName, userEmail, userRole, onLogout, onNavigateToMyProfile, onNavigateToMyAccount }: ClientUserMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -90,13 +91,13 @@ export function ClientUserMenu({ userName, userEmail, userRole, onLogout, onChan
               <User size={14} className="menu-icon-svg" />
               <span>My Profile</span>
             </button>
-            {onChangePassword && (
+            {onNavigateToMyAccount && (
               <button className="menu-item" onClick={() => {
                 setIsOpen(false);
-                onChangePassword();
+                onNavigateToMyAccount();
               }}>
-                <Key size={14} className="menu-icon-svg" />
-                <span>Change Password</span>
+                <UserCog size={14} className="menu-icon-svg" />
+                <span>My Account</span>
               </button>
             )}
           </div>

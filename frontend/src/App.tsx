@@ -31,6 +31,7 @@ import Licenses from './pages/Licenses'
 import Migration from './pages/Migration'
 import Delegations from './pages/Delegations'
 import { MyProfile } from './pages/MyProfile'
+import { MyAccount } from './pages/MyAccount'
 import { People } from './pages/People'
 import { MyTeam } from './pages/MyTeam'
 import { MyGroups } from './pages/MyGroups'
@@ -189,7 +190,6 @@ function AppContent() {
     navigate(getPathForPage(page, currentView) ?? '/not-found');
   };
 
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
   // D-084: an admin set this person's password; nothing else works until they choose their own.
   const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
   useEffect(() => {
@@ -884,9 +884,9 @@ function AppContent() {
   return (
     <div className="app">
       <ChangePasswordModal
-        open={showPasswordModal || passwordChangeRequired}
+        open={passwordChangeRequired}
         required={passwordChangeRequired}
-        onClose={() => setShowPasswordModal(false)}
+        onClose={() => {}}
         onChanged={() => { setPasswordChangeRequired(false); window.location.reload(); }}
         onSignOut={() => { setPasswordChangeRequired(false); handleSignOut(); }}
       />
@@ -1034,10 +1034,10 @@ function AppContent() {
             userName={currentUser ? `${currentUser.firstName} ${currentUser.lastName}` : 'User'}
             userEmail={currentUser?.email || 'user@domain.com'}
             userRole={currentUser?.role || 'user'}
-            onChangePassword={() => setShowPasswordModal(true)}
             onNavigateToMyProfile={() => {
               setCurrentPage('my-profile');
             }}
+            onNavigateToMyAccount={() => setCurrentPage('my-account')}
             onLogout={handleSignOut}
           />
         </div>
@@ -1621,6 +1621,14 @@ function AppContent() {
 
           {currentPage === 'my-profile' && (
             <MyProfile organizationId={config?.organizationId || ''} isAdmin={isAdminUser} />
+          )}
+
+          {currentPage === 'my-account' && (
+            <MyAccount
+              name={currentUser ? `${currentUser.firstName ?? ''} ${currentUser.lastName ?? ''}`.trim() : ''}
+              email={currentUser?.email || ''}
+              onOpenProfile={() => setCurrentPage('my-profile')}
+            />
           )}
 
           {currentPage === 'people' && (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Shield, Fingerprint, Loader2, LogIn } from 'lucide-react';
-import { signInWithEmail, getSession, verify2FACode, signInWithPasskey, isPasskeySupported, signInWithGoogle } from '../lib/auth-client';
+import { signInWithEmail, getSession, verify2FACode, verify2FABackupCode, signInWithPasskey, isPasskeySupported, signInWithGoogle } from '../lib/auth-client';
 import { googleRefusalText, googleStartAddress } from '../lib/googleSignIn';
 import './LoginPage.css';
 import { errorText } from '../lib/errorText';
@@ -73,6 +73,9 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
   });
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [totpCode, setTotpCode] = useState('');
+  // The code step takes an authenticator code or, instead, one backup code.
+  const [useBackupCode, setUseBackupCode] = useState(false);
+  const [backupCode, setBackupCode] = useState('');
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const passkeySupported = isPasskeySupported();
 
@@ -160,10 +163,12 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
     setError(null);
 
     try {
-      const authResult = await verify2FACode(totpCode);
+      const authResult = useBackupCode
+        ? await verify2FABackupCode(backupCode)
+        : await verify2FACode(totpCode);
 
       if (!authResult.success) {
-        throw new Error(errorText(authResult.error, 'Invalid verification code'));
+        throw new Error(errorText(authResult.error, useBackupCode ? 'That backup code was not accepted' : 'Invalid verification code'));
       }
 
       // Get the session to access user data
@@ -225,6 +230,15 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
   const handleBackToLogin = () => {
     setTwoFactorRequired(false);
     setTotpCode('');
+    setBackupCode('');
+    setUseBackupCode(false);
+    setError(null);
+  };
+
+  const toggleBackupCode = () => {
+    setUseBackupCode((v) => !v);
+    setTotpCode('');
+    setBackupCode('');
     setError(null);
   };
 
@@ -311,7 +325,11 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
             <div className="twofa-header">
               <Shield size={32} className="twofa-icon" />
               <h3>Two-Factor Authentication</h3>
-              <p>Enter the 6-digit code from your authenticator app</p>
+              <p>
+                {useBackupCode
+                  ? 'Enter one of the backup codes you saved when you turned on two-factor. Each code works once.'
+                  : 'Enter the 6-digit code from your authenticator app'}
+              </p>
             </div>
 
             {error && (
@@ -320,40 +338,70 @@ export function LoginPage({ onLoginSuccess, organizationDomain: _organizationDom
               </div>
             )}
 
-            <div className="form-field">
-              <label htmlFor="totp">Verification Code</label>
-              <input
-                id="totp"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="000000"
-                required
-                autoFocus
-                disabled={loading}
-                className="totp-input"
-              />
-            </div>
+            {useBackupCode ? (
+              <div className="form-field">
+                <label htmlFor="backup-code">Backup code</label>
+                <input
+                  id="backup-code"
+                  type="text"
+                  autoComplete="one-time-code"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  maxLength={64}
+                  value={backupCode}
+                  onChange={(e) => setBackupCode(e.target.value)}
+                  required
+                  autoFocus
+                  disabled={loading}
+                />
+              </div>
+            ) : (
+              <div className="form-field">
+                <label htmlFor="totp">Verification Code</label>
+                <input
+                  id="totp"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="000000"
+                  required
+                  autoFocus
+                  disabled={loading}
+                  className="totp-input"
+                />
+              </div>
+            )}
 
             <button
               type="submit"
               className="login-button"
-              disabled={loading || totpCode.length !== 6}
+              disabled={loading || (useBackupCode ? backupCode.trim().length === 0 : totpCode.length !== 6)}
             >
               {loading ? 'Verifying...' : 'Verify'}
             </button>
 
-            <button
-              type="button"
-              className="back-link"
-              onClick={handleBackToLogin}
-              disabled={loading}
-            >
-              Back to login
-            </button>
+            <div className="twofa-links">
+              <button
+                type="button"
+                className="back-link"
+                onClick={toggleBackupCode}
+                disabled={loading}
+              >
+                {useBackupCode ? 'Use your authenticator app' : 'Use a backup code'}
+              </button>
+
+              <button
+                type="button"
+                className="back-link"
+                onClick={handleBackToLogin}
+                disabled={loading}
+              >
+                Back to login
+              </button>
+            </div>
           </form>
         ) : (
           <form className="login-form" onSubmit={handleSubmit}>

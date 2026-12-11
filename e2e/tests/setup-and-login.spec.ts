@@ -1,6 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { dismissViewOnboarding } from './utils/test-helpers';
 import { readSetupTokenFromLogs } from './utils/setup-token';
+import { createHmac } from 'crypto';
 
 /**
  * First-run UI coverage: the setup wizard and the login form.
@@ -70,6 +71,27 @@ async function signInViaForm(page: Page): Promise<void> {
   await page.click('button[type="submit"]');
   await page.waitForSelector('input[type="email"]', { state: 'hidden', timeout: 20_000 });
   await expectDashboard(page);
+}
+
+/** RFC 6238 code for an otpauth:// URI, as an authenticator app would show it. */
+function totpCode(otpauthUri: string, at = Date.now()): string {
+  const secret = new URL(otpauthUri.replace('otpauth://', 'http://')).searchParams.get('secret')!;
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of secret.toUpperCase().replace(/=+$/, '')) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.alloc(Math.floor(bits.length / 8));
+  for (let i = 0; i < key.length; i++) key[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+  const counter = Buffer.alloc(8);
+  counter.writeUInt32BE(Math.floor(at / 30_000), 4);
+  const h = createHmac('sha1', key).update(counter).digest();
+  const o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+async function openMyAccount(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'User menu' }).click();
+  await page.getByRole('button', { name: 'My Account' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'My Account' })).toBeVisible({ timeout: 20_000 });
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -355,5 +377,110 @@ test.describe('First-run: setup wizard and login form', () => {
     expect(group.platform).toBe('manual');
     expect(group.email).toBeNull();
     expect(group.external_id).toBeNull();
+  });
+
+  // My Account (F179): released builds had no screen for two-factor sign-in.
+  // Goes through the bundled nginx on purpose: confirming a code answers with
+  // several cookies at once, which nginx's default header buffer refused (F195).
+  test('My Account turns two-factor on, sign-in then asks for a code, and it turns off again', async ({ page, context }) => {
+    test.setTimeout(150_000);
+    await context.clearCookies();
+    await signInViaForm(page);
+    await openMyAccount(page);
+    const section = page.locator('.two-factor');
+    await expect(section.getByText('Off', { exact: true })).toBeVisible();
+
+    await section.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await page.locator('#tf-password').fill(ADMIN.password);
+    const [enabled] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/auth/two-factor/enable')),
+      page.getByRole('button', { name: 'Continue', exact: true }).click(),
+    ]);
+    expect(enabled.status()).toBe(200);
+    const uri = (await enabled.json()).totpURI as string;
+    expect(uri).toMatch(/^otpauth:\/\/totp\//);
+
+    await page.locator('#tf-code').fill(totpCode(uri));
+    const [verified] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/auth/two-factor/verify-totp')),
+      page.getByRole('dialog').getByRole('button', { name: 'Turn on', exact: true }).click(),
+    ]);
+    expect(verified.status(), 'nginx must pass the answer through (F195)').toBe(200);
+    await expect(page.getByText('Two-factor authentication is on.')).toBeVisible();
+    await expect(page.locator('.two-factor-codes code')).toHaveCount(10);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    // Still on after a reload: read from where better-auth records it (F196).
+    await page.reload();
+    await expect(page.locator('.two-factor').getByText('On', { exact: true })).toBeVisible({ timeout: 20_000 });
+
+    // A cold sign-in now asks for a code after the password.
+    await context.clearCookies();
+    await page.evaluate(() => localStorage.clear());
+    await page.goto('/');
+    await page.fill('input[type="email"]', ADMIN.email);
+    await page.fill('input[type="password"]', ADMIN.password);
+    await page.click('button[type="submit"]');
+    const codeField = page.getByPlaceholder('000000');
+    await expect(codeField).toBeVisible({ timeout: 20_000 });
+    await codeField.fill(totpCode(uri));
+    await page.getByRole('button', { name: 'Verify', exact: true }).click();
+    await page.waitForSelector('input[type="email"]', { state: 'hidden', timeout: 20_000 });
+    await expectDashboard(page);
+
+    // Turn it off again, so later runs and tests sign in with a password only.
+    await openMyAccount(page);
+    await page.locator('.two-factor').getByRole('button', { name: 'Turn off', exact: true }).click();
+    await page.locator('#tf-password').fill(ADMIN.password);
+    await page.getByRole('dialog').getByRole('button', { name: 'Turn off', exact: true }).click();
+    await expect(page.locator('.two-factor').getByText('Off', { exact: true })).toBeVisible({ timeout: 20_000 });
+  });
+
+  // Passkeys, with Chrome's virtual authenticator standing in for a fingerprint
+  // reader or security key. Passkeys are expected to work in every ObiLabs product.
+  test('My Account adds a passkey, it signs in without a password, and a removed one is refused', async ({ page, context }) => {
+    test.setTimeout(150_000);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
+    });
+
+    // The sign-in library allows a few password sign-ins per address every ten
+    // seconds, and the test before this one has just used them.
+    await page.waitForTimeout(11_000);
+    await context.clearCookies();
+    await signInViaForm(page);
+    await openMyAccount(page);
+    await expect(page.getByText('No passkeys yet.')).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await page.locator('#pk-name').fill('E2E key');
+    await page.getByRole('button', { name: 'Add passkey', exact: true }).click();
+    const item = page.locator('.two-factor-passkey-list li');
+    await expect(item).toHaveCount(1, { timeout: 20_000 });
+    await expect(item).toContainText('E2E key');
+    expect((await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials).toHaveLength(1);
+
+    // Signed out, then in with the passkey alone. The same page keeps the
+    // virtual authenticator, so clear the session instead of opening a new one.
+    await context.clearCookies();
+    await page.evaluate(() => localStorage.clear());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign in with Passkey' }).click();
+    await page.waitForSelector('input[type="email"]', { state: 'hidden', timeout: 20_000 });
+    await expectDashboard(page);
+    expect(await page.evaluate(() => localStorage.getItem('helios_user'))).toContain(ADMIN.email);
+
+    // Removed, it no longer signs anyone in.
+    await openMyAccount(page);
+    await page.getByRole('button', { name: 'Remove E2E key' }).click();
+    await expect(page.getByText('No passkeys yet.')).toBeVisible({ timeout: 20_000 });
+    await context.clearCookies();
+    await page.evaluate(() => localStorage.clear());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign in with Passkey' }).click();
+    await expect(page.getByText('Passkey not found')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('input[type="email"]')).toBeVisible();
   });
 });

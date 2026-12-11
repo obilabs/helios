@@ -138,6 +138,42 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **My Account, in the menu under your initials, holds your password and
+  two-factor authentication.** It replaces the menu's Change Password item
+  and has the same parts as My Account in Aegis: Profile, Change password, and
+  Two-factor authentication (an authenticator app, and passkeys). These used to
+  be only in Personal settings, which is experimental and off in releases.
+  Turning on two-factor authentication now asks for your password.
+- **If you run your own copy of `nginx/nginx.conf` or `nginx/nginx.prod.conf`,
+  add the three `proxy_buffer_*` lines from the bundled file.** Turning on
+  two-factor authentication, and signing in with a code, answer with several
+  cookies at once; the default nginx header buffer refused that answer, so the
+  browser showed an error while the server had finished. Installs that mount
+  the bundled file get the change with the upgrade.
+- **Two-factor status is read from where the sign-in library records it.**
+  My Account, the dashboard's two-factor figures and the Developer Console's
+  two-factor commands counted Helios sign-ins as not enrolled. No stored data
+  changes.
+- **Two-factor sign-in asks for the code on the web page only.** Passkey and
+  Sign in with Google do not ask for the authenticator code: a passkey is
+  already a strong sign-in on its own, and Google sign-in uses Google's own
+  2-Step Verification. On the code step, "Use a backup code" signs you in with
+  one of your saved backup codes instead.
+- **`POST /api/v1/auth/login` issues no token for an account with two-factor
+  sign-in on.** It answers 403 and asks the person to sign in on the web page.
+  Scripts that sign in this way need an account without two-factor. The route
+  also refuses further attempts, with 429, after 10 refused attempts in 15
+  minutes from one address or for one account; correct sign-ins do not count.
+- **Changing your password signs you out on your other devices.** The device
+  you changed it on stays signed in. Five refused attempts (a wrong current
+  password) in 15 minutes pause the form for 15 minutes.
+- **The audit log records two-factor and passkey activity**: turning
+  two-factor on and off, each code or backup code check with its result, and
+  adding, removing and signing in with a passkey. Codes are never stored.
+  The password step of a two-factor sign-in is recorded as
+  `auth.mfa.challenge` (code requested), not as a completed sign-in.
+- **Two-factor setup shows the key as text** under the QR code ("Can't scan?
+  Enter this key"), for an authenticator app on the same device.
 - **The Audit log page shows "Partial" as its own result.** An action where
   some of the work happened and some did not (an offboarding with a failed
   step) was listed as Success beside its error text. It is now listed as
