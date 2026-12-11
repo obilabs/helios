@@ -19,6 +19,7 @@ import {
   isPasskeySupported,
 } from '../lib/auth-client';
 import { errorText } from '../lib/errorText';
+import { totpSecretFromUri, groupSetupKey } from '../lib/totpSetupKey';
 import { Modal } from './ui/Modal';
 import { Badge } from './ui/Badge';
 import './TwoFactorSettings.css';
@@ -50,6 +51,10 @@ export function TwoFactorSettings() {
   const [error, setError] = useState<string | null>(null);
   const [showCodes, setShowCodes] = useState(false);
   const [copied, setCopied] = useState(false);
+  // "Can't scan?": the same key as text, for an authenticator app on this device.
+  const [showKey, setShowKey] = useState(false);
+  const [keyCopied, setKeyCopied] = useState(false);
+  const setupKey = totpSecretFromUri(totpUri);
 
   const passkeySupported = isPasskeySupported();
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
@@ -92,6 +97,8 @@ export function TwoFactorSettings() {
     setCode('');
     setError(null);
     setShowCodes(false);
+    setShowKey(false);
+    setKeyCopied(false);
   };
 
   // better-auth asks for the password again before it creates the secret.
@@ -134,6 +141,17 @@ export function TwoFactorSettings() {
       closeApp();
     } else {
       setError(errorText(result.error, 'Could not turn it off. Check your password.'));
+    }
+  };
+
+  const copyKey = async () => {
+    if (!setupKey) return;
+    try {
+      await navigator.clipboard.writeText(setupKey);
+      setKeyCopied(true);
+      setTimeout(() => setKeyCopied(false), 2000);
+    } catch {
+      setError('Your browser did not allow copying. Type the key into your app instead.');
     }
   };
 
@@ -308,6 +326,29 @@ export function TwoFactorSettings() {
               <div className="two-factor-qr">
                 <QRCodeSVG value={totpUri} size={180} />
               </div>
+              {setupKey && (
+                <div className="two-factor-key">
+                  <button
+                    type="button"
+                    className="two-factor-key-toggle"
+                    aria-expanded={showKey}
+                    onClick={() => setShowKey(!showKey)}
+                  >
+                    Can't scan? Enter this key
+                  </button>
+                  {showKey && (
+                    <div className="two-factor-key-value">
+                      <code aria-label="Setup key">{groupSetupKey(setupKey)}</code>
+                      <button type="button" className="btn-secondary" onClick={copyKey}>
+                        {keyCopied ? <Check size={16} /> : <Copy size={16} />} {keyCopied ? 'Copied' : 'Copy'}
+                      </button>
+                      <p className="two-factor-key-hint">
+                        In your authenticator app, choose to enter a key, and pick time-based if it asks.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
               <label htmlFor="tf-code">Then enter the 6-digit code it shows</label>
               <input
                 id="tf-code"

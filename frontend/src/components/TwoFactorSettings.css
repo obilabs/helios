@@ -102,6 +102,54 @@
   border-radius: 8px;
 }
 
+/* "Can't scan?": the same key as text */
+.two-factor-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.two-factor-key-toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.two-factor-key-toggle:hover {
+  text-decoration: underline;
+}
+
+.two-factor-key-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.two-factor-key-value code {
+  font-family: ui-monospace, monospace;
+  font-size: 14px;
+  letter-spacing: 1px;
+  color: var(--color-text-primary);
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  user-select: all;
+  word-break: break-all;
+}
+
+.two-factor-key-hint {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
 .two-factor-code {
   max-width: 160px;
   font-family: ui-monospace, monospace;
