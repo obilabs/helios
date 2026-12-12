@@ -19,6 +19,7 @@ import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
 import { isNoCalendarError } from '../lib/google-calendar-errors.js';
+import { googleConnectionErrorMessage } from '../utils/google-connection-error.js';
 
 /** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
 export type LiveAccountAnswer =
@@ -174,14 +175,7 @@ export class GoogleWorkspaceService {
     } catch (error: any) {
       logger.error('Connection test failed', { error: error.message });
 
-      let errorMessage = 'Failed to connect to Google Workspace';
-      if (error.message?.includes('invalid_grant')) {
-        errorMessage = 'Domain-wide delegation not properly configured. Please ensure the service account has been granted domain-wide delegation in Google Workspace Admin.';
-      } else if (error.message?.includes('unauthorized_client')) {
-        errorMessage = 'Service account not authorized. Please add the required scopes in Google Workspace Admin > Security > API Controls.';
-      } else if (error.message?.includes('Not Authorized')) {
-        errorMessage = 'Admin email is not a super admin or domain is incorrect.';
-      }
+      const errorMessage = googleConnectionErrorMessage(error.message);
 
       return {
         success: false,

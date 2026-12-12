@@ -68,15 +68,8 @@ const AuditLogs: React.FC = () => {
     try {
       setExporting(true);
       setExportError(null);
-      const params: Omit<AuditLogFilters, 'limit' | 'offset'> = {};
-      if (actionFilter) params.action = actionFilter;
-      if (startDate) params.startDate = startDate;
-      if (endDate) params.endDate = endDate;
-      if (actorTypeFilter) params.actorType = actorTypeFilter;
-      if (vendorNameFilter) params.vendorName = vendorNameFilter;
-      if (resultFilter) params.result = resultFilter;
-
-      await auditLogsService.exportAuditLogs(params);
+      // The same filters as the table on screen, so the file matches it.
+      await auditLogsService.exportAuditLogs(filterParams);
     } catch (err: any) {
       setExportError(err.message || 'Failed to export audit logs');
     } finally {

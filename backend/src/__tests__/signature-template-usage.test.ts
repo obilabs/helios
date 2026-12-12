@@ -73,6 +73,26 @@ describe('template usage', () => {
     const res = await request(app()).delete('/signatures/templates/t-1');
 
     expect(res.status).toBe(200);
-    expect(texts().some((t) => /UPDATE signature_templates SET is_active = false/.test(t))).toBe(true);
+    expect(texts().some((t) => /UPDATE signature_templates SET status = 'archived', is_active = false/.test(t))).toBe(true);
+  });
+});
+
+describe('deleted templates leave the list', () => {
+  it('the list leaves out archived (deleted) templates by default', async () => {
+    query.mockResolvedValue({ rows: [{ count: '0' }] });
+    await request(app()).get('/signatures/templates');
+
+    const list = texts().find((t) => /as usage_count/.test(t));
+    expect(list).toMatch(/st\.status <> 'archived'/);
+  });
+
+  it('can still list archived templates when asked by status', async () => {
+    query.mockResolvedValue({ rows: [{ count: '0' }] });
+    await request(app()).get('/signatures/templates?status=archived');
+
+    const call = query.mock.calls.find(([t]) => /as usage_count/.test(t))!;
+    expect(call[0]).not.toMatch(/<> 'archived'/);
+    expect(call[0]).toMatch(/st\.status = \$2/);
+    expect(call[1]).toContain('archived');
   });
 });

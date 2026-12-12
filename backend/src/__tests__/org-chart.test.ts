@@ -84,7 +84,18 @@ describe('Org Chart Routes', () => {
       expect(response.body.data.root).toBeDefined();
       expect(response.body.data.stats).toBeDefined();
       expect(response.body.data.stats.totalUsers).toBe(3);
-      expect(response.body.data.stats.maxDepth).toBe(2);
+      // Three people, one under the other, is three levels (the SQL counts from 0).
+      expect(response.body.data.stats.maxDepth).toBe(3);
+    });
+
+    it('counts one person as one level', async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ count: '1' }] });
+      mockQuery.mockResolvedValueOnce({
+        rows: [{ id: '1', email: 'solo@obilabs.dev', first_name: 'Solo', last_name: 'Admin', job_title: '', department: '', photo_data: null }],
+      });
+
+      const response = await request(app).get('/api/org-chart').expect(200);
+      expect(response.body.data.stats.maxDepth).toBe(1);
     });
 
     it('should return orphaned users separately', async () => {

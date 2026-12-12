@@ -173,7 +173,8 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
         setTestStatus('success');
       } else {
         setTestStatus('error');
-        setError(result.error || result.message || 'Connection test failed');
+        // `message` is the explanation written for people; `error` is the raw cause.
+        setError(typeof result.message === 'string' && result.message ? result.message : errorText(result.error, 'Connection test failed'));
       }
     } catch (err) {
       setTestStatus('error');
