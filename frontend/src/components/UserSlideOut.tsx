@@ -918,7 +918,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
   return (
     <div className="slideout-overlay" onClick={onClose}>
-      <div className="slideout-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="slideout-panel user-slideout" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="slideout-header">
           <div className="slideout-user-info">

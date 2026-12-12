@@ -9,6 +9,7 @@ import { countPeople } from '../lib/orgChartList';
 import './OrgChart.css';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
+import { orgChartUserLink } from '../lib/orgChartLinks';
 
 interface OrgNode {
   userId: string;
@@ -262,9 +263,7 @@ const OrgChart: React.FC = () => {
   };
 
   const handleNodeOpen = (node: OrgNode) => {
-    // Navigate to user settings page with the user's email
-    // The UserSettings page can look up the user by email
-    navigate(`/admin/user-settings?email=${encodeURIComponent(node.email)}`);
+    navigate(orgChartUserLink(node.email));
   };
 
   const filterNodes = (node: OrgNode): OrgNode | null => {

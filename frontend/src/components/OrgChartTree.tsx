@@ -193,6 +193,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
     // Add expand/collapse button for nodes with children
     node.filter((d: any) => d.data.hasChildren)
       .append('circle')
+      .attr('data-toggle', 'true')
       .attr('cx', nodeWidth / 2 + 10)
       .attr('cy', 0)
       .attr('r', 10)
@@ -290,6 +291,11 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
       .style('fill', 'var(--theme-primary)')
       .style('font-weight', '500')
       .text((d: any) => `${d.data.directReports.length} reports`);
+
+    // The name, title, photo and counts sit on top of the card. Let clicks
+    // pass through them to the card, which opens or selects the person.
+    node.selectAll('text, image').style('pointer-events', 'none');
+    node.selectAll('circle:not([data-toggle])').style('pointer-events', 'none');
 
     // Center the root node based on orientation with smooth transition
     const initialTransform = isVertical

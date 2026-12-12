@@ -157,6 +157,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
   
   const [showApiKeyWizard, setShowApiKeyWizard] = useState(false);
   const [newApiKeyData, setNewApiKeyData] = useState<any>(null);
+  const [apiKeysRefresh, setApiKeysRefresh] = useState(0);
   const [showModuleMenu, setShowModuleMenu] = useState(false);
   const [showDisableGoogleConfirm, setShowDisableGoogleConfirm] = useState(false);
   const [enablingGoogle, setEnablingGoogle] = useState(false);
@@ -1165,6 +1166,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                     <ApiKeyList
                       organizationId={organizationId}
                       onCreateKey={() => setShowApiKeyWizard(true)}
+                      refreshKey={apiKeysRefresh}
                     />
                   </div>
                 )}
@@ -1201,6 +1203,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
           onSuccess={(keyData) => {
             setShowApiKeyWizard(false);
             setNewApiKeyData(keyData);
+            setApiKeysRefresh((n) => n + 1);
           }}
         />
       )}

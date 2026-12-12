@@ -23,9 +23,11 @@ interface ApiKey {
 interface ApiKeyListProps {
   organizationId: string;
   onCreateKey: () => void;
+  /** Changes when the parent has created a key, so the list loads it. */
+  refreshKey?: number;
 }
 
-export function ApiKeyList({ organizationId, onCreateKey }: ApiKeyListProps) {
+export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiKeyListProps) {
   const { showSuccess, showError, showInfo } = useToast();
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -35,7 +37,7 @@ export function ApiKeyList({ organizationId, onCreateKey }: ApiKeyListProps) {
 
   useEffect(() => {
     fetchKeys();
-  }, [organizationId, filter, typeFilter]);
+  }, [organizationId, filter, typeFilter, refreshKey]);
 
   const fetchKeys = async () => {
     try {

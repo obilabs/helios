@@ -271,13 +271,13 @@
   margin: 0 0 12px;
 }
 
-.info-grid {
+.person-slideout .info-grid {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.info-item {
+.person-slideout .info-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -285,17 +285,17 @@
   color: var(--color-gray-700);
 }
 
-.info-item svg {
+.person-slideout .info-item svg {
   color: var(--color-gray-400);
   flex-shrink: 0;
 }
 
-.info-item a {
+.person-slideout .info-item a {
   color: var(--theme-primary);
   text-decoration: none;
 }
 
-.info-item a:hover {
+.person-slideout .info-item a:hover {
   text-decoration: underline;
 }
 
