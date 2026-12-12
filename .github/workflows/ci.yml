@@ -365,12 +365,19 @@ jobs:
               RAISE EXCEPTION 'user_lifecycle_logs.step_name/step_type must be NULLABLE (migration 076)';
             END IF;
 
-            IF NOT EXISTS (SELECT 1 FROM information_schema.tables
-                            WHERE table_name = 'user_signatures') THEN
-              RAISE EXCEPTION 'post-migration schema is missing table user_signatures';
+            -- Tables removed as unused (migration 131) must not come back.
+            SELECT string_agg(t, ', ') INTO missing
+              FROM unnest(ARRAY['user_groups','user_group_memberships','assets','user_assets',
+                                'helpdesk_tickets','smtp_settings','user_signatures','user_sessions',
+                                'sso_providers','user_addresses','user_secondary_emails',
+                                'custom_field_values','master_data_settings','available_modules',
+                                'module_entity_providers','workflows']) AS t
+             WHERE EXISTS (SELECT 1 FROM information_schema.tables
+                            WHERE table_schema = 'public' AND table_name = t);
+            IF missing IS NOT NULL THEN
+              RAISE EXCEPTION 'schema still has unused table(s): %', missing;
             END IF;
 
-            -- labels/with-availability calls this on every page load (migration 077).
             -- 2026-09-10: same-priority signature assignments must resolve by
             -- newest (migration 091), or a new assignment silently loses.
             IF NOT EXISTS (
@@ -378,10 +385,6 @@ jobs:
                 AND definition LIKE '%created_at DESC%'
             ) THEN
               RAISE EXCEPTION 'user_effective_signatures has no created_at tie-break (migration 091)';
-            END IF;
-
-            IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'get_available_entities') THEN
-              RAISE EXCEPTION 'post-migration schema is missing function get_available_entities';
             END IF;
 
             -- GET /lifecycle/logs reads these views (migration 080).

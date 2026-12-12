@@ -19,4 +19,4 @@ export const signatureResyncPath = (userId: string): string =>
   `/api/v1/signatures/sync/users/${encodeURIComponent(userId)}`;
 
 /** Upload a file to the media library; answers `{ success, data: { publicUrl, ... } }`. */
-export const ASSET_UPLOAD_PATH = '/api/v1/assets/upload';
+export const ASSET_UPLOAD_PATH = '/api/v1/media-files/upload';

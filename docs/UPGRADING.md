@@ -138,6 +138,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The IT Assets page is gone, and the media file API has moved.** IT Assets
+  showed sample devices and saved nothing. The media file library (images
+  used in signatures) is now at `/admin/media-files`, its API at
+  `/api/v1/media-files` (was `/api/v1/assets`), and its feature flag is
+  `media.files` (was `assets.media_files`; turn it on again if you had it on).
+  Migration 131 removes tables and columns nothing used; none held data a
+  screen showed.
+- **Bulk Add to Groups and Remove from Groups work.** They used an old groups
+  table and failed for every row. They now change the groups on the Groups
+  page, and a Google Workspace group in Google first.
+
 - **A free install now sends a daily install count.** Once a day it sends
   its random install ID and the Helios version, nothing else, so installs
   can be counted. It is skipped when a licence key is set. Set
@@ -536,7 +547,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   variables are not read and can be removed. Check the imported settings with
   "Send test email". Helios now uses the shared `@obilabs/email` package, the
   same one Aegis uses (migration 115 adds `email_settings` and
-  `email_attempts`; the unused `smtp_settings` table is left in place).
+  `email_attempts`; the unused `smtp_settings` table is removed by migration 131).
 - **Onboarding: licence assigned, manager and groups lists fixed, welcome email
   honest.** Onboarding now assigns the Google licence set in the template (it
   was saved but never applied). The manager list and the group lists in New User

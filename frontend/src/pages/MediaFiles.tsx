@@ -20,13 +20,13 @@ import {
   ChevronDown,
   File,
 } from 'lucide-react';
-import './FilesAssets.css';
+import './MediaFiles.css';
 import { authFetch } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
 
-interface FilesAssetsProps {
+interface MediaFilesProps {
   organizationId: string;
 }
 
@@ -82,7 +82,7 @@ interface FolderTreeNode {
 
 type ViewTab = 'overview' | 'assets' | 'settings';
 
-export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProps) {
+export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps) {
   const { showSuccess, showError } = useToast();
   const [activeTab, setActiveTab] = useState<ViewTab>('overview');
   const [status, setStatus] = useState<SetupStatus | null>(null);
@@ -119,7 +119,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
 
   const fetchStatus = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/assets/status');
+      const response = await authFetch('/api/v1/media-files/status');
 
       if (response.ok) {
         const data = await response.json();
@@ -134,7 +134,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
 
   const fetchSettings = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/assets/settings');
+      const response = await authFetch('/api/v1/media-files/settings');
 
       if (response.ok) {
         const data = await response.json();
@@ -150,7 +150,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
   const fetchAssets = useCallback(async (folderId?: string | null) => {
     try {
       setAssetsLoading(true);
-      let url = '/api/v1/assets';
+      let url = '/api/v1/media-files';
       const params = new URLSearchParams();
       if (folderId) {
         params.append('folderId', folderId);
@@ -179,7 +179,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
 
   const fetchFolders = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/assets/folders');
+      const response = await authFetch('/api/v1/media-files/folders');
 
       if (response.ok) {
         const data = await response.json();
@@ -219,7 +219,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
     setSetupError(null);
 
     try {
-      const response = await authFetch('/api/v1/assets/setup', {
+      const response = await authFetch('/api/v1/media-files/setup', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -250,7 +250,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
 
     setCreatingFolder(true);
     try {
-      const response = await authFetch('/api/v1/assets/folders', {
+      const response = await authFetch('/api/v1/media-files/folders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -285,7 +285,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
     if (!assetToDelete) return;
 
     try {
-      const response = await authFetch(`/api/v1/assets/${assetToDelete.id}?deleteFile=true`, {
+      const response = await authFetch(`/api/v1/media-files/${assetToDelete.id}?deleteFile=true`, {
         method: 'DELETE',
       });
 
@@ -330,7 +330,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
 
   if (isLoading) {
     return (
-      <div className="page-container files-assets">
+      <div className="page-container media-files">
         <div className="loading-state">
           <Loader size={24} className="spinner" />
           <span>Loading...</span>
@@ -341,7 +341,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
 
   if (error) {
     return (
-      <div className="page-container files-assets">
+      <div className="page-container media-files">
         <div className="error-state">
           <AlertCircle size={24} />
           <span>{error}</span>
@@ -354,10 +354,10 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
   }
 
   return (
-    <div className="page-container files-assets">
+    <div className="page-container media-files">
       <div className="page-header">
         <div>
-          <h1>Files & Assets</h1>
+          <h1>Media Files</h1>
           <p>Manage images and files for signatures and templates</p>
         </div>
         {status?.isConfigured && (
@@ -382,7 +382,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
           disabled={!status?.isConfigured}
         >
           <FolderOpen size={16} />
-          <span>Assets</span>
+          <span>Files</span>
         </button>
         <button
           className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
@@ -411,7 +411,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
                 <p>
                   {status?.isConfigured
                     ? `Using ${status.storageBackend === 'google_drive' ? 'Google Drive' : 'MinIO'} for file storage`
-                    : 'Configure storage to start managing assets'}
+                    : 'Configure storage to start managing files'}
                 </p>
               </div>
               {!status?.isConfigured && (
@@ -425,7 +425,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
               <div className="status-stats">
                 <div className="stat-item">
                   <span className="stat-value">{status.assetCount}</span>
-                  <span className="stat-label">Total Assets</span>
+                  <span className="stat-label">Total Files</span>
                 </div>
                 <div className="stat-item">
                   <span className="stat-value">{status.folderCount}</span>
@@ -474,8 +474,8 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
           <div className="info-card">
             <h3>How It Works</h3>
             <p>
-              Files & Assets provides a way to host images and files that can be used in email
-              signatures and templates. Assets are stored in your Google Shared Drive and served
+              Media Files provides a way to host images and files that can be used in email
+              signatures and templates. Files are stored in your Google Shared Drive and served
               through public proxy URLs that work anywhere.
             </p>
             <div className="feature-list">
@@ -548,7 +548,7 @@ export function FilesAssets({ organizationId: _organizationId }: FilesAssetsProp
                   <Search size={16} />
                   <input
                     type="text"
-                    placeholder="Search assets..."
+                    placeholder="Search files..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
@@ -1037,7 +1037,7 @@ function UploadModal({
         formData.append('folderId', selectedFolder);
       }
 
-      const response = await authFetch('/api/v1/assets/upload', {
+      const response = await authFetch('/api/v1/media-files/upload', {
         method: 'POST',
         body: formData,
       });
@@ -1172,4 +1172,4 @@ function UploadModal({
   );
 }
 
-export default FilesAssets;
+export default MediaFiles;

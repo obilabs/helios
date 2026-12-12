@@ -73,7 +73,7 @@ export function AssetPickerModal({
       if (category) params.append('category', category);
       if (searchQuery) params.append('search', searchQuery);
 
-      const response = await authFetch(`${API_BASE}/assets?${params}`);
+      const response = await authFetch(`${API_BASE}/media-files?${params}`);
 
       if (!response.ok) {
         throw new Error('Failed to fetch assets');
@@ -107,7 +107,7 @@ export function AssetPickerModal({
   // Fetch folders
   const fetchFolders = useCallback(async () => {
     try {
-      const response = await authFetch(`${API_BASE}/assets/folders`);
+      const response = await authFetch(`${API_BASE}/media-files/folders`);
 
       if (response.ok) {
         const data = await response.json();
@@ -140,7 +140,7 @@ export function AssetPickerModal({
         formData.append('category', category);
       }
 
-      const response = await authFetch(`${API_BASE}/assets/upload`, {
+      const response = await authFetch(`${API_BASE}/media-files/upload`, {
         method: 'POST',
         body: formData,
       });
@@ -199,7 +199,7 @@ export function AssetPickerModal({
             <Search size={16} />
             <input
               type="text"
-              placeholder="Search assets..."
+              placeholder="Search files..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
             />

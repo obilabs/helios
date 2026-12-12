@@ -99,7 +99,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response): Promise<void>
         ag.metadata,
         COUNT(DISTINCT agm.user_id) as member_count
       FROM access_groups ag
-      LEFT JOIN access_group_members agm ON ag.id = agm.access_group_id
+      LEFT JOIN access_group_members agm ON ag.id = agm.access_group_id AND agm.is_active = true
       WHERE ag.organization_id = $1 AND ag.is_active = true
       GROUP BY ag.id
       ORDER BY ag.name ASC`,
@@ -652,7 +652,7 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
     await db.query(
       `INSERT INTO access_group_members (access_group_id, user_id, member_type)
        VALUES ($1, $2, $3)
-       ON CONFLICT (access_group_id, user_id) DO UPDATE SET member_type = $3, is_active = true`,
+       ON CONFLICT (access_group_id, user_id) DO UPDATE SET member_type = $3, is_active = true, removed_at = NULL`,
       [id, userId, memberType || 'member']
     );
 

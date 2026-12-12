@@ -6,13 +6,11 @@
 -- routes use these columns (services/dynamic-group.service.ts,
 -- routes/access-groups.routes.ts).
 --
--- The install schema has a dynamic_group_rules table with a different shape
--- (group_id pointing at user_groups, rule_type, field_name) that no code reads
--- or writes. This adds what the rule code needs:
+-- This adds what the rule code needs:
 --   - access_groups: membership_type, rule_logic, refresh_interval,
 --     last_rule_evaluation; is_system (also used by email forwarding groups);
 --   - dynamic_group_rules: access_group_id, field, case_sensitive,
---     include_nested, created_by; the old columns become optional;
+--     include_nested, created_by;
 --   - access_group_members: membership_source, rule_matched_at.
 --
 -- field and operator are limited to the known values: the rule field names a
@@ -37,10 +35,6 @@ ALTER TABLE dynamic_group_rules
     ADD COLUMN IF NOT EXISTS case_sensitive BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS include_nested BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES organization_users(id) ON DELETE SET NULL;
-
-ALTER TABLE dynamic_group_rules ALTER COLUMN group_id DROP NOT NULL;
-ALTER TABLE dynamic_group_rules ALTER COLUMN rule_type DROP NOT NULL;
-ALTER TABLE dynamic_group_rules ALTER COLUMN field_name DROP NOT NULL;
 
 DO $$
 BEGIN
@@ -72,11 +66,6 @@ BEGIN
                 'regex', 'in_list', 'not_in_list', 'is_empty', 'is_not_empty',
                 'is_under', 'is_not_under'
             )) NOT VALID;
-    END IF;
-    -- A rule belongs to a group in one shape or the other.
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'dynamic_group_rules_group_check') THEN
-        ALTER TABLE dynamic_group_rules ADD CONSTRAINT dynamic_group_rules_group_check
-            CHECK (access_group_id IS NOT NULL OR group_id IS NOT NULL) NOT VALID;
     END IF;
 END $$;
 

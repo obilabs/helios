@@ -586,30 +586,6 @@ CREATE TABLE public.api_keys (
 );
 
 
--- Name: assets; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.assets (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    organization_id uuid NOT NULL,
-    asset_type character varying(100) NOT NULL,
-    asset_tag character varying(100),
-    serial_number character varying(255),
-    manufacturer character varying(255),
-    model character varying(255),
-    name character varying(255),
-    description text,
-    purchase_date date,
-    warranty_expiry_date date,
-    cost numeric(10,2),
-    status character varying(50) DEFAULT 'available'::character varying,
-    location character varying(255),
-    notes text,
-    custom_fields jsonb DEFAULT '{}'::jsonb,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
 -- Name: audit_logs; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.audit_logs (
@@ -704,25 +680,6 @@ COMMENT ON TABLE public.automation_rules IS 'Unified rules for dynamic groups, t
 COMMENT ON COLUMN public.automation_rules.rule_type IS 'Type: dynamic_group, template_match, training_assign, notification, workflow';
 
 
--- Name: available_modules; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.available_modules (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    name character varying(255) NOT NULL,
-    slug character varying(255) NOT NULL,
-    module_key character varying(100),
-    description text,
-    icon character varying(100),
-    version character varying(50) DEFAULT '1.0.0'::character varying,
-    is_available boolean DEFAULT true,
-    config_schema jsonb,
-    requires_credentials boolean DEFAULT true,
-    category character varying(50) DEFAULT 'integration'::character varying,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
 -- Name: bulk_operations; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.bulk_operations (
@@ -811,7 +768,6 @@ CREATE TABLE public.organization_users (
     password_reset_expires timestamp with time zone,
     email_verification_token character varying(255),
     two_factor_enabled boolean DEFAULT false,
-    two_factor_secret character varying(255),
     job_title character varying(255),
     organizational_unit character varying(500),
     location character varying(255),
@@ -857,51 +813,6 @@ CREATE TABLE public.organization_users (
 );
 
 
--- Name: user_assets; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.user_assets (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    user_id uuid NOT NULL,
-    asset_id uuid NOT NULL,
-    assigned_at timestamp with time zone DEFAULT now(),
-    assigned_by uuid,
-    return_date timestamp with time zone,
-    returned_at timestamp with time zone,
-    condition_at_assignment character varying(50) DEFAULT 'good'::character varying,
-    condition_at_return character varying(50),
-    notes text,
-    is_primary boolean DEFAULT false
-);
-
-
--- Name: current_user_assets; Type: VIEW; Schema: public; Owner: -
-
-CREATE VIEW public.current_user_assets AS
- SELECT ua.id,
-    ua.user_id,
-    ua.asset_id,
-    ua.assigned_at,
-    ua.assigned_by,
-    ua.return_date,
-    ua.returned_at,
-    ua.condition_at_assignment,
-    ua.condition_at_return,
-    ua.notes,
-    ua.is_primary,
-    u.email AS user_email,
-    u.first_name,
-    u.last_name,
-    a.asset_type,
-    a.manufacturer,
-    a.model,
-    a.serial_number,
-    a.asset_tag
-   FROM ((public.user_assets ua
-     JOIN public.organization_users u ON ((ua.user_id = u.id)))
-     JOIN public.assets a ON ((ua.asset_id = a.id)))
-  WHERE (ua.returned_at IS NULL);
-
-
 -- Name: custom_field_definitions; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.custom_field_definitions (
@@ -920,19 +831,6 @@ CREATE TABLE public.custom_field_definitions (
     display_order integer DEFAULT 0,
     section character varying(100),
     is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
--- Name: custom_field_values; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.custom_field_values (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    definition_id uuid NOT NULL,
-    entity_id uuid NOT NULL,
-    entity_type character varying(50) NOT NULL,
-    value jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
 );
@@ -1061,12 +959,8 @@ CREATE TABLE public.departments (
 
 CREATE TABLE public.dynamic_group_rules (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    group_id uuid NOT NULL,
-    rule_type character varying(50) NOT NULL,
-    field_name character varying(100) NOT NULL,
     operator character varying(20) NOT NULL,
     value text NOT NULL,
-    logic_operator character varying(10) DEFAULT 'AND'::character varying,
     sort_order integer DEFAULT 0,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
@@ -1155,26 +1049,6 @@ CREATE TABLE public.gw_org_units (
     description text,
     raw_data jsonb,
     last_sync_at timestamp with time zone DEFAULT now(),
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
--- Name: helpdesk_tickets; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.helpdesk_tickets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    user_id uuid,
-    assigned_to uuid,
-    title character varying(255) NOT NULL,
-    description text,
-    status character varying(20) DEFAULT 'open'::character varying,
-    priority character varying(20) DEFAULT 'medium'::character varying,
-    category character varying(50),
-    resolution text,
-    resolved_at timestamp with time zone,
-    sla_due_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
 );
@@ -1281,22 +1155,6 @@ CREATE TABLE public.locations (
 );
 
 
--- Name: master_data_settings; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.master_data_settings (
-    organization_id uuid NOT NULL,
-    enforce_departments boolean DEFAULT false,
-    enforce_locations boolean DEFAULT false,
-    enforce_cost_centers boolean DEFAULT false,
-    enforce_job_titles boolean DEFAULT false,
-    departments_migrated boolean DEFAULT false,
-    locations_migrated boolean DEFAULT false,
-    cost_centers_migrated boolean DEFAULT false,
-    updated_at timestamp with time zone DEFAULT now(),
-    updated_by uuid
-);
-
-
 -- Name: media_asset_folders; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.media_asset_folders (
@@ -1347,16 +1205,6 @@ CREATE TABLE public.media_assets (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
-);
-
-
--- Name: module_entity_providers; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.module_entity_providers (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    module_key character varying(100) NOT NULL,
-    entity_canonical_name character varying(100) NOT NULL,
-    is_primary_provider boolean DEFAULT false
 );
 
 
@@ -1863,48 +1711,6 @@ CREATE TABLE public.signature_user_tracking (
 );
 
 
--- Name: smtp_settings; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.smtp_settings (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    organization_id uuid NOT NULL,
-    host character varying(255) NOT NULL,
-    port integer DEFAULT 587 NOT NULL,
-    username character varying(255),
-    password_encrypted text,
-    from_email character varying(255) NOT NULL,
-    from_name character varying(255),
-    use_tls boolean DEFAULT true,
-    is_active boolean DEFAULT true,
-    is_verified boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
--- Name: sso_providers; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.sso_providers (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider_type text NOT NULL,
-    provider_name text NOT NULL,
-    display_name text,
-    client_id text,
-    client_secret text,
-    issuer text,
-    authorization_url text,
-    token_url text,
-    userinfo_url text,
-    metadata_url text,
-    scopes text DEFAULT 'openid profile email'::text,
-    is_enabled boolean DEFAULT true,
-    is_default boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
 -- Name: training_content; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.training_content (
@@ -1966,24 +1772,6 @@ CREATE TABLE public.training_quiz_questions (
 COMMENT ON TABLE public.training_quiz_questions IS 'Quiz questions for training content with type=quiz';
 
 
--- Name: user_addresses; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.user_addresses (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    user_id uuid NOT NULL,
-    address_type character varying(50) DEFAULT 'work'::character varying,
-    street_address_1 character varying(500),
-    street_address_2 character varying(500),
-    city character varying(255),
-    state_province character varying(255),
-    postal_code character varying(50),
-    country character varying(100),
-    is_primary boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
 -- Name: user_dashboard_widgets; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.user_dashboard_widgets (
@@ -2031,37 +1819,6 @@ CREATE TABLE public.user_fun_facts (
     sort_order integer DEFAULT 0,
     is_visible boolean DEFAULT true,
     created_at timestamp with time zone DEFAULT now()
-);
-
-
--- Name: user_group_memberships; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.user_group_memberships (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    user_id uuid NOT NULL,
-    group_id uuid NOT NULL,
-    role character varying(50) DEFAULT 'member'::character varying,
-    joined_at timestamp with time zone DEFAULT now()
-);
-
-
--- Name: user_groups; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.user_groups (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    email character varying(255),
-    group_type character varying(50) DEFAULT 'security'::character varying,
-    is_active boolean DEFAULT true,
-    is_dynamic boolean DEFAULT false,
-    is_system boolean DEFAULT false,
-    google_group_id character varying(255),
-    google_workspace_group_id character varying(255),
-    microsoft_365_group_id character varying(255),
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -2189,32 +1946,6 @@ COMMENT ON COLUMN public.user_requests.personal_email IS 'Personal email for pre
 COMMENT ON COLUMN public.user_requests.metadata IS 'Additional custom data as JSON';
 
 
--- Name: user_secondary_emails; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.user_secondary_emails (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    user_id uuid NOT NULL,
-    email character varying(255) NOT NULL,
-    email_type character varying(50) DEFAULT 'personal'::character varying,
-    is_verified boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
--- Name: user_sessions; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.user_sessions (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    user_id uuid NOT NULL,
-    refresh_token_hash character varying(255) NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now(),
-    last_used timestamp with time zone DEFAULT now(),
-    ip_address inet,
-    user_agent text
-);
-
-
 -- Name: user_signature_permissions; Type: VIEW; Schema: public; Owner: -
 
 CREATE VIEW public.user_signature_permissions AS
@@ -2286,23 +2017,6 @@ CREATE TABLE public.user_training_progress (
     request_id uuid,
     created_at timestamp without time zone DEFAULT now(),
     updated_at timestamp without time zone DEFAULT now()
-);
-
-
--- Name: workflows; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.workflows (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    trigger_type character varying(50) NOT NULL,
-    trigger_config jsonb DEFAULT '{}'::jsonb,
-    steps jsonb DEFAULT '[]'::jsonb,
-    is_active boolean DEFAULT true,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -2409,12 +2123,6 @@ ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
 
 
--- Name: assets assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_pkey PRIMARY KEY (id);
-
-
 -- Name: audit_logs audit_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.audit_logs
@@ -2457,24 +2165,6 @@ ALTER TABLE ONLY public.automation_rules
     ADD CONSTRAINT automation_rules_pkey PRIMARY KEY (id);
 
 
--- Name: available_modules available_modules_module_key_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.available_modules
-    ADD CONSTRAINT available_modules_module_key_key UNIQUE (module_key);
-
-
--- Name: available_modules available_modules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.available_modules
-    ADD CONSTRAINT available_modules_pkey PRIMARY KEY (id);
-
-
--- Name: available_modules available_modules_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.available_modules
-    ADD CONSTRAINT available_modules_slug_key UNIQUE (slug);
-
-
 -- Name: bulk_operations bulk_operations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.bulk_operations
@@ -2509,18 +2199,6 @@ ALTER TABLE ONLY public.custom_field_definitions
 
 ALTER TABLE ONLY public.custom_field_definitions
     ADD CONSTRAINT custom_field_definitions_pkey PRIMARY KEY (id);
-
-
--- Name: custom_field_values custom_field_values_definition_id_entity_id_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.custom_field_values
-    ADD CONSTRAINT custom_field_values_definition_id_entity_id_key UNIQUE (definition_id, entity_id);
-
-
--- Name: custom_field_values custom_field_values_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.custom_field_values
-    ADD CONSTRAINT custom_field_values_pkey PRIMARY KEY (id);
 
 
 -- Name: custom_labels custom_labels_organization_id_canonical_name_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2625,12 +2303,6 @@ ALTER TABLE ONLY public.gw_synced_users
     ADD CONSTRAINT gw_synced_users_pkey PRIMARY KEY (id);
 
 
--- Name: helpdesk_tickets helpdesk_tickets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.helpdesk_tickets
-    ADD CONSTRAINT helpdesk_tickets_pkey PRIMARY KEY (id);
-
-
 -- Name: job_titles job_titles_organization_id_title_key; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.job_titles
@@ -2653,12 +2325,6 @@ ALTER TABLE ONLY public.lifecycle_tasks
 
 ALTER TABLE ONLY public.locations
     ADD CONSTRAINT locations_pkey PRIMARY KEY (id);
-
-
--- Name: master_data_settings master_data_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.master_data_settings
-    ADD CONSTRAINT master_data_settings_pkey PRIMARY KEY (organization_id);
 
 
 -- Name: media_asset_folders media_asset_folders_organization_id_path_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2689,18 +2355,6 @@ ALTER TABLE ONLY public.media_assets
 
 ALTER TABLE ONLY public.media_assets
     ADD CONSTRAINT media_assets_pkey PRIMARY KEY (id);
-
-
--- Name: module_entity_providers module_entity_providers_module_key_entity_canonical_name_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.module_entity_providers
-    ADD CONSTRAINT module_entity_providers_module_key_entity_canonical_name_key UNIQUE (module_key, entity_canonical_name);
-
-
--- Name: module_entity_providers module_entity_providers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.module_entity_providers
-    ADD CONSTRAINT module_entity_providers_pkey PRIMARY KEY (id);
 
 
 -- Name: modules modules_name_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2937,30 +2591,6 @@ ALTER TABLE ONLY public.signature_user_tracking
     ADD CONSTRAINT signature_user_tracking_tracking_token_key UNIQUE (tracking_token);
 
 
--- Name: smtp_settings smtp_settings_organization_id_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.smtp_settings
-    ADD CONSTRAINT smtp_settings_organization_id_key UNIQUE (organization_id);
-
-
--- Name: smtp_settings smtp_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.smtp_settings
-    ADD CONSTRAINT smtp_settings_pkey PRIMARY KEY (id);
-
-
--- Name: sso_providers sso_providers_organization_id_provider_name_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.sso_providers
-    ADD CONSTRAINT sso_providers_organization_id_provider_name_key UNIQUE (organization_id, provider_name);
-
-
--- Name: sso_providers sso_providers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.sso_providers
-    ADD CONSTRAINT sso_providers_pkey PRIMARY KEY (id);
-
-
 -- Name: signature_tracking_pixels tracking_pixels_unique; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.signature_tracking_pixels
@@ -2983,18 +2613,6 @@ ALTER TABLE ONLY public.training_quiz_questions
 
 ALTER TABLE ONLY public.user_initial_passwords
     ADD CONSTRAINT unique_active_initial_password UNIQUE (organization_id, user_email);
-
-
--- Name: user_addresses user_addresses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_addresses
-    ADD CONSTRAINT user_addresses_pkey PRIMARY KEY (id);
-
-
--- Name: user_assets user_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_assets
-    ADD CONSTRAINT user_assets_pkey PRIMARY KEY (id);
 
 
 -- Name: user_dashboard_widgets user_dashboard_widgets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3027,30 +2645,6 @@ ALTER TABLE ONLY public.user_fun_facts
     ADD CONSTRAINT user_fun_facts_pkey PRIMARY KEY (id);
 
 
--- Name: user_group_memberships user_group_memberships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_pkey PRIMARY KEY (id);
-
-
--- Name: user_group_memberships user_group_memberships_user_id_group_id_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_user_id_group_id_key UNIQUE (user_id, group_id);
-
-
--- Name: user_groups user_groups_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_organization_id_name_key UNIQUE (organization_id, name);
-
-
--- Name: user_groups user_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_pkey PRIMARY KEY (id);
-
-
 -- Name: user_initial_passwords user_initial_passwords_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.user_initial_passwords
@@ -3081,24 +2675,6 @@ ALTER TABLE ONLY public.user_requests
     ADD CONSTRAINT user_requests_pkey PRIMARY KEY (id);
 
 
--- Name: user_secondary_emails user_secondary_emails_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_secondary_emails
-    ADD CONSTRAINT user_secondary_emails_pkey PRIMARY KEY (id);
-
-
--- Name: user_secondary_emails user_secondary_emails_user_id_email_key; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_secondary_emails
-    ADD CONSTRAINT user_secondary_emails_user_id_email_key UNIQUE (user_id, email);
-
-
--- Name: user_sessions user_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_sessions
-    ADD CONSTRAINT user_sessions_pkey PRIMARY KEY (id);
-
-
 -- Name: user_signature_status user_signature_status_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.user_signature_status
@@ -3121,12 +2697,6 @@ ALTER TABLE ONLY public.user_training_progress
 
 ALTER TABLE ONLY public.user_training_progress
     ADD CONSTRAINT user_training_progress_user_id_content_id_key UNIQUE (user_id, content_id);
-
-
--- Name: workflows workflows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.workflows
-    ADD CONSTRAINT workflows_pkey PRIMARY KEY (id);
 
 
 -- Name: workspace_members workspace_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3273,31 +2843,6 @@ CREATE INDEX idx_api_keys_org ON public.api_keys USING btree (organization_id);
 CREATE INDEX idx_api_keys_prefix ON public.api_keys USING btree (key_prefix);
 
 
--- Name: idx_assets_asset_tag; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_assets_asset_tag ON public.assets USING btree (asset_tag);
-
-
--- Name: idx_assets_custom_fields; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_assets_custom_fields ON public.assets USING gin (custom_fields);
-
-
--- Name: idx_assets_org_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_assets_org_id ON public.assets USING btree (organization_id);
-
-
--- Name: idx_assets_serial_number; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_assets_serial_number ON public.assets USING btree (serial_number);
-
-
--- Name: idx_assets_status; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_assets_status ON public.assets USING btree (status);
-
-
 -- Name: idx_audit_logs_created; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_audit_logs_created ON public.audit_logs USING btree (created_at);
@@ -3423,16 +2968,6 @@ CREATE INDEX idx_cost_centers_organization ON public.cost_centers USING btree (o
 CREATE INDEX idx_custom_field_defs_org ON public.custom_field_definitions USING btree (organization_id);
 
 
--- Name: idx_custom_field_values_def; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_custom_field_values_def ON public.custom_field_values USING btree (definition_id);
-
-
--- Name: idx_custom_field_values_entity; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_custom_field_values_entity ON public.custom_field_values USING btree (entity_id, entity_type);
-
-
 -- Name: idx_custom_labels_canonical; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_custom_labels_canonical ON public.custom_labels USING btree (canonical_name);
@@ -3461,11 +2996,6 @@ CREATE INDEX idx_departments_organization ON public.departments USING btree (org
 -- Name: idx_departments_parent; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_departments_parent ON public.departments USING btree (parent_department_id);
-
-
--- Name: idx_dynamic_group_rules_group; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_dynamic_group_rules_group ON public.dynamic_group_rules USING btree (group_id);
 
 
 -- Name: idx_feature_flags_category; Type: INDEX; Schema: public; Owner: -
@@ -3531,26 +3061,6 @@ CREATE INDEX idx_gw_synced_users_org_unit ON public.gw_synced_users USING btree 
 -- Name: idx_gw_synced_users_status; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_gw_synced_users_status ON public.gw_synced_users USING btree (organization_id, is_suspended);
-
-
--- Name: idx_helpdesk_tickets_assigned; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_helpdesk_tickets_assigned ON public.helpdesk_tickets USING btree (assigned_to);
-
-
--- Name: idx_helpdesk_tickets_org; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_helpdesk_tickets_org ON public.helpdesk_tickets USING btree (organization_id);
-
-
--- Name: idx_helpdesk_tickets_status; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_helpdesk_tickets_status ON public.helpdesk_tickets USING btree (status);
-
-
--- Name: idx_helpdesk_tickets_user; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_helpdesk_tickets_user ON public.helpdesk_tickets USING btree (user_id);
 
 
 -- Name: idx_initial_passwords_org; Type: INDEX; Schema: public; Owner: -
@@ -3676,16 +3186,6 @@ CREATE INDEX idx_media_assets_org ON public.media_assets USING btree (organizati
 -- Name: idx_media_assets_token; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_media_assets_token ON public.media_assets USING btree (access_token);
-
-
--- Name: idx_module_entity_providers_entity; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_module_entity_providers_entity ON public.module_entity_providers USING btree (entity_canonical_name);
-
-
--- Name: idx_module_entity_providers_module; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_module_entity_providers_module ON public.module_entity_providers USING btree (module_key);
 
 
 -- Name: idx_ms_credentials_org; Type: INDEX; Schema: public; Owner: -
@@ -4013,16 +3513,6 @@ CREATE INDEX idx_signature_templates_org ON public.signature_templates USING btr
 CREATE INDEX idx_signature_templates_status ON public.signature_templates USING btree (organization_id, status);
 
 
--- Name: idx_sso_providers_enabled; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_sso_providers_enabled ON public.sso_providers USING btree (organization_id, is_enabled);
-
-
--- Name: idx_sso_providers_org_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_sso_providers_org_id ON public.sso_providers USING btree (organization_id);
-
-
 -- Name: idx_tracking_events_campaign; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_tracking_events_campaign ON public.signature_tracking_events USING btree (campaign_id, "timestamp");
@@ -4083,26 +3573,6 @@ CREATE INDEX idx_training_progress_status ON public.user_training_progress USING
 CREATE INDEX idx_training_progress_user ON public.user_training_progress USING btree (organization_id, user_id);
 
 
--- Name: idx_user_addresses_user_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_addresses_user_id ON public.user_addresses USING btree (user_id);
-
-
--- Name: idx_user_assets_asset_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_assets_asset_id ON public.user_assets USING btree (asset_id);
-
-
--- Name: idx_user_assets_is_primary; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_assets_is_primary ON public.user_assets USING btree (is_primary);
-
-
--- Name: idx_user_assets_user_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_assets_user_id ON public.user_assets USING btree (user_id);
-
-
 -- Name: idx_user_dashboard_widgets_user; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_user_dashboard_widgets_user ON public.user_dashboard_widgets USING btree (user_id);
@@ -4121,26 +3591,6 @@ CREATE INDEX idx_user_field_visibility_user ON public.user_field_visibility USIN
 -- Name: idx_user_fun_facts_user; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_user_fun_facts_user ON public.user_fun_facts USING btree (user_id);
-
-
--- Name: idx_user_group_memberships_group_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_group_memberships_group_id ON public.user_group_memberships USING btree (group_id);
-
-
--- Name: idx_user_group_memberships_user_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_group_memberships_user_id ON public.user_group_memberships USING btree (user_id);
-
-
--- Name: idx_user_groups_email; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_groups_email ON public.user_groups USING btree (email);
-
-
--- Name: idx_user_groups_org_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_groups_org_id ON public.user_groups USING btree (organization_id);
 
 
 -- Name: idx_user_interests_user; Type: INDEX; Schema: public; Owner: -
@@ -4183,26 +3633,6 @@ CREATE INDEX idx_user_requests_type ON public.user_requests USING btree (organiz
 CREATE INDEX idx_user_requests_user_id ON public.user_requests USING btree (user_id) WHERE (user_id IS NOT NULL);
 
 
--- Name: idx_user_secondary_emails_email; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_secondary_emails_email ON public.user_secondary_emails USING btree (email);
-
-
--- Name: idx_user_secondary_emails_user_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_secondary_emails_user_id ON public.user_secondary_emails USING btree (user_id);
-
-
--- Name: idx_user_sessions_expires; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_sessions_expires ON public.user_sessions USING btree (expires_at);
-
-
--- Name: idx_user_sessions_user_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_user_sessions_user_id ON public.user_sessions USING btree (user_id);
-
-
 -- Name: idx_user_signature_status_org; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_user_signature_status_org ON public.user_signature_status USING btree (organization_id);
@@ -4216,16 +3646,6 @@ CREATE INDEX idx_user_signature_status_pending ON public.user_signature_status U
 -- Name: idx_user_signature_status_sync; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_user_signature_status_sync ON public.user_signature_status USING btree (organization_id, sync_status);
-
-
--- Name: idx_workflows_active; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_workflows_active ON public.workflows USING btree (is_active);
-
-
--- Name: idx_workflows_org; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_workflows_org ON public.workflows USING btree (organization_id);
 
 
 -- Name: idx_workspace_members_user; Type: INDEX; Schema: public; Owner: -
@@ -4380,11 +3800,6 @@ CREATE TRIGGER trigger_cost_centers_updated_at BEFORE UPDATE ON public.cost_cent
 -- Name: locations trigger_locations_updated_at; Type: TRIGGER; Schema: public; Owner: -
 
 CREATE TRIGGER trigger_locations_updated_at BEFORE UPDATE ON public.locations FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
-
-
--- Name: master_data_settings trigger_master_data_settings_updated_at; Type: TRIGGER; Schema: public; Owner: -
-
-CREATE TRIGGER trigger_master_data_settings_updated_at BEFORE UPDATE ON public.master_data_settings FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 
 -- Name: named_conditions trigger_named_conditions_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -4555,12 +3970,6 @@ ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
--- Name: assets assets_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
 -- Name: audit_logs audit_logs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.audit_logs
@@ -4633,12 +4042,6 @@ ALTER TABLE ONLY public.custom_field_definitions
     ADD CONSTRAINT custom_field_definitions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
--- Name: custom_field_values custom_field_values_definition_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.custom_field_values
-    ADD CONSTRAINT custom_field_values_definition_id_fkey FOREIGN KEY (definition_id) REFERENCES public.custom_field_definitions(id) ON DELETE CASCADE;
-
-
 -- Name: custom_labels custom_labels_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.custom_labels
@@ -4655,12 +4058,6 @@ ALTER TABLE ONLY public.departments
 
 ALTER TABLE ONLY public.departments
     ADD CONSTRAINT departments_parent_department_id_fkey FOREIGN KEY (parent_department_id) REFERENCES public.departments(id) ON DELETE SET NULL;
-
-
--- Name: dynamic_group_rules dynamic_group_rules_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.user_groups(id) ON DELETE CASCADE;
 
 
 -- Name: email_templates email_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4715,24 +4112,6 @@ ALTER TABLE ONLY public.gw_org_units
 
 ALTER TABLE ONLY public.gw_synced_users
     ADD CONSTRAINT gw_synced_users_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
--- Name: helpdesk_tickets helpdesk_tickets_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.helpdesk_tickets
-    ADD CONSTRAINT helpdesk_tickets_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.organization_users(id) ON DELETE SET NULL;
-
-
--- Name: helpdesk_tickets helpdesk_tickets_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.helpdesk_tickets
-    ADD CONSTRAINT helpdesk_tickets_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
--- Name: helpdesk_tickets helpdesk_tickets_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.helpdesk_tickets
-    ADD CONSTRAINT helpdesk_tickets_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE SET NULL;
 
 
 -- Name: job_titles job_titles_department_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4799,12 +4178,6 @@ ALTER TABLE ONLY public.locations
 
 ALTER TABLE ONLY public.locations
     ADD CONSTRAINT locations_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.locations(id) ON DELETE SET NULL;
-
-
--- Name: master_data_settings master_data_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.master_data_settings
-    ADD CONSTRAINT master_data_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 -- Name: media_asset_folders media_asset_folders_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5107,18 +4480,6 @@ ALTER TABLE ONLY public.signature_user_tracking
     ADD CONSTRAINT signature_user_tracking_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
 
 
--- Name: smtp_settings smtp_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.smtp_settings
-    ADD CONSTRAINT smtp_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
--- Name: sso_providers sso_providers_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.sso_providers
-    ADD CONSTRAINT sso_providers_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
 -- Name: training_content training_content_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.training_content
@@ -5135,24 +4496,6 @@ ALTER TABLE ONLY public.training_content
 
 ALTER TABLE ONLY public.training_quiz_questions
     ADD CONSTRAINT training_quiz_questions_content_id_fkey FOREIGN KEY (content_id) REFERENCES public.training_content(id) ON DELETE CASCADE;
-
-
--- Name: user_addresses user_addresses_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_addresses
-    ADD CONSTRAINT user_addresses_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
-
-
--- Name: user_assets user_assets_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_assets
-    ADD CONSTRAINT user_assets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
--- Name: user_assets user_assets_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_assets
-    ADD CONSTRAINT user_assets_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
 
 
 -- Name: user_dashboard_widgets user_dashboard_widgets_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5177,24 +4520,6 @@ ALTER TABLE ONLY public.user_field_visibility
 
 ALTER TABLE ONLY public.user_fun_facts
     ADD CONSTRAINT user_fun_facts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
-
-
--- Name: user_group_memberships user_group_memberships_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.user_groups(id) ON DELETE CASCADE;
-
-
--- Name: user_group_memberships user_group_memberships_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
-
-
--- Name: user_groups user_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 -- Name: user_initial_passwords user_initial_passwords_cleared_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5287,18 +4612,6 @@ ALTER TABLE ONLY public.user_requests
     ADD CONSTRAINT user_requests_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE SET NULL;
 
 
--- Name: user_secondary_emails user_secondary_emails_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_secondary_emails
-    ADD CONSTRAINT user_secondary_emails_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
-
-
--- Name: user_sessions user_sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.user_sessions
-    ADD CONSTRAINT user_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
-
-
 -- Name: user_signature_status user_signature_status_assignment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.user_signature_status
@@ -5351,12 +4664,6 @@ ALTER TABLE ONLY public.user_training_progress
 
 ALTER TABLE ONLY public.user_training_progress
     ADD CONSTRAINT user_training_progress_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id) ON DELETE CASCADE;
-
-
--- Name: workflows workflows_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.workflows
-    ADD CONSTRAINT workflows_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 -- Name: workspace_members workspace_members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

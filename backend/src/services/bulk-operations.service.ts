@@ -2,7 +2,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
 import { bulkOperationEvents } from '../websocket/bulk-operations.gateway.js';
-import { googleWorkspaceBatchService, BulkUserUpdate, BulkGroupMemberOperation } from './google-workspace-batch.service.js';
+import { googleWorkspaceBatchService, BulkUserUpdate } from './google-workspace-batch.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { endSessions } from '../lib/session-gate.js';
 
@@ -571,126 +571,119 @@ export class BulkOperationsService {
   }
 
   /**
-   * Add user to group
-   * @param item - Object containing userEmail and groupId (or groupName)
+   * Resolve the person and the group for a membership row. Groups are the
+   * groups on the Groups page (access_groups); the CSV names a group by its
+   * address (groupEmail), and groupId or groupName also work.
    */
-  private async addGroupMember(item: any, organizationId: string): Promise<any> {
-    const { userEmail, userId, groupId, groupName, role = 'member' } = item;
+  private async resolveMembership(item: any, organizationId: string): Promise<{
+    user: { id: string; email: string };
+    group: { id: string; name: string; external_id: string | null; platform: string };
+  }> {
+    const { userEmail, userId, groupId, groupEmail, groupName } = item;
 
-    // Get user ID if only email provided
-    let resolvedUserId = userId;
-    if (!resolvedUserId && userEmail) {
-      const userResult = await db.query(
-        'SELECT id FROM organization_users WHERE email = $1 AND organization_id = $2',
-        [userEmail.toLowerCase(), organizationId]
-      );
-      if (userResult.rows.length === 0) {
-        throw new Error(`User not found: ${userEmail}`);
-      }
-      resolvedUserId = userResult.rows[0].id;
-    }
-
-    if (!resolvedUserId) {
+    if (!userId && !userEmail) {
       throw new Error('Either userId or userEmail is required');
     }
+    const userResult = userId
+      ? await db.query(
+          'SELECT id, email FROM organization_users WHERE id = $1 AND organization_id = $2',
+          [userId, organizationId]
+        )
+      : await db.query(
+          'SELECT id, email FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+          [userEmail, organizationId]
+        );
+    if (userResult.rows.length === 0) {
+      throw new Error(`User not found: ${userEmail || userId}`);
+    }
 
-    // Get group ID if only name provided
-    let resolvedGroupId = groupId;
-    if (!resolvedGroupId && groupName) {
-      const groupResult = await db.query(
-        'SELECT id FROM user_groups WHERE name = $1 AND organization_id = $2',
+    let groupResult;
+    if (groupId) {
+      groupResult = await db.query(
+        'SELECT id, name, external_id, platform FROM access_groups WHERE id = $1 AND organization_id = $2',
+        [groupId, organizationId]
+      );
+    } else if (groupEmail) {
+      groupResult = await db.query(
+        'SELECT id, name, external_id, platform FROM access_groups WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        [groupEmail, organizationId]
+      );
+    } else if (groupName) {
+      groupResult = await db.query(
+        'SELECT id, name, external_id, platform FROM access_groups WHERE name = $1 AND organization_id = $2',
         [groupName, organizationId]
       );
-      if (groupResult.rows.length === 0) {
-        throw new Error(`Group not found: ${groupName}`);
-      }
-      resolvedGroupId = groupResult.rows[0].id;
+    } else {
+      throw new Error('Either groupEmail, groupId or groupName is required');
+    }
+    if (groupResult.rows.length === 0) {
+      throw new Error(`Group not found: ${groupEmail || groupName || groupId}`);
     }
 
-    if (!resolvedGroupId) {
-      throw new Error('Either groupId or groupName is required');
-    }
-
-    // Check if membership already exists
-    const existingMembership = await db.query(
-      'SELECT id FROM user_group_memberships WHERE user_id = $1 AND group_id = $2',
-      [resolvedUserId, resolvedGroupId]
-    );
-
-    if (existingMembership.rows.length > 0) {
-      // Update existing membership role if different
-      await db.query(
-        'UPDATE user_group_memberships SET role = $1 WHERE user_id = $2 AND group_id = $3',
-        [role, resolvedUserId, resolvedGroupId]
-      );
-      logger.info('Group membership updated', { userId: resolvedUserId, groupId: resolvedGroupId, role });
-      return { userId: resolvedUserId, groupId: resolvedGroupId, action: 'updated' };
-    }
-
-    // Create new membership
-    const result = await db.query(`
-      INSERT INTO user_group_memberships (user_id, group_id, role)
-      VALUES ($1, $2, $3)
-      RETURNING id, user_id, group_id, role
-    `, [resolvedUserId, resolvedGroupId, role]);
-
-    logger.info('Group membership created', { userId: resolvedUserId, groupId: resolvedGroupId });
-    return result.rows[0];
+    return { user: userResult.rows[0], group: groupResult.rows[0] };
   }
 
   /**
-   * Remove user from group
-   * @param item - Object containing userEmail/userId and groupId/groupName
+   * Add a person to a group. A Google Workspace group is changed in Google
+   * first; if Google refuses, the row fails and Helios is not changed.
    */
-  private async removeGroupMember(item: any, organizationId: string): Promise<any> {
-    const { userEmail, userId, groupId, groupName } = item;
+  private async addGroupMember(item: any, organizationId: string): Promise<any> {
+    const { user, group } = await this.resolveMembership(item, organizationId);
+    const memberType = item.memberType || item.role || 'member';
 
-    // Get user ID if only email provided
-    let resolvedUserId = userId;
-    if (!resolvedUserId && userEmail) {
-      const userResult = await db.query(
-        'SELECT id FROM organization_users WHERE email = $1 AND organization_id = $2',
-        [userEmail.toLowerCase(), organizationId]
-      );
-      if (userResult.rows.length === 0) {
-        throw new Error(`User not found: ${userEmail}`);
+    let googleWorkspace = 'not linked';
+    if (group.platform === 'google_workspace' && group.external_id) {
+      const pushed = await googleWorkspaceService.addUserToGroup(organizationId, user.email, group.external_id);
+      if (!pushed.success) {
+        throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
       }
-      resolvedUserId = userResult.rows[0].id;
+      googleWorkspace = 'added';
     }
 
-    if (!resolvedUserId) {
-      throw new Error('Either userId or userEmail is required');
-    }
-
-    // Get group ID if only name provided
-    let resolvedGroupId = groupId;
-    if (!resolvedGroupId && groupName) {
-      const groupResult = await db.query(
-        'SELECT id FROM user_groups WHERE name = $1 AND organization_id = $2',
-        [groupName, organizationId]
-      );
-      if (groupResult.rows.length === 0) {
-        throw new Error(`Group not found: ${groupName}`);
-      }
-      resolvedGroupId = groupResult.rows[0].id;
-    }
-
-    if (!resolvedGroupId) {
-      throw new Error('Either groupId or groupName is required');
-    }
-
-    // Delete membership
-    const result = await db.query(
-      'DELETE FROM user_group_memberships WHERE user_id = $1 AND group_id = $2 RETURNING id',
-      [resolvedUserId, resolvedGroupId]
+    await db.query(
+      `INSERT INTO access_group_members (access_group_id, user_id, member_type)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (access_group_id, user_id) DO UPDATE SET member_type = $3, is_active = true, removed_at = NULL`,
+      [group.id, user.id, memberType]
     );
 
-    if (result.rowCount === 0) {
+    logger.info('Group membership added', { userId: user.id, groupId: group.id });
+    return { userId: user.id, groupId: group.id, action: 'added', googleWorkspace };
+  }
+
+  /**
+   * Remove a person from a group. A Google Workspace group is changed in
+   * Google first; if Google refuses, the row fails and Helios is not changed.
+   */
+  private async removeGroupMember(item: any, organizationId: string): Promise<any> {
+    const { user, group } = await this.resolveMembership(item, organizationId);
+
+    const member = await db.query(
+      `SELECT id FROM access_group_members
+       WHERE access_group_id = $1 AND user_id = $2 AND is_active = true`,
+      [group.id, user.id]
+    );
+    if (member.rows.length === 0) {
       throw new Error('Membership not found');
     }
 
-    logger.info('Group membership removed', { userId: resolvedUserId, groupId: resolvedGroupId });
-    return { userId: resolvedUserId, groupId: resolvedGroupId, action: 'removed' };
+    let googleWorkspace = 'not linked';
+    if (group.platform === 'google_workspace' && group.external_id) {
+      const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.external_id);
+      if (!pushed.success) {
+        throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
+      }
+      googleWorkspace = 'removed';
+    }
+
+    await db.query(
+      `UPDATE access_group_members SET is_active = false, removed_at = NOW()
+       WHERE access_group_id = $1 AND user_id = $2`,
+      [group.id, user.id]
+    );
+
+    logger.info('Group membership removed', { userId: user.id, groupId: group.id });
+    return { userId: user.id, groupId: group.id, action: 'removed', googleWorkspace };
   }
 
   /**
@@ -1213,24 +1206,20 @@ export class BulkOperationsService {
     let successCount = 0;
     let failureCount = 0;
 
-    // Phase 1: Update local database
+    // Each row changes Google first when the group is a Google Workspace
+    // group (see addGroupMember/removeGroupMember), so a row that Google
+    // refuses fails and Helios is left unchanged.
     if (progressCallback) progressCallback(0, operations.length, 'local');
 
     for (let i = 0; i < operations.length; i++) {
       const op = operations[i];
       try {
-        if (op.operation === 'add') {
-          const result = await this.addGroupMember(
-            { userEmail: op.userEmail, groupId: op.groupId },
-            organizationId
-          );
-          localResults.push({ ...op, success: true, result });
-        } else {
-          const result = await this.removeGroupMember(
-            { userEmail: op.userEmail, groupId: op.groupId },
-            organizationId
-          );
-          localResults.push({ ...op, success: true, result });
+        const result = op.operation === 'add'
+          ? await this.addGroupMember({ userEmail: op.userEmail, groupId: op.groupId }, organizationId)
+          : await this.removeGroupMember({ userEmail: op.userEmail, groupId: op.groupId }, organizationId);
+        localResults.push({ ...op, success: true, result });
+        if (result.googleWorkspace !== 'not linked') {
+          gwResults.push({ groupId: op.groupId, userEmail: op.userEmail, operation: op.operation, success: true });
         }
         successCount++;
       } catch (error: any) {
@@ -1238,41 +1227,6 @@ export class BulkOperationsService {
         failureCount++;
       }
       if (progressCallback) progressCallback(i + 1, operations.length, 'local');
-    }
-
-    // Phase 2: Sync to Google Workspace
-    const gwEnabled = await this.isGoogleWorkspaceEnabled(organizationId);
-    if (gwEnabled) {
-      if (progressCallback) progressCallback(0, operations.length, 'google_workspace');
-
-      // Filter operations that have Google Workspace external IDs
-      const gwOperations: BulkGroupMemberOperation[] = operations
-        .filter(op => op.groupExternalId)
-        .map(op => ({
-          groupId: op.groupId,
-          groupExternalId: op.groupExternalId!,
-          userEmail: op.userEmail,
-          operation: op.operation,
-        }));
-
-      if (gwOperations.length > 0) {
-        const gwResult = await googleWorkspaceBatchService.bulkGroupMemberOperations(
-          organizationId,
-          gwOperations,
-          (processed, total) => {
-            if (progressCallback) progressCallback(processed, total, 'google_workspace');
-          }
-        );
-
-        gwResults.push(...gwResult.results);
-
-        logger.info('Google Workspace bulk group membership completed', {
-          organizationId,
-          totalOperations: gwOperations.length,
-          gwSuccess: gwResult.successCount,
-          gwFailure: gwResult.failureCount,
-        });
-      }
     }
 
     return {
