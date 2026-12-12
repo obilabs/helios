@@ -357,7 +357,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
     <div className="page-container media-files">
       <div className="page-header">
         <div>
-          <h1>Files & Assets</h1>
+          <h1>Media Files</h1>
           <p>Manage images and files for signatures and templates</p>
         </div>
         {status?.isConfigured && (
@@ -411,7 +411,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                 <p>
                   {status?.isConfigured
                     ? `Using ${status.storageBackend === 'google_drive' ? 'Google Drive' : 'MinIO'} for file storage`
-                    : 'Configure storage to start managing assets'}
+                    : 'Configure storage to start managing files'}
                 </p>
               </div>
               {!status?.isConfigured && (
@@ -425,7 +425,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
               <div className="status-stats">
                 <div className="stat-item">
                   <span className="stat-value">{status.assetCount}</span>
-                  <span className="stat-label">Total Assets</span>
+                  <span className="stat-label">Total Files</span>
                 </div>
                 <div className="stat-item">
                   <span className="stat-value">{status.folderCount}</span>
@@ -474,8 +474,8 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
           <div className="info-card">
             <h3>How It Works</h3>
             <p>
-              Files & Assets provides a way to host images and files that can be used in email
-              signatures and templates. Assets are stored in your Google Shared Drive and served
+              Media Files provides a way to host images and files that can be used in email
+              signatures and templates. Files are stored in your Google Shared Drive and served
               through public proxy URLs that work anywhere.
             </p>
             <div className="feature-list">
@@ -548,7 +548,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                   <Search size={16} />
                   <input
                     type="text"
-                    placeholder="Search assets..."
+                    placeholder="Search files..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />

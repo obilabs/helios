@@ -199,7 +199,7 @@ export function AssetPickerModal({
             <Search size={16} />
             <input
               type="text"
-              placeholder="Search assets..."
+              placeholder="Search files..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
             />
