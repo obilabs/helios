@@ -19,7 +19,6 @@ import {
   UsersRound,
   UserCheck,
   User,
-  Package,
   PenTool,
   AlertCircle,
   Settings as SettingsIcon,
@@ -102,12 +101,11 @@ export const PAGES = {
   'email-security': { title: 'Mail Search', flag: 'security.mail_search', adminPath: '/admin/email-security' },
   'licenses': { title: 'Licenses', flag: 'security.licenses', adminPath: '/admin/licenses' },
 
-  // Insights & assets
+  // Insights & media
   'hr-dashboard': { title: 'HR Dashboard', flag: 'insights.hr_dashboard', adminPath: '/admin/hr-dashboard' },
   'manager-dashboard': { title: 'Manager Dashboard', flag: 'insights.manager_dashboard', adminPath: '/admin/manager-dashboard', userPath: '/manager' },
   'lifecycle-analytics': { title: 'Analytics', flag: 'insights.lifecycle_analytics', adminPath: '/admin/lifecycle-analytics' },
-  'assets': { title: 'IT Assets', flag: 'assets.it_assets', adminPath: '/admin/assets' },
-  'files-assets': { title: 'Media Files', flag: 'assets.media_files', adminPath: '/admin/files-assets', aliases: ['/admin/media-files'] },
+  'media-files': { title: 'Media Files', flag: 'media.files', adminPath: '/admin/media-files' },
 
   // Platform
   'console': { title: 'Developer Console', flag: 'developer.tools', adminPath: '/admin/console' },
@@ -255,9 +253,8 @@ export const ADMIN_NAV: NavSectionDef[] = [
     { page: 'manager-dashboard', label: 'Manager Dashboard', icon: UsersIcon, testId: 'nav-manager-dashboard' },
     { page: 'lifecycle-analytics', label: 'Analytics', icon: BarChart3, testId: 'nav-lifecycle-analytics' },
   ] },
-  { title: 'Assets', items: [
-    { page: 'assets', label: 'IT Assets', icon: Package, testId: 'nav-assets' },
-    { page: 'files-assets', label: 'Media Files', icon: Image, testId: 'nav-files-assets' },
+  { title: 'Media', items: [
+    { page: 'media-files', label: 'Media Files', icon: Image, testId: 'nav-media-files' },
   ] },
   { title: null, items: [
     { page: 'settings', label: 'Settings', icon: SettingsIcon, testId: 'nav-settings' },

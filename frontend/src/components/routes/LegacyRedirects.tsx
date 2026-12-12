@@ -10,7 +10,6 @@ import { Navigate, useLocation } from 'react-router-dom';
  * /users -> /admin/users
  * /groups -> /admin/groups
  * /settings -> /admin/settings
- * /assets -> /admin/assets
  * /workspaces -> /admin/workspaces
  * etc.
  */
@@ -23,7 +22,6 @@ export const LegacyRedirects: React.FC = () => {
     '/users': '/admin/users',
     '/groups': '/admin/groups',
     '/settings': '/admin/settings',
-    '/assets': '/admin/assets',
     '/workspaces': '/admin/workspaces',
     '/org-chart': '/admin/org-chart',
     '/email-security': '/admin/email-security',

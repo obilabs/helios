@@ -419,8 +419,8 @@
 /* Responsive */
 /* The .data-grid table keeps all its columns at every width and scrolls
    horizontally (see .data-grid above), so the old column-dropping overrides —
-   which assumed a specific consumer's column order and left AssetManagement's
-   6 columns wrapping and clipping — are intentionally gone. */
+   which assumed a specific consumer's column order and left wide tables
+   wrapping and clipping — are intentionally gone. */
 @media (max-width: 768px) {
   .page-controls {
     flex-wrap: wrap;

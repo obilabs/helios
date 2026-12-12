@@ -67,7 +67,7 @@ async function loginAsAdmin(page: Page) {
  */
 async function navigateToMediaFiles(page: Page) {
   // Try using the nav button data-testid
-  const navButton = page.locator('[data-testid="nav-files-assets"]');
+  const navButton = page.locator('[data-testid="nav-media-files"]');
 
   if (await navButton.isVisible({ timeout: 3000 }).catch(() => false)) {
     await navButton.click();
@@ -80,7 +80,7 @@ async function navigateToMediaFiles(page: Page) {
       await page.waitForTimeout(1000);
     } else {
       // Last resort: direct navigation
-      await page.goto('/admin/files-assets');
+      await page.goto('/admin/media-files');
       await page.waitForTimeout(1000);
     }
   }
@@ -112,7 +112,7 @@ test.describe('Asset Management', () => {
 
       // Should have Overview, Assets, and Settings tabs (use .tab-btn class to be specific)
       await expect(page.locator('.tab-btn:has-text("Overview")')).toBeVisible({ timeout: 5000 });
-      await expect(page.locator('.tab-btn:has-text("Assets")')).toBeVisible({ timeout: 5000 });
+      await expect(page.locator('.tab-btn:has-text("Files")')).toBeVisible({ timeout: 5000 });
       await expect(page.locator('.tab-btn:has-text("Settings")')).toBeVisible({ timeout: 5000 });
     });
 
@@ -137,7 +137,7 @@ test.describe('Asset Management', () => {
       await navigateToMediaFiles(page);
 
       // Click Assets tab (may be disabled if storage not configured)
-      const assetsTab = page.locator('.tab-btn:has-text("Assets")').first();
+      const assetsTab = page.locator('.tab-btn:has-text("Files")').first();
       const isDisabled = await assetsTab.getAttribute('disabled');
 
       if (isDisabled !== null) {
@@ -160,7 +160,7 @@ test.describe('Asset Management', () => {
       await loginAsAdmin(page);
       await navigateToMediaFiles(page);
 
-      const assetsTab = page.locator('.tab-btn:has-text("Assets")').first();
+      const assetsTab = page.locator('.tab-btn:has-text("Files")').first();
       const isDisabled = await assetsTab.getAttribute('disabled');
 
       if (isDisabled !== null) {
@@ -180,7 +180,7 @@ test.describe('Asset Management', () => {
       await loginAsAdmin(page);
       await navigateToMediaFiles(page);
 
-      const assetsTab = page.locator('.tab-btn:has-text("Assets")').first();
+      const assetsTab = page.locator('.tab-btn:has-text("Files")').first();
       const isDisabled = await assetsTab.getAttribute('disabled');
 
       if (isDisabled !== null) {
@@ -284,7 +284,7 @@ test.describe('Asset Upload Flow', () => {
     await loginAsAdmin(page);
     await navigateToMediaFiles(page);
 
-    const assetsTab = page.locator('.tab-btn:has-text("Assets")').first();
+    const assetsTab = page.locator('.tab-btn:has-text("Files")').first();
     const isDisabled = await assetsTab.getAttribute('disabled');
 
     if (isDisabled !== null) {
@@ -314,7 +314,7 @@ test.describe('Asset Upload Flow', () => {
     await loginAsAdmin(page);
     await navigateToMediaFiles(page);
 
-    const assetsTab = page.locator('.tab-btn:has-text("Assets")').first();
+    const assetsTab = page.locator('.tab-btn:has-text("Files")').first();
     const isDisabled = await assetsTab.getAttribute('disabled');
 
     if (isDisabled !== null) {
@@ -344,7 +344,7 @@ test.describe('Asset Detail View', () => {
     await loginAsAdmin(page);
     await navigateToMediaFiles(page);
 
-    const assetsTab = page.locator('.tab-btn:has-text("Assets")').first();
+    const assetsTab = page.locator('.tab-btn:has-text("Files")').first();
     const isDisabled = await assetsTab.getAttribute('disabled');
 
     if (isDisabled !== null) {
@@ -376,7 +376,7 @@ test.describe('Asset Detail View', () => {
     await loginAsAdmin(page);
     await navigateToMediaFiles(page);
 
-    const assetsTab = page.locator('.tab-btn:has-text("Assets")').first();
+    const assetsTab = page.locator('.tab-btn:has-text("Files")').first();
     const isDisabled = await assetsTab.getAttribute('disabled');
 
     if (isDisabled !== null) {
