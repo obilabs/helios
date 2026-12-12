@@ -132,6 +132,8 @@ describe('Access Groups Routes', () => {
       expect(response.body.data).toHaveLength(2);
       expect(response.body.data[0].name).toBe('Engineering');
       expect(response.body.data[1].name).toBe('Sales');
+      // Removed members stay as inactive rows; the count must leave them out.
+      expect(String(mockQuery.mock.calls[0][0])).toMatch(/agm\.access_group_id AND agm\.is_active = true/);
     });
 
     it('should return empty array when no groups exist', async () => {
@@ -331,6 +333,9 @@ describe('Access Groups Routes', () => {
       expect(response.body.success).toBe(true);
       // successResponse wraps message in data object
       expect(response.body.data.message).toBe('Member added to access group');
+      // Re-adding someone who was removed earlier clears the removal date.
+      const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO access_group_members'));
+      expect(String(insert?.[0])).toMatch(/removed_at = NULL/);
     });
 
     it('should sync to Google Workspace if group is from GW', async () => {

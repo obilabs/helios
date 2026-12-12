@@ -47,10 +47,9 @@ Or, the backend will automatically initialize the database on first run.
 - `auth_verifications` - Email/2FA verifications
 
 ### User Management
-- `user_groups` - Groups/teams
-- `user_group_memberships` - User-group relationships
+- `access_groups` - Groups (Helios, Google Workspace and rule-based)
+- `access_group_members` - Group members
 - `departments` - Organizational structure
-- `user_sessions` - Legacy sessions
 
 ### Google Workspace Integration
 - `gw_credentials` - Service account credentials

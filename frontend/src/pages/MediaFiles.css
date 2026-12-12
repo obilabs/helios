@@ -1,6 +1,6 @@
 /* Files & Assets Page Styles */
 
-.files-assets {
+.media-files {
   display: flex;
   flex-direction: column;
   gap: 24px;

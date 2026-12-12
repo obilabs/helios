@@ -86,8 +86,8 @@ const PAGE_HELP_MAPPING: Record<string, { searchTerms: string[]; category?: stri
     searchTerms: ['workspaces', 'teams', 'microsoft'],
     category: 'integrations'
   },
-  'files-assets': {
-    searchTerms: ['files', 'assets', 'media', 'upload'],
+  'media-files': {
+    searchTerms: ['files', 'media', 'images', 'upload'],
     category: 'administration'
   },
   'email-security': {
