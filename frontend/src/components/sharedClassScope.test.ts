@@ -7,11 +7,14 @@ import { fileURLToPath } from 'node:url';
  * one panel's CSS also styles every other panel that uses the same class name.
  * The user, group and person panels each style `.info-grid` / `.info-item`
  * differently, and the signatures page once clipped the template editor's live
- * preview with a bare `.template-preview` rule. Each of these files must keep
+ * preview with a bare `.template-preview` rule, and an old 8px `.status-indicator`
+ * dot in App.css squeezed the user panel's status badge to one letter per line. Each of these files must keep
  * those shared class names under its own root class.
  */
 const FILES: Array<{ file: string; root: string; classes: string[] }> = [
-  { file: './UserSlideOut.css', root: '.user-slideout', classes: ['info-grid', 'info-item'] },
+  { file: './UserSlideOut.css', root: '.user-slideout', classes: ['info-grid', 'info-item', 'status-indicator'] },
+  // An old 8px dot rule here shrank the user panel's status badge.
+  { file: '../App.css', root: '.user-slideout', classes: ['status-indicator'] },
   { file: './GroupSlideOut.css', root: '.group-slideout', classes: ['info-grid', 'info-item'] },
   { file: './PersonSlideOut.css', root: '.person-slideout', classes: ['info-grid', 'info-item'] },
   { file: '../pages/Signatures.css', root: '.signatures-container', classes: ['template-preview'] },

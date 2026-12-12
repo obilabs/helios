@@ -10,6 +10,7 @@ import './OrgChart.css';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
 import { orgChartUserLink } from '../lib/orgChartLinks';
+import { useIsAdminView } from '../contexts/ViewContext';
 
 interface OrgNode {
   userId: string;
@@ -42,6 +43,7 @@ type TreeOrientation = 'horizontal' | 'vertical';
 const OrgChart: React.FC = () => {
   const { showError } = useToast();
   const navigate = useNavigate();
+  const isAdminView = useIsAdminView();
   const [data, setData] = useState<OrgChartData | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('tree');
   const [treeOrientation, setTreeOrientation] = useState<TreeOrientation>('vertical');
@@ -263,7 +265,7 @@ const OrgChart: React.FC = () => {
   };
 
   const handleNodeOpen = (node: OrgNode) => {
-    navigate(orgChartUserLink(node.email));
+    navigate(orgChartUserLink(node.email, isAdminView ? 'admin' : 'user'));
   };
 
   const filterNodes = (node: OrgNode): OrgNode | null => {

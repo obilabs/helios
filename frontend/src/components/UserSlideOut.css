@@ -344,7 +344,7 @@
 }
 
 /* Status Indicator */
-.status-indicator {
+.user-slideout .status-indicator {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -352,11 +352,11 @@
   font-weight: 500;
 }
 
-.status-indicator.active {
+.user-slideout .status-indicator.active {
   color: #059669;
 }
 
-.status-indicator.inactive {
+.user-slideout .status-indicator.inactive {
   color: #d97706;
 }
 

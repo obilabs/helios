@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Search,
   Grid,
@@ -38,7 +39,10 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
   });
 
   // Filters & search
-  const [searchQuery, setSearchQuery] = useState('');
+  // ?search= opens the directory already searched (the org chart links here).
+  const [searchParams] = useSearchParams();
+  const initialSearch = searchParams.get('search') ?? '';
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('name');
@@ -104,7 +108,7 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
   }, [searchQuery, selectedDepartment, selectedLocation, sortBy]);
 
   // Handle search with debounce
-  const [searchInput, setSearchInput] = useState('');
+  const [searchInput, setSearchInput] = useState(initialSearch);
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearchQuery(searchInput);
