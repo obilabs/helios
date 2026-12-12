@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Search, RefreshCw, Loader2, AppWindow, AlertTriangle, Users } from 'lucide-react';
+import { errorText } from '../lib/errorText';
 import { authFetch } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { DataTable, createColumnHelper } from '../components/ui/DataTable';
@@ -104,7 +105,8 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
         showSuccess(`Synced ${data.data.appsFound} apps from ${data.data.usersProcessed} users`);
         fetchApps();
       } else {
-        showError('Failed to sync OAuth tokens');
+        const data = await response.json().catch(() => ({}));
+        showError(errorText(data.error, 'Failed to sync OAuth tokens'));
       }
     } catch (error) {
       showError('Failed to sync OAuth tokens');

@@ -506,6 +506,7 @@ router.get('/templates', requireAuth, async (req: Request, res: Response) => {
     const {
       category,
       is_active,
+      status,
       search,
       page = '1',
       per_page = '50',
@@ -532,6 +533,15 @@ router.get('/templates', requireAuth, async (req: Request, res: Response) => {
       query += ` AND st.category = $${paramIndex}`;
       params.push(category);
       paramIndex++;
+    }
+
+    // Deleted (archived) templates are left out unless asked for by status.
+    if (status) {
+      query += ` AND st.status = $${paramIndex}`;
+      params.push(status);
+      paramIndex++;
+    } else {
+      query += ` AND st.status <> 'archived'`;
     }
 
     // Filter by active status
@@ -954,9 +964,11 @@ router.delete('/templates/:templateId', requireAuth, requirePermission('admin'),
       });
     }
 
-    // Soft delete - set is_active to false
+    // Archive it: kept for history (campaigns and tracking refer to it) but
+    // gone from the templates list. Only setting is_active = false left it
+    // listed as "Inactive", the same as a draft, after the admin deleted it.
     await db.query(
-      `UPDATE signature_templates SET is_active = false, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+      `UPDATE signature_templates SET status = 'archived', is_active = false, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
       [templateId]
     );
 

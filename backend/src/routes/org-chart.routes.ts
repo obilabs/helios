@@ -42,6 +42,7 @@ const router = Router();
  *                           type: integer
  *                         maxDepth:
  *                           type: integer
+ *                           description: Number of levels in the chart (1 for one person)
  *                         avgSpan:
  *                           type: number
  *       401:
@@ -54,6 +55,13 @@ const router = Router();
  * Read from the view; do not re-state the rule against organization_users. The
  * leftover is_active filters below are redundant with the view and harmless.
  */
+/** How many levels a chart has, from the deepest 0-based level. */
+export function levelCount(totalUsers: unknown, deepestLevel: unknown): number {
+  const users = parseInt(String(totalUsers ?? '0')) || 0;
+  if (users === 0 || deepestLevel === null || deepestLevel === undefined) return 0;
+  return (parseInt(String(deepestLevel)) || 0) + 1;
+}
+
 router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
@@ -113,7 +121,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             totalReports: 0
           },
           orphans: [],
-          stats: { totalUsers: 1, maxDepth: 0, avgSpan: 0 },
+          stats: { totalUsers: 1, maxDepth: 1, avgSpan: 0 },
           isEmpty: false,
           message: userCount === 1 ? 'Only one user exists. Add more users or sync with Google Workspace to build your org chart.' : null
         }
@@ -313,7 +321,9 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         orphans,
         stats: {
           totalUsers: parseInt(stats.total_users) || 0,
-          maxDepth: parseInt(stats.max_depth) || 0,
+          // get_org_hierarchy numbers levels from 0, so a chart three people
+          // deep has max_depth 2. The page shows this figure as "N levels".
+          maxDepth: levelCount(stats.total_users, stats.max_depth),
           avgSpan: parseFloat(stats.avg_span) || 0
         }
       }

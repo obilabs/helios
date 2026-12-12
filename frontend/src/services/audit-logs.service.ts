@@ -89,6 +89,9 @@ export const auditLogsService = {
     if (params?.endDate) queryParams.append('endDate', params.endDate);
     if (params?.actorType) queryParams.append('actorType', params.actorType);
     if (params?.vendorName) queryParams.append('vendorName', params.vendorName);
+    if (params?.search) queryParams.append('search', params.search);
+    if (params?.technician) queryParams.append('technician', params.technician);
+    if (params?.ticketReference) queryParams.append('ticketReference', params.ticketReference);
     if (params?.result) queryParams.append('result', params.result);
 
     const response = await authFetch(

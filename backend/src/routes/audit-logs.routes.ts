@@ -4,6 +4,7 @@ import { logger } from '../utils/logger.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { verifyAuditChain } from '../lib/audit-chain.js';
 import { redactSecretsInText } from '../lib/audit-redaction.js';
+import { auditLogFilterSql } from '../lib/audit-log-filters.js';
 
 const router = Router();
 
@@ -134,20 +135,7 @@ router.use(authenticateToken);
 router.get('/', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const {
-      action,
-      userId,
-      startDate,
-      endDate,
-      limit = 100,
-      offset = 0,
-      search,
-      actorType,
-      vendorName,
-      technician,
-      ticketReference,
-      result
-    } = req.query;
+    const { limit = 100, offset = 0 } = req.query;
 
     let query = `
       SELECT
@@ -182,57 +170,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
     `;
 
     const params: any[] = [organizationId];
-
-    if (action) {
-      params.push(action);
-      query += ` AND al.action LIKE $${params.length}`;
-    }
-
-    if (userId) {
-      params.push(userId);
-      query += ` AND al.user_id = $${params.length}`;
-    }
-
-    if (startDate) {
-      params.push(startDate);
-      query += ` AND al.created_at >= $${params.length}`;
-    }
-
-    if (endDate) {
-      params.push(endDate);
-      query += ` AND al.created_at <= $${params.length}`;
-    }
-
-    if (search) {
-      params.push(`%${search}%`);
-      query += ` AND (al.description ILIKE $${params.length} OR al.metadata::text ILIKE $${params.length})`;
-    }
-
-    // Actor attribution filters
-    if (actorType) {
-      params.push(actorType);
-      query += ` AND al.actor_type = $${params.length}`;
-    }
-
-    if (vendorName) {
-      params.push(`%${vendorName}%`);
-      query += ` AND al.vendor_name ILIKE $${params.length}`;
-    }
-
-    if (technician) {
-      params.push(`%${technician}%`);
-      query += ` AND (al.vendor_technician_name ILIKE $${params.length} OR al.vendor_technician_email ILIKE $${params.length})`;
-    }
-
-    if (ticketReference) {
-      params.push(`%${ticketReference}%`);
-      query += ` AND al.ticket_reference ILIKE $${params.length}`;
-    }
-
-    if (result) {
-      params.push(result);
-      query += ` AND al.result = $${params.length}`;
-    }
+    query += auditLogFilterSql(req.query, params);
 
     query += ` ORDER BY al.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
     params.push(limit, offset);
@@ -312,8 +250,6 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
 router.get('/export', requireAdmin, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { action, userId, startDate, endDate, actorType, vendorName, result } = req.query;
-
     let query = `
       SELECT
         al.created_at,
@@ -337,41 +273,7 @@ router.get('/export', requireAdmin, async (req: Request, res: Response) => {
     `;
 
     const params: any[] = [organizationId];
-
-    if (action) {
-      params.push(action);
-      query += ` AND al.action LIKE $${params.length}`;
-    }
-
-    if (userId) {
-      params.push(userId);
-      query += ` AND al.user_id = $${params.length}`;
-    }
-
-    if (startDate) {
-      params.push(startDate);
-      query += ` AND al.created_at >= $${params.length}`;
-    }
-
-    if (endDate) {
-      params.push(endDate);
-      query += ` AND al.created_at <= $${params.length}`;
-    }
-
-    if (actorType) {
-      params.push(actorType);
-      query += ` AND al.actor_type = $${params.length}`;
-    }
-
-    if (vendorName) {
-      params.push(`%${vendorName}%`);
-      query += ` AND al.vendor_name ILIKE $${params.length}`;
-    }
-
-    if (result) {
-      params.push(result);
-      query += ` AND al.result = $${params.length}`;
-    }
+    query += auditLogFilterSql(req.query, params);
 
     query += ` ORDER BY al.created_at DESC`;
 

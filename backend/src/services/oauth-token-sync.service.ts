@@ -201,6 +201,15 @@ export class OAuthTokenSyncService {
     }
   }
 
+  /** Whether the organization has Google Workspace credentials saved. */
+  async isGoogleConnected(organizationId: string): Promise<boolean> {
+    const result = await db.query(
+      'SELECT 1 FROM gw_credentials WHERE organization_id = $1 LIMIT 1',
+      [organizationId]
+    );
+    return result.rows.length > 0;
+  }
+
   /**
    * Bulk sync OAuth tokens for all users in the organization
    */

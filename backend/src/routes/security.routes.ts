@@ -625,6 +625,16 @@ router.post('/oauth-apps/sync', requireAdmin, async (req: Request, res: Response
       return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
     }
 
+    // Without Google there is nothing to read: say so rather than report
+    // "Synced 0 apps from 0 users" as if the sync had looked and found none.
+    if (!(await oauthTokenSyncService.isGoogleConnected(organizationId))) {
+      return errorResponse(
+        res,
+        ErrorCode.CONFLICT,
+        'Google Workspace is not connected. Connect it in Settings > Google Workspace, then sync.'
+      );
+    }
+
     logger.info('Manual OAuth token sync triggered', { organizationId });
 
     const result = await oauthTokenSyncService.syncAllTokens(organizationId);
