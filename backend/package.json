@@ -25,6 +25,7 @@
     "@better-auth/passkey": "~1.7.29",
     "@microsoft/microsoft-graph-client": "^3.0.7",
     "@modelcontextprotocol/sdk": "^1.24.3",
+    "@obilabs/api-scopes": "^0.2.0",
     "@obilabs/email": "^0.3.0",
     "@obilabs/licensing": "^0.2.0",
     "@types/cron": "^2.4.3",

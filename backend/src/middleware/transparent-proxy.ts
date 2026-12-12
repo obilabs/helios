@@ -35,6 +35,7 @@ import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { directResourceKey, isDeletedListing } from './proxy-paths.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
+import { hasPermission } from '../utils/apiKey.js';
 
 // Extend Express Request type for API keys
 // Note: The base user type is declared in auth.ts with isAdmin/isEmployee flags
@@ -116,7 +117,7 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
     const keyPermissions: string[] = Array.isArray(req.apiKey.permissions)
       ? req.apiKey.permissions
       : [];
-    const keyIsAdmin = keyPermissions.includes('admin');
+    const keyIsAdmin = hasPermission(keyPermissions, 'admin:full');
 
     req.user = {
       userId: req.apiKey.id,

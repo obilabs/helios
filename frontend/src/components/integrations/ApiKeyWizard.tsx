@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ApiScope } from '@obilabs/api-scopes';
 import { Key, Server, Users, ArrowRight, ArrowLeft, X, CheckCircle } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import './ApiKeyWizard.css';
@@ -32,15 +33,14 @@ interface KeyConfig {
   ipWhitelist?: string[];
 }
 
-const AVAILABLE_PERMISSIONS = [
-  { value: 'read:users', label: 'Read Users', description: 'View user information' },
-  { value: 'write:users', label: 'Write Users', description: 'Create and update users' },
-  { value: 'delete:users', label: 'Delete Users', description: 'Remove users' },
-  { value: 'read:groups', label: 'Read Groups', description: 'View groups' },
-  { value: 'write:groups', label: 'Write Groups', description: 'Create and update groups' },
-  { value: 'delete:groups', label: 'Delete Groups', description: 'Remove groups' },
-  { value: 'read:organization', label: 'Read Organization', description: 'View org settings' },
-  { value: 'write:organization', label: 'Write Organization', description: 'Update org settings' },
+// Scope names come from @obilabs/api-scopes, the list Aegis uses too.
+const AVAILABLE_SCOPES: { scope: ApiScope; label: string; description: string }[] = [
+  { scope: 'users:read', label: 'Read Users', description: 'View user information' },
+  { scope: 'users:write', label: 'Write Users', description: 'Create and update users' },
+  { scope: 'users:delete', label: 'Delete Users', description: 'Remove users' },
+  { scope: 'groups:read', label: 'Read Groups', description: 'View groups' },
+  { scope: 'groups:write', label: 'Write Groups', description: 'Create and update groups' },
+  { scope: 'groups:delete', label: 'Delete Groups', description: 'Remove groups' },
 ];
 
 export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSuccess }: ApiKeyWizardProps) {
@@ -86,39 +86,36 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
       newPermissions = config.permissions.filter((p) => p !== permission);
 
       // If removing read, also remove write and delete
-      if (permission === 'read:users') {
-        newPermissions = newPermissions.filter((p) => p !== 'write:users' && p !== 'delete:users');
+      if (permission === 'users:read') {
+        newPermissions = newPermissions.filter((p) => p !== 'users:write' && p !== 'users:delete');
       }
-      if (permission === 'read:groups') {
-        newPermissions = newPermissions.filter((p) => p !== 'write:groups' && p !== 'delete:groups');
+      if (permission === 'groups:read') {
+        newPermissions = newPermissions.filter((p) => p !== 'groups:write' && p !== 'groups:delete');
       }
-      if (permission === 'write:users') {
-        newPermissions = newPermissions.filter((p) => p !== 'delete:users');
+      if (permission === 'users:write') {
+        newPermissions = newPermissions.filter((p) => p !== 'users:delete');
       }
-      if (permission === 'write:groups') {
-        newPermissions = newPermissions.filter((p) => p !== 'delete:groups');
+      if (permission === 'groups:write') {
+        newPermissions = newPermissions.filter((p) => p !== 'groups:delete');
       }
     } else {
       // Adding permission
       newPermissions = [...config.permissions, permission];
 
       // Auto-enable dependencies
-      if (permission === 'write:users' && !newPermissions.includes('read:users')) {
-        newPermissions.push('read:users');
+      if (permission === 'users:write' && !newPermissions.includes('users:read')) {
+        newPermissions.push('users:read');
       }
-      if (permission === 'delete:users') {
-        if (!newPermissions.includes('read:users')) newPermissions.push('read:users');
-        if (!newPermissions.includes('write:users')) newPermissions.push('write:users');
+      if (permission === 'users:delete') {
+        if (!newPermissions.includes('users:read')) newPermissions.push('users:read');
+        if (!newPermissions.includes('users:write')) newPermissions.push('users:write');
       }
-      if (permission === 'write:groups' && !newPermissions.includes('read:groups')) {
-        newPermissions.push('read:groups');
+      if (permission === 'groups:write' && !newPermissions.includes('groups:read')) {
+        newPermissions.push('groups:read');
       }
-      if (permission === 'delete:groups') {
-        if (!newPermissions.includes('read:groups')) newPermissions.push('read:groups');
-        if (!newPermissions.includes('write:groups')) newPermissions.push('write:groups');
-      }
-      if (permission === 'write:organization' && !newPermissions.includes('read:organization')) {
-        newPermissions.push('read:organization');
+      if (permission === 'groups:delete') {
+        if (!newPermissions.includes('groups:read')) newPermissions.push('groups:read');
+        if (!newPermissions.includes('groups:write')) newPermissions.push('groups:write');
       }
     }
 
@@ -400,18 +397,18 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
               <p className="step-description">Choose what actions this API key can perform</p>
 
               <div className="permissions-grid">
-                {AVAILABLE_PERMISSIONS.map((permission) => (
-                  <label key={permission.value} className="permission-card">
+                {AVAILABLE_SCOPES.map((permission) => (
+                  <label key={permission.scope} className="permission-card">
                     <input
                       type="checkbox"
-                      checked={config.permissions.includes(permission.value)}
-                      onChange={() => handlePermissionToggle(permission.value)}
+                      checked={config.permissions.includes(permission.scope)}
+                      onChange={() => handlePermissionToggle(permission.scope)}
                     />
                     <div className="permission-info">
                       <div className="permission-label">{permission.label}</div>
                       <div className="permission-description">{permission.description}</div>
                     </div>
-                    {config.permissions.includes(permission.value) && (
+                    {config.permissions.includes(permission.scope) && (
                       <CheckCircle size={16} className="permission-check" />
                     )}
                   </label>
