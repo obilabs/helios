@@ -1737,22 +1737,6 @@
   font-weight: 500;
 }
 
-.status-indicator {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.status-indicator.connected {
-  background: var(--color-success);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.4);
-}
-
-.status-indicator.local {
-  background: var(--theme-primary);
-  box-shadow: 0 0 8px var(--helios-purple-shadow);
-}
-
 .platform-sync-info {
   display: flex;
   align-items: center;

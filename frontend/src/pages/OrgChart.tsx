@@ -9,6 +9,8 @@ import { countPeople } from '../lib/orgChartList';
 import './OrgChart.css';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
+import { orgChartUserLink } from '../lib/orgChartLinks';
+import { useIsAdminView } from '../contexts/ViewContext';
 
 interface OrgNode {
   userId: string;
@@ -41,6 +43,7 @@ type TreeOrientation = 'horizontal' | 'vertical';
 const OrgChart: React.FC = () => {
   const { showError } = useToast();
   const navigate = useNavigate();
+  const isAdminView = useIsAdminView();
   const [data, setData] = useState<OrgChartData | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('tree');
   const [treeOrientation, setTreeOrientation] = useState<TreeOrientation>('vertical');
@@ -262,9 +265,7 @@ const OrgChart: React.FC = () => {
   };
 
   const handleNodeOpen = (node: OrgNode) => {
-    // Navigate to user settings page with the user's email
-    // The UserSettings page can look up the user by email
-    navigate(`/admin/user-settings?email=${encodeURIComponent(node.email)}`);
+    navigate(orgChartUserLink(node.email, isAdminView ? 'admin' : 'user'));
   };
 
   const filterNodes = (node: OrgNode): OrgNode | null => {

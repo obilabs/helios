@@ -238,7 +238,7 @@
 }
 
 /* Info Grid - Definition List Style Layout (Label:Value rows) */
-.slideout-panel .info-grid {
+.user-slideout .info-grid {
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -249,7 +249,7 @@
   overflow: hidden;
 }
 
-.info-item {
+.user-slideout .info-item {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -258,25 +258,25 @@
   min-height: 44px;
 }
 
-.info-item:last-child {
+.user-slideout .info-item:last-child {
   border-bottom: none;
 }
 
 /* Alternating row backgrounds for better readability */
-.info-item:nth-child(odd) {
+.user-slideout .info-item:nth-child(odd) {
   background: var(--color-bg-hover, #f9fafb);
 }
 
-.info-item:nth-child(even) {
+.user-slideout .info-item:nth-child(even) {
   background: var(--color-bg-card, #fff);
 }
 
 /* Full-width items span full width but keep same row layout */
-.info-item.full-width {
+.user-slideout .info-item.full-width {
   /* No change needed - already full width */
 }
 
-.info-item label {
+.user-slideout .info-item label {
   flex: 0 0 140px;
   font-size: 0.8125rem;
   font-weight: 500;
@@ -284,7 +284,7 @@
   padding-right: 1rem;
 }
 
-.info-item > div {
+.user-slideout .info-item > div {
   flex: 1;
   font-size: 0.875rem;
   color: var(--color-text-primary, #1f2937);
@@ -292,15 +292,15 @@
   word-break: break-word;
 }
 
-.info-item > div:empty::before {
+.user-slideout .info-item > div:empty::before {
   content: '-';
   color: var(--color-text-tertiary, #9ca3af);
   font-weight: 400;
 }
 
 /* Input styling in edit mode - inline with label */
-.info-item input,
-.info-item select {
+.user-slideout .info-item input,
+.user-slideout .info-item select {
   flex: 1;
   padding: 0.375rem 0.625rem;
   border-radius: 4px;
@@ -311,8 +311,8 @@
   max-width: 100%;
 }
 
-.info-item input:focus,
-.info-item select:focus {
+.user-slideout .info-item input:focus,
+.user-slideout .info-item select:focus {
   outline: none;
   border-color: var(--theme-primary, #8b5cf6);
   box-shadow: 0 0 0 2px var(--theme-primary-light, rgba(139, 92, 246, 0.1));
@@ -344,7 +344,7 @@
 }
 
 /* Status Indicator */
-.status-indicator {
+.user-slideout .status-indicator {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -352,11 +352,11 @@
   font-weight: 500;
 }
 
-.status-indicator.active {
+.user-slideout .status-indicator.active {
   color: #059669;
 }
 
-.status-indicator.inactive {
+.user-slideout .status-indicator.inactive {
   color: #d97706;
 }
 
@@ -693,18 +693,18 @@
     max-width: 100vw;
   }
 
-  .slideout-panel .info-grid {
+  .user-slideout .info-grid {
     /* On mobile, stack label above value */
   }
 
-  .slideout-panel .info-item {
+  .user-slideout .info-item {
     flex-direction: column;
     align-items: flex-start;
     gap: 0.25rem;
     padding: 0.625rem 1rem;
   }
 
-  .slideout-panel .info-item label {
+  .user-slideout .info-item label {
     flex: none;
     padding-right: 0;
     font-size: 0.75rem;
@@ -712,12 +712,12 @@
     letter-spacing: 0.025em;
   }
 
-  .slideout-panel .info-item > div {
+  .user-slideout .info-item > div {
     width: 100%;
   }
 
-  .slideout-panel .info-item input,
-  .slideout-panel .info-item select {
+  .user-slideout .info-item input,
+  .user-slideout .info-item select {
     width: 100%;
   }
 

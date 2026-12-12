@@ -56,6 +56,8 @@ import { canOffboard } from '../lib/rowActions';
 import type { FilterOptions } from './FilterPanel';
 import './UserTable.css';
 import { errorText } from '../lib/errorText';
+import { roleBadge } from '../lib/userRoles';
+import { selectedInView } from '../lib/selectedInView';
 
 // Column helper for type-safe column definitions
 const columnHelper = createColumnHelper<User>();
@@ -128,6 +130,11 @@ export function UserTable({
 
   // Row selection
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+
+  // A different tab or status filter is a different list: start with nothing ticked.
+  useEffect(() => {
+    setRowSelection({});
+  }, [userType, statusFilter]);
 
   // Convert userType to API format
   const apiUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : 'staff';
@@ -203,13 +210,13 @@ export function UserTable({
   }, [users, searchQuery, advancedFilters]);
 
   // Get selected user IDs
-  const selectedUserIds = useMemo(() => {
-    return Object.keys(rowSelection).filter((key) => rowSelection[key]);
-  }, [rowSelection]);
+  // Only rows in the list on screen count: ticks left on rows another tab,
+  // filter or search has hidden must not reach a bulk action.
   const selectedUsers = useMemo(
-    () => users.filter((u) => rowSelection[u.id]),
-    [users, rowSelection]
+    () => selectedInView(rowSelection, filteredUsers),
+    [filteredUsers, rowSelection]
   );
+  const selectedUserIds = useMemo(() => selectedUsers.map((u) => u.id), [selectedUsers]);
   const selectedGoogleCount = selectedUsers.filter((u) => u.googleWorkspaceId).length;
 
   // Action handlers
@@ -342,10 +349,10 @@ export function UserTable({
 
   // Role badge renderer
   const getRoleBadge = (role: string) => {
-    const isAdmin = role === 'admin' || role === 'tenant_admin';
+    const badge = roleBadge(role);
     return (
-      <span className={`role-badge ${isAdmin ? 'admin' : 'user'}`}>
-        {isAdmin ? 'Admin' : 'User'}
+      <span className={`role-badge ${badge.isAdmin ? 'admin' : 'user'}`}>
+        {badge.label}
       </span>
     );
   };

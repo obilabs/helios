@@ -41,3 +41,18 @@ function roleLabel(role: string): string {
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
 }
+
+/** Roles shown with the Admin badge in the users table. */
+const ADMIN_BADGE_ROLES = new Set(['admin', 'super_admin', 'platform_owner', 'tenant_admin']);
+
+export interface RoleBadge {
+  label: 'Admin' | 'Manager' | 'User';
+  isAdmin: boolean;
+}
+
+/** The badge the users table shows for a role. */
+export function roleBadge(role?: string | null): RoleBadge {
+  if (role && ADMIN_BADGE_ROLES.has(role)) return { label: 'Admin', isAdmin: true };
+  if (role === 'manager') return { label: 'Manager', isAdmin: false };
+  return { label: 'User', isAdmin: false };
+}

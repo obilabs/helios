@@ -351,10 +351,11 @@
   .data-table { table-layout: auto !important; }
   .data-table-header { display: none !important; }
   .data-table-body { height: auto !important; }
+  /* Cells are not listed here: .data-table-td below lays each one out as a
+     label/value row, and a `.data-table td` rule would outrank it. */
   .data-table,
   .data-table tbody,
-  .data-table tr,
-  .data-table td { display: block !important; }
+  .data-table tr { display: block !important; }
 
   .data-table-row {
     position: static !important;
