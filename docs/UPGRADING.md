@@ -138,6 +138,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **API key scopes use the shared names.** Scopes are now written
+  `resource:action`, the same list Aegis uses (`users:read`, `groups:write`,
+  `admin:full`), instead of `read:users`. Keys made before this keep their old
+  strings, which no longer match: delete them and issue new ones. A key needs
+  `admin:full` (not `admin`) to use the Google and Microsoft API proxies as an
+  administrator. The "Read/Write Organization" choices are gone; no API checked
+  them. MTP pairing keys (`mtp:poll`, `mtp:offboard`) and training keys
+  (`write:training-completions`, `read:training`) are unchanged.
+
 - **A free install now sends a daily install count.** Once a day it sends
   its random install ID and the Helios version, nothing else, so installs
   can be counted. It is skipped when a licence key is set. Set

@@ -14,7 +14,6 @@ import {
   API_SCOPES,
   isValidScope,
   hasPermission,
-  expandPermissions,
 } from '../utils/apiKey.js';
 
 describe('API Key Utilities', () => {
@@ -183,92 +182,52 @@ describe('API Key Utilities', () => {
   });
 
   describe('API_SCOPES', () => {
-    it('should have all expected scopes', () => {
-      expect(API_SCOPES).toHaveProperty('read:users');
-      expect(API_SCOPES).toHaveProperty('write:users');
-      expect(API_SCOPES).toHaveProperty('read:groups');
-      expect(API_SCOPES).toHaveProperty('write:groups');
+    it('are the shared package names (resource:action)', () => {
+      expect(API_SCOPES).toHaveProperty('users:read');
+      expect(API_SCOPES).toHaveProperty('users:write');
+      expect(API_SCOPES).toHaveProperty('groups:read');
+      expect(API_SCOPES).toHaveProperty('groups:write');
       expect(API_SCOPES).toHaveProperty('admin:full');
-    });
-
-    it('should have descriptions for all scopes', () => {
-      Object.values(API_SCOPES).forEach((description) => {
-        expect(typeof description).toBe('string');
-        expect(description.length).toBeGreaterThan(0);
-      });
+      expect(API_SCOPES).not.toHaveProperty('read:users');
     });
   });
 
   describe('isValidScope', () => {
-    it('should return true for valid scopes', () => {
-      expect(isValidScope('read:users')).toBe(true);
-      expect(isValidScope('write:groups')).toBe(true);
+    it('accepts package scopes and the listed Helios-only scopes', () => {
+      expect(isValidScope('users:read')).toBe(true);
+      expect(isValidScope('groups:write')).toBe(true);
       expect(isValidScope('admin:full')).toBe(true);
+      expect(isValidScope('mtp:offboard')).toBe(true);
     });
 
-    it('should return false for invalid scopes', () => {
+    it('refuses other names, including the old verb-first ones', () => {
+      expect(isValidScope('read:users')).toBe(false);
       expect(isValidScope('invalid:scope')).toBe(false);
       expect(isValidScope('')).toBe(false);
-      expect(isValidScope('read:whatever')).toBe(false);
     });
   });
 
   describe('hasPermission', () => {
-    it('should return true when permission exists', () => {
-      const permissions = ['read:users', 'write:users'];
-      expect(hasPermission(permissions, 'read:users')).toBe(true);
+    it('is true when the scope was granted', () => {
+      expect(hasPermission(['users:read', 'users:write'], 'users:read')).toBe(true);
     });
 
-    it('should return false when permission is missing', () => {
-      const permissions = ['read:users'];
-      expect(hasPermission(permissions, 'write:users')).toBe(false);
+    it('is false when the scope is missing', () => {
+      expect(hasPermission(['users:read'], 'users:write')).toBe(false);
     });
 
-    it('should grant all permissions with admin:full', () => {
-      const permissions = ['admin:full'];
-      expect(hasPermission(permissions, 'read:users')).toBe(true);
-      expect(hasPermission(permissions, 'write:groups')).toBe(true);
-      expect(hasPermission(permissions, 'sync:google-workspace')).toBe(true);
+    it('admin:full grants every scope, including the Helios-only ones', () => {
+      expect(hasPermission(['admin:full'], 'users:read')).toBe(true);
+      expect(hasPermission(['admin:full'], 'groups:write')).toBe(true);
+      expect(hasPermission(['admin:full'], 'mtp:offboard')).toBe(true);
     });
 
-    it('should handle empty permissions array', () => {
-      expect(hasPermission([], 'read:users')).toBe(false);
-    });
-  });
-
-  describe('expandPermissions', () => {
-    it('should return same permissions for specific scopes', () => {
-      const permissions = ['read:users', 'write:groups'];
-      const expanded = expandPermissions(permissions);
-
-      expect(expanded).toHaveLength(2);
-      expect(expanded).toContain('read:users');
-      expect(expanded).toContain('write:groups');
+    it('a bare "admin" is not a scope and grants nothing', () => {
+      expect(hasPermission(['admin'], 'admin:full')).toBe(false);
     });
 
-    it('should expand admin:full to all scopes', () => {
-      const permissions = ['admin:full'];
-      const expanded = expandPermissions(permissions);
-
-      expect(expanded.length).toBeGreaterThan(1);
-      expect(expanded).toContain('read:users');
-      expect(expanded).toContain('write:users');
-      expect(expanded).toContain('read:groups');
-      expect(expanded).toContain('admin:full');
-    });
-
-    it('should filter out invalid scopes', () => {
-      const permissions = ['read:users', 'invalid:scope'];
-      const expanded = expandPermissions(permissions);
-
-      expect(expanded).toHaveLength(1);
-      expect(expanded).toContain('read:users');
-      expect(expanded).not.toContain('invalid:scope');
-    });
-
-    it('should handle empty array', () => {
-      const expanded = expandPermissions([]);
-      expect(expanded).toHaveLength(0);
+    it('is false for an empty list', () => {
+      expect(hasPermission([], 'users:read')).toBe(false);
     });
   });
 });

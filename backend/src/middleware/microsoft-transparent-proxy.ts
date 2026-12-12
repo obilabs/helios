@@ -25,6 +25,7 @@ import { encryptionService } from '../services/encryption.service.js';
 import { graphHttp } from '../testing/graph-replay.js';
 import { errorKind } from '../utils/log-safe.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
+import { hasPermission } from '../utils/apiKey.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 
 export const microsoftTransparentProxyRouter = Router();
@@ -78,7 +79,7 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
     const keyPermissions: string[] = Array.isArray(req.apiKey.permissions)
       ? req.apiKey.permissions
       : [];
-    const keyIsAdmin = keyPermissions.includes('admin');
+    const keyIsAdmin = hasPermission(keyPermissions, 'admin:full');
 
     req.user = {
       userId: req.apiKey.id,
