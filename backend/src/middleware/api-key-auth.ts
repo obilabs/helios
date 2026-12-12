@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger.js';
-import { hashApiKey, validateApiKeyFormat } from '../utils/apiKey.js';
+import { hashApiKey, validateApiKeyFormat, hasPermission, type ApiScope } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 
 // Extend Express Request type to include API key context
@@ -287,21 +287,20 @@ export const authenticateApiKey = async (
 /**
  * Permission checking middleware
  *
- * Verifies that the API key has the required permission scope
+ * Verifies that the API key has the required scope, directly or through
+ * admin:full
  *
- * @param requiredPermission - Permission scope (e.g., "read:users", "write:groups")
+ * @param requiredPermission - Scope (e.g. "users:read", "groups:write")
  * @returns Express middleware function
  */
-export const requirePermission = (requiredPermission: string) => {
+export const requirePermission = (requiredPermission: ApiScope) => {
   return (req: Request, res: Response, next: NextFunction): void => {
     // If no API key, assume JWT auth (handled elsewhere)
     if (!req.apiKey) {
       return next();
     }
 
-    const hasPermission = req.apiKey.permissions.includes(requiredPermission);
-
-    if (!hasPermission) {
+    if (!hasPermission(req.apiKey.permissions, requiredPermission)) {
       logger.warn('API key permission denied', {
         keyId: req.apiKey.id,
         keyName: req.apiKey.name,

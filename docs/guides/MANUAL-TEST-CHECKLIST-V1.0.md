@@ -99,7 +99,7 @@ Check if:
     - Name: "Test Service Key"
     - Type badge: "Service"
     - Status badge: "Active"
-    - Permissions: "read:users, read:groups..."
+    - Permissions: "users:read, groups:read..."
 
 **✅ Pass Criteria**: Full flow works, key created and listed
 **❌ Fail If**: Modal doesn't appear, key not saved, or list doesn't update

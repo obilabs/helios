@@ -412,7 +412,7 @@ Helios is the basis for Aegis. When creating derived projects, follow these rule
 
 ### API Key Patterns to Port
 Helios has typed API key infrastructure that derived projects should replicate:
-- `backend/src/utils/apiKey.ts`: typed `API_SCOPES`, `hasPermission()`, timing-safe `verifyApiKey()`, `validateApiKeyFormat()`
+- `backend/src/utils/apiKey.ts`: timing-safe `verifyApiKey()`, `validateApiKeyFormat()`, and `hasPermission()`. Scope names come from the shared `@obilabs/api-scopes` package (`resource:action`, e.g. `users:read`), the same list Aegis uses; never define scope names in Helios (`SCOPES_NOT_IN_PACKAGE` holds the few the package lacks, until it adds them)
 - These patterns are more secure than a basic hash-and-compare approach
 - Aegis is currently missing these — they need to be ported
 

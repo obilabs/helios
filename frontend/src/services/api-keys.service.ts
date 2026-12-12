@@ -216,49 +216,6 @@ class ApiKeysService {
 
     return result.data;
   }
-
-  /**
-   * Get available permissions for API keys
-   */
-  getAvailablePermissions(): { value: string; label: string; description: string }[] {
-    return [
-      {
-        value: 'users:read',
-        label: 'Read Users',
-        description: 'View user information and lists'
-      },
-      {
-        value: 'users:write',
-        label: 'Manage Users',
-        description: 'Create, update, and delete users'
-      },
-      {
-        value: 'groups:read',
-        label: 'Read Groups',
-        description: 'View group information and membership'
-      },
-      {
-        value: 'groups:write',
-        label: 'Manage Groups',
-        description: 'Create, update, and delete groups'
-      },
-      {
-        value: 'modules:read',
-        label: 'Read Modules',
-        description: 'View enabled modules and configuration'
-      },
-      {
-        value: 'sync:trigger',
-        label: 'Trigger Sync',
-        description: 'Trigger manual synchronization with external providers'
-      },
-      {
-        value: 'organization:read',
-        label: 'Read Organization',
-        description: 'View organization settings and information'
-      }
-    ];
-  }
 }
 
 export const apiKeysService = new ApiKeysService();

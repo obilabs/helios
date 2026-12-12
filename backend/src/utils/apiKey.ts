@@ -1,4 +1,10 @@
 import crypto from 'crypto';
+import {
+  API_SCOPES,
+  hasScope,
+  isValidScope as isPackageScope,
+  type ApiScope as PackageScope,
+} from '@obilabs/api-scopes';
 
 /**
  * API Key Utilities
@@ -190,82 +196,45 @@ export function isValidKeyType(type: string): type is ApiKeyType {
   return (API_KEY_TYPES as readonly string[]).includes(type);
 }
 
-// Available API permission scopes
-export const API_SCOPES = {
-  // Users
-  'read:users': 'View users and their profiles',
-  'write:users': 'Create and update users',
-  'delete:users': 'Delete users',
+// API key scopes
+//
+// The scope names come from the shared @obilabs/api-scopes package, the one
+// list Aegis uses too (`resource:action`, `admin:full` is the one wildcard).
+// Do not define scope names here. A scope Helios checks that the package does
+// not have yet goes in SCOPES_NOT_IN_PACKAGE until the package adds it; the
+// test in __tests__/api-scopes-shared.test.ts fails on any other name, and on
+// an entry here that the package has since added.
+//
+// A key's `permissions` may also hold relay match patterns such as
+// `admin.directory.users:GET` (see services/relay); those are not scopes.
 
-  // Groups
-  'read:groups': 'View groups and memberships',
-  'write:groups': 'Create and update groups',
-  'delete:groups': 'Delete groups',
-  'manage:group-members': 'Add and remove group members',
+export { API_SCOPES };
 
-  // Organization
-  'read:organization': 'View organization settings',
-  'write:organization': 'Update organization settings',
-
-  // Sync
-  'sync:google-workspace': 'Sync with Google Workspace',
-
-  // Audit
-  'read:audit-logs': 'View audit logs',
-
-  // Training contract v1 — granted on per-integration keys, one provider per key so the
-  // provenance of a completion is the key that presented it.
-  'write:training-completions': 'Report training completions for this organization',
-  'read:training': 'Read training requirements and completion status',
-
-  // MTP (MSP portal) surface — granted on helios-mtp-pairing keys only
+/**
+ * Scopes Helios checks that @obilabs/api-scopes 0.2.0 does not define. Each
+ * is part of a contract another system already uses (the MTP pairing, the
+ * training contract v1), so its name stays as it is until the package has it.
+ */
+export const SCOPES_NOT_IN_PACKAGE = {
   'mtp:poll': 'Read the MTP directory/security poll aggregate',
   'mtp:offboard': 'Offboard (suspend/transfer/delete) a Workspace user via an MTP action',
-
-  // Bulk operations
-  'bulk:users': 'Perform bulk user operations',
-  'bulk:groups': 'Perform bulk group operations',
-
-  // Admin
-  'admin:full': 'Full administrative access (all permissions)',
+  'write:training-completions': 'Report training completions for this organization',
+  'read:training': 'Read training requirements and completion status',
 } as const;
 
-export type ApiScope = keyof typeof API_SCOPES;
+export type ApiScope = PackageScope | keyof typeof SCOPES_NOT_IN_PACKAGE;
 
-/**
- * Check if a permission scope is valid.
- *
- * @param scope - The scope to validate
- * @returns true if valid scope
- */
+/** True for a scope name Helios knows (the package's, or one listed above). */
 export function isValidScope(scope: string): scope is ApiScope {
-  return scope in API_SCOPES;
+  return isPackageScope(scope) || scope in SCOPES_NOT_IN_PACKAGE;
 }
 
 /**
- * Check if a key's permissions include a required scope.
- *
- * @param permissions - The key's permission array
- * @param requiredScope - The scope needed for the operation
- * @returns true if permission is granted
+ * True if a key's permissions grant the required scope, directly or through
+ * `admin:full`. The wildcard is resolved by the package's hasScope only.
  */
 export function hasPermission(permissions: string[], requiredScope: ApiScope): boolean {
-  // admin:full grants all permissions
-  if (permissions.includes('admin:full')) {
-    return true;
-  }
-  return permissions.includes(requiredScope);
-}
-
-/**
- * Expand permissions array, resolving admin:full to all scopes.
- *
- * @param permissions - The key's permission array
- * @returns Expanded list of effective permissions
- */
-export function expandPermissions(permissions: string[]): ApiScope[] {
-  if (permissions.includes('admin:full')) {
-    return Object.keys(API_SCOPES) as ApiScope[];
-  }
-  return permissions.filter(isValidScope) as ApiScope[];
+  // hasScope compares strings; the cast lets the listed Helios-only scopes
+  // through the same check (and the same wildcard) as the package's own.
+  return hasScope(permissions as PackageScope[], requiredScope as PackageScope);
 }

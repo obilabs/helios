@@ -59,7 +59,7 @@ router.use(requireAdmin);
  *                 type: array
  *                 items:
  *                   type: string
- *                 example: ["read:users", "write:users"]
+ *                 example: ["users:read", "users:write"]
  *               expiresInDays:
  *                 type: integer
  *                 example: 90

@@ -255,7 +255,7 @@ const ACCESS_CASES: AccessCase[] = [
   { label: 'session, super_admin', session: 'super_admin', key: null, off: 'forwarded', on: 'forwarded' },
   { label: 'session, manager', session: 'manager', key: null, off: 'admin-required', on: 'admin-required' },
   { label: 'session, user', session: 'user', key: null, off: 'admin-required', on: 'admin-required' },
-  { label: 'key with admin', session: null, key: ['admin'], off: 'forwarded', on: 'forwarded' },
+  { label: 'key with admin:full', session: null, key: ['admin:full'], off: 'forwarded', on: 'forwarded' },
   {
     // The relay's own vocabulary: the key's permissions are its ceiling.
     label: 'key without admin, issued the matching relay pattern',
@@ -267,9 +267,9 @@ const ACCESS_CASES: AccessCase[] = [
   {
     // What Settings > Advanced issues today. Not a relay pattern, so the
     // relay's ceiling refuses it even with an allow rule in place.
-    label: 'key without admin, issued read:users',
+    label: 'key without admin, issued users:read',
     session: null,
-    key: ['read:users'],
+    key: ['users:read'],
     off: 'admin-required',
     on: 'relay-denied',
   },
@@ -364,7 +364,7 @@ describe('Google proxy: the refusal does not depend on the audit write', () => {
 
   it('answers 500, forwarding nothing, when the enforcement state cannot be read', async () => {
     mockIsEnabled.mockRejectedValue(new Error('flags unavailable'));
-    const res = await request(buildApp(['read:users'])).get(USERS);
+    const res = await request(buildApp(['users:read'])).get(USERS);
     expect(res.status).toBe(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
     expect(upstreamCalls()).toBe(0);
@@ -418,9 +418,10 @@ describe.each([
     ['session, admin', 'admin', null, 'past-gate'],
     ['session, manager', 'manager', null, 'refused'],
     ['session, user', 'user', null, 'refused'],
-    ['key with admin', null, ['admin'], 'past-gate'],
+    ['key with admin:full', null, ['admin:full'], 'past-gate'],
+    ['key with a bare "admin", which is not a scope', null, ['admin'], 'refused'],
     ['key without admin', null, ['admin.directory.users:GET'], 'refused'],
-    ['key issued read:users', null, ['read:users'], 'refused'],
+    ['key issued users:read', null, ['users:read'], 'refused'],
   ];
 
   it.each(cases)('%s', async (_label, session, key, expected) => {
