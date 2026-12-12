@@ -11,8 +11,7 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { sendEmail } from './email-delivery.service.js';
-import { enqueueEmail, registerEmailIntent } from './email-queue.service.js';
-import { dedupeKey } from '../lib/email-queue-policy.js';
+import { dedupeKey, enqueueEmail, registerEmailIntent } from './email-queue.service.js';
 
 /** The queue purpose of every lifecycle notification. */
 export const LIFECYCLE_NOTIFICATION_PURPOSE = 'lifecycle_notification';

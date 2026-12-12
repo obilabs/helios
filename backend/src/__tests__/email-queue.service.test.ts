@@ -165,7 +165,7 @@ jest.unstable_mockModule('pg-boss', () => ({ PgBoss: class {} }));
 
 const queue = await import('../services/email-queue.service.js');
 const { PasswordSetupService } = await import('../services/password-setup.service.js');
-const { PRIORITY_CONFIG } = await import('../lib/email-queue-policy.js');
+const { PRIORITY_CONFIG } = await import('@obilabs/email');
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const USER = '33333333-3333-4333-8333-333333333333';

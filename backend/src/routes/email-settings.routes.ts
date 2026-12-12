@@ -31,8 +31,9 @@ import {
   getQueueOverview,
   retryQueuedEmail,
   setQueueControls,
+  MAX_RATE_PER_MINUTE,
+  MIN_RATE_PER_MINUTE,
 } from '../services/email-queue.service.js';
-import { MAX_RATE_PER_MINUTE, MIN_RATE_PER_MINUTE } from '../lib/email-queue-policy.js';
 import { securityAudit } from '../services/security-audit.service.js';
 import { successResponse, errorResponse, validationErrorResponse } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
