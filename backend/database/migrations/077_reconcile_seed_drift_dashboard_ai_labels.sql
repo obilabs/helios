@@ -6,7 +6,6 @@
 -- (found 2026-09-07 during the Google Workspace end-to-end UI run):
 --   dashboard widgets  -> column "widget_id" does not exist
 --   AI config          -> column "mcp_tools" does not exist
---   labels             -> function get_available_entities(uuid) does not exist
 -- Additive and idempotent. Nothing renamed or dropped.
 
 -- user_dashboard_widgets: the seed calls the column widget_type; the code
@@ -40,38 +39,3 @@ BEGIN
 END $$;
 UPDATE ai_config SET ai_role = 'viewer' WHERE ai_role IS NULL;
 
--- labels: archived 055 (uses modules.slug, not the never-existing available_modules)
-CREATE OR REPLACE FUNCTION public.get_available_entities(org_id uuid)
- RETURNS TABLE(canonical_name character varying, provided_by character varying[])
- LANGUAGE plpgsql
-AS $function$
-BEGIN
-  RETURN QUERY
-  WITH enabled_modules AS (
-    SELECT m.slug as module_key
-    FROM organization_modules om
-    JOIN modules m ON m.id = om.module_id
-    WHERE om.organization_id = org_id AND om.is_enabled = true
-  ),
-  core_entities AS (
-    SELECT DISTINCT
-      mep.entity_canonical_name,
-      ARRAY['core']::VARCHAR[] as providers
-    FROM module_entity_providers mep
-    WHERE mep.module_key = 'core'
-  ),
-  module_entities AS (
-    SELECT
-      mep.entity_canonical_name,
-      array_agg(mep.module_key) as providers
-    FROM module_entity_providers mep
-    WHERE mep.module_key IN (SELECT module_key FROM enabled_modules)
-    GROUP BY mep.entity_canonical_name
-  )
-  SELECT
-    COALESCE(c.entity_canonical_name, m.entity_canonical_name) as canonical_name,
-    COALESCE(c.providers, ARRAY[]::VARCHAR[]) || COALESCE(m.providers, ARRAY[]::VARCHAR[]) as provided_by
-  FROM core_entities c
-  FULL OUTER JOIN module_entities m ON c.entity_canonical_name = m.entity_canonical_name;
-END;
-$function$;
