@@ -21,7 +21,6 @@ import { Users } from './pages/Users'
 import { Groups } from './pages/Groups'
 import { OrgUnits } from './pages/OrgUnits'
 import OrgChart from './pages/OrgChart'
-import { AssetManagement } from './pages/AssetManagement'
 import { Workspaces } from './pages/Workspaces'
 import SecurityEvents from './pages/SecurityEvents'
 import { OAuthApps } from './pages/OAuthApps'
@@ -44,7 +43,7 @@ import OffboardingTemplateEditor from './components/lifecycle/OffboardingTemplat
 // Lazy-loaded large page components for better initial bundle size
 const DeveloperConsole = lazy(() => import('./pages/DeveloperConsole').then(m => ({ default: m.DeveloperConsole })))
 const AddUser = lazy(() => import('./pages/AddUser').then(m => ({ default: m.AddUser })))
-const FilesAssets = lazy(() => import('./pages/FilesAssets').then(m => ({ default: m.FilesAssets })))
+const MediaFiles = lazy(() => import('./pages/MediaFiles').then(m => ({ default: m.MediaFiles })))
 const Signatures = lazy(() => import('./pages/Signatures'))
 const NewUserOnboarding = lazy(() => import('./pages/NewUserOnboarding'))
 const UserOffboarding = lazy(() => import('./pages/UserOffboarding'))
@@ -1553,13 +1552,9 @@ function AppContent() {
             <OrgChart />
           )}
 
-          {currentPage === 'assets' && (
-            <AssetManagement organizationId={config?.organizationId || ''} />
-          )}
-
-          {currentPage === 'files-assets' && (
+          {currentPage === 'media-files' && (
             <Suspense fallback={<PageLoader />}>
-              <FilesAssets organizationId={config?.organizationId || ''} />
+              <MediaFiles organizationId={config?.organizationId || ''} />
             </Suspense>
           )}
 

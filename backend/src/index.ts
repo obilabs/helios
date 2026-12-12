@@ -81,7 +81,7 @@ import microsoftTransparentProxyRouter from './middleware/microsoft-transparent-
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger.js';
 import assetProxyRoutes from './routes/asset-proxy.routes.js';
-import assetsRoutes from './routes/assets.routes.js';
+import mediaFilesRoutes from './routes/media-files.routes.js';
 import lifecycleRoutes from './routes/lifecycle.routes.js';
 import trainingRoutes from './routes/training.routes.js';
 import trainingContractRoutes from './routes/training-contract.routes.js';
@@ -713,8 +713,8 @@ apiRouter.use('/group-scenarios', groupScenariosRoutes);
 apiRouter.use('/microsoft', microsoftRoutes);
 apiRouter.use('/modules', modulesRoutes);
 
-// Assets & Lifecycle
-apiRouter.use('/assets', assetsRoutes);
+// Media files & Lifecycle
+apiRouter.use('/media-files', mediaFilesRoutes);
 apiRouter.use('/lifecycle', lifecycleRoutes);
 // Training contract v1 (Phase 02 bone). Mounted BEFORE the local training routes so
 // /training/v1/* is not swallowed by a :param route on the content player. Inert until

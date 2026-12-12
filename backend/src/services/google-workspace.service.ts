@@ -292,7 +292,7 @@ export class GoogleWorkspaceService {
    * skipped, and Settings > Modules stayed on "Disabled" even though credentials
    * were saved and the initial sync ran. Every read path
    * (google-workspace.routes.ts module-status/disable, modules.routes.ts,
-   * assets.routes.ts) uses the underscore slug, so that is the canonical value.
+   * media-files.routes.ts) uses the underscore slug, so that is the canonical value.
    */
   async markModuleEnabled(
     organizationId: string,

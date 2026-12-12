@@ -25,12 +25,12 @@ const CATEGORY_LABELS: Record<string, string> = {
   lifecycle: 'Lifecycle & automation',
   security: 'Security',
   insights: 'Insights',
-  assets: 'Assets',
+  media: 'Media',
   employee: 'Employee view',
   platform: 'Platform',
 };
 
-const CATEGORY_ORDER = ['directory', 'signatures', 'lifecycle', 'security', 'employee', 'platform', 'insights', 'assets'];
+const CATEGORY_ORDER = ['directory', 'signatures', 'lifecycle', 'security', 'employee', 'platform', 'insights', 'media'];
 
 /**
  * Features this installation has switched on. Flags and their maturity are

@@ -60,28 +60,6 @@ COMMIT;
 
 BEGIN;
 
--- user_signatures — source: database/archived_migrations/009c_create_remaining_tables.sql
--- The signatures list query does `(SELECT COUNT(*) FROM user_signatures us
--- WHERE us.current_template_id = st.id) as usage_count`, so a missing table
--- 42P01s the whole endpoint.
-CREATE TABLE IF NOT EXISTS public.user_signatures (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES organization_users(id) ON DELETE CASCADE,
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  current_template_id UUID REFERENCES signature_templates(id),
-  deployment_status VARCHAR(50),
-  last_deployed_at TIMESTAMP,
-  deployment_error TEXT,
-  google_workspace_signature_id VARCHAR(255),
-  microsoft_365_signature_id VARCHAR(255),
-  allow_user_selection BOOLEAN DEFAULT true,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_user_signatures_user ON public.user_signatures(user_id);
-CREATE INDEX IF NOT EXISTS idx_user_signatures_org ON public.user_signatures(organization_id);
-CREATE INDEX IF NOT EXISTS idx_user_signatures_template ON public.user_signatures(current_template_id);
-
 -- security_events — source: database/archived_migrations/022_create_security_events.sql
 -- The list query selects all of these; six were absent.
 ALTER TABLE public.security_events

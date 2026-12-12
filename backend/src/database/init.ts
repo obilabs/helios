@@ -64,7 +64,7 @@ export class DatabaseInitializer {
         'organization_settings',
         'modules',
         'organization_modules',
-        'user_sessions',
+        'auth_sessions',
         'audit_logs'
       ];
 

@@ -27,7 +27,7 @@ const router = Router();
 /**
  * @openapi
  * tags:
- *   - name: Assets
+ *   - name: Media Files
  *     description: Media asset management for signatures and other images
  *
  * components:
@@ -135,11 +135,11 @@ function getPublicUrl(accessToken: string, filename?: string): string {
 
 /**
  * @openapi
- * /api/v1/assets:
+ * /api/v1/media-files:
  *   get:
  *     summary: List media assets
  *     description: List assets with optional filters by folder, category, or search term.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     parameters:
@@ -285,11 +285,11 @@ router.get('/', async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/assets/{id}:
+ * /api/v1/media-files/{id}:
  *   get:
  *     summary: Get asset by ID
  *     description: Retrieve a single media asset by its ID.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     parameters:
@@ -371,11 +371,11 @@ router.get('/:id', async (req: Request, res: Response, next) => {
 
 /**
  * @openapi
- * /api/v1/assets:
+ * /api/v1/media-files:
  *   post:
  *     summary: Register a new asset
  *     description: Register an existing storage file as a media asset.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     requestBody:
@@ -504,11 +504,11 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/assets/{id}:
+ * /api/v1/media-files/{id}:
  *   put:
  *     summary: Update asset metadata
  *     description: Update name, folder, or category of an asset.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     parameters:
@@ -638,11 +638,11 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response, next) => {
 
 /**
  * @openapi
- * /api/v1/assets/{id}:
+ * /api/v1/media-files/{id}:
  *   delete:
  *     summary: Delete an asset
  *     description: Delete a media asset. Optionally delete the underlying file from storage.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     parameters:
@@ -735,11 +735,11 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response, next) =>
 
 /**
  * @openapi
- * /api/v1/assets/upload:
+ * /api/v1/media-files/upload:
  *   post:
  *     summary: Upload a new asset
  *     description: Upload a new file and register it as a media asset.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     requestBody:
@@ -910,11 +910,11 @@ router.post('/upload', requireAdmin, upload.single('file'), async (req: Request,
 
 /**
  * @openapi
- * /api/v1/assets/folders:
+ * /api/v1/media-files/folders:
  *   get:
  *     summary: Get folder tree
  *     description: Get the hierarchical folder tree for asset organization.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     responses:
@@ -989,11 +989,11 @@ router.get('/folders', async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/assets/folders:
+ * /api/v1/media-files/folders:
  *   post:
  *     summary: Create a new folder
  *     description: Create a new folder in the asset folder hierarchy.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     requestBody:
@@ -1115,11 +1115,11 @@ router.post('/folders', requireAdmin, async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/assets/folders/{id}:
+ * /api/v1/media-files/folders/{id}:
  *   delete:
  *     summary: Delete a folder
  *     description: Delete an asset folder. The folder must be empty (no subfolders or assets).
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     parameters:
@@ -1199,11 +1199,11 @@ router.delete('/folders/:id', requireAdmin, async (req: Request, res: Response) 
 
 /**
  * @openapi
- * /api/v1/assets/settings:
+ * /api/v1/media-files/settings:
  *   get:
  *     summary: Get asset storage settings
  *     description: Get the current storage settings for media assets.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     responses:
@@ -1276,11 +1276,11 @@ router.get('/settings', async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/assets/settings:
+ * /api/v1/media-files/settings:
  *   put:
  *     summary: Update asset storage settings
  *     description: Update storage settings for media assets.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     requestBody:
@@ -1333,11 +1333,11 @@ router.put('/settings', requireAdmin, async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/assets/status:
+ * /api/v1/media-files/status:
  *   get:
  *     summary: Get asset storage status
  *     description: Get the setup status for asset storage including Google Workspace integration.
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     responses:
@@ -1425,11 +1425,11 @@ router.get('/status', async (req: Request, res: Response) => {
 
 /**
  * @openapi
- * /api/v1/assets/setup:
+ * /api/v1/media-files/setup:
  *   post:
  *     summary: Initialize asset storage
  *     description: Set up asset storage backend (create Shared Drive, folders, etc.).
- *     tags: [Assets]
+ *     tags: [Media Files]
  *     security:
  *       - BearerAuth: []
  *     requestBody:

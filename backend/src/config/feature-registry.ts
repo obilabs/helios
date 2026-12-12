@@ -92,12 +92,11 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   { key: 'security.licenses', name: 'Licenses', description: 'License inventory (Microsoft 365-heavy)', category: 'security', maturity: 'preview' },
   { key: 'api_relay', name: 'API Relay Authorization', description: 'Enforce deny-by-default authorization rules on the transparent Google API proxy. When disabled, no rules apply and the proxy forwards requests for administrators only.', category: 'security', maturity: 'stable', operational: true, defaultEnabled: false },
 
-  // ── Insights & assets ──────────────────────────────────────────────────────
+  // ── Insights & media ───────────────────────────────────────────────────────
   { key: 'insights.hr_dashboard', name: 'HR Dashboard', description: 'HR lifecycle dashboard', category: 'insights', maturity: 'experimental' },
   { key: 'insights.manager_dashboard', name: 'Manager Dashboard', description: 'Manager lifecycle dashboard', category: 'insights', maturity: 'experimental' },
   { key: 'insights.lifecycle_analytics', name: 'Lifecycle Analytics', description: 'Lifecycle analytics', category: 'insights', maturity: 'experimental' },
-  { key: 'assets.it_assets', name: 'IT Assets', description: 'IT asset management', category: 'assets', maturity: 'experimental' },
-  { key: 'assets.media_files', name: 'Media Files', description: 'Media file library', category: 'assets', maturity: 'experimental' },
+  { key: 'media.files', name: 'Media Files', description: 'Images and files used in signatures', category: 'media', maturity: 'experimental' },
 
   // ── Employee view ──────────────────────────────────────────────────────────
   { key: 'employee_view', name: 'Employee view', description: 'Employee-facing portal (people directory, my team, my groups) and the admin/employee view switcher', category: 'employee', maturity: 'preview' },
