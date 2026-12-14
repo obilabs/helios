@@ -5,7 +5,7 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import request from 'supertest';
 import express, { Express, Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import { sessionCookie, sessionFromHeaders } from './helpers/session-cookie.js';
 
 // Every signed-in request asks whether the person may still have a session
 // (account-state-gate.test.ts pins that); here everyone is an active person.
@@ -16,6 +16,9 @@ jest.unstable_mockModule('../database/connection.js', () => ({
     })),
   },
 }));
+
+// A session is the cookie from helpers/session-cookie.ts.
+jest.unstable_mockModule('../lib/auth.js', () => ({ auth: { api: { getSession: sessionFromHeaders } } }));
 
 // The actual middleware (not mocked for these tests)
 const { requireAuth, requireAdmin, requireEmployee } = await import('../middleware/auth.js');
@@ -30,26 +33,15 @@ jest.mock('../utils/logger', () => ({
   },
 }));
 
-import { getJwtSecret } from '../config/secrets.js';
-
-const JWT_SECRET = getJwtSecret();
-
-/**
- * Generate a test JWT token
- */
-function generateToken(payload: {
+/** The session cookie of a signed-in person. */
+function sessionFor(payload: {
   userId: string;
   email: string;
   role: string;
   organizationId: string;
   isExternalAdmin?: boolean;
-  type?: string;
 }) {
-  return jwt.sign(
-    { ...payload, type: payload.type || 'access' },
-    JWT_SECRET,
-    { expiresIn: '1h' }
-  );
+  return sessionCookie(payload);
 }
 
 describe('Route Guards', () => {
@@ -102,7 +94,7 @@ describe('Route Guards', () => {
       });
     });
 
-    it('should reject requests without Authorization header', async () => {
+    it('should reject requests without a session', async () => {
       const response = await request(app)
         .get('/api/test/auth')
         .expect(401);
@@ -111,10 +103,10 @@ describe('Route Guards', () => {
       expect(response.body.error).toBe('Authentication required');
     });
 
-    it('should reject requests with invalid token', async () => {
+    it('should reject requests with an empty session cookie', async () => {
       const response = await request(app)
         .get('/api/test/auth')
-        .set('Authorization', 'Bearer invalid-token')
+        .set('Cookie', 'helios.session_token=')
         .expect(401);
 
       expect(response.body.success).toBe(false);
@@ -125,11 +117,11 @@ describe('Route Guards', () => {
     });
 
     it('should accept valid token and attach user to request', async () => {
-      const token = generateToken(internalAdmin);
+      const token = sessionFor(internalAdmin);
 
       const response = await request(app)
         .get('/api/test/auth')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -140,11 +132,11 @@ describe('Route Guards', () => {
     });
 
     it('should set isEmployee=false for external admin', async () => {
-      const token = generateToken(externalAdmin);
+      const token = sessionFor(externalAdmin);
 
       const response = await request(app)
         .get('/api/test/auth')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -153,11 +145,11 @@ describe('Route Guards', () => {
     });
 
     it('should set isAdmin=false for regular user', async () => {
-      const token = generateToken(regularUser);
+      const token = sessionFor(regularUser);
 
       const response = await request(app)
         .get('/api/test/auth')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -178,11 +170,11 @@ describe('Route Guards', () => {
     });
 
     it('should allow internal admin access', async () => {
-      const token = generateToken(internalAdmin);
+      const token = sessionFor(internalAdmin);
 
       const response = await request(app)
         .get('/api/test/admin')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -190,11 +182,11 @@ describe('Route Guards', () => {
     });
 
     it('should allow external admin access', async () => {
-      const token = generateToken(externalAdmin);
+      const token = sessionFor(externalAdmin);
 
       const response = await request(app)
         .get('/api/test/admin')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -202,11 +194,11 @@ describe('Route Guards', () => {
     });
 
     it('should deny regular user access', async () => {
-      const token = generateToken(regularUser);
+      const token = sessionFor(regularUser);
 
       const response = await request(app)
         .get('/api/test/admin')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(403);
 
       expect(response.body.success).toBe(false);
@@ -235,11 +227,11 @@ describe('Route Guards', () => {
     });
 
     it('should allow internal admin access (internal admins are employees)', async () => {
-      const token = generateToken(internalAdmin);
+      const token = sessionFor(internalAdmin);
 
       const response = await request(app)
         .get('/api/test/employee')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -247,11 +239,11 @@ describe('Route Guards', () => {
     });
 
     it('should allow regular user access (regular users are employees)', async () => {
-      const token = generateToken(regularUser);
+      const token = sessionFor(regularUser);
 
       const response = await request(app)
         .get('/api/test/employee')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -259,11 +251,11 @@ describe('Route Guards', () => {
     });
 
     it('should deny external admin access (external admins are NOT employees)', async () => {
-      const token = generateToken(externalAdmin);
+      const token = sessionFor(externalAdmin);
 
       const response = await request(app)
         .get('/api/test/employee')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(403);
 
       expect(response.body.success).toBe(false);
@@ -299,143 +291,105 @@ describe('Route Guards', () => {
     });
 
     it('internal admin can access both admin and employee routes', async () => {
-      const token = generateToken(internalAdmin);
+      const token = sessionFor(internalAdmin);
 
       // Can access admin route
       let response = await request(app)
         .get('/api/admin/users')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('admin-users');
 
       // Can access employee route
       response = await request(app)
         .get('/api/people')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('people');
 
       // Can access my-profile route
       response = await request(app)
         .get('/api/me/profile')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('my-profile');
     });
 
     it('external admin can access admin routes but NOT employee routes', async () => {
-      const token = generateToken(externalAdmin);
+      const token = sessionFor(externalAdmin);
 
       // Can access admin route
       let response = await request(app)
         .get('/api/admin/users')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('admin-users');
 
       // CANNOT access employee route (People Directory)
       response = await request(app)
         .get('/api/people')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(403);
       expect(response.body.success).toBe(false);
 
       // CANNOT access my-profile route
       response = await request(app)
         .get('/api/me/profile')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(403);
       expect(response.body.success).toBe(false);
     });
 
     it('regular user can access employee routes but NOT admin routes', async () => {
-      const token = generateToken(regularUser);
+      const token = sessionFor(regularUser);
 
       // CANNOT access admin route
       let response = await request(app)
         .get('/api/admin/users')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(403);
       expect(response.body.success).toBe(false);
 
       // Can access employee route (People Directory)
       response = await request(app)
         .get('/api/people')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('people');
 
       // Can access my-profile route
       response = await request(app)
         .get('/api/me/profile')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('my-profile');
     });
   });
 
-  describe('Token edge cases', () => {
+  describe('Session edge cases', () => {
     beforeEach(() => {
       app.get('/api/test', requireAuth, (req: Request, res: Response) => {
         res.json({ success: true });
       });
     });
 
-    it('should reject token with wrong type (refresh instead of access)', async () => {
-      const token = generateToken({ ...internalAdmin, type: 'refresh' });
-
-      const response = await request(app)
-        .get('/api/test')
-        .set('Authorization', `Bearer ${token}`)
-        .expect(401);
-
-      expect(response.body.success).toBe(false);
+    it('an Authorization header is not a sign-in, whatever its scheme', async () => {
+      for (const header of ['Bearer anything', 'Basic abc', 'anything']) {
+        const response = await request(app).get('/api/test').set('Authorization', header).expect(401);
+        expect(response.body.success).toBe(false);
+      }
     });
 
-    it('should reject malformed Authorization header', async () => {
-      const token = generateToken(internalAdmin);
-
-      // Missing "Bearer " prefix
-      let response = await request(app)
-        .get('/api/test')
-        .set('Authorization', token)
-        .expect(401);
-      expect(response.body.success).toBe(false);
-
-      // Wrong scheme
-      response = await request(app)
-        .get('/api/test')
-        .set('Authorization', `Basic ${token}`)
-        .expect(401);
-      expect(response.body.success).toBe(false);
-    });
-
-    it('should handle legacy tokens without isExternalAdmin (default to false)', async () => {
-      // Generate token without isExternalAdmin field
-      const legacyPayload = {
-        userId: 'legacy-user-id',
-        email: 'legacy@example.com',
-        role: 'admin',
-        organizationId: testOrgId,
-        type: 'access',
-        // Note: no isExternalAdmin field
-      };
-      const token = jwt.sign(legacyPayload, JWT_SECRET, { expiresIn: '1h' });
-
-      // Set up employee route
+    it('a session without isExternalAdmin counts as an employee', async () => {
       app.get('/api/legacy-test', requireAuth, requireEmployee, (req: Request, res: Response) => {
-        res.json({
-          success: true,
-          isEmployee: req.user?.isEmployee,
-        });
+        res.json({ success: true, isEmployee: req.user?.isEmployee });
       });
 
       const response = await request(app)
         .get('/api/legacy-test')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', sessionFor({ userId: 'legacy-user-id', email: 'legacy@example.com', role: 'admin', organizationId: testOrgId }))
         .expect(200);
 
-      // Should default to isEmployee=true when isExternalAdmin is not set
       expect(response.body.success).toBe(true);
       expect(response.body.isEmployee).toBe(true);
     });

@@ -43,7 +43,7 @@ const upload = multer({
  *     description: Get the current user's full profile for viewing and editing.
  *     tags: [My Profile]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: User profile
@@ -236,7 +236,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
  *     description: Update the current user's profile information.
  *     tags: [My Profile]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -839,7 +839,7 @@ router.put('/privacy', async (req: express.Request, res: express.Response) => {
  *     description: Get the current user's team - manager, peers (same manager), and direct reports.
  *     tags: [My Profile]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Team information
@@ -1117,7 +1117,7 @@ router.delete('/media/:type', async (req: express.Request, res: express.Response
  *     description: Get the user's current view preference (admin vs user view).
  *     tags: [My Profile]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: View preference
@@ -1177,7 +1177,7 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
  *     description: Set the user's view preference (admin vs user view).
  *     tags: [My Profile]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1288,7 +1288,7 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
  *     description: Get the groups that the current user belongs to.
  *     tags: [My Profile]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: User's groups

@@ -53,7 +53,7 @@ router.use(authenticateToken);
  *       Groups can be static (manual membership) or dynamic (rule-based).
  *     tags: [Groups]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of access groups
@@ -122,7 +122,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response): Promise<void>
  *       Get detailed information about a specific access group including its members.
  *     tags: [Groups]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -227,7 +227,7 @@ router.get('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
  *     description: Update the name, description, or email of an access group.
  *     tags: [Groups]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -390,7 +390,7 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
  *     description: Soft-delete an access group by setting is_active to false.
  *     tags: [Groups]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -502,7 +502,7 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise
  *     description: Create a new manual access group (not synced from external platform).
  *     tags: [Groups]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

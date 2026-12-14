@@ -14,7 +14,7 @@ const router = Router();
  *     description: Get all cost centers for the organization.
  *     tags: [Cost Centers]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of cost centers
@@ -148,7 +148,7 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
  *     description: Create a new cost center.
  *     tags: [Cost Centers]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

@@ -100,7 +100,7 @@ function relayConfigBody(config: RelayConfig, featureFlagEnabled: boolean) {
  *       request is refused) or `enforcing` (both on; only requests that match
  *       an allow rule pass). Admin only.
  *     tags: [API Relay]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Relay config }
  *       401: { $ref: '#/components/responses/Unauthorized' }
@@ -134,7 +134,7 @@ router.get('/config', requireAuth, requireAdmin, async (req: Request, res: Respo
  *       (`feature_flag_enabled`) so the whole gate is operable from one panel.
  *       Any omitted field is left unchanged. Admin only.
  *     tags: [API Relay]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Updated relay config }
  *       400: { $ref: '#/components/responses/ValidationError' }
@@ -194,7 +194,7 @@ router.put('/config', requireAuth, requireAdmin, async (req: Request, res: Respo
  *   get:
  *     summary: List the organization's relay rules
  *     tags: [API Relay]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Array of relay rules }
  *       401: { $ref: '#/components/responses/Unauthorized' }
@@ -224,7 +224,7 @@ router.get('/rules', requireAuth, requireAdmin, async (req: Request, res: Respon
  *       optional expiry, privileged-subject opt-in, and OU scoping. Deny rules
  *       are org-wide and beat any allow. Admin only.
  *     tags: [API Relay]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       201: { description: Created rule }
  *       400: { $ref: '#/components/responses/ValidationError' }
@@ -320,7 +320,7 @@ router.post('/rules', requireAuth, requireAdmin, async (req: Request, res: Respo
  *   delete:
  *     summary: Delete a relay rule
  *     tags: [API Relay]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     parameters:
  *       - in: path
  *         name: id

@@ -57,7 +57,7 @@ router.use(authenticateToken);
  *     summary: List onboarding templates
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: isActive
@@ -99,7 +99,7 @@ router.get('/onboarding-templates', async (req: Request, res: Response) => {
  *     summary: Get onboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -134,7 +134,7 @@ router.get('/onboarding-templates/:id', async (req: Request, res: Response) => {
  *     summary: Create onboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -172,7 +172,7 @@ router.post('/onboarding-templates', requireAdmin, async (req: Request, res: Res
  *     summary: Update onboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -207,7 +207,7 @@ router.put('/onboarding-templates/:id', requireAdmin, async (req: Request, res: 
  *     summary: Delete onboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -246,7 +246,7 @@ router.delete('/onboarding-templates/:id', requireAdmin, async (req: Request, re
  *     summary: List offboarding templates
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: isActive
@@ -283,7 +283,7 @@ router.get('/offboarding-templates', async (req: Request, res: Response) => {
  *     summary: Get offboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -318,7 +318,7 @@ router.get('/offboarding-templates/:id', async (req: Request, res: Response) => 
  *     summary: Create offboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       201:
  *         description: Template created
@@ -350,7 +350,7 @@ router.post('/offboarding-templates', requireAdmin, async (req: Request, res: Re
  *     summary: Update offboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -385,7 +385,7 @@ router.put('/offboarding-templates/:id', requireAdmin, async (req: Request, res:
  *     summary: Delete offboarding template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -425,7 +425,7 @@ router.delete('/offboarding-templates/:id', requireAdmin, async (req: Request, r
  *     description: Onboard a new user immediately or schedule for later.
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -591,7 +591,7 @@ router.post('/onboard', requireAdmin, async (req: Request, res: Response) => {
  *     description: Offboard a user immediately or schedule for later.
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -754,7 +754,7 @@ router.post('/offboard', requireAdmin, async (req: Request, res: Response) => {
  *     summary: List scheduled actions
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: status
@@ -805,7 +805,7 @@ router.get('/scheduled-actions', requireAdmin, async (req: Request, res: Respons
  *     summary: Get actions pending approval
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Actions pending approval
@@ -833,7 +833,7 @@ router.get('/scheduled-actions/pending-approval', requireAdmin, async (req: Requ
  *     summary: Get scheduled action
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -868,7 +868,7 @@ router.get('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Res
  *     summary: Update scheduled action
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -903,7 +903,7 @@ router.put('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Res
  *     summary: Approve scheduled action
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -945,7 +945,7 @@ router.post('/scheduled-actions/:id/approve', requireAdmin, async (req: Request,
  *     summary: Reject scheduled action
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1004,7 +1004,7 @@ router.post('/scheduled-actions/:id/reject', requireAdmin, async (req: Request, 
  *     summary: Cancel scheduled action
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1050,7 +1050,7 @@ router.delete('/scheduled-actions/:id', requireAdmin, async (req: Request, res: 
  *     summary: Get lifecycle logs
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: userId
@@ -1114,7 +1114,7 @@ router.get('/logs', requireAdmin, async (req: Request, res: Response) => {
  *     summary: Get recent errors
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: limit
@@ -1152,7 +1152,7 @@ router.get('/logs/errors', requireAdmin, async (req: Request, res: Response) => 
  *     summary: Get action summary
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1191,7 +1191,7 @@ router.get('/actions/:id/summary', requireAdmin, async (req: Request, res: Respo
  *     summary: List lifecycle requests
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: status
@@ -1244,7 +1244,7 @@ router.get('/requests', async (req: Request, res: Response) => {
  *     summary: Get request counts by status
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Request counts
@@ -1272,7 +1272,7 @@ router.get('/requests/counts', async (req: Request, res: Response) => {
  *     summary: Create a lifecycle request
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1367,7 +1367,7 @@ router.post('/requests', async (req: Request, res: Response) => {
  *     summary: Get a lifecycle request
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1413,7 +1413,7 @@ router.get('/requests/:id', async (req: Request, res: Response) => {
  *     summary: Update a lifecycle request
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1457,7 +1457,7 @@ router.patch('/requests/:id', requireAdmin, async (req: Request, res: Response) 
  *     summary: Approve a lifecycle request
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1509,7 +1509,7 @@ router.post('/requests/:id/approve', requireAdmin, async (req: Request, res: Res
  *     summary: Reject a lifecycle request
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1566,7 +1566,7 @@ router.post('/requests/:id/reject', requireAdmin, async (req: Request, res: Resp
  *     summary: Cancel a lifecycle request
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1616,7 +1616,7 @@ router.delete('/requests/:id', requireAdmin, async (req: Request, res: Response)
  *     summary: List lifecycle tasks
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: request_id
@@ -1687,7 +1687,7 @@ router.get('/tasks', async (req: Request, res: Response) => {
  *     summary: Get my assigned tasks
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: My tasks
@@ -1722,7 +1722,7 @@ router.get('/tasks/my', async (req: Request, res: Response) => {
  *     summary: Get task counts
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Task counts
@@ -1755,7 +1755,7 @@ router.get('/tasks/counts', async (req: Request, res: Response) => {
  *     summary: Get overdue tasks
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Overdue tasks
@@ -1783,7 +1783,7 @@ router.get('/tasks/overdue', async (req: Request, res: Response) => {
  *     summary: Get a lifecycle task
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1823,7 +1823,7 @@ router.get('/tasks/:id', async (req: Request, res: Response) => {
  *     summary: Complete a lifecycle task
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1880,7 +1880,7 @@ router.post('/tasks/:id/complete', async (req: Request, res: Response) => {
  *     summary: Skip a lifecycle task
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1937,7 +1937,7 @@ router.post('/tasks/:id/skip', async (req: Request, res: Response) => {
  *     summary: Mark task as in progress
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1981,7 +1981,7 @@ router.post('/tasks/:id/start', async (req: Request, res: Response) => {
  *     summary: Get HR dashboard metrics
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Dashboard metrics
@@ -2038,7 +2038,7 @@ router.get('/dashboard/metrics', requireAdmin, async (req: Request, res: Respons
  *     summary: Get active onboardings for dashboard
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Active onboardings with progress
@@ -2102,7 +2102,7 @@ router.get('/dashboard/active-onboardings', requireAdmin, async (req: Request, r
  *     summary: Get items requiring attention
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Attention items
@@ -2180,7 +2180,7 @@ router.get('/dashboard/attention', requireAdmin, async (req: Request, res: Respo
  *     summary: Get manager dashboard data
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Manager dashboard data
@@ -2293,7 +2293,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
  *     summary: Get team onboardings for manager
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Team onboardings with progress
@@ -2361,7 +2361,7 @@ router.get('/dashboard/team-onboardings', async (req: Request, res: Response) =>
  *     summary: Get lifecycle dashboard data
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Dashboard data
@@ -2408,7 +2408,7 @@ router.get('/dashboard', async (req: Request, res: Response) => {
  *     summary: Preview tasks that would be generated from a template
  *     tags: [Lifecycle]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

@@ -33,7 +33,7 @@ interface LicenseInfo {
  *       (Google Workspace and Microsoft 365). Includes usage information.
  *     tags: [Licenses]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of available licenses
@@ -254,7 +254,7 @@ router.get('/', requireAdmin, authenticateToken, async (req: Request, res: Respo
  *     description: Get detailed information about a specific license.
  *     tags: [Licenses]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -365,7 +365,7 @@ router.get('/:id', requireAdmin, authenticateToken, async (req: Request, res: Re
  *     description: Lists all users who have a specific license assigned.
  *     tags: [Licenses]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: productId

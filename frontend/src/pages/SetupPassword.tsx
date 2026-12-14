@@ -135,7 +135,6 @@ export function SetupPassword() {
       }
       localStorage.removeItem('helios_user');
       localStorage.removeItem('helios_organization');
-      localStorage.removeItem('helios_token');
 
       window.location.href = data.data?.googlePasswordSet ? '/?setup=complete&google=1' : '/?setup=complete';
     } catch {

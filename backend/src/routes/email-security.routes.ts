@@ -59,7 +59,7 @@ function matchIdsOf(body: any): string[] {
  *     description: Google connected, and whether the opt-in mail permission (gmail.modify) is granted.
  *     tags: [Mail Search]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Status
@@ -80,7 +80,7 @@ router.get('/status', requireAuth, requireAdmin, async (req: express.Request, re
  *     summary: Recent searches
  *     tags: [Mail Search]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: The most recent searches, newest first
@@ -89,7 +89,7 @@ router.get('/status', requireAuth, requireAdmin, async (req: express.Request, re
  *     description: Records the search, then lists the copies found (headers only).
  *     tags: [Mail Search]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -137,7 +137,7 @@ router.post('/searches', requireAuth, requireAdmin, async (req: express.Request,
  *     summary: One search and the copies it found
  *     tags: [Mail Search]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -167,7 +167,7 @@ router.get('/searches/:id', requireAuth, requireAdmin, async (req: express.Reque
  *     description: Only copies this search found. Gmail keeps them in Trash for 30 days. Recorded in the audit log first.
  *     tags: [Mail Search]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -191,7 +191,7 @@ router.get('/searches/:id', requireAuth, requireAdmin, async (req: express.Reque
  *     summary: Move chosen copies back out of Trash
  *     tags: [Mail Search]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

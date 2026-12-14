@@ -26,7 +26,7 @@ const router = Router();
  *     description: Get the authenticated user's profile.
  *     tags: [User]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: User profile
@@ -97,7 +97,7 @@ const changePasswordLimit = perUserLimit(
  *     description: Change the current user's password.
  *     tags: [User]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

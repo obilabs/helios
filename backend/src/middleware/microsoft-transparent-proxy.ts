@@ -161,7 +161,7 @@ const requireAdministrator = requireProxyAdmin({
  *       - GET /api/microsoft/graph/v1.0/users/{id}/memberOf
  *     tags: [Microsoft 365 Proxy]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *       - ApiKeyAuth: []
  *     parameters:
  *       - in: path
@@ -186,7 +186,7 @@ const requireAdministrator = requireProxyAdmin({
  *     description: Transparently proxies POST requests to Microsoft Graph API.
  *     tags: [Microsoft 365 Proxy]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *       - ApiKeyAuth: []
  *     parameters:
  *       - in: path
@@ -207,7 +207,7 @@ const requireAdministrator = requireProxyAdmin({
  *     description: Transparently proxies PATCH requests to Microsoft Graph API.
  *     tags: [Microsoft 365 Proxy]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *       - ApiKeyAuth: []
  *     parameters:
  *       - in: path
@@ -228,7 +228,7 @@ const requireAdministrator = requireProxyAdmin({
  *     description: Transparently proxies DELETE requests to Microsoft Graph API.
  *     tags: [Microsoft 365 Proxy]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *       - ApiKeyAuth: []
  *     parameters:
  *       - in: path

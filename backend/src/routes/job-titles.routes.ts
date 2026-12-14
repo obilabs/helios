@@ -22,7 +22,7 @@ const router = Router();
  *     description: Get all job titles for the organization including user counts.
  *     tags: [Job Titles]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of job titles
@@ -115,7 +115,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
  *     description: Get details of a specific job title including user count.
  *     tags: [Job Titles]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -174,7 +174,7 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
  *     description: Create a new job title in the organization.
  *     tags: [Job Titles]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -280,7 +280,7 @@ router.post('/',
  *     description: Update an existing job title.
  *     tags: [Job Titles]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -393,7 +393,7 @@ router.put('/:id',
  *       Users will retain their job title text value.
  *     tags: [Job Titles]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

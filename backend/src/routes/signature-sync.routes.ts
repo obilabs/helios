@@ -26,7 +26,7 @@ const router = Router();
  *     description: Get sync status summary for the organization.
  *     tags: [Signature Sync]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Sync status summary
@@ -61,7 +61,7 @@ router.get('/status', requireAuth, async (req: Request, res: Response) => {
  *     description: Get detailed sync status for all users.
  *     tags: [Signature Sync]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: status
@@ -125,7 +125,7 @@ router.get('/users', requireAuth, async (req: Request, res: Response) => {
  *     summary: Get user sync status
  *     tags: [Signature Sync]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -179,7 +179,7 @@ router.get('/users/:userId', requireAuth, async (req: Request, res: Response) =>
  *     description: Deploy signatures to all pending users.
  *     tags: [Signature Sync]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Deployment result
@@ -220,7 +220,7 @@ router.post('/deploy', requireAuth, requirePermission('admin:full'), async (req:
  *     description: Force deploy signatures to ALL users.
  *     tags: [Signature Sync]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Deployment result
@@ -260,7 +260,7 @@ router.post('/deploy/all', requireAuth, requirePermission('admin:full'), async (
  *     summary: Sync user signature
  *     tags: [Signature Sync]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -308,7 +308,7 @@ router.post('/users/:userId', requireAuth, requirePermission('admin:full'), asyn
  *     summary: Retry failed syncs
  *     tags: [Signature Sync]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Retry result

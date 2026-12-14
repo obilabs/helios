@@ -50,7 +50,7 @@ router.use(requireAuth);
  *     description: Get current user's signature permission level.
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: User permissions
@@ -93,7 +93,7 @@ router.get('/me', async (req: Request, res: Response) => {
  *     description: Get available permission levels and their capabilities.
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Permission levels
@@ -154,7 +154,7 @@ router.get('/levels', async (req: Request, res: Response) => {
  *     description: Get all users with their signature permissions (admin only).
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: includeInactive
@@ -196,7 +196,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  *     summary: Get permission statistics
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Permission statistics
@@ -223,7 +223,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response) => {
  *     summary: Get user permission
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -269,7 +269,7 @@ router.get('/users/:userId', requireAdmin, async (req: Request, res: Response) =
  *     description: Grant or update permission for a user.
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -352,7 +352,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
  *     summary: Update user permission
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -439,7 +439,7 @@ router.put('/users/:userId', requireAdmin, async (req: Request, res: Response) =
  *     description: Revoke user's explicit permission (falls back to viewer).
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -484,7 +484,7 @@ router.delete('/users/:userId', requireAdmin, async (req: Request, res: Response
  *     summary: Bulk grant permissions
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -543,7 +543,7 @@ router.post('/bulk', requireAdmin, async (req: Request, res: Response) => {
  *     description: Get permission change audit log.
  *     tags: [Signature Permissions]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: userId

@@ -7,8 +7,8 @@
  *
  * The same rule is applied again on every authenticated request
  * (requestAccess). A session cookie is trusted from its own cache for five
- * minutes and a bearer token until it expires, so neither notices that the
- * person was suspended or deleted after they signed in.
+ * minutes, so on its own it does not notice that the person was suspended or
+ * deleted after they signed in.
  */
 import { db } from '../database/connection.js';
 import { isAdminRole } from '../utils/roles.js';
@@ -57,9 +57,8 @@ export interface RequestAccess {
 }
 
 /**
- * The role a request acts with. A session cookie and a bearer token both
- * carry the role the person had when they signed in, and both outlive a
- * change to it. When the carried role is an administrator's and the database
+ * The role a request acts with. A session cookie carries the role the person
+ * had when they signed in, and its cache outlives a change to it. When the carried role is an administrator's and the database
  * no longer says so, the database wins, so removing someone as an
  * administrator takes effect on their open sessions too. Every other case
  * keeps the carried role.
@@ -111,7 +110,7 @@ export function clearRequestAccessCacheForTests(): void {
  * Sign a person out everywhere: used when they are suspended, deleted or
  * offboarded. Removes their sessions, so the cookie stops working as soon as
  * its cache runs out, and drops the kept answer above, so their next request
- * (cookie or bearer token) is refused straight away.
+ * is refused straight away.
  */
 export async function endSessions(userId: string): Promise<void> {
   forgetRequestAccess(userId);
@@ -121,7 +120,7 @@ export async function endSessions(userId: string): Promise<void> {
 /**
  * Sign a person out everywhere except the session they are using: used after
  * they change their own password. `keepToken` is the current session's token;
- * without one (a bearer-token request) every session is removed.
+ * without one every session is removed.
  */
 export async function endOtherSessions(userId: string, keepToken?: string | null): Promise<number> {
   forgetRequestAccess(userId);

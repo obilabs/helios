@@ -24,7 +24,7 @@ router.use(authenticateToken);
  *     description: Get all custom field definitions for the organization.
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Field definitions
@@ -66,7 +66,7 @@ router.get('/definitions', async (req: Request, res: Response): Promise<void> =>
  *     description: Get custom field definitions filtered by category.
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: category
@@ -116,7 +116,7 @@ router.get('/definitions/category/:category', async (req: Request, res: Response
  *     description: Get fields that can be used in email signatures.
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Signature-eligible fields
@@ -158,7 +158,7 @@ router.get('/signature-fields', async (req: Request, res: Response): Promise<voi
  *     description: Get available default fields that can be enabled.
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Available default fields
@@ -190,7 +190,7 @@ router.get('/available-defaults', async (req: Request, res: Response): Promise<v
  *     description: Create or update a custom field definition (admin only).
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -280,7 +280,7 @@ router.post('/definitions', requireAdmin, async (req: Request, res: Response): P
  *     description: Delete (deactivate) a custom field definition (admin only).
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: fieldKey
@@ -352,7 +352,7 @@ router.delete('/definitions/:fieldKey', requireAdmin, async (req: Request, res: 
  *     description: Get a user's custom field values.
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -407,7 +407,7 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
  *     description: Update a user's custom field values.
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -470,7 +470,7 @@ router.put('/user/:userId', async (req: Request, res: Response): Promise<void> =
  *     description: Initialize default custom fields for the organization (admin only).
  *     tags: [Custom Fields]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Default fields initialized

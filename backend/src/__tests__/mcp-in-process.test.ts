@@ -1,0 +1,149 @@
+/**
+ * MCP tools and resources answer as the caller, in this process.
+ *
+ * They used to call Helios's own API over HTTP with the caller's bearer token.
+ * With the session cookie as the one sign-in there is no bearer token, so they
+ * now run the API's own handlers in-process with the caller's session: the
+ * same authentication and guards, no internal credential.
+ *
+ *   - a member reading each MCP resource gets exactly what the same member
+ *     gets from the API route behind it (a refusal stays a refusal);
+ *   - an administrator gets the administrator's answer;
+ *   - tools work with a cookie session and run as that person.
+ */
+import { jest, describe, it, expect } from '@jest/globals';
+import express, { Express, Request, Response } from 'express';
+import request from 'supertest';
+
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[] }>>(async (_text, params) => {
+  // The per-request account check: everyone is active, stored role = the session's.
+  const id = String(params?.[0] ?? '');
+  return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false, role: id.replace(/-id$/, '') }] };
+});
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+
+// A session is a cookie naming the role: `session=user`, `session=admin`.
+jest.unstable_mockModule('../lib/auth.js', () => ({
+  auth: {
+    api: {
+      getSession: async ({ headers }: { headers: Headers }) => {
+        const role = /session=(\w+)/.exec(headers.get('cookie') ?? '')?.[1];
+        if (!role) return null;
+        return {
+          user: { id: `${role}-id`, email: `${role}@corp.test`, role, organizationId: 'org-1' },
+          session: { token: `${role}-token` },
+        };
+      },
+    },
+  },
+}));
+
+// The tools are built from the API description; two documented routes are enough.
+jest.unstable_mockModule('../config/swagger.js', () => ({
+  swaggerSpec: {
+    openapi: '3.0.0',
+    info: { title: 't', version: '1' },
+    paths: {
+      '/organization/departments': {
+        get: { operationId: 'listDepartments', summary: 'List departments', tags: ['Departments'], responses: {} },
+      },
+      '/api/v1/organization/access-groups': {
+        get: { operationId: 'listGroups', summary: 'List groups', tags: ['Groups'], responses: {} },
+      },
+    },
+  },
+}));
+
+const { authenticateToken, requireAdmin, optionalAuth } = await import('../middleware/auth.js');
+const { default: mcpRouter } = await import('../routes/mcp.routes.js');
+const { clearRequestAccessCacheForTests } = await import('../lib/session-gate.js');
+
+/** Stand-ins for the API routes behind the resources, with the real guards. */
+function buildApp(): Express {
+  const app = express();
+  app.use(express.json());
+  const whoAmI = (label: string) => (req: Request, res: Response) =>
+    res.json({ success: true, data: { from: label, caller: req.user?.userId ?? null, role: req.user?.role ?? null } });
+  app.get('/api/v1/organization/current', optionalAuth, whoAmI('organization'));
+  app.get('/api/v1/organization/users', requireAdmin, whoAmI('users'));
+  app.get('/api/v1/organization/access-groups', requireAdmin, whoAmI('groups'));
+  app.get('/api/v1/organization/departments', authenticateToken, whoAmI('departments'));
+  app.use('/api/v1/mcp', mcpRouter);
+  return app;
+}
+
+const RESOURCES: Array<[string, string]> = [
+  ['helios://organization', '/api/v1/organization/current'],
+  ['helios://users', '/api/v1/organization/users?limit=1000'],
+  ['helios://groups', '/api/v1/organization/access-groups'],
+  ['helios://departments', '/api/v1/organization/departments'],
+];
+
+const resourceUrl = (uri: string) => `/api/v1/mcp/resources/${encodeURIComponent(uri)}`;
+
+describe('MCP resources answer what the API answers the same person', () => {
+  for (const role of ['user', 'admin']) {
+    it.each(RESOURCES)(`${role}: %s matches GET %s`, async (uri, apiPath) => {
+      clearRequestAccessCacheForTests();
+      const app = buildApp();
+      const cookie = `session=${role}`;
+      const direct = await request(app).get(apiPath).set('Cookie', cookie);
+      const viaMcp = await request(app).get(resourceUrl(uri)).set('Cookie', cookie);
+
+      if (direct.status >= 400) {
+        expect(viaMcp.status).toBe(direct.status);
+        expect(viaMcp.body).toEqual(direct.body);
+      } else {
+        expect(viaMcp.status).toBe(200);
+        expect(viaMcp.body.data).toEqual(direct.body);
+      }
+    });
+  }
+
+  it('a member is refused the people list and the groups, as by the API', async () => {
+    const app = buildApp();
+    for (const uri of ['helios://users', 'helios://groups']) {
+      const res = await request(app).get(resourceUrl(uri)).set('Cookie', 'session=user');
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain('"from"');
+    }
+  });
+
+  it('no session: 401, and nothing is read', async () => {
+    const res = await request(buildApp()).get(resourceUrl('helios://departments'));
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('MCP tools work with a cookie session', () => {
+  it('runs the tool as the signed-in administrator', async () => {
+    const app = buildApp();
+    const list = await request(app).get('/api/v1/mcp/tools').set('Cookie', 'session=admin');
+    expect(list.status).toBe(200);
+    const names: string[] = JSON.stringify(list.body).match(/"name":"([^"]+)"/g)?.map((m) => m.slice(8, -1)) ?? [];
+    const departments = names.find((n) => /department/i.test(n));
+    expect(departments).toBeDefined();
+
+    const res = await request(app).post(`/api/v1/mcp/tools/${departments}`).set('Cookie', 'session=admin').send({});
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ success: true, data: { from: 'departments', caller: 'admin-id', role: 'admin' } });
+  });
+
+  it('a documented path given in full is served at that path', async () => {
+    const app = buildApp();
+    const list = await request(app).get('/api/v1/mcp/tools').set('Cookie', 'session=admin');
+    const names: string[] = JSON.stringify(list.body).match(/"name":"([^"]+)"/g)?.map((m) => m.slice(8, -1)) ?? [];
+    const groups = names.find((n) => /group/i.test(n));
+    const res = await request(app).post(`/api/v1/mcp/tools/${groups}`).set('Cookie', 'session=admin').send({});
+    expect(res.status).toBe(200);
+    expect(res.body.data.data).toMatchObject({ from: 'groups', caller: 'admin-id' });
+  });
+
+  it('a member may not run tools', async () => {
+    const res = await request(buildApp()).post('/api/v1/mcp/tools/anything').set('Cookie', 'session=user').send({});
+    expect(res.status).toBe(403);
+  });
+});

@@ -1,16 +1,12 @@
 /**
  * The one place a successful sign-in records organization_users.last_login.
  *
- * Two sign-in paths exist: the session endpoints served by better-auth
- * (/api/auth/sign-in/email, two-factor and passkey, and the first-run setup
- * wizard, which signs the new admin in through the same form) and the older
- * JWT route POST /api/v1/auth/login. Only the JWT route used to write the
- * column, so anyone who signed in through the form showed "Never" on the
- * Users list and on Roles & Admins.
- *
- * better-auth reaches this through its session-create database hook (every
- * completed sign-in creates exactly one session); the JWT route calls it
- * directly. Best-effort: failing to stamp the time never refuses a sign-in.
+ * Every sign-in goes through the session endpoints served by better-auth
+ * (/api/auth/sign-in/email, two-factor, passkey, Google, and the first-run
+ * setup, which signs the new admin in through the same endpoint). Each
+ * completed sign-in creates exactly one session, and better-auth's
+ * session-create database hook calls this. Best-effort: failing to stamp the
+ * time never refuses a sign-in.
  */
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';

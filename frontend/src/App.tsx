@@ -742,8 +742,7 @@ function AppContent() {
 
           try {
             if (autoLogin) {
-              // Auto-login with the returned token
-              if (autoLogin.token) localStorage.setItem('helios_token', autoLogin.token);
+              // Setup ended signed in: the browser holds the session cookie.
               localStorage.setItem('helios_user', JSON.stringify({
                 ...autoLogin.user,
                 organizationId: autoLogin.organization.id

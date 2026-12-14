@@ -1,8 +1,9 @@
 /**
- * Signing-secret loading — the ONE place the backend reads its token secrets.
+ * Signing-secret loading — the ONE place the backend reads its signing secret.
  *
- * Every module that signs or verifies a JWT, and the better-auth instance, gets
- * its secret from here. Nothing else may read `process.env.JWT_SECRET` /
+ * The better-auth instance (session cookies) gets its secret from here.
+ * JWT_SECRET keeps its name for existing installs: it is the session secret
+ * unless BETTER_AUTH_SECRET is set. Nothing else may read `process.env.JWT_SECRET` /
  * `BETTER_AUTH_SECRET` directly, and nothing may supply a literal fallback: a
  * fallback string in source is the same value on every installation.
  *
@@ -95,11 +96,6 @@ function resolve(name: string, raw: string | undefined): string {
     );
   }
   return raw!.trim();
-}
-
-/** Secret used to sign and verify Helios JWT access/refresh tokens. */
-export function getJwtSecret(): string {
-  return resolve('JWT_SECRET', process.env['JWT_SECRET']);
 }
 
 /**

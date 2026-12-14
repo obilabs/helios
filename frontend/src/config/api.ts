@@ -112,10 +112,7 @@ function signalChangeRequired(status: number, headers: Headers): void {
 /**
  * Authenticated fetch wrapper
  *
- * Automatically includes credentials for session-based authentication.
- * Supports both:
- * 1. httpOnly session cookies (from better-auth login)
- * 2. JWT Bearer tokens (from setup flow auto-login)
+ * Sends the httpOnly session cookie (the one way to sign in).
  *
  * @param url - The URL to fetch (can use api() helper)
  * @param options - Standard fetch options
@@ -133,24 +130,9 @@ function signalChangeRequired(status: number, headers: Headers): void {
  * });
  */
 export async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const { headers = {}, ...restOptions } = options;
-
-  // Build headers object
-  const authHeaders: Record<string, string> = {};
-
-  // Include JWT token if available (from setup flow or API keys)
-  const token = localStorage.getItem('helios_token');
-  if (token) {
-    authHeaders['Authorization'] = `Bearer ${token}`;
-  }
-
   const response = await fetch(url, {
-    ...restOptions,
-    credentials: 'include', // Also send session cookies
-    headers: {
-      ...authHeaders,
-      ...headers,
-    },
+    ...options,
+    credentials: 'include', // the session cookie
   });
   signalChangeRequired(response.status, response.headers);
   return response;
@@ -172,22 +154,11 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
 export async function authFetchJson<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const { headers = {}, ...restOptions } = options;
 
-  // Build headers object
-  const authHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-
-  // Include JWT token if available (from setup flow or API keys)
-  const token = localStorage.getItem('helios_token');
-  if (token) {
-    authHeaders['Authorization'] = `Bearer ${token}`;
-  }
-
   const response = await fetch(url, {
     ...restOptions,
     credentials: 'include',
     headers: {
-      ...authHeaders,
+      'Content-Type': 'application/json',
       ...headers,
     },
   });

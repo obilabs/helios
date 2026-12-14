@@ -1,6 +1,6 @@
 /**
  * Behavioural authorization checks: the REAL routers with the REAL auth
- * middleware (middleware/auth.ts) and a signed JWT, services and DB mocked.
+ * middleware (middleware/auth.ts) and a session cookie, services and DB mocked.
  *
  * Complements the source-analysis test (route-authorization.test.ts): that one
  * proves every mutating route names an admin guard; this one proves the guard
@@ -11,6 +11,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express, Router } from 'express';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import { sessionCookie, sessionFromHeaders } from './helpers/session-cookie.js';
 
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async (text) =>
@@ -23,9 +24,9 @@ jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mock
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
-// No session cookies in these tests; JWT bearer auth is exercised for real.
+// A session is the cookie from helpers/session-cookie.ts.
 jest.unstable_mockModule('../lib/auth.js', () => ({
-  auth: { api: { getSession: async (): Promise<null> => null } },
+  auth: { api: { getSession: sessionFromHeaders } },
 }));
 
 const noop = () => jest.fn(async () => ({ success: true }));
@@ -63,7 +64,6 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ goo
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: {} }));
 jest.unstable_mockModule('../services/gw-credentials.js', () => ({ decodeServiceAccountKey: jest.fn() }));
 
-const { getJwtSecret } = await import('../config/secrets.js');
 const { default: bulkRouter } = await import('../routes/bulk-operations.routes.js');
 const { default: lifecycleRouter } = await import('../routes/lifecycle.routes.js');
 const { default: securityRouter } = await import('../routes/security.routes.js');
@@ -72,10 +72,15 @@ const { default: gwRouter } = await import('../routes/google-workspace.routes.js
 
 const ORG = 'org-1';
 
-function tokenFor(role: string, email = `${role}@corp.test`): string {
+function cookieFor(role: string, email = `${role}@corp.test`): string {
+  return sessionCookie({ userId: `${role}-id`, email, role, organizationId: ORG });
+}
+
+/** A token exactly like the removed POST /auth/login issued, signed with the install's secret. */
+function oldAccessToken(role: string): string {
   return jwt.sign(
-    { userId: `${role}-id`, email, role, organizationId: ORG, type: 'access' },
-    getJwtSecret(),
+    { userId: `${role}-id`, email: `${role}@corp.test`, role, organizationId: ORG, isExternalAdmin: false, type: 'access' },
+    process.env['JWT_SECRET'] || 'test-secret-key-0123456789abcdef0123456789',
     { expiresIn: '5m' },
   );
 }
@@ -115,16 +120,21 @@ describe('non-admins are refused on admin routes', () => {
   for (const c of ADMIN_ONLY) {
     it(`${c.name}: user -> 403, manager -> 403, unauthenticated -> 401`, async () => {
       for (const role of ['user', 'manager']) {
-        const res = await (request(c.app) as any)[c.method](c.url).set('Authorization', `Bearer ${tokenFor(role)}`).send(c.body ?? {});
+        const res = await (request(c.app) as any)[c.method](c.url).set('Cookie', cookieFor(role)).send(c.body ?? {});
         expect(res.status).toBe(403);
       }
       const anon = await (request(c.app) as any)[c.method](c.url).send(c.body ?? {});
       expect(anon.status).toBe(401);
     });
 
+    it(`${c.name}: an admin bearer access token -> 401 (the session cookie is the one sign-in)`, async () => {
+      const res = await (request(c.app) as any)[c.method](c.url).set('Authorization', `Bearer ${oldAccessToken('admin')}`).send(c.body ?? {});
+      expect(res.status).toBe(401);
+    });
+
     it(`${c.name}: admin and super_admin pass the guard`, async () => {
       for (const role of ['admin', 'super_admin']) {
-        const res = await (request(c.app) as any)[c.method](c.url).set('Authorization', `Bearer ${tokenFor(role)}`).send(c.body ?? {});
+        const res = await (request(c.app) as any)[c.method](c.url).set('Cookie', cookieFor(role)).send(c.body ?? {});
         expect([401, 403]).not.toContain(res.status);
       }
     });
@@ -135,17 +145,17 @@ describe('security: a user may read only their own security details', () => {
   it('user reading someone else -> 403; reading self -> not 403; admin -> not 403', async () => {
     const other = await request(apps.security)
       .get('/organization/security/users/boss@corp.test/security')
-      .set('Authorization', `Bearer ${tokenFor('user', 'me@corp.test')}`);
+      .set('Cookie', cookieFor('user', 'me@corp.test'));
     expect(other.status).toBe(403);
 
     const self = await request(apps.security)
       .get('/organization/security/users/ME@corp.test/security')
-      .set('Authorization', `Bearer ${tokenFor('user', 'me@corp.test')}`);
+      .set('Cookie', cookieFor('user', 'me@corp.test'));
     expect(self.status).not.toBe(403);
 
     const admin = await request(apps.security)
       .get('/organization/security/users/boss@corp.test/security')
-      .set('Authorization', `Bearer ${tokenFor('admin')}`);
+      .set('Cookie', cookieFor('admin'));
     expect(admin.status).not.toBe(403);
   });
 });
@@ -159,7 +169,7 @@ describe('google-workspace: organization scoping and honest status codes', () =>
   it('a path :organizationId that is not the session org -> 403 (service never called)', async () => {
     const res = await request(apps.gw)
       .get('/google-workspace/groups/other-org')
-      .set('Authorization', `Bearer ${tokenFor('admin')}`);
+      .set('Cookie', cookieFor('admin'));
     expect(res.status).toBe(403);
     expect(gw.getGroups).not.toHaveBeenCalled();
   });
@@ -167,18 +177,18 @@ describe('google-workspace: organization scoping and honest status codes', () =>
   it('a query organizationId that is not the session org -> 403', async () => {
     const res = await request(apps.gw)
       .get(`/google-workspace/groups/${ORG}?organizationId=other-org`)
-      .set('Authorization', `Bearer ${tokenFor('admin')}`);
+      .set('Cookie', cookieFor('admin'));
     expect(res.status).toBe(403);
   });
 
   it('a service success is 200; an upstream failure is 502 with the same body shape', async () => {
     gw.getGroups.mockResolvedValueOnce({ success: true, data: { groups: [] } });
-    const ok = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('admin')}`);
+    const ok = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Cookie', cookieFor('admin'));
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({ success: true, data: { groups: [] } });
 
     gw.getGroups.mockResolvedValueOnce({ success: false, error: 'Request had insufficient authentication scopes.' });
-    const failed = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Authorization', `Bearer ${tokenFor('admin')}`);
+    const failed = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Cookie', cookieFor('admin'));
     expect(failed.status).toBe(502);
     expect(failed.body).toEqual({ success: false, error: 'Request had insufficient authentication scopes.' });
   });
@@ -187,7 +197,7 @@ describe('google-workspace: organization scoping and honest status codes', () =>
     gw.testConnection.mockResolvedValueOnce({ success: false, error: 'Google Workspace not configured' });
     const res = await request(apps.gw)
       .post('/google-workspace/test-connection')
-      .set('Authorization', `Bearer ${tokenFor('admin')}`)
+      .set('Cookie', cookieFor('admin'))
       .send({ domain: 'corp.test', adminEmail: 'admin@corp.test' });
     expect(res.status).toBe(409);
     expect(res.body.success).toBe(false);

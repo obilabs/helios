@@ -5,7 +5,7 @@ import { signInWithEmail } from '../lib/auth-client';
 import './AccountSetup.css';
 
 interface AccountSetupProps {
-  onComplete: (autoLogin?: { token?: string; user: any; organization: any }) => void;
+  onComplete: (autoLogin?: { user: any; organization: any }) => void;
 }
 
 export function AccountSetup({ onComplete }: AccountSetupProps) {
@@ -56,6 +56,8 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
 
       const response = await fetch('/api/v1/organization/setup', {
         method: 'POST',
+        // The reply carries the new administrator's session cookie.
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           setupToken: formData.setupToken.trim(),
@@ -99,25 +101,24 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
       // Save the selected theme
       localStorage.setItem('helios_theme', selectedTheme);
 
-      // Sign in properly, the same way the sign-in form does, so the browser
-      // holds a session cookie. The token below only lives in this page: on
-      // its own, a refresh or a new tab landed on the sign-in form.
-      let signedIn = false;
-      try {
-        signedIn = (await signInWithEmail(formData.adminEmail, formData.adminPassword)).success;
-      } catch {
-        signedIn = false;
+      // Setup ends signed in: the reply set the session cookie. If the server
+      // could not start the session, sign in the way the sign-in form does.
+      let signedIn = data.data.signedIn === true;
+      if (!signedIn) {
+        try {
+          signedIn = (await signInWithEmail(formData.adminEmail, formData.adminPassword)).success;
+        } catch {
+          signedIn = false;
+        }
       }
 
       console.log('[Setup] Setup complete, calling onComplete...');
 
-      // Go to the dashboard. The token is only a fallback for this page view
-      // when the sign-in above did not go through.
-      onComplete({
-        token: signedIn ? undefined : data.data.token,
+      // Signed in: go to the dashboard. Otherwise the sign-in page.
+      onComplete(signedIn ? {
         user: data.data.admin,
         organization: data.data.organization
-      });
+      } : undefined);
     } catch (err: any) {
       console.error('[Setup] Error:', err);
       setError(err.message || 'Setup failed. Please check the console for details.');

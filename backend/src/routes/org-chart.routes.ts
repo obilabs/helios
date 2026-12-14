@@ -15,7 +15,7 @@ const router = Router();
  *       Includes orphaned users (those with invalid manager references).
  *     tags: [Organization Chart]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Organization chart data
@@ -347,7 +347,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *       Validates against circular references.
  *     tags: [Organization Chart]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -482,7 +482,7 @@ router.put('/users/:userId/manager', requireAuth, requireAdmin, async (req: Requ
  *     description: Get list of users who report directly to the specified user.
  *     tags: [Organization Chart]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId

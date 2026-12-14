@@ -1,11 +1,11 @@
 /**
- * Authentication middleware: bearer token first, then the session cookie.
+ * Authentication middleware: the session cookie is the one sign-in.
  *
  * Pins the behaviour of authenticateToken, optionalAuth and requirePermission
- * for every combination of Authorization header and session state.
+ * for each session state. An Authorization header never signs anyone in
+ * (one-sign-in-path.test.ts covers a real signed token).
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import jwt from 'jsonwebtoken';
 
 const getSession = jest.fn<(...args: any[]) => Promise<any>>();
 
@@ -28,21 +28,15 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 
 const { authenticateToken, optionalAuth } = await import('../middleware/auth.js');
 const { requirePermission } = await import('../middleware/require-permission.js');
-const { getJwtSecret } = await import('../config/secrets.js');
 
 const ORG = 'org-1';
 
-function token(claims: Record<string, unknown>, secret = getJwtSecret()): string {
-  return jwt.sign({ organizationId: ORG, ...claims }, secret, { expiresIn: '5m' });
-}
-
-const ADMIN_TOKEN = () => token({ userId: 'u-admin', email: 'a@corp.test', role: 'admin', type: 'access' });
-const USER_TOKEN = () => token({ userId: 'u-user', email: 'u@corp.test', role: 'user', type: 'access' });
-
-const SESSION = {
-  session: { id: 's-1' },
-  user: { id: 'u-session', email: 's@corp.test', role: 'user', organizationId: ORG },
-};
+const session = (id: string, role: string, extra: Record<string, unknown> = {}) => ({
+  session: { id: `s-${id}`, token: `t-${id}` },
+  user: { id, email: `${id}@corp.test`, role, organizationId: ORG, ...extra },
+});
+const SESSION = session('u-session', 'user');
+const ADMIN_SESSION = session('u-admin', 'admin');
 
 function run(mw: any, authorization?: string) {
   const req: any = { headers: authorization === undefined ? {} : { authorization } };
@@ -62,20 +56,10 @@ beforeEach(() => {
 });
 
 describe('authenticateToken', () => {
-  it('accepts a valid access token without consulting the session', async () => {
-    const { req, next } = await run(authenticateToken, `Bearer ${ADMIN_TOKEN()}`);
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(req.user).toMatchObject({ userId: 'u-admin', role: 'admin', organizationId: ORG, isAdmin: true, isEmployee: true });
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
   it.each([
     ['no header', undefined],
-    ['a non-Bearer scheme', `Basic ${ADMIN_TOKEN()}`],
-    ['an empty bearer', 'Bearer '],
-    ['a garbage token', 'Bearer not-a-jwt'],
-    ['a token signed with another secret', `Bearer ${token({ userId: 'x', role: 'admin', type: 'access' }, 'another-secret-that-is-long-enough-000')}`],
-    ['a non-access token', `Bearer ${token({ userId: 'x', role: 'admin', type: 'refresh' })}`],
+    ['a bearer header', 'Bearer anything'],
+    ['a non-Bearer scheme', 'Basic abc'],
   ])('with %s and no session: 401, next not called', async (_label, header) => {
     const { res, next, req } = await run(authenticateToken, header);
     expect(res.statusCode).toBe(401);
@@ -84,43 +68,42 @@ describe('authenticateToken', () => {
     expect(getSession).toHaveBeenCalledTimes(1);
   });
 
-  it('with a rejected token falls back to a valid session', async () => {
-    getSession.mockResolvedValue(SESSION);
-    const { req, next } = await run(authenticateToken, 'Bearer not-a-jwt');
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(req.user).toMatchObject({ userId: 'u-session', role: 'user', isAdmin: false });
-  });
-
-  it('with no header uses a valid session', async () => {
+  it('uses a valid session', async () => {
     getSession.mockResolvedValue(SESSION);
     const { req, next } = await run(authenticateToken);
     expect(next).toHaveBeenCalledTimes(1);
-    expect(req.user.userId).toBe('u-session');
+    expect(req.user).toMatchObject({ userId: 'u-session', role: 'user', organizationId: ORG, isAdmin: false, isEmployee: true });
+  });
+
+  it('marks an administrator session as admin', async () => {
+    getSession.mockResolvedValue(ADMIN_SESSION);
+    const { req } = await run(authenticateToken);
+    expect(req.user).toMatchObject({ userId: 'u-admin', isAdmin: true });
   });
 
   it('marks external admins as non-employees', async () => {
-    const t = token({ userId: 'ext', role: 'admin', type: 'access', isExternalAdmin: true });
-    const { req } = await run(authenticateToken, `Bearer ${t}`);
+    getSession.mockResolvedValue(session('ext', 'admin', { isExternalAdmin: true }));
+    const { req } = await run(authenticateToken);
     expect(req.user.isEmployee).toBe(false);
+  });
+
+  it('a failed session lookup is no session (401)', async () => {
+    getSession.mockRejectedValue(new Error('database down'));
+    const { res, next } = await run(authenticateToken);
+    expect(res.statusCode).toBe(401);
+    expect(next).not.toHaveBeenCalled();
   });
 });
 
 describe('optionalAuth', () => {
-  it('attaches the token user', async () => {
-    const { req, next } = await run(optionalAuth, `Bearer ${USER_TOKEN()}`);
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(req.user.userId).toBe('u-user');
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
-  it('continues anonymously with a rejected token and no session', async () => {
-    const { req, next, res } = await run(optionalAuth, 'Bearer not-a-jwt');
+  it('continues anonymously with no session', async () => {
+    const { req, next, res } = await run(optionalAuth, 'Bearer anything');
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.statusCode).toBe(200);
     expect(req.user).toBeUndefined();
   });
 
-  it('attaches the session user when there is no token', async () => {
+  it('attaches the session user', async () => {
     getSession.mockResolvedValue(SESSION);
     const { req, next } = await run(optionalAuth);
     expect(next).toHaveBeenCalledTimes(1);
@@ -131,25 +114,20 @@ describe('optionalAuth', () => {
 describe("requirePermission('admin:full')", () => {
   const guard = requirePermission('admin:full');
 
-  it('lets an admin token through', async () => {
-    const { next } = await run(guard, `Bearer ${ADMIN_TOKEN()}`);
+  it('lets an admin session through', async () => {
+    getSession.mockResolvedValue(ADMIN_SESSION);
+    const { next } = await run(guard);
     expect(next).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses a non-admin token with 403', async () => {
-    const { res, next } = await run(guard, `Bearer ${USER_TOKEN()}`);
-    expect(res.statusCode).toBe(403);
-    expect(next).not.toHaveBeenCalled();
   });
 
   it('refuses a non-admin session with 403', async () => {
     getSession.mockResolvedValue(SESSION);
-    const { res, next } = await run(guard, 'Bearer not-a-jwt');
+    const { res, next } = await run(guard);
     expect(res.statusCode).toBe(403);
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('401 without any valid credential', async () => {
+  it('401 without a session', async () => {
     const { res, next } = await run(guard);
     expect(res.statusCode).toBe(401);
     expect(next).not.toHaveBeenCalled();

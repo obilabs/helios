@@ -72,21 +72,13 @@ const baseSchema = Joi.object({
     .default('')
     .description('Redis password (optional)'),
 
-  // JWT configuration
+  // Session signing secret (better-auth), unless BETTER_AUTH_SECRET is set.
   // No default: presence, length and placeholder checks live in
   // config/secrets.ts (assertSecretsConfigured), which applies in every
   // NODE_ENV except test.
   JWT_SECRET: Joi.string()
     .allow('')
-    .description('JWT signing secret (see config/secrets.ts)'),
-
-  JWT_EXPIRES_IN: Joi.string()
-    .default('8h')
-    .description('JWT expiration time'),
-
-  REFRESH_TOKEN_EXPIRES_IN: Joi.string()
-    .default('7d')
-    .description('Refresh token expiration time'),
+    .description('Session signing secret (see config/secrets.ts)'),
 
   // Encryption keys
   ENCRYPTION_KEY: Joi.string()
@@ -315,8 +307,6 @@ export interface EnvConfig {
   REDIS_PORT: number;
   REDIS_PASSWORD: string;
   JWT_SECRET: string;
-  JWT_EXPIRES_IN: string;
-  REFRESH_TOKEN_EXPIRES_IN: string;
   ENCRYPTION_KEY: string;
   EMAIL_ENCRYPTION_KEY: string;
   PUBLIC_URL: string;

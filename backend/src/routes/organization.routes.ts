@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authService } from '../services/auth.service.js';
+import { startSessionAfterSetup } from '../lib/setup-sign-in.js';
 import { directoryView } from '../lib/directory-view.js';
 import { authenticateToken, optionalAuth, requireAdmin } from '../middleware/auth.js';
 import { ADMIN_ROLES, isAdminRole } from '../utils/roles.js';
@@ -197,9 +197,9 @@ router.get('/setup/status', async (req: Request, res: Response) => {
  *                       type: object
  *                     admin:
  *                       type: object
- *                     token:
- *                       type: string
- *                       description: JWT for auto-login
+ *                     signedIn:
+ *                       type: boolean
+ *                       description: True when the response also set the new administrator's session cookie
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  *       409:
@@ -334,13 +334,15 @@ router.post('/setup', async (req: Request, res: Response) => {
     // Setup is done: the one-time token must never work again.
     setupTokenStore.destroy();
 
-    // Generate token for auto-login with organizationId
-    const token = authService.generateAccessToken(
-      admin.id,
-      admin.email,
-      admin.role,
-      organization.id
-    );
+    // Setup ends signed in, by the session cookie (the one sign-in path). If
+    // the session cannot be started the organization still exists: the
+    // admin signs in on the sign-in page with the password just chosen.
+    let signedIn = false;
+    try {
+      signedIn = await startSessionAfterSetup(req, res, adminEmail, adminPassword);
+    } catch (error: any) {
+      logger.warn('Setup completed but the first session could not be started', { error: error?.message });
+    }
 
     logger.info('Organization setup completed', {
       organizationId: organization.id,
@@ -385,7 +387,7 @@ router.post('/setup', async (req: Request, res: Response) => {
         lastName: admin.last_name,
         role: admin.role
       },
-      token
+      signedIn
     });
   } catch (error) {
     logger.error('Failed to setup organization', error);
@@ -976,7 +978,7 @@ router.get('/users/count', requireAdmin, authenticateToken, async (req: Request,
  *     description: Export organization users in CSV or JSON format
  *     tags: [Users]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: userType
@@ -4065,7 +4067,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
  *     description: Checks if a user is valid for delegation (not suspended, archived, or pending deletion)
  *     tags: [Users]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: email
@@ -4234,7 +4236,7 @@ router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (r
  *     description: Transfer Drive and/or Calendar data to another user
  *     tags: [Users]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -4390,7 +4392,7 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
  *     description: Reassign direct reports when a manager is being offboarded
  *     tags: [Users]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -4534,7 +4536,7 @@ router.post('/users/:userId/reassign-reports', authenticateToken, requireAdmin, 
  *     description: Returns current email forwarding, vacation responder, and delegate settings
  *     tags: [Users]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -4614,7 +4616,7 @@ router.get('/users/:userId/email-settings', authenticateToken, requireAdmin, asy
  *     description: Configure email forwarding, vacation responder, and delegates for a user
  *     tags: [Users]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId

@@ -8,7 +8,7 @@ Write-Host "============================================================" -Foreg
 Write-Host ""
 
 # Step 1: Login
-Write-Host "Step 1: Login to get auth token" -ForegroundColor Yellow
+Write-Host "Step 1: Sign in (session cookie)" -ForegroundColor Yellow
 Write-Host "------------------------------------------------------------"
 
 $LoginEmail = "mike@obilabs.dev"
@@ -22,11 +22,10 @@ $LoginBody = @{
 } | ConvertTo-Json
 
 try {
-    $LoginResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/auth/login" -Method Post -Body $LoginBody -ContentType "application/json"
-    $Token = $LoginResponse.token
+    # The session cookie is kept in $HeliosSession and sent on every call below.
+    $null = Invoke-RestMethod -Uri "$HELIOS_API/api/auth/sign-in/email" -Method Post -Body $LoginBody -ContentType "application/json" -SessionVariable HeliosSession
 
-    Write-Host "✅ Login successful!" -ForegroundColor Green
-    Write-Host "Token: $($Token.Substring(0,30))..." -ForegroundColor Gray
+    Write-Host "✅ Signed in" -ForegroundColor Green
     Write-Host ""
 } catch {
     Write-Host "❌ Login failed!" -ForegroundColor Red
@@ -47,12 +46,8 @@ Write-Host "------------------------------------------------------------"
 Write-Host "Calling: GET /api/google/admin/directory/v1/users?maxResults=5"
 Write-Host ""
 
-$Headers = @{
-    Authorization = "Bearer $Token"
-}
-
 try {
-    $UsersResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/google/admin/directory/v1/users?maxResults=5" -Headers $Headers
+    $UsersResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/google/admin/directory/v1/users?maxResults=5" -WebSession $HeliosSession
 
     Write-Host "✅ SUCCESS - Proxy returned Google Workspace data!" -ForegroundColor Green
 
@@ -84,7 +79,7 @@ Write-Host "Calling: GET /api/google/admin/directory/v1/users/$LoginEmail"
 Write-Host ""
 
 try {
-    $UserResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/google/admin/directory/v1/users/$LoginEmail" -Headers $Headers
+    $UserResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/google/admin/directory/v1/users/$LoginEmail" -WebSession $HeliosSession
 
     Write-Host "✅ SUCCESS - Got user details!" -ForegroundColor Green
     Write-Host "Email: $($UserResponse.primaryEmail)" -ForegroundColor Gray

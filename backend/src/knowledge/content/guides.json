@@ -255,7 +255,7 @@
       "category": "integrations",
       "subcategory": "api",
       "summary": "Guide to creating and using API keys for Helios integrations",
-      "content": "Helios provides API access for custom integrations:\n\n**Creating API Keys**:\n1. Go to Settings > Integrations\n2. Click \"Create API Key\"\n3. Choose key type:\n   - Service Key: Full access for backend integrations\n   - Vendor Key: Limited access for third-party tools\n4. Set expiration and permissions\n5. Copy the key (shown only once!)\n\n**Using API Keys**:\nInclude in requests as Bearer token:\n```\nAuthorization: Bearer hk_xxxxx...\n```\n\n**Key Management**:\n- Rotate keys regularly\n- Revoke compromised keys immediately\n- Monitor usage in audit logs\n\n**Rate Limits**:\n- 100 requests per minute per key\n- Higher limits available for Enterprise plans",
+      "content": "Helios provides API access for custom integrations:\n\n**Creating API Keys**:\n1. Go to Settings > Integrations\n2. Click \"Create API Key\"\n3. Choose key type:\n   - Service Key: Full access for backend integrations\n   - Vendor Key: Limited access for third-party tools\n4. Set expiration and permissions\n5. Copy the key (shown only once!)\n\n**Using API Keys**:\nSend the key in the X-API-Key header:\n```\nX-API-Key: helios_service_xxxxx...\n```\n\n**Key Management**:\n- Rotate keys regularly\n- Revoke compromised keys immediately\n- Monitor usage in audit logs\n\n**Rate Limits**:\n- 100 requests per minute per key\n- Higher limits available for Enterprise plans",
       "keywords": [
         "api",
         "api key",
@@ -275,7 +275,7 @@
       "examples": [
         {
           "description": "Using an API key in a request",
-          "code": "curl -H 'Authorization: Bearer hk_xxxxx...' https://your-domain/api/v1/users"
+          "code": "curl -H 'X-API-Key: <your-api-key>' https://your-domain/api/v1/organization/users"
         }
       ],
       "relatedIds": [

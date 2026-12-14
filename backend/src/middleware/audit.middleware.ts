@@ -3,7 +3,7 @@
  *
  * This middleware automatically logs all API requests to security_audit_logs.
  * It captures:
- * - WHO: Actor from JWT token (user ID, email)
+ * - WHO: The signed-in actor (user ID, email) or API key
  * - WHAT: Endpoint, method, action type
  * - WHEN: Request timestamp
  * - OUTCOME: Success/failure based on status code

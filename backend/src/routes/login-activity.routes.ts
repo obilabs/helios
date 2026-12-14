@@ -41,7 +41,7 @@ router.use(authenticateToken);
  */
 router.get('/', requireAdmin, async (req: Request, res: Response) => {
   try {
-    // Session/JWT auth puts the organization on req.user; only API-key auth sets
+    // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
     // UI fail with 401 'No organization context', so the Login Locations widget never
     // showed data to an admin and said 'connect Google Workspace' instead.
@@ -104,7 +104,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  */
 router.get('/map', requireAdmin, async (req: Request, res: Response) => {
   try {
-    // Session/JWT auth puts the organization on req.user; only API-key auth sets
+    // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
     // UI fail with 401 'No organization context', so the Login Locations widget never
     // showed data to an admin and said 'connect Google Workspace' instead.
@@ -170,7 +170,7 @@ router.get('/map', requireAdmin, async (req: Request, res: Response) => {
  */
 router.get('/stats', requireAdmin, async (req: Request, res: Response) => {
   try {
-    // Session/JWT auth puts the organization on req.user; only API-key auth sets
+    // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
     // UI fail with 401 'No organization context', so the Login Locations widget never
     // showed data to an admin and said 'connect Google Workspace' instead.
@@ -234,7 +234,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response) => {
  */
 router.post('/sync', requireAdmin, async (req: Request, res: Response) => {
   try {
-    // Session/JWT auth puts the organization on req.user; only API-key auth sets
+    // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
     // UI fail with 401 'No organization context', so the Login Locations widget never
     // showed data to an admin and said 'connect Google Workspace' instead.
@@ -279,7 +279,7 @@ router.post('/sync', requireAdmin, async (req: Request, res: Response) => {
  */
 router.post('/enrich', requireAdmin, async (req: Request, res: Response) => {
   try {
-    // Session/JWT auth puts the organization on req.user; only API-key auth sets
+    // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
     // UI fail with 401 'No organization context', so the Login Locations widget never
     // showed data to an admin and said 'connect Google Workspace' instead.

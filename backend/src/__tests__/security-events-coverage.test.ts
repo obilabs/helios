@@ -146,9 +146,6 @@ jest.unstable_mockModule('../services/dynamic-group.service.js', () => ({
   DynamicGroupOperator: {},
   RuleLogic: {},
 }));
-jest.unstable_mockModule('../services/auth.service.js', () => ({
-  authService: { generateAccessToken: jest.fn(() => 'minted-token') },
-}));
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
   PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => ({ state: 'sent', queueId: 'q' })) },
 }));

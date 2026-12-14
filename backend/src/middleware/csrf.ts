@@ -22,8 +22,9 @@ import { useSecureCookies } from '../config/public-address.js';
  *   - GET / HEAD / OPTIONS (must not change state);
  *   - requests without a session cookie (nothing ambient to ride on — setup
  *     wizard, sign-in, integrations);
- *   - requests carrying `Authorization` or `X-API-Key` (explicit credentials a
- *     browser never adds on its own);
+ *   - requests carrying `X-API-Key` (an explicit credential a browser never
+ *     adds on its own). An `Authorization` header is not a sign-in on the
+ *     session routes, so it does not skip the check;
  *   - machine routes (MTP pairing, training contract API), which authenticate
  *     with a bearer or API key only.
  *
@@ -51,8 +52,8 @@ function hasSessionCookie(req: Request): boolean {
   return SESSION_COOKIES.some((name) => typeof cookies[name] === 'string' && cookies[name] !== '');
 }
 
-function hasExplicitCredentials(req: Request): boolean {
-  return Boolean(req.headers.authorization || req.headers['x-api-key']);
+function hasApiKey(req: Request): boolean {
+  return Boolean(req.headers['x-api-key']);
 }
 
 /** Constant-time comparison of the cookie token and the header token. */
@@ -78,7 +79,7 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
   if (
     SAFE_METHODS.has(req.method) ||
     !hasSessionCookie(req) ||
-    hasExplicitCredentials(req) ||
+    hasApiKey(req) ||
     isMachineRoute(req.path)
   ) {
     return next();
