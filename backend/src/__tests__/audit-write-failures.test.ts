@@ -54,7 +54,7 @@ describe('failed audit writes', () => {
     const [, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
     expect(meta).toMatchObject({
       action: 'person.delete', actor: 'admin@corp.test', source: 'security-audit.service',
-      error: 'insert refused', code: '22P02', failuresSinceStart: 1,
+      error: 'data', code: '22P02', failuresSinceStart: 1,
     });
   });
 
@@ -138,6 +138,72 @@ describe('what a failed audit write logs', () => {
     recordAuditWriteFailure({ action: 'person.update', actor: 'admin@corp.test', source: 'test', error: new Error('x') });
     const [, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
     expect(meta).toMatchObject({ action: 'person.update', actor: 'admin@corp.test' });
+  });
+
+  it('never logs the error message, only its code and a fixed category', () => {
+    const message = SECRETS.map((s) => `value "${s}"`).join(' and ');
+    const dbError = Object.assign(new Error(`invalid input syntax: ${message}`), {
+      code: '22P02', detail: message, hint: message, where: message,
+    });
+    recordAuditWriteFailure({
+      action: 'api_key.create', actor: 'admin@corp.test', source: 'security-audit.service', error: dbError,
+    });
+    const [line, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
+    const serialized = JSON.stringify([line, meta]);
+    for (const secret of SECRETS) expect(serialized).not.toContain(secret);
+    expect(serialized).not.toContain('invalid input syntax');
+    expect(meta).toMatchObject({ code: '22P02', error: 'data' });
+  });
+
+  it('logs an error without a known code shape as unlisted, and a non-error the same way', () => {
+    for (const thrown of [
+      Object.assign(new Error('x'), { code: SECRETS[0] }),
+      SECRETS[3],
+      { message: SECRETS[1] },
+      undefined,
+    ]) {
+      error.mockReset();
+      recordAuditWriteFailure({ action: 'person.update', actor: 'system', source: 'audit.middleware', error: thrown });
+      const [line, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
+      const serialized = JSON.stringify([line, meta]);
+      for (const secret of SECRETS) expect(serialized).not.toContain(secret);
+      expect(meta.code).toBe('unlisted');
+      expect(meta.error).toBe('other');
+    }
+  });
+
+  it('names the error category from the SQLSTATE class', () => {
+    const categoryOf = (code: string) => {
+      error.mockReset();
+      recordAuditWriteFailure({
+        action: 'person.update', actor: 'system', source: 'audit.middleware', error: Object.assign(new Error('x'), { code }),
+      });
+      return (error.mock.calls[0] as [string, Record<string, unknown>])[1]['error'];
+    };
+    expect(categoryOf('42501')).toBe('permission');
+    expect(categoryOf('42P01')).toBe('schema');
+    expect(categoryOf('23505')).toBe('constraint');
+    expect(categoryOf('08006')).toBe('connection');
+    expect(categoryOf('ECONNREFUSED')).toBe('connection');
+    expect(categoryOf('57014')).toBe('unavailable');
+    expect(categoryOf('XX000')).toBe('other');
+  });
+
+  it('logs a known source unchanged and anything else as unlisted', () => {
+    for (const source of [
+      'audit.middleware', 'security-audit.service', 'security-audit.service (required)', 'google-proxy', 'microsoft-proxy',
+    ]) {
+      error.mockReset();
+      recordAuditWriteFailure({ action: 'person.update', actor: 'system', source, error: new Error('x') });
+      expect((error.mock.calls[0] as [string, Record<string, unknown>])[1]['source']).toBe(source);
+    }
+    for (const source of [...SECRETS, 'test', '']) {
+      error.mockReset();
+      recordAuditWriteFailure({ action: 'person.update', actor: 'system', source, error: new Error('x') });
+      const [line, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
+      expect(meta['source']).toBe('unlisted');
+      if (source) expect(JSON.stringify([line, meta])).not.toContain(source);
+    }
   });
 
   it('an empty actor is unknown', () => {
