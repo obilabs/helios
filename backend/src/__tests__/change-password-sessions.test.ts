@@ -6,6 +6,8 @@
  * 2. The new password is stored where the web sign-in reads it
  *    (auth_accounts, provider 'credential') as well as organization_users.
  * 3. Refused attempts are limited per signed-in person.
+ * 4. The change is recorded in the audit log (security_audit_logs), not in
+ *    the old audit_logs table.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import request from 'supertest';
@@ -19,7 +21,7 @@ jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }))
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   // Signed in as the id in the X-Test-User header.
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = { userId: req.get('X-Test-User'), role: 'user' };
+    req.user = { userId: req.get('X-Test-User'), email: 'person@corp.test', role: 'user', organizationId: 'org-1' };
     next();
   },
   currentSessionToken,
@@ -57,6 +59,17 @@ beforeEach(() => {
 });
 
 describe('after a password change', () => {
+  it('records the change in the audit log, and nothing in the old audit_logs table', async () => {
+    currentSessionToken.mockResolvedValue('tok');
+    expect((await change('u-audit', CURRENT)).status).toBe(200);
+
+    const rows = calls(/INSERT INTO security_audit_logs/);
+    expect(rows).toHaveLength(1);
+    const params = rows[0][1] as unknown[];
+    expect(params).toEqual(expect.arrayContaining(['u-audit', 'auth.password.change', 'org-1', 'success']));
+    expect(calls(/INSERT INTO audit_logs\b/)).toEqual([]);
+  });
+
   it('ends the other sessions and keeps the current one', async () => {
     currentSessionToken.mockResolvedValue('tok-current');
     const res = await change('u-1', CURRENT);

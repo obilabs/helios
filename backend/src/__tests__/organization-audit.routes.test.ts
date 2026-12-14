@@ -70,16 +70,16 @@ const mockAuditLog = jest.fn<(entry: any) => Promise<string>>(async () => 'audit
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: mockAuditLog },
   AuditActions: {
-    USER_CREATE: 'user.create',
-    USER_UPDATE: 'user.update',
-    USER_SUSPEND: 'user.suspend',
-    USER_ACTIVATE: 'user.activate',
-    USER_ROLE_CHANGE: 'user.role.change',
+    PERSON_CREATE: 'person.create',
+    PERSON_UPDATE: 'person.update',
+    ACCOUNT_SUSPEND: 'account.suspend',
+    ACCOUNT_UNSUSPEND: 'account.unsuspend',
+    ACCOUNT_ROLE_CHANGE: 'account.role.change',
     GROUP_CREATE: 'group.create',
     GROUP_UPDATE: 'group.update',
-    GROUP_MEMBER_ADD: 'group.member.add',
-    GROUP_MEMBER_REMOVE: 'group.member.remove',
-    SERVICE_ACCOUNT_CONFIGURE: 'service.account.configure',
+    GROUP_MEMBER_ADD: 'group_member.add',
+    GROUP_MEMBER_REMOVE: 'group_member.remove',
+    SERVICE_ACCOUNT_CONFIGURE: 'service_account.configure',
   },
 }));
 
@@ -175,7 +175,7 @@ describe('organization user REST mutations write the audit trail', () => {
       .send({ email: 'new@corp.test', firstName: 'New', lastName: 'User', password: 'password123', role: 'user' });
 
     expect(res.status).toBe(201);
-    const entry = auditFor('user.create');
+    const entry = auditFor('person.create');
     expect(entry).toBeTruthy();
     expect(entry.targetType).toBe('user');
     expect(entry.targetId).toBe('new-user-1');
@@ -189,7 +189,7 @@ describe('organization user REST mutations write the audit trail', () => {
       .send({ firstName: 'Changed' });
 
     expect(res.status).toBe(200);
-    const entry = auditFor('user.update');
+    const entry = auditFor('person.update');
     expect(entry).toBeTruthy();
     expect(entry.targetId).toBe('user-2');
     expect(entry.organizationId).toBe(ORG_ID);
@@ -201,7 +201,7 @@ describe('organization user REST mutations write the audit trail', () => {
       .send({ status: 'suspended' });
 
     expect(res.status).toBe(200);
-    const entry = auditFor('user.suspend');
+    const entry = auditFor('account.suspend');
     expect(entry).toBeTruthy();
     expect(entry.targetId).toBe('user-2');
     expect(entry.changesAfter?.status).toBe('suspended');
@@ -213,7 +213,7 @@ describe('organization user REST mutations write the audit trail', () => {
       .send({ status: 'active' });
 
     expect(res.status).toBe(200);
-    expect(auditFor('user.activate')).toBeTruthy();
+    expect(auditFor('account.unsuspend')).toBeTruthy();
   });
 
   it('POST /organization/admins/promote/:id audits the role elevation', async () => {
@@ -222,7 +222,7 @@ describe('organization user REST mutations write the audit trail', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    const entry = auditFor('user.role.change');
+    const entry = auditFor('account.role.change');
     expect(entry).toBeTruthy();
     expect(entry.changesAfter?.role).toBe('admin');
     expect(entry.targetId).toBe('user-2');
@@ -234,7 +234,7 @@ describe('organization user REST mutations write the audit trail', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    const entry = auditFor('user.role.change');
+    const entry = auditFor('account.role.change');
     expect(entry).toBeTruthy();
     expect(entry.changesAfter?.role).toBe('user');
     expect(entry.targetId).toBe('admin-2');

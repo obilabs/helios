@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ApiScope } from '@obilabs/api-scopes';
+import type { HeliosPermission } from '@obilabs/core';
 import { Key, Server, Users, ArrowRight, ArrowLeft, X, CheckCircle } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import './ApiKeyWizard.css';
@@ -33,11 +33,11 @@ interface KeyConfig {
   ipWhitelist?: string[];
 }
 
-// Scope names come from @obilabs/api-scopes, the list Aegis uses too.
-const AVAILABLE_SCOPES: { scope: ApiScope; label: string; description: string }[] = [
-  { scope: 'users:read', label: 'Read Users', description: 'View user information' },
-  { scope: 'users:write', label: 'Write Users', description: 'Create and update users' },
-  { scope: 'users:delete', label: 'Delete Users', description: 'Remove users' },
+// Scope names are Helios permission names from @obilabs/core, the list roles use too.
+const AVAILABLE_SCOPES: { scope: HeliosPermission; label: string; description: string }[] = [
+  { scope: 'people:read', label: 'Read People', description: 'View people' },
+  { scope: 'people:write', label: 'Write People', description: 'Create and update people' },
+  { scope: 'people:delete', label: 'Delete People', description: 'Remove people' },
   { scope: 'groups:read', label: 'Read Groups', description: 'View groups' },
   { scope: 'groups:write', label: 'Write Groups', description: 'Create and update groups' },
   { scope: 'groups:delete', label: 'Delete Groups', description: 'Remove groups' },
@@ -86,14 +86,14 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
       newPermissions = config.permissions.filter((p) => p !== permission);
 
       // If removing read, also remove write and delete
-      if (permission === 'users:read') {
-        newPermissions = newPermissions.filter((p) => p !== 'users:write' && p !== 'users:delete');
+      if (permission === 'people:read') {
+        newPermissions = newPermissions.filter((p) => p !== 'people:write' && p !== 'people:delete');
       }
       if (permission === 'groups:read') {
         newPermissions = newPermissions.filter((p) => p !== 'groups:write' && p !== 'groups:delete');
       }
-      if (permission === 'users:write') {
-        newPermissions = newPermissions.filter((p) => p !== 'users:delete');
+      if (permission === 'people:write') {
+        newPermissions = newPermissions.filter((p) => p !== 'people:delete');
       }
       if (permission === 'groups:write') {
         newPermissions = newPermissions.filter((p) => p !== 'groups:delete');
@@ -103,12 +103,12 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
       newPermissions = [...config.permissions, permission];
 
       // Auto-enable dependencies
-      if (permission === 'users:write' && !newPermissions.includes('users:read')) {
-        newPermissions.push('users:read');
+      if (permission === 'people:write' && !newPermissions.includes('people:read')) {
+        newPermissions.push('people:read');
       }
-      if (permission === 'users:delete') {
-        if (!newPermissions.includes('users:read')) newPermissions.push('users:read');
-        if (!newPermissions.includes('users:write')) newPermissions.push('users:write');
+      if (permission === 'people:delete') {
+        if (!newPermissions.includes('people:read')) newPermissions.push('people:read');
+        if (!newPermissions.includes('people:write')) newPermissions.push('people:write');
       }
       if (permission === 'groups:write' && !newPermissions.includes('groups:read')) {
         newPermissions.push('groups:read');

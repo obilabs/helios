@@ -13,6 +13,7 @@ import {
   extractEnvironment,
   API_SCOPES,
   isValidScope,
+  invalidKeyPermissions,
   hasPermission,
 } from '../utils/apiKey.js';
 
@@ -182,44 +183,62 @@ describe('API Key Utilities', () => {
   });
 
   describe('API_SCOPES', () => {
-    it('are the shared package names (resource:action)', () => {
-      expect(API_SCOPES).toHaveProperty('users:read');
-      expect(API_SCOPES).toHaveProperty('users:write');
+    it('are the Helios permission names from @obilabs/core', () => {
+      expect(API_SCOPES).toHaveProperty('people:read');
+      expect(API_SCOPES).toHaveProperty('people:write');
       expect(API_SCOPES).toHaveProperty('groups:read');
-      expect(API_SCOPES).toHaveProperty('groups:write');
+      expect(API_SCOPES).toHaveProperty('mtp:read');
       expect(API_SCOPES).toHaveProperty('admin:full');
+      expect(API_SCOPES).not.toHaveProperty('users:read');
       expect(API_SCOPES).not.toHaveProperty('read:users');
     });
   });
 
   describe('isValidScope', () => {
-    it('accepts package scopes and the listed Helios-only scopes', () => {
-      expect(isValidScope('users:read')).toBe(true);
+    it('accepts Helios permission names', () => {
+      expect(isValidScope('people:read')).toBe(true);
       expect(isValidScope('groups:write')).toBe(true);
       expect(isValidScope('admin:full')).toBe(true);
-      expect(isValidScope('mtp:offboard')).toBe(true);
+      expect(isValidScope('people:offboard')).toBe(true);
+      expect(isValidScope('training:write')).toBe(true);
     });
 
-    it('refuses other names, including the old verb-first ones', () => {
-      expect(isValidScope('read:users')).toBe(false);
+    it('refuses the replaced names and anything else', () => {
+      for (const old of ['users:read', 'users:write', 'mtp:poll', 'mtp:offboard', 'read:training', 'write:training-completions', 'read:users']) {
+        expect(isValidScope(old)).toBe(false);
+      }
       expect(isValidScope('invalid:scope')).toBe(false);
       expect(isValidScope('')).toBe(false);
     });
   });
 
+  describe('invalidKeyPermissions', () => {
+    it('accepts permission names and relay match patterns', () => {
+      expect(invalidKeyPermissions(['people:read', 'admin.directory.users:GET', 'gmail.users.*:*'])).toEqual([]);
+    });
+
+    it('reports replaced names, bare wildcards and non-strings', () => {
+      expect(invalidKeyPermissions(['users:read', '*', 42, 'people:read'])).toEqual(['users:read', '*', '42']);
+    });
+
+    it('reports a value that is not a list', () => {
+      expect(invalidKeyPermissions('people:read')).toEqual(['people:read']);
+    });
+  });
+
   describe('hasPermission', () => {
     it('is true when the scope was granted', () => {
-      expect(hasPermission(['users:read', 'users:write'], 'users:read')).toBe(true);
+      expect(hasPermission(['people:read', 'people:write'], 'people:read')).toBe(true);
     });
 
     it('is false when the scope is missing', () => {
-      expect(hasPermission(['users:read'], 'users:write')).toBe(false);
+      expect(hasPermission(['people:read'], 'people:write')).toBe(false);
     });
 
-    it('admin:full grants every scope, including the Helios-only ones', () => {
-      expect(hasPermission(['admin:full'], 'users:read')).toBe(true);
+    it('admin:full grants every scope, including the Helios ones', () => {
+      expect(hasPermission(['admin:full'], 'people:read')).toBe(true);
       expect(hasPermission(['admin:full'], 'groups:write')).toBe(true);
-      expect(hasPermission(['admin:full'], 'mtp:offboard')).toBe(true);
+      expect(hasPermission(['admin:full'], 'people:offboard')).toBe(true);
     });
 
     it('a bare "admin" is not a scope and grants nothing', () => {
@@ -227,7 +246,7 @@ describe('API Key Utilities', () => {
     });
 
     it('is false for an empty list', () => {
-      expect(hasPermission([], 'users:read')).toBe(false);
+      expect(hasPermission([], 'people:read')).toBe(false);
     });
   });
 });

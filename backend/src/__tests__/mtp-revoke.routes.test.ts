@@ -57,9 +57,9 @@ const mockAuditLog = jest.fn<(entry: Record<string, unknown>) => Promise<string>
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: mockAuditLog },
   AuditActions: {
-    USER_SUSPEND: 'user.suspend',
-    USER_DELETE: 'user.delete',
-    API_KEY_REVOKE: 'api.key.revoke',
+    ACCOUNT_SUSPEND: 'account.suspend',
+    PERSON_DELETE: 'person.delete',
+    API_KEY_REVOKE: 'api_key.revoke',
   },
 }));
 
@@ -94,7 +94,7 @@ const ACTOR_NAME = 'Tech Person';
 
 /**
  * Prime the DB mock. The api_keys lookup feeds authenticateMtpPairing a bound,
- * non-revoked, org-scoped pairing (NO mtp:offboard needed — revoke has no
+ * non-revoked, org-scoped pairing (NO people:offboard needed — revoke has no
  * scope gate; a bound pairing may always kill-switch itself).
  */
 function primeDb(): void {
@@ -106,7 +106,7 @@ function primeDb(): void {
             id: PAIRING_ID,
             organization_id: ORG_ID,
             name: 'MSP Pairing',
-            permissions: ['mtp:poll'],
+            permissions: ['mtp:read'],
             is_active: true,
             paired_at: new Date('2026-08-01T00:00:00Z').toISOString(),
             pairing_window_expires_at: null,
@@ -181,7 +181,7 @@ describe('successful self-revoke', () => {
       expect.objectContaining({
         actorType: 'mtp',
         actorEmail: ACTOR_EMAIL,
-        action: 'api.key.revoke',
+        action: 'api_key.revoke',
         targetType: 'mtp_pairing',
         targetId: PAIRING_ID,
         organizationId: ORG_ID,

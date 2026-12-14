@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
-import { requireAuth, requirePermission, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/require-permission.js';
 import { signatureTemplateService } from '../services/signature-template.service.js';
 import { MERGE_FIELDS } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
@@ -345,7 +346,7 @@ router.post('/templates/preview', requireAuth, requireAdmin, async (req: Request
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.post('/templates', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/templates', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -736,7 +737,7 @@ router.get('/templates/:templateId', requireAuth, async (req: Request, res: Resp
  *       404:
  *         description: Template not found
  */
-router.put('/templates/:templateId', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.put('/templates/:templateId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
@@ -914,7 +915,7 @@ router.put('/templates/:templateId', requireAuth, requirePermission('admin'), as
  *       404:
  *         description: Template not found
  */
-router.delete('/templates/:templateId', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.delete('/templates/:templateId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
@@ -1069,7 +1070,7 @@ router.delete('/templates/:templateId', requireAuth, requirePermission('admin'),
  *       404:
  *         description: Template not found
  */
-router.post('/assignments', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/assignments', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -1311,7 +1312,7 @@ router.get('/assignments', requireAuth, async (req: Request, res: Response) => {
  *       404:
  *         description: Assignment not found
  */
-router.delete('/assignments/:assignmentId', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.delete('/assignments/:assignmentId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { assignmentId } = req.params;

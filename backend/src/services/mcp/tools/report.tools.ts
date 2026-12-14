@@ -366,7 +366,7 @@ async function generateAuditSummaryReport(
       COUNT(*) as count,
       MIN(created_at) as first_occurrence,
       MAX(created_at) as last_occurrence
-    FROM audit_logs
+    FROM audit_logs_unified
     WHERE organization_id = $1
       AND created_at >= NOW() - INTERVAL '${days} days'
     GROUP BY action

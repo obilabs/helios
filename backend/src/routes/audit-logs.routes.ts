@@ -420,7 +420,7 @@ router.post('/console', async (req: Request, res: Response) => {
       [
         organizationId,
         userId,
-        'console_command_executed',
+        'console_command.run',
         'developer_console',
         description,
         JSON.stringify(metadata),

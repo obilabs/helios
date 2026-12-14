@@ -65,7 +65,7 @@ export class DatabaseInitializer {
         'modules',
         'organization_modules',
         'auth_sessions',
-        'audit_logs'
+        'security_audit_logs'
       ];
 
       for (const table of requiredTables) {

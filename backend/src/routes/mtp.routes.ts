@@ -4,9 +4,9 @@ import { db } from '../database/connection.js';
 import {
   authenticateMtpPairing,
   requirePairedMtpKey,
-  requireMtpScope,
   requireActorAssertion,
 } from '../middleware/mtp-auth.js';
+import { requirePermission } from '../middleware/require-permission.js';
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
 import { mtpPollService } from '../services/mtp-poll.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
@@ -217,8 +217,8 @@ router.get(
  *
  * Gates (in middleware order):
  *   requirePairedMtpKey      — bound, non-revoked pairing
- *   requireMtpScope          — the pairing was granted `mtp:offboard`
- *                              (issued separately from mtp:poll) → else 403
+ *   requirePermission        — the pairing was granted `people:offboard`
+ *                              (issued separately from mtp:read) → else 403
  *   requireActorAssertion    — X-Actor-Email / X-Actor-Name present → else 400
  *
  * Design D5 — this action is INDEPENDENT of pairing revocation. Revoking the
@@ -236,7 +236,7 @@ router.get(
 router.post(
   '/actions/offboard-user',
   requirePairedMtpKey,
-  requireMtpScope('mtp:offboard'),
+  requirePermission('people:offboard', { from: 'mtp_pairing' }),
   requireActorAssertion,
   async (req: Request, res: Response): Promise<void> => {
     const pairing = req.mtpPairing!;
@@ -257,7 +257,7 @@ router.post(
     }
     const { user_email, action, transfer_drive_to } = parsed.data;
     const auditAction =
-      action === 'delete' ? AuditActions.USER_DELETE : AuditActions.USER_SUSPEND;
+      action === 'delete' ? AuditActions.PERSON_DELETE : AuditActions.ACCOUNT_SUSPEND;
 
     // Common audit envelope for this request.
     const audit = (

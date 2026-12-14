@@ -46,19 +46,6 @@ async function cleanupDeletedUsers(organizationId: string) {
     logger.info('Cleared gw_synced_users', { deletedCount: deleteGwSynced.rowCount });
     console.log(`✅ Deleted ${deleteGwSynced.rowCount} records from gw_synced_users`);
 
-    // Step 3: Delete audit logs for Google Workspace users first (to avoid FK constraint)
-    console.log('\n=== STEP 2: Removing audit logs for Google users ===');
-    const deleteAuditLogs = await db.query(`
-      DELETE FROM audit_logs
-      WHERE user_id IN (
-        SELECT id FROM organization_users
-        WHERE organization_id = $1
-          AND google_workspace_id IS NOT NULL
-      )
-    `, [organizationId]);
-    logger.info('Deleted audit logs for Google users', { deletedCount: deleteAuditLogs.rowCount });
-    console.log(`✅ Deleted ${deleteAuditLogs.rowCount} audit log entries (for Google synced users)`);
-
     // Step 4: Delete organization_users that came from Google Workspace
     console.log('\n=== STEP 3: Removing organization users synced from Google ===');
     console.log('⚠️  WARNING: This will delete users that were synced from Google Workspace');

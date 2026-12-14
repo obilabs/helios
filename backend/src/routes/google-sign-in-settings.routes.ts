@@ -41,7 +41,7 @@ router.put('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
     await securityAudit.log({
       organizationId,
       actorId: req.user?.userId, actorEmail: req.user?.email, actorIp: req.ip,
-      action: 'settings.google_sign_in.saved', actionCategory: 'admin',
+      action: 'settings.google_sign_in.update', actionCategory: 'admin',
       targetType: 'google_sign_in', targetIdentifier: clientId,
       outcome: 'success',
       changesAfter: { clientId, redirectUriListed: !warning },
@@ -64,7 +64,7 @@ router.delete('/', requireAuth, requireAdmin, async (req: Request, res: Response
     await securityAudit.log({
       organizationId,
       actorId: req.user?.userId, actorEmail: req.user?.email, actorIp: req.ip,
-      action: 'settings.google_sign_in.removed', actionCategory: 'admin',
+      action: 'settings.google_sign_in.delete', actionCategory: 'admin',
       targetType: 'google_sign_in',
       outcome: removed ? 'success' : 'failure',
       errorMessage: removed ? undefined : 'No client was saved in Settings',

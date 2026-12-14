@@ -1,0 +1,129 @@
+/**
+ * The one permission guard.
+ *
+ * Every route that needs a named permission uses `requirePermission(name)`.
+ * The name must be one of Helios's permissions in @obilabs/core; any other
+ * name throws when the route is defined, so the server does not start with a
+ * guard that cannot be satisfied or that a typo has turned into a no-op.
+ *
+ * The guard fails closed. A caller passes only when it holds the name
+ * (directly or through `admin:full`), and only the caller kind the route
+ * accepts is considered:
+ *
+ *   - 'session' (the default): a signed-in person. The request is
+ *     authenticated here (the same checks as every other route), so the guard
+ *     is safe on a router without `authenticateToken`. An API key on the same
+ *     request is ignored: it cannot stand in for a session.
+ *   - 'api_key': an API key (X-API-Key, read by authenticateApiKey). No key
+ *     means 401; a signed-in session cannot stand in for a key.
+ *   - 'mtp_pairing': a paired MTP pairing key (authenticateMtpPairing and
+ *     requirePairedMtpKey run first). Refusals keep the MTP contract's frozen
+ *     shape (`kind: 'insufficient_scope'`).
+ *
+ * What a session holds comes from sessionPermissions (utils/roles.ts): until
+ * sessions read core roles, an administrator holds `admin:full` and nobody
+ * else holds anything, so every name other than one an administrator holds
+ * is refused for a session.
+ */
+import { Request, Response, NextFunction, RequestHandler } from 'express';
+import { hasPermission, isPermission, type HeliosPermission } from '@obilabs/core';
+import { authenticateToken } from './auth.js';
+import { sessionPermissions } from '../utils/roles.js';
+import { logger } from '../utils/logger.js';
+
+export type PermissionCaller = 'session' | 'api_key' | 'mtp_pairing';
+
+export interface RequirePermissionOptions {
+  /** Which kind of caller the route accepts. Default 'session'. */
+  from?: PermissionCaller;
+}
+
+const CALLERS: readonly PermissionCaller[] = ['session', 'api_key', 'mtp_pairing'];
+
+function refuse(res: Response, permission: HeliosPermission): void {
+  res.status(403).json({
+    success: false,
+    error: 'Insufficient permissions',
+    message: `The '${permission}' permission is required`,
+    requiredPermission: permission,
+  });
+}
+
+export function requirePermission(
+  permission: HeliosPermission,
+  options: RequirePermissionOptions = {},
+): RequestHandler {
+  if (!isPermission('helios', permission)) {
+    throw new Error(`requirePermission: '${String(permission)}' is not a Helios permission in @obilabs/core`);
+  }
+  const from = options.from ?? 'session';
+  if (!CALLERS.includes(from)) {
+    throw new Error(`requirePermission: unknown caller kind '${String(from)}'`);
+  }
+
+  if (from === 'api_key') {
+    return (req: Request, res: Response, next: NextFunction): void => {
+      if (!req.apiKey) {
+        res.status(401).json({
+          success: false,
+          error: 'Authentication required',
+          message: 'An API key is required',
+        });
+        return;
+      }
+      if (!hasPermission(req.apiKey.permissions ?? [], permission)) {
+        logger.warn('API key refused: permission not held', {
+          keyId: req.apiKey.id,
+          required: permission,
+          path: req.path,
+        });
+        refuse(res, permission);
+        return;
+      }
+      next();
+    };
+  }
+
+  if (from === 'mtp_pairing') {
+    return (req: Request, res: Response, next: NextFunction): void => {
+      if (!req.mtpPairing) {
+        res.status(401).json({
+          success: false,
+          kind: 'invalid_key',
+          error: 'Not authenticated',
+          message: 'MTP pairing authentication required',
+        });
+        return;
+      }
+      if (!hasPermission(req.mtpPairing.scopes ?? [], permission)) {
+        logger.warn('MTP action refused: insufficient scope', {
+          keyId: req.mtpPairing.id,
+          required: permission,
+          path: req.path,
+        });
+        res.status(403).json({
+          success: false,
+          kind: 'insufficient_scope',
+          error: 'Insufficient scope',
+          message: `This action requires the '${permission}' scope, which this pairing was not granted`,
+        });
+        return;
+      }
+      next();
+    };
+  }
+
+  return (req: Request, res: Response, next: NextFunction) =>
+    authenticateToken(req, res, () => {
+      if (!req.user || !hasPermission(sessionPermissions(req.user), permission)) {
+        logger.warn('Session refused: permission not held', {
+          userId: req.user?.userId,
+          role: req.user?.role,
+          required: permission,
+          path: req.path,
+        });
+        return refuse(res, permission);
+      }
+      next();
+    });
+}

@@ -270,8 +270,8 @@ describe('group changes are written to the audit log by name', () => {
       .send({ userId: MEMBER_ID });
 
     expect(res.status).toBe(200);
-    expect(sequence).toEqual(['audit:group.member.add.requested', 'db:add member', 'audit:group.member.add']);
-    const { requested, outcome } = pair('group.member.add');
+    expect(sequence).toEqual(['audit:group_member.add.requested', 'db:add member', 'audit:group_member.add']);
+    const { requested, outcome } = pair('group_member.add');
     expect(requested).toMatchObject({
       targetType: 'group',
       targetId: GROUP_ID,
@@ -290,7 +290,7 @@ describe('group changes are written to the audit log by name', () => {
       .send({ userId: MEMBER_ID });
 
     expect(res.status).toBe(200);
-    const { outcome } = pair('group.member.add');
+    const { outcome } = pair('group_member.add');
     expect(outcome.outcome).toBe('partial');
     expect(outcome.errorMessage).toBe('Member already exists');
   });
@@ -301,11 +301,11 @@ describe('group changes are written to the audit log by name', () => {
 
     expect(res.status).toBe(200);
     expect(sequence).toEqual([
-      'audit:group.member.remove.requested',
+      'audit:group_member.remove.requested',
       'db:remove member',
-      'audit:group.member.remove',
+      'audit:group_member.remove',
     ]);
-    const { requested, outcome } = pair('group.member.remove');
+    const { requested, outcome } = pair('group_member.remove');
     expect(requested).toMatchObject({
       targetType: 'group',
       targetId: GROUP_ID,
@@ -318,8 +318,8 @@ describe('group changes are written to the audit log by name', () => {
     ['create', 'group.create', () => request(buildApp()).post('/api/v1/organization/access-groups').send({ name: 'Finance' })],
     ['update', 'group.update', () => request(buildApp()).put(`/api/v1/organization/access-groups/${GROUP_ID}`).send({ name: 'X' })],
     ['delete', 'group.delete', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`)],
-    ['add member', 'group.member.add', () => request(buildApp()).post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: MEMBER_ID })],
-    ['remove member', 'group.member.remove', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`)],
+    ['add member', 'group_member.add', () => request(buildApp()).post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: MEMBER_ID })],
+    ['remove member', 'group_member.remove', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`)],
   ])('%s is refused, and nothing changes, when the request cannot be recorded', async (_name, action, send) => {
     group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
     failAuditAction = `${action}.requested`;
@@ -344,11 +344,11 @@ describe('group changes are written to the audit log by name', () => {
       .send({ userId: MEMBER_ID });
 
     expect(res.status).toBe(500);
-    const { outcome } = pair('group.member.add');
+    const { outcome } = pair('group_member.add');
     expect(outcome.outcome).toBe('failure');
     // The reason stored is the one the admin was given, not database text.
     expect(outcome.errorMessage).toBe('Failed to add member');
-    expect(auditRows.filter((r) => r.action === 'group.member.add')).toHaveLength(1);
+    expect(auditRows.filter((r) => r.action === 'group_member.add')).toHaveLength(1);
   });
 });
 
@@ -360,12 +360,12 @@ describe('mail delegation changes are written to the audit log by name', () => {
 
     expect(res.status).toBe(200);
     expect(sequence).toEqual([
-      'audit:mail.delegation.add.requested',
+      'audit:mail_delegate.add.requested',
       'google:addGmailDelegate',
-      'audit:mail.delegation.add',
+      'audit:mail_delegate.add',
     ]);
     expect(google.addGmailDelegate).toHaveBeenCalledWith(ORG_ID, 'shared@corp.test', 'pat@corp.test');
-    const { requested, outcome } = pair('mail.delegation.add');
+    const { requested, outcome } = pair('mail_delegate.add');
     expect(requested).toMatchObject({
       targetType: 'mail_delegation',
       targetIdentifier: 'shared@corp.test, delegate pat@corp.test',
@@ -379,12 +379,12 @@ describe('mail delegation changes are written to the audit log by name', () => {
 
     expect(res.status).toBe(200);
     expect(sequence).toEqual([
-      'audit:mail.delegation.remove.requested',
+      'audit:mail_delegate.remove.requested',
       'google:removeGmailDelegate',
-      'audit:mail.delegation.remove',
+      'audit:mail_delegate.remove',
     ]);
     expect(google.removeGmailDelegate).toHaveBeenCalledWith(ORG_ID, 'shared@corp.test', 'pat@corp.test');
-    const { requested, outcome } = pair('mail.delegation.remove');
+    const { requested, outcome } = pair('mail_delegate.remove');
     expect(requested).toMatchObject({
       targetType: 'mail_delegation',
       targetIdentifier: 'shared@corp.test, delegate pat@corp.test',
@@ -398,13 +398,13 @@ describe('mail delegation changes are written to the audit log by name', () => {
     const res = await request(buildApp()).post('/api/v1/organization/delegations').send(body);
 
     expect(res.status).toBe(400);
-    const { outcome } = pair('mail.delegation.add');
+    const { outcome } = pair('mail_delegate.add');
     expect(outcome).toMatchObject({ outcome: 'failure', errorMessage: 'This user is already a delegate' });
   });
 
   it.each([
-    ['add', 'post' as const, 'mail.delegation.add'],
-    ['remove', 'delete' as const, 'mail.delegation.remove'],
+    ['add', 'post' as const, 'mail_delegate.add'],
+    ['remove', 'delete' as const, 'mail_delegate.remove'],
   ])('%s is refused, and Google is not asked, when the request cannot be recorded', async (_name, method, action) => {
     failAuditAction = `${action}.requested`;
 

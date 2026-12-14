@@ -36,7 +36,8 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
 jest.unstable_mockModule('../lib/last-login.js', () => ({ recordLastLogin: jest.fn(async () => undefined) }));
 
 const gate = await import('../lib/session-gate.js');
-const { authenticateToken, optionalAuth, requirePermission, requireAdmin } = await import('../middleware/auth.js');
+const { authenticateToken, optionalAuth, requireAdmin } = await import('../middleware/auth.js');
+const { requirePermission } = await import('../middleware/require-permission.js');
 const { authenticateSocketToken } = await import('../middleware/socket-auth.js');
 const { default: authRouter } = await import('../routes/auth.routes.js');
 const { getJwtSecret } = await import('../config/secrets.js');
@@ -91,7 +92,7 @@ function app(): Express {
   const a = express();
   a.get('/plain', authenticateToken, (_req, res) => res.json({ ok: true }));
   a.get('/admin', requireAdmin, (_req, res) => res.json({ ok: true }));
-  a.get('/permission', requirePermission('admin'), (_req, res) => res.json({ ok: true }));
+  a.get('/permission', requirePermission('admin:full'), (_req, res) => res.json({ ok: true }));
   a.get('/optional', optionalAuth, (req, res) => res.json({ signedIn: Boolean(req.user) }));
   return a;
 }

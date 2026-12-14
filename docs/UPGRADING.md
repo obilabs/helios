@@ -138,6 +138,27 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Permission names come from `@obilabs/core`.** API key scopes are the
+  Helios permission names in the shared core package (it replaces
+  `@obilabs/api-scopes`): `people:read`/`write`/`delete` instead of `users:*`,
+  `mtp:read` instead of `mtp:poll`, `people:offboard` instead of
+  `mtp:offboard`, `training:write` and `training:read` instead of
+  `write:training-completions` and `read:training`. A key, MTP pairing or
+  training key made before this holds the old names, which no longer match:
+  revoke it and issue a new one (an MTP pairing needs a new handshake). Creating
+  or changing a key now refuses a permission name Helios does not have.
+- **Audit action names follow the shared form.** New audit entries are named
+  `<thing>.<verb>` with words joined by `_`: `auth.sign_in.success` (was
+  `auth.login.success`), `auth.two_factor.*` (was `auth.mfa.*`), `api_key.*`,
+  `person.*` and `account.*` (was `user.*`), `group_member.*`,
+  `organization.access_groups.*` (was `organization.access-groups.*`). Entries
+  written before keep their names; filter on both when searching across the
+  change.
+- **The old `audit_logs` table is removed** (migration 132). Nothing has read
+  it for the Audit log page, which shows `security_audit_logs`; the few
+  actions that still also wrote there (sign-in, adding or changing a person,
+  making or removing an administrator) were already recorded in the audit
+  log, and a password change now is too.
 - **API key scopes use the shared names.** Scopes are now written
   `resource:action`, the same list Aegis uses (`users:read`, `groups:write`,
   `admin:full`), instead of `read:users`. Keys made before this keep their old

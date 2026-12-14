@@ -26,7 +26,7 @@ import {
  */
 
 /** Scopes granted to a new pairing unless the issuer narrows/extends them. */
-const DEFAULT_PAIRING_SCOPES = ['mtp:poll'];
+const DEFAULT_PAIRING_SCOPES = ['mtp:read'];
 
 export interface IssuedPairing {
   /** Plaintext pairing key — shown ONCE, never stored. */

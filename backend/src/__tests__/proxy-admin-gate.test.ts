@@ -341,7 +341,7 @@ describe.each([
     // resource type, resource id (the Google path), description, metadata.
     expect(insert[0]).toBe('org-1');
     expect(insert[1]).toBe('user-1');
-    expect(insert[3]).toBe('google_api_get');
+    expect(insert[3]).toBe('google_api.get');
     expect(insert[5]).toBe('gmail/v1/users/someone.else@corp.test/settings/vacation');
     expect(JSON.parse(insert[7] as string).impersonatedSubject).toBe('someone.else@corp.test');
   });
@@ -439,7 +439,7 @@ describe.each([
       error: `access-denied: ${PROXY_ADMIN_REQUIRED}`,
     });
     const [insert] = auditInserts();
-    expect(insert[3]).toBe('microsoft_graph_get');
+    expect(insert[3]).toBe('microsoft_graph.get');
     expect(upstreamCalls()).toBe(0);
   });
 

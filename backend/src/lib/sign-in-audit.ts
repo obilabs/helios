@@ -25,7 +25,7 @@ export interface SignInAttempt {
   method?: 'password' | 'google';
   /**
    * The password was right and the account has two-factor on, so a code was
-   * asked for. Not a completed sign-in: that is the auth.mfa.verify success
+   * asked for. Not a completed sign-in: that is the auth.two_factor.verify success
    * written when the code is accepted (lib/account-security-audit.ts).
    */
   codeRequested?: boolean;
@@ -84,7 +84,7 @@ export async function recordSignInAttempt(attempt: SignInAttempt): Promise<void>
 
   if (attempt.codeRequested && !attempt.failed) {
     await securityAudit.logAuth({
-      action: AuditActions.AUTH_MFA_CHALLENGE,
+      action: AuditActions.AUTH_TWO_FACTOR_CHALLENGE,
       outcome: 'success',
       userId,
       email: email || undefined,
@@ -97,7 +97,7 @@ export async function recordSignInAttempt(attempt: SignInAttempt): Promise<void>
   }
 
   await securityAudit.logAuth({
-    action: attempt.failed ? AuditActions.AUTH_LOGIN_FAILURE : AuditActions.AUTH_LOGIN_SUCCESS,
+    action: attempt.failed ? AuditActions.AUTH_SIGN_IN_FAILURE : AuditActions.AUTH_SIGN_IN_SUCCESS,
     outcome: attempt.failed ? 'failure' : 'success',
     userId,
     email: email || undefined,

@@ -3,9 +3,7 @@ import { logger } from '../utils/logger.js';
 import {
   hashApiKey,
   validateApiKeyFormat,
-  hasPermission,
   MTP_PAIRING_KEY_TYPE,
-  type ApiScope,
 } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 import { isEmailFormat } from '../utils/email-format.js';
@@ -215,40 +213,6 @@ export const requirePairedMtpKey = (
     return;
   }
 
-  next();
-};
-
-/**
- * Gate an MTP action on a required scope carried by the pairing key
- * (OpenSpec mtp-integration task 3.2). Scopes are the fine-grained grants the
- * customer attached when issuing the pairing key (`api_keys.permissions`);
- * `mtp:offboard` is issued separately from `mtp:poll` so the customer can
- * grant read-only polling without granting destructive offboards.
- *
- * Refuses with 403 `insufficient_scope` (frozen kind, mtp-contract.ts). Must
- * run AFTER authenticateMtpPairing + requirePairedMtpKey so `req.mtpPairing`
- * exists.
- */
-export const requireMtpScope = (scope: ApiScope) => (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): void => {
-  const scopes = req.mtpPairing?.scopes ?? [];
-  if (!hasPermission(scopes, scope)) {
-    logger.warn('MTP action refused: insufficient scope', {
-      keyId: req.mtpPairing?.id,
-      required: scope,
-      path: req.path,
-    });
-    res.status(403).json({
-      success: false,
-      kind: 'insufficient_scope',
-      error: 'Insufficient scope',
-      message: `This action requires the '${scope}' scope, which this pairing was not granted`,
-    });
-    return;
-  }
   next();
 };
 

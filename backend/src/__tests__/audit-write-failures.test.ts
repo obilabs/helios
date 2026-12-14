@@ -29,7 +29,7 @@ describe('failed audit writes', () => {
   it('a successful write is not counted', async () => {
     query.mockResolvedValue({ rows: [{ id: 'row-1' }] });
     const id = await securityAudit.log({
-      action: 'user.update', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
+      action: 'person.update', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
     } as any);
     expect(id).toBe('row-1');
     expect(getAuditWriteFailures().sinceStart).toBe(0);
@@ -39,19 +39,19 @@ describe('failed audit writes', () => {
   it('a failed write returns null, is counted, and is logged with the action and the actor', async () => {
     query.mockRejectedValue(Object.assign(new Error('insert refused'), { code: '22P02' }));
     const id = await securityAudit.log({
-      action: 'user.delete', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
+      action: 'person.delete', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
     } as any);
 
     expect(id).toBeNull();
     const state = getAuditWriteFailures();
     expect(state.sinceStart).toBe(1);
-    expect(state.lastAction).toBe('user.delete');
+    expect(state.lastAction).toBe('person.delete');
     expect(state.lastFailureAt).not.toBeNull();
 
     expect(error).toHaveBeenCalledTimes(1);
     const [, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
     expect(meta).toMatchObject({
-      action: 'user.delete', actor: 'admin@corp.test', source: 'security-audit.service',
+      action: 'person.delete', actor: 'admin@corp.test', source: 'security-audit.service',
       error: 'insert refused', code: '22P02', failuresSinceStart: 1,
     });
   });

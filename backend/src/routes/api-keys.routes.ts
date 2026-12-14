@@ -1,9 +1,25 @@
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
-import { generateApiKey, MTP_PAIRING_KEY_TYPE } from '../utils/apiKey.js';
+import { generateApiKey, invalidKeyPermissions, MTP_PAIRING_KEY_TYPE } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
+
+/**
+ * Sends 400 and returns false when a requested permission is not a Helios
+ * permission name (@obilabs/core) or a relay match pattern.
+ */
+function permissionsAcceptable(res: Response, permissions: unknown): boolean {
+  const invalid = invalidKeyPermissions(permissions);
+  if (invalid.length === 0) return true;
+  res.status(400).json({
+    success: false,
+    error: 'Validation error',
+    message: `Unknown permission: ${invalid.join(', ')}`,
+    invalidPermissions: invalid,
+  });
+  return false;
+}
 
 const router = Router();
 
@@ -59,7 +75,7 @@ router.use(requireAdmin);
  *                 type: array
  *                 items:
  *                   type: string
- *                 example: ["users:read", "users:write"]
+ *                 example: ["people:read", "people:write"]
  *               expiresInDays:
  *                 type: integer
  *                 example: 90
@@ -141,6 +157,8 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       });
       return;
     }
+
+    if (permissions !== undefined && !permissionsAcceptable(res, permissions)) return;
 
     // MTP pairing keys have their own lifecycle (single-use, 15-minute
     // pairing window, atomic bind on first handshake) — delegate to the
@@ -616,6 +634,7 @@ router.patch('/:id', async (req: Request, res: Response): Promise<void> => {
     let paramIndex = 1;
 
     if (permissions !== undefined) {
+      if (!permissionsAcceptable(res, permissions)) return;
       updates.push(`permissions = $${paramIndex++}`);
       values.push(JSON.stringify(permissions));
     }

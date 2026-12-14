@@ -14,7 +14,7 @@
  * For every router mounted in index.ts:
  *   1. every POST / PUT / PATCH / DELETE route carries an admin guard —
  *      `requireAdmin` (the canonical guard, middleware/auth.ts),
- *      `requirePermission('admin')`, or automation's `requireRole([...])`
+ *      `requirePermission('admin:full')` (middleware/require-permission.ts), or automation's `requireRole([...])`
  *      (admin roles always pass, utils/roles.ts) — either on the route or via
  *      `router.use(requireAdmin)` — OR it is in NON_ADMIN_MUTATIONS /
  *      SELF_SERVICE_ROUTERS below with the reason it is legitimately open to
@@ -43,7 +43,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROUTES_DIR = join(HERE, '..', 'routes');
 const INDEX_TS = join(HERE, '..', 'index.ts');
 
-const ADMIN_GUARD = /\brequireAdmin\b|\brequirePermission\(\s*['"]admin['"]\s*\)|\brequireRole\(/;
+const ADMIN_GUARD = /\brequireAdmin\b|\brequirePermission\(\s*['"]admin:full['"]\s*\)|\brequireRole\(/;
 const ROUTER_LEVEL_ADMIN = /^router\.use\(\s*requireAdmin\b/m;
 const ROUTE_DEF = /^router\.(get|post|put|patch|delete)\(\s*(['"`])([^'"`]*)\2/;
 const INDENTED_ROUTE_DEF = /^\s+router\.(get|post|put|patch|delete)\(/;

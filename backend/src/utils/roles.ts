@@ -26,3 +26,13 @@ export function isAdminRole(role: string | null | undefined): boolean {
 export function isAdminUser(user: { role?: string; isAdmin?: boolean } | undefined | null): boolean {
   return !!user && isAdminRole(user.role);
 }
+
+/**
+ * The permissions a signed-in person holds, as @obilabs/core names. Until
+ * sessions read core roles, an administrator holds `admin:full` (which grants
+ * every name) and every other person holds none, so a session passes
+ * `requirePermission` only where an administrator would.
+ */
+export function sessionPermissions(user: { role?: string } | undefined | null): string[] {
+  return user && isAdminRole(user.role) ? ['admin:full'] : [];
+}

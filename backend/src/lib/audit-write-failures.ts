@@ -13,7 +13,7 @@
 import { logger } from '../utils/logger.js';
 
 export interface AuditWriteFailure {
-  /** The audit action that was not recorded, e.g. `user.update`. */
+  /** The audit action that was not recorded, e.g. `person.update`. */
   action: string;
   /** Who performed it: an email, a user id, or `anonymous`. */
   actor?: string | null;

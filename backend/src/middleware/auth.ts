@@ -322,24 +322,3 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
  * Alias for authenticateToken for better naming consistency
  */
 export const requireAuth = authenticateToken;
-
-/**
- * Middleware to require specific permission/role
- * This middleware also handles authentication, so no need to call requireAuth separately
- * Supports both JWT tokens and better-auth session cookies.
- */
-export const requirePermission = (permission: string) => {
-  return (req: Request, res: Response, next: NextFunction) =>
-    // The same sign-in and account checks as every other route, then the role.
-    authenticateToken(req, res, () => {
-      if (permission === 'admin' && !isAdminRole(req.user!.role)) {
-        return res.status(403).json({
-          success: false,
-          error: 'Insufficient permissions',
-          message: `${permission} permission required`
-        });
-      }
-
-      next();
-    });
-};

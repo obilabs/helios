@@ -7,6 +7,7 @@ import { authenticateToken, currentSessionToken } from '../middleware/auth.js';
 import { perUserLimit, PASSWORD_CHANGE_ATTEMPTS } from '../middleware/rate-limits.js';
 import { endOtherSessions } from '../lib/session-gate.js';
 import { mustChangePassword, setMustChangePassword } from '../lib/password-change-required.js';
+import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 
 const router = Router();
 
@@ -205,12 +206,16 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
     // Sign the person out on every other device; this one stays signed in.
     const endedSessions = await endOtherSessions(userId, await currentSessionToken(req));
 
-    // Log the password change
-    await db.query(
-      `INSERT INTO audit_logs (user_id, organization_id, action, resource, ip_address, user_agent)
-       VALUES ($1, (SELECT organization_id FROM organization_users WHERE id = $1), 'password_change', 'user', $2, $3)`,
-      [userId, req.ip, req.get('User-Agent') || 'Unknown']
-    );
+    // Record the password change in the audit log.
+    await securityAudit.logAuth({
+      action: AuditActions.AUTH_PASSWORD_CHANGE,
+      outcome: 'success',
+      userId,
+      email: req.user?.email,
+      organizationId: req.user!.organizationId,
+      ip: req.ip || undefined,
+      userAgent: req.get('User-Agent') || undefined,
+    });
 
     logger.info('Password changed successfully', { userId, endedSessions });
 

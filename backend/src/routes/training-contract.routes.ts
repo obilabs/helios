@@ -11,7 +11,8 @@
  */
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
-import { authenticateApiKey, requirePermission } from '../middleware/api-key-auth.js';
+import { authenticateApiKey } from '../middleware/api-key-auth.js';
+import { requirePermission } from '../middleware/require-permission.js';
 import { trainingContractService } from '../services/training-contract.service.js';
 import { parseCompletionStatement, StatementError } from '../lib/training/statement.js';
 import {
@@ -79,7 +80,7 @@ router.get('/', (_req: Request, res: Response) => {
 router.post(
   '/completions',
   authenticateApiKey,
-  requirePermission('write:training-completions'),
+  requirePermission('training:write', { from: 'api_key' }),
   requireContractEnabled,
   async (req: Request, res: Response): Promise<void> => {
     const organizationId = req.organizationId!;
@@ -151,7 +152,7 @@ router.post(
 router.get(
   '/records',
   authenticateApiKey,
-  requirePermission('read:training'),
+  requirePermission('training:read', { from: 'api_key' }),
   requireContractEnabled,
   async (req: Request, res: Response): Promise<void> => {
     const organizationId = req.organizationId!;

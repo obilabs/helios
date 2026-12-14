@@ -80,9 +80,10 @@ jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
   activityTracker: { trackUserChange: mockTrackUserChange },
 }));
 
+const auditLog = jest.fn<(entry: any) => Promise<undefined>>(async () => undefined);
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: jest.fn(async () => undefined) },
-  AuditActions: {},
+  securityAudit: { log: auditLog },
+  AuditActions: { ACCOUNT_ROLE_CHANGE: 'account.role.change' },
 }));
 
 // bulk-operations.service dependencies (unit-tested in the same file)
@@ -347,11 +348,9 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
 
     expect(res.status).toBe(200);
     expect(queriesMatching("SET role = 'admin'")).toHaveLength(1);
-    // AUDITED elevation: audit_logs row written
-    const auditInserts = mockQuery.mock.calls.filter(
-      (c) => c[0].includes('INSERT INTO audit_logs') && c[0].includes('promote_admin')
-    );
-    expect(auditInserts).toHaveLength(1);
+    // AUDITED elevation: one row in the audit log, nothing in the old table
+    expect(auditLog.mock.calls.filter(([e]) => e.action === 'account.role.change' && e.targetId === 'user-2')).toHaveLength(1);
+    expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
   });
 });
 
@@ -439,10 +438,8 @@ describe('last-admin guard', () => {
 
     expect(res.status).toBe(200);
     expect(queriesMatching("SET role = 'user'")).toHaveLength(1);
-    const auditInserts = mockQuery.mock.calls.filter(
-      (c) => c[0].includes('INSERT INTO audit_logs') && c[0].includes('demote_admin')
-    );
-    expect(auditInserts).toHaveLength(1);
+    expect(auditLog.mock.calls.filter(([e]) => e.action === 'account.role.change' && e.targetId === 'admin-2')).toHaveLength(1);
+    expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
   });
 
   it('PATCH /organization/users/:id/status refuses to suspend the last admin', async () => {
