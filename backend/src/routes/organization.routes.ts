@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { startSessionAfterSetup } from '../lib/setup-sign-in.js';
+import { googleAsCaller } from '../lib/in-process-request.js';
 import { directoryView } from '../lib/directory-view.js';
 import { authenticateToken, optionalAuth, requireAdmin } from '../middleware/auth.js';
 import { ADMIN_ROLES, isAdminRole } from '../utils/roles.js';
@@ -1245,6 +1246,177 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
   } catch (error: any) {
     logger.error('Failed to get user stats', { error: error.message });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get user stats');
+  }
+});
+
+// Registered before GET /users/:userId, which would otherwise take this path.
+/**
+ * @openapi
+ * /api/v1/organization/users/validate-delegate:
+ *   get:
+ *     summary: Validate a potential delegate user
+ *     description: Checks if a user is valid for delegation (not suspended, archived, or pending deletion)
+ *     tags: [Users]
+ *     security:
+ *       - SessionCookie: []
+ *     parameters:
+ *       - in: query
+ *         name: email
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Email of the potential delegate
+ *     responses:
+ *       200:
+ *         description: Validation result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     valid:
+ *                       type: boolean
+ *                     status:
+ *                       type: string
+ *                       enum: [valid, invalid, warning]
+ *                     errors:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                     warnings:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                     user:
+ *                       type: object
+ *                       properties:
+ *                         email:
+ *                           type: string
+ *                         name:
+ *                           type: string
+ *                         suspended:
+ *                           type: boolean
+ *                         archived:
+ *                           type: boolean
+ *                         existsInHelios:
+ *                           type: boolean
+ *       400:
+ *         description: Email parameter required
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ */
+router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const { email } = req.query;
+    const organizationId = req.user?.organizationId;
+
+    if (!organizationId) {
+      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+    }
+
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Email parameter is required'
+      });
+    }
+
+    const result: {
+      valid: boolean;
+      status: 'valid' | 'invalid' | 'warning';
+      errors: string[];
+      warnings: string[];
+      user?: {
+        email: string;
+        name: string;
+        suspended: boolean;
+        archived: boolean;
+        existsInHelios: boolean;
+      };
+    } = {
+      valid: true,
+      status: 'valid',
+      errors: [],
+      warnings: []
+    };
+
+    // Try to get user from Google Workspace
+    try {
+      const gwResponse = await googleAsCaller(req)('GET', `admin/directory/v1/users/${encodeURIComponent(email)}`);
+
+      if (gwResponse.status === 404) {
+        result.valid = false;
+        result.status = 'invalid';
+        result.errors.push('User not found in Google Workspace');
+        return res.json({ success: true, data: result });
+      }
+      if (gwResponse.status >= 400) {
+        // Not an answer about the person: Google (or the proxy) refused the lookup.
+        return res.status(502).json({ success: false, error: 'Could not check the user in Google Workspace' });
+      }
+
+      const gwUser: any = gwResponse.body;
+
+      // Check if suspended
+      if (gwUser.suspended) {
+        result.valid = false;
+        result.status = 'invalid';
+        result.errors.push('Cannot delegate to a suspended user');
+        return res.json({ success: true, data: result });
+      }
+
+      // Check if archived
+      if (gwUser.archived) {
+        result.valid = false;
+        result.status = 'invalid';
+        result.errors.push('Cannot delegate to an archived user');
+        return res.json({ success: true, data: result });
+      }
+
+      // Check if pending deletion
+      if (gwUser.deletionTime) {
+        result.valid = false;
+        result.status = 'invalid';
+        result.errors.push('Cannot delegate to a user pending deletion');
+        return res.json({ success: true, data: result });
+      }
+
+      // Check if exists in Helios
+      const heliosUser = await db.query(
+        'SELECT id FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        [email, organizationId]
+      );
+
+      const existsInHelios = heliosUser.rows.length > 0;
+      if (!existsInHelios) {
+        result.status = 'warning';
+        result.warnings.push('User exists in Google Workspace but is not synced to Helios');
+      }
+
+      result.user = {
+        email: gwUser.primaryEmail,
+        name: `${gwUser.name?.givenName || ''} ${gwUser.name?.familyName || ''}`.trim(),
+        suspended: gwUser.suspended || false,
+        archived: gwUser.archived || false,
+        existsInHelios
+      };
+
+    } catch (error: any) {
+      logger.error('Error validating delegate via Google API', { error: error.message });
+      result.valid = false;
+      result.status = 'invalid';
+      result.errors.push('Failed to validate user in Google Workspace');
+    }
+
+    res.json({ success: true, data: result });
+  } catch (error: any) {
+    logger.error('Error validating delegate', { error: error.message });
+    res.status(500).json({ success: false, error: 'Failed to validate delegate' });
   }
 });
 
@@ -3812,8 +3984,11 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
       });
     }
 
-    // Get fresh auth token for proxy calls
-    const authToken = req.headers.authorization;
+    // Google steps run in this process through the Google proxy, as the
+    // administrator making this request (same guards, scopes and audit).
+    const google = googleAsCaller(req);
+    const userPath = `admin/directory/v1/users/${encodeURIComponent(user.email)}`;
+    const failedSteps: string[] = [];
 
     // Execute block operations
     const blockResult = {
@@ -3827,113 +4002,76 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
       groupsRemoved: 0
     };
 
+    const step = async (name: string, run: () => Promise<boolean>): Promise<boolean> => {
+      try {
+        const ok = await run();
+        if (!ok) failedSteps.push(name);
+        return ok;
+      } catch (error: any) {
+        logger.warn('Block step failed', { step: name, userEmail: user.email, error: error?.message });
+        failedSteps.push(name);
+        return false;
+      }
+    };
+    const succeeded = (r: { status: number }) => r.status < 400;
+
     // 1. Generate random password
     const randomPassword = crypto.randomBytes(32).toString('base64').substring(0, 64);
-
-    const passwordResponse = await fetch(`http://localhost:3001/api/google/admin/directory/v1/users/${user.email}`, {
-      method: 'PATCH',
-      headers: {
-        'Authorization': authToken,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        password: randomPassword,
-        changePasswordAtNextLogin: false
-      })
-    });
-
-    blockResult.passwordReset = passwordResponse.ok;
+    blockResult.passwordReset = await step('passwordReset', async () =>
+      succeeded(await google('PATCH', userPath, { password: randomPassword, changePasswordAtNextLogin: false })));
 
     // 2. Sign out all sessions
-    const signOutResponse = await fetch(`http://localhost:3001/api/google/admin/directory/v1/users/${user.email}/signOut`, {
-      method: 'POST',
-      headers: { 'Authorization': authToken }
-    });
-
-    blockResult.sessionsSignedOut = signOutResponse.ok;
+    blockResult.sessionsSignedOut = await step('sessionsSignedOut', async () =>
+      succeeded(await google('POST', `${userPath}/signOut`)));
 
     // 3. Revoke all ASPs
-    try {
-      const aspsResponse = await fetch(`http://localhost:3001/api/google/admin/directory/v1/users/${user.email}/asps`, {
-        headers: { 'Authorization': authToken }
-      });
-
-      if (aspsResponse.ok) {
-        const aspsData: any = await aspsResponse.json();
-        const asps = aspsData.items || [];
-
-        for (const asp of asps) {
-          await fetch(`http://localhost:3001/api/google/admin/directory/v1/users/${user.email}/asps/${asp.codeId}`, {
-            method: 'DELETE',
-            headers: { 'Authorization': authToken }
-          });
+    await step('aspsRevoked', async () => {
+      const list = await google('GET', `${userPath}/asps`);
+      if (!succeeded(list)) return false;
+      let allRevoked = true;
+      for (const asp of ((list.body as any)?.items || [])) {
+        if (succeeded(await google('DELETE', `${userPath}/asps/${encodeURIComponent(asp.codeId)}`))) {
           blockResult.aspsRevoked++;
+        } else {
+          allRevoked = false;
         }
       }
-    } catch (error) {
-      logger.warn('Failed to revoke ASPs', { error });
-    }
+      return allRevoked;
+    });
 
     // 4. Revoke all OAuth tokens
-    try {
-      const tokensResponse = await fetch(`http://localhost:3001/api/google/admin/directory/v1/users/${user.email}/tokens`, {
-        headers: { 'Authorization': authToken }
-      });
-
-      if (tokensResponse.ok) {
-        const tokensData: any = await tokensResponse.json();
-        const tokens = tokensData.items || [];
-
-        for (const token of tokens) {
-          await fetch(`http://localhost:3001/api/google/admin/directory/v1/users/${user.email}/tokens/${token.clientId}`, {
-            method: 'DELETE',
-            headers: { 'Authorization': authToken }
-          });
+    await step('tokensRevoked', async () => {
+      const list = await google('GET', `${userPath}/tokens`);
+      if (!succeeded(list)) return false;
+      let allRevoked = true;
+      for (const token of ((list.body as any)?.items || [])) {
+        if (succeeded(await google('DELETE', `${userPath}/tokens/${encodeURIComponent(token.clientId)}`))) {
           blockResult.tokensRevoked++;
+        } else {
+          allRevoked = false;
         }
       }
-    } catch (error) {
-      logger.warn('Failed to revoke OAuth tokens', { error });
-    }
+      return allRevoked;
+    });
 
     // 5. Set up delegation if requested
     if (delegateTo) {
-      const delegateResponse = await fetch(`http://localhost:3001/api/google/gmail/v1/users/${user.email}/settings/delegates`, {
-        method: 'POST',
-        headers: {
-          'Authorization': authToken,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ delegateEmail: delegateTo })
-      });
-
-      blockResult.delegationEnabled = delegateResponse.ok;
+      blockResult.delegationEnabled = await step('delegationEnabled', async () =>
+        succeeded(await google('POST', `gmail/v1/users/${encodeURIComponent(user.email)}/settings/delegates`, { delegateEmail: delegateTo })));
     }
 
     // 6. Set up email forwarding if requested
     if (emailForwarding?.enabled && emailForwarding?.forwardTo) {
-      // Call hidden forwarding group function
       const { createHiddenForwardingGroup } = await import('../services/email-forwarding.service.js');
-      const forwardingResult = await createHiddenForwardingGroup(
-        user,
-        emailForwarding,
-        authToken || '',
-        organizationId
-      );
-
-      blockResult.emailForwardingEnabled = forwardingResult.success;
+      blockResult.emailForwardingEnabled = await step('emailForwardingEnabled', async () =>
+        (await createHiddenForwardingGroup(user, emailForwarding, google, organizationId)).success);
     }
 
     // 7. Transfer data if requested
     if (dataTransfer?.enabled && dataTransfer?.transferTo && dataTransfer?.items) {
       const { initiateDataTransfer } = await import('../services/data-transfer.service.js');
-      const transferResult = await initiateDataTransfer(
-        user,
-        dataTransfer,
-        authToken || ''
-      );
-
-      blockResult.dataTransferInitiated = transferResult.success;
+      blockResult.dataTransferInitiated = await step('dataTransferInitiated', async () =>
+        (await initiateDataTransfer(user, dataTransfer, google)).success);
     }
 
     // 7.5. Remove user from all groups in Google Workspace
@@ -4027,7 +4165,8 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
         delegateTo,
         emailForwardingEnabled: blockResult.emailForwardingEnabled,
         dataTransferInitiated: blockResult.dataTransferInitiated,
-        groupsRemoved: blockResult.groupsRemoved
+        groupsRemoved: blockResult.groupsRemoved,
+        failedSteps
       })
     ]);
 
@@ -4038,6 +4177,19 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
       delegationEnabled: blockResult.delegationEnabled,
       groupsRemoved: blockResult.groupsRemoved
     });
+
+    // Helios has blocked the account and ended its sessions either way; say
+    // plainly when Google did not do its part, so the account is not left
+    // usable in Google behind a success message.
+    if (failedSteps.length > 0) {
+      logger.warn('User blocked in Helios; Google Workspace steps failed', { userId, userEmail: user.email, failedSteps });
+      return res.status(502).json({
+        success: false,
+        error: 'Blocked in Helios, but some Google Workspace steps failed',
+        failedSteps,
+        data: blockResult
+      });
+    }
 
     res.json({
       success: true,
@@ -4059,174 +4211,6 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
 // DELEGATE VALIDATION & DATA TRANSFER
 // ==========================================
 
-/**
- * @openapi
- * /api/v1/organization/users/validate-delegate:
- *   get:
- *     summary: Validate a potential delegate user
- *     description: Checks if a user is valid for delegation (not suspended, archived, or pending deletion)
- *     tags: [Users]
- *     security:
- *       - SessionCookie: []
- *     parameters:
- *       - in: query
- *         name: email
- *         required: true
- *         schema:
- *           type: string
- *         description: Email of the potential delegate
- *     responses:
- *       200:
- *         description: Validation result
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: object
- *                   properties:
- *                     valid:
- *                       type: boolean
- *                     status:
- *                       type: string
- *                       enum: [valid, invalid, warning]
- *                     errors:
- *                       type: array
- *                       items:
- *                         type: string
- *                     warnings:
- *                       type: array
- *                       items:
- *                         type: string
- *                     user:
- *                       type: object
- *                       properties:
- *                         email:
- *                           type: string
- *                         name:
- *                           type: string
- *                         suspended:
- *                           type: boolean
- *                         archived:
- *                           type: boolean
- *                         existsInHelios:
- *                           type: boolean
- *       400:
- *         description: Email parameter required
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- */
-router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
-  try {
-    const { email } = req.query;
-    const organizationId = req.user?.organizationId;
-    const authToken = req.headers.authorization;
-
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
-    }
-
-    if (!email || typeof email !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: 'Email parameter is required'
-      });
-    }
-
-    const result: {
-      valid: boolean;
-      status: 'valid' | 'invalid' | 'warning';
-      errors: string[];
-      warnings: string[];
-      user?: {
-        email: string;
-        name: string;
-        suspended: boolean;
-        archived: boolean;
-        existsInHelios: boolean;
-      };
-    } = {
-      valid: true,
-      status: 'valid',
-      errors: [],
-      warnings: []
-    };
-
-    // Try to get user from Google Workspace
-    try {
-      const gwResponse = await fetch(`http://localhost:3001/api/google/admin/directory/v1/users/${encodeURIComponent(email)}`, {
-        headers: { 'Authorization': authToken || '' }
-      });
-
-      if (!gwResponse.ok) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('User not found in Google Workspace');
-        return res.json({ success: true, data: result });
-      }
-
-      const gwUser: any = await gwResponse.json();
-
-      // Check if suspended
-      if (gwUser.suspended) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('Cannot delegate to a suspended user');
-        return res.json({ success: true, data: result });
-      }
-
-      // Check if archived
-      if (gwUser.archived) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('Cannot delegate to an archived user');
-        return res.json({ success: true, data: result });
-      }
-
-      // Check if pending deletion
-      if (gwUser.deletionTime) {
-        result.valid = false;
-        result.status = 'invalid';
-        result.errors.push('Cannot delegate to a user pending deletion');
-        return res.json({ success: true, data: result });
-      }
-
-      // Check if exists in Helios
-      const heliosUser = await db.query(
-        'SELECT id FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
-        [email, organizationId]
-      );
-
-      const existsInHelios = heliosUser.rows.length > 0;
-      if (!existsInHelios) {
-        result.status = 'warning';
-        result.warnings.push('User exists in Google Workspace but is not synced to Helios');
-      }
-
-      result.user = {
-        email: gwUser.primaryEmail,
-        name: `${gwUser.name?.givenName || ''} ${gwUser.name?.familyName || ''}`.trim(),
-        suspended: gwUser.suspended || false,
-        archived: gwUser.archived || false,
-        existsInHelios
-      };
-
-    } catch (error: any) {
-      logger.error('Error validating delegate via Google API', { error: error.message });
-      result.valid = false;
-      result.status = 'invalid';
-      result.errors.push('Failed to validate user in Google Workspace');
-    }
-
-    res.json({ success: true, data: result });
-  } catch (error: any) {
-    logger.error('Error validating delegate', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to validate delegate' });
-  }
-});
 
 /**
  * @openapi
@@ -4280,7 +4264,6 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
     const { userId } = req.params;
     const { toUserId, applications } = req.body;
     const organizationId = req.user?.organizationId;
-    const authToken = req.headers.authorization;
 
     if (!organizationId) {
       return res.status(401).json({ success: false, error: 'Organization ID not found' });
@@ -4333,7 +4316,7 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
         transferTo: targetEmail,
         items: applications
       },
-      authToken || ''
+      googleAsCaller(req)
     );
 
     if (!transferResult.success) {

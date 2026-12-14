@@ -1,0 +1,185 @@
+/**
+ * Block, delegate check and data transfer act in Google through the Google
+ * proxy in this process, as the administrator who asked, with their session.
+ * Nothing goes over HTTP and nothing carries an Authorization header; and a
+ * block says so when a Google step fails.
+ */
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import express, { Express, Request, Response, NextFunction } from 'express';
+import request from 'supertest';
+
+const ORG_ID = 'org-1';
+type QueryResult = { rows: any[]; rowCount?: number };
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+/** Signed in only by the session cookie, as the real middleware. */
+function fromCookie(req: Request, res: Response, next: NextFunction) {
+  if (!String(req.headers.cookie ?? '').includes('session=admin')) {
+    return res.status(401).json({ success: false, error: 'No session' });
+  }
+  req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: ORG_ID } as any;
+  next();
+}
+jest.unstable_mockModule('../middleware/auth.js', () => ({
+  authenticateToken: fromCookie,
+  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  optionalAuth: (_req: any, _res: any, next: any) => next(),
+}));
+const gws = {
+  getUserGroups: jest.fn<any>(async () => ({ success: true, data: [] as any[] })),
+  removeUserFromGroup: jest.fn<any>(async () => ({ success: true })),
+};
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws, GoogleWorkspaceService: class {} }));
+jest.unstable_mockModule('../services/password-setup.service.js', () => ({ PasswordSetupService: { sendPasswordSetupEmail: jest.fn() } }));
+jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn() } }));
+jest.unstable_mockModule('../services/security-audit.service.js', () => ({
+  securityAudit: { log: jest.fn(async () => 'audit') },
+  AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
+}));
+
+const { default: organizationRouter } = await import('../routes/organization.routes.js');
+
+const LEAVER = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: 'active', google_workspace_id: 'g-1', first_name: 'Lee', last_name: 'Ver' };
+const SUCCESSOR = 'successor@example.com';
+
+interface GoogleCallSeen { method: string; path: string; body: unknown; authorization?: string }
+let googleCalls: GoogleCallSeen[];
+/** Status the stand-in Google proxy answers for a path ending, by method. */
+let failing: Array<{ method: string; endsWith: string; status: number }>;
+
+const realFetch = global.fetch;
+let fetchMock: jest.Mock<(...args: any[]) => Promise<any>>;
+
+function app(): Express {
+  const a = express();
+  a.use(express.json());
+  // Stand-in for the Google proxy: same sign-in requirement, records what it is asked.
+  a.all('/api/google/*', fromCookie, (req, res) => {
+    const path = req.path.replace(/^\/api\/google\//, '');
+    googleCalls.push({ method: req.method, path, body: req.body, authorization: req.headers.authorization });
+    const fail = failing.find((f) => f.method === req.method && path.endsWith(f.endsWith));
+    if (fail) return res.status(fail.status).json({ error: 'refused' });
+    if (req.method === 'GET' && path.endsWith('/asps')) return res.json({ items: [{ codeId: 7 }] });
+    if (req.method === 'GET' && path.endsWith('/tokens')) return res.json({ items: [{ clientId: 'c-1' }] });
+    if (req.method === 'GET' && path.startsWith('admin/directory/v1/users/')) return res.json({ primaryEmail: SUCCESSOR, name: { fullName: 'Sue' }, suspended: false });
+    if (path.endsWith('datatransfer/v1/transfers')) return res.json({ id: 'T-1' });
+    if (path.endsWith('admin/directory/v1/groups')) return res.json({ id: 'grp-1' });
+    res.json({ ok: true });
+  });
+  a.use('/api/v1/organization', organizationRouter);
+  return a;
+}
+
+const called = (method: string, endsWith: string) => googleCalls.some((c) => c.method === method && c.path.endsWith(endsWith));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  googleCalls = [];
+  failing = [];
+  // Any HTTP call out of the process is a failure of this test.
+  fetchMock = jest.fn<(...args: any[]) => Promise<any>>().mockRejectedValue(new Error('no network in this test'));
+  global.fetch = fetchMock as unknown as typeof fetch;
+  mockQuery.mockImplementation(async (text: string) => {
+    if (text.includes('SELECT * FROM organization_users WHERE id = $1')) return { rows: [LEAVER] };
+    if (text.includes('SELECT email FROM organization_users')) return { rows: [{ email: SUCCESSOR }] };
+    return { rows: [], rowCount: 0 };
+  });
+});
+
+afterEach(() => {
+  global.fetch = realFetch;
+});
+
+describe('POST /organization/users/:id/block', () => {
+  const block = (body: object = {}) =>
+    request(app()).post('/api/v1/organization/users/u-1/block').set('Cookie', 'session=admin').send({ reason: 'test', ...body });
+
+  it('runs every Google step, as the administrator, in this process', async () => {
+    const res = await block({
+      delegateTo: SUCCESSOR,
+      emailForwarding: { enabled: true, forwardTo: [SUCCESSOR] },
+      dataTransfer: { enabled: true, transferTo: SUCCESSOR, items: ['drive'] },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(called('PATCH', 'users/leaver%40example.com')).toBe(true);
+    expect(called('POST', 'users/leaver%40example.com/signOut')).toBe(true);
+    expect(called('DELETE', 'asps/7')).toBe(true);
+    expect(called('DELETE', 'tokens/c-1')).toBe(true);
+    expect(called('POST', 'settings/delegates')).toBe(true);
+    expect(called('POST', 'admin/directory/v1/groups')).toBe(true);
+    expect(called('POST', 'groups/leaver%40example.com/members')).toBe(true);
+    expect(called('POST', 'datatransfer/v1/transfers')).toBe(true);
+    expect(res.body.data).toMatchObject({
+      passwordReset: true, sessionsSignedOut: true, aspsRevoked: 1, tokensRevoked: 1,
+      delegationEnabled: true, emailForwardingEnabled: true, dataTransferInitiated: true,
+    });
+    expect(googleCalls.every((c) => c.authorization === undefined)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['PATCH', 'users/leaver%40example.com', 'passwordReset'],
+    ['POST', '/signOut', 'sessionsSignedOut'],
+    ['GET', '/asps', 'aspsRevoked'],
+    ['DELETE', 'tokens/c-1', 'tokensRevoked'],
+  ])('reports a failure when Google refuses %s %s', async (method, endsWith, stepName) => {
+    failing = [{ method, endsWith, status: 403 }];
+    const res = await block();
+    expect(res.status).toBe(502);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toBeUndefined();
+    expect(res.body.failedSteps).toContain(stepName);
+  });
+
+  it('reports a failure when a requested transfer is refused', async () => {
+    failing = [{ method: 'POST', endsWith: 'datatransfer/v1/transfers', status: 400 }];
+    const res = await block({ dataTransfer: { enabled: true, transferTo: SUCCESSOR, items: ['drive'] } });
+    expect(res.status).toBe(502);
+    expect(res.body.failedSteps).toEqual(['dataTransferInitiated']);
+  });
+
+  it('still blocks the account in Helios when Google fails', async () => {
+    failing = [{ method: 'POST', endsWith: '/signOut', status: 500 }];
+    await block();
+    expect(mockQuery.mock.calls.some(([text]) => String(text).includes("status = 'blocked'"))).toBe(true);
+    expect(mockQuery.mock.calls.some(([text]) => String(text).includes('DELETE FROM auth_sessions'))).toBe(true);
+  });
+});
+
+describe('GET /organization/users/validate-delegate', () => {
+  it('looks the delegate up in Google in this process', async () => {
+    const res = await request(app())
+      .get(`/api/v1/organization/users/validate-delegate?email=${encodeURIComponent(SUCCESSOR)}`)
+      .set('Cookie', 'session=admin');
+    expect(res.status).toBe(200);
+    expect(res.body.data.errors).toEqual([]);
+    expect(called('GET', 'users/successor%40example.com')).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not call a refused lookup "not found"', async () => {
+    failing = [{ method: 'GET', endsWith: 'users/successor%40example.com', status: 403 }];
+    const res = await request(app())
+      .get(`/api/v1/organization/users/validate-delegate?email=${encodeURIComponent(SUCCESSOR)}`)
+      .set('Cookie', 'session=admin');
+    expect(res.status).toBe(502);
+    expect(res.body.success).toBe(false);
+  });
+});
+
+describe('POST /organization/users/:id/transfer', () => {
+  it('starts the transfer in Google in this process', async () => {
+    const res = await request(app())
+      .post('/api/v1/organization/users/u-1/transfer')
+      .set('Cookie', 'session=admin')
+      .send({ toUserId: SUCCESSOR, applications: ['drive'] });
+    expect(res.status).toBe(200);
+    expect(called('POST', 'datatransfer/v1/transfers')).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

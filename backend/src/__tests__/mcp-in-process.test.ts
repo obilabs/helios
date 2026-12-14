@@ -147,3 +147,15 @@ describe('MCP tools work with a cookie session', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('which paths may be called in process', () => {
+  it('refuses MCP itself, whatever the case of the path', async () => {
+    const { mayCallInProcess } = await import('../lib/in-process-request.js');
+    expect(mayCallInProcess('/api/v1/mcp/tools')).toBe(false);
+    expect(mayCallInProcess('/api/v1/MCP/tools')).toBe(false);
+    expect(mayCallInProcess('/API/V1/Mcp')).toBe(false);
+    expect(mayCallInProcess('/api/v1/organization/current')).toBe(true);
+    expect(mayCallInProcess('/api/google/admin/directory/v1/users/x')).toBe(true);
+    expect(mayCallInProcess('/api/auth/sign-in/email')).toBe(false);
+  });
+});

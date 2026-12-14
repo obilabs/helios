@@ -155,6 +155,20 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   so they return what that person gets from the API and nothing more. The
   `helios://organization` resource now reads the current organization (it
   pointed at a route that did not exist).
+- **Sign-in attempts are limited on every way in.** Ten refused attempts per
+  15 minutes per address, and ten per account, across email and password,
+  Sign in with Google, two-factor codes, passkeys and set-password links. The
+  limit is a wait (429 with `Retry-After`), never a disabled account, and it
+  applies in development too. Successful sign-ins are not counted.
+- **Signing out takes effect at once.** The session cookie no longer carries a
+  cached copy of the session, so a signed-out or ended session stops working
+  on the next request, and an open live-progress socket closes when its
+  session ends or the person loses access.
+- **Block reports Google failures.** `POST /organization/users/:id/block`
+  answers 502 with `failedSteps` when a Google Workspace step does not
+  complete (the account is still blocked in Helios), instead of reporting
+  success. `GET /organization/users/validate-delegate` now answers (it was
+  shadowed by `GET /organization/users/:userId`).
 - **Permission names come from `@obilabs/core`.** API key scopes are the
   Helios permission names in the shared core package (it replaces
   `@obilabs/api-scopes`): `people:read`/`write`/`delete` instead of `users:*`,

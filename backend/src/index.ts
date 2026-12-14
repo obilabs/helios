@@ -108,6 +108,7 @@ import { authHandler, auth } from './lib/auth-handler.js';
 import { auditMiddleware } from './middleware/audit.middleware.js';
 import { logSafe } from './utils/log-safe.js';
 import { trustProxySetting, servedOverPlainHttp, CLIENT_IP_HEADER } from './config/public-address.js';
+import { signInLimits } from './middleware/sign-in-limits.js';
 
 const app = express();
 // The visitor's address comes from the proxy in front of the backend. Without
@@ -198,7 +199,6 @@ const corsOptions = {
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: [
     'Content-Type',
-    'Authorization',
     'X-Requested-With',
     CSRF_HEADER,
     'X-API-Key',
@@ -612,6 +612,11 @@ app.get('/api/v1/auth/two-factor/status', async (req, res) => {
 // Other /api/v1/auth/* paths (setup-password, verify-setup-token, methods) are
 // Helios routes in routes/auth.routes.ts.
 const betterAuthPaths = ['/sign-in', '/sign-out', '/sign-up', '/get-session', '/session', '/error', '/callback', '/two-factor', '/passkey'];
+
+// Refused sign-in attempts are limited per address and per account on every
+// way in (middleware/sign-in-limits.ts), before the library or Helios's own
+// auth routes see the request.
+app.use(['/api/auth', '/api/v1/auth'], signInLimits());
 
 // The sign-in library limits attempts per visitor address, and reads that
 // address from a header. Give it the one Express worked out from TRUST_PROXY,

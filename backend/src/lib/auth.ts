@@ -146,6 +146,14 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
           await recordLastLoginForSession(session);
         },
       },
+      // Sign-out (and any other removal by the library): open sockets that
+      // rode this session are checked again and closed.
+      delete: {
+        after: async (session) => {
+          const { sessionRemoved } = await import('./session-gate.js');
+          sessionRemoved(session.userId);
+        },
+      },
     },
   },
 
@@ -166,10 +174,11 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
       createdAt: 'created_at',
       updatedAt: 'updated_at',
     },
-    // Cookie cache settings
+    // No cookie cache: every request reads the session row, so a session that
+    // was signed out or ended stops working at once, not when a cached copy
+    // in the cookie runs out.
     cookieCache: {
-      enabled: true,
-      maxAge: 60 * 5, // 5 minutes
+      enabled: false,
     },
   },
 

@@ -3,6 +3,7 @@ import {
   DATA_TRANSFER_APPLICATION_IDS,
   isDataTransferApplication,
 } from '../config/google-application-ids.js';
+import type { GoogleCall } from '../lib/in-process-request.js';
 
 interface DataTransferConfig {
   enabled: boolean;
@@ -18,7 +19,7 @@ interface DataTransferConfig {
 export async function initiateDataTransfer(
   user: any,
   config: DataTransferConfig,
-  authToken: string
+  google: GoogleCall
 ): Promise<{ success: boolean; transferId?: string; error?: string }> {
   // An item with no known id used to be sent as an undefined applicationId,
   // and Google refused the whole transfer. Refuse it here, by name.
@@ -36,25 +37,18 @@ export async function initiateDataTransfer(
       applicationTransferParams: [] as any[]
     }));
 
-    const transferResponse = await fetch('http://localhost:3001/api/google/admin/datatransfer/v1/transfers', {
-      method: 'POST',
-      headers: {
-        'Authorization': authToken,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        oldOwnerUserId: user.email,
-        newOwnerUserId: config.transferTo,
-        applicationDataTransfers
-      })
+    const transfer = await google('POST', 'admin/datatransfer/v1/transfers', {
+      oldOwnerUserId: user.email,
+      newOwnerUserId: config.transferTo,
+      applicationDataTransfers
     });
 
-    if (!transferResponse.ok) {
-      const error: any = await transferResponse.json();
-      return { success: false, error: error.message || 'Data transfer failed' };
+    if (transfer.status >= 400) {
+      const error: any = transfer.body;
+      return { success: false, error: error?.message || error?.error || 'Data transfer failed' };
     }
 
-    const transferData: any = await transferResponse.json();
+    const transferData: any = transfer.body;
 
     logger.info('Data transfer initiated', {
       from: user.email,

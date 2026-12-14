@@ -6,10 +6,11 @@
  * person Helios has deactivated while their Google account still works.
  *
  * The same rule is applied again on every authenticated request
- * (requestAccess). A session cookie is trusted from its own cache for five
- * minutes, so on its own it does not notice that the person was suspended or
- * deleted after they signed in.
+ * (requestAccess). The session lookup confirms the session row still exists;
+ * it does not look at the person's state, so this is what notices that the
+ * person was suspended or deleted after they signed in.
  */
+import { EventEmitter } from 'events';
 import { db } from '../database/connection.js';
 import { isAdminRole } from '../utils/roles.js';
 
@@ -58,7 +59,7 @@ export interface RequestAccess {
 
 /**
  * The role a request acts with. A session cookie carries the role the person
- * had when they signed in, and its cache outlives a change to it. When the carried role is an administrator's and the database
+ * had when they signed in, and an open session can outlive a change to it. When the carried role is an administrator's and the database
  * no longer says so, the database wins, so removing someone as an
  * administrator takes effect on their open sessions too. Every other case
  * keeps the carried role.
@@ -97,9 +98,32 @@ export async function requestAccess(userId: string | undefined, now = Date.now()
   return value;
 }
 
+/**
+ * Tells long-lived connections (the bulk-operations socket) that a person's
+ * access changed: 'changed' (check again: state, role, a session removed) and
+ * 'ended' (every session removed: disconnect). HTTP requests need no signal;
+ * each one is checked on its own.
+ */
+export const accessEvents = new EventEmitter();
+accessEvents.setMaxListeners(0);
+
+function signal(event: 'changed' | 'ended', userId: string): void {
+  try {
+    accessEvents.emit(event, userId);
+  } catch {
+    // A listener's failure never changes the caller's answer.
+  }
+}
+
 /** Drop the kept answer for a person whose state, role or password flag just changed. */
 export function forgetRequestAccess(userId: string): void {
   cache.delete(userId);
+  signal('changed', userId);
+}
+
+/** A session of this person was removed (sign-out, expiry, an admin action). */
+export function sessionRemoved(userId: string): void {
+  signal('changed', userId);
 }
 
 export function clearRequestAccessCacheForTests(): void {
@@ -108,13 +132,14 @@ export function clearRequestAccessCacheForTests(): void {
 
 /**
  * Sign a person out everywhere: used when they are suspended, deleted or
- * offboarded. Removes their sessions, so the cookie stops working as soon as
- * its cache runs out, and drops the kept answer above, so their next request
+ * offboarded. Removes their sessions, so the cookie stops working at once,
+ * and drops the kept answer above, so their next request
  * is refused straight away.
  */
 export async function endSessions(userId: string): Promise<void> {
   forgetRequestAccess(userId);
   await db.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
+  signal('ended', userId);
 }
 
 /**
@@ -127,5 +152,6 @@ export async function endOtherSessions(userId: string, keepToken?: string | null
   const result = keepToken
     ? await db.query('DELETE FROM auth_sessions WHERE user_id = $1 AND token <> $2', [userId, keepToken])
     : await db.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
+  signal('changed', userId);
   return result?.rowCount ?? 0;
 }

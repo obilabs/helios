@@ -32,11 +32,29 @@ export interface InProcessResponse {
 
 export class InProcessRequestError extends Error {}
 
-/** True for a path this module may call: the versioned API, never MCP itself. */
+/**
+ * True for a path this module may call: the versioned API (never MCP itself)
+ * and the Google proxy. Express matches routes without regard to case, so the
+ * check does too.
+ */
 export function mayCallInProcess(path: string): boolean {
-  if (!path.startsWith('/api/v1/')) return false;
-  const pathname = path.split('?')[0];
+  const pathname = path.split('?')[0].toLowerCase();
+  if (pathname.startsWith('/api/google/')) return true;
+  if (!pathname.startsWith('/api/v1/')) return false;
   return !/^\/api\/v1\/mcp(\/|$)/.test(pathname);
+}
+
+/** A call to the Google proxy, made as the person who made the current request. */
+export type GoogleCall = (method: string, googlePath: string, body?: unknown) => Promise<InProcessResponse>;
+
+/**
+ * Call the Google proxy (`/api/google/...`) in this process as the caller:
+ * same guards, scopes and audit as if the caller had sent the request. Never
+ * over HTTP and never with a credential of its own.
+ */
+export function googleAsCaller(caller: Request): GoogleCall {
+  return (method, googlePath, body) =>
+    callApiAsCaller(caller, method, `/api/google/${googlePath.replace(/^\/+/, '')}`, body);
 }
 
 export function callApiAsCaller(
