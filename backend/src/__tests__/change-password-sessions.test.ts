@@ -30,6 +30,10 @@ const inTransaction = async <T>(work: () => Promise<T>): Promise<T> => {
   }
 };
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query, inTransaction } }));
+const logError = jest.fn();
+jest.unstable_mockModule('../utils/logger.js', () => ({
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: logError },
+}));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   // Signed in as the id in the X-Test-User header.
   authenticateToken: (req: any, _res: any, next: any) => {
@@ -98,6 +102,27 @@ describe('after a password change', () => {
     expect(committed(/UPDATE organization_users SET password_hash/)).toEqual([]);
     expect(committed(/UPDATE auth_accounts SET password/)).toEqual([]);
     expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);
+  });
+
+  it('logs a failure as its code and a fixed word, never the database message', async () => {
+    const quoted = [CURRENT, 'a-new-password-2', hash].join(', ');
+    currentSessionToken.mockResolvedValue('tok');
+    query.mockImplementation(async (sql: string) => {
+      if (/INSERT INTO security_audit_logs/.test(String(sql))) {
+        throw Object.assign(new Error(`refused: ${quoted}`), { code: '23514', detail: `Failing row contains (${quoted})` });
+      }
+      return /SELECT password_hash FROM organization_users/.test(String(sql))
+        ? { rows: [{ password_hash: hash }] }
+        : { rows: [], rowCount: 2 };
+    });
+    logError.mockClear();
+
+    expect((await change('u-log', CURRENT)).status).toBe(500);
+    const line = logError.mock.calls.find((c) => c[0] === 'Failed to change password');
+    expect(line).toBeTruthy();
+    expect(line![1]).toEqual({ code: '23514', error: 'constraint' });
+    const serialized = JSON.stringify(logError.mock.calls);
+    for (const secret of [CURRENT, 'a-new-password-2', hash]) expect(serialized).not.toContain(secret);
   });
 
   it('ends the other sessions and keeps the current one', async () => {

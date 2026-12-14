@@ -6,6 +6,9 @@
  * every one is logged at error with the action and the actor, and counted here.
  * The count is reported by `GET /health`.
  *
+ * Every field of the log line is allow-listed. The error is logged as its code
+ * and a fixed word (lib/safe-error-fields.ts), never its message.
+ *
  * In-process on purpose: the count is since this process started, and a restart
  * clears it. The error log line is the durable record.
  */
@@ -14,15 +17,24 @@ import { isIP } from 'node:net';
 import { auditAction } from '@obilabs/core';
 import { logger } from '../utils/logger.js';
 import { isEmailFormat } from '../utils/email-format.js';
+import { safeErrorFields, UNLISTED } from './safe-error-fields.js';
 
 /** Written in place of a value that does not have an expected shape. */
-export const UNLISTED = 'unlisted';
+export { UNLISTED };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTOR_WORDS: ReadonlySet<string> = new Set([
   'anonymous', 'unknown', 'system', 'user', 'service', 'mtp', 'api-key',
 ]);
-const ERROR_MESSAGE_LIMIT = 200;
+
+/** Where an audit write is attempted. Anything else is logged as `unlisted`. */
+const SOURCES: ReadonlySet<string> = new Set([
+  'audit.middleware',
+  'security-audit.service',
+  'security-audit.service (required)',
+  'google-proxy',
+  'microsoft-proxy',
+]);
 
 /**
  * Only an audit action name in core's form (`<thing>.<verb>`, lowercase,
@@ -44,12 +56,17 @@ export function listedActor(value: unknown): string {
   return UNLISTED;
 }
 
+/** Only a known source is written to the log; anything else is `unlisted`. */
+export function listedSource(value: unknown): string {
+  return typeof value === 'string' && SOURCES.has(value) ? value : UNLISTED;
+}
+
 export interface AuditWriteFailure {
   /** The audit action that was not recorded, e.g. `person.update`. */
   action: string;
   /** Who performed it: an email, a user id, or `anonymous`. */
   actor?: string | null;
-  /** Where the write was attempted, e.g. `audit.middleware`. */
+  /** Where the write was attempted, e.g. `audit.middleware` (see SOURCES). */
   source: string;
   error: unknown;
 }
@@ -64,14 +81,11 @@ export function recordAuditWriteFailure(failure: AuditWriteFailure): void {
   const action = listedAction(failure.action);
   lastAction = action;
 
-  const error = failure.error as { message?: string; code?: string } | undefined;
-  const message = String(error?.message ?? failure.error).slice(0, ERROR_MESSAGE_LIMIT);
   logger.error('Audit write failed: this action was not recorded in the audit log', {
     action,
     actor: listedActor(failure.actor),
-    source: failure.source,
-    error: message,
-    code: error?.code,
+    source: listedSource(failure.source),
+    ...safeErrorFields(failure.error),
     failuresSinceStart: failures,
   });
 }
