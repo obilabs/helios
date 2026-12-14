@@ -13,7 +13,8 @@ import fetch from 'node-fetch';
 
 // Configuration
 const HELIOS_API_URL = process.env.HELIOS_API_URL || 'http://localhost:3001';
-const HELIOS_AUTH_TOKEN = process.env.HELIOS_AUTH_TOKEN || '';
+// A Helios API key holding admin:full (the proxy's requirement).
+const HELIOS_API_KEY = process.env.HELIOS_API_KEY || '';
 const GOOGLE_SERVICE_ACCOUNT_KEY = process.env.GOOGLE_SERVICE_ACCOUNT_KEY || '';
 const GOOGLE_ADMIN_EMAIL = process.env.GOOGLE_ADMIN_EMAIL || '';
 const TEST_DOMAIN = process.env.TEST_DOMAIN || '';
@@ -76,7 +77,7 @@ class GAMParityTester {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${HELIOS_AUTH_TOKEN}`
+          'X-API-Key': HELIOS_API_KEY
         },
         body: body ? JSON.stringify(body) : undefined
       });

@@ -141,7 +141,7 @@ function getPublicUrl(accessToken: string, filename?: string): string {
  *     description: List assets with optional filters by folder, category, or search term.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: folderId
@@ -291,7 +291,7 @@ router.get('/', async (req: Request, res: Response) => {
  *     description: Retrieve a single media asset by its ID.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -377,7 +377,7 @@ router.get('/:id', async (req: Request, res: Response, next) => {
  *     description: Register an existing storage file as a media asset.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -510,7 +510,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
  *     description: Update name, folder, or category of an asset.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -644,7 +644,7 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response, next) => {
  *     description: Delete a media asset. Optionally delete the underlying file from storage.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -741,7 +741,7 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response, next) =>
  *     description: Upload a new file and register it as a media asset.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -916,7 +916,7 @@ router.post('/upload', requireAdmin, upload.single('file'), async (req: Request,
  *     description: Get the hierarchical folder tree for asset organization.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Folder tree
@@ -995,7 +995,7 @@ router.get('/folders', async (req: Request, res: Response) => {
  *     description: Create a new folder in the asset folder hierarchy.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1121,7 +1121,7 @@ router.post('/folders', requireAdmin, async (req: Request, res: Response) => {
  *     description: Delete an asset folder. The folder must be empty (no subfolders or assets).
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1205,7 +1205,7 @@ router.delete('/folders/:id', requireAdmin, async (req: Request, res: Response) 
  *     description: Get the current storage settings for media assets.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Storage settings
@@ -1282,7 +1282,7 @@ router.get('/settings', async (req: Request, res: Response) => {
  *     description: Update storage settings for media assets.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1339,7 +1339,7 @@ router.put('/settings', requireAdmin, async (req: Request, res: Response) => {
  *     description: Get the setup status for asset storage including Google Workspace integration.
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Storage status
@@ -1431,7 +1431,7 @@ router.get('/status', async (req: Request, res: Response) => {
  *     description: Set up asset storage backend (create Shared Drive, folders, etc.).
  *     tags: [Media Files]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       content:
  *         application/json:

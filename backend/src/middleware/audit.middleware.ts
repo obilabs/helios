@@ -3,7 +3,7 @@
  *
  * This middleware automatically logs all API requests to security_audit_logs.
  * It captures:
- * - WHO: Actor from JWT token (user ID, email)
+ * - WHO: The signed-in actor (user ID, email) or API key
  * - WHAT: Endpoint, method, action type
  * - WHEN: Request timestamp
  * - OUTCOME: Success/failure based on status code
@@ -31,8 +31,7 @@ const EXCLUDED_ROUTES = [
 
 // Routes that should have their request body excluded from logs (sensitive data)
 const SENSITIVE_BODY_ROUTES = [
-  '/api/v1/auth/login',
-  '/api/v1/auth/register',
+  '/api/v1/auth/setup-password',
   '/api/v1/organization/setup',
   '/api/v1/users', // User creation includes passwords
   '/api/v1/modules/google-workspace/credentials',
@@ -77,8 +76,6 @@ export function getActionName(method: string, path: string): string {
   const verb = methodVerb(method);
 
   // Auth actions
-  if (path.includes('/auth/login')) return 'auth.sign_in';
-  if (path.includes('/auth/refresh')) return 'auth.token.refresh';
   if (path.includes('/auth/password')) return 'auth.password.change';
 
   // User actions

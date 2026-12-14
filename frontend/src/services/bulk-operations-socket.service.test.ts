@@ -41,7 +41,7 @@ afterEach(() => {
 describe('bulk operations socket', () => {
   it('asks for the default namespace on the /socket.io/ path of the page origin', async () => {
     const { bulkOperationsSocket } = await import('./bulk-operations-socket.service');
-    void bulkOperationsSocket.connect('');
+    void bulkOperationsSocket.connect();
 
     expect(created).toHaveLength(1);
     const socket = created[0] as Socket & { nsp: string; io: { uri: string } };
@@ -62,19 +62,19 @@ describe('bulk operations socket handshake', () => {
 
     const socket = created[0] as Socket & { auth: (cb: (data: object) => void) => void };
     const sent = await new Promise<object>((resolve) => socket.auth(resolve));
-    expect(sent).toEqual({ token: '', csrfToken: CSRF });
+    expect(sent).toEqual({ csrfToken: CSRF });
     expect(socket.io.opts.withCredentials).toBe(true);
   });
 
-  it('sends the access token a first-run setup stored, when there is one', async () => {
+  it('never sends a token from storage: the session cookie is the only sign-in', async () => {
     vi.stubGlobal('document', { cookie: '' });
-    vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'helios_token' ? 'stored-access-token' : null) });
+    vi.stubGlobal('localStorage', { getItem: () => 'something-stored' });
     const { bulkOperationsSocket } = await import('./bulk-operations-socket.service');
     void bulkOperationsSocket.connect();
 
     const socket = created[0] as Socket & { auth: (cb: (data: object) => void) => void };
     const sent = await new Promise<object>((resolve) => socket.auth(resolve));
-    expect(sent).toEqual({ token: 'stored-access-token', csrfToken: '' });
+    expect(sent).toEqual({ csrfToken: '' });
   });
 });
 

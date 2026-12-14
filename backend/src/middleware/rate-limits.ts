@@ -14,8 +14,6 @@ import { ErrorCode } from '../types/error-codes.js';
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 
-/** Refused password attempts allowed per window, per address and per account. */
-export const SIGN_IN_ATTEMPTS = 10;
 /** Refused current-password checks allowed per window, per signed-in person. */
 export const PASSWORD_CHANGE_ATTEMPTS = 5;
 
@@ -36,25 +34,6 @@ function limit(options: {
       errorResponse(res, ErrorCode.RATE_LIMIT_EXCEEDED, options.message);
     },
   });
-}
-
-function accountKey(req: Request): string {
-  const raw = (req.body as { email?: unknown } | undefined)?.email;
-  const email = typeof raw === 'string' ? raw.trim().toLowerCase().slice(0, 254) : '';
-  return `account:${email}`;
-}
-
-/**
- * Two limits for an email-and-password sign-in: one per visitor address
- * (many accounts tried from one place) and one per account email (one account
- * tried from many places). Each instance keeps its own counts.
- */
-export function signInLimits(): RequestHandler[] {
-  const message = 'Too many sign-in attempts. Wait 15 minutes and try again.';
-  return [
-    limit({ max: SIGN_IN_ATTEMPTS, key: (req) => `address:${req.ip ?? ''}`, message }),
-    limit({ max: SIGN_IN_ATTEMPTS, key: accountKey, message }),
-  ];
 }
 
 /** A per-person limit for a signed-in route; mount after authentication. */

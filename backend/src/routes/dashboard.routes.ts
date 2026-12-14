@@ -26,7 +26,7 @@ router.use(authenticateToken);
  *       and integration connection states.
  *     tags: [Dashboard]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Dashboard statistics
@@ -428,7 +428,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<
  *     description: Returns the 10 most recent activity events for the organization.
  *     tags: [Dashboard]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Recent activity events
@@ -486,7 +486,7 @@ router.get('/activity', requireAdmin, async (req: Request, res: Response): Promi
  *       sync failures, and configuration recommendations.
  *     tags: [Dashboard]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: System alerts
@@ -603,7 +603,7 @@ router.get('/alerts', requireAdmin, async (req: Request, res: Response): Promise
  *     description: Returns the user's dashboard widget configuration and layout.
  *     tags: [Dashboard]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Widget preferences
@@ -675,7 +675,7 @@ router.get('/widgets', async (req: Request, res: Response): Promise<void> => {
  *     description: Saves the user's dashboard widget configuration and layout.
  *     tags: [Dashboard]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

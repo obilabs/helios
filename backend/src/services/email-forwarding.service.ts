@@ -1,5 +1,6 @@
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
+import type { GoogleCall } from '../lib/in-process-request.js';
 
 interface EmailForwardingConfig {
   enabled: boolean;
@@ -13,50 +14,38 @@ interface EmailForwardingConfig {
 export async function createHiddenForwardingGroup(
   user: any,
   config: EmailForwardingConfig,
-  authToken: string,
+  google: GoogleCall,
   organizationId: string
 ): Promise<{ success: boolean; groupId?: string; error?: string }> {
   try {
     // 1. Create group with user's email
-    const createGroupResponse = await fetch('http://localhost:3001/api/google/admin/directory/v1/groups', {
-      method: 'POST',
-      headers: {
-        'Authorization': authToken,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        email: user.email,
-        name: `Email Forwarding - ${user.first_name} ${user.last_name}`,
-        description: 'System-managed email forwarding group (hidden from directory)'
-      })
+    const created = await google('POST', 'admin/directory/v1/groups', {
+      email: user.email,
+      name: `Email Forwarding - ${user.first_name} ${user.last_name}`,
+      description: 'System-managed email forwarding group (hidden from directory)'
     });
 
-    if (!createGroupResponse.ok) {
-      const error: any = await createGroupResponse.json();
-      return { success: false, error: error.message || 'Failed to create forwarding group' };
+    if (created.status >= 400) {
+      const error: any = created.body;
+      return { success: false, error: error?.message || error?.error || 'Failed to create forwarding group' };
     }
 
-    const groupData: any = await createGroupResponse.json();
+    const groupData: any = created.body;
 
     // Group settings are not changed here. The earlier Groups Settings call
     // went to a path the proxy cannot serve (wrong host, no settings scope) and
     // its response was never checked, so it never applied anything. Settings
     // are applied and verified by group scenarios (services/group-scenarios).
 
-    // 2. Add forwarding recipients as members
+    // 2. Add forwarding recipients as members; a recipient Google refuses is a failure.
+    const refused: string[] = [];
     for (const recipientEmail of config.forwardTo) {
-      await fetch(`http://localhost:3001/api/google/admin/directory/v1/groups/${user.email}/members`, {
-        method: 'POST',
-        headers: {
-          'Authorization': authToken,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          email: recipientEmail,
-          role: 'MEMBER',
-          delivery_settings: 'ALL_MAIL'
-        })
+      const added = await google('POST', `admin/directory/v1/groups/${encodeURIComponent(user.email)}/members`, {
+        email: recipientEmail,
+        role: 'MEMBER',
+        delivery_settings: 'ALL_MAIL'
       });
+      if (added.status >= 400) refused.push(recipientEmail);
     }
 
     // 3. Tag in Helios as system group
@@ -99,6 +88,10 @@ export async function createHiddenForwardingGroup(
       groupId: groupData.id,
       forwardingTo: config.forwardTo
     });
+
+    if (refused.length > 0) {
+      return { success: false, groupId: groupData.id, error: `Could not add ${refused.join(', ')} to the forwarding group` };
+    }
 
     return { success: true, groupId: groupData.id };
 

@@ -109,13 +109,15 @@ describe('csrfProtection', () => {
     expect(res.status).toBe(200);
   });
 
-  it('lets requests with explicit credentials through', async () => {
+  it('an Authorization header is not a credential that skips the check: the session cookie still needs the token', async () => {
     const bearer = await request(app)
       .post('/api/v1/users')
       .set('Cookie', SESSION)
       .set('Authorization', 'Bearer abc');
-    expect(bearer.status).toBe(200);
+    expect(bearer.status).toBe(403);
+  });
 
+  it('lets requests with an API key through', async () => {
     const apiKey = await request(app)
       .post('/api/v1/users')
       .set('Cookie', SESSION)

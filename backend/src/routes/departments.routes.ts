@@ -22,7 +22,7 @@ const router = Router();
  *     description: Get all departments for the organization including user counts.
  *     tags: [Departments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of departments
@@ -86,7 +86,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
  *     description: Get details of a specific department including user count.
  *     tags: [Departments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -158,7 +158,7 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
  *     description: Create a new department in the organization.
  *     tags: [Departments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -304,7 +304,7 @@ router.post('/',
  *     description: Update an existing department.
  *     tags: [Departments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -455,7 +455,7 @@ router.put('/:id',
  *       Users must be reassigned before deleting.
  *     tags: [Departments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

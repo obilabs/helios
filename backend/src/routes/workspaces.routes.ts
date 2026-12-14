@@ -23,7 +23,7 @@ router.use(authenticateToken);
  *     description: List all workspaces for the organization.
  *     tags: [Workspaces]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of workspaces
@@ -83,7 +83,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  *     description: Get workspace details including members.
  *     tags: [Workspaces]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -158,7 +158,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
  *     description: Create a new manual workspace.
  *     tags: [Workspaces]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -235,7 +235,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void
  *     summary: Add workspace member
  *     tags: [Workspaces]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

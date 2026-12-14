@@ -65,7 +65,7 @@ router.use(requireAdmin);
  *       The full key is only returned once - save it securely.
  *     tags: [API Keys]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -335,7 +335,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
  *     description: Get all API keys for the organization with optional filters.
  *     tags: [API Keys]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: status
@@ -477,7 +477,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  *     description: Get detailed information about a specific API key.
  *     tags: [API Keys]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -589,7 +589,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
  *     description: Update API key settings such as permissions, expiration, or IP whitelist.
  *     tags: [API Keys]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -727,7 +727,7 @@ router.patch('/:id', async (req: Request, res: Response): Promise<void> => {
  *     description: Revoke an API key. This is a soft delete - the key cannot be reactivated.
  *     tags: [API Keys]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -846,7 +846,7 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
  *       with the same configuration. The new key is only shown once.
  *     tags: [API Keys]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -1021,7 +1021,7 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
  *     description: Get usage logs for a specific API key.
  *     tags: [API Keys]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

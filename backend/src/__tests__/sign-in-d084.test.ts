@@ -8,10 +8,8 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
-import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
-
-process.env['JWT_SECRET'] = process.env['JWT_SECRET'] || `test-${randomUUID()}-${randomUUID()}`;
+import { sessionCookie, sessionFromHeaders } from './helpers/session-cookie.js';
 
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number }>>();
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
@@ -20,7 +18,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 const googleOn = { value: false };
 jest.unstable_mockModule('../lib/auth.js', () => ({
-  auth: { api: { getSession: jest.fn(async () => null) } },
+  auth: { api: { getSession: sessionFromHeaders } },
   googleSignInActive: () => googleOn.value,
   reloadAuth: jest.fn(async (): Promise<void> => undefined),
 }));
@@ -44,7 +42,6 @@ const { mayHaveSession } = await import('../lib/session-gate.js');
 const { googleSignInConfig, googleSignInRedirectUri } = await import('../config/google-sign-in.js');
 const { authenticateToken } = await import('../middleware/auth.js');
 const { default: authRouter } = await import('../routes/auth.routes.js');
-const { getJwtSecret } = await import('../config/secrets.js');
 
 const USER = '11111111-1111-4111-8111-111111111111';
 let flag = false;
@@ -62,8 +59,8 @@ beforeEach(() => {
   });
 });
 
-function tokenFor(userId: string) {
-  return jwt.sign({ userId, email: 'p@example.com', role: 'user', organizationId: 'org-1', type: 'access' }, getJwtSecret());
+function cookieFor(userId: string) {
+  return sessionCookie({ userId, email: 'p@example.com', role: 'user', organizationId: 'org-1' });
 }
 
 function protectedApp(): Express {
@@ -77,7 +74,7 @@ function protectedApp(): Express {
 describe('an admin-set password must be changed first', () => {
   it('refuses other requests with a code and a header the screen reacts to', async () => {
     flag = true;
-    const res = await request(protectedApp()).get('/api/v1/organization/users').set('Authorization', `Bearer ${tokenFor(USER)}`);
+    const res = await request(protectedApp()).get('/api/v1/organization/users').set('Cookie', cookieFor(USER));
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('PASSWORD_CHANGE_REQUIRED');
     expect(res.headers['x-helios-password-change-required']).toBe('1');
@@ -85,16 +82,16 @@ describe('an admin-set password must be changed first', () => {
 
   it('still allows the change itself and the status check', async () => {
     flag = true;
-    const auth = `Bearer ${tokenFor(USER)}`;
-    expect((await request(protectedApp()).post('/api/v1/user/change-password').set('Authorization', auth)).status).toBe(200);
-    expect((await request(protectedApp()).get('/api/v1/user/password-status').set('Authorization', auth)).status).toBe(200);
+    const auth = cookieFor(USER);
+    expect((await request(protectedApp()).post('/api/v1/user/change-password').set('Cookie', auth)).status).toBe(200);
+    expect((await request(protectedApp()).get('/api/v1/user/password-status').set('Cookie', auth)).status).toBe(200);
   });
 
   it('lets everything through once the flag is cleared, at once in this process', async () => {
     flag = true;
     expect(await changeLib.mustChangePassword(USER)).toBe(true);
     await changeLib.setMustChangePassword(USER, false);
-    const res = await request(protectedApp()).get('/api/v1/organization/users').set('Authorization', `Bearer ${tokenFor(USER)}`);
+    const res = await request(protectedApp()).get('/api/v1/organization/users').set('Cookie', cookieFor(USER));
     expect(res.status).toBe(200);
   });
 
@@ -102,7 +99,7 @@ describe('an admin-set password must be changed first', () => {
     // The same lookup decides whether the person may still be signed in, and a
     // start-up that could not apply a migration never serves requests.
     mockQuery.mockRejectedValueOnce(new Error('connection refused'));
-    const res = await request(protectedApp()).get('/api/v1/organization/users').set('Authorization', `Bearer ${tokenFor(USER)}`);
+    const res = await request(protectedApp()).get('/api/v1/organization/users').set('Cookie', cookieFor(USER));
     expect(res.status).toBe(500);
   });
 

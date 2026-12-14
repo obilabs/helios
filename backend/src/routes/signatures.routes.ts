@@ -26,7 +26,7 @@ const router = Router();
  *     description: Returns available merge fields (placeholders) for use in signature templates, grouped by category
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Merge fields grouped by category
@@ -74,7 +74,7 @@ router.get('/merge-fields', requireAuth, async (req: Request, res: Response) => 
  *     description: Returns all available merge fields as a flat list
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Flat list of merge fields
@@ -119,7 +119,7 @@ router.get('/merge-fields/list', requireAuth, async (req: Request, res: Response
  *     description: Extracts and validates all merge fields from HTML content, identifying any invalid fields
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -199,7 +199,7 @@ router.post('/templates/validate', requireAuth, requireAdmin, async (req: Reques
  *     description: Renders template HTML with user data or sample data for preview
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -285,7 +285,7 @@ router.post('/templates/preview', requireAuth, requireAdmin, async (req: Request
  *     description: Creates a new email signature template. Requires admin permission.
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -453,7 +453,7 @@ router.post('/templates', requireAuth, requirePermission('admin:full'), async (r
  *     description: Returns paginated list of signature templates for the organization
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: category
@@ -601,7 +601,7 @@ router.get('/templates', requireAuth, async (req: Request, res: Response) => {
  *     description: Returns detailed information about a specific signature template
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: templateId
@@ -675,7 +675,7 @@ router.get('/templates/:templateId', requireAuth, async (req: Request, res: Resp
  *     description: Updates an existing signature template. Requires admin permission.
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: templateId
@@ -885,7 +885,7 @@ router.put('/templates/:templateId', requireAuth, requirePermission('admin:full'
  *       Requires admin permission.
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: templateId
@@ -1002,7 +1002,7 @@ router.delete('/templates/:templateId', requireAuth, requirePermission('admin:fu
  *       Requires admin permission.
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1190,7 +1190,7 @@ router.post('/assignments', requireAuth, requirePermission('admin:full'), async 
  *     description: Returns list of signature template assignment rules
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: template_id
@@ -1284,7 +1284,7 @@ router.get('/assignments', requireAuth, async (req: Request, res: Response) => {
  *     description: Permanently deletes a signature assignment rule. Requires admin permission.
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: assignmentId
@@ -1363,7 +1363,7 @@ router.delete('/assignments/:assignmentId', requireAuth, requirePermission('admi
  *     description: Returns the current signature settings and applied template for a specific user
  *     tags: [Signatures]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId

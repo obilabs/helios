@@ -19,7 +19,7 @@ const router = express.Router();
  *     description: Get current user's preferences.
  *     tags: [User Preferences]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: User preferences
@@ -60,7 +60,7 @@ router.get('/', requireAuth, async (req: express.Request, res: express.Response)
  *     description: Update current user's preferences.
  *     tags: [User Preferences]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -128,7 +128,7 @@ router.put('/', requireAuth, async (req: express.Request, res: express.Response)
  *     summary: Update dashboard widgets
  *     tags: [User Preferences]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

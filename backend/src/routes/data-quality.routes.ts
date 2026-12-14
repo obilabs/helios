@@ -21,7 +21,7 @@ const router = Router();
  *     description: Get all orphaned values (combined from departments, locations, cost centers).
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of orphaned values
@@ -73,7 +73,7 @@ router.get('/orphans', authenticateToken, async (req: Request, res: Response) =>
  *     description: Get comprehensive data quality report.
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Data quality report
@@ -114,7 +114,7 @@ router.get('/report', authenticateToken, async (req: Request, res: Response) => 
  *     description: Get department-specific data quality metrics.
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Department quality metrics
@@ -155,7 +155,7 @@ router.get('/departments', authenticateToken, async (req: Request, res: Response
  *     description: Get location-specific data quality metrics.
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Location quality metrics
@@ -196,7 +196,7 @@ router.get('/locations', authenticateToken, async (req: Request, res: Response) 
  *     description: Get cost center-specific data quality metrics.
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Cost center quality metrics
@@ -237,7 +237,7 @@ router.get('/cost-centers', authenticateToken, async (req: Request, res: Respons
  *     description: Get manager relationship data quality metrics.
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Manager relationship quality metrics
@@ -278,7 +278,7 @@ router.get('/managers', authenticateToken, async (req: Request, res: Response) =
  *     description: Resolve an orphaned value by mapping to master data or creating new entry.
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -403,7 +403,7 @@ router.post('/resolve-orphan',
  *     description: Auto-import unique values from user records into master data.
  *     tags: [Data Quality]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

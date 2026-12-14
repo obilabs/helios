@@ -7,7 +7,9 @@
  * - GET /api/v1/mcp/resources - List available resources
  * - GET /api/v1/mcp/resources/:uri - Read a resource
  *
- * Authentication: Requires Bearer token (user JWT or API key)
+ * Authentication: the signed-in session. Tools and resources run the API's own
+ * handlers in this process as the caller (lib/in-process-request.ts), so they
+ * answer exactly what the caller would get from the API: no internal token.
  *
  * Note: This is a simplified HTTP-based MCP interface.
  * For full MCP protocol support (stdio, WebSocket), see /mcp endpoint.
@@ -23,8 +25,17 @@ import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { openApiToMcpTools, getToolDefinitions, OpenApiSpec } from '../mcp/openapi-converter.js';
 import { swaggerSpec } from '../config/swagger.js';
 import { logger } from '../utils/logger.js';
+import { callApiAsCaller, type InProcessResponse } from '../lib/in-process-request.js';
 
 const router = Router();
+
+/** Where each MCP resource is read from: the API route a person would call. */
+const RESOURCE_PATHS: Record<string, string> = {
+  'helios://organization': '/api/v1/organization/current',
+  'helios://users': '/api/v1/organization/users?limit=1000',
+  'helios://groups': '/api/v1/organization/access-groups',
+  'helios://departments': '/api/v1/organization/departments',
+};
 
 // Use the already-generated OpenAPI spec from swagger config
 function getOpenApiSpec(): OpenApiSpec {
@@ -41,7 +52,7 @@ function getOpenApiSpec(): OpenApiSpec {
  *       available tools count and resources.
  *     tags: [MCP]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: MCP server information
@@ -129,7 +140,7 @@ router.get('/info', authenticateToken, async (req: Request, res: Response) => {
  *       - Common actions: list, get, create, update, delete
  *     tags: [MCP]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: category
@@ -242,7 +253,7 @@ router.get('/tools', authenticateToken, async (req: Request, res: Response) => {
  *       ```
  *     tags: [MCP]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: name
@@ -295,16 +306,9 @@ router.post('/tools/:name', authenticateToken, requireAdmin, async (req: Request
     const args = req.body || {};
 
     const spec = getOpenApiSpec();
-    const baseUrl = `http://localhost:${process.env.PORT || 3001}`;
-
-    // Get the auth token from request
-    const authHeader = req.headers.authorization;
-    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-
     const tools = openApiToMcpTools(
       spec as Parameters<typeof openApiToMcpTools>[0],
-      baseUrl,
-      () => token
+      (method, path, body) => callApiAsCaller(req, method, path, body)
     );
 
     const tool = tools.find(t => t.name === name);
@@ -360,7 +364,7 @@ router.post('/tools/:name', authenticateToken, requireAdmin, async (req: Request
  *       Resources are read-only data sources like users, groups, and organization info.
  *     tags: [MCP]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of available resources
@@ -467,7 +471,7 @@ router.get('/resources', authenticateToken, async (req: Request, res: Response) 
  *       - `helios://api-schema` - OpenAPI spec
  *     tags: [MCP]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: uri
@@ -501,55 +505,21 @@ router.get('/resources', authenticateToken, async (req: Request, res: Response) 
 router.get('/resources/:uri(*)', authenticateToken, async (req: Request, res: Response) => {
   try {
     const uri = decodeURIComponent(req.params.uri);
-    const baseUrl = `http://localhost:${process.env.PORT || 3001}`;
-
-    // Get the auth token from request
-    const authHeader = req.headers.authorization;
-    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-
-    if (!token) {
-      return res.status(401).json({
-        success: false,
-        error: {
-          code: 'UNAUTHORIZED',
-          message: 'Authentication required',
-        },
-        meta: { requestId: req.requestId },
-      });
-    }
+    const path = RESOURCE_PATHS[uri];
 
     let data: unknown;
 
     switch (uri) {
-      case 'helios://organization': {
-        const response = await fetch(`${baseUrl}/api/v1/organization`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        data = await response.json();
-        break;
-      }
-
-      case 'helios://users': {
-        const response = await fetch(`${baseUrl}/api/v1/organization/users?limit=1000`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        data = await response.json();
-        break;
-      }
-
-      case 'helios://groups': {
-        const response = await fetch(`${baseUrl}/api/v1/organization/access-groups`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        data = await response.json();
-        break;
-      }
-
+      case 'helios://organization':
+      case 'helios://users':
+      case 'helios://groups':
       case 'helios://departments': {
-        const response = await fetch(`${baseUrl}/api/v1/organization/departments`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        data = await response.json();
+        // The caller's own answer from the API: a refusal stays a refusal.
+        const answer: InProcessResponse = await callApiAsCaller(req, 'GET', path);
+        if (answer.status >= 400) {
+          return res.status(answer.status).json(answer.body);
+        }
+        data = answer.body;
         break;
       }
 

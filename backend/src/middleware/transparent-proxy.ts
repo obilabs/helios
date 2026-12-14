@@ -102,7 +102,7 @@ interface GoogleCredentials {
 
 /**
  * Combined authentication middleware for transparent proxy
- * Accepts BOTH JWT tokens AND API keys
+ * Accepts the session cookie or an API key
  */
 const combinedAuth = (req: Request, res: Response, next: NextFunction): void => {
   // If API key is set (by api-key-auth middleware), populate req.user from it

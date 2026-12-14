@@ -14,7 +14,6 @@ import {
   assertSecretsConfigured,
   describeSecretProblem,
   getAuthSecret,
-  getJwtSecret,
   SecretConfigError,
 } from '../config/secrets.js';
 
@@ -43,14 +42,13 @@ describe('config/secrets', () => {
 
     it('refuses a missing JWT_SECRET', () => {
       expect(() => assertSecretsConfigured()).toThrow(SecretConfigError);
-      expect(() => getJwtSecret()).toThrow(/JWT_SECRET is not set/);
-      expect(() => getAuthSecret()).toThrow(SecretConfigError);
+      expect(() => getAuthSecret()).toThrow(/JWT_SECRET is not set/);
     });
 
     it('refuses a JWT_SECRET shorter than 32 characters', () => {
       process.env.JWT_SECRET = 'short-but-not-empty';
       expect(() => assertSecretsConfigured()).toThrow(/too short/);
-      expect(() => getJwtSecret()).toThrow(/too short/);
+      expect(() => getAuthSecret()).toThrow(/too short/);
     });
 
     it.each([
@@ -73,7 +71,6 @@ describe('config/secrets', () => {
     it('accepts a real secret and uses JWT_SECRET for better-auth when no own secret is set', () => {
       process.env.JWT_SECRET = GOOD;
       expect(() => assertSecretsConfigured()).not.toThrow();
-      expect(getJwtSecret()).toBe(GOOD);
       expect(getAuthSecret()).toBe(GOOD);
     });
   });
@@ -86,7 +83,7 @@ describe('config/secrets', () => {
   it('NODE_ENV=test resolves a missing secret without throwing', () => {
     process.env.NODE_ENV = 'test';
     expect(() => assertSecretsConfigured()).not.toThrow();
-    expect(getJwtSecret().length).toBeGreaterThanOrEqual(32);
+    expect(getAuthSecret().length).toBeGreaterThanOrEqual(32);
   });
 
   it('no backend source file supplies a literal fallback for a signing secret', () => {

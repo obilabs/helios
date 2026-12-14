@@ -10,83 +10,67 @@ echo "🧪 GOOGLE WORKSPACE API COVERAGE TEST"
 echo "============================================================"
 echo ""
 
-# Get fresh token
-echo "Getting auth token..."
-LOGIN_RESPONSE=$(curl -s -X POST "$HELIOS_API/api/auth/login" \
-  -H "Content-Type: application/json" \
-  -d '{"email":"testproxy@obilabs.dev","password":"password123"}')
+# Sign in (session cookie)
+echo "Signing in..."
+. "$(dirname "$0")/lib/helios-sign-in.sh"
+helios_sign_in "${HELIOS_EMAIL:-testproxy@obilabs.dev}" "${HELIOS_PASSWORD:-password123}" || exit 1
 
-TOKEN=$(echo "$LOGIN_RESPONSE" | grep -o '"accessToken":"[^"]*' | cut -d'"' -f4)
-
-if [ -z "$TOKEN" ]; then
-  echo "❌ Failed to get token"
-  exit 1
-fi
-
-echo "✅ Token obtained"
+echo "✅ Signed in"
 echo ""
 
 # Test 1: Users API
 echo "Test 1: List Users (Admin SDK Directory API)"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/admin/directory/v1/users?maxResults=2&domain=obilabs.dev" \
-  -H "Authorization: Bearer $TOKEN" | head -50
+helios_curl "$HELIOS_API/api/google/admin/directory/v1/users?maxResults=2&domain=obilabs.dev" | head -50
 echo ""
 echo ""
 
 # Test 2: Get Specific User
 echo "Test 2: Get Specific User"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/admin/directory/v1/users/anthony@obilabs.dev" \
-  -H "Authorization: Bearer $TOKEN" | head -30
+helios_curl "$HELIOS_API/api/google/admin/directory/v1/users/anthony@obilabs.dev" | head -30
 echo ""
 echo ""
 
 # Test 3: List Groups
 echo "Test 3: List Groups"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/admin/directory/v1/groups?domain=obilabs.dev&maxResults=3" \
-  -H "Authorization: Bearer $TOKEN" | head -30
+helios_curl "$HELIOS_API/api/google/admin/directory/v1/groups?domain=obilabs.dev&maxResults=3" | head -30
 echo ""
 echo ""
 
 # Test 4: List Organizational Units
 echo "Test 4: List Organizational Units"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/admin/directory/v1/customer/my_customer/orgunits?type=all" \
-  -H "Authorization: Bearer $TOKEN" | head -30
+helios_curl "$HELIOS_API/api/google/admin/directory/v1/customer/my_customer/orgunits?type=all" | head -30
 echo ""
 echo ""
 
 # Test 5: List Group Members
 echo "Test 5: List Group Members (all-staff@obilabs.dev)"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/admin/directory/v1/groups/all-staff@obilabs.dev/members" \
-  -H "Authorization: Bearer $TOKEN" | head -30
+helios_curl "$HELIOS_API/api/google/admin/directory/v1/groups/all-staff@obilabs.dev/members" | head -30
 echo ""
 echo ""
 
 # Test 6: User Aliases (may not have any)
 echo "Test 6: List User Aliases"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/admin/directory/v1/users/anthony@obilabs.dev/aliases" \
-  -H "Authorization: Bearer $TOKEN"
+helios_curl "$HELIOS_API/api/google/admin/directory/v1/users/anthony@obilabs.dev/aliases"
 echo ""
 echo ""
 
 # Test 7: Gmail API - Delegates (different API!)
 echo "Test 7: Gmail API - List Delegates (FUTURE-PROOF TEST)"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/gmail/v1/users/anthony@obilabs.dev/settings/delegates" \
-  -H "Authorization: Bearer $TOKEN"
+helios_curl "$HELIOS_API/api/google/gmail/v1/users/anthony@obilabs.dev/settings/delegates"
 echo ""
 echo ""
 
 # Test 8: Chrome OS Devices
 echo "Test 8: List Chrome OS Devices"
 echo "------------------------------------------------------------"
-curl -s "$HELIOS_API/api/google/admin/directory/v1/customer/my_customer/devices/chromeos?maxResults=5" \
-  -H "Authorization: Bearer $TOKEN" | head -30
+helios_curl "$HELIOS_API/api/google/admin/directory/v1/customer/my_customer/devices/chromeos?maxResults=5" | head -30
 echo ""
 echo ""
 

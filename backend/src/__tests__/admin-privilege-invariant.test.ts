@@ -19,19 +19,16 @@
  *
  * Real handlers are exercised through the router via supertest, with the
  * database and external services mocked (no live Postgres / Google needed).
- * Auth uses the REAL middleware/auth.ts JWT path (real requireAdmin), with
- * better-auth session lookup mocked to "no session".
+ * Auth uses the REAL middleware/auth.ts (real requireAdmin), with the
+ * better-auth session lookup reading a test session cookie.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
-import jwt from 'jsonwebtoken';
+import { sessionCookie, sessionFromHeaders } from './helpers/session-cookie.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-
-// Must be set BEFORE middleware/auth.js is (dynamically) imported below.
-process.env['JWT_SECRET'] = 'admin-invariant-test-secret';
 
 // ---- mocks (must be registered before the dynamic imports) ----
 
@@ -57,15 +54,12 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-// better-auth: no cookie session in these tests — forces the JWT path in the
-// REAL authenticateToken/requireAdmin middleware.
+// better-auth: the session is the test cookie (helpers/session-cookie.ts),
+// read by the REAL authenticateToken/requireAdmin middleware.
 jest.unstable_mockModule('../lib/auth.js', () => ({
-  auth: { api: { getSession: jest.fn(async () => null) } },
+  auth: { api: { getSession: sessionFromHeaders } },
 }));
 
-jest.unstable_mockModule('../services/auth.service.js', () => ({
-  authService: { generateAccessToken: jest.fn(() => 'minted-token') },
-}));
 
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({
   PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => ({ state: 'sent', queueId: 'q' })) },
@@ -120,14 +114,10 @@ const { BulkOperationsService } = await import('../services/bulk-operations.serv
 
 // ---- fixtures ----
 
-const JWT_SECRET = 'admin-invariant-test-secret';
 const ORG_ID = 'org-1';
 
 function tokenFor(role: string, userId: string): string {
-  return jwt.sign(
-    { userId, email: `${userId}@corp.test`, role, organizationId: ORG_ID, type: 'access' },
-    JWT_SECRET
-  );
+  return sessionCookie({ userId, email: `${userId}@corp.test`, role, organizationId: ORG_ID });
 }
 
 const ADMIN_TOKEN = tokenFor('admin', 'admin-1');
@@ -261,7 +251,7 @@ describe('creation: POST /organization/users', () => {
     primeDb({});
     const res = await request(buildApp())
       .post('/organization/users')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ ...validBody, role: 'admin' });
 
     expect(res.status).toBe(400);
@@ -274,7 +264,7 @@ describe('creation: POST /organization/users', () => {
       primeDb({});
       const res = await request(buildApp())
         .post('/organization/users')
-        .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+        .set('Cookie', ADMIN_TOKEN)
         .send({ ...validBody, role });
       expect(res.status).toBe(400);
       expect(queriesMatching('INSERT INTO organization_users')).toHaveLength(0);
@@ -285,7 +275,7 @@ describe('creation: POST /organization/users', () => {
     primeDb({});
     const res = await request(buildApp())
       .post('/organization/users')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ ...validBody, role: 'admin', isExternalAdmin: true });
 
     expect(res.status).toBe(400);
@@ -296,7 +286,7 @@ describe('creation: POST /organization/users', () => {
     primeDb({});
     const res = await request(buildApp())
       .post('/organization/users')
-      .set('Authorization', `Bearer ${USER_TOKEN}`)
+      .set('Cookie', USER_TOKEN)
       .send({ ...validBody, role: 'user' });
 
     expect(res.status).toBe(403);
@@ -307,7 +297,7 @@ describe('creation: POST /organization/users', () => {
     primeDb({});
     const res = await request(buildApp())
       .post('/organization/users')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ ...validBody, role: 'user' });
 
     expect(res.status).toBe(201);
@@ -352,7 +342,7 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
     primeDb({ targetUser: { id: 'user-2', email: 'user-2@corp.test', role: 'user' } });
     const res = await request(buildApp())
       .post('/organization/admins/promote/user-2')
-      .set('Authorization', `Bearer ${USER_TOKEN}`)
+      .set('Cookie', USER_TOKEN)
       .send({});
 
     expect(res.status).toBe(403);
@@ -372,7 +362,7 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
     });
     const res = await request(buildApp())
       .post('/organization/admins/promote/user-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(200);
@@ -389,7 +379,7 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
     auditLogRequired.mockRejectedValue(new Error('audit insert failed'));
     const res = await request(buildApp())
       .post('/organization/admins/promote/user-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(500);
@@ -404,7 +394,7 @@ describe('elevation cannot happen through the generic update route', () => {
     primeDb({ targetUser: { id: 'user-2', role: 'user' } });
     const res = await request(buildApp())
       .put('/organization/users/user-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ role: 'admin' });
 
     expect(res.status).toBe(400);
@@ -416,7 +406,7 @@ describe('elevation cannot happen through the generic update route', () => {
     primeDb({ targetUser: { id: 'user-2', role: 'user' } });
     const res = await request(buildApp())
       .put('/organization/users/user-2')
-      .set('Authorization', `Bearer ${USER_TOKEN}`)
+      .set('Cookie', USER_TOKEN)
       .send({ role: 'admin' });
 
     expect(res.status).toBe(403);
@@ -436,7 +426,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .delete('/organization/users/admin-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`);
+      .set('Cookie', ADMIN_TOKEN);
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/last administrator/i);
@@ -450,7 +440,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .delete('/organization/users/admin-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`);
+      .set('Cookie', ADMIN_TOKEN);
 
     expect(res.status).toBe(200);
     expect(queriesMatching("SET status = 'deleted'")).toHaveLength(1);
@@ -463,7 +453,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .post('/organization/admins/demote/admin-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(400);
@@ -478,7 +468,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .post('/organization/admins/demote/admin-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(200);
@@ -495,7 +485,7 @@ describe('last-admin guard', () => {
     auditLogRequired.mockRejectedValue(new Error('audit insert failed'));
     const res = await request(buildApp())
       .post('/organization/admins/demote/admin-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({});
 
     expect(res.status).toBe(500);
@@ -511,7 +501,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .patch('/organization/users/admin-2/status')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ status: 'suspended' });
 
     expect(res.status).toBe(400);
@@ -526,7 +516,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .put('/organization/users/admin-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ role: 'user' });
 
     expect(res.status).toBe(400);
@@ -540,7 +530,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .put('/organization/users/admin-2')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ isActive: false });
 
     expect(res.status).toBe(400);
@@ -561,7 +551,7 @@ describe('last-admin guard', () => {
     });
     const res = await request(buildApp())
       .post('/organization/users/admin-2/block')
-      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .set('Cookie', ADMIN_TOKEN)
       .send({ reason: 'test' });
 
     expect(res.status).toBe(400);

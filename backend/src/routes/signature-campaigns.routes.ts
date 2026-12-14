@@ -38,7 +38,7 @@ const router = Router();
  *     description: Get all signature campaigns for the organization.
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: status
@@ -92,7 +92,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
  *     summary: Get campaign by ID
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -154,7 +154,7 @@ router.get('/:campaignId', requireAuth, async (req: Request, res: Response) => {
  *     summary: Create campaign
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -267,7 +267,7 @@ router.post('/', requireAuth, requirePermission('admin:full'), async (req: Reque
  *     summary: Update campaign
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -374,7 +374,7 @@ router.put('/:campaignId', requireAuth, requirePermission('admin:full'), async (
  *     summary: Delete campaign
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -441,7 +441,7 @@ router.delete('/:campaignId', requireAuth, requirePermission('admin:full'), asyn
  *     summary: Launch campaign
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -506,7 +506,7 @@ router.post('/:campaignId/launch', requireAuth, requirePermission('admin:full'),
  *     summary: Pause campaign
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -556,7 +556,7 @@ router.post('/:campaignId/pause', requireAuth, requirePermission('admin:full'), 
  *     summary: Resume campaign
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -606,7 +606,7 @@ router.post('/:campaignId/resume', requireAuth, requirePermission('admin:full'),
  *     summary: Cancel campaign
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -660,7 +660,7 @@ router.post('/:campaignId/cancel', requireAuth, requirePermission('admin:full'),
  *     summary: Get campaign assignments
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -709,7 +709,7 @@ router.get('/:campaignId/assignments', requireAuth, async (req: Request, res: Re
  *     summary: Add campaign assignment
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -796,7 +796,7 @@ router.post('/:campaignId/assignments', requireAuth, requirePermission('admin:fu
  *     summary: Remove campaign assignment
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -858,7 +858,7 @@ router.delete('/:campaignId/assignments/:assignmentId', requireAuth, requirePerm
  *     description: Get users who would be affected by this campaign.
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -912,7 +912,7 @@ router.get('/:campaignId/affected-users', requireAuth, async (req: Request, res:
  *     summary: Get campaign statistics
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -961,7 +961,7 @@ router.get('/:campaignId/stats', requireAuth, async (req: Request, res: Response
  *     summary: Get opens by day
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId
@@ -1025,7 +1025,7 @@ router.get('/:campaignId/opens-by-day', requireAuth, async (req: Request, res: R
  *     summary: Get geographic distribution
  *     tags: [Signature Campaigns]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: campaignId

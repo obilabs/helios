@@ -23,7 +23,7 @@ const router = Router();
  *     description: Get all available modules and their enabled status for the organization.
  *     tags: [Modules]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of modules
@@ -204,7 +204,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *     description: Enable a module for the organization. Requires admin permission.
  *     tags: [Modules]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: moduleSlug
@@ -323,7 +323,7 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
  *     description: Disable a module for the organization. Requires admin permission.
  *     tags: [Modules]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: moduleSlug

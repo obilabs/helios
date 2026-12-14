@@ -4,33 +4,19 @@
 echo "=== Testing Dashboard API ==="
 echo ""
 
-echo "1. Login to get token..."
-LOGIN_RESPONSE=$(curl -s http://localhost:3001/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"jack@obilabs.dev","password":"Password123!"}')
+echo "1. Sign in..."
+. "$(dirname "$0")/lib/helios-sign-in.sh"
+helios_sign_in "${HELIOS_EMAIL:-jack@obilabs.dev}" "${HELIOS_PASSWORD:-Password123!}" || exit 1
 
-echo "$LOGIN_RESPONSE" | head -3
-
-TOKEN=$(echo "$LOGIN_RESPONSE" | grep -o '"accessToken":"[^"]*"' | cut -d'"' -f4)
-
-if [ -z "$TOKEN" ]; then
-  echo "ERROR: Failed to get token"
-  echo "$LOGIN_RESPONSE"
-  exit 1
-fi
-
-echo "Token obtained: ${TOKEN:0:30}..."
 echo ""
 
 echo "2. Testing /api/dashboard/widgets endpoint..."
-WIDGETS_RESPONSE=$(curl -s http://localhost:3001/api/dashboard/widgets \
-  -H "Authorization: Bearer $TOKEN")
+WIDGETS_RESPONSE=$(helios_curl $HELIOS_API/api/v1/dashboard/widgets)
 
 echo "$WIDGETS_RESPONSE" | python3 -m json.tool 2>/dev/null || echo "$WIDGETS_RESPONSE"
 echo ""
 
 echo "3. Testing /api/dashboard/stats endpoint..."
-STATS_RESPONSE=$(curl -s http://localhost:3001/api/dashboard/stats \
-  -H "Authorization: Bearer $TOKEN")
+STATS_RESPONSE=$(helios_curl $HELIOS_API/api/v1/dashboard/stats)
 
 echo "$STATS_RESPONSE" | python3 -m json.tool 2>/dev/null || echo "$STATS_RESPONSE"

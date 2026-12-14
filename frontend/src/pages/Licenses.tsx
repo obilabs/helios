@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Key, Building2, RefreshCw, Users, ChevronRight, X, AlertCircle } from 'lucide-react';
 import './Licenses.css';
+import { authFetch } from '../config/api';
 
 interface License {
   id: string;
@@ -34,11 +35,7 @@ const Licenses: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/v1/organization/licenses', {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-        },
-      });
+      const response = await authFetch('/api/v1/organization/licenses');
       const data = await response.json();
       if (data.success) {
         setLicenses(data.data.licenses || []);
@@ -64,11 +61,7 @@ const Licenses: React.FC = () => {
       const parts = license.id.split('-');
       const productId = parts.length >= 3 ? parts.slice(1, -1).join('-') : 'Google-Apps';
 
-      const response = await fetch(`/api/v1/organization/licenses/${productId}/${license.skuId}/users`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-        },
-      });
+      const response = await authFetch(`/api/v1/organization/licenses/${productId}/${license.skuId}/users`);
       const data = await response.json();
       if (data.success) {
         setLicenseUsers(data.data.users || []);

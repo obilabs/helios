@@ -23,7 +23,7 @@ router.use(requireEmployee);
  *       Only accessible by employees (not external admins).
  *     tags: [People Directory]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: search
@@ -157,7 +157,7 @@ router.get('/', async (req: express.Request, res: express.Response) => {
  *     description: Search people by name, skills, or interests.
  *     tags: [People Directory]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: q
@@ -240,7 +240,7 @@ router.get('/search', async (req: express.Request, res: express.Response) => {
  *     description: Get recently joined people (last 30 days).
  *     tags: [People Directory]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: limit

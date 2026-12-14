@@ -54,7 +54,7 @@ export const authenticateApiKey = async (
 ): Promise<void> => {
   const apiKeyHeader = req.headers['x-api-key'] as string;
 
-  // If no API key provided, skip API key auth (will try JWT)
+  // If no API key provided, skip API key auth (the session routes check the cookie)
   if (!apiKeyHeader) {
     return next();
   }

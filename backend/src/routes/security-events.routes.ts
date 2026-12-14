@@ -16,7 +16,7 @@ router.use(authenticateToken);
  *     description: Get security events for the organization with optional filtering.
  *     tags: [Security Events]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: severity
@@ -139,7 +139,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  *     description: Mark a security event as acknowledged with optional note.
  *     tags: [Security Events]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

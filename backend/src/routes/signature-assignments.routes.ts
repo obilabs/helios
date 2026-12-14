@@ -34,7 +34,7 @@ const router = Router();
  *     description: Get all signature assignments for the organization.
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: template_id
@@ -103,7 +103,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
  *     summary: Get assignment by ID
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -157,7 +157,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *     summary: Create signature assignment
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -256,7 +256,7 @@ router.post('/', requireAuth, requirePermission('admin:full'), async (req: Reque
  *     summary: Update assignment
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -326,7 +326,7 @@ router.put('/:id', requireAuth, requirePermission('admin:full'), async (req: Req
  *     summary: Delete assignment
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -393,7 +393,7 @@ router.delete('/:id', requireAuth, requirePermission('admin:full'), async (req: 
  *     description: Get the resolved signature assignment for a specific user.
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -452,7 +452,7 @@ router.get('/user/:userId/effective', requireAuth, async (req: Request, res: Res
  *     description: Get effective signatures for all users in the organization.
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of effective signatures
@@ -494,7 +494,7 @@ router.get('/effective/all', requireAuth, async (req: Request, res: Response) =>
  *     description: Preview which users would be affected by an assignment.
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -566,7 +566,7 @@ router.post('/preview', requireAuth, requireAdmin, async (req: Request, res: Res
  *     description: Get available assignment targets for a specific type.
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: type
@@ -623,7 +623,7 @@ router.get('/targets/:type', requireAuth, async (req: Request, res: Response) =>
  *     description: Get all available target types with counts.
  *     tags: [Signature Assignments]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Target types with counts

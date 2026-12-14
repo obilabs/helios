@@ -1,23 +1,17 @@
 #!/bin/bash
 
-# Login and get token
-echo "Logging in..."
-RESPONSE=$(curl -s -X POST http://localhost:3001/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email": "testproxy@obilabs.dev", "password": "password123"}')
+# Sign in (session cookie)
+echo "Signing in..."
+. "$(dirname "$0")/lib/helios-sign-in.sh"
+helios_sign_in "${HELIOS_EMAIL:-testproxy@obilabs.dev}" "${HELIOS_PASSWORD:-password123}" || exit 1
 
-TOKEN=$(echo $RESPONSE | grep -o '"accessToken":"[^"]*"' | cut -d'"' -f4)
-
-echo "Token: ${TOKEN:0:50}..."
 
 # Test API call with status=all, userType=staff
 echo ""
 echo "=== Test 1: status=all, userType=staff ==="
-curl -s -X GET "http://localhost:3001/api/organization/users?status=all&userType=staff" \
-  -H "Authorization: Bearer $TOKEN" | head -100
+helios_curl -X GET "$HELIOS_API/api/v1/organization/users?status=all&userType=staff" | head -100
 
 echo ""
 echo ""
 echo "=== Test 2: status=active, userType=staff ==="
-curl -s -X GET "http://localhost:3001/api/organization/users?status=active&userType=staff" \
-  -H "Authorization: Bearer $TOKEN" | head -100
+helios_curl -X GET "$HELIOS_API/api/v1/organization/users?status=active&userType=staff" | head -100

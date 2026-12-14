@@ -18,7 +18,7 @@ router.use(authenticateToken);
  *     description: Get audit logs for the organization with filtering options including actor attribution.
  *     tags: [Audit Logs]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: action
@@ -195,7 +195,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  *     description: Export audit logs to CSV format with actor attribution fields.
  *     tags: [Audit Logs]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: action
@@ -323,7 +323,7 @@ router.get('/export', requireAdmin, async (req: Request, res: Response) => {
  *     description: Record a Developer Console command execution to the audit log.
  *     tags: [Audit Logs]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -462,7 +462,7 @@ router.post('/console', async (req: Request, res: Response) => {
  *       failure.
  *     tags: [Audit Logs]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: fromSeq

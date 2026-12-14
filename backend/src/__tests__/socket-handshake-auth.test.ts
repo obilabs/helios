@@ -1,13 +1,11 @@
 /**
  * Who may open the bulk-operations socket.
  *
- * A signed-in admin's browser holds a session cookie, not an access token, so a
- * gateway that accepted only `auth.token` refused every browser and live
- * progress never connected. The handshake now accepts the session cookie, and
- * only with the CSRF token echoed: a WebSocket handshake is not covered by CORS.
+ * The session cookie is the one sign-in, accepted only with the CSRF token
+ * echoed: a WebSocket handshake is not covered by CORS. A token in `auth.token`
+ * signs no one in (one-sign-in-path.test.ts).
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import jwt from 'jsonwebtoken';
 
 const getSession = jest.fn<(...args: any[]) => Promise<any>>();
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[] }>>();
@@ -30,7 +28,6 @@ jest.unstable_mockModule('socket.io', () => ({
 
 const { authenticateSocketHandshake } = await import('../middleware/socket-auth.js');
 const { BulkOperationsGateway } = await import('../websocket/bulk-operations.gateway.js');
-const { getJwtSecret } = await import('../config/secrets.js');
 const { clearPasswordChangeCacheForTests } = await import('../lib/password-change-required.js');
 const { clearRequestAccessCacheForTests } = await import('../lib/session-gate.js');
 
@@ -127,14 +124,7 @@ describe('authenticateSocketHandshake', () => {
     expect(user).toBeNull();
   });
 
-  it('still accepts an access token, without consulting the session', async () => {
-    const token = jwt.sign({ userId: 'u-token', organizationId: ORG, type: 'access' }, getJwtSecret(), { expiresIn: '5m' });
-    const user = await authenticateSocketHandshake({ auth: { token }, headers: {} });
-    expect(user).toEqual({ id: 'u-token', email: 'token@corp.test', organizationId: ORG, role: 'admin' });
-    expect(getSession).not.toHaveBeenCalled();
-  });
-
-  it('refuses a handshake with neither', async () => {
+  it('refuses a handshake with no session', async () => {
     expect(await authenticateSocketHandshake({ auth: { token: '' }, headers: {} })).toBeNull();
   });
 });

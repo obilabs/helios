@@ -5,6 +5,7 @@ import { authenticateSocketHandshake } from '../middleware/socket-auth.js';
 import { isAdminRole } from '../utils/roles.js';
 import { bulkOperationsService, BulkOperation } from '../services/bulk-operations.service.js';
 import { EventEmitter } from 'events';
+import { accessEvents } from '../lib/session-gate.js';
 
 // Global event emitter for bulk operation progress
 export const bulkOperationEvents = new EventEmitter();
@@ -25,6 +26,10 @@ export class BulkOperationsGateway {
   private userSockets: Map<string, Set<string>> = new Map(); // userId -> socketIds
   private socketUsers: Map<string, string> = new Map(); // socketId -> userId
   private operationSubscriptions: Map<string, Set<string>> = new Map(); // operationId -> socketIds
+  private sockets: Map<string, Socket> = new Map(); // socketId -> socket
+  private sweep?: NodeJS.Timeout;
+  private onEnded = (userId: string) => this.disconnectUser(userId);
+  private onChanged = (userId: string) => { void this.recheckUser(userId); };
 
   constructor(server: HTTPServer) {
     this.io = new Server(server, {
@@ -37,6 +42,65 @@ export class BulkOperationsGateway {
 
     this.initialize();
     this.setupEventListeners();
+    this.watchAccess();
+  }
+
+  /** How often every open socket is checked again, as a backstop to the signals below. */
+  static readonly RECHECK_MS = 60_000;
+
+  /**
+   * A socket is checked once at the handshake; the person's access can change
+   * after that. Sign-out, a removed session, suspension, deletion or the loss
+   * of the administrator role closes it: on the signal from the session gate,
+   * before each event the socket sends, and on a regular sweep.
+   */
+  private watchAccess() {
+    accessEvents.on('ended', this.onEnded);
+    accessEvents.on('changed', this.onChanged);
+    this.sweep = setInterval(() => { void this.recheckAll(); }, BulkOperationsGateway.RECHECK_MS);
+    this.sweep.unref?.();
+  }
+
+  /** Same rule as the handshake: a session the API accepts, for an administrator, the same person. */
+  private async stillAllowed(socket: Socket): Promise<boolean> {
+    try {
+      const user = await authenticateSocketHandshake(socket.handshake);
+      return !!user && isAdminRole(user.role) && user.id === socket.data.user?.id;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Check a socket again; close it if it no longer qualifies. */
+  public async recheck(socket: Socket): Promise<boolean> {
+    if (await this.stillAllowed(socket)) return true;
+    logger.info(`Bulk operations: closing socket ${socket.id}: access ended`);
+    socket.disconnect(true);
+    return false;
+  }
+
+  public async recheckUser(userId: string): Promise<void> {
+    const ids = [...(this.userSockets.get(userId) ?? [])];
+    await Promise.all(ids.map((id) => {
+      const socket = this.sockets.get(id);
+      return socket ? this.recheck(socket) : undefined;
+    }));
+  }
+
+  public async recheckAll(): Promise<void> {
+    await Promise.all([...this.sockets.values()].map((socket) => this.recheck(socket)));
+  }
+
+  public disconnectUser(userId: string): void {
+    for (const id of [...(this.userSockets.get(userId) ?? [])]) {
+      this.sockets.get(id)?.disconnect(true);
+    }
+  }
+
+  public close(): void {
+    if (this.sweep) clearInterval(this.sweep);
+    accessEvents.off('ended', this.onEnded);
+    accessEvents.off('changed', this.onChanged);
   }
 
   private initialize() {
@@ -60,6 +124,7 @@ export class BulkOperationsGateway {
       const organizationId = socket.data.user.organizationId;
 
       logger.info(`Bulk operations: User connected: ${userId} on socket ${socket.id}`);
+      this.sockets.set(socket.id, socket);
       this.handleUserConnection(userId, socket.id);
 
       // Join organization room for broadcasts
@@ -68,6 +133,7 @@ export class BulkOperationsGateway {
       // Subscribe to a specific bulk operation's progress
       socket.on('bulk:subscribe', async (data: { operationId: string }) => {
         try {
+          if (!(await this.recheck(socket))) return;
           await this.handleSubscribe(socket, data.operationId);
         } catch (error) {
           logger.error('Error subscribing to bulk operation:', error);
@@ -78,6 +144,7 @@ export class BulkOperationsGateway {
       // Unsubscribe from a bulk operation
       socket.on('bulk:unsubscribe', async (data: { operationId: string }) => {
         try {
+          if (!(await this.recheck(socket))) return;
           await this.handleUnsubscribe(socket, data.operationId);
         } catch (error) {
           logger.error('Error unsubscribing from bulk operation:', error);
@@ -87,6 +154,7 @@ export class BulkOperationsGateway {
       // Get current status of an operation
       socket.on('bulk:status', async (data: { operationId: string }) => {
         try {
+          if (!(await this.recheck(socket))) return;
           const operation = await bulkOperationsService.getBulkOperation(data.operationId);
           if (operation && operation.organizationId === organizationId) {
             socket.emit('bulk:status:response', this.mapOperationToProgress(operation));
@@ -102,6 +170,7 @@ export class BulkOperationsGateway {
       // Handle disconnect
       socket.on('disconnect', () => {
         logger.info(`Bulk operations: User disconnected: ${userId} from socket ${socket.id}`);
+        this.sockets.delete(socket.id);
         this.handleUserDisconnection(userId, socket.id);
       });
     });

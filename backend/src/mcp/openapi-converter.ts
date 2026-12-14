@@ -282,34 +282,47 @@ export function extractPathParams(path: string): string[] {
   return matches.map(m => m.slice(1, -1));
 }
 
+/** Runs one API request on behalf of the person using the tool. */
+export type ApiCaller = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: unknown }>;
+
+/**
+ * The address a documented path is served at. Route files document some paths
+ * in full (`/api/v1/...`) and some relative to the versioned server
+ * (`/organization/...`).
+ */
+export function servedPath(path: string): string {
+  return path.startsWith('/api/') ? path : `/api/v1${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+/**
+ * Not offered as tools: setup, tracking pixels, sign-in and password setup,
+ * and MCP itself (a tool may not call MCP).
+ */
+const excludeTags = new Set(['Setup', 'Tracking', 'Authentication', 'MCP']);
+const excludePaths = new Set(['/health', '/api/v1/setup/organization']);
+
+function isToolPath(path: string): boolean {
+  if (excludePaths.has(path)) return false;
+  const served = servedPath(path);
+  return !/^\/api\/v1\/(mcp|auth)(\/|$)/.test(served);
+}
+
 /**
  * Convert OpenAPI spec to MCP tool definitions
  *
  * @param spec - The OpenAPI specification object
- * @param baseUrl - Base URL for API calls (e.g., 'http://localhost:3001')
- * @param authToken - Bearer token for authentication
+ * @param callApi - Runs one API request as the caller (lib/in-process-request.ts)
  * @returns Array of MCP tool definitions
  */
 export function openApiToMcpTools(
   spec: OpenApiSpec,
-  baseUrl: string,
-  getAuthToken: () => string | null
+  callApi: ApiCaller
 ): McpToolDefinition[] {
   const tools: McpToolDefinition[] = [];
   const components = spec.components?.schemas;
 
-  // Tags/endpoints to exclude from MCP (internal only)
-  const excludeTags = new Set(['Setup', 'Tracking']);
-  const excludePaths = new Set([
-    '/health',
-    '/api/v1/auth/login',
-    '/api/v1/auth/refresh',
-    '/api/v1/setup/organization',
-  ]);
-
   for (const [path, pathItem] of Object.entries(spec.paths)) {
-    // Skip excluded paths
-    if (excludePaths.has(path)) continue;
+    if (!isToolPath(path)) continue;
 
     const methods = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
@@ -340,14 +353,9 @@ export function openApiToMcpTools(
         inputSchema,
         handler: async (input: unknown) => {
           const params = input as Record<string, unknown>;
-          const authToken = getAuthToken();
-
-          if (!authToken) {
-            throw new Error('Authentication required. Please provide a valid API key or token.');
-          }
 
           // Build URL with path parameters
-          let url = `${baseUrl}${path}`;
+          let url = servedPath(path);
           for (const param of pathParams) {
             const value = params[param];
             if (value === undefined) {
@@ -370,7 +378,7 @@ export function openApiToMcpTools(
           }
 
           // Build request body
-          let body: string | undefined;
+          let body: Record<string, unknown> | undefined;
           if (operation.requestBody && ['post', 'put', 'patch'].includes(method)) {
             const bodyData: Record<string, unknown> = {};
             // Exclude path and query params from body
@@ -384,25 +392,18 @@ export function openApiToMcpTools(
               }
             }
             if (Object.keys(bodyData).length > 0) {
-              body = JSON.stringify(bodyData);
+              body = bodyData;
             }
           }
 
-          // Make the request
-          const response = await fetch(url, {
-            method: method.toUpperCase(),
-            headers: {
-              'Authorization': `Bearer ${authToken}`,
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body,
-          });
+          // Run it as the caller, in this process.
+          const response = await callApi(method, url, body);
+          const result = response.body as { error?: string | { message?: string }; message?: string; [key: string]: unknown };
 
-          const result = await response.json() as { error?: { message?: string }; [key: string]: unknown };
-
-          if (!response.ok) {
-            throw new Error(result.error?.message || `API error: ${response.status}`);
+          if (response.status >= 400) {
+            const error = result?.error;
+            const message = typeof error === 'string' ? error : error?.message || result?.message;
+            throw new Error(message || `API error: ${response.status}`);
           }
 
           return result;
@@ -430,16 +431,8 @@ export function getToolDefinitions(spec: OpenApiSpec): Array<{
     inputSchema: Record<string, unknown>;
   }> = [];
 
-  const excludeTags = new Set(['Setup', 'Tracking']);
-  const excludePaths = new Set([
-    '/health',
-    '/api/v1/auth/login',
-    '/api/v1/auth/refresh',
-    '/api/v1/setup/organization',
-  ]);
-
   for (const [path, pathItem] of Object.entries(spec.paths)) {
-    if (excludePaths.has(path)) continue;
+    if (!isToolPath(path)) continue;
 
     const methods = ['get', 'post', 'put', 'patch', 'delete'] as const;
 

@@ -1,13 +1,9 @@
 /**
- * A successful sign-in records organization_users.last_login, by either path:
- * the session endpoints served by better-auth (lib/auth.ts, session-create
- * hook) and the JWT route POST /api/v1/auth/login (routes/auth.routes.ts).
- * Both go through lib/last-login.ts.
+ * A successful sign-in records organization_users.last_login: the session
+ * endpoints served by better-auth (lib/auth.ts, session-create hook) go
+ * through lib/last-login.ts.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import request from 'supertest';
-import express from 'express';
-import bcrypt from 'bcryptjs';
 
 const TEST_SECRET = 'test-secret-for-last-login-unit-tests-0123456789';
 
@@ -20,7 +16,6 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   AuditActions: { AUTH_SIGN_IN_SUCCESS: 'auth.sign_in.success', AUTH_SIGN_IN_FAILURE: 'auth.sign_in.failure' },
 }));
 jest.unstable_mockModule('../config/secrets.js', () => ({
-  getJwtSecret: () => TEST_SECRET,
   getAuthSecret: () => TEST_SECRET,
 }));
 
@@ -62,60 +57,5 @@ describe('session sign-in (better-auth)', () => {
 
     await after({ id: 's1', userId: 'u-form', token: 't', expiresAt: new Date() }, null);
     expect(lastLoginWrites()).toEqual([[expect.any(String), ['u-form']]]);
-  });
-});
-
-describe('POST /api/v1/auth/login (JWT)', () => {
-  beforeEach(() => {
-    query.mockReset();
-    logAuth.mockReset();
-    logAuth.mockResolvedValue('row-1');
-  });
-
-  async function app() {
-    const { default: authRoutes } = await import('../routes/auth.routes.js');
-    const a = express();
-    a.use(express.json());
-    a.use('/api/v1/auth', authRoutes);
-    return a;
-  }
-
-  it('records the time on a successful sign-in', async () => {
-    const hash = await bcrypt.hash('correct-password', 4);
-    query.mockImplementation(async (sql: string) =>
-      String(sql).includes('FROM organization_users')
-        ? {
-            rows: [{
-              id: 'u-jwt', email: 'admin@example.com', password_hash: hash, first_name: 'A', last_name: 'B',
-              role: 'admin', is_active: true, organization_id: 'org-1', is_external_admin: false, default_view: null,
-            }],
-          }
-        : String(sql).includes('FROM organizations')
-          ? { rows: [{ id: 'org-1', name: 'Example', domain: 'example.com' }] }
-          : { rows: [], rowCount: 1 }
-    );
-
-    const res = await request(await app())
-      .post('/api/v1/auth/login')
-      .send({ email: 'admin@example.com', password: 'correct-password' });
-
-    expect(res.status).toBe(200);
-    expect(lastLoginWrites()).toEqual([[expect.any(String), ['u-jwt']]]);
-  });
-
-  it('does not record a time when the password is wrong', async () => {
-    const hash = await bcrypt.hash('correct-password', 4);
-    query.mockImplementation(async (sql: string) =>
-      String(sql).includes('FROM organization_users')
-        ? { rows: [{ id: 'u-jwt', email: 'admin@example.com', password_hash: hash, role: 'admin', is_active: true, organization_id: 'org-1' }] }
-        : { rows: [], rowCount: 1 }
-    );
-
-    const res = await request(await app())
-      .post('/api/v1/auth/login')
-      .send({ email: 'admin@example.com', password: 'wrong-password' });
-
-    expect(res.status).toBe(401);
-    expect(lastLoginWrites()).toEqual([]);
   });
 });

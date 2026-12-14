@@ -26,7 +26,6 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   requireAdmin: (_req: any, _res: any, next: any) => next(),
   optionalAuth: (_req: any, _res: any, next: any) => next(),
 }));
-jest.unstable_mockModule('../services/auth.service.js', () => ({ authService: { generateAccessToken: jest.fn(() => 't') } }));
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({ PasswordSetupService: { sendPasswordSetupEmail: jest.fn(async () => ({ state: 'sent', queueId: 'q' })) } }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn(async () => ({ success: true })) } }));
 const gws = {
@@ -77,6 +76,8 @@ function sessionsEndedFor(): unknown[] {
 function app(): Express {
   const a = express();
   a.use(express.json());
+  // The block route reaches Google through the Google proxy, in this process.
+  a.all('/api/google/*', (_req, res) => res.json({}));
   a.use('/api/v1/organization', organizationRouter);
   return a;
 }
@@ -133,8 +134,6 @@ describe('signing a person out when they lose access', () => {
   });
 
   it('block removes their sessions, after the person is marked blocked', async () => {
-    // The block route reaches Google through the local proxy; answer for it.
-    globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => ({}) })) as unknown as typeof fetch;
     const res = await request(app()).post('/api/v1/organization/users/u-1/block').send({ reason: 'test' });
     expect(res.status).toBe(200);
     expect(sessionsEndedFor()).toEqual(['u-1']);

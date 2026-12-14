@@ -270,8 +270,7 @@ interface GoogleWorkspaceModule {
 
 ### Authentication
 - Email/password for organization users
-- JWT tokens (8 hour expiry)
-- Refresh tokens (7 day expiry)
+- One sign-in path: the better-auth session cookie (8 hour expiry); API keys in `X-API-Key` for integrations
 - Optional 2FA support
 
 ### Authorization
@@ -434,8 +433,7 @@ Helios has typed API key infrastructure that derived projects should replicate:
 - [ ] Manual sync button works
 
 ### Security
-- [ ] JWT expiry honored
-- [ ] Refresh tokens work
+- [ ] Session expiry honored
 - [ ] Rate limiting enforced
 - [ ] Invalid tokens rejected
 
@@ -464,8 +462,7 @@ Helios has typed API key infrastructure that derived projects should replicate:
 ### Endpoints
 ```
 POST   /api/setup/organization       - Initial setup
-POST   /api/auth/login              - User login
-POST   /api/auth/refresh            - Refresh token
+POST   /api/auth/sign-in/email      - Sign in (session cookie)
 GET    /api/organization/dashboard  - Dashboard data
 GET    /api/modules                 - List modules
 POST   /api/modules/google/enable   - Enable Google Workspace

@@ -29,7 +29,7 @@ const router = Router();
  *       peak engagement hours, and device breakdown.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: User analytics retrieved successfully
@@ -124,7 +124,7 @@ router.get('/tracking/my-stats', authenticateToken, async (req, res) => {
  *       Useful for trend charts and detailed analysis.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: days
@@ -196,7 +196,7 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
  *       Includes total opens, average daily opens, most active day and hour.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Summary retrieved successfully
@@ -256,7 +256,7 @@ router.get('/tracking/my-stats/summary', authenticateToken, async (req, res) => 
  *       Requires admin role.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: days
@@ -369,7 +369,7 @@ router.get('/admin/tracking/organization-stats', authenticateToken, requireAdmin
  *       Requires admin role.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: userId
@@ -425,7 +425,7 @@ router.get('/admin/tracking/user/:userId/stats', authenticateToken, requireAdmin
  *       Useful for trend arrows and growth indicators.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: days
@@ -511,7 +511,7 @@ router.get('/admin/tracking/trend', authenticateToken, requireAdmin, async (req,
  *       Useful for optimizing email send times.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: days
@@ -575,7 +575,7 @@ router.get('/admin/tracking/peak-hours', authenticateToken, requireAdmin, async 
  *     description: Returns breakdown of email opens by device type.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: days
@@ -640,7 +640,7 @@ router.get('/admin/tracking/devices', authenticateToken, requireAdmin, async (re
  *       in the specified period. Useful for identifying potential issues.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: days
@@ -737,7 +737,7 @@ const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
  *       Requires admin role.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Tracking settings retrieved successfully
@@ -829,7 +829,7 @@ router.get('/settings/tracking', authenticateToken, requireAdmin, async (req, re
  *       Requires admin role. Changes take effect immediately.
  *     tags: [Tracking Analytics]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

@@ -14,7 +14,7 @@ const router = Router();
  *     description: Get all locations for the organization.
  *     tags: [Locations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of locations
@@ -109,7 +109,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
  *     description: Get locations as a hierarchical tree structure.
  *     tags: [Locations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Location tree
@@ -288,7 +288,7 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
  *     description: Create a new location.
  *     tags: [Locations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:

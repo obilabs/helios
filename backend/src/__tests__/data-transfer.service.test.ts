@@ -1,4 +1,4 @@
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -8,19 +8,11 @@ const { initiateDataTransfer } = await import('../services/data-transfer.service
 const { DATA_TRANSFER_APPLICATION_IDS } = await import('../config/google-application-ids.js');
 
 const user = { email: 'leaver@example.invalid' };
-const realFetch = global.fetch;
-let fetchMock: jest.Mock<(...args: any[]) => Promise<any>>;
+let google: jest.Mock<(method: string, path: string, body?: unknown) => Promise<{ status: number; body: unknown }>>;
 
 beforeEach(() => {
-  fetchMock = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({
-    ok: true,
-    json: async () => ({ id: 'T-1' }),
-  });
-  global.fetch = fetchMock as unknown as typeof fetch;
-});
-
-afterEach(() => {
-  global.fetch = realFetch;
+  google = jest.fn<(method: string, path: string, body?: unknown) => Promise<{ status: number; body: unknown }>>()
+    .mockResolvedValue({ status: 200, body: { id: 'T-1' } });
 });
 
 describe('data transfer application ids', () => {
@@ -35,21 +27,22 @@ describe('initiateDataTransfer', () => {
     const result = await initiateDataTransfer(
       user,
       { enabled: true, transferTo: 'successor@example.invalid', items: ['drive', 'sites'] },
-      'Bearer t',
+      google,
     );
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/Cannot transfer sites/);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(google).not.toHaveBeenCalled();
   });
 
   it('sends Drive and Calendar by their ids', async () => {
     const result = await initiateDataTransfer(
       user,
       { enabled: true, transferTo: 'successor@example.invalid', items: ['drive', 'calendar'] },
-      'Bearer t',
+      google,
     );
     expect(result).toEqual({ success: true, transferId: 'T-1' });
-    const body = JSON.parse(String((fetchMock.mock.calls[0][1] as { body: string }).body));
+    expect(google.mock.calls[0].slice(0, 2)).toEqual(['POST', 'admin/datatransfer/v1/transfers']);
+    const body = google.mock.calls[0][2] as any;
     expect(body.applicationDataTransfers.map((a: { applicationId: string }) => a.applicationId)).toEqual([
       '55656082996',
       '435070579839',

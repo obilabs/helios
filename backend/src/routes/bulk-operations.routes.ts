@@ -90,7 +90,7 @@ function unknownOperationType(operationType: unknown): string | null {
  *     description: Upload a CSV file for bulk operations. Returns validated and transformed data.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -204,7 +204,7 @@ router.post('/upload', authenticateToken, requireAdmin, upload.single('file'), a
  *     description: Preview changes before executing a bulk operation.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -292,7 +292,7 @@ router.post('/preview', authenticateToken, requireAdmin, async (req: Request, re
  *     description: Queue a bulk operation for background processing.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -399,7 +399,7 @@ router.post('/execute', authenticateToken, requireAdmin, async (req: Request, re
  *     description: Get the current status and progress of a bulk operation.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -472,7 +472,7 @@ router.get('/status/:id', authenticateToken, requireAdmin, async (req: Request, 
  *     description: Get list of past bulk operations for the organization.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: limit
@@ -531,7 +531,7 @@ router.get('/history', authenticateToken, requireAdmin, async (req: Request, res
  *     description: Download a CSV template for a specific operation type.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: operationType
@@ -584,7 +584,7 @@ router.get('/template/:operationType', authenticateToken, requireAdmin, (req: Re
  *     description: Export data array to a CSV file.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -652,7 +652,7 @@ router.post('/export', authenticateToken, requireAdmin, async (req: Request, res
  *     description: Create a reusable template for bulk operations.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -740,7 +740,7 @@ router.post('/templates', authenticateToken, requireAdmin, async (req: Request, 
  *     description: Get all bulk operation templates for the organization.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Template list
@@ -792,7 +792,7 @@ router.get('/templates', authenticateToken, requireAdmin, async (req: Request, r
  *     description: Get a single bulk operation template by ID.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -851,7 +851,7 @@ router.get('/templates/:id', authenticateToken, requireAdmin, async (req: Reques
  *     description: Update a bulk operation template.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -921,7 +921,7 @@ router.put('/templates/:id', authenticateToken, requireAdmin, async (req: Reques
  *     description: Delete a bulk operation template.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -973,7 +973,7 @@ router.delete('/templates/:id', authenticateToken, requireAdmin, async (req: Req
  *     description: Bulk update users locally and sync changes to Google Workspace.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1083,7 +1083,7 @@ router.post('/sync/users', authenticateToken, requireAdmin, async (req: Request,
  *     description: Suspend multiple users locally and in Google Workspace.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1167,7 +1167,7 @@ router.post('/sync/suspend', authenticateToken, requireAdmin, async (req: Reques
  *     description: Move multiple users to a new organizational unit in Google Workspace.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1264,7 +1264,7 @@ router.post('/sync/move-ou', authenticateToken, requireAdmin, async (req: Reques
  *     description: Add or remove multiple group members with Google Workspace sync.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1371,7 +1371,7 @@ router.post('/sync/group-members', authenticateToken, requireAdmin, async (req: 
  *     description: Get an estimated completion time for a bulk operation based on item count.
  *     tags: [Bulk Operations]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: itemCount

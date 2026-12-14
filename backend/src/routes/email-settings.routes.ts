@@ -68,7 +68,7 @@ export function resetTestSendLimitForTests(): void {
  *     summary: Get the outgoing email settings
  *     description: Provider, sender and last results. Credentials are never returned; `secretFields` says which are saved. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Email settings without credentials }
  *       401: { $ref: '#/components/responses/Unauthorized' }
@@ -97,7 +97,7 @@ router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
  *       reply_to. A credential left blank keeps the saved one for the same
  *       provider. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Saved settings without credentials }
  *       400: { $ref: '#/components/responses/ValidationError' }
@@ -135,7 +135,7 @@ router.put('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
  *     summary: Send a test email to the signed-in admin
  *     description: Uses the saved settings. Limited to 5 per admin per hour. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Test email sent }
  *       400: { description: Email is not configured, or the provider refused the message }
@@ -183,7 +183,7 @@ router.post('/test', requireAuth, requireAdmin, async (req: Request, res: Respon
  *     summary: Recent outgoing email attempts
  *     description: Recipient, subject, purpose and outcome of recent sends, newest first. No message bodies. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     parameters:
  *       - in: query
  *         name: limit
@@ -239,7 +239,7 @@ async function auditQueueAction(
  *       not sent (recipient, kind, attempts, last error). Never a message
  *       body or a link. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Queue overview }
  */
@@ -263,7 +263,7 @@ router.get('/queue', requireAuth, requireAdmin, async (req: Request, res: Respon
  *     summary: Pause or resume sending, or change the sending limit
  *     description: Body `{ paused?: boolean, ratePerMinute?: number }`. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Queue overview after the change }
  *       400: { $ref: '#/components/responses/ValidationError' }
@@ -316,7 +316,7 @@ router.put('/queue', requireAuth, requireAdmin, async (req: Request, res: Respon
  *     summary: Try a failed or cancelled email again
  *     description: The email is built again from the current data and tried now, unless sending is paused or at its limit. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Where the email stands now (sent, queued or failed) }
  *       404: { description: No failed or cancelled email with this id }
@@ -351,7 +351,7 @@ router.post('/queue/:id/retry', requireAuth, requireAdmin, async (req: Request, 
  *   post:
  *     summary: Do not send a waiting email
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: Cancelled }
  *       404: { description: No waiting email with this id }
@@ -381,7 +381,7 @@ router.post('/queue/:id/cancel', requireAuth, requireAdmin, async (req: Request,
  *     summary: Cancel every waiting email
  *     description: For stopping a run of unwanted emails, after pausing. Emails already sent are not affected. Admin only.
  *     tags: [Settings]
- *     security: [{ BearerAuth: [] }]
+ *     security: [{ SessionCookie: [] }]
  *     responses:
  *       200: { description: How many were cancelled }
  */

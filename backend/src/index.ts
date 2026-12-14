@@ -108,6 +108,7 @@ import { authHandler, auth } from './lib/auth-handler.js';
 import { auditMiddleware } from './middleware/audit.middleware.js';
 import { logSafe } from './utils/log-safe.js';
 import { trustProxySetting, servedOverPlainHttp, CLIENT_IP_HEADER } from './config/public-address.js';
+import { signInLimits } from './middleware/sign-in-limits.js';
 
 const app = express();
 // The visitor's address comes from the proxy in front of the backend. Without
@@ -198,7 +199,6 @@ const corsOptions = {
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: [
     'Content-Type',
-    'Authorization',
     'X-Requested-With',
     CSRF_HEADER,
     'X-API-Key',
@@ -506,7 +506,7 @@ app.use('/a', assetProxyRoutes);
 // Keep at /api/t (not versioned - pixel URLs should be stable)
 app.use('/api/t', trackingRoutes);
 
-// API Key Authentication Middleware - Applied BEFORE JWT
+// API Key Authentication Middleware - runs before the session routes
 // This allows API key authentication to take priority
 // Apply to both versioned and unversioned routes for backwards compatibility
 app.use('/api/v1', authenticateApiKey);
@@ -602,20 +602,21 @@ app.get('/api/v1/auth/two-factor/status', async (req, res) => {
 // =============================================================================
 // Better Auth Handler - ENABLED (2025-12-26)
 // =============================================================================
-// Better-auth provides session-based authentication with httpOnly cookies.
-// Passwords were migrated to auth_accounts table (migration 062).
+// Better-auth provides session-based authentication with httpOnly cookies,
+// the one way a person signs in. Passwords live in auth_accounts (migration 062).
 //
-// Better-auth routes (new session-based auth):
-// - POST /api/auth/sign-in/email - Session-based sign in
-// - POST /api/auth/sign-out - Session-based sign out
-// - GET /api/auth/get-session - Get current session
+// - POST /api/auth/sign-in/email - sign in (also two-factor, passkey, Google)
+// - POST /api/auth/sign-out - sign out
+// - GET /api/auth/get-session - the current session
 //
-// Legacy JWT routes (auth.routes.ts) still available at:
-// - POST /api/v1/auth/login - JWT-based login
-// - GET /api/v1/auth/verify - Verify JWT token
-//
-// NOTE: Only handle better-auth specific paths, let JWT routes pass through
+// Other /api/v1/auth/* paths (setup-password, verify-setup-token, methods) are
+// Helios routes in routes/auth.routes.ts.
 const betterAuthPaths = ['/sign-in', '/sign-out', '/sign-up', '/get-session', '/session', '/error', '/callback', '/two-factor', '/passkey'];
+
+// Refused sign-in attempts are limited per address and per account on every
+// way in (middleware/sign-in-limits.ts), before the library or Helios's own
+// auth routes see the request.
+app.use(['/api/auth', '/api/v1/auth'], signInLimits());
 
 // The sign-in library limits attempts per visitor address, and reads that
 // address from a header. Give it the one Express worked out from TRUST_PROXY,
@@ -635,7 +636,7 @@ app.all('/api/v1/auth/*', (req, res, next) => {
     req.url = req.url.replace('/api/v1/auth/', '/api/auth/');
     runAuthHandler(req, res);
   } else {
-    // Let it pass through to JWT routes
+    // Helios's own auth routes (routes/auth.routes.ts)
     next();
   }
 });
@@ -645,7 +646,7 @@ app.all('/api/auth/*', (req, res) => runAuthHandler(req, res));
 // Audit Middleware - Automatic API Request Logging
 // =============================================================================
 // Logs all mutating API requests (POST, PUT, PATCH, DELETE) to security_audit_logs.
-// This provides API-level audit coverage with actor context from JWT.
+// This provides API-level audit coverage with the signed-in actor.
 // Combined with database triggers, this gives comprehensive audit trail:
 // - Middleware: WHO did WHAT via API (with full request context)
 // - Triggers: WHAT data changed in the database (with before/after values)

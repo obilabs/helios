@@ -26,7 +26,7 @@ router.use(authenticateToken);
  *     description: Get all custom labels for the organization (e.g., "Department" -> "Team").
  *     tags: [Labels]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Custom labels configuration
@@ -83,7 +83,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  *     description: Get labels along with information about which entities are available based on enabled modules.
  *     tags: [Labels]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Labels with availability information
@@ -140,7 +140,7 @@ router.get('/with-availability', async (req: Request, res: Response): Promise<vo
  *     description: Update custom labels for the organization. Admin only.
  *     tags: [Labels]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -237,7 +237,7 @@ router.patch('/', requireAdmin, async (req: Request, res: Response): Promise<voi
  *     description: Reset all custom labels to their default values. Admin only.
  *     tags: [Labels]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Labels reset to defaults
@@ -306,7 +306,7 @@ router.post('/reset', requireAdmin, async (req: Request, res: Response): Promise
  *     description: Get list of available canonical entities based on enabled modules.
  *     tags: [Labels]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of available entities
@@ -361,7 +361,7 @@ router.get('/available-entities', async (req: Request, res: Response): Promise<v
  *     description: Get detailed availability info showing which modules provide which entities.
  *     tags: [Labels]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Detailed entity availability

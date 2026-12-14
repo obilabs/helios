@@ -1,23 +1,11 @@
 #!/bin/bash
 echo "=== Testing Security Events API ==="
 
-echo "1. Login..."
-LOGIN_RESPONSE=$(curl -s http://localhost:3001/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"jack@obilabs.dev","password":"Password123!"}')
+echo "1. Sign in..."
+. "$(dirname "$0")/lib/helios-sign-in.sh"
+helios_sign_in "${HELIOS_EMAIL:-jack@obilabs.dev}" "${HELIOS_PASSWORD:-Password123!}" || exit 1
 
-echo "$LOGIN_RESPONSE" | head -3
-
-TOKEN=$(echo "$LOGIN_RESPONSE" | grep -o '"accessToken":"[^"]*"' | cut -d'"' -f4)
-
-if [ -z "$TOKEN" ]; then
-  echo "ERROR: Failed to get token"
-  exit 1
-fi
-
-echo "Token: ${TOKEN:0:30}..."
 
 echo ""
 echo "2. Testing /api/organization/security-events..."
-curl -s http://localhost:3001/api/organization/security-events \
-  -H "Authorization: Bearer $TOKEN" | head -10
+helios_curl $HELIOS_API/api/v1/organization/security-events | head -10

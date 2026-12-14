@@ -6,19 +6,19 @@
  * Prerequisites:
  * 1. Backend running: npm run dev
  * 2. Google Workspace configured
- * 3. Valid Helios auth token
+ * 3. A Helios API key holding admin:full
  *
  * Usage:
- *   HELIOS_TOKEN=your_token_here npx ts-node src/scripts/test-transparent-proxy.ts
+ *   HELIOS_API_KEY=helios_service_... npx ts-node src/scripts/test-transparent-proxy.ts
  */
 
 const HELIOS_API_URL = process.env.HELIOS_API_URL || 'http://localhost:3001';
-const HELIOS_TOKEN = process.env.HELIOS_TOKEN || '';
+const HELIOS_API_KEY = process.env.HELIOS_API_KEY || '';
 
-if (!HELIOS_TOKEN) {
-  console.error('❌ HELIOS_TOKEN environment variable required');
+if (!HELIOS_API_KEY) {
+  console.error('❌ HELIOS_API_KEY environment variable required');
   console.log('\nUsage:');
-  console.log('  HELIOS_TOKEN=your_token npx ts-node src/scripts/test-transparent-proxy.ts');
+  console.log('  HELIOS_API_KEY=helios_service_... npx ts-node src/scripts/test-transparent-proxy.ts');
   process.exit(1);
 }
 
@@ -27,7 +27,7 @@ async function testProxy() {
   console.log('🧪 TRANSPARENT PROXY TEST');
   console.log('='.repeat(60));
   console.log(`\nHelios API: ${HELIOS_API_URL}`);
-  console.log(`Token: ${HELIOS_TOKEN.substring(0, 20)}...`);
+  console.log('API key: set');
 
   // Test 1: List Users via Proxy
   console.log('\n' + '-'.repeat(60));
@@ -42,7 +42,7 @@ async function testProxy() {
       {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${HELIOS_TOKEN}`,
+          'X-API-Key': HELIOS_API_KEY,
           'Content-Type': 'application/json'
         }
       }
@@ -86,7 +86,7 @@ async function testProxy() {
     const listResponse = await fetch(
       `${HELIOS_API_URL}/api/google/admin/directory/v1/users?maxResults=1`,
       {
-        headers: { 'Authorization': `Bearer ${HELIOS_TOKEN}` }
+        headers: { 'X-API-Key': HELIOS_API_KEY }
       }
     );
 
@@ -100,7 +100,7 @@ async function testProxy() {
         const userResponse = await fetch(
           `${HELIOS_API_URL}/api/google/admin/directory/v1/users/${userEmail}`,
           {
-            headers: { 'Authorization': `Bearer ${HELIOS_TOKEN}` }
+            headers: { 'X-API-Key': HELIOS_API_KEY }
           }
         );
 
@@ -138,7 +138,7 @@ async function testProxy() {
     const response = await fetch(
       `${HELIOS_API_URL}/api/google/gmail/v1/users/me/settings/sendAs`,
       {
-        headers: { 'Authorization': `Bearer ${HELIOS_TOKEN}` }
+        headers: { 'X-API-Key': HELIOS_API_KEY }
       }
     );
 

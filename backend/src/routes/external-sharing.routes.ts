@@ -30,7 +30,7 @@ router.use(requireAdmin);
  *       Identifies files shared with external users, personal accounts, or anyone with a link.
  *     tags: [External Sharing]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       content:
  *         application/json:
@@ -118,7 +118,7 @@ router.post('/scan', async (req, res) => {
  *     description: Quick scan to get summary statistics of external sharing
  *     tags: [External Sharing]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Summary statistics
@@ -171,7 +171,7 @@ router.get('/summary', async (req, res) => {
  *     description: Get externally shared files filtered by risk level
  *     tags: [External Sharing]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: level
@@ -247,7 +247,7 @@ router.get('/risk/:level', async (req, res) => {
  *     description: Get detailed sharing information for a specific file
  *     tags: [External Sharing]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: fileId
@@ -308,7 +308,7 @@ router.get('/file/:fileId', async (req, res) => {
  *     description: Revoke external sharing access for a specific file
  *     tags: [External Sharing]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -395,7 +395,7 @@ router.post('/revoke', async (req, res) => {
  *     description: Revoke external sharing access for multiple files at once
  *     tags: [External Sharing]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -497,7 +497,7 @@ router.post('/bulk-revoke', async (req, res) => {
  *     description: Export external sharing audit results as CSV
  *     tags: [External Sharing]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       content:
  *         application/json:

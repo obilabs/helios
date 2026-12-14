@@ -26,7 +26,7 @@ router.use(authenticateToken);
  *     description: Returns the current configuration and sync status for Microsoft 365 integration.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Microsoft 365 status
@@ -84,7 +84,7 @@ router.get('/status', async (req: Request, res: Response): Promise<void> => {
  *     description: Store Microsoft 365 credentials and test the connection.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -177,7 +177,7 @@ router.post('/connect', requireAdmin, async (req: Request, res: Response): Promi
  *     description: Test the provided credentials without saving them.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -239,7 +239,7 @@ router.post('/test', requireAdmin, async (req: Request, res: Response): Promise<
  *     description: Manually trigger a sync of users, groups, and licenses from Microsoft 365.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Sync started
@@ -275,7 +275,7 @@ router.post('/sync', requireAdmin, async (req: Request, res: Response): Promise<
  *     description: Remove Microsoft 365 credentials and disable the integration.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Disconnected successfully
@@ -314,7 +314,7 @@ router.delete('/disconnect', requireAdmin, async (req: Request, res: Response): 
  *     description: Returns all users synced from Microsoft Entra ID.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of Microsoft users
@@ -354,7 +354,7 @@ router.get('/users', async (req: Request, res: Response): Promise<void> => {
  *     description: Returns details for a specific Microsoft user by internal ID.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -411,7 +411,7 @@ router.get('/users/:id', async (req: Request, res: Response): Promise<void> => {
  *     description: Returns all groups synced from Microsoft Entra ID.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of Microsoft groups
@@ -449,7 +449,7 @@ router.get('/groups', async (req: Request, res: Response): Promise<void> => {
  *     description: Returns details for a specific Microsoft group including members.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -695,7 +695,7 @@ router.delete('/groups/:id/members/:userId', requireAdmin, async (req: Request, 
  *     description: Returns all license SKUs available in the Microsoft 365 tenant.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of available licenses
@@ -733,7 +733,7 @@ router.get('/licenses', async (req: Request, res: Response): Promise<void> => {
  *     description: Returns the licenses assigned to a specific user.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -796,7 +796,7 @@ router.get('/users/:id/licenses', async (req: Request, res: Response): Promise<v
  *     description: Assigns one or more licenses to a Microsoft user.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -872,7 +872,7 @@ router.post('/users/:id/licenses', requireAdmin, async (req: Request, res: Respo
  *     description: Removes a specific license from a Microsoft user.
  *     tags: [Microsoft 365]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: id

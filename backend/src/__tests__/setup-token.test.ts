@@ -24,9 +24,9 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   optionalAuth: (_req: any, _res: any, next: any) => next(),
   requireAdmin: (_req: any, res: any) => res.status(403).json({ success: false }),
 }));
-jest.unstable_mockModule('../services/auth.service.js', () => ({
-  authService: { generateAccessToken: jest.fn(() => 'minted-token') },
-}));
+// The first session is started through better-auth's own email sign-in.
+const signInEmail = jest.fn<(...args: any[]) => Promise<any>>();
+jest.unstable_mockModule('../lib/auth.js', () => ({ auth: { api: { signInEmail } } }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: jest.fn(async () => 'audit-id') },
   AuditActions: {},
@@ -128,6 +128,12 @@ describe('POST /organization/setup requires the setup token', () => {
   let dir: string;
 
   beforeEach(() => {
+    signInEmail.mockReset();
+    signInEmail.mockImplementation(async () => {
+      const headers = new Headers();
+      headers.append('Set-Cookie', 'helios.session_token=signed-value; Path=/; HttpOnly; SameSite=Lax');
+      return { headers, response: { token: 'signed-value' } };
+    });
     dir = mkdtempSync(join(tmpdir(), 'helios-setup-route-'));
     process.env.HELIOS_SETUP_TOKEN_FILE = join(dir, 'setup-token');
     delete process.env.HELIOS_SETUP_TOKEN;
@@ -198,6 +204,32 @@ describe('POST /organization/setup requires the setup token', () => {
 
     const again = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
     expect(again.status).toBe(409);
+  });
+
+  it('ends signed in by the session cookie, with no access token in the reply', async () => {
+    const token = arm();
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+
+    expect(res.status).toBe(200);
+    const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+    expect(cookies.some((c) => /^helios\.session_token=signed-value;.*HttpOnly/i.test(c))).toBe(true);
+    expect(signInEmail).toHaveBeenCalledTimes(1);
+    expect(signInEmail.mock.calls[0][0]).toMatchObject({
+      body: { email: VALID_BODY.adminEmail, password: VALID_BODY.adminPassword },
+      returnHeaders: true,
+    });
+    expect(res.body.data.signedIn).toBe(true);
+    expect(res.body.data).not.toHaveProperty('token');
+    expect(JSON.stringify(res.body)).not.toMatch(/eyJ/);
+  });
+
+  it('still completes when the first session cannot be started (sign in on the page instead)', async () => {
+    signInEmail.mockRejectedValue(new Error('sign-in refused'));
+    const token = arm();
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    expect(res.status).toBe(200);
+    expect(res.body.data.signedIn).toBe(false);
+    expect(res.headers['set-cookie'] ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/session_token/)]));
   });
 
   it('answers 409 once an organization exists, even with a valid token', async () => {

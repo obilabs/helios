@@ -39,7 +39,7 @@ router.use(authenticateToken);
  *     description: Returns the current AI Assistant configuration for the organization. API keys are masked.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: AI configuration (API keys masked)
@@ -138,7 +138,7 @@ router.get('/config', requireAdmin, async (req: Request, res: Response): Promise
  *     description: Save or update AI Assistant configuration. Admin only.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -296,7 +296,7 @@ router.get('/default-prompt', requireAdmin, async (req: Request, res: Response):
  *     description: Test connection to an LLM endpoint. Admin only.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -382,7 +382,7 @@ router.post('/test-connection', requireAdmin, async (req: Request, res: Response
  *     description: Returns a list of available models from the configured Ollama endpoint. Admin only.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of available models
@@ -468,7 +468,7 @@ router.get('/models', requireAdmin, async (req: Request, res: Response): Promise
  *     description: Sends a test prompt with a tool definition to verify the model can make structured tool calls. Admin only.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -548,7 +548,7 @@ router.post('/test-tools', requireAdmin, async (req: Request, res: Response): Pr
  *     description: Send a message and receive an AI response. Supports multi-turn conversations via sessionId.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -830,7 +830,7 @@ async function executeToolCall(toolCall: ToolCall, organizationId: string): Prom
  *     description: Returns usage statistics for the AI Assistant. Admin only.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: days
@@ -909,7 +909,7 @@ router.get('/usage', requireAdmin, async (req: Request, res: Response): Promise<
  *     description: Returns whether the AI Assistant is enabled and available. For showing/hiding the AI UI.
  *     tags: [AI Assistant]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: AI status

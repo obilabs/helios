@@ -56,24 +56,23 @@ and its own permissions). Other callers receive 403.
 
 All API requests require authentication using one of these methods:
 
-### 1. User Token (JWT)
-Login to Helios UI and get token from browser localStorage:
-\`\`\`javascript
-const token = localStorage.getItem('helios_token');
-\`\`\`
+### 1. Session cookie
+Sign in on the Helios web page (or \`POST /api/auth/sign-in/email\`). The browser keeps the
+\`helios.session_token\` cookie. State-changing requests made with the cookie also send the
+\`X-CSRF-Token\` header, equal to the \`helios_csrf\` cookie.
 
 ### 2. Service API Key
 For automation (Terraform, Ansible, CI/CD):
 - Create in Settings > API Keys
 - Type: Service
-- Format: \`helios_service_<random>\`
+- Send as \`X-API-Key: helios_service_<random>\`
 
 ### 3. Vendor API Key
 For MSP/partner access with human attribution:
 - Create in Settings > API Keys
 - Type: Vendor
 - Requires headers: \`X-Actor-Name\`, \`X-Actor-Email\`
-- Format: \`helios_vendor_<random>\`
+- Send as \`X-API-Key: helios_vendor_<random>\`
 
 ---
 
@@ -155,23 +154,23 @@ For MSP/partner access with human attribution:
     ],
     components: {
       securitySchemes: {
-        BearerAuth: {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'JWT',
-          description: 'JWT token obtained from /api/v1/auth/login'
+        SessionCookie: {
+          type: 'apiKey',
+          in: 'cookie',
+          name: 'helios.session_token',
+          description: 'Session cookie from signing in (POST /api/auth/sign-in/email). Behind https the cookie is named __Secure-helios.session_token.'
         },
         ServiceApiKey: {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'API Key',
-          description: 'Service API key for automation: "Bearer helios_service_..."'
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-API-Key',
+          description: 'Service API key for automation: "X-API-Key: helios_service_..."'
         },
         VendorApiKey: {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'API Key',
-          description: 'Vendor API key for MSP access: "Bearer helios_vendor_..." (requires X-Actor-Name and X-Actor-Email headers)'
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-API-Key',
+          description: 'Vendor API key for MSP access: "X-API-Key: helios_vendor_..." (requires X-Actor-Name and X-Actor-Email headers)'
         }
       },
       schemas: {
@@ -609,7 +608,7 @@ For MSP/partner access with human attribution:
       }
     },
     security: [
-      { BearerAuth: [] },
+      { SessionCookie: [] },
       { ServiceApiKey: [] },
       { VendorApiKey: [] }
     ]

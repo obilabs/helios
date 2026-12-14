@@ -1209,7 +1209,7 @@ router.post('/enable', requireAdmin, [
  *       or creates both a new Helios user and Google Workspace user.
  *     tags: [Google Workspace]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -1380,7 +1380,7 @@ router.post('/users', requireAdmin, async (req: Request, res: Response) => {
  *     description: List all buildings configured in Google Workspace Admin Console.
  *     tags: [Google Workspace]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: organizationId
@@ -1428,7 +1428,7 @@ router.get('/resources/buildings/:organizationId', requireAdmin, async (req: Req
  *     description: List all calendar resources like meeting rooms and equipment.
  *     tags: [Google Workspace]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: organizationId
@@ -1491,7 +1491,7 @@ router.get('/resources/calendars/:organizationId', requireAdmin, async (req: Req
  *     description: List access control entries for a calendar.
  *     tags: [Google Workspace]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: organizationId

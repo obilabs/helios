@@ -1,11 +1,9 @@
 import { allowedWhileChangeRequired, PASSWORD_CHANGE_HEADER, PASSWORD_CHANGE_CODE } from '../lib/password-change-required.js';
 import { requestAccess, roleForRequest } from '../lib/session-gate.js';
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
 import { logger } from '../utils/logger.js';
 import { auth } from '../lib/auth.js';
 
-import { getJwtSecret } from '../config/secrets.js';
 import { isAdminRole } from '../utils/roles.js';
 
 export { isAdminRole };
@@ -30,10 +28,6 @@ interface AuthenticatedUser {
   isEmployee: boolean;
 }
 
-/**
- * Try to get user from better-auth session cookie
- * Returns null if no valid session
- */
 /** The Express request's headers as a Headers object, for better-auth. */
 function headersOf(req: Pick<Request, 'headers'>): Headers {
   const headers = new Headers();
@@ -48,8 +42,8 @@ function headersOf(req: Pick<Request, 'headers'>): Headers {
 }
 
 /**
- * The token of the session cookie this request carries, or null (a bearer
- * token request, or no valid session). Used to keep the current session when
+ * The token of the session cookie this request carries, or null (no valid
+ * session). Used to keep the current session when
  * the person's other sessions are ended.
  */
 export async function currentSessionToken(req: Pick<Request, 'headers'>): Promise<string | null> {
@@ -61,6 +55,7 @@ export async function currentSessionToken(req: Pick<Request, 'headers'>): Promis
   }
 }
 
+/** The person signed in by the Better Auth session cookie, or null. */
 async function getUserFromSession(req: Request): Promise<AuthenticatedUser | null> {
   try {
     // Get session from better-auth
@@ -94,35 +89,6 @@ export function userFromSessionHeaders(headers: Request['headers']): Promise<Aut
   return getUserFromSession({ headers } as Request);
 }
 
-/**
- * The user carried by a valid `Authorization: Bearer <access token>`, or null.
- *
- * The token is always passed to jwt.verify (an absent or malformed header
- * becomes an empty token, which fails verification), so the outcome depends
- * only on verification, never on the shape of the header alone.
- */
-function userFromBearerToken(req: Request): AuthenticatedUser | null {
-  const header = req.headers.authorization ?? '';
-  const token = header.startsWith('Bearer ') ? header.substring(7) : '';
-  try {
-    const decoded: any = jwt.verify(token, getJwtSecret());
-    if (decoded?.type !== 'access') return null;
-    return {
-      userId: decoded.userId,
-      email: decoded.email,
-      role: decoded.role,
-      organizationId: decoded.organizationId,
-      isAdmin: isAdminRole(decoded.role),
-      isEmployee: isEmployeeUser(decoded.isExternalAdmin)
-    };
-  } catch (error) {
-    if (token) {
-      logger.debug('JWT auth failed, trying session', { error: (error as Error).message });
-    }
-    return null;
-  }
-}
-
 /** Lower the carried role to the database's when the person is no longer an administrator. */
 function applyCurrentRole(user: AuthenticatedUser, access: { role: string | null }): void {
   const role = roleForRequest(user.role, access);
@@ -142,17 +108,16 @@ function refuseUnauthenticated(res: Response) {
 }
 
 /**
- * The checks every authenticated request passes, whichever way it signed in
- * (bearer token or session cookie). Sends the refusal and returns false when
+ * The checks every authenticated request passes. Sends the refusal and returns false when
  * the request must stop.
  *
  * 1. The person may still have a session (lib/session-gate.ts). Someone
  *    suspended, deactivated or deleted after signing in is refused here, with
  *    the same answer as a request that is not signed in: the cookie's cache
- *    and a bearer token both outlive that change.
+ *    outlives that change.
  * 2. D-084 (1): an admin-set password must be changed before anything else.
  * 3. A person who is no longer an administrator does not act as one: the
- *    cookie and the token carry the role from sign-in (roleForRequest).
+ *    cookie carries the role from sign-in (roleForRequest).
  */
 async function passesAccountChecks(req: Request, res: Response, user: AuthenticatedUser): Promise<boolean> {
   const access = await requestAccess(user.userId);
@@ -175,16 +140,14 @@ async function passesAccountChecks(req: Request, res: Response, user: Authentica
 }
 
 /**
- * Middleware to verify authentication (JWT token or session cookie)
- *
- * Supports two authentication methods:
- * 1. JWT Bearer token in Authorization header (for API keys, legacy)
- * 2. better-auth session cookie (for frontend, XSS-resistant)
+ * Middleware to verify authentication: the Better Auth session cookie is the
+ * one way a person signs in. An Authorization header is not a sign-in here
+ * (API keys use X-API-Key and their own middleware; MTP pairing keys are
+ * checked by middleware/mtp-auth.ts on the MTP routes only).
  */
 export const authenticateToken = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // Method 1: JWT Bearer token, then Method 2: better-auth session cookie.
-    const user = userFromBearerToken(req) ?? (await getUserFromSession(req));
+    const user = await getUserFromSession(req);
     if (!user) return refuseUnauthenticated(res);
 
     req.user = user;
@@ -301,12 +264,11 @@ export const requirePlatformOwner = (req: Request, res: Response, next: NextFunc
 };
 
 /**
- * Optional authentication - attaches user if token/session is valid, but doesn't fail if missing
- * Supports both JWT tokens and better-auth session cookies.
+ * Optional authentication: attaches the session's person when there is a valid
+ * session cookie, and never refuses.
  */
 export const optionalAuth = async (req: Request, res: Response, next: NextFunction) => {
-  // Method 1: JWT Bearer token, then Method 2: better-auth session cookie.
-  const user = userFromBearerToken(req) ?? (await getUserFromSession(req));
+  const user = await getUserFromSession(req);
   // A person who may no longer have a session is treated as signed out. A
   // failed lookup means the same here: this middleware never refuses.
   const access = user ? await requestAccess(user.userId).catch((): null => null) : null;

@@ -25,7 +25,7 @@ function flagErrorResponse(res: Response, error: FeatureFlagError): Response {
  *       This is the main endpoint for the frontend to load feature flags.
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Feature flags map
@@ -68,7 +68,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
  *       This is for the admin UI to display and manage feature flags.
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: query
  *         name: category
@@ -118,7 +118,7 @@ router.get('/details', requireAuth, async (req: Request, res: Response) => {
  *     description: Returns list of all available feature flag categories.
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: List of categories
@@ -157,7 +157,7 @@ router.get('/categories', requireAuth, async (req: Request, res: Response) => {
  *       with, set by HELIOS_FEATURE_PROFILE. See docs/RELEASING.md.
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     responses:
  *       200:
  *         description: Active profile
@@ -176,7 +176,7 @@ router.get('/profile', requireAuth, async (_req: Request, res: Response) => {
  *     description: Update multiple feature flags at once. Admin only.
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     requestBody:
  *       required: true
  *       content:
@@ -254,7 +254,7 @@ router.put('/bulk', requireAuth, requirePermission('admin:full'), async (req: Re
  *     description: Returns details of a specific feature flag by its key.
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: key
@@ -305,7 +305,7 @@ router.get('/:key', requireAuth, async (req: Request, res: Response) => {
  *       Changes take effect immediately (cache is invalidated).
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: key
@@ -383,7 +383,7 @@ router.put('/:key', requireAuth, requirePermission('admin:full'), async (req: Re
  *       deleted through the API. Admin only.
  *     tags: [Feature Flags]
  *     security:
- *       - BearerAuth: []
+ *       - SessionCookie: []
  *     parameters:
  *       - in: path
  *         name: key
