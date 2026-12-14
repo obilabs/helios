@@ -23,7 +23,7 @@ const ORG_ID = 'org-1';
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
 jest.unstable_mockModule('../database/connection.js', () => ({
-  db: { query: mockQuery },
+  db: { query: mockQuery, inTransaction: async <T>(work: () => Promise<T>): Promise<T> => work() },
 }));
 
 jest.unstable_mockModule('../utils/logger.js', () => ({
@@ -68,7 +68,8 @@ jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
 
 const mockAuditLog = jest.fn<(entry: any) => Promise<string>>(async () => 'audit-id');
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: mockAuditLog },
+  // Role changes use the required write; both land in the same mock.
+  securityAudit: { log: mockAuditLog, logRequired: mockAuditLog },
   AuditActions: {
     PERSON_CREATE: 'person.create',
     PERSON_UPDATE: 'person.update',
