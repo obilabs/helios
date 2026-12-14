@@ -8,6 +8,7 @@ import { perUserLimit, PASSWORD_CHANGE_ATTEMPTS } from '../middleware/rate-limit
 import { endOtherSessions } from '../lib/session-gate.js';
 import { mustChangePassword, setMustChangePassword } from '../lib/password-change-required.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { safeErrorFields } from '../lib/safe-error-fields.js';
 
 const router = Router();
 
@@ -229,7 +230,7 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
       message: 'Password changed successfully'
     });
   } catch (error) {
-    logger.error('Failed to change password', error);
+    logger.error('Failed to change password', safeErrorFields(error));
     res.status(500).json({
       success: false,
       error: 'Failed to change password'

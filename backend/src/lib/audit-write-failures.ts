@@ -7,8 +7,7 @@
  * The count is reported by `GET /health`.
  *
  * Every field of the log line is allow-listed. The error is logged as its code
- * (a Postgres SQLSTATE or a Node system code) and a fixed category word, never
- * its message: a database message can quote the value it refused.
+ * and a fixed word (lib/safe-error-fields.ts), never its message.
  *
  * In-process on purpose: the count is since this process started, and a restart
  * clears it. The error log line is the durable record.
@@ -18,9 +17,10 @@ import { isIP } from 'node:net';
 import { auditAction } from '@obilabs/core';
 import { logger } from '../utils/logger.js';
 import { isEmailFormat } from '../utils/email-format.js';
+import { safeErrorFields, UNLISTED } from './safe-error-fields.js';
 
 /** Written in place of a value that does not have an expected shape. */
-export const UNLISTED = 'unlisted';
+export { UNLISTED };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTOR_WORDS: ReadonlySet<string> = new Set([
@@ -35,9 +35,6 @@ const SOURCES: ReadonlySet<string> = new Set([
   'google-proxy',
   'microsoft-proxy',
 ]);
-
-const SQLSTATE = /^[0-9A-Z]{5}$/;
-const SYSTEM_CODE = /^E[A-Z]{2,20}$/;
 
 /**
  * Only an audit action name in core's form (`<thing>.<verb>`, lowercase,
@@ -64,29 +61,6 @@ export function listedSource(value: unknown): string {
   return typeof value === 'string' && SOURCES.has(value) ? value : UNLISTED;
 }
 
-/** Only a SQLSTATE or a Node system code is written to the log; anything else is `unlisted`. */
-export function listedErrorCode(error: unknown): string {
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  return typeof code === 'string' && (SQLSTATE.test(code) || SYSTEM_CODE.test(code)) ? code : UNLISTED;
-}
-
-/** A fixed word for the kind of failure, from the error code. */
-export function errorCategory(code: string): string {
-  if (SYSTEM_CODE.test(code)) return 'connection';
-  if (!SQLSTATE.test(code)) return 'other';
-  if (code === '42501') return 'permission';
-  switch (code.slice(0, 2)) {
-    case '08': return 'connection';
-    case '22': return 'data';
-    case '23': return 'constraint';
-    case '28': return 'permission';
-    case '42': return 'schema';
-    case '53':
-    case '57': return 'unavailable';
-    default: return 'other';
-  }
-}
-
 export interface AuditWriteFailure {
   /** The audit action that was not recorded, e.g. `person.update`. */
   action: string;
@@ -107,13 +81,11 @@ export function recordAuditWriteFailure(failure: AuditWriteFailure): void {
   const action = listedAction(failure.action);
   lastAction = action;
 
-  const code = listedErrorCode(failure.error);
   logger.error('Audit write failed: this action was not recorded in the audit log', {
     action,
     actor: listedActor(failure.actor),
     source: listedSource(failure.source),
-    error: errorCategory(code),
-    code,
+    ...safeErrorFields(failure.error),
     failuresSinceStart: failures,
   });
 }

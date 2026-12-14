@@ -26,8 +26,9 @@ jest.unstable_mockModule('../database/connection.js', () => ({
   db: { query: mockQuery, inTransaction: async <T>(work: () => Promise<T>): Promise<T> => work() },
 }));
 
+const mockLogError = jest.fn();
 jest.unstable_mockModule('../utils/logger.js', () => ({
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+  logger: { info: jest.fn(), warn: jest.fn(), error: mockLogError, debug: jest.fn() },
 }));
 
 jest.unstable_mockModule('../middleware/auth.js', () => ({
@@ -239,5 +240,31 @@ describe('organization user REST mutations write the audit trail', () => {
     expect(entry).toBeTruthy();
     expect(entry.changesAfter?.role).toBe('user');
     expect(entry.targetId).toBe('admin-2');
+  });
+});
+
+describe('a failed role change is logged without the database message', () => {
+  const SECRETS = ['correct horse battery staple', '$2b$12$' + 'a'.repeat(53), 'helios_prod_' + 'Q'.repeat(43)];
+
+  beforeEach(() => {
+    mockLogError.mockClear();
+    mockAuditLog.mockImplementation(async () => {
+      throw Object.assign(new Error(`refused: ${SECRETS.join(', ')}`), {
+        code: '23514', detail: `Failing row contains (${SECRETS.join(', ')})`,
+      });
+    });
+  });
+
+  it.each([
+    ['promote', '/organization/admins/promote/user-2', 'Failed to promote user'],
+    ['demote', '/organization/admins/demote/admin-2', 'Failed to demote admin'],
+  ])('%s', async (_name, path, message) => {
+    const res = await request(buildApp()).post(path).send({});
+    expect(res.status).toBe(500);
+    const line = mockLogError.mock.calls.find((c) => c[0] === message);
+    expect(line).toBeTruthy();
+    expect(line![1]).toEqual({ code: '23514', error: 'constraint' });
+    const serialized = JSON.stringify(mockLogError.mock.calls);
+    for (const secret of SECRETS) expect(serialized).not.toContain(secret);
   });
 });

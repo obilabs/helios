@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Pool, PoolClient } from 'pg';
 import { logger } from '../utils/logger.js';
+import { safeErrorFields } from '../lib/safe-error-fields.js';
 
 class DatabaseConnection {
   private pool: Pool;
@@ -65,8 +66,10 @@ class DatabaseConnection {
       logger.debug('Executed query', { text, duration, rows: result.rowCount });
       return result;
     } catch (error) {
-      // Parameter values can hold credentials or personal data: log only how many there were.
-      logger.error('Database query error', { text, paramCount: params?.length ?? 0, error });
+      // Parameter values can hold credentials or personal data: log only how many
+      // there were. The error's message and detail can quote them, so only its
+      // code and a fixed word are logged.
+      logger.error('Database query error', { text, paramCount: params?.length ?? 0, ...safeErrorFields(error) });
       throw error;
     }
   }

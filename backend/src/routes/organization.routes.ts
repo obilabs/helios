@@ -38,6 +38,7 @@ import { setMustChangePassword } from '../lib/password-change-required.js';
 import { endSessions, forgetRequestAccess } from '../lib/session-gate.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
+import { safeErrorFields } from '../lib/safe-error-fields.js';
 
 const router = Router();
 
@@ -3651,7 +3652,7 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
       message: 'User promoted to administrator successfully'
     });
   } catch (error: any) {
-    logger.error('Failed to promote user', { error: error.message });
+    logger.error('Failed to promote user', safeErrorFields(error));
     res.status(500).json({
       success: false,
       error: 'Failed to promote user'
@@ -3752,7 +3753,7 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
       message: 'Administrator demoted to regular user successfully'
     });
   } catch (error: any) {
-    logger.error('Failed to demote admin', { error: error.message });
+    logger.error('Failed to demote admin', safeErrorFields(error));
     res.status(500).json({
       success: false,
       error: 'Failed to demote administrator'
