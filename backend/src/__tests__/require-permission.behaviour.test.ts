@@ -102,7 +102,8 @@ function withCaller(req: Request, _res: Response, next: NextFunction) {
   if (pairing !== undefined) {
     req.mtpPairing = {
       id: 'pair-1', name: 'p', organizationId: 'org-1', scopes: pairing ? pairing.split(',') : [],
-      pairedAt: new Date(), pairingWindowExpiresAt: null, revokedAt: null, keyHash: 'h',
+      pairedAt: req.get('x-test-unpaired') ? null : new Date(),
+      pairingWindowExpiresAt: null, revokedAt: null, keyHash: 'h',
     } as any;
   }
   next();
@@ -125,8 +126,18 @@ const sessionCases = SESSION_ROUTERS.flatMap((file) => guardedRoutes(file).map((
 
 describe('session routes guarded by requirePermission', () => {
   it('finds the routes it is meant to check', () => {
-    // 34 routes across the seven routers at the time of writing.
-    expect(sessionCases.length).toBeGreaterThanOrEqual(34);
+    // 34 routes across the seven routers, pinned per file so a guard moved
+    // from one route to another is noticed.
+    const perFile = Object.fromEntries(SESSION_ROUTERS.map((f) => [f, sessionCases.filter((c) => c.file === f).length]));
+    expect(perFile).toEqual({
+      'feature-flags.routes.ts': 3,
+      'initial-passwords.routes.ts': 5,
+      'modules.routes.ts': 5,
+      'signature-assignments.routes.ts': 3,
+      'signature-campaigns.routes.ts': 9,
+      'signature-sync.routes.ts': 4,
+      'signatures.routes.ts': 5,
+    });
     expect(sessionCases.every((c) => c.permission === 'admin:full' && !c.from)).toBe(true);
     expect(sessionCases).toContainEqual(expect.objectContaining({ file: 'initial-passwords.routes.ts', method: 'get', path: '/:email' }));
   });
@@ -165,8 +176,14 @@ describe('API key routes guarded by requirePermission', () => {
       const a = await appFor('training-contract.routes.ts');
       const url = `/r${fill(c.path)}`;
       expect((await call(a, c.method, url).set('x-test-api-key', 'people:read')).status).toBe(403);
-      expect((await call(a, c.method, url)).status).toBe(401);
-      expect((await call(a, c.method, url).set('Cookie', 'session=admin')).status).toBe(401);
+      // The 401s must come from the guard itself, not from a later check.
+      for (const res of [
+        await call(a, c.method, url),
+        await call(a, c.method, url).set('Cookie', 'session=admin'),
+      ]) {
+        expect(res.status).toBe(401);
+        expect(res.body).toMatchObject({ error: 'Authentication required', message: 'An API key is required' });
+      }
     });
   }
 });
@@ -184,5 +201,16 @@ describe('the MTP offboard action', () => {
 
     expect((await request(app).post('/offboard').set('x-test-pairing', 'people:offboard')).status).toBe(200);
     expect((await request(app).post('/offboard').set('Cookie', 'session=admin')).status).toBe(401);
+  });
+
+  it('refuses a pairing that is not bound yet, without relying on requirePairedMtpKey', async () => {
+    const { requirePermission } = await import('../middleware/require-permission.js');
+    const app = express();
+    app.use(withCaller);
+    app.post('/offboard', requirePermission('people:offboard', { from: 'mtp_pairing' }), (_req, res) => res.json({ ok: true }));
+
+    const res = await request(app).post('/offboard').set('x-test-pairing', 'people:offboard').set('x-test-unpaired', '1');
+    expect(res.status).toBe(403);
+    expect(res.body.kind).toBe('not_paired');
   });
 });

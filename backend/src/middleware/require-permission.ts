@@ -16,9 +16,10 @@
  *     request is ignored: it cannot stand in for a session.
  *   - 'api_key': an API key (X-API-Key, read by authenticateApiKey). No key
  *     means 401; a signed-in session cannot stand in for a key.
- *   - 'mtp_pairing': a paired MTP pairing key (authenticateMtpPairing and
- *     requirePairedMtpKey run first). Refusals keep the MTP contract's frozen
- *     shape (`kind: 'insufficient_scope'`).
+ *   - 'mtp_pairing': an MTP pairing key (authenticateMtpPairing runs first).
+ *     The guard itself refuses a key that is not bound yet (`not_paired`), so
+ *     it does not rely on requirePairedMtpKey being in the chain. Refusals
+ *     keep the MTP contract's frozen shapes (`kind: 'insufficient_scope'`).
  *
  * What a session holds comes from sessionPermissions (utils/roles.ts): until
  * sessions read core roles, an administrator holds `admin:full` and nobody
@@ -71,7 +72,8 @@ export function requirePermission(
         });
         return;
       }
-      if (!hasPermission(req.apiKey.permissions ?? [], permission)) {
+      const held = Array.isArray(req.apiKey.permissions) ? req.apiKey.permissions : [];
+      if (!hasPermission(held, permission)) {
         logger.warn('API key refused: permission not held', {
           required: permission,
           path: req.path,
@@ -94,7 +96,19 @@ export function requirePermission(
         });
         return;
       }
-      if (!hasPermission(req.mtpPairing.scopes ?? [], permission)) {
+      // Checked here as well as in requirePairedMtpKey, so a route that
+      // leaves that middleware out still refuses a key that is not bound.
+      if (!req.mtpPairing.pairedAt) {
+        res.status(403).json({
+          success: false,
+          kind: 'not_paired',
+          error: 'Pairing not completed',
+          message: 'Complete POST /api/v1/mtp/handshake before using this endpoint',
+        });
+        return;
+      }
+      const scopes = Array.isArray(req.mtpPairing.scopes) ? req.mtpPairing.scopes : [];
+      if (!hasPermission(scopes, permission)) {
         logger.warn('MTP action refused: insufficient scope', {
           keyId: req.mtpPairing.id,
           required: permission,

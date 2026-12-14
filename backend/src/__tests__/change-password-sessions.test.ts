@@ -7,7 +7,8 @@
  *    (auth_accounts, provider 'credential') as well as organization_users.
  * 3. Refused attempts are limited per signed-in person.
  * 4. The change is recorded in the audit log (security_audit_logs), not in
- *    the old audit_logs table.
+ *    the old audit_logs table, in the same transaction: if the row cannot be
+ *    written, the password is not changed.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import request from 'supertest';
@@ -17,7 +18,18 @@ import bcrypt from 'bcryptjs';
 const query = jest.fn<(...args: any[]) => Promise<any>>();
 const currentSessionToken = jest.fn<(...args: any[]) => Promise<string | null>>();
 
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
+// A transaction that fails rolls back: its statements are noted as undone.
+const rolledBack = new Set<number>();
+const inTransaction = async <T>(work: () => Promise<T>): Promise<T> => {
+  const first = query.mock.calls.length;
+  try {
+    return await work();
+  } catch (error) {
+    for (let i = first; i < query.mock.calls.length; i++) rolledBack.add(i);
+    throw error;
+  }
+};
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query, inTransaction } }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   // Signed in as the id in the X-Test-User header.
   authenticateToken: (req: any, _res: any, next: any) => {
@@ -47,15 +59,17 @@ const change = (userId: string, currentPassword: string, newPassword = 'a-new-pa
     .send({ userId, currentPassword, newPassword });
 
 const calls = (re: RegExp) => query.mock.calls.filter((c) => re.test(String(c[0])));
+const committed = (re: RegExp) => query.mock.calls.filter((c, i) => re.test(String(c[0])) && !rolledBack.has(i));
 
 beforeEach(() => {
   query.mockReset();
+  rolledBack.clear();
   currentSessionToken.mockReset();
-  query.mockImplementation(async (sql: string) =>
-    /SELECT password_hash FROM organization_users/.test(String(sql))
-      ? { rows: [{ password_hash: hash }] }
-      : { rows: [], rowCount: 2 }
-  );
+  query.mockImplementation(async (sql: string) => {
+    if (/SELECT password_hash FROM organization_users/.test(String(sql))) return { rows: [{ password_hash: hash }] };
+    if (/INSERT INTO security_audit_logs/.test(String(sql))) return { rows: [{ id: 'audit-row-1' }] };
+    return { rows: [], rowCount: 2 };
+  });
 });
 
 describe('after a password change', () => {
@@ -68,6 +82,22 @@ describe('after a password change', () => {
     const params = rows[0][1] as unknown[];
     expect(params).toEqual(expect.arrayContaining(['u-audit', 'auth.password.change', 'org-1', 'success']));
     expect(calls(/INSERT INTO audit_logs\b/)).toEqual([]);
+  });
+
+  it('fails, and keeps the old password and sessions, when the audit row cannot be written', async () => {
+    currentSessionToken.mockResolvedValue('tok');
+    query.mockImplementation(async (sql: string) => {
+      if (/INSERT INTO security_audit_logs/.test(String(sql))) throw new Error('audit insert failed');
+      return /SELECT password_hash FROM organization_users/.test(String(sql))
+        ? { rows: [{ password_hash: hash }] }
+        : { rows: [], rowCount: 2 };
+    });
+
+    expect((await change('u-audit-fails', CURRENT)).status).toBe(500);
+    expect(calls(/UPDATE organization_users SET password_hash/)).toHaveLength(1);
+    expect(committed(/UPDATE organization_users SET password_hash/)).toEqual([]);
+    expect(committed(/UPDATE auth_accounts SET password/)).toEqual([]);
+    expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);
   });
 
   it('ends the other sessions and keeps the current one', async () => {

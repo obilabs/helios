@@ -1,7 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
-import { generateApiKey, invalidKeyPermissions, MTP_PAIRING_KEY_TYPE } from '../utils/apiKey.js';
+import {
+  generateApiKey,
+  invalidKeyPermissions,
+  outdatedKeyPermissions,
+  outdatedPairingScopes,
+  MTP_PAIRING_KEY_TYPE,
+} from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
 
@@ -9,6 +15,13 @@ import { mtpPairingService } from '../services/mtp-pairing.service.js';
  * Sends 400 and returns false when a requested permission is not a Helios
  * permission name (@obilabs/core) or a relay match pattern.
  */
+/** Names a stored key or pairing holds that Helios no longer has. */
+function outdatedNames(key: { type?: string; permissions?: unknown }): string[] {
+  return key.type === MTP_PAIRING_KEY_TYPE
+    ? outdatedPairingScopes(key.permissions)
+    : outdatedKeyPermissions(key.permissions);
+}
+
 function permissionsAcceptable(res: Response, permissions: unknown): boolean {
   const invalid = invalidKeyPermissions(permissions);
   if (invalid.length === 0) return true;
@@ -431,6 +444,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         type: key.type,
         keyPrefix: key.key_prefix,
         permissions: key.permissions,
+        // Names Helios no longer has: the key is refused until re-issued.
+        outdatedPermissions: outdatedNames(key),
         status,
         createdAt: key.created_at,
         expiresAt: key.expires_at,
@@ -543,6 +558,8 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
         type: key.type,
         keyPrefix: key.key_prefix,
         permissions: key.permissions,
+        // Names Helios no longer has: the key is refused until re-issued.
+        outdatedPermissions: outdatedNames(key),
         status,
         createdAt: key.created_at,
         createdBy: key.created_by,
@@ -894,6 +911,22 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
     }
 
     const oldKey = existing.rows[0];
+
+    // A renewal copies the key's permissions. A key holding names Helios no
+    // longer has is not renewed into a new key that would be refused too: it
+    // must be issued again with the current names.
+    const outdated = outdatedNames(oldKey);
+    if (outdated.length > 0) {
+      res.status(409).json({
+        success: false,
+        error: 'API key must be re-issued',
+        kind: 'outdated_permissions',
+        message:
+          'This key holds permission names Helios no longer has, so it cannot be renewed. Create a new key with the current names.',
+        outdatedPermissions: outdated,
+      });
+      return;
+    }
 
     // Generate new key
     const { key, hash, prefix } = generateApiKey();

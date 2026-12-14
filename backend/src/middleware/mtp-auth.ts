@@ -4,6 +4,7 @@ import {
   hashApiKey,
   validateApiKeyFormat,
   MTP_PAIRING_KEY_TYPE,
+  outdatedPairingScopes,
 } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 import { isEmailFormat } from '../utils/email-format.js';
@@ -150,6 +151,27 @@ export const authenticateMtpPairing = async (
         revoked_at: key.revoked_at ?? null,
         error: 'MSP access revoked',
         message: 'This MTP pairing has been revoked by the organization',
+      });
+      return;
+    }
+
+    // A pairing issued before the permission names changed holds names Helios
+    // no longer has. It is refused as a key that must be replaced (the
+    // contract's `invalid_key`), with the reason, so the organization pairs
+    // again instead of seeing a scope it believes it granted refused.
+    const outdated = outdatedPairingScopes(key.permissions);
+    if (outdated.length > 0) {
+      logger.warn('MTP auth refused: pairing holds outdated permission names', {
+        keyId: key.id,
+        outdatedCount: outdated.length,
+      });
+      res.status(401).json({
+        success: false,
+        kind: 'invalid_key',
+        error: 'Pairing must be re-issued',
+        message:
+          'This pairing holds permission names Helios no longer has. Revoke it in Helios and pair again.',
+        outdatedPermissions: outdated,
       });
       return;
     }

@@ -10,7 +10,39 @@
  * clears it. The error log line is the durable record.
  */
 
+import { isIP } from 'node:net';
+import { auditAction } from '@obilabs/core';
 import { logger } from '../utils/logger.js';
+import { isEmailFormat } from '../utils/email-format.js';
+
+/** Written in place of a value that does not have an expected shape. */
+export const UNLISTED = 'unlisted';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTOR_WORDS: ReadonlySet<string> = new Set([
+  'anonymous', 'unknown', 'system', 'user', 'service', 'mtp', 'api-key',
+]);
+const ERROR_MESSAGE_LIMIT = 200;
+
+/**
+ * Only an audit action name in core's form (`<thing>.<verb>`, lowercase,
+ * words joined by `_`) is written to the log; anything else is `unlisted`.
+ */
+export function listedAction(value: unknown): string {
+  return typeof value === 'string' && auditAction.safeParse(value).success ? value : UNLISTED;
+}
+
+/**
+ * Only an actor that is a uuid, an email address, an IP address or one of a
+ * few fixed words is written to the log; anything else is `unlisted`.
+ */
+export function listedActor(value: unknown): string {
+  if (typeof value !== 'string' || value === '') return 'unknown';
+  if (UUID.test(value) || isIP(value) !== 0 || ACTOR_WORDS.has(value) || isEmailFormat(value)) {
+    return value;
+  }
+  return UNLISTED;
+}
 
 export interface AuditWriteFailure {
   /** The audit action that was not recorded, e.g. `person.update`. */
@@ -29,14 +61,16 @@ let lastAction: string | null = null;
 export function recordAuditWriteFailure(failure: AuditWriteFailure): void {
   failures += 1;
   lastFailureAt = new Date().toISOString();
-  lastAction = failure.action;
+  const action = listedAction(failure.action);
+  lastAction = action;
 
   const error = failure.error as { message?: string; code?: string } | undefined;
+  const message = String(error?.message ?? failure.error).slice(0, ERROR_MESSAGE_LIMIT);
   logger.error('Audit write failed: this action was not recorded in the audit log', {
-    action: failure.action,
-    actor: failure.actor || 'unknown',
+    action,
+    actor: listedActor(failure.actor),
     source: failure.source,
-    error: error?.message ?? String(failure.error),
+    error: message,
     code: error?.code,
     failuresSinceStart: failures,
   });

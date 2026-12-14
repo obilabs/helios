@@ -331,34 +331,6 @@ class SecurityAuditService {
   }
 
   /**
-   * Log API key usage
-   */
-  async logApiKeyUse(params: {
-    apiKeyId: string;
-    apiKeyName: string;
-    organizationId: string;
-    action: string;
-    ip?: string;
-    userAgent?: string;
-    requestId?: string;
-    outcome: Outcome;
-  }): Promise<string | null> {
-    return this.log({
-      action: AuditActions.API_KEY_USE,
-      actionCategory: 'api',
-      actorType: 'service',
-      actorId: params.apiKeyId,
-      actorIp: params.ip,
-      actorUserAgent: params.userAgent,
-      targetType: 'api',
-      targetIdentifier: params.action,
-      organizationId: params.organizationId,
-      requestId: params.requestId,
-      outcome: params.outcome,
-    });
-  }
-
-  /**
    * Log service account access (CRITICAL - track all decryption events)
    */
   async logServiceAccountAccess(params: {

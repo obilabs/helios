@@ -37,8 +37,20 @@ process.env['JWT_SECRET'] = 'admin-invariant-test-secret';
 
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
+// A transaction that fails rolls back: the statements it ran are noted, so a
+// test can tell a committed change from one that was undone.
+const rolledBack = new Set<number>();
+const mockInTransaction = async <T>(work: () => Promise<T>): Promise<T> => {
+  const first = mockQuery.mock.calls.length;
+  try {
+    return await work();
+  } catch (error) {
+    for (let i = first; i < mockQuery.mock.calls.length; i++) rolledBack.add(i);
+    throw error;
+  }
+};
 jest.unstable_mockModule('../database/connection.js', () => ({
-  db: { query: mockQuery },
+  db: { query: mockQuery, inTransaction: mockInTransaction },
 }));
 
 jest.unstable_mockModule('../utils/logger.js', () => ({
@@ -81,8 +93,11 @@ jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
 }));
 
 const auditLog = jest.fn<(entry: any) => Promise<undefined>>(async () => undefined);
+// The required write (role changes): resolves with a row id, or throws when
+// the row cannot be written.
+const auditLogRequired = jest.fn<(entry: any) => Promise<string>>(async () => 'audit-row-1');
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: auditLog },
+  securityAudit: { log: auditLog, logRequired: auditLogRequired },
   AuditActions: { ACCOUNT_ROLE_CHANGE: 'account.role.change' },
 }));
 
@@ -187,8 +202,22 @@ function queriesMatching(fragment: string): string[] {
   return mockQuery.mock.calls.map((c) => c[0]).filter((q) => q.includes(fragment));
 }
 
+/** Statements containing `fragment` that were not rolled back. */
+function committedMatching(fragment: string): string[] {
+  return mockQuery.mock.calls
+    .map((c, i) => ({ q: c[0], i }))
+    .filter(({ q, i }) => q.includes(fragment) && !rolledBack.has(i))
+    .map(({ q }) => q);
+}
+
+const roleChanges = (targetId: string) =>
+  auditLogRequired.mock.calls.filter(([e]) => e.action === 'account.role.change' && e.targetId === targetId);
+
 beforeEach(() => {
   mockQuery.mockReset();
+  rolledBack.clear();
+  auditLogRequired.mockReset();
+  auditLogRequired.mockImplementation(async () => 'audit-row-1');
   mockTrackUserChange.mockClear();
 });
 
@@ -347,10 +376,26 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    expect(queriesMatching("SET role = 'admin'")).toHaveLength(1);
-    // AUDITED elevation: one row in the audit log, nothing in the old table
-    expect(auditLog.mock.calls.filter(([e]) => e.action === 'account.role.change' && e.targetId === 'user-2')).toHaveLength(1);
+    expect(committedMatching("SET role = 'admin'")).toHaveLength(1);
+    // AUDITED elevation: one required row in the audit log, nothing in the old table
+    expect(roleChanges('user-2')).toHaveLength(1);
     expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
+  });
+
+  it('fails, and leaves the role unchanged, when the audit row cannot be written', async () => {
+    primeDb({
+      targetUser: { id: 'user-2', email: 'user-2@corp.test', first_name: 'U', last_name: 'Two', role: 'admin' },
+    });
+    auditLogRequired.mockRejectedValue(new Error('audit insert failed'));
+    const res = await request(buildApp())
+      .post('/organization/admins/promote/user-2')
+      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .send({});
+
+    expect(res.status).toBe(500);
+    expect(roleChanges('user-2')).toHaveLength(1);
+    expect(queriesMatching("SET role = 'admin'")).toHaveLength(1);
+    expect(committedMatching("SET role = 'admin'")).toHaveLength(0);
   });
 });
 
@@ -437,9 +482,26 @@ describe('last-admin guard', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    expect(queriesMatching("SET role = 'user'")).toHaveLength(1);
-    expect(auditLog.mock.calls.filter(([e]) => e.action === 'account.role.change' && e.targetId === 'admin-2')).toHaveLength(1);
+    expect(committedMatching("SET role = 'user'")).toHaveLength(1);
+    expect(roleChanges('admin-2')).toHaveLength(1);
     expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
+  });
+
+  it('demote fails, and leaves the role unchanged, when the audit row cannot be written', async () => {
+    primeDb({
+      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', first_name: 'A', last_name: 'Two', role: 'user' },
+      otherActiveAdmins: 1,
+    });
+    auditLogRequired.mockRejectedValue(new Error('audit insert failed'));
+    const res = await request(buildApp())
+      .post('/organization/admins/demote/admin-2')
+      .set('Authorization', `Bearer ${ADMIN_TOKEN}`)
+      .send({});
+
+    expect(res.status).toBe(500);
+    expect(roleChanges('admin-2')).toHaveLength(1);
+    expect(queriesMatching("SET role = 'user'")).toHaveLength(1);
+    expect(committedMatching("SET role = 'user'")).toHaveLength(0);
   });
 
   it('PATCH /organization/users/:id/status refuses to suspend the last admin', async () => {

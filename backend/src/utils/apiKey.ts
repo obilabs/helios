@@ -201,7 +201,7 @@ export function isValidKeyType(type: string): type is ApiKeyType {
 // A key's scopes are Helios permission names from @obilabs/core
 // (`<thing>:<verb>`, `admin:full` is the one wildcard), the same list sessions
 // and roles use. Never define a permission name in Helios: a new name is added
-// to core. __tests__/api-scopes-shared.test.ts fails on any other name.
+// to core. __tests__/permission-names.test.ts fails on any other name.
 //
 // A key's `permissions` may also hold relay match patterns such as
 // `admin.directory.users:GET` (see services/relay); those are not scopes.
@@ -237,6 +237,27 @@ export function invalidKeyPermissions(permissions: unknown): string[] {
   return permissions
     .filter((p) => typeof p !== 'string' || !(isValidScope(p) || isRelayPattern(p)))
     .map((p) => String(p));
+}
+
+/**
+ * The names a stored key holds that Helios no longer has (for example a name
+ * from before the move to @obilabs/core). A key holding any of them is
+ * refused at authentication and must be re-issued. Nothing stored counts as
+ * an empty list; a stored value that is not a list is reported as outdated.
+ */
+export function outdatedKeyPermissions(stored: unknown): string[] {
+  if (stored === null || stored === undefined) return [];
+  return invalidKeyPermissions(stored);
+}
+
+/**
+ * The same for an MTP pairing, whose scopes are permission names only
+ * (relay patterns have no meaning on a pairing).
+ */
+export function outdatedPairingScopes(stored: unknown): string[] {
+  if (stored === null || stored === undefined) return [];
+  if (!Array.isArray(stored)) return [String(stored)];
+  return stored.filter((p) => typeof p !== 'string' || !isValidScope(p)).map((p) => String(p));
 }
 
 /**

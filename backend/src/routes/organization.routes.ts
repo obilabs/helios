@@ -3592,13 +3592,34 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
       });
     }
 
-    // Update user role to admin (deleted accounts can never be elevated)
-    const result = await db.query(`
-      UPDATE organization_users
-      SET role = 'admin', updated_at = NOW()
-      WHERE id = $1 AND organization_id = $2 AND status IS DISTINCT FROM 'deleted'
-      RETURNING id, email, first_name, last_name, role
-    `, [userId, organizationId]);
+    // Update user role to admin (deleted accounts can never be elevated).
+    // AUDIT: the role change and its audit row are one transaction. If the
+    // row cannot be written, the change is rolled back and the request fails.
+    const result = await db.inTransaction(async () => {
+      const updated = await db.query(`
+        UPDATE organization_users
+        SET role = 'admin', updated_at = NOW()
+        WHERE id = $1 AND organization_id = $2 AND status IS DISTINCT FROM 'deleted'
+        RETURNING id, email, first_name, last_name, role
+      `, [userId, organizationId]);
+      if (updated.rows.length === 0) return updated;
+
+      await securityAudit.logRequired({
+        action: AuditActions.ACCOUNT_ROLE_CHANGE,
+        actionCategory: 'admin',
+        actorId: req.user?.userId,
+        actorEmail: req.user?.email,
+        actorIp: req.ip || undefined,
+        actorUserAgent: req.get('User-Agent') || undefined,
+        targetType: 'user',
+        targetId: userId,
+        targetIdentifier: updated.rows[0].email,
+        organizationId: organizationId as string,
+        outcome: 'success',
+        changesAfter: { role: 'admin', change: 'promoted_to_admin' },
+      });
+      return updated;
+    });
 
     if (result.rows.length === 0) {
       return res.status(404).json({
@@ -3606,23 +3627,6 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
         error: 'User not found'
       });
     }
-
-    // AUDIT: elevation to admin always leaves a row in the audit log
-    // (`audit_logs_unified`).
-    await securityAudit.log({
-      action: AuditActions.ACCOUNT_ROLE_CHANGE,
-      actionCategory: 'admin',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      actorUserAgent: req.get('User-Agent') || undefined,
-      targetType: 'user',
-      targetId: userId,
-      targetIdentifier: result.rows[0].email,
-      organizationId: organizationId as string,
-      outcome: 'success',
-      changesAfter: { role: 'admin', change: 'promoted_to_admin' },
-    });
 
     await activityTracker.trackUserChange(
       organizationId as string,
@@ -3697,13 +3701,34 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
       });
     }
 
-    // Update user role to user
-    const result = await db.query(`
-      UPDATE organization_users
-      SET role = 'user', updated_at = NOW()
-      WHERE id = $1 AND organization_id = $2
-      RETURNING id, email, first_name, last_name, role
-    `, [userId, organizationId]);
+    // Update user role to user.
+    // AUDIT: the role change and its audit row are one transaction. If the
+    // row cannot be written, the change is rolled back and the request fails.
+    const result = await db.inTransaction(async () => {
+      const updated = await db.query(`
+        UPDATE organization_users
+        SET role = 'user', updated_at = NOW()
+        WHERE id = $1 AND organization_id = $2
+        RETURNING id, email, first_name, last_name, role
+      `, [userId, organizationId]);
+      if (updated.rows.length === 0) return updated;
+
+      await securityAudit.logRequired({
+        action: AuditActions.ACCOUNT_ROLE_CHANGE,
+        actionCategory: 'admin',
+        actorId: req.user?.userId,
+        actorEmail: req.user?.email,
+        actorIp: req.ip || undefined,
+        actorUserAgent: req.get('User-Agent') || undefined,
+        targetType: 'user',
+        targetId: userId,
+        targetIdentifier: updated.rows[0].email,
+        organizationId: organizationId as string,
+        outcome: 'success',
+        changesAfter: { role: 'user', change: 'demoted_from_admin' },
+      });
+      return updated;
+    });
 
     if (result.rows.length === 0) {
       return res.status(404).json({
@@ -3715,23 +3740,6 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
     // The person's open sessions carry the old role; the next request reads
     // the new one instead of waiting for the kept answer to age out.
     forgetRequestAccess(userId);
-
-    // AUDIT: demotion from admin always leaves a row in the audit log
-    // (`audit_logs_unified`).
-    await securityAudit.log({
-      action: AuditActions.ACCOUNT_ROLE_CHANGE,
-      actionCategory: 'admin',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      actorUserAgent: req.get('User-Agent') || undefined,
-      targetType: 'user',
-      targetId: userId,
-      targetIdentifier: result.rows[0].email,
-      organizationId: organizationId as string,
-      outcome: 'success',
-      changesAfter: { role: 'user', change: 'demoted_from_admin' },
-    });
 
     logger.info('Admin demoted to user', {
       demotedUserId: userId,
