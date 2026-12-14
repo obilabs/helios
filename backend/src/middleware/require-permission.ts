@@ -73,7 +73,6 @@ export function requirePermission(
       }
       if (!hasPermission(req.apiKey.permissions ?? [], permission)) {
         logger.warn('API key refused: permission not held', {
-          keyId: req.apiKey.id,
           required: permission,
           path: req.path,
         });

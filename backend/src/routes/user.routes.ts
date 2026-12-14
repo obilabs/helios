@@ -207,14 +207,16 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
     const endedSessions = await endOtherSessions(userId, await currentSessionToken(req));
 
     // Record the password change in the audit log.
-    await securityAudit.logAuth({
+    await securityAudit.log({
       action: AuditActions.AUTH_PASSWORD_CHANGE,
-      outcome: 'success',
-      userId,
-      email: req.user?.email,
+      actionCategory: 'auth',
+      actorType: 'user',
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      actorIp: req.ip || undefined,
+      actorUserAgent: req.get('User-Agent') || undefined,
       organizationId: req.user!.organizationId,
-      ip: req.ip || undefined,
-      userAgent: req.get('User-Agent') || undefined,
+      outcome: 'success',
     });
 
     logger.info('Password changed successfully', { userId, endedSessions });
