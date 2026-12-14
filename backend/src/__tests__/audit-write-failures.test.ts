@@ -12,7 +12,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error },
 }));
 
-const { getAuditWriteFailures, resetAuditWriteFailures } = await import('../lib/audit-write-failures.js');
+const {
+  getAuditWriteFailures, resetAuditWriteFailures, recordAuditWriteFailure, listedAction, listedActor,
+} = await import('../lib/audit-write-failures.js');
 const { securityAudit } = await import('../services/security-audit.service.js');
 
 describe('failed audit writes', () => {
@@ -29,7 +31,7 @@ describe('failed audit writes', () => {
   it('a successful write is not counted', async () => {
     query.mockResolvedValue({ rows: [{ id: 'row-1' }] });
     const id = await securityAudit.log({
-      action: 'user.update', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
+      action: 'person.update', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
     } as any);
     expect(id).toBe('row-1');
     expect(getAuditWriteFailures().sinceStart).toBe(0);
@@ -39,19 +41,19 @@ describe('failed audit writes', () => {
   it('a failed write returns null, is counted, and is logged with the action and the actor', async () => {
     query.mockRejectedValue(Object.assign(new Error('insert refused'), { code: '22P02' }));
     const id = await securityAudit.log({
-      action: 'user.delete', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
+      action: 'person.delete', actorEmail: 'admin@corp.test', organizationId: 'org-1', outcome: 'success',
     } as any);
 
     expect(id).toBeNull();
     const state = getAuditWriteFailures();
     expect(state.sinceStart).toBe(1);
-    expect(state.lastAction).toBe('user.delete');
+    expect(state.lastAction).toBe('person.delete');
     expect(state.lastFailureAt).not.toBeNull();
 
     expect(error).toHaveBeenCalledTimes(1);
     const [, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
     expect(meta).toMatchObject({
-      action: 'user.delete', actor: 'admin@corp.test', source: 'security-audit.service',
+      action: 'person.delete', actor: 'admin@corp.test', source: 'security-audit.service',
       error: 'insert refused', code: '22P02', failuresSinceStart: 1,
     });
   });
@@ -94,5 +96,52 @@ describe('required audit writes (D-072 tier 1)', () => {
     await expect(securityAudit.logRequired({
       action: 'security.token.revoke.requested', organizationId: 'org-1', outcome: 'success',
     } as any)).rejects.toThrow();
+  });
+});
+
+describe('what a failed audit write logs', () => {
+  // Values with a secret's shape. None of them may reach the log line.
+  const SECRETS = [
+    'helios_prod_' + 'Q'.repeat(43), // an API key
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl', // a JWT
+    '$2b$12$' + 'a'.repeat(53), // a bcrypt hash
+    'correct horse battery staple', // a password
+  ];
+
+  beforeEach(() => {
+    error.mockReset();
+    resetAuditWriteFailures();
+  });
+
+  it.each(SECRETS)('logs %s as unlisted, as the action and as the actor', (secret) => {
+    recordAuditWriteFailure({ action: secret, actor: secret, source: 'test', error: new Error('x') });
+    const [, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
+    expect(meta.action).toBe('unlisted');
+    expect(meta.actor).toBe('unlisted');
+    expect(JSON.stringify(meta)).not.toContain(secret);
+    expect(getAuditWriteFailures().lastAction).toBe('unlisted');
+  });
+
+  it('logs a real action and a real actor unchanged', () => {
+    expect(listedAction('auth.sign_in.failure')).toBe('auth.sign_in.failure');
+    expect(listedAction('api_key.revoke')).toBe('api_key.revoke');
+    for (const actor of [
+      'admin@corp.test',
+      '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e',
+      '203.0.113.7',
+      '::1',
+      'anonymous',
+      'system',
+    ]) {
+      expect(listedActor(actor)).toBe(actor);
+    }
+    recordAuditWriteFailure({ action: 'person.update', actor: 'admin@corp.test', source: 'test', error: new Error('x') });
+    const [, meta] = error.mock.calls[0] as [string, Record<string, unknown>];
+    expect(meta).toMatchObject({ action: 'person.update', actor: 'admin@corp.test' });
+  });
+
+  it('an empty actor is unknown', () => {
+    expect(listedActor(undefined)).toBe('unknown');
+    expect(listedActor('')).toBe('unknown');
   });
 });

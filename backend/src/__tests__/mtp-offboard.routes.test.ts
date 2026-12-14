@@ -3,8 +3,8 @@
  * (OpenSpec mtp-integration task group 3, seam-review g11)
  *
  * What these tests pin down (fail the build on regression):
- *   1. Scope gate: a pairing without `mtp:offboard` is refused 403
- *      insufficient_scope (mtp:poll alone must never allow a destructive
+ *   1. Scope gate: a pairing without `people:offboard` is refused 403
+ *      insufficient_scope (mtp:read alone must never allow a destructive
  *      write).
  *   2. Actor assertion: missing or malformed X-Actor-Email / X-Actor-Name
  *      refuses 400 missing_actor_context — no offboard without an
@@ -23,7 +23,7 @@
  *
  * The REAL middleware chain is exercised end-to-end: authenticateMtpPairing
  * runs against the mocked db (a real bearer key in valid helios_{env}_{random}
- * format), and requirePairedMtpKey / requireMtpScope / requireActorAssertion
+ * format), and requirePairedMtpKey / requirePermission / requireActorAssertion
  * are the real implementations (real hasPermission). Only the database,
  * logger, Google Workspace service, audit service, and the sibling MTP
  * services are mocked.
@@ -63,8 +63,8 @@ const mockAuditLog = jest.fn<(entry: Record<string, unknown>) => Promise<string>
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: mockAuditLog },
   AuditActions: {
-    USER_SUSPEND: 'user.suspend',
-    USER_DELETE: 'user.delete',
+    ACCOUNT_SUSPEND: 'account.suspend',
+    PERSON_DELETE: 'person.delete',
   },
 }));
 
@@ -157,7 +157,7 @@ beforeEach(() => {
   mockAuditLog.mockReset();
 
   // Happy-path defaults; individual tests override what they need.
-  pairingScopes = ['mtp:poll', 'mtp:offboard'];
+  pairingScopes = ['mtp:read', 'people:offboard'];
   targetRows = [{ google_id: 'g1', is_suspended: false }];
   mockSuspendUser.mockResolvedValue({ success: true });
   mockDeleteUser.mockResolvedValue({ success: true });
@@ -167,12 +167,12 @@ beforeEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// 1. Scope gate — mtp:poll alone must never allow a destructive write
+// 1. Scope gate — mtp:read alone must never allow a destructive write
 // ---------------------------------------------------------------------------
 
-describe('scope gate: requireMtpScope(mtp:offboard)', () => {
-  it('refuses 403 insufficient_scope when the pairing only has mtp:poll', async () => {
-    pairingScopes = ['mtp:poll'];
+describe('scope gate: requirePermission(people:offboard) on the MTP pairing', () => {
+  it('refuses 403 insufficient_scope when the pairing only has mtp:read', async () => {
+    pairingScopes = ['mtp:read'];
 
     const res = await offboard(buildApp(), {
       user_email: TARGET_EMAIL,
@@ -285,7 +285,7 @@ describe('successful offboard', () => {
       expect.objectContaining({
         actorType: 'mtp',
         actorEmail: ACTOR_EMAIL,
-        action: 'user.suspend',
+        action: 'account.suspend',
         targetIdentifier: TARGET_EMAIL,
         organizationId: ORG_ID,
         outcome: 'success',
@@ -312,7 +312,7 @@ describe('successful offboard', () => {
     expect(mockSuspendUser).not.toHaveBeenCalled();
     expect(mockAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: 'user.delete',
+        action: 'person.delete',
         outcome: 'success',
         flagged: true,
       })

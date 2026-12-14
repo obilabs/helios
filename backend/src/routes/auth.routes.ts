@@ -153,7 +153,7 @@ router.post('/login',
     if (!mayHaveSession(user)) {
       // Log disabled account login attempt
       await securityAudit.logAuth({
-        action: AuditActions.AUTH_LOGIN_FAILURE,
+        action: AuditActions.AUTH_SIGN_IN_FAILURE,
         outcome: 'blocked',
         userId: user.id,
         email: user.email,
@@ -173,7 +173,7 @@ router.post('/login',
       logger.warn('Failed login attempt', { email });
       // Log failed password attempt
       await securityAudit.logAuth({
-        action: AuditActions.AUTH_LOGIN_FAILURE,
+        action: AuditActions.AUTH_SIGN_IN_FAILURE,
         outcome: 'failure',
         userId: user.id,
         email: user.email,
@@ -190,7 +190,7 @@ router.post('/login',
     // token here; the web sign-in page asks for the code.
     if (user.two_factor_enabled === true) {
       await securityAudit.logAuth({
-        action: AuditActions.AUTH_LOGIN_FAILURE,
+        action: AuditActions.AUTH_SIGN_IN_FAILURE,
         outcome: 'blocked',
         userId: user.id,
         email: user.email,
@@ -226,16 +226,9 @@ router.post('/login',
     // Update last login (the same helper the session sign-in path uses)
     await recordLastLogin(user.id);
 
-    // Log login to legacy audit_logs table (for backwards compatibility)
-    await db.query(
-      `INSERT INTO audit_logs (user_id, organization_id, action, resource, ip_address, user_agent)
-       VALUES ($1, $2, 'login', 'auth', $3, $4)`,
-      [user.id, user.organization_id, req.ip, req.get('User-Agent') || 'Unknown']
-    );
-
     // Log to security audit (comprehensive)
     await securityAudit.logAuth({
-      action: AuditActions.AUTH_LOGIN_SUCCESS,
+      action: AuditActions.AUTH_SIGN_IN_SUCCESS,
       outcome: 'success',
       userId: user.id,
       email: user.email,

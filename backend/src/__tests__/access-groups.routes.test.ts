@@ -41,8 +41,8 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
     GROUP_CREATE: 'group.create',
     GROUP_UPDATE: 'group.update',
     GROUP_DELETE: 'group.delete',
-    GROUP_MEMBER_ADD: 'group.member.add',
-    GROUP_MEMBER_REMOVE: 'group.member.remove',
+    GROUP_MEMBER_ADD: 'group_member.add',
+    GROUP_MEMBER_REMOVE: 'group_member.remove',
   },
 }));
 

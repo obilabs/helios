@@ -19,7 +19,7 @@ const logAuth = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { logAuth },
-  AuditActions: { AUTH_LOGIN_SUCCESS: 'auth.login.success', AUTH_LOGIN_FAILURE: 'auth.login.failure' },
+  AuditActions: { AUTH_SIGN_IN_SUCCESS: 'auth.sign_in.success', AUTH_SIGN_IN_FAILURE: 'auth.sign_in.failure' },
 }));
 jest.unstable_mockModule('../config/secrets.js', () => ({
   getJwtSecret: () => TEST_SECRET,
@@ -89,7 +89,7 @@ describe('two-factor sign-in on', () => {
     expect(res.body.error.message).toMatch(/web page/i);
     expect(lastLoginWrites()).toEqual([]);
     expect(logAuth).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'auth.login.failure', outcome: 'blocked', userId: 'u-1',
+      action: 'auth.sign_in.failure', outcome: 'blocked', userId: 'u-1',
     }));
   });
 

@@ -6,7 +6,7 @@
  *
  * Usage:
  *   await securityAudit.log({
- *     action: 'auth.login.success',
+ *     action: 'auth.sign_in.success',
  *     actorId: userId,
  *     actorEmail: email,
  *     organizationId: orgId,
@@ -30,57 +30,57 @@ export type Outcome = 'success' | 'failure' | 'partial' | 'blocked';
 // Standard actions (for type safety and consistency)
 export const AuditActions = {
   // Authentication
-  AUTH_LOGIN_SUCCESS: 'auth.login.success',
-  AUTH_LOGIN_FAILURE: 'auth.login.failure',
-  AUTH_LOGOUT: 'auth.logout',
+  AUTH_SIGN_IN_SUCCESS: 'auth.sign_in.success',
+  AUTH_SIGN_IN_FAILURE: 'auth.sign_in.failure',
+  AUTH_SIGN_OUT: 'auth.sign_out',
   AUTH_PASSWORD_CHANGE: 'auth.password.change',
   AUTH_PASSWORD_RESET: 'auth.password.reset',
   AUTH_SESSION_CREATE: 'auth.session.create',
   AUTH_SESSION_REVOKE: 'auth.session.revoke',
-  AUTH_MFA_SETUP: 'auth.mfa.setup',
-  AUTH_MFA_VERIFY: 'auth.mfa.verify',
-  AUTH_MFA_CHALLENGE: 'auth.mfa.challenge',
-  AUTH_MFA_ENABLE: 'auth.mfa.enable',
-  AUTH_MFA_DISABLE: 'auth.mfa.disable',
+  AUTH_TWO_FACTOR_SETUP: 'auth.two_factor.setup',
+  AUTH_TWO_FACTOR_VERIFY: 'auth.two_factor.verify',
+  AUTH_TWO_FACTOR_CHALLENGE: 'auth.two_factor.challenge',
+  AUTH_TWO_FACTOR_ENABLE: 'auth.two_factor.enable',
+  AUTH_TWO_FACTOR_DISABLE: 'auth.two_factor.disable',
   AUTH_PASSKEY_ADD: 'auth.passkey.add',
   AUTH_PASSKEY_REMOVE: 'auth.passkey.remove',
   AUTH_PASSKEY_SIGN_IN: 'auth.passkey.sign_in',
   AUTH_TOKEN_REFRESH: 'auth.token.refresh',
 
-  // User Management
-  USER_CREATE: 'user.create',
-  USER_UPDATE: 'user.update',
-  USER_DELETE: 'user.delete',
-  USER_SUSPEND: 'user.suspend',
-  USER_ACTIVATE: 'user.activate',
-  USER_ROLE_CHANGE: 'user.role.change',
-  USER_PASSWORD_SET: 'user.password.set',
+  // People and accounts
+  PERSON_CREATE: 'person.create',
+  PERSON_UPDATE: 'person.update',
+  PERSON_DELETE: 'person.delete',
+  ACCOUNT_SUSPEND: 'account.suspend',
+  ACCOUNT_UNSUSPEND: 'account.unsuspend',
+  ACCOUNT_ROLE_CHANGE: 'account.role.change',
+  ACCOUNT_PASSWORD_SET: 'account.password.set',
 
   // Groups
   GROUP_CREATE: 'group.create',
   GROUP_UPDATE: 'group.update',
   GROUP_DELETE: 'group.delete',
-  GROUP_MEMBER_ADD: 'group.member.add',
-  GROUP_MEMBER_REMOVE: 'group.member.remove',
+  GROUP_MEMBER_ADD: 'group_member.add',
+  GROUP_MEMBER_REMOVE: 'group_member.remove',
 
   // Mail delegation: one person's access to another person's mailbox
-  MAIL_DELEGATION_ADD: 'mail.delegation.add',
-  MAIL_DELEGATION_REMOVE: 'mail.delegation.remove',
+  MAIL_DELEGATE_ADD: 'mail_delegate.add',
+  MAIL_DELEGATE_REMOVE: 'mail_delegate.remove',
 
   // API Keys
-  API_KEY_CREATE: 'api.key.create',
-  API_KEY_REVOKE: 'api.key.revoke',
-  API_KEY_USE: 'api.key.use',
+  API_KEY_CREATE: 'api_key.create',
+  API_KEY_REVOKE: 'api_key.revoke',
+  API_KEY_USE: 'api_key.use',
 
   // Service Accounts
-  SERVICE_ACCOUNT_ACCESS: 'service.account.access',
-  SERVICE_ACCOUNT_KEY_DECRYPT: 'service.account.key.decrypt',
-  SERVICE_ACCOUNT_CONFIGURE: 'service.account.configure',
+  SERVICE_ACCOUNT_ACCESS: 'service_account.access',
+  SERVICE_ACCOUNT_KEY_DECRYPT: 'service_account.key.decrypt',
+  SERVICE_ACCOUNT_CONFIGURE: 'service_account.configure',
 
   // Data Operations
   DATA_EXPORT: 'data.export',
   DATA_IMPORT: 'data.import',
-  DATA_BULK_OPERATION: 'data.bulk.operation',
+  DATA_BULK_OPERATION: 'data.bulk_operation',
 
   // Sync Operations
   SYNC_GOOGLE_START: 'sync.google.start',
@@ -90,10 +90,10 @@ export const AuditActions = {
   SYNC_MICROSOFT_COMPLETE: 'sync.microsoft.complete',
 
   // Security Events
-  SECURITY_RATE_LIMIT: 'security.rate.limit',
-  SECURITY_IP_BLOCK: 'security.ip.block',
-  SECURITY_SUSPICIOUS: 'security.suspicious.activity',
-  SECURITY_ANOMALY: 'security.anomaly.detected',
+  SECURITY_RATE_LIMIT: 'security.rate_limit',
+  SECURITY_IP_BLOCK: 'security.ip_block',
+  SECURITY_SUSPICIOUS: 'security.suspicious_activity',
+  SECURITY_ANOMALY: 'security.anomaly.detect',
   SECURITY_TOKEN_REVOKE: 'security.token.revoke',
   SECURITY_BULK_REVOKE: 'security.bulk.revoke',
   // Written before a revoke at Google and required: no revoke without a record
@@ -331,34 +331,6 @@ class SecurityAuditService {
   }
 
   /**
-   * Log API key usage
-   */
-  async logApiKeyUse(params: {
-    apiKeyId: string;
-    apiKeyName: string;
-    organizationId: string;
-    action: string;
-    ip?: string;
-    userAgent?: string;
-    requestId?: string;
-    outcome: Outcome;
-  }): Promise<string | null> {
-    return this.log({
-      action: AuditActions.API_KEY_USE,
-      actionCategory: 'api',
-      actorType: 'service',
-      actorId: params.apiKeyId,
-      actorIp: params.ip,
-      actorUserAgent: params.userAgent,
-      targetType: 'api',
-      targetIdentifier: params.action,
-      organizationId: params.organizationId,
-      requestId: params.requestId,
-      outcome: params.outcome,
-    });
-  }
-
-  /**
    * Log service account access (CRITICAL - track all decryption events)
    */
   async logServiceAccountAccess(params: {
@@ -500,10 +472,10 @@ class SecurityAuditService {
    */
   private deriveCategory(action: string): ActionCategory {
     if (action.startsWith('auth.')) return 'auth';
-    if (action.startsWith('user.') || action.startsWith('group.') || action.startsWith('settings.') || action.startsWith('module.')) return 'admin';
+    if (['person.', 'account.', 'group.', 'group_member.', 'mail_delegate.', 'settings.', 'module.'].some((p) => action.startsWith(p))) return 'admin';
     if (action.startsWith('data.')) return 'data';
     if (action.startsWith('security.')) return 'security';
-    if (action.startsWith('api.') || action.startsWith('service.')) return 'api';
+    if (action.startsWith('api_key.') || action.startsWith('service_account.')) return 'api';
     if (action.startsWith('sync.')) return 'sync';
     return 'admin'; // Default
   }

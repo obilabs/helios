@@ -1,10 +1,10 @@
 import crypto from 'crypto';
 import {
-  API_SCOPES,
-  hasScope,
-  isValidScope as isPackageScope,
-  type ApiScope as PackageScope,
-} from '@obilabs/api-scopes';
+  PERMISSIONS,
+  hasPermission as coreHasPermission,
+  isPermission,
+  type HeliosPermission,
+} from '@obilabs/core';
 
 /**
  * API Key Utilities
@@ -198,43 +198,72 @@ export function isValidKeyType(type: string): type is ApiKeyType {
 
 // API key scopes
 //
-// The scope names come from the shared @obilabs/api-scopes package, the one
-// list Aegis uses too (`resource:action`, `admin:full` is the one wildcard).
-// Do not define scope names here. A scope Helios checks that the package does
-// not have yet goes in SCOPES_NOT_IN_PACKAGE until the package adds it; the
-// test in __tests__/api-scopes-shared.test.ts fails on any other name, and on
-// an entry here that the package has since added.
+// A key's scopes are Helios permission names from @obilabs/core
+// (`<thing>:<verb>`, `admin:full` is the one wildcard), the same list sessions
+// and roles use. Never define a permission name in Helios: a new name is added
+// to core. __tests__/permission-names.test.ts fails on any other name.
 //
 // A key's `permissions` may also hold relay match patterns such as
 // `admin.directory.users:GET` (see services/relay); those are not scopes.
 
-export { API_SCOPES };
+/** Helios's permission names and what each allows, from @obilabs/core. */
+export const API_SCOPES = PERMISSIONS.helios;
+
+export type ApiScope = HeliosPermission;
+
+/** True for a Helios permission name. */
+export function isValidScope(scope: string): scope is ApiScope {
+  return isPermission('helios', scope);
+}
 
 /**
- * Scopes Helios checks that @obilabs/api-scopes 0.2.0 does not define. Each
- * is part of a contract another system already uses (the MTP pairing, the
- * training contract v1), so its name stays as it is until the package has it.
+ * A relay match pattern: a dotted Google API resource (optionally ending in
+ * `.*`), a colon, and an upper-case HTTP method or `*`. Permission names are
+ * lower-case on both sides, so the two never overlap.
  */
-export const SCOPES_NOT_IN_PACKAGE = {
-  'mtp:poll': 'Read the MTP directory/security poll aggregate',
-  'mtp:offboard': 'Offboard (suspend/transfer/delete) a Workspace user via an MTP action',
-  'write:training-completions': 'Report training completions for this organization',
-  'read:training': 'Read training requirements and completion status',
-} as const;
+const RELAY_PATTERN = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)*(\.\*)?:(GET|POST|PUT|PATCH|DELETE|\*)$/;
 
-export type ApiScope = PackageScope | keyof typeof SCOPES_NOT_IN_PACKAGE;
+export function isRelayPattern(entry: string): boolean {
+  return RELAY_PATTERN.test(entry);
+}
 
-/** True for a scope name Helios knows (the package's, or one listed above). */
-export function isValidScope(scope: string): scope is ApiScope {
-  return isPackageScope(scope) || scope in SCOPES_NOT_IN_PACKAGE;
+/**
+ * The entries of a key's requested permissions that are neither a Helios
+ * permission name nor a relay match pattern. Empty means the list is
+ * acceptable. A non-array is reported as a single invalid entry.
+ */
+export function invalidKeyPermissions(permissions: unknown): string[] {
+  if (!Array.isArray(permissions)) return [String(permissions)];
+  return permissions
+    .filter((p) => typeof p !== 'string' || !(isValidScope(p) || isRelayPattern(p)))
+    .map((p) => String(p));
+}
+
+/**
+ * The names a stored key holds that Helios no longer has (for example a name
+ * from before the move to @obilabs/core). A key holding any of them is
+ * refused at authentication and must be re-issued. Nothing stored counts as
+ * an empty list; a stored value that is not a list is reported as outdated.
+ */
+export function outdatedKeyPermissions(stored: unknown): string[] {
+  if (stored === null || stored === undefined) return [];
+  return invalidKeyPermissions(stored);
+}
+
+/**
+ * The same for an MTP pairing, whose scopes are permission names only
+ * (relay patterns have no meaning on a pairing).
+ */
+export function outdatedPairingScopes(stored: unknown): string[] {
+  if (stored === null || stored === undefined) return [];
+  if (!Array.isArray(stored)) return [String(stored)];
+  return stored.filter((p) => typeof p !== 'string' || !isValidScope(p)).map((p) => String(p));
 }
 
 /**
  * True if a key's permissions grant the required scope, directly or through
- * `admin:full`. The wildcard is resolved by the package's hasScope only.
+ * `admin:full`. The wildcard is resolved by core's hasPermission only.
  */
-export function hasPermission(permissions: string[], requiredScope: ApiScope): boolean {
-  // hasScope compares strings; the cast lets the listed Helios-only scopes
-  // through the same check (and the same wildcard) as the package's own.
-  return hasScope(permissions as PackageScope[], requiredScope as PackageScope);
+export function hasPermission(permissions: readonly string[], requiredScope: ApiScope): boolean {
+  return coreHasPermission(permissions, requiredScope);
 }

@@ -1670,19 +1670,11 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       }
     );
 
-    // Also keep audit_logs for backwards compatibility
-    await db.query(
-      `INSERT INTO audit_logs (user_id, organization_id, action, resource, resource_id, ip_address, user_agent)
-       VALUES ($1, $2, 'create', 'organization_user', $3, $4, $5)`,
-      [req.user?.userId, organizationId, newUser.id, req.ip, req.get('User-Agent') || 'Unknown']
-    );
-
     // AUDIT TRAIL: surface user creation in the compliance audit trail
-    // (`audit_logs_unified`). activityTracker/audit_logs above write to
-    // security_events / the legacy audit_logs table, neither of which is in the
-    // unified view — this hash-chained security_audit_logs row is.
+    // (`audit_logs_unified`). activityTracker above writes to security_events,
+    // which is not in the unified view; this hash-chained row is.
     await securityAudit.log({
-      action: AuditActions.USER_CREATE,
+      action: AuditActions.PERSON_CREATE,
       actionCategory: 'admin',
       actorId: req.user?.userId,
       actorEmail: req.user?.email,
@@ -2401,16 +2393,9 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       }
     }
 
-    // Log the user update
-    await db.query(
-      `INSERT INTO audit_logs (user_id, organization_id, action, resource, resource_id, ip_address, user_agent)
-       VALUES ($1, $2, 'update', 'organization_user', $3, $4, $5)`,
-      [req.user?.userId, organizationId, userId, req.ip, req.get('User-Agent') || 'Unknown']
-    );
-
     // AUDIT TRAIL: surface the profile/role/status edit in `audit_logs_unified`.
     await securityAudit.log({
-      action: AuditActions.USER_UPDATE,
+      action: AuditActions.PERSON_UPDATE,
       actionCategory: 'admin',
       actorId: req.user?.userId,
       actorEmail: req.user?.email,
@@ -2973,7 +2958,7 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
     // unified view). Also record the access-affecting status change in
     // `audit_logs_unified` via the hash-chained security_audit_logs path.
     await securityAudit.log({
-      action: status === 'suspended' ? AuditActions.USER_SUSPEND : AuditActions.USER_ACTIVATE,
+      action: status === 'suspended' ? AuditActions.ACCOUNT_SUSPEND : AuditActions.ACCOUNT_UNSUSPEND,
       actionCategory: 'admin',
       actorId: req.user?.userId,
       actorEmail: req.user?.email,
@@ -3319,7 +3304,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       actorId: req.user?.userId,
       actorEmail: req.user?.email,
       actorIp: req.ip,
-      action: 'user.password_reset_link',
+      action: 'account.password_reset_link.send',
       targetType: 'user',
       targetId: user.id,
       targetIdentifier: user.email,
@@ -3607,13 +3592,34 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
       });
     }
 
-    // Update user role to admin (deleted accounts can never be elevated)
-    const result = await db.query(`
-      UPDATE organization_users
-      SET role = 'admin', updated_at = NOW()
-      WHERE id = $1 AND organization_id = $2 AND status IS DISTINCT FROM 'deleted'
-      RETURNING id, email, first_name, last_name, role
-    `, [userId, organizationId]);
+    // Update user role to admin (deleted accounts can never be elevated).
+    // AUDIT: the role change and its audit row are one transaction. If the
+    // row cannot be written, the change is rolled back and the request fails.
+    const result = await db.inTransaction(async () => {
+      const updated = await db.query(`
+        UPDATE organization_users
+        SET role = 'admin', updated_at = NOW()
+        WHERE id = $1 AND organization_id = $2 AND status IS DISTINCT FROM 'deleted'
+        RETURNING id, email, first_name, last_name, role
+      `, [userId, organizationId]);
+      if (updated.rows.length === 0) return updated;
+
+      await securityAudit.logRequired({
+        action: AuditActions.ACCOUNT_ROLE_CHANGE,
+        actionCategory: 'admin',
+        actorId: req.user?.userId,
+        actorEmail: req.user?.email,
+        actorIp: req.ip || undefined,
+        actorUserAgent: req.get('User-Agent') || undefined,
+        targetType: 'user',
+        targetId: userId,
+        targetIdentifier: updated.rows[0].email,
+        organizationId: organizationId as string,
+        outcome: 'success',
+        changesAfter: { role: 'admin', change: 'promoted_to_admin' },
+      });
+      return updated;
+    });
 
     if (result.rows.length === 0) {
       return res.status(404).json({
@@ -3621,30 +3627,6 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
         error: 'User not found'
       });
     }
-
-    // AUDIT: elevation to admin must always leave an audit trail
-    await db.query(
-      `INSERT INTO audit_logs (user_id, organization_id, action, resource, resource_id, ip_address, user_agent)
-       VALUES ($1, $2, 'promote_admin', 'organization_user', $3, $4, $5)`,
-      [req.user?.userId, organizationId, userId, req.ip, req.get('User-Agent') || 'Unknown']
-    );
-
-    // AUDIT TRAIL: surface the privilege elevation in `audit_logs_unified`
-    // (the legacy audit_logs row above is not in that view).
-    await securityAudit.log({
-      action: AuditActions.USER_ROLE_CHANGE,
-      actionCategory: 'admin',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      actorUserAgent: req.get('User-Agent') || undefined,
-      targetType: 'user',
-      targetId: userId,
-      targetIdentifier: result.rows[0].email,
-      organizationId: organizationId as string,
-      outcome: 'success',
-      changesAfter: { role: 'admin', change: 'promoted_to_admin' },
-    });
 
     await activityTracker.trackUserChange(
       organizationId as string,
@@ -3719,13 +3701,34 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
       });
     }
 
-    // Update user role to user
-    const result = await db.query(`
-      UPDATE organization_users
-      SET role = 'user', updated_at = NOW()
-      WHERE id = $1 AND organization_id = $2
-      RETURNING id, email, first_name, last_name, role
-    `, [userId, organizationId]);
+    // Update user role to user.
+    // AUDIT: the role change and its audit row are one transaction. If the
+    // row cannot be written, the change is rolled back and the request fails.
+    const result = await db.inTransaction(async () => {
+      const updated = await db.query(`
+        UPDATE organization_users
+        SET role = 'user', updated_at = NOW()
+        WHERE id = $1 AND organization_id = $2
+        RETURNING id, email, first_name, last_name, role
+      `, [userId, organizationId]);
+      if (updated.rows.length === 0) return updated;
+
+      await securityAudit.logRequired({
+        action: AuditActions.ACCOUNT_ROLE_CHANGE,
+        actionCategory: 'admin',
+        actorId: req.user?.userId,
+        actorEmail: req.user?.email,
+        actorIp: req.ip || undefined,
+        actorUserAgent: req.get('User-Agent') || undefined,
+        targetType: 'user',
+        targetId: userId,
+        targetIdentifier: updated.rows[0].email,
+        organizationId: organizationId as string,
+        outcome: 'success',
+        changesAfter: { role: 'user', change: 'demoted_from_admin' },
+      });
+      return updated;
+    });
 
     if (result.rows.length === 0) {
       return res.status(404).json({
@@ -3737,30 +3740,6 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
     // The person's open sessions carry the old role; the next request reads
     // the new one instead of waiting for the kept answer to age out.
     forgetRequestAccess(userId);
-
-    // AUDIT: demotion from admin must always leave an audit trail
-    await db.query(
-      `INSERT INTO audit_logs (user_id, organization_id, action, resource, resource_id, ip_address, user_agent)
-       VALUES ($1, $2, 'demote_admin', 'organization_user', $3, $4, $5)`,
-      [req.user?.userId, organizationId, userId, req.ip, req.get('User-Agent') || 'Unknown']
-    );
-
-    // AUDIT TRAIL: surface the privilege demotion in `audit_logs_unified`
-    // (the legacy audit_logs row above is not in that view).
-    await securityAudit.log({
-      action: AuditActions.USER_ROLE_CHANGE,
-      actionCategory: 'admin',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      actorUserAgent: req.get('User-Agent') || undefined,
-      targetType: 'user',
-      targetId: userId,
-      targetIdentifier: result.rows[0].email,
-      organizationId: organizationId as string,
-      outcome: 'success',
-      changesAfter: { role: 'user', change: 'demoted_from_admin' },
-    });
 
     logger.info('Admin demoted to user', {
       demotedUserId: userId,
@@ -4372,7 +4351,7 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
         resource_id,
         description,
         metadata
-      ) VALUES ($1, $2, 'data_transfer_initiated', 'user', $3, $4, $5)
+      ) VALUES ($1, $2, 'data_transfer.create', 'user', $3, $4, $5)
     `, [
       organizationId,
       req.user?.userId,
@@ -4517,7 +4496,7 @@ router.post('/users/:userId/reassign-reports', authenticateToken, requireAdmin, 
         resource_id,
         description,
         metadata
-      ) VALUES ($1, $2, 'direct_reports_reassigned', 'user', $3, $4, $5)
+      ) VALUES ($1, $2, 'person.direct_reports.reassign', 'user', $3, $4, $5)
     `, [
       organizationId,
       req.user?.userId,
@@ -4806,7 +4785,7 @@ router.post('/users/:userId/email-settings', authenticateToken, requireAdmin, as
         resource_id,
         description,
         metadata
-      ) VALUES ($1, $2, 'email_settings_updated', 'user', $3, $4, $5)
+      ) VALUES ($1, $2, 'settings.email.update', 'user', $3, $4, $5)
     `, [
       organizationId,
       req.user?.userId,

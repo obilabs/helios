@@ -586,22 +586,6 @@ CREATE TABLE public.api_keys (
 );
 
 
--- Name: audit_logs; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.audit_logs (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    organization_id uuid NOT NULL,
-    user_id uuid,
-    action character varying(50) NOT NULL,
-    resource character varying(255) NOT NULL,
-    resource_id uuid,
-    details jsonb,
-    ip_address inet,
-    user_agent text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
 -- Name: auth_accounts; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.auth_accounts (
@@ -2123,12 +2107,6 @@ ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
 
 
--- Name: audit_logs audit_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.audit_logs
-    ADD CONSTRAINT audit_logs_pkey PRIMARY KEY (id);
-
-
 -- Name: auth_accounts auth_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.auth_accounts
@@ -2841,21 +2819,6 @@ CREATE INDEX idx_api_keys_org ON public.api_keys USING btree (organization_id);
 -- Name: idx_api_keys_prefix; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_api_keys_prefix ON public.api_keys USING btree (key_prefix);
-
-
--- Name: idx_audit_logs_created; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_audit_logs_created ON public.audit_logs USING btree (created_at);
-
-
--- Name: idx_audit_logs_org_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_audit_logs_org_id ON public.audit_logs USING btree (organization_id);
-
-
--- Name: idx_audit_logs_user_id; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_audit_logs_user_id ON public.audit_logs USING btree (user_id);
 
 
 -- Name: idx_auth_accounts_provider; Type: INDEX; Schema: public; Owner: -
@@ -3968,18 +3931,6 @@ ALTER TABLE ONLY public.api_key_usage_logs
 
 ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
--- Name: audit_logs audit_logs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.audit_logs
-    ADD CONSTRAINT audit_logs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
--- Name: audit_logs audit_logs_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.audit_logs
-    ADD CONSTRAINT audit_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.organization_users(id);
 
 
 -- Name: auth_accounts auth_accounts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

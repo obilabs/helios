@@ -398,7 +398,7 @@ test('Service API key requests show service name as actor', async () => {
       appName: 'Terraform',
       owner: 'devops@company.com'
     },
-    permissions: ['users:write', 'groups:write']
+    permissions: ['people:write', 'groups:write']
   });
 
   await fetch('http://localhost:3001/api/google/admin/directory/v1/users', {
@@ -438,7 +438,7 @@ test('Vendor API key requests require X-Actor-Name and X-Actor-Email', async () 
       companyName: 'Acme IT',
       requireActorAttribution: true
     },
-    permissions: ['users:write']
+    permissions: ['people:write']
   });
 
   // Request WITHOUT actor headers - should fail

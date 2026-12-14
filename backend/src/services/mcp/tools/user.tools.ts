@@ -394,10 +394,10 @@ export async function getUserActivity(
     const query = `
       SELECT
         al.action,
-        al.details,
+        al.metadata AS details,
         al.ip_address as "ipAddress",
         al.created_at as timestamp
-      FROM audit_logs al
+      FROM audit_logs_unified al
       WHERE al.organization_id = $1
         AND al.user_id = $2
         AND al.created_at >= NOW() - INTERVAL '${days} days'

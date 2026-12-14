@@ -1327,7 +1327,7 @@ router.post('/users', requireAdmin, async (req: Request, res: Response) => {
     // AUDIT: a new identity was provisioned in the Google directory.
     const actor = auditActor(req);
     await securityAudit.log({
-      action: AuditActions.USER_CREATE,
+      action: AuditActions.PERSON_CREATE,
       actionCategory: 'admin',
       actorId: actor.actorId,
       actorEmail: actor.actorEmail,

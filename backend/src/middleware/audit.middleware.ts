@@ -67,7 +67,9 @@ function routeWords(path: string): string[] {
     .replace(/\/[0-9a-f-]{36}/gi, '/:id') // a uuid is never a route word
     .split('?')[0]
     .split('/')
-    .filter((seg) => /^[a-z][a-z-]*$/.test(seg) && !['api', 'v1'].includes(seg));
+    .filter((seg) => /^[a-z][a-z-]*$/.test(seg) && !['api', 'v1'].includes(seg))
+    // Action names are core's form: lowercase words joined with `_`.
+    .map((seg) => seg.replace(/-+/g, '_'));
 }
 
 // Map HTTP methods and routes to semantic action names
@@ -75,20 +77,20 @@ export function getActionName(method: string, path: string): string {
   const verb = methodVerb(method);
 
   // Auth actions
-  if (path.includes('/auth/login')) return 'auth.login';
+  if (path.includes('/auth/login')) return 'auth.sign_in';
   if (path.includes('/auth/refresh')) return 'auth.token.refresh';
   if (path.includes('/auth/password')) return 'auth.password.change';
 
   // User actions
   if (path.includes('/users')) {
-    if (method === 'POST') return 'user.create';
-    if (method === 'PUT' || method === 'PATCH') return 'user.update';
-    if (method === 'DELETE') return 'user.delete';
-    return 'user.read';
+    if (method === 'POST') return 'person.create';
+    if (method === 'PUT' || method === 'PATCH') return 'person.update';
+    if (method === 'DELETE') return 'person.delete';
+    return 'person.read';
   }
 
   // Organization actions. Named after the sub-resource and the method:
-  // "organization.access-groups.members.create", "organization.delegations.delete".
+  // "organization.access_groups.members.create", "organization.delegations.delete".
   // Every POST and DELETE under /organization used to be "organization.read",
   // so adding a group member or a mail delegate was stored as a read.
   if (path.includes('/organization/setup')) return 'organization.setup';
@@ -113,9 +115,9 @@ export function getActionName(method: string, path: string): string {
 
   // API key actions
   if (path.includes('/api-keys')) {
-    if (method === 'POST') return 'api.key.create';
-    if (method === 'DELETE') return 'api.key.revoke';
-    return `api.key.${verb}`;
+    if (method === 'POST') return 'api_key.create';
+    if (method === 'DELETE') return 'api_key.revoke';
+    return `api_key.${verb}`;
   }
 
   // Settings actions
@@ -129,10 +131,10 @@ export function getActionName(method: string, path: string): string {
 // Determine action category
 function getActionCategory(action: string): string {
   if (action.startsWith('auth.')) return 'auth';
-  if (action.startsWith('user.')) return 'admin';
+  if (action.startsWith('person.') || action.startsWith('account.')) return 'admin';
   if (action.startsWith('organization.')) return 'admin';
   if (action.startsWith('module.')) return 'admin';
-  if (action.startsWith('api.key.')) return 'api';
+  if (action.startsWith('api_key.')) return 'api';
   if (action.startsWith('settings.')) return 'admin';
   return 'data';
 }

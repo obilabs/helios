@@ -5,7 +5,8 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/require-permission.js';
 import { signatureSyncService } from '../services/signature-sync.service.js';
 
 const router = Router();
@@ -183,7 +184,7 @@ router.get('/users/:userId', requireAuth, async (req: Request, res: Response) =>
  *       200:
  *         description: Deployment result
  */
-router.post('/deploy', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/deploy', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -224,7 +225,7 @@ router.post('/deploy', requireAuth, requirePermission('admin'), async (req: Requ
  *       200:
  *         description: Deployment result
  */
-router.post('/deploy/all', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/deploy/all', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -272,7 +273,7 @@ router.post('/deploy/all', requireAuth, requirePermission('admin'), async (req: 
  *       400:
  *         description: Sync failed
  */
-router.post('/users/:userId', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/users/:userId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -312,7 +313,7 @@ router.post('/users/:userId', requireAuth, requirePermission('admin'), async (re
  *       200:
  *         description: Retry result
  */
-router.post('/retry', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/retry', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

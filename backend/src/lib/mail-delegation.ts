@@ -22,7 +22,7 @@ export async function changeMailDelegation(
   const organizationId = req.user?.organizationId as string;
 
   const audit = await beginAudit(req, {
-    action: change === 'add' ? AuditActions.MAIL_DELEGATION_ADD : AuditActions.MAIL_DELEGATION_REMOVE,
+    action: change === 'add' ? AuditActions.MAIL_DELEGATE_ADD : AuditActions.MAIL_DELEGATE_REMOVE,
     targetType: 'mail_delegation',
     targetIdentifier: `${mailbox}, delegate ${delegateEmail}`,
     changesBefore: { mailbox, delegateEmail },

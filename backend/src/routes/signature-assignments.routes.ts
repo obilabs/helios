@@ -6,7 +6,8 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { requireAuth, requirePermission, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/require-permission.js';
 import { signatureAssignmentService } from '../services/signature-assignment.service.js';
 import { AssignmentType } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
@@ -186,7 +187,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *       400:
  *         description: Missing required fields
  */
-router.post('/', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -278,7 +279,7 @@ router.post('/', requireAuth, requirePermission('admin'), async (req: Request, r
  *       404:
  *         description: Assignment not found
  */
-router.put('/:id', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.put('/:id', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { priority, is_active } = req.body;
@@ -338,7 +339,7 @@ router.put('/:id', requireAuth, requirePermission('admin'), async (req: Request,
  *       404:
  *         description: Assignment not found
  */
-router.delete('/:id', requireAuth, requirePermission('admin'), async (req: Request, res: Response) => {
+router.delete('/:id', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 

@@ -1519,7 +1519,7 @@
       "category": "developer-console",
       "subcategory": "helios",
       "summary": "List security audit logs",
-      "content": "Lists security audit logs for the organization. Shows who did what, when, and the outcome.\n\nOptions:\n- `--limit <n>` - Number of logs to show (default: 50)\n- `--action <action>` - Filter by action type (e.g., user.create, auth.login)\n- `--user <email>` - Filter by actor email",
+      "content": "Lists security audit logs for the organization. Shows who did what, when, and the outcome.\n\nOptions:\n- `--limit <n>` - Number of logs to show (default: 50)\n- `--action <action>` - Filter by action type (e.g., person.create, auth.sign_in.success)\n- `--user <email>` - Filter by actor email",
       "keywords": ["audit", "logs", "security", "history", "activity", "who", "what"],
       "aliases": ["list audit", "audit logs", "security logs"],
       "examples": [
@@ -1529,7 +1529,7 @@
         },
         {
           "description": "List user creation events",
-          "code": "list audit-logs --action=user.create"
+          "code": "list audit-logs --action=person.create"
         },
         {
           "description": "List actions by specific user",

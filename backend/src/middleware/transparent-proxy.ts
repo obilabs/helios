@@ -776,7 +776,7 @@ async function createAuditLogEntry(params: {
     params.organizationId,
     userId,
     actorId,
-    `google_api_${params.method.toLowerCase()}`,
+    `google_api.${params.method.toLowerCase()}`,
     'google_api',
     params.path,
     `${params.method} ${params.path} via ${params.actor.type} (${params.actor.name})` +

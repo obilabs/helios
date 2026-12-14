@@ -13,11 +13,11 @@ jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }))
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { logAuth },
   AuditActions: {
-    AUTH_LOGIN_SUCCESS: 'auth.login.success',
-    AUTH_LOGIN_FAILURE: 'auth.login.failure',
-    AUTH_MFA_VERIFY: 'auth.mfa.verify',
-    AUTH_MFA_ENABLE: 'auth.mfa.enable',
-    AUTH_MFA_DISABLE: 'auth.mfa.disable',
+    AUTH_SIGN_IN_SUCCESS: 'auth.sign_in.success',
+    AUTH_SIGN_IN_FAILURE: 'auth.sign_in.failure',
+    AUTH_TWO_FACTOR_VERIFY: 'auth.two_factor.verify',
+    AUTH_TWO_FACTOR_ENABLE: 'auth.two_factor.enable',
+    AUTH_TWO_FACTOR_DISABLE: 'auth.two_factor.disable',
     AUTH_PASSKEY_ADD: 'auth.passkey.add',
     AUTH_PASSKEY_REMOVE: 'auth.passkey.remove',
     AUTH_PASSKEY_SIGN_IN: 'auth.passkey.sign_in',
@@ -45,10 +45,10 @@ beforeEach(() => {
 
 describe('which endpoints are recorded', () => {
   it.each([
-    ['/two-factor/enable', 'AUTH_MFA_ENABLE'],
-    ['/two-factor/disable', 'AUTH_MFA_DISABLE'],
-    ['/two-factor/verify-totp', 'AUTH_MFA_VERIFY'],
-    ['/two-factor/verify-backup-code', 'AUTH_MFA_VERIFY'],
+    ['/two-factor/enable', 'AUTH_TWO_FACTOR_ENABLE'],
+    ['/two-factor/disable', 'AUTH_TWO_FACTOR_DISABLE'],
+    ['/two-factor/verify-totp', 'AUTH_TWO_FACTOR_VERIFY'],
+    ['/two-factor/verify-backup-code', 'AUTH_TWO_FACTOR_VERIFY'],
     ['/passkey/verify-registration', 'AUTH_PASSKEY_ADD'],
     ['/passkey/delete-passkey', 'AUTH_PASSKEY_REMOVE'],
     ['/passkey/verify-authentication', 'AUTH_PASSKEY_SIGN_IN'],
@@ -80,7 +80,7 @@ describe('recordAccountSecurityEvent', () => {
       ip: '203.0.113.9', userAgent: 'test-agent',
     });
     expect(logAuth).toHaveBeenCalledWith({
-      action: 'auth.mfa.verify',
+      action: 'auth.two_factor.verify',
       outcome: 'failure',
       userId: 'u1',
       email: 'p@corp.test',
@@ -92,9 +92,9 @@ describe('recordAccountSecurityEvent', () => {
   });
 
   it.each([
-    ['/two-factor/enable', 'auth.mfa.enable'],
-    ['/two-factor/disable', 'auth.mfa.disable'],
-    ['/two-factor/verify-backup-code', 'auth.mfa.verify'],
+    ['/two-factor/enable', 'auth.two_factor.enable'],
+    ['/two-factor/disable', 'auth.two_factor.disable'],
+    ['/two-factor/verify-backup-code', 'auth.two_factor.verify'],
     ['/passkey/verify-registration', 'auth.passkey.add'],
     ['/passkey/delete-passkey', 'auth.passkey.remove'],
     ['/passkey/verify-authentication', 'auth.passkey.sign_in'],
@@ -119,7 +119,7 @@ describe('recordAccountSecurityEvent', () => {
     query.mockResolvedValue({ rows: [{ id: 'org-1' }] });
     await recordAccountSecurityEvent({ path: '/two-factor/verify-totp', failed: true });
     const row = logAuth.mock.calls[0][0] as Record<string, unknown>;
-    expect(row).toMatchObject({ action: 'auth.mfa.verify', outcome: 'failure', organizationId: 'org-1' });
+    expect(row).toMatchObject({ action: 'auth.two_factor.verify', outcome: 'failure', organizationId: 'org-1' });
     expect(row.userId).toBeUndefined();
     expect(row.errorMessage).toBe('Authenticator code: refused');
   });
@@ -157,7 +157,7 @@ describe('recordAccountSecurityRequest (the after-hook in lib/auth.ts)', () => {
       context: { newSession: { user: { id: 'u-new' } }, returned: { token: 't' } },
     }));
     expect(logAuth).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'auth.mfa.verify', outcome: 'success', userId: 'u-new', ip: '203.0.113.7', userAgent: 'agent-1',
+      action: 'auth.two_factor.verify', outcome: 'success', userId: 'u-new', ip: '203.0.113.7', userAgent: 'agent-1',
     }));
     expect(JSON.stringify(logAuth.mock.calls)).not.toContain('493817');
     expect(JSON.stringify(query.mock.calls)).not.toContain('493817');
@@ -173,7 +173,7 @@ describe('recordAccountSecurityRequest (the after-hook in lib/auth.ts)', () => {
       context: { returned: refused('INVALID_BACKUP_CODE'), internalAdapter: { findVerificationValue } },
     }));
     expect(logAuth).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'auth.mfa.verify', outcome: 'failure', userId: 'u-pending',
+      action: 'auth.two_factor.verify', outcome: 'failure', userId: 'u-pending',
       errorMessage: 'Backup code: INVALID_BACKUP_CODE',
     }));
     expect(JSON.stringify(logAuth.mock.calls)).not.toContain('ABCDE-12345');
@@ -186,7 +186,7 @@ describe('recordAccountSecurityRequest (the after-hook in lib/auth.ts)', () => {
       body: { password: 'not-recorded-pw' },
       context: { session: { user: { id: 'u-me' } }, returned: { status: true } },
     }));
-    expect(logAuth).toHaveBeenCalledWith(expect.objectContaining({ action: 'auth.mfa.disable', outcome: 'success', userId: 'u-me' }));
+    expect(logAuth).toHaveBeenCalledWith(expect.objectContaining({ action: 'auth.two_factor.disable', outcome: 'success', userId: 'u-me' }));
     expect(JSON.stringify(logAuth.mock.calls)).not.toContain('not-recorded-pw');
   });
 

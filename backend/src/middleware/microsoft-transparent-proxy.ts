@@ -572,7 +572,7 @@ async function createAuditLogEntry(params: {
     params.organizationId,
     userId,
     actorId,
-    `microsoft_graph_${params.method.toLowerCase()}`,
+    `microsoft_graph.${params.method.toLowerCase()}`,
     'microsoft_graph',
     params.path,
     `${params.method} ${params.path} via ${params.actor.type} (${params.actor.name})`,

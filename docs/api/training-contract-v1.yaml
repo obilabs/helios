@@ -189,8 +189,8 @@ components:
       type: http
       scheme: bearer
       description: |
-        A Helios API key, scoped per integration. `write:training-completions` to report,
-        `read:training` to read. Issue one key per provider: the key that presented a
+        A Helios API key, scoped per integration. `training:write` to report,
+        `training:read` to read. Issue one key per provider: the key that presented a
         completion is stored with it, and that provenance chain is the compliance value.
 
   schemas:

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger.js';
-import { hashApiKey, validateApiKeyFormat, hasPermission, type ApiScope } from '../utils/apiKey.js';
+import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 
 // Extend Express Request type to include API key context
@@ -162,6 +162,26 @@ export const authenticateApiKey = async (
       return;
     }
 
+    // A key holding a permission name Helios no longer has was made before
+    // the names changed. Refuse it with a clear reason instead of letting it
+    // fail quietly on each route: it must be revoked and issued again.
+    const outdated = outdatedKeyPermissions(key.permissions);
+    if (outdated.length > 0) {
+      logger.warn('API key refused: holds outdated permission names', {
+        keyId: key.id,
+        outdatedCount: outdated.length,
+      });
+      res.status(403).json({
+        success: false,
+        error: 'API key must be re-issued',
+        kind: 'outdated_permissions',
+        message:
+          'This API key holds permission names Helios no longer has. Revoke it and issue a new key with the current names.',
+        outdatedPermissions: outdated,
+      });
+      return;
+    }
+
     // Check IP whitelist (if configured)
     if (key.ip_whitelist && Array.isArray(key.ip_whitelist) && key.ip_whitelist.length > 0) {
       const clientIp = req.ip || req.socket.remoteAddress || '';
@@ -257,7 +277,7 @@ export const authenticateApiKey = async (
       name: key.name,
       type: key.type,
       organizationId: key.organization_id,
-      permissions: key.permissions || [],
+      permissions: Array.isArray(key.permissions) ? key.permissions : [],
       vendorConfig: key.vendor_config,
       serviceConfig: key.service_config,
     };
@@ -282,40 +302,4 @@ export const authenticateApiKey = async (
       message: 'An error occurred during API key authentication',
     });
   }
-};
-
-/**
- * Permission checking middleware
- *
- * Verifies that the API key has the required scope, directly or through
- * admin:full
- *
- * @param requiredPermission - Scope (e.g. "users:read", "groups:write")
- * @returns Express middleware function
- */
-export const requirePermission = (requiredPermission: ApiScope) => {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    // If no API key, assume JWT auth (handled elsewhere)
-    if (!req.apiKey) {
-      return next();
-    }
-
-    if (!hasPermission(req.apiKey.permissions, requiredPermission)) {
-      logger.warn('API key permission denied', {
-        keyId: req.apiKey.id,
-        keyName: req.apiKey.name,
-        requiredPermission,
-        availablePermissions: req.apiKey.permissions
-      });
-      res.status(403).json({
-        success: false,
-        error: 'Insufficient permissions',
-        message: `This API key does not have the '${requiredPermission}' permission`,
-        requiredPermission,
-      });
-      return;
-    }
-
-    next();
-  };
 };

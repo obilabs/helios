@@ -112,7 +112,7 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
         const headers = ctx.request?.headers ?? ctx.headers;
         // A right password on an account with two-factor on is not a completed
         // sign-in: it is recorded as "code requested". The code step is
-        // recorded above, as auth.mfa.verify with its outcome.
+        // recorded above, as auth.two_factor.verify with its outcome.
         const codeRequested = !failed && !isGoogle && (await codeStillNeeded(ctx));
         await recordSignInAttempt({
           codeRequested,

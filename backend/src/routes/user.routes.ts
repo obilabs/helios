@@ -7,6 +7,7 @@ import { authenticateToken, currentSessionToken } from '../middleware/auth.js';
 import { perUserLimit, PASSWORD_CHANGE_ATTEMPTS } from '../middleware/rate-limits.js';
 import { endOtherSessions } from '../lib/session-gate.js';
 import { mustChangePassword, setMustChangePassword } from '../lib/password-change-required.js';
+import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 
 const router = Router();
 
@@ -191,26 +192,35 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
     // Update password. The person chose it, so a change is no longer required (D-084).
     // The web sign-in checks auth_accounts (provider 'credential'), so both
     // copies change together, as in lib/admin-password-reset.ts.
-    await db.query(
-      'UPDATE organization_users SET password_hash = $1 WHERE id = $2',
-      [newPasswordHash, userId]
-    );
-    await db.query(
-      `UPDATE auth_accounts SET password = $1, updated_at = NOW()
-        WHERE user_id = $2 AND provider_id = 'credential'`,
-      [newPasswordHash, userId]
-    );
-    await setMustChangePassword(userId, false);
+    // The change and its audit row are one transaction: if the row cannot be
+    // written, the password is not changed and the request fails.
+    await db.inTransaction(async () => {
+      await db.query(
+        'UPDATE organization_users SET password_hash = $1 WHERE id = $2',
+        [newPasswordHash, userId]
+      );
+      await db.query(
+        `UPDATE auth_accounts SET password = $1, updated_at = NOW()
+          WHERE user_id = $2 AND provider_id = 'credential'`,
+        [newPasswordHash, userId]
+      );
+      await setMustChangePassword(userId, false);
+
+      await securityAudit.logRequired({
+        action: AuditActions.AUTH_PASSWORD_CHANGE,
+        actionCategory: 'auth',
+        actorType: 'user',
+        actorId: req.user!.userId,
+        actorEmail: req.user!.email,
+        actorIp: req.ip || undefined,
+        actorUserAgent: req.get('User-Agent') || undefined,
+        organizationId: req.user!.organizationId,
+        outcome: 'success',
+      });
+    });
 
     // Sign the person out on every other device; this one stays signed in.
     const endedSessions = await endOtherSessions(userId, await currentSessionToken(req));
-
-    // Log the password change
-    await db.query(
-      `INSERT INTO audit_logs (user_id, organization_id, action, resource, ip_address, user_agent)
-       VALUES ($1, (SELECT organization_id FROM organization_users WHERE id = $1), 'password_change', 'user', $2, $3)`,
-      [userId, req.ip, req.get('User-Agent') || 'Unknown']
-    );
 
     logger.info('Password changed successfully', { userId, endedSessions });
 

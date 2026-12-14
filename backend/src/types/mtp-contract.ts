@@ -15,7 +15,7 @@ import { z } from 'zod';
  * Error envelope (not Zod-frozen — documented here for the adapter):
  *   400 { kind: 'missing_actor_context' }              write action without X-Actor-* headers (D4)
  *   401 { kind: 'invalid_key' }                        unknown/garbled key
- *   403 { kind: 'insufficient_scope' }                 pairing lacks the action's scope (e.g. mtp:offboard)
+ *   403 { kind: 'insufficient_scope' }                 pairing lacks the action's scope (e.g. people:offboard)
  *   403 { kind: 'revoked', revoked: true, revoked_at } authoritative revocation (D6/g12)
  *   403 { kind: 'not_paired' }                         unbound key on a non-handshake endpoint
  *   404 { kind: 'user_not_found' }                     offboard target not in this organization
@@ -104,7 +104,7 @@ export type MtpPollResponse = z.infer<typeof mtpPollResponseSchema>;
 // ---------------------------------------------------------------------------
 // POST /api/v1/mtp/actions/offboard-user — the one write action Helios exposes
 // (OpenSpec mtp-integration task group 3, seam-review g11). Gated by the
-// `mtp:offboard` scope + `X-Actor-*` assertion + audit. Per design D5 this is
+// `people:offboard` scope + `X-Actor-*` assertion + audit. Per design D5 this is
 // a distinct, explicit action — NEVER implied by revoking the MSP pairing.
 // ---------------------------------------------------------------------------
 
@@ -140,7 +140,7 @@ export type MtpOffboardResponse = z.infer<typeof mtpOffboardResponseSchema>;
 // POST /api/v1/mtp/revoke — MSP self-revocation of the presenting pairing
 // (OpenSpec mtp-integration task group 5 / platform `mtp-revoke-cascade`, g12).
 // Actor-asserted + audited; NO scope required — a pairing may always sever its
-// OWN access (kill switch), so gating it on a scope that legacy `mtp:poll`-only
+// OWN access (kill switch), so gating it on a scope that `mtp:read`-only
 // keys lack would defeat the purpose. Per design D5 this ends MSP ACCESS ONLY:
 // it touches the pairing key + audit trail and NEVER a Google Workspace user.
 //

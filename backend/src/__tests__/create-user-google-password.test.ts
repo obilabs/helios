@@ -42,8 +42,9 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   },
   GoogleWorkspaceService: class {},
 }));
+const auditLog = jest.fn(async () => 'audit');
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: jest.fn(async () => 'audit') },
+  securityAudit: { log: auditLog },
   AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
 }));
 jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackUserChange: jest.fn(async () => undefined) } }));
@@ -187,7 +188,7 @@ describe('a new person is never listed without their Google link (2026-12-05)', 
     expect(res.status).toBe(201);
     const texts = mockQuery.mock.calls.map(([t]) => String(t));
     const at = (needle: string) => mockQuery.mock.invocationCallOrder[texts.findIndex((t) => t.includes(needle))];
-    expect(at('SET google_workspace_id')).toBeLessThan(at('INSERT INTO audit_logs'));
+    expect(at('SET google_workspace_id')).toBeLessThan(auditLog.mock.invocationCallOrder[0]);
     expect(at('SET google_workspace_id')).toBeLessThan(sendPasswordSetupEmail.mock.invocationCallOrder[0]);
   });
 });

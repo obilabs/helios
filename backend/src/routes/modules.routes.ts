@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { requireAuth, requirePermission, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/require-permission.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleWorkspaceSyncService } from '../services/google-workspace-sync.service.js';
@@ -244,7 +245,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/:moduleSlug/enable', requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -354,7 +355,7 @@ router.post('/:moduleSlug/enable', requirePermission('admin'), async (req: Reque
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/:moduleSlug/disable', requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -424,7 +425,7 @@ router.post('/:moduleSlug/disable', requirePermission('admin'), async (req: Requ
  * POST /api/modules/google-workspace/test
  * Test Google Workspace connection with domain-wide delegation
  */
-router.post('/google-workspace/test', requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/google-workspace/test', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { serviceAccount, adminEmail, domain } = req.body;
 
@@ -481,7 +482,7 @@ router.post('/google-workspace/test', requirePermission('admin'), async (req: Re
  * POST /api/modules/google-workspace/configure
  * Configure Google Workspace with domain-wide delegation
  */
-router.post('/google-workspace/configure', requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/google-workspace/configure', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { serviceAccount, adminEmail, domain } = req.body;
@@ -572,7 +573,7 @@ router.post('/google-workspace/configure', requirePermission('admin'), async (re
  * POST /api/modules/google-workspace/sync
  * Trigger Google Workspace sync
  */
-router.post('/google-workspace/sync', requirePermission('admin'), async (req: Request, res: Response) => {
+router.post('/google-workspace/sync', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 

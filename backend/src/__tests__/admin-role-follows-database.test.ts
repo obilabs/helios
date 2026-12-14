@@ -29,7 +29,8 @@ jest.unstable_mockModule('../lib/auth.js', () => ({
 }));
 
 const gate = await import('../lib/session-gate.js');
-const { authenticateToken, optionalAuth, requirePermission, requireAdmin } = await import('../middleware/auth.js');
+const { authenticateToken, optionalAuth, requireAdmin } = await import('../middleware/auth.js');
+const { requirePermission } = await import('../middleware/require-permission.js');
 const { getJwtSecret } = await import('../config/secrets.js');
 
 const USER = '33333333-3333-4333-8333-333333333333';
@@ -70,7 +71,7 @@ function app(): Express {
     res.json({ role: req.user?.role ?? null, isAdmin: req.user?.isAdmin ?? null });
   a.get('/plain', authenticateToken, who);
   a.get('/admin', requireAdmin, who);
-  a.get('/permission', requirePermission('admin'), who);
+  a.get('/permission', requirePermission('admin:full'), who);
   a.get('/optional', optionalAuth, who);
   return a;
 }

@@ -145,17 +145,6 @@ export class AuthService {
         [user.id]
       );
 
-      // Log successful login (if audit_logs table exists)
-      try {
-        await db.query(
-          `INSERT INTO audit_logs (user_id, action, resource, ip_address, user_agent)
-           VALUES ($1, 'login', 'auth', $2, $3)`,
-          [user.id, 'system', 'Organization Portal Login']
-        );
-      } catch (error) {
-        // Audit logs table might not exist yet, ignore
-      }
-
       logger.info('User logged in successfully', {
         userId: user.id,
         email: user.email,
@@ -253,13 +242,6 @@ export class AuthService {
    */
   async logout(userId: string): Promise<void> {
     try {
-      // Log logout action
-      await db.query(
-        `INSERT INTO audit_logs (user_id, action, resource, ip_address, user_agent)
-         VALUES ($1, 'logout', 'auth', $2, $3)`,
-        [userId, 'system', 'Owner Portal Logout']
-      );
-
       logger.info('User logged out', { userId });
     } catch (error) {
       logger.error('Logout logging failed', error);

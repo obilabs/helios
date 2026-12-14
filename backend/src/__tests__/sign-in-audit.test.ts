@@ -10,7 +10,7 @@ const logAuth = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { logAuth },
-  AuditActions: { AUTH_LOGIN_SUCCESS: 'auth.login.success', AUTH_LOGIN_FAILURE: 'auth.login.failure', AUTH_MFA_CHALLENGE: 'auth.mfa.challenge' },
+  AuditActions: { AUTH_SIGN_IN_SUCCESS: 'auth.sign_in.success', AUTH_SIGN_IN_FAILURE: 'auth.sign_in.failure', AUTH_TWO_FACTOR_CHALLENGE: 'auth.two_factor.challenge' },
 }));
 
 const { recordSignInAttempt, codeStillNeeded } = await import('../lib/sign-in-audit.js');
@@ -44,7 +44,7 @@ describe('recordSignInAttempt', () => {
     });
 
     expect(logAuth).toHaveBeenCalledWith({
-      action: 'auth.login.failure',
+      action: 'auth.sign_in.failure',
       outcome: 'failure',
       userId: 'u1',
       email: 'admin@corp.test',
@@ -61,7 +61,7 @@ describe('recordSignInAttempt', () => {
 
     const row = logAuth.mock.calls[0][0] as Record<string, unknown>;
     expect(row).toMatchObject({
-      action: 'auth.login.failure',
+      action: 'auth.sign_in.failure',
       outcome: 'failure',
       email: 'nobody@corp.test',
       organizationId: 'org-1',
@@ -75,7 +75,7 @@ describe('recordSignInAttempt', () => {
     await recordSignInAttempt({ email: 'admin@corp.test', failed: false });
 
     const row = logAuth.mock.calls[0][0] as Record<string, unknown>;
-    expect(row).toMatchObject({ action: 'auth.login.success', outcome: 'success', userId: 'u1' });
+    expect(row).toMatchObject({ action: 'auth.sign_in.success', outcome: 'success', userId: 'u1' });
     expect(row.errorMessage).toBeUndefined();
   });
 
@@ -114,14 +114,14 @@ describe('password step of a two-factor sign-in', () => {
     await recordSignInAttempt({ email: 'admin@corp.test', failed: false, codeRequested: true });
     expect(logAuth).toHaveBeenCalledTimes(1);
     expect(logAuth.mock.calls[0][0]).toMatchObject({
-      action: 'auth.mfa.challenge', outcome: 'success', userId: 'u1',
+      action: 'auth.two_factor.challenge', outcome: 'success', userId: 'u1',
     });
   });
 
   it('a refused password is still a refusal', async () => {
     knownUser();
     await recordSignInAttempt({ email: 'admin@corp.test', failed: true, codeRequested: true });
-    expect(logAuth.mock.calls[0][0]).toMatchObject({ action: 'auth.login.failure' });
+    expect(logAuth.mock.calls[0][0]).toMatchObject({ action: 'auth.sign_in.failure' });
   });
 });
 

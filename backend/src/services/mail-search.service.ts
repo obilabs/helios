@@ -370,7 +370,7 @@ export class MailSearchService {
     await securityAudit.log({
       organizationId,
       actorId: actor.userId, actorEmail: actor.email,
-      action: 'security.mail_search.search_finished', actionCategory: 'security',
+      action: 'security.mail_search.search.finish', actionCategory: 'security',
       targetType: 'mail_search_job', targetId: job.id,
       outcome: status === 'completed' ? 'success' : status === 'partial' ? 'partial' : 'failure',
       errorMessage: fatal || undefined,
@@ -477,7 +477,7 @@ export class MailSearchService {
     await securityAudit.log({
       organizationId,
       actorId: actor.userId, actorEmail: actor.email,
-      action: `${action}_finished`, actionCategory: 'security',
+      action: `${action}.finish`, actionCategory: 'security',
       targetType: 'mail_search_job', targetId: job.id,
       outcome: failures.length === 0 ? 'success' : done > 0 ? 'partial' : 'failure',
       changesAfter: { moved: done, failed: failures.length, failures: failures.map((f) => ({ mailbox: f.mailbox, error: f.error })) },

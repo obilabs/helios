@@ -26,7 +26,8 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-const { authenticateToken, optionalAuth, requirePermission } = await import('../middleware/auth.js');
+const { authenticateToken, optionalAuth } = await import('../middleware/auth.js');
+const { requirePermission } = await import('../middleware/require-permission.js');
 const { getJwtSecret } = await import('../config/secrets.js');
 
 const ORG = 'org-1';
@@ -127,8 +128,8 @@ describe('optionalAuth', () => {
   });
 });
 
-describe("requirePermission('admin')", () => {
-  const guard = requirePermission('admin');
+describe("requirePermission('admin:full')", () => {
+  const guard = requirePermission('admin:full');
 
   it('lets an admin token through', async () => {
     const { next } = await run(guard, `Bearer ${ADMIN_TOKEN()}`);

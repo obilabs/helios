@@ -82,16 +82,16 @@ const mockAuditLog = jest.fn<(entry: any) => Promise<string>>(async () => 'audit
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: mockAuditLog },
   AuditActions: {
-    USER_CREATE: 'user.create',
-    USER_UPDATE: 'user.update',
-    USER_SUSPEND: 'user.suspend',
-    USER_ACTIVATE: 'user.activate',
-    USER_ROLE_CHANGE: 'user.role.change',
+    PERSON_CREATE: 'person.create',
+    PERSON_UPDATE: 'person.update',
+    ACCOUNT_SUSPEND: 'account.suspend',
+    ACCOUNT_UNSUSPEND: 'account.unsuspend',
+    ACCOUNT_ROLE_CHANGE: 'account.role.change',
     GROUP_CREATE: 'group.create',
     GROUP_UPDATE: 'group.update',
-    GROUP_MEMBER_ADD: 'group.member.add',
-    GROUP_MEMBER_REMOVE: 'group.member.remove',
-    SERVICE_ACCOUNT_CONFIGURE: 'service.account.configure',
+    GROUP_MEMBER_ADD: 'group_member.add',
+    GROUP_MEMBER_REMOVE: 'group_member.remove',
+    SERVICE_ACCOUNT_CONFIGURE: 'service_account.configure',
   },
 }));
 
@@ -137,7 +137,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
 
     expect(res.status).toBe(200);
     expect(mockScheduleFromSettings).toHaveBeenCalledWith(ORG_ID);
-    const entry = auditFor('service.account.configure');
+    const entry = auditFor('service_account.configure');
     expect(entry).toBeTruthy();
     expect(entry.organizationId).toBe(ORG_ID);
     expect(entry.targetType).toBe('service_account');
@@ -190,7 +190,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
       .send({ organizationId: ORG_ID, email: 'member@corp.test', role: 'MEMBER' });
 
     expect(res.status).toBe(200);
-    const entry = auditFor('group.member.add');
+    const entry = auditFor('group_member.add');
     expect(entry).toBeTruthy();
     expect(entry.targetId).toBe('grp-1');
     expect(entry.changesAfter?.memberEmail).toBe('member@corp.test');
@@ -202,7 +202,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
       .query({ organizationId: ORG_ID });
 
     expect(res.status).toBe(200);
-    const entry = auditFor('group.member.remove');
+    const entry = auditFor('group_member.remove');
     expect(entry).toBeTruthy();
     expect(entry.targetId).toBe('grp-1');
   });
@@ -213,7 +213,7 @@ describe('google-workspace REST mutations write the audit trail', () => {
       .send({ email: 'New@corp.test', firstName: 'New', lastName: 'User' });
 
     expect(res.status).toBe(201);
-    const entry = auditFor('user.create');
+    const entry = auditFor('person.create');
     expect(entry).toBeTruthy();
     expect(entry.targetType).toBe('user');
     expect(entry.targetIdentifier).toBe('new@corp.test');

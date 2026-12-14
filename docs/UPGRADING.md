@@ -138,6 +138,35 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Permission names come from `@obilabs/core`.** API key scopes are the
+  Helios permission names in the shared core package (it replaces
+  `@obilabs/api-scopes`): `people:read`/`write`/`delete` instead of `users:*`,
+  `mtp:read` instead of `mtp:poll`, `people:offboard` instead of
+  `mtp:offboard`, `training:write` and `training:read` instead of
+  `write:training-completions` and `read:training`. A key, MTP pairing or
+  training key made before this holds the old names: it is refused on every
+  request with `kind: "outdated_permissions"` (an MTP pairing with
+  `kind: "invalid_key"`) and a message naming the old names, the key list
+  shows them as `outdatedPermissions`, and renewing such a key is refused.
+  Revoke it and issue a new one (an MTP pairing needs a new handshake).
+  Creating or changing a key refuses a permission name Helios does not have.
+- **Audit action names follow the shared form.** New audit entries are named
+  `<thing>.<verb>` with words joined by `_`: `auth.sign_in.success` (was
+  `auth.login.success`), `auth.two_factor.*` (was `auth.mfa.*`), `api_key.*`,
+  `person.*` and `account.*` (was `user.*`), `group_member.*`,
+  `organization.access_groups.*` (was `organization.access-groups.*`). Entries
+  written before keep their names; filter on both when searching across the
+  change.
+- **The old `audit_logs` table is removed, with its rows** (migration 132).
+  The rows are deleted, not moved: export the table first if you want to keep
+  them. This is part of the clean start before 1.0.0. That table is the only
+  record of past password changes, and of adding or changing a person or
+  making or removing an administrator before those were also written to the
+  audit log in August 2026. The Audit log page never read it; it shows
+  `security_audit_logs`. From this version a password change, and making or
+  removing an administrator, is written to the audit log in the same
+  transaction as the change: if the entry cannot be written, the change does
+  not happen and the request fails.
 - **API key scopes use the shared names.** Scopes are now written
   `resource:action`, the same list Aegis uses (`users:read`, `groups:write`,
   `admin:full`), instead of `read:users`. Keys made before this keep their old
