@@ -70,7 +70,6 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   // who is not an administrator. The grant is stored, but no screen is open to that
   // person and the signature routes still ask for an administrator, so the tab is not
   // part of a release until both exist.
-  { key: 'signatures.delegated_permissions', name: 'Signature permission levels', description: 'Grant signature roles to people who are not administrators (the roles are stored but not honoured yet)', category: 'signatures', maturity: 'experimental' },
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   { key: 'lifecycle.onboarding', name: 'Onboarding templates', description: 'Onboarding templates and new-user onboarding runs', category: 'lifecycle', maturity: 'stable' },

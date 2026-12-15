@@ -7,5 +7,4 @@ export { default as DeploymentStatus } from './DeploymentStatus';
 export { default as UserSyncStatusTable } from './UserSyncStatusTable';
 export { default as CampaignEditor } from './CampaignEditor';
 export { default as CampaignAnalytics } from './CampaignAnalytics';
-export { default as SignaturePermissions } from './SignaturePermissions';
 export type { MergeField } from './MergeFieldPicker';

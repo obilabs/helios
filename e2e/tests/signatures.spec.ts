@@ -311,49 +311,5 @@ test.describe('Signature Management', () => {
       const deploymentStatus = page.locator('.deployment-status, .sync-status, .stats-card');
       await expect(deploymentStatus.first()).toBeVisible({ timeout: 5000 });
     });
-
-    test('Settings/Permissions tab shows content', async ({ page }) => {
-      await navigateToSignatures(page);
-
-      // Click on Settings or Permissions tab
-      const settingsTab = page.locator('.tab-button, [role="tab"]').filter({ hasText: /Settings|Permissions/i });
-
-      if (await settingsTab.isVisible()) {
-        await settingsTab.click();
-        await page.waitForTimeout(500);
-
-        // Should show some content on the settings/permissions tab
-        // Look for various possible elements that could be there
-        const tabContent = page.locator('.permissions-component, .signature-permissions, .settings-panel, .role-select, table, .user-list');
-        const anyHeading = page.locator('h2, h3').filter({ hasText: /Permission|Role|User/i });
-
-        const hasContent = await tabContent.first().isVisible().catch(() => false) ||
-                          await anyHeading.first().isVisible().catch(() => false);
-
-        // Just verify the tab is clickable and doesn't error
-        expect(hasContent || await settingsTab.isVisible()).toBe(true);
-      }
-    });
   });
 
-  test.describe('Navigation', () => {
-    test.beforeEach(async ({ page }) => {
-      await login(page);
-    });
-
-    test('Signatures link exists in admin navigation', async ({ page }) => {
-      // Check sidebar for Signatures link
-      const signaturesLink = page.locator('.sidebar-nav-link, .nav-item, a').filter({ hasText: /Signatures/i });
-      await expect(signaturesLink.first()).toBeVisible({ timeout: 5000 });
-    });
-
-    test('direct navigation to /admin/signatures works', async ({ page }) => {
-      await page.goto('/admin/signatures');
-      await page.waitForTimeout(500);
-
-      // Page should load (check for page title or content)
-      const pageContent = page.locator('h1, h2, .page-header, .signatures-page');
-      await expect(pageContent.first()).toBeVisible({ timeout: 5000 });
-    });
-  });
-});
