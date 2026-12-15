@@ -279,40 +279,35 @@ The transparent proxy includes **intelligent sync**:
 Every transparent proxy call creates an audit log entry:
 
 ```sql
+-- Two rows per call: google_api.<method>.requested, then google_api.<method>
 SELECT
   action,
-  description,
-  metadata->>'method' as method,
-  metadata->>'path' as path,
-  metadata->>'actor'->>'type' as actor_type,
-  metadata->>'actor'->>'name' as actor_name,
-  metadata->>'status' as status,
-  metadata->>'statusCode' as status_code,
+  actor_type,
+  actor_name,
+  provider_name,
+  target_id AS path,
+  outcome,
+  changes_after->'_audit'->>'request_id' AS request_id,
   created_at
-FROM activity_logs
-WHERE resource_type = 'google_api'
-ORDER BY created_at DESC;
+FROM helios_audit_entries
+WHERE target_type = 'api'
+ORDER BY chain_seq DESC;
 ```
 
-**Example log entry:**
+**Example outcome row** (`helios_audit_entries`, after its `.requested` row):
 ```json
 {
-  "action": "google_api_post",
-  "resource_type": "google_api",
-  "resource_id": "admin/directory/v1/users",
-  "description": "POST admin/directory/v1/users via user (John Doe)",
-  "metadata": {
-    "method": "POST",
-    "path": "admin/directory/v1/users",
-    "body": { ... },
-    "actor": {
-      "type": "user",
-      "name": "John Doe",
-      "email": "john@company.com"
-    },
-    "status": "success",
-    "statusCode": 200,
-    "durationMs": 342
+  "action": "google_api.post",
+  "actor_type": "account",
+  "actor_name": "John Doe",
+  "actor_email": "john@company.com",
+  "target_type": "api",
+  "target_id": "admin/directory/v1/users",
+  "outcome": "success",
+  "changes_after": {
+    "status_code": 200,
+    "duration_ms": 342,
+    "_audit": { "request_id": "..." }
   }
 }
 ```
