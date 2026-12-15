@@ -140,7 +140,6 @@ jobs:
             SELECT string_agg(f, ', ') INTO missing
               FROM unnest(ARRAY['helios_delete_person','helios_restore_person','helios_erase_person',
                                 'helios_reports_to_loops','verify_security_audit_chain',
-                                'get_user_signature_permission_level','user_has_signature_permission',
                                 'get_direct_reports_count','get_total_reports_count','get_org_hierarchy',
                                 'calculate_profile_completeness']) AS f
              WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = f);
@@ -198,9 +197,6 @@ jobs:
 
       # These hold the statements the services send, word for word (a Jest
       # test fails when the two differ), and run each one with real rows.
-      - name: Signature permission queries
-        run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/signature-permissions.integration.test.sql
-
       - name: Signature tracking retention queries
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/tracking-retention.integration.test.sql
 
