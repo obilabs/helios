@@ -2113,10 +2113,13 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     const requestedGroups: string[] = Array.isArray(req.body.groups) ? req.body.groups.filter((g: unknown) => typeof g === 'string' && g) : [];
     const groupFailures: string[] = [];
     let groupsAdded = 0;
+    // Adding to groups is a groups:write change, as on the Groups page.
+    const mayChangeGroups = sessionHolds(req.user, 'groups:write');
     for (const groupRef of requestedGroups) {
+      if (!mayChangeGroups) { groupFailures.push(`${groupRef}: adding to groups needs the groups:write permission`); continue; }
       try {
         const gRes = await db.query(
-          `SELECT id, name, email, external_source, external_id FROM groups
+          `SELECT id, name, email, external_source, external_id, is_system FROM groups
             WHERE organization_id = $1 AND (id::text = $2 OR LOWER(email) = LOWER($2) OR LOWER(name) = LOWER($2))
             LIMIT 1`,
           [organizationId, groupRef]
@@ -2124,6 +2127,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
         const grp = gRes.rows[0];
         if (!grp) { groupFailures.push(`${groupRef}: group not found`); continue; }
         if (grp.external_source === 'microsoft_365') { groupFailures.push(`${grp.name}: add Microsoft 365 group members from the group's page`); continue; }
+        if (grp.is_system) { groupFailures.push(`${grp.name}: a system group's members are managed by Helios`); continue; }
         const googleGroup = grp.external_source === 'google_workspace' && !!grp.external_id;
         if (googleGroup) {
           if (!googleWorkspaceUserId) { groupFailures.push(`${grp.name}: the person has no Google account to add`); continue; }

@@ -1105,7 +1105,7 @@ class UserOnboardingService {
       try {
         // The group's address and Google id (core groups).
         const groupResult = await db.query(
-          "SELECT email, external_id FROM groups WHERE id = $1 AND external_source = 'google_workspace'",
+          "SELECT email, external_id FROM groups WHERE id = $1 AND external_source = 'google_workspace' AND NOT is_system",
           [groupId]
         );
 

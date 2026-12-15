@@ -34,12 +34,12 @@ import {
 } from '../services/relay/enforce.js';
 import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
-import { directResourceKey, isDeletedListing, proxyPathTarget } from './proxy-paths.js';
+import { directResourceKey, isDeletedListing, proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
-import { addGroupMember, deleteGroup, googleMemberRole, peopleByEmail, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
+import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, googleMemberRole, peopleByEmail, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
 
 // Extend Express Request type for API keys
@@ -356,6 +356,27 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
     // (lib/account-guard.ts). An API key is held to the rule of the account
     // that made it.
     {
+      // A system group (mail forwarding): its members are Helios's to change.
+      const groupKey = proxiedGroupKey('google', req.method, googleApiPath);
+      if (groupKey && await isSystemProviderGroup(req.user?.organizationId, 'google_workspace', groupKey)) {
+        await updateAuditLogEntry(auditLogId, {
+          status: 'failure',
+          statusCode: 409,
+          error: 'system-group',
+          duration: Date.now() - startTime
+        });
+        return res.status(409).json({ success: false, error: 'This is a system group (mail forwarding). Its members are managed by Helios.' });
+      }
+      const refusedShape = proxyRefusedShape('google', req.method, googleApiPath, req.body);
+      if (refusedShape) {
+        await updateAuditLogEntry(auditLogId, {
+          status: 'failure',
+          statusCode: 400,
+          error: `refused-shape: ${refusedShape}`,
+          duration: Date.now() - startTime
+        });
+        return res.status(400).json({ success: false, error: refusedShape });
+      }
       const pathTarget = proxyPathTarget('google', req.method, googleApiPath, req.body);
       if (impersonateSubject || pathTarget) {
         const actor = await proxyActor(req.user, req.apiKey?.id);

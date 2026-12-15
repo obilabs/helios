@@ -7,6 +7,8 @@ import { microsoftSyncService } from '../services/microsoft-sync.service.js';
 import { migrationPlanService } from '../services/migration/migration-plan.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { db } from '../database/connection.js';
+import { AUDIT_REFUSAL, beginAudit } from '../lib/audited-change.js';
+import { AuditActions } from '../services/security-audit.service.js';
 import { addGroupMember, deleteGroup, peopleByMicrosoftId, removeGroupMember, requestActor, requestContext } from '../lib/group-members.js';
 import { disconnectPlatform, MICROSOFT_DISCONNECTED } from '../lib/directory-link.js';
 import { logger } from '../utils/logger.js';
@@ -648,78 +650,101 @@ async function heliosGroupFor(organizationId: string, msGroupId: string): Promis
 
 /**
  * Follow a member change Microsoft accepted in Helios's group, as a synced
- * member, through the audited member functions. Nothing happens when Helios
- * does not have the group or the person yet; the next sync brings them.
+ * member, through the audited member functions. True when the function
+ * changed a row (and wrote the audit row); false when Helios does not have
+ * the group or the person yet (the next sync brings them) or nothing
+ * changed.
  */
 async function mirrorMicrosoftMember(
   req: Request, organizationId: string, msGroupId: string, msUserId: string, change: 'add' | 'remove',
-): Promise<void> {
+): Promise<boolean> {
   const groupId = await heliosGroupFor(organizationId, msGroupId);
   const personId = (await peopleByMicrosoftId(organizationId, [msUserId])).get(msUserId);
-  if (!groupId || !personId) return;
+  if (!groupId || !personId) return false;
   if (change === 'add') {
-    await addGroupMember({ groupId, personId, actorId: requestActor(req), source: 'synced', context: requestContext(req) });
-  } else {
-    await removeGroupMember({ groupId, personId, actorId: requestActor(req), context: requestContext(req) });
+    return addGroupMember({ groupId, personId, actorId: requestActor(req), source: 'synced', context: requestContext(req) });
   }
+  return removeGroupMember({ groupId, personId, actorId: requestActor(req), context: requestContext(req) });
+}
+
+/**
+ * A member change through the Microsoft group routes: the request is
+ * recorded first (refused when it cannot be), then Microsoft, then the
+ * mirror and Helios's group. Every change Microsoft accepts has an outcome
+ * row: the member function's when it changed Helios's group, otherwise one
+ * here.
+ */
+async function changeMicrosoftMember(req: Request, res: Response, change: 'add' | 'remove', userId: string): Promise<void> {
+  const organizationId = req.user?.organizationId;
+  const { id } = req.params;
+  if (!organizationId) { validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]); return; }
+  if (!userId) { validationErrorResponse(res, [{ field: 'userId', message: 'userId is required' }]); return; }
+  const g = await db.query('SELECT id, ms_id, display_name FROM ms_synced_groups WHERE organization_id = $1 AND id = $2', [organizationId, id]);
+  if (g.rows.length === 0) { errorResponse(res, ErrorCode.NOT_FOUND, 'Group not found'); return; }
+  const u = await db.query('SELECT id, ms_id, upn FROM ms_synced_users WHERE organization_id = $1 AND id = $2', [organizationId, userId]);
+  if (u.rows.length === 0) { errorResponse(res, ErrorCode.NOT_FOUND, 'User not found'); return; }
+  const initialized = await microsoftGraphService.initialize(organizationId);
+  if (!initialized) { errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Microsoft 365 not configured'); return; }
+
+  const heliosGroup = await heliosGroupFor(organizationId, g.rows[0].ms_id);
+  const audit = await beginAudit(req, {
+    action: change === 'add' ? AuditActions.GROUP_MEMBER_ADD : AuditActions.GROUP_MEMBER_REMOVE,
+    targetType: 'group',
+    targetId: heliosGroup ?? undefined,
+    targetIdentifier: `${g.rows[0].display_name || g.rows[0].ms_id}, member ${u.rows[0].upn || u.rows[0].ms_id}`,
+    changesBefore: { microsoftGroup: g.rows[0].ms_id, microsoftUser: u.rows[0].ms_id },
+  });
+  if (!audit) { errorResponse(res, ErrorCode.INTERNAL_ERROR, AUDIT_REFUSAL); return; }
+
+  try {
+    if (change === 'add') await microsoftGraphService.addGroupMember(g.rows[0].ms_id, u.rows[0].ms_id);
+    else await microsoftGraphService.removeGroupMember(g.rows[0].ms_id, u.rows[0].ms_id);
+  } catch (error: any) {
+    await audit.done('failure', { errorMessage: error?.message || 'Microsoft 365 did not accept the change' });
+    throw error;
+  }
+
+  let wrote = false;
+  try {
+    if (change === 'add') {
+      await db.query(
+        'INSERT INTO ms_group_memberships (organization_id, group_id, user_id) VALUES ($1, $2, $3) ON CONFLICT (group_id, user_id) DO NOTHING',
+        [organizationId, g.rows[0].id, u.rows[0].id]
+      );
+    } else {
+      await db.query('DELETE FROM ms_group_memberships WHERE group_id = $1 AND user_id = $2', [g.rows[0].id, u.rows[0].id]);
+    }
+    await db.query('UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = $1) WHERE id = $1', [g.rows[0].id]);
+    wrote = await mirrorMicrosoftMember(req, organizationId, g.rows[0].ms_id, u.rows[0].ms_id, change);
+  } catch (mErr) {
+    logger.warn('Member changed in M365 but not in Helios; the next sync brings it', { error: (mErr as Error).message });
+    await audit.done('partial', { errorMessage: 'Changed in Microsoft 365; Helios\'s copy follows at the next sync' });
+    successResponse(res, { message: change === 'add' ? 'Member added successfully' : 'Member removed successfully' });
+    return;
+  }
+  if (!wrote) {
+    await audit.done('success', { changesAfter: { heliosCopy: heliosGroup ? 'unchanged' : 'group not in Helios yet' } });
+  }
+  successResponse(res, { message: change === 'add' ? 'Member added successfully' : 'Member removed successfully' });
 }
 
 /** POST /microsoft/groups/:id/members { userId } — add a member. */
 router.post('/groups/:id/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.userId), async (req: Request, res: Response): Promise<void> => {
   try {
-    const organizationId = req.user?.organizationId;
-    const { id } = req.params;
-    const { userId } = req.body || {};
-    if (!organizationId) { validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]); return; }
-    if (!userId) { validationErrorResponse(res, [{ field: 'userId', message: 'userId is required' }]); return; }
-    const g = await db.query('SELECT id, ms_id FROM ms_synced_groups WHERE organization_id = $1 AND id = $2', [organizationId, id]);
-    if (g.rows.length === 0) { errorResponse(res, ErrorCode.NOT_FOUND, 'Group not found'); return; }
-    const u = await db.query('SELECT id, ms_id FROM ms_synced_users WHERE organization_id = $1 AND id = $2', [organizationId, userId]);
-    if (u.rows.length === 0) { errorResponse(res, ErrorCode.NOT_FOUND, 'User not found'); return; }
-    const initialized = await microsoftGraphService.initialize(organizationId);
-    if (!initialized) { errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Microsoft 365 not configured'); return; }
-
-    await microsoftGraphService.addGroupMember(g.rows[0].ms_id, u.rows[0].ms_id);
-    try {
-      await db.query(
-        'INSERT INTO ms_group_memberships (organization_id, group_id, user_id) VALUES ($1, $2, $3) ON CONFLICT (group_id, user_id) DO NOTHING',
-        [organizationId, g.rows[0].id, u.rows[0].id]
-      );
-      await db.query('UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = $1) WHERE id = $1', [g.rows[0].id]);
-      await mirrorMicrosoftMember(req, organizationId, g.rows[0].ms_id, u.rows[0].ms_id, 'add');
-    } catch (mErr) { logger.warn('Member added in M365 but local mirror insert failed', { error: (mErr as Error).message }); }
-
-    successResponse(res, { message: 'Member added successfully' });
+    await changeMicrosoftMember(req, res, 'add', req.body?.userId);
   } catch (error: any) {
     logger.error('Failed to add Microsoft group member', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to add member: ' + error.message);
+    if (!res.headersSent) errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to add member: ' + error.message);
   }
 });
 
-/** DELETE /microsoft/groups/:id/members/:userId — remove a member. */
-router.delete('/groups/:id/members/:userId', requirePermission('groups:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response): Promise<void> => {
+/** DELETE /microsoft/groups/:id/members/:userId — remove a member (groups:delete, as on the Groups page). */
+router.delete('/groups/:id/members/:userId', requirePermission('groups:delete'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response): Promise<void> => {
   try {
-    const organizationId = req.user?.organizationId;
-    const { id, userId } = req.params;
-    if (!organizationId) { validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]); return; }
-    const g = await db.query('SELECT id, ms_id FROM ms_synced_groups WHERE organization_id = $1 AND id = $2', [organizationId, id]);
-    if (g.rows.length === 0) { errorResponse(res, ErrorCode.NOT_FOUND, 'Group not found'); return; }
-    const u = await db.query('SELECT id, ms_id FROM ms_synced_users WHERE organization_id = $1 AND id = $2', [organizationId, userId]);
-    if (u.rows.length === 0) { errorResponse(res, ErrorCode.NOT_FOUND, 'User not found'); return; }
-    const initialized = await microsoftGraphService.initialize(organizationId);
-    if (!initialized) { errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Microsoft 365 not configured'); return; }
-
-    await microsoftGraphService.removeGroupMember(g.rows[0].ms_id, u.rows[0].ms_id);
-    try {
-      await db.query('DELETE FROM ms_group_memberships WHERE group_id = $1 AND user_id = $2', [g.rows[0].id, u.rows[0].id]);
-      await db.query('UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = $1) WHERE id = $1', [g.rows[0].id]);
-      await mirrorMicrosoftMember(req, organizationId, g.rows[0].ms_id, u.rows[0].ms_id, 'remove');
-    } catch (mErr) { logger.warn('Member removed in M365 but local mirror delete failed', { error: (mErr as Error).message }); }
-
-    successResponse(res, { message: 'Member removed successfully' });
+    await changeMicrosoftMember(req, res, 'remove', req.params.userId);
   } catch (error: any) {
     logger.error('Failed to remove Microsoft group member', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to remove member: ' + error.message);
+    if (!res.headersSent) errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to remove member: ' + error.message);
   }
 });
 

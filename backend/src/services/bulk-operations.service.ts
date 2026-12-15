@@ -532,7 +532,7 @@ export class BulkOperationsService {
    */
   private async resolveMembership(item: any, organizationId: string): Promise<{
     user: { id: string; email: string };
-    group: { id: string; name: string; external_id: string | null; external_source: string | null };
+    group: { id: string; name: string; external_id: string | null; external_source: string | null; is_system?: boolean };
   }> {
     const { userEmail, userId, groupId, groupEmail, groupName } = item;
 
@@ -541,11 +541,11 @@ export class BulkOperationsService {
     }
     const userResult = userId
       ? await db.query(
-          'SELECT id, email FROM person_directory WHERE id = $1 AND organization_id = $2',
+          'SELECT id, email FROM person_directory WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
           [userId, organizationId]
         )
       : await db.query(
-          'SELECT id, email FROM person_directory WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+          'SELECT id, email FROM person_directory WHERE LOWER(email) = LOWER($1) AND organization_id = $2 AND deleted_at IS NULL',
           [userEmail, organizationId]
         );
     if (userResult.rows.length === 0) {
@@ -555,17 +555,17 @@ export class BulkOperationsService {
     let groupResult;
     if (groupId) {
       groupResult = await db.query(
-        'SELECT id, name, external_id, external_source FROM groups WHERE id = $1 AND organization_id = $2',
+        'SELECT id, name, external_id, external_source, is_system FROM groups WHERE id = $1 AND organization_id = $2',
         [groupId, organizationId]
       );
     } else if (groupEmail) {
       groupResult = await db.query(
-        'SELECT id, name, external_id, external_source FROM groups WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        'SELECT id, name, external_id, external_source, is_system FROM groups WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
         [groupEmail, organizationId]
       );
     } else if (groupName) {
       groupResult = await db.query(
-        'SELECT id, name, external_id, external_source FROM groups WHERE lower(name) = lower($1) AND organization_id = $2',
+        'SELECT id, name, external_id, external_source, is_system FROM groups WHERE lower(name) = lower($1) AND organization_id = $2',
         [groupName, organizationId]
       );
     } else {
@@ -588,13 +588,17 @@ export class BulkOperationsService {
     if (group.external_source === 'microsoft_365') {
       throw new Error('Microsoft 365 group members are changed from the group\'s page. Nothing was changed.');
     }
+    if (group.is_system) {
+      throw new Error('This is a system group (mail forwarding); its members are managed by Helios. Nothing was changed.');
+    }
     const requestedRole = String(item.role || item.memberType || 'member').toLowerCase();
     const role = (['owner', 'manager', 'member'] as const).find((r) => r === requestedRole) ?? 'member';
 
     const googleGroup = group.external_source === 'google_workspace' && !!group.external_id;
     let googleWorkspace = 'not linked';
     if (googleGroup) {
-      const pushed = await googleWorkspaceService.addUserToGroup(organizationId, user.email, group.external_id!);
+      const pushed = await googleWorkspaceService.addUserToGroup(
+        organizationId, user.email, group.external_id!, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
       if (!pushed.success) {
         throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
       }
@@ -623,6 +627,9 @@ export class BulkOperationsService {
     await this.assertRowTarget(actor, user.id, user.email, false);
     if (group.external_source === 'microsoft_365') {
       throw new Error('Microsoft 365 group members are changed from the group\'s page. Nothing was changed.');
+    }
+    if (group.is_system) {
+      throw new Error('This is a system group (mail forwarding); its members are managed by Helios. Nothing was changed.');
     }
 
     const member = await db.query(

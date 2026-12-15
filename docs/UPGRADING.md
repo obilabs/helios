@@ -161,7 +161,20 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   Microsoft 365 whose name is taken gets its address added to the name.
   My Groups and a person's Groups tab show `role` and `membershipSource` in
   place of `memberType`, and `source` in place of `platform`. Relay rules name
-  a group as `groupId`.
+  a group as `groupId`: the `relay_rules.access_group_id` column is now
+  `group_id`, so an existing edge database is rebuilt rather than upgraded.
+  Rules are applied when Apply rules is pressed; the refresh interval is
+  stored but Helios does not yet re-apply rules on a schedule. Adding,
+  changing or deleting a rule, changing the membership type and applying
+  rules are refused when the rules would add or remove someone the caller
+  may not act on, and need `groups:delete` when they would remove anyone; the
+  rule and membership-type changes are in the audit log. Removing a member
+  through the Google Workspace and Microsoft 365 group routes needs
+  `groups:delete`, as on the Groups page. Mail-forwarding groups are system
+  groups: only Helios changes their members. A member role set in Helios is
+  sent to Google. The Microsoft Graph proxy does not pass on `$batch`,
+  `members@odata.bind` / `owners@odata.bind` on a group, or a change
+  addressed by key in parentheses; use the per-member calls.
 - **People, accounts and the directory move onto `@obilabs/core`.** Helios
   now keeps people, their Helios accounts, roles, sessions, locations and
   lists in the shared core schema (0.8.0), applied at start-up together with

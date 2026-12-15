@@ -14,7 +14,7 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../database/connection.js';
-import { addGroupMember, deleteGroup, peopleByMicrosoftId, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
+import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, peopleByMicrosoftId, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from './auth.js';
 import { encryptionService } from '../services/encryption.service.js';
@@ -29,7 +29,7 @@ import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
-import { proxyPathTarget } from './proxy-paths.js';
+import { proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
 
 export const microsoftTransparentProxyRouter = Router();
 
@@ -281,6 +281,28 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     // 365 account is held to the same rule as one made in Helios
     // (lib/account-guard.ts). An API key is held to the rule of the account
     // that made it.
+    // A system group (mail forwarding): its members are Helios's to change.
+    const groupKey = proxiedGroupKey('microsoft', req.method, graphApiPath);
+    if (groupKey && await isSystemProviderGroup(req.user?.organizationId, 'microsoft_365', groupKey)) {
+      await updateAuditLogEntry(auditLogId, {
+        status: 'failure',
+        statusCode: 409,
+        error: 'system-group',
+        duration: Date.now() - startTime
+      });
+      return res.status(409).json({ success: false, error: 'This is a system group (mail forwarding). Its members are managed by Helios.' });
+    }
+    const rawQuery = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+    const refusedShape = proxyRefusedShape('microsoft', req.method, graphApiPath + rawQuery, req.body);
+    if (refusedShape) {
+      await updateAuditLogEntry(auditLogId, {
+        status: 'failure',
+        statusCode: 400,
+        error: `refused-shape: ${refusedShape}`,
+        duration: Date.now() - startTime
+      });
+      return res.status(400).json({ success: false, error: refusedShape });
+    }
     const pathTarget = proxyPathTarget('microsoft', req.method, graphApiPath, req.body);
     if (pathTarget) {
       const actor = await proxyActor(req.user, req.apiKey?.id);

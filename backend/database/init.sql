@@ -383,6 +383,7 @@ BEGIN
           COALESCE(g.email, g.name) || ', member ' || COALESCE(v_email, p_person::text),
           jsonb_build_object('person_id', p_person, 'role', v_old),
           jsonb_build_object('person_id', p_person, 'role', p_role), p_context);
+        RETURN true;
       END IF;
     END IF;
     RETURN false;
@@ -666,6 +667,7 @@ DECLARE
   v_arg    text;
   v_cond   text;
   v_list   text[];
+  v_like   text;
   v_out    uuid[];
 BEGIN
   IF v_column IS NULL THEN
@@ -678,22 +680,27 @@ BEGIN
   -- Compare as written, or both sides lower-cased.
   v_cmp := CASE WHEN p_case_sensitive THEN v_col ELSE 'lower(' || v_col || ')' END;
   v_arg := CASE WHEN p_case_sensitive THEN '$2' ELSE 'lower($2)' END;
+  -- The value as a LIKE pattern: % and _ in it match themselves.
+  v_like := 'replace(replace(replace(' || v_arg || ', ''\'', ''\\''), ''%'', ''\%''), ''_'', ''\_'')';
+  IF p_operator NOT IN ('is_empty', 'is_not_empty') AND btrim(COALESCE(p_value, '')) = '' THEN
+    RAISE EXCEPTION 'group rule: % needs a value', p_operator USING ERRCODE = 'invalid_parameter_value';
+  END IF;
   v_list := ARRAY(SELECT CASE WHEN p_case_sensitive THEN btrim(x) ELSE lower(btrim(x)) END
                      FROM unnest(string_to_array(COALESCE(p_value, ''), ',')) AS x);
 
   CASE p_operator
     WHEN 'equals'       THEN v_cond := v_cmp || ' = ' || v_arg;
     WHEN 'not_equals'   THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' <> ' || v_arg || ')';
-    WHEN 'contains'     THEN v_cond := v_cmp || ' LIKE ''%'' || ' || v_arg || ' || ''%''';
-    WHEN 'not_contains' THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' NOT LIKE ''%'' || ' || v_arg || ' || ''%'')';
-    WHEN 'starts_with'  THEN v_cond := v_cmp || ' LIKE ' || v_arg || ' || ''%''';
-    WHEN 'ends_with'    THEN v_cond := v_cmp || ' LIKE ''%'' || ' || v_arg;
+    WHEN 'contains'     THEN v_cond := v_cmp || ' LIKE ''%'' || ' || v_like || ' || ''%''';
+    WHEN 'not_contains' THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' NOT LIKE ''%'' || ' || v_like || ' || ''%'')';
+    WHEN 'starts_with'  THEN v_cond := v_cmp || ' LIKE ' || v_like || ' || ''%''';
+    WHEN 'ends_with'    THEN v_cond := v_cmp || ' LIKE ''%'' || ' || v_like;
     WHEN 'regex'        THEN v_cond := v_col || ' ~ $2';
     WHEN 'in_list'      THEN v_cond := v_cmp || ' = ANY ($3)';
     WHEN 'not_in_list'  THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' <> ALL ($3))';
     WHEN 'is_empty'     THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_col || ' = '''')';
     WHEN 'is_not_empty' THEN v_cond := '(' || v_col || ' IS NOT NULL AND ' || v_col || ' <> '''')';
-    WHEN 'is_not_under' THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' NOT LIKE ' || v_arg || ' || ''%'')';
+    WHEN 'is_not_under' THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' NOT LIKE ' || v_like || ' || ''%'')';
     WHEN 'is_under' THEN
       IF p_field IN ('department', 'department_id') THEN
         v_cond := 'department_id IN (WITH RECURSIVE t AS (
@@ -719,18 +726,16 @@ BEGIN
                           WHERE pd.organization_id = $1 AND $4 AND r.depth < 20)
                    SELECT id FROM r)';
       ELSE
-        v_cond := v_cmp || ' LIKE ' || v_arg || ' || ''%''';
+        v_cond := v_cmp || ' LIKE ' || v_like || ' || ''%''';
       END IF;
   END CASE;
 
-  BEGIN
-    EXECUTE 'SELECT ARRAY(SELECT id FROM person_directory
-                           WHERE organization_id = $1 AND status = ''active'' AND deleted_at IS NULL
-                             AND ' || v_cond || ')'
-      INTO v_out USING p_org, p_value, v_list, p_include_nested;
-  EXCEPTION WHEN invalid_regular_expression THEN
-    RETURN '{}'::uuid[];
-  END;
+  -- An invalid regular expression is an error, not "matches nobody": a rule
+  -- that matched nobody would remove every member when applied.
+  EXECUTE 'SELECT ARRAY(SELECT id FROM person_directory
+                         WHERE organization_id = $1 AND status = ''active'' AND deleted_at IS NULL
+                           AND ' || v_cond || ')'
+    INTO v_out USING p_org, p_value, v_list, p_include_nested;
   RETURN COALESCE(v_out, '{}'::uuid[]);
 END $_$;
 
@@ -1076,13 +1081,25 @@ BEGIN
     v_name := v_name || ' (' || COALESCE(NULLIF(p_email, ''), p_external_id) || ')';
   END IF;
   IF v_id IS NULL THEN
-    INSERT INTO groups (organization_id, name, description, email, external_source, external_id)
-    VALUES (p_org, v_name, NULLIF(p_description, ''), NULLIF(p_email, ''), p_source, p_external_id)
-    RETURNING id INTO v_id;
+    BEGIN
+      INSERT INTO groups (organization_id, name, description, email, external_source, external_id)
+      VALUES (p_org, v_name, NULLIF(p_description, ''), NULLIF(p_email, ''), p_source, p_external_id)
+      RETURNING id INTO v_id;
+    EXCEPTION WHEN unique_violation THEN
+      -- Written meanwhile by another sync or call: use that row.
+      SELECT id INTO v_id FROM groups
+       WHERE organization_id = p_org AND external_source = p_source AND external_id = p_external_id;
+      IF v_id IS NULL THEN
+        RAISE;
+      END IF;
+    END;
   ELSE
-    UPDATE groups SET name = v_name, description = NULLIF(p_description, ''), email = NULLIF(p_email, '')
+    -- A system group (mail forwarding) keeps the name Helios gave it.
+    UPDATE groups SET name = CASE WHEN is_system THEN name ELSE v_name END,
+                      description = NULLIF(p_description, ''), email = NULLIF(p_email, '')
      WHERE id = v_id
-       AND (name, description, email) IS DISTINCT FROM (v_name, NULLIF(p_description, ''), NULLIF(p_email, ''));
+       AND (CASE WHEN is_system THEN name ELSE v_name END, description, email)
+           IS DISTINCT FROM (name, NULLIF(p_description, ''), NULLIF(p_email, ''));
   END IF;
   INSERT INTO helios_group_details (group_id, group_type, external_url, metadata, synced_at)
   VALUES (v_id,
@@ -1091,7 +1108,8 @@ BEGIN
           COALESCE(p_details -> 'metadata', '{}'::jsonb),
           now())
   ON CONFLICT (group_id) DO UPDATE
-     SET group_type   = EXCLUDED.group_type,
+     SET group_type   = CASE WHEN helios_group_details.group_type LIKE 'system\_%'
+                             THEN helios_group_details.group_type ELSE EXCLUDED.group_type END,
          external_url = COALESCE(EXCLUDED.external_url, helios_group_details.external_url),
          metadata     = helios_group_details.metadata || EXCLUDED.metadata,
          synced_at    = now(),

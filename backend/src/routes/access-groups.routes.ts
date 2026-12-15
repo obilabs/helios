@@ -9,7 +9,8 @@
  * Microsoft 365 group is listed and changed through /microsoft/groups.
  */
 import { requirePermission } from '../middleware/require-permission.js';
-import { guardKnownTarget } from '../lib/account-guard.js';
+import { checkKnownTarget, guardKnownTarget } from '../lib/account-guard.js';
+import { sessionHolds } from '../utils/roles.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
@@ -63,6 +64,83 @@ function refuseMicrosoftGroup(res: Response, group: { external_source?: string |
   if (group.external_source !== 'microsoft_365') return false;
   errorResponse(res, ErrorCode.CONFLICT, 'This group is managed in Microsoft 365; change it from its Microsoft 365 group page.');
   return true;
+}
+
+/** A system group (mail forwarding): its members are Helios's to manage. */
+function refuseSystemGroup(res: Response, group: { is_system?: boolean | null }): boolean {
+  if (!group.is_system) return false;
+  errorResponse(res, ErrorCode.CONFLICT, 'This is a system group (mail forwarding). Its members are managed by Helios.');
+  return true;
+}
+
+/** A change to a group's rules that the caller may not make. */
+class RuleChangeRefused extends Error {
+  constructor(public readonly status: number, public readonly body: Record<string, unknown>) {
+    super(String(body['error'] ?? 'refused'));
+  }
+}
+
+/**
+ * Who a dynamic group's rules would add and remove if applied now: people
+ * the rules match who are not members, and rule-added members they no
+ * longer match. Nothing for a group that is not dynamic.
+ */
+async function pendingRuleChanges(groupId: string): Promise<{ adds: string[]; removes: string[] }> {
+  const r = await db.query(
+    `WITH g AS (SELECT id, membership_type FROM groups WHERE id = $1),
+          want AS (SELECT unnest(CASE WHEN g.membership_type = 'dynamic'
+                                      THEN helios_group_rule_people(g.id) ELSE '{}'::uuid[] END) AS id FROM g)
+     SELECT ARRAY(SELECT id FROM want
+                   WHERE id NOT IN (SELECT person_id FROM group_members WHERE group_id = $1)) AS adds,
+            ARRAY(SELECT gm.person_id FROM group_members gm, g
+                   WHERE gm.group_id = $1 AND g.membership_type = 'dynamic' AND gm.membership_source = 'dynamic'
+                     AND gm.person_id NOT IN (SELECT id FROM want)) AS removes`,
+    [groupId]
+  );
+  return { adds: r.rows[0]?.adds ?? [], removes: r.rows[0]?.removes ?? [] };
+}
+
+/**
+ * The target rule for a change to who is in a group by its rules: every
+ * person the rules would add or remove is checked as if the caller added or
+ * removed them by hand, and removing anyone needs groups:delete. Null when
+ * the change may go ahead.
+ */
+async function ruleChangeRefusal(req: Request, groupId: string): Promise<RuleChangeRefused | null> {
+  const { adds, removes } = await pendingRuleChanges(groupId);
+  if (removes.length > 0 && !sessionHolds(req.user, 'groups:delete')) {
+    return new RuleChangeRefused(403, {
+      success: false,
+      error: 'Insufficient permissions',
+      message: `The rules would remove ${removes.length} member(s); the 'groups:delete' permission is required`,
+      requiredPermission: 'groups:delete',
+    });
+  }
+  const actor = req.user?.userId;
+  if (!actor) return new RuleChangeRefused(401, { success: false, error: 'Authentication required' });
+  for (const person of [...adds, ...removes]) {
+    const d = await checkKnownTarget(actor, person);
+    if (!d.ok) {
+      return new RuleChangeRefused(d.status ?? 403, {
+        success: false, code: d.code,
+        error: `The rules would add or remove someone you cannot act on. ${d.error ?? ''}`.trim(),
+      });
+    }
+  }
+  return null;
+}
+
+/**
+ * Make a change to a group's rules or membership type, then check what the
+ * rules would now do (ruleChangeRefusal); a refused change is rolled back.
+ */
+async function changeRules<T>(req: Request, groupId: string, change: () => Promise<T>): Promise<T> {
+  return db.inTransaction(async () => {
+    const result = await change();
+    const refused = await ruleChangeRefusal(req, groupId);
+    if (refused) throw refused;
+    return result;
+  });
 }
 
 /** A unique-name refusal from core (groups_organization_name_key). */
@@ -234,6 +312,7 @@ router.put('/:id', requirePermission('groups:write'), async (req: Request, res: 
       return;
     }
     if (refuseMicrosoftGroup(res, oldGroup)) return;
+    if (refuseSystemGroup(res, oldGroup)) return;
 
     audit = await beginGroupAudit(req, res, {
       action: AuditActions.GROUP_UPDATE,
@@ -346,6 +425,7 @@ router.delete('/:id', requirePermission('groups:delete'), async (req: Request, r
       return;
     }
     if (refuseMicrosoftGroup(res, group)) return;
+    if (refuseSystemGroup(res, group)) return;
 
     audit = await beginGroupAudit(req, res, {
       action: AuditActions.GROUP_DELETE,
@@ -500,6 +580,7 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
       return;
     }
     if (refuseMicrosoftGroup(res, group)) return;
+    if (refuseSystemGroup(res, group)) return;
 
     const userResult = await db.query(
       'SELECT id, email, first_name, last_name FROM person_directory WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
@@ -526,7 +607,8 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
         validationErrorResponse(res, [{ field: 'userId', message: 'This person has no email address for the Google group' }]);
         return;
       }
-      const pushed = await googleWorkspaceService.addUserToGroup(organizationId, person.email, group.external_id);
+      const pushed = await googleWorkspaceService.addUserToGroup(
+        organizationId, person.email, group.external_id, role.toUpperCase() as 'OWNER' | 'MANAGER' | 'MEMBER');
       if (!pushed.success) {
         const why = pushed.error || 'Google Workspace did not accept the change';
         await audit.done('failure', { errorMessage: why });
@@ -582,6 +664,7 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
       return;
     }
     if (refuseMicrosoftGroup(res, group)) return;
+    if (refuseSystemGroup(res, group)) return;
 
     const memberResult = await db.query(
       `SELECT gm.membership_source, pd.email, pd.first_name, pd.last_name
@@ -671,9 +754,28 @@ router.get('/:id/rules', requirePermission('groups:read'), async (req: Request, 
 });
 
 /**
+ * Answer a refused rule change and close its audit request. True when the
+ * error was a refusal (already answered).
+ */
+async function answerRuleRefusal(res: Response, audit: OpenAudit | null, error: unknown): Promise<boolean> {
+  if (!(error instanceof RuleChangeRefused)) return false;
+  await audit?.done('failure', { errorMessage: String(error.body['error'] ?? 'refused') });
+  res.status(error.status).json(error.body);
+  return true;
+}
+
+/** A group whose rules may not be changed here; answered, true when refused. */
+function refuseRuleGroup(res: Response, group: any): boolean {
+  return refuseMicrosoftGroup(res, group) || refuseSystemGroup(res, group) || refuseRulesOnExternalGroup(res, group);
+}
+
+/**
  * POST /api/v1/organization/access-groups/:id/rules
+ * Add a rule. Refused when, applied, the rules would add or remove someone
+ * the caller may not act on (or remove anyone without groups:delete).
  */
 router.post('/:id/rules', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -701,19 +803,24 @@ router.post('/:id/rules', requirePermission('groups:write'), async (req: Request
       notFoundResponse(res, 'Group');
       return;
     }
-    if (refuseRulesOnExternalGroup(res, group)) return;
+    if (refuseRuleGroup(res, group)) return;
 
-    const rule = await dynamicGroupService.addRule(
-      id,
-      {
-        field: field as DynamicGroupField,
-        operator: operator as DynamicGroupOperator,
-        value: String(value),
-        caseSensitive: caseSensitive === true,
-        includeNested: includeNested === true,
-      },
-      userId
-    );
+    const ruleIn = {
+      field: field as DynamicGroupField,
+      operator: operator as DynamicGroupOperator,
+      value: String(value),
+      caseSensitive: caseSensitive === true,
+      includeNested: includeNested === true,
+    };
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_RULE_CREATE,
+      targetId: id,
+      targetIdentifier: groupLabel(group),
+      changesBefore: { requested: ruleIn },
+    });
+    if (!audit) return;
+
+    const rule = await changeRules(req, id, () => dynamicGroupService.addRule(id, ruleIn, userId));
 
     await activityTracker.trackGroupChange(organizationId, id, userId!, req.user?.email!, 'rule_added', {
       groupName: group.name,
@@ -722,17 +829,22 @@ router.post('/:id/rules', requirePermission('groups:write'), async (req: Request
       operator
     });
 
+    await audit.done('success', { changesAfter: { rule } });
     createdResponse(res, { ...rule, message: 'Rule added successfully' });
   } catch (error: any) {
+    if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to add group rule', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to add rule' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to add rule');
   }
 });
 
 /**
  * PUT /api/v1/organization/access-groups/:id/rules/:ruleId
+ * Change a rule; checked like adding one.
  */
 router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id, ruleId } = req.params;
     const { field, operator, value, caseSensitive, includeNested, sortOrder } = req.body;
@@ -749,31 +861,53 @@ router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: 
       notFoundResponse(res, 'Group');
       return;
     }
+    if (refuseRuleGroup(res, group)) return;
 
-    const updatedRule = await dynamicGroupService.updateRule(id, ruleId, {
+    const before = (await dynamicGroupService.getRules(id)).find((r) => r.id === ruleId);
+    if (!before) {
+      notFoundResponse(res, 'Rule');
+      return;
+    }
+
+    const updates = {
       field,
       operator,
       value: value === undefined ? undefined : String(value),
       caseSensitive: typeof caseSensitive === 'boolean' ? caseSensitive : undefined,
       includeNested: typeof includeNested === 'boolean' ? includeNested : undefined,
       sortOrder
+    };
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_RULE_UPDATE,
+      targetId: id,
+      targetIdentifier: groupLabel(group),
+      changesBefore: { rule: before, requested: updates },
     });
+    if (!audit) return;
+
+    const updatedRule = await changeRules(req, id, () => dynamicGroupService.updateRule(id, ruleId, updates));
     if (!updatedRule) {
+      await audit.done('failure', { errorMessage: 'Rule not found' });
       notFoundResponse(res, 'Rule');
       return;
     }
 
+    await audit.done('success', { changesAfter: { rule: updatedRule } });
     successResponse(res, { ...updatedRule, message: 'Rule updated successfully' });
   } catch (error: any) {
+    if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to update group rule', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to update rule' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update rule');
   }
 });
 
 /**
  * DELETE /api/v1/organization/access-groups/:id/rules/:ruleId
+ * Delete a rule; checked like adding one.
  */
 router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id, ruleId } = req.params;
     const organizationId = req.user?.organizationId;
@@ -784,9 +918,25 @@ router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (r
       notFoundResponse(res, 'Group');
       return;
     }
+    if (refuseMicrosoftGroup(res, group) || refuseSystemGroup(res, group)) return;
 
-    const deleted = await dynamicGroupService.deleteRule(id, ruleId);
+    const before = (await dynamicGroupService.getRules(id)).find((r) => r.id === ruleId);
+    if (!before) {
+      notFoundResponse(res, 'Rule');
+      return;
+    }
+
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_RULE_DELETE,
+      targetId: id,
+      targetIdentifier: groupLabel(group),
+      changesBefore: { rule: before },
+    });
+    if (!audit) return;
+
+    const deleted = await changeRules(req, id, () => dynamicGroupService.deleteRule(id, ruleId));
     if (!deleted) {
+      await audit.done('failure', { errorMessage: 'Rule not found' });
       notFoundResponse(res, 'Rule');
       return;
     }
@@ -796,9 +946,12 @@ router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (r
       ruleId
     });
 
+    await audit.done('success');
     successResponse(res, { message: 'Rule deleted successfully' });
   } catch (error: any) {
+    if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to delete group rule', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to delete rule' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to delete rule');
   }
 });
@@ -832,8 +985,10 @@ router.post('/:id/evaluate', requirePermission('groups:write'), async (req: Requ
 
 /**
  * POST /api/v1/organization/access-groups/:id/apply-rules
- * Apply the rules: add the people they match, remove the rule-added members
- * they no longer match. Each change is audited.
+ * Make a dynamic group's members the people its rules match. Refused when
+ * that would add or remove someone the caller may not act on, or remove
+ * anyone without groups:delete. Each member added or removed is audited by
+ * the database.
  */
 router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -846,13 +1001,29 @@ router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: R
       notFoundResponse(res, 'Group');
       return;
     }
+    if (refuseMicrosoftGroup(res, group) || refuseSystemGroup(res, group)) return;
 
     if (group.membership_type !== 'dynamic') {
       errorResponse(res, ErrorCode.VALIDATION_ERROR, 'This is not a dynamic group. Change membership type to dynamic first.');
       return;
     }
 
-    const result = await dynamicGroupService.applyRules(id, requestActor(req), requestContext(req));
+    // Checked and applied in one transaction, so what is applied is what was
+    // checked.
+    let result;
+    try {
+      result = await db.inTransaction(async () => {
+        const refused = await ruleChangeRefusal(req, id);
+        if (refused) throw refused;
+        return dynamicGroupService.applyRules(id, requestActor(req), requestContext(req));
+      });
+    } catch (error) {
+      if (error instanceof RuleChangeRefused) {
+        res.status(error.status).json(error.body);
+        return;
+      }
+      throw error;
+    }
 
     await activityTracker.trackGroupChange(organizationId, id, userId!, req.user?.email!, 'rules_applied', {
       groupName: group.name,
@@ -874,8 +1045,11 @@ router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: R
 /**
  * PUT /api/v1/organization/access-groups/:id/membership-type
  * { membershipType: 'assigned' | 'dynamic', ruleLogic?: 'and' | 'or', refreshIntervalMinutes? }
+ * Checked like a rule change. The refresh interval is stored; Helios does
+ * not yet re-apply rules on a schedule (apply them with apply-rules).
  */
 router.put('/:id/membership-type', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
+  let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -901,12 +1075,27 @@ router.put('/:id/membership-type', requirePermission('groups:write'), async (req
       notFoundResponse(res, 'Group');
       return;
     }
+    if (refuseMicrosoftGroup(res, group) || refuseSystemGroup(res, group)) return;
     if (membershipType === 'dynamic' && refuseRulesOnExternalGroup(res, group)) return;
 
-    await dynamicGroupService.setMembershipType(id, membershipType, {
+    const requested = { membershipType, ruleLogic: ruleLogic ?? null, refreshIntervalMinutes: refreshIntervalMinutes ?? null };
+    audit = await beginGroupAudit(req, res, {
+      action: AuditActions.GROUP_MEMBERSHIP_TYPE,
+      targetId: id,
+      targetIdentifier: groupLabel(group),
+      changesBefore: {
+        membershipType: group.membership_type,
+        ruleLogic: group.rule_logic,
+        refreshIntervalMinutes: group.refresh_interval_minutes,
+        requested,
+      },
+    });
+    if (!audit) return;
+
+    await changeRules(req, id, () => dynamicGroupService.setMembershipType(id, membershipType, {
       ruleLogic: ruleLogic as RuleLogic | undefined,
       refreshIntervalMinutes,
-    });
+    }));
 
     await activityTracker.trackGroupChange(organizationId, id, userId!, req.user?.email!, 'membership_type_changed', {
       groupName: group.name,
@@ -914,9 +1103,12 @@ router.put('/:id/membership-type', requirePermission('groups:write'), async (req
       to: membershipType
     });
 
+    await audit.done('success', { changesAfter: requested });
     successResponse(res, { message: `Group membership type changed to ${membershipType}` });
   } catch (error: any) {
+    if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to update membership type', { error: error.message });
+    await audit?.done('failure', { errorMessage: 'Failed to update membership type' });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update membership type');
   }
 });

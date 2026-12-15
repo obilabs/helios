@@ -91,3 +91,52 @@ export function proxyPathTarget(
   }
   return null;
 }
+
+/**
+ * Proxied calls Helios does not pass on, with the reason, or null. These are
+ * call shapes whose member or person changes Helios cannot read from the
+ * path, so it could neither hold them to the target rule nor follow them in
+ * its own group copy; use the plain per-member calls instead.
+ *
+ *   Both:      a path with an empty, "." or ".." segment, or an encoded "/"
+ *              or "\" in a segment.
+ *   Microsoft: $batch; a group create or change whose body sets
+ *              members@odata.bind or owners@odata.bind; a change addressed
+ *              by key in parentheses (groups('id'), users('id')); and a
+ *              member removal by query ($ref?$id=...).
+ */
+export function proxyRefusedShape(
+  provider: 'google' | 'microsoft', method: string, path: string, body?: unknown,
+): string | null {
+  const [rawPath, query = ''] = path.split('?');
+  const segments = rawPath.replace(/^\/+/, '').split('/');
+  if (segments.slice(0, -1).some((s) => s === '') || segments.some((s) => {
+    const d = decode(s);
+    return d === '.' || d === '..' || /%2f|%5c/i.test(s);
+  })) {
+    return 'This path shape is not passed on. Use a plain path.';
+  }
+  if (provider !== 'microsoft') return null;
+  const clean = rawPath.replace(/^\/+/, '');
+  const m = method.toUpperCase();
+  const changes = !['GET', 'HEAD', 'OPTIONS'].includes(m);
+  if (segments.some((s) => s.toLowerCase() === '$batch')) {
+    return 'Microsoft Graph $batch is not passed on. Send each call on its own.';
+  }
+  if (!changes) return null;
+  if (/^(?:v1\.0|beta)\/(?:groups|users)\(/i.test(clean)) {
+    return 'Address the group or user by /groups/{id} or /users/{id}, not by key in parentheses.';
+  }
+  if (/^(?:v1\.0|beta)\/groups(?:\/[^/]+)?\/?$/i.test(clean) && body && typeof body === 'object') {
+    const bound = Object.keys(body as Record<string, unknown>)
+      .find((k) => /^(?:members|owners)@odata\.bind$/i.test(k));
+    if (bound) {
+      return `${bound} is not passed on. Create or change the group, then add each member with groups/{id}/members/$ref.`;
+    }
+  }
+  if (m === 'DELETE' && /^(?:v1\.0|beta)\/groups\/[^/]+\/(?:members|owners)\/\$ref\/?$/i.test(clean)
+      && /(?:^|&)(?:%24|\$)id=/i.test(query)) {
+    return 'Remove a member with groups/{id}/members/{memberId}/$ref.';
+  }
+  return null;
+}

@@ -21,6 +21,7 @@
  *             synced; a sync adds and removes synced members only.
  */
 import type { Request } from 'express';
+import { auditRequestId } from './audited-change.js';
 import { db } from '../database/connection.js';
 
 export type MembershipSource = 'assigned' | 'dynamic' | 'synced';
@@ -55,7 +56,7 @@ function contextJson(ctx: GroupChangeContext = {}): string {
 /** The audit context of a request: its id, the caller's address and browser. */
 export function requestContext(req: Request): GroupChangeContext {
   return {
-    requestId: (req as any).requestId,
+    requestId: auditRequestId(req),
     actorIp: req.ip || undefined,
     actorUserAgent: req.get?.('User-Agent') || undefined,
     actorType: req.user ? 'user' : (req as any).apiKey ? 'service' : 'system',
@@ -212,4 +213,32 @@ export async function peopleByMicrosoftId(organizationId: string, msIds: string[
   );
   for (const row of r.rows) out.set(row.external_id, row.person_id);
   return out;
+}
+
+/**
+ * True when a provider group (by its provider id or address) is a Helios
+ * system group (mail forwarding), whose members only Helios changes.
+ */
+export async function isSystemProviderGroup(
+  organizationId: string | undefined, source: 'google_workspace' | 'microsoft_365', key: string,
+): Promise<boolean> {
+  if (!organizationId || !key) return false;
+  const r = await db.query(
+    `SELECT 1 FROM groups
+      WHERE organization_id = $1 AND external_source = $2 AND is_system
+        AND (external_id = $3 OR lower(email) = lower($3)) LIMIT 1`,
+    [organizationId, source, key]
+  );
+  return r.rows.length > 0;
+}
+
+/** The group a proxied change acts on, read from its path, or null. */
+export function proxiedGroupKey(provider: 'google' | 'microsoft', method: string, path: string): string | null {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) return null;
+  const clean = path.split('?')[0].replace(/^\/+/, '');
+  const m = provider === 'google'
+    ? clean.match(/^admin\/directory\/v1\/groups\/([^/]+)/)
+    : clean.match(/^(?:v1\.0|beta)\/groups\/([^/]+)/);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
 }

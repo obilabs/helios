@@ -930,7 +930,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
                 <div className="empty-state">
                   <Zap size={48} strokeWidth={1.5} />
                   <h4>Assigned Group</h4>
-                  <p>This group uses manual membership. Enable dynamic mode to automatically add members based on rules.</p>
+                  <p>This group uses manual membership. Enable dynamic mode to set members by rules, applied when you press Apply rules.</p>
                   <button
                     className="btn-primary"
                     onClick={handleToggleMembershipType}
@@ -942,6 +942,9 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
                 </div>
               ) : (
                 <>
+                  <p className="form-hint">
+                    Members change when you press Apply rules. Helios does not yet re-apply rules on a schedule.
+                  </p>
                   {/* Rule Logic Selector */}
                   <div className="rule-logic-section">
                     <label>Match:</label>
