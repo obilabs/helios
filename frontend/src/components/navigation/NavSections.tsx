@@ -1,7 +1,8 @@
 import React from 'react';
 import { useLabels } from '../../contexts/LabelsContext';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
-import { PAGES, type NavSectionDef } from '../../config/navigation';
+import { PAGES, canOpenPage, type NavSectionDef } from '../../config/navigation';
+import { usePermissions } from '../../contexts/PermissionsContext';
 
 interface NavSectionsProps {
   sections: NavSectionDef[];
@@ -12,18 +13,23 @@ interface NavSectionsProps {
 
 /**
  * Renders a navigation table from config/navigation.ts. An item is shown only
- * when its page's feature flag is on (and, where required, a connected module
- * provides its entity); a section with no visible items is not rendered.
+ * when its page's feature flag is on, the session's permissions open the page
+ * (canOpenPage), and, where required, a connected module provides its entity;
+ * a section with no visible items is not rendered.
  */
 export const NavSections: React.FC<NavSectionsProps> = ({ sections, currentPage, onNavigate, labelsLoading }) => {
   const { labels, isEntityAvailable } = useLabels();
   const { isEnabled } = useFeatureFlags();
+  const { permissions } = usePermissions();
 
   return (
     <nav className="nav">
       {sections.map((section, index) => {
         const items = section.items.filter(
-          (item) => isEnabled(PAGES[item.page].flag) && (!item.requiresEntity || isEntityAvailable(item.requiresEntity)),
+          (item) =>
+            isEnabled(PAGES[item.page].flag) &&
+            canOpenPage(item.page, permissions) &&
+            (!item.requiresEntity || isEntityAvailable(item.requiresEntity)),
         );
         if (items.length === 0) return null;
 

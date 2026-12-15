@@ -1,41 +1,45 @@
 import { describe, it, expect } from 'vitest';
-import { CREATABLE_ROLES, roleOptionsFor, roleBadge } from './userRoles';
+import { BUILT_IN_ROLES, CREATABLE_ROLES, roleOptionsFor, roleBadge, highestRole } from './userRoles';
 
 describe('CREATABLE_ROLES', () => {
-  it('does not offer an administrator role', () => {
-    expect(CREATABLE_ROLES.map((r) => r.value)).toEqual(['user', 'manager']);
+  it('starts everyone as a member', () => {
+    expect(CREATABLE_ROLES.map((r) => r.value)).toEqual(['user']);
+  });
+});
+
+describe('BUILT_IN_ROLES', () => {
+  it('lists the core built-in roles, lowest first, without manager', () => {
+    expect(BUILT_IN_ROLES.map((r) => r.value)).toEqual(['member', 'reader', 'technician', 'admin', 'owner']);
   });
 });
 
 describe('roleOptionsFor', () => {
-  it('offers user and manager for a new user', () => {
-    expect(roleOptionsFor().map((r) => r.value)).toEqual(['user', 'manager']);
-    expect(roleOptionsFor('user').map((r) => r.value)).toEqual(['user', 'manager']);
-  });
-
   it('keeps an existing administrator role so the select shows it', () => {
     expect(roleOptionsFor('admin')).toEqual([
-      { value: 'user', label: 'User' },
-      { value: 'manager', label: 'Manager' },
-      { value: 'admin', label: 'Admin' },
+      { value: 'user', label: 'Member' },
+      { value: 'admin', label: 'Administrator' },
     ]);
-    expect(roleOptionsFor('super_admin').at(-1)).toEqual({ value: 'super_admin', label: 'Super Admin' });
+  });
+});
+
+describe('highestRole', () => {
+  it('picks the highest built-in role held', () => {
+    expect(highestRole(['member', 'reader'])).toBe('reader');
+    expect(highestRole(['member', 'admin', 'technician'])).toBe('admin');
+    expect(highestRole([])).toBe('member');
+    expect(highestRole(null)).toBe('member');
   });
 });
 
 describe('roleBadge', () => {
-  it('shows a manager as Manager, not User', () => {
-    expect(roleBadge('manager')).toEqual({ label: 'Manager', isAdmin: false });
-  });
-
-  it('shows every administrator role as Admin', () => {
-    for (const role of ['admin', 'super_admin', 'platform_owner', 'tenant_admin']) {
-      expect(roleBadge(role)).toEqual({ label: 'Admin', isAdmin: true });
-    }
+  it('shows owners and administrators as Admin', () => {
+    expect(roleBadge('admin')).toEqual({ label: 'Admin', isAdmin: true });
+    expect(roleBadge('owner')).toEqual({ label: 'Admin', isAdmin: true });
   });
 
   it('shows anything else as User', () => {
     expect(roleBadge('user').label).toBe('User');
+    expect(roleBadge('manager').label).toBe('User');
     expect(roleBadge(undefined).label).toBe('User');
   });
 });

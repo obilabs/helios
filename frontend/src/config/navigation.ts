@@ -45,12 +45,19 @@ import {
   MailPlus,
 } from 'lucide-react';
 import { ENTITIES, type EntityName } from './entities';
+import { can, canUseAdminConsole } from '../lib/permissions';
 
 export interface PageDef {
   /** Human title, used by the "not enabled" page. */
   title: string;
   /** Registered feature flag that gates this page. `core.*` flags are always on. */
   flag: string;
+  /**
+   * The permission (or all of the list) a session needs to open the page in
+   * the admin console. A page with a userPath is open to everyone in the
+   * employee view. Admin pages default to admin:full.
+   */
+  permission?: string | readonly string[];
   /** Route in the admin console. */
   adminPath?: string;
   /** Route in the employee view. */
@@ -62,53 +69,53 @@ export interface PageDef {
 export const PAGES = {
   // Core
   'dashboard': { title: 'Home', flag: 'core.dashboard', adminPath: '/admin', userPath: '/', aliases: ['/admin/dashboard', '/home', '/dashboard', '/user/dashboard'] },
-  'users': { title: 'Users', flag: 'core.users', adminPath: '/admin/users', aliases: ['/users'] },
-  'add-user': { title: 'Add user', flag: 'core.users', adminPath: '/add-user' },
-  'settings': { title: 'Settings', flag: 'core.settings', adminPath: '/admin/settings', aliases: ['/settings', '/admin/administrators'] },
+  'users': { title: 'Users', flag: 'core.users', permission: 'people:read', adminPath: '/admin/users', aliases: ['/users'] },
+  'add-user': { title: 'Add user', flag: 'core.users', permission: ['people:write', 'passwords:write'], adminPath: '/add-user' },
+  'settings': { title: 'Settings', flag: 'core.settings', permission: 'settings:read', adminPath: '/admin/settings', aliases: ['/settings', '/admin/administrators'] },
   'my-profile': { title: 'My Profile', flag: 'core.profile', userPath: '/my-profile' },
   'my-account': { title: 'My Account', flag: 'core.profile', userPath: '/my-account' },
 
   // Directory
-  'groups': { title: 'Groups', flag: 'directory.groups', adminPath: '/admin/groups', aliases: ['/groups'] },
-  'orgUnits': { title: 'Org Units', flag: 'directory.org_units', adminPath: '/admin/org-units' },
-  'orgChart': { title: 'Org Chart', flag: 'directory.org_chart', adminPath: '/admin/org-chart', userPath: '/org-chart' },
-  'workspaces': { title: 'Spaces', flag: 'directory.workspaces', adminPath: '/admin/workspaces' },
-  'bulk-operations': { title: 'Bulk Operations', flag: 'directory.bulk_operations', adminPath: '/admin/bulk-operations' },
-  'migration': { title: 'Migration', flag: 'directory.migration', adminPath: '/admin/migration' },
-  'delegations': { title: 'Delegations', flag: 'directory.delegations', adminPath: '/admin/delegations' },
-  'signatures': { title: 'Signatures', flag: 'signatures', adminPath: '/admin/signatures' },
+  'groups': { title: 'Groups', flag: 'directory.groups', permission: 'groups:read', adminPath: '/admin/groups', aliases: ['/groups'] },
+  'orgUnits': { title: 'Org Units', flag: 'directory.org_units', permission: 'organization:read', adminPath: '/admin/org-units' },
+  'orgChart': { title: 'Org Chart', flag: 'directory.org_chart', permission: 'people:read', adminPath: '/admin/org-chart', userPath: '/org-chart' },
+  'workspaces': { title: 'Spaces', flag: 'directory.workspaces', permission: 'groups:read', adminPath: '/admin/workspaces' },
+  'bulk-operations': { title: 'Bulk Operations', flag: 'directory.bulk_operations', permission: 'admin:full', adminPath: '/admin/bulk-operations' },
+  'migration': { title: 'Migration', flag: 'directory.migration', permission: 'admin:full', adminPath: '/admin/migration' },
+  'delegations': { title: 'Delegations', flag: 'directory.delegations', permission: 'mail_delegates:write', adminPath: '/admin/delegations' },
+  'signatures': { title: 'Signatures', flag: 'signatures', permission: 'signatures:read', adminPath: '/admin/signatures' },
 
   // Lifecycle
-  'onboarding-templates': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', adminPath: '/admin/onboarding-templates' },
-  'new-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', adminPath: '/admin/onboarding-templates/new' },
-  'edit-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', adminPath: '/admin/onboarding-templates/edit' },
-  'new-user-onboarding': { title: 'Onboard a user', flag: 'lifecycle.onboarding', adminPath: '/admin/onboarding/new', aliases: ['/new-user-onboarding'] },
-  'offboarding-templates': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', adminPath: '/admin/offboarding-templates' },
-  'new-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', adminPath: '/admin/offboarding-templates/new' },
-  'edit-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', adminPath: '/admin/offboarding-templates/edit' },
-  'user-offboarding': { title: 'Offboard a user', flag: 'lifecycle.offboarding', adminPath: '/admin/offboarding/user', aliases: ['/user-offboarding'] },
-  'scheduled-actions': { title: 'Scheduled Actions', flag: 'automation.scheduled_actions', adminPath: '/admin/scheduled-actions' },
-  'rules-engine': { title: 'Rules Engine', flag: 'automation.rules_engine', adminPath: '/admin/rules-engine' },
-  'requests': { title: 'Requests', flag: 'lifecycle.requests', adminPath: '/admin/requests' },
-  'tasks': { title: 'My Tasks', flag: 'lifecycle.tasks', adminPath: '/admin/tasks', userPath: '/my-tasks' },
-  'training': { title: 'Training', flag: 'lifecycle.training', adminPath: '/admin/training' },
+  'onboarding-templates': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'lifecycle:read', adminPath: '/admin/onboarding-templates' },
+  'new-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'lifecycle:write', adminPath: '/admin/onboarding-templates/new' },
+  'edit-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'lifecycle:write', adminPath: '/admin/onboarding-templates/edit' },
+  'new-user-onboarding': { title: 'Onboard a user', flag: 'lifecycle.onboarding', permission: ['lifecycle:write', 'people:write', 'passwords:write'], adminPath: '/admin/onboarding/new', aliases: ['/new-user-onboarding'] },
+  'offboarding-templates': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'lifecycle:read', adminPath: '/admin/offboarding-templates' },
+  'new-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'lifecycle:write', adminPath: '/admin/offboarding-templates/new' },
+  'edit-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'lifecycle:write', adminPath: '/admin/offboarding-templates/edit' },
+  'user-offboarding': { title: 'Offboard a user', flag: 'lifecycle.offboarding', permission: 'people:offboard', adminPath: '/admin/offboarding/user', aliases: ['/user-offboarding'] },
+  'scheduled-actions': { title: 'Scheduled Actions', flag: 'automation.scheduled_actions', permission: 'lifecycle:read', adminPath: '/admin/scheduled-actions' },
+  'rules-engine': { title: 'Rules Engine', flag: 'automation.rules_engine', permission: 'admin:full', adminPath: '/admin/rules-engine' },
+  'requests': { title: 'Requests', flag: 'lifecycle.requests', permission: 'lifecycle:read', adminPath: '/admin/requests' },
+  'tasks': { title: 'My Tasks', flag: 'lifecycle.tasks', permission: 'lifecycle:read', adminPath: '/admin/tasks', userPath: '/my-tasks' },
+  'training': { title: 'Training', flag: 'lifecycle.training', permission: 'admin:full', adminPath: '/admin/training' },
 
   // Security
-  'security-events': { title: 'Security events', flag: 'security.events', adminPath: '/admin/security-events' },
-  'oauth-apps': { title: 'OAuth apps', flag: 'security.oauth_apps', adminPath: '/admin/security/oauth-apps' },
-  'external-sharing': { title: 'External sharing', flag: 'security.external_sharing', adminPath: '/admin/external-sharing' },
-  'audit-logs': { title: 'Audit log', flag: 'security.audit_log', adminPath: '/admin/audit-logs' },
-  'email-security': { title: 'Mail Search', flag: 'security.mail_search', adminPath: '/admin/email-security' },
-  'licenses': { title: 'Licenses', flag: 'security.licenses', adminPath: '/admin/licenses' },
+  'security-events': { title: 'Security events', flag: 'security.events', permission: 'security:read', adminPath: '/admin/security-events' },
+  'oauth-apps': { title: 'OAuth apps', flag: 'security.oauth_apps', permission: 'security:read', adminPath: '/admin/security/oauth-apps' },
+  'external-sharing': { title: 'External sharing', flag: 'security.external_sharing', permission: 'security:read', adminPath: '/admin/external-sharing' },
+  'audit-logs': { title: 'Audit log', flag: 'security.audit_log', permission: 'audit:read', adminPath: '/admin/audit-logs' },
+  'email-security': { title: 'Mail Search', flag: 'security.mail_search', permission: 'mail_messages:read', adminPath: '/admin/email-security' },
+  'licenses': { title: 'Licenses', flag: 'security.licenses', permission: 'platform_licenses:read', adminPath: '/admin/licenses' },
 
   // Insights & media
-  'hr-dashboard': { title: 'HR Dashboard', flag: 'insights.hr_dashboard', adminPath: '/admin/hr-dashboard' },
-  'manager-dashboard': { title: 'Manager Dashboard', flag: 'insights.manager_dashboard', adminPath: '/admin/manager-dashboard', userPath: '/manager' },
-  'lifecycle-analytics': { title: 'Analytics', flag: 'insights.lifecycle_analytics', adminPath: '/admin/lifecycle-analytics' },
-  'media-files': { title: 'Media Files', flag: 'media.files', adminPath: '/admin/media-files' },
+  'hr-dashboard': { title: 'HR Dashboard', flag: 'insights.hr_dashboard', permission: 'lifecycle:read', adminPath: '/admin/hr-dashboard' },
+  'manager-dashboard': { title: 'Manager Dashboard', flag: 'insights.manager_dashboard', permission: 'lifecycle:read', adminPath: '/admin/manager-dashboard', userPath: '/manager' },
+  'lifecycle-analytics': { title: 'Analytics', flag: 'insights.lifecycle_analytics', permission: 'lifecycle:read', adminPath: '/admin/lifecycle-analytics' },
+  'media-files': { title: 'Media Files', flag: 'media.files', permission: 'signatures:read', adminPath: '/admin/media-files' },
 
   // Platform
-  'console': { title: 'Developer Console', flag: 'developer.tools', adminPath: '/admin/console' },
+  'console': { title: 'Developer Console', flag: 'developer.tools', permission: 'admin:full', adminPath: '/admin/console' },
 
   // Employee view
   'people': { title: 'People', flag: 'employee_view', userPath: '/people' },
@@ -167,15 +174,22 @@ export function adminPathForShortPath(pathname: string): string | null {
 }
 
 /**
- * Who may open a page. A page with an employee-view path is for everyone; a page
- * with only an admin path is for administrators. The server refuses admin data
- * either way, but until 2026-12-01 a non-administrator could open any admin
- * screen by address (Change Password even took them to admin Settings).
+ * Who may open a page: a page with an employee-view path is for everyone; an
+ * admin page needs its permission (admin:full when it names none). The server
+ * refuses the data either way; this keeps people off screens they cannot use.
  */
-export function canOpenPage(page: string, isAdmin: boolean): boolean {
-  const def = getPageDef(page);
+export function canOpenPage(page: string, permissions: readonly string[] | undefined | null): boolean {
+  const def: PageDef | undefined = getPageDef(page);
   if (!def) return false;
-  return isAdmin || !!def.userPath;
+  if (def.userPath) return true;
+  return can(permissions, def.permission ?? 'admin:full');
+}
+
+/** Whether the page is open in the admin console (ignores the employee view). */
+export function canOpenAdminPage(page: string, permissions: readonly string[] | undefined | null): boolean {
+  const def: PageDef | undefined = getPageDef(page);
+  if (!def || !def.adminPath) return false;
+  return can(permissions, def.permission ?? 'admin:full');
 }
 
 /** Where to send the browser for a page, preferring the current view's route. */
@@ -191,12 +205,12 @@ export function getPathForPage(page: string, view: 'admin' | 'user'): string | u
  * on /login, which no page matches, so everyone landed on "Page Not Found"
  * (found on a real tenant, 2026-12-01); send them home instead.
  */
-export function pathAfterSignIn(pathname: string, isAdmin: boolean): string | null {
+export function pathAfterSignIn(pathname: string, permissions: readonly string[] | undefined | null): string | null {
   const page = getPageFromPath(pathname);
   // A deep link is kept only when this person may open it: an employee who
   // signs in at an admin address goes home, not to a refusal.
-  if (pathname !== '/login' && page !== NOT_FOUND_PAGE && canOpenPage(page, isAdmin)) return null;
-  return getPathForPage('dashboard', isAdmin ? 'admin' : 'user') ?? '/';
+  if (pathname !== '/login' && page !== NOT_FOUND_PAGE && canOpenPage(page, permissions)) return null;
+  return getPathForPage('dashboard', canUseAdminConsole(permissions) ? 'admin' : 'user') ?? '/';
 }
 
 export interface NavItemDef {

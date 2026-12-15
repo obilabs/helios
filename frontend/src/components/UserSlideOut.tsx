@@ -17,6 +17,8 @@ import { changedProfileFields, managerDisplay, managerLabel, managerOptions } fr
 import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
 import { restoreNotice } from '../lib/restoreNotice';
 import { errorText } from '../lib/errorText';
+import { usePermissions } from '../contexts/PermissionsContext';
+import { BUILT_IN_ROLES, highestRole } from '../lib/userRoles';
 
 interface User {
   id: string;
@@ -26,6 +28,8 @@ interface User {
   firstName: string;
   lastName: string;
   role: string;
+  /** The account's role names (lib/userRoles.ts). */
+  roleNames?: string[] | null;
   isActive: boolean;
   platforms: string[];
   lastLogin?: string;
@@ -99,6 +103,30 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const [resetLoading, setResetLoading] = useState(false);
   const [isCreatingInGoogle, setIsCreatingInGoogle] = useState(false);
   const { showSuccess, showError, showWarning } = useToast();
+  // The screens offer only what the session's permissions allow; the server
+  // also applies the target rule (owners and admins) to every change.
+  const { can, roleNames: sessionRoles } = usePermissions();
+  const currentRole = highestRole(user.roleNames);
+  const [roleSaving, setRoleSaving] = useState(false);
+  const changeRole = async (role: string) => {
+    if (role === currentRole) return;
+    setRoleSaving(true);
+    try {
+      const response = await authFetch(`/api/v1/organization/users/${user.id}/role`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) throw new Error(errorText(data.error, 'The role was not changed'));
+      showSuccess('Role changed');
+      onUserUpdated?.();
+    } catch (e: any) {
+      showError(e.message);
+    } finally {
+      setRoleSaving(false);
+    }
+  };
 
   // Dropdown data for edit mode
   const [availableManagers, setAvailableManagers] = useState<any[]>([]);
@@ -923,7 +951,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     { id: 'platforms', label: 'Connections', icon: <Link2 size={16} /> },
     { id: 'activity', label: 'Activity', icon: <BarChart3 size={16} /> },
     { id: 'settings', label: 'Settings', icon: <Settings size={16} /> },
-    { id: 'danger', label: 'Danger Zone', icon: <Trash2 size={16} /> }
+    ...(can('people:delete') ? [{ id: 'danger' as TabType, label: 'Danger Zone', icon: <Trash2 size={16} /> }] : []),
   ];
 
   return (
@@ -974,7 +1002,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
             <div className="tab-content">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3>User Information</h3>
-                {!isEditing ? (
+                {!can('people:write') ? null : !isEditing ? (
                   <button
                     onClick={() => setIsEditing(true)}
                     style={{
@@ -1054,22 +1082,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 </div>
                 <div className="info-item">
                   <label>Role</label>
-                  {isEditing ? (
-                    <select
-                      value={editedUser.role}
-                      onChange={(e) => setEditedUser({ ...editedUser, role: e.target.value })}
-                    >
-                      <option value="admin">Admin</option>
-                      <option value="manager">Manager</option>
-                      <option value="user">User</option>
-                    </select>
-                  ) : (
-                    <div>
-                      <span className={`role-badge role-${user.role}`}>
-                        {user.role}
-                      </span>
-                    </div>
-                  )}
+                  <div>
+                    <span className={`role-badge role-${currentRole}`}>
+                      {BUILT_IN_ROLES.find((r) => r.value === currentRole)?.label ?? currentRole}
+                    </span>
+                  </div>
                 </div>
                 <div className="info-item">
                   <label>Status</label>
@@ -2086,21 +2103,26 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
               <div className="settings-section">
                 <h4>Role Management</h4>
                 <div className="setting-item">
-                  <label>User Role</label>
+                  <label htmlFor="user-role-select">User Role</label>
                   <select
-                    value={user.role}
+                    id="user-role-select"
+                    value={currentRole}
                     className="form-select"
-                    disabled
+                    disabled={!can('roles:write') || roleSaving || user.status === 'deleted'}
+                    onChange={(e) => changeRole(e.target.value)}
                   >
-                    <option value="user">User</option>
-                    <option value="manager">Manager</option>
-                    <option value="admin">Admin</option>
+                    {BUILT_IN_ROLES
+                      .filter((r) => r.value !== 'owner' || sessionRoles.includes('owner') || currentRole === 'owner')
+                      .map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                   </select>
-                  <p className="setting-hint">Administrator access is granted in Settings &gt; Roles &amp; Admins.</p>
+                  <p className="setting-hint">
+                    {BUILT_IN_ROLES.find((r) => r.value === currentRole)?.description}
+                    {!can('roles:write') && ' Your role cannot change roles.'}
+                  </p>
                 </div>
               </div>
 
-              <div className="settings-section">
+              {can('passwords:write') && <div className="settings-section">
                 <h4>Password</h4>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
                   <button
@@ -2172,7 +2194,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 {user.status === 'deleted' && (
                   <p className="setting-hint">Cannot reset password for deleted users</p>
                 )}
-              </div>
+              </div>}
             </div>
           )}
 

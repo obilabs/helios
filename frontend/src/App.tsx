@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { reconcileStoredCopies, capabilitiesFromSession, type SessionUserLike } from './lib/sessionCopies';
+import { PermissionsProvider } from './contexts/PermissionsContext';
+import { can, canUseAdminConsole } from './lib/permissions';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
 import { GROUPS_LIST_PATH } from './config/apiPaths';
@@ -751,6 +753,8 @@ function AppContent() {
               // Set user state
               setCurrentUser({
                 ...autoLogin.user,
+                // The person who set Helios up is its owner (admin:full).
+                permissions: ['admin:full'],
                 organizationId: autoLogin.organization.id
               });
 
@@ -814,10 +818,7 @@ function AppContent() {
           // Set user capabilities for view switching
           // Use access flags from API if available, otherwise derive from role
           const user = loginData.data.user;
-          setCapabilities({
-            isAdmin: user.isAdmin ?? (user.role === 'admin' || user.role === 'super_admin'),
-            isEmployee: user.isEmployee ?? true, // Default to true if not specified
-          });
+          setCapabilities(capabilitiesFromSession(user));
 
           // Use organization info from login response (backend now includes it)
           // The sign-in page sends only the id, so the header said "Organization"
@@ -834,10 +835,7 @@ function AppContent() {
           // Refresh labels and feature flags now that we have a token (before showing dashboard!)
           Promise.all([refreshLabels(), refreshFeatureFlags()]).then(async () => {
             setStep('dashboard');
-            const home = pathAfterSignIn(
-              window.location.pathname,
-              user.isAdmin ?? (user.role === 'admin' || user.role === 'super_admin')
-            );
+            const home = pathAfterSignIn(window.location.pathname, user.permissions);
             if (home) navigate(home, { replace: true });
 
             // Fetch organization stats and user preferences after dashboard shown
@@ -858,12 +856,12 @@ function AppContent() {
   // Every page is tied to a feature flag (config/navigation.ts). A page whose
   // flag is off is unreachable by URL as well as by navigation.
   const pageDef = getPageDef(currentPage);
-  const isAdminUser = currentUser?.role === 'admin' || currentUser?.isAdmin === true;
+  const isAdminUser = canUseAdminConsole(currentUser?.permissions);
   const pageState: 'ok' | 'loading' | 'disabled' | 'not-found' | 'forbidden' = !pageDef
     ? 'not-found'
     : !isEnabled(pageDef.flag)
       ? (flagsLoading ? 'loading' : 'disabled')
-      : !canOpenPage(currentPage, isAdminUser)
+      : !canOpenPage(currentPage, currentUser?.permissions)
         ? 'forbidden'
         : 'ok';
   const setupComplete = isSetupComplete(!!stats?.google?.connected, !!stats?.google?.lastSync);
@@ -880,6 +878,7 @@ function AppContent() {
   }
 
   return (
+    <PermissionsProvider permissions={currentUser?.permissions} roleNames={currentUser?.roleNames}>
     <div className="app">
       <ChangePasswordModal
         open={passwordChangeRequired}
@@ -901,11 +900,11 @@ function AppContent() {
             {mobileNavOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
           <a
-            href={config?.logoClickUrl || (currentUser?.isAdmin ? '/admin/dashboard' : '/user/dashboard')}
+            href={config?.logoClickUrl || (isAdminUser ? '/admin/dashboard' : '/user/dashboard')}
             className="org-branding-link"
             onClick={(e) => {
               // If it's an internal link, use navigation instead of full page load
-              const defaultUrl = currentUser?.isAdmin ? '/admin/dashboard' : '/user/dashboard';
+              const defaultUrl = isAdminUser ? '/admin/dashboard' : '/user/dashboard';
               const url = config?.logoClickUrl || defaultUrl;
               if (url.startsWith('/')) {
                 e.preventDefault();
@@ -1014,7 +1013,7 @@ function AppContent() {
           {employeeViewEnabled && <ViewSwitcher />}
           {/* Sync stamps sit with the status cluster, not between the search box
               and the console switcher, where a pill reads as a control. */}
-          <SyncStatusIndicator isAdmin={currentUser?.role === 'admin'} />
+          <SyncStatusIndicator isAdmin={can(currentUser?.permissions, 'sync:write')} />
           <div className="welcome-stats">
             <span className="welcome-text">Welcome, {currentUser?.firstName || 'User'}!</span>
           </div>
@@ -1844,6 +1843,7 @@ function AppContent() {
         }}
       />
     </div>
+    </PermissionsProvider>
   );
 }
 

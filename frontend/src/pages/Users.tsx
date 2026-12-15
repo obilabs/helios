@@ -15,6 +15,7 @@ import { ENTITIES } from '../config/entities';
 import { authFetch } from '../config/api';
 import './Users.css';
 import { useToast } from '../contexts/ToastContext';
+import { usePermissions } from '../contexts/PermissionsContext';
 
 interface UsersProps {
   organizationId: string;
@@ -28,6 +29,10 @@ type StatusFilter = 'all' | 'active' | 'pending' | 'suspended' | 'expired' | 'de
 type PlatformFilter = 'all' | 'local' | 'google_workspace' | 'microsoft_365';
 
 export function Users({ organizationId, onNavigate }: UsersProps) {
+  // Adding a person sets their first password; the list shows only what the
+  // session's permissions allow (the server checks every request too).
+  const { can } = usePermissions();
+  const canAdd = can(['people:write', 'passwords:write']);
   const { showError } = useToast();
   const queryClient = useQueryClient();
   // Get dynamic labels from context (allows customization like "People" instead of "Users")
@@ -291,7 +296,7 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
             To add a member of staff, use the {userLabels.plural} tab.
           </p>
         )}
-        <div className="add-user-dropdown" ref={addDropdownRef} style={activeTab !== 'staff' ? { display: 'none' } : undefined}>
+        <div className="add-user-dropdown" ref={addDropdownRef} style={activeTab !== 'staff' || !canAdd ? { display: 'none' } : undefined}>
           <button
             className="btn-add-user-primary"
             onClick={() => setShowAddDropdown(!showAddDropdown)}
@@ -362,7 +367,7 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
               onFiltersChange={setAdvancedFilters}
               currentFilters={advancedFilters}
               departments={departments}
-              roles={['admin', 'manager', 'user']}
+              roles={['admin', 'user']}
             />
           </div>
 

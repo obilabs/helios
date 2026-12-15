@@ -57,6 +57,10 @@ export interface HeliosUser {
   defaultView?: 'admin' | 'user';
   isActive?: boolean;
   department?: string;
+  /** The session's permissions (core names); the screens show only what these allow. */
+  permissions?: string[];
+  /** The account's role names (owner, admin, technician, reader, member, or custom). */
+  roleNames?: string[];
 }
 
 /**
@@ -107,6 +111,8 @@ export async function getSession(): Promise<HeliosSession | null> {
         defaultView: user.defaultView,
         isActive: user.isActive,
         department: user.department,
+        permissions: Array.isArray(user.permissions) ? user.permissions : [],
+        roleNames: Array.isArray(user.roleNames) ? user.roleNames : [],
       },
     };
   } catch (error) {
