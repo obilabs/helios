@@ -217,7 +217,7 @@ function AddGroupMembers() {
 - ✅ Click outside to close
 - ✅ Loading states
 - ✅ Empty state handling
-- ✅ Fetches from `/api/users` endpoint
+- ✅ Fetches from `/api/v1/users` endpoint
 
 ---
 

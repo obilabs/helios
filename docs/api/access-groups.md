@@ -4,7 +4,7 @@ This document describes the Access Groups API endpoints for managing groups, mem
 
 ## Base URL
 
-All endpoints are prefixed with `/api/organization/access-groups`
+All endpoints are prefixed with `/api/v1/organization/access-groups`
 
 ## Authentication
 
@@ -20,7 +20,7 @@ Authorization: Bearer <token>
 List all access groups for the organization.
 
 ```
-GET /api/organization/access-groups
+GET /api/v1/organization/access-groups
 ```
 
 **Response:**
@@ -54,7 +54,7 @@ GET /api/organization/access-groups
 Get detailed information about a specific group including its members.
 
 ```
-GET /api/organization/access-groups/:id
+GET /api/v1/organization/access-groups/:id
 ```
 
 **Parameters:**
@@ -104,7 +104,7 @@ GET /api/organization/access-groups/:id
 Create a new manual access group.
 
 ```
-POST /api/organization/access-groups
+POST /api/v1/organization/access-groups
 ```
 
 **Request Body:**
@@ -147,7 +147,7 @@ POST /api/organization/access-groups
 Update an existing access group.
 
 ```
-PUT /api/organization/access-groups/:id
+PUT /api/v1/organization/access-groups/:id
 ```
 
 **Parameters:**
@@ -187,7 +187,7 @@ All fields are optional. Only provided fields will be updated.
 Delete (archive) an access group. This is a soft delete.
 
 ```
-DELETE /api/organization/access-groups/:id
+DELETE /api/v1/organization/access-groups/:id
 ```
 
 **Parameters:**
@@ -212,7 +212,7 @@ DELETE /api/organization/access-groups/:id
 Add a user to an access group.
 
 ```
-POST /api/organization/access-groups/:id/members
+POST /api/v1/organization/access-groups/:id/members
 ```
 
 **Parameters:**
@@ -250,7 +250,7 @@ POST /api/organization/access-groups/:id/members
 Remove a user from an access group.
 
 ```
-DELETE /api/organization/access-groups/:id/members/:userId
+DELETE /api/v1/organization/access-groups/:id/members/:userId
 ```
 
 **Parameters:**
@@ -280,7 +280,7 @@ Dynamic groups automatically include users based on rules. Rules evaluate user a
 Get all rules for a dynamic group.
 
 ```
-GET /api/organization/access-groups/:id/rules
+GET /api/v1/organization/access-groups/:id/rules
 ```
 
 **Parameters:**
@@ -322,7 +322,7 @@ GET /api/organization/access-groups/:id/rules
 Add a new rule to a dynamic group.
 
 ```
-POST /api/organization/access-groups/:id/rules
+POST /api/v1/organization/access-groups/:id/rules
 ```
 
 **Parameters:**
@@ -376,7 +376,7 @@ POST /api/organization/access-groups/:id/rules
 Update an existing rule.
 
 ```
-PUT /api/organization/access-groups/:id/rules/:ruleId
+PUT /api/v1/organization/access-groups/:id/rules/:ruleId
 ```
 
 **Parameters:**
@@ -419,7 +419,7 @@ All fields are optional. Only provided fields will be updated.
 Delete a rule from a group.
 
 ```
-DELETE /api/organization/access-groups/:id/rules/:ruleId
+DELETE /api/v1/organization/access-groups/:id/rules/:ruleId
 ```
 
 **Parameters:**
@@ -443,7 +443,7 @@ DELETE /api/organization/access-groups/:id/rules/:ruleId
 Evaluate the current rules and see which users would match without applying changes.
 
 ```
-POST /api/organization/access-groups/:id/evaluate
+POST /api/v1/organization/access-groups/:id/evaluate
 ```
 
 **Parameters:**
@@ -493,7 +493,7 @@ POST /api/organization/access-groups/:id/evaluate
 Apply the current rules and update group membership.
 
 ```
-POST /api/organization/access-groups/:id/apply-rules
+POST /api/v1/organization/access-groups/:id/apply-rules
 ```
 
 **Parameters:**
@@ -523,7 +523,7 @@ POST /api/organization/access-groups/:id/apply-rules
 Change a group between static and dynamic membership.
 
 ```
-PUT /api/organization/access-groups/:id/membership-type
+PUT /api/v1/organization/access-groups/:id/membership-type
 ```
 
 **Parameters:**
@@ -568,7 +568,7 @@ changes is recorded in the audit log.
 Synchronize group members between Helios and Google Workspace.
 
 ```
-POST /api/organization/access-groups/:id/sync/google
+POST /api/v1/organization/access-groups/:id/sync/google
 ```
 
 **Parameters:**
@@ -631,7 +631,7 @@ POST /api/organization/access-groups/:id/sync/google
 Get the current sync status for a group.
 
 ```
-GET /api/organization/access-groups/:id/sync/status
+GET /api/v1/organization/access-groups/:id/sync/status
 ```
 
 **Parameters:**

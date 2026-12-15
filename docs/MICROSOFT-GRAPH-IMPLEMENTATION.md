@@ -361,7 +361,7 @@ export default microsoftGraphProxyRouter;
 ```typescript
 // Microsoft Graph Transparent Proxy
 import microsoftGraphProxyRouter from './middleware/microsoft-graph-proxy';
-app.use('/api/microsoft', microsoftGraphProxyRouter);
+app.use('/api/v1/microsoft', microsoftGraphProxyRouter);
 ```
 
 ### 3. Update Developer Console CLI
@@ -377,7 +377,7 @@ Add Microsoft 365 commands to the command processor:
 else if (cmd === 'helios' && args[0] === 'm365' && args[1] === 'users' && args[2] === 'list') {
   addOutput('Fetching Microsoft 365 users...');
   try {
-    const response = await fetch(`${API_BASE_URL}/api/microsoft/v1.0/users?$select=id,userPrincipalName,displayName,mail,department,jobTitle,accountEnabled`, {
+    const response = await fetch(`${API_BASE_URL}/api/v1/microsoft/v1.0/users?$select=id,userPrincipalName,displayName,mail,department,jobTitle,accountEnabled`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
     const data = await response.json();
@@ -411,7 +411,7 @@ else if (cmd === 'helios' && args[0] === 'm365' && args[1] === 'users' && args[2
 
   addOutput(`Fetching user ${upn}...`);
   try {
-    const response = await fetch(`${API_BASE_URL}/api/microsoft/v1.0/users/${upn}`, {
+    const response = await fetch(`${API_BASE_URL}/api/v1/microsoft/v1.0/users/${upn}`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
     const data = await response.json();
@@ -430,7 +430,7 @@ else if (cmd === 'helios' && args[0] === 'm365' && args[1] === 'users' && args[2
 else if (cmd === 'helios' && args[0] === 'm365' && args[1] === 'groups' && args[2] === 'list') {
   addOutput('Fetching Microsoft 365 groups...');
   try {
-    const response = await fetch(`${API_BASE_URL}/api/microsoft/v1.0/groups?$select=id,displayName,mail,description,groupTypes`, {
+    const response = await fetch(`${API_BASE_URL}/api/v1/microsoft/v1.0/groups?$select=id,displayName,mail,description,groupTypes`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
     const data = await response.json();

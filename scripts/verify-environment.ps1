@@ -103,7 +103,7 @@ try {
 # Check 5: Setup status
 Write-Host "`n[5/6] Checking organization setup status..." -ForegroundColor Yellow
 try {
-    $response = Invoke-WebRequest -Uri "http://localhost:3001/api/organization/setup/status" -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+    $response = Invoke-WebRequest -Uri "http://localhost:3001/api/v1/organization/setup/status" -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
     $data = $response.Content | ConvertFrom-Json
 
     if ($data.success -and $data.data.isSetupComplete) {

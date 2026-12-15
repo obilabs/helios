@@ -132,7 +132,7 @@ docker-compose logs frontend --tail 20
 curl http://localhost:3001/health
 
 # Test setup status
-curl http://localhost:3001/api/organization/setup/status
+curl http://localhost:3001/api/v1/organization/setup/status
 
 # Expected: {"success":true,"data":{"isSetupComplete":true,...}}
 
@@ -211,7 +211,7 @@ test.beforeAll(async () => {
 **Diagnosis:**
 ```bash
 # 1. Check setup status API
-curl http://localhost:3001/api/organization/setup/status
+curl http://localhost:3001/api/v1/organization/setup/status
 
 # Should return: "isSetupComplete": true
 
@@ -414,13 +414,13 @@ await bash('npx playwright test');
 // ❌ NEVER do this:
 await bash('cd backend && npm run dev'); // Start local server
 await edit('backend/src/routes/foo.ts', ...); // Edit
-await bash('curl http://localhost:3001/api/foo'); // Test
+await bash('curl http://localhost:3001/api/v1/foo'); // Test
 
 // ✅ ALWAYS do this:
 await edit('backend/src/routes/foo.ts', ...); // Edit
 await bash('docker-compose restart backend'); // Restart Docker service
 await bash('docker-compose logs backend --tail 20'); // Check for errors
-await bash('curl http://localhost:3001/api/foo'); // Test
+await bash('curl http://localhost:3001/api/v1/foo'); // Test
 ```
 
 ### When Debugging Issues

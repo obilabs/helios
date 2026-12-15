@@ -5,7 +5,7 @@ This document describes the REST API endpoints for the Bulk Operations feature.
 ## Base URL
 
 ```
-/api/bulk
+/api/v1/bulk
 ```
 
 ## Authentication
@@ -23,7 +23,7 @@ Authorization: Bearer <jwt_token>
 Upload a CSV file and validate its contents.
 
 ```http
-POST /api/bulk/upload
+POST /api/v1/bulk/upload
 Content-Type: multipart/form-data
 ```
 
@@ -85,7 +85,7 @@ Content-Type: multipart/form-data
 Get a preview of what will change when the operation runs.
 
 ```http
-POST /api/bulk/preview
+POST /api/v1/bulk/preview
 Content-Type: application/json
 ```
 
@@ -133,7 +133,7 @@ Content-Type: application/json
 Start a bulk operation.
 
 ```http
-POST /api/bulk/execute
+POST /api/v1/bulk/execute
 Content-Type: application/json
 ```
 
@@ -171,7 +171,7 @@ Content-Type: application/json
 Check the status of a running or completed operation.
 
 ```http
-GET /api/bulk/status/:operationId
+GET /api/v1/bulk/status/:operationId
 ```
 
 **Response (200 OK):**
@@ -207,7 +207,7 @@ GET /api/bulk/status/:operationId
 List recent bulk operations for the organization.
 
 ```http
-GET /api/bulk/history?limit=10
+GET /api/v1/bulk/history?limit=10
 ```
 
 **Query Parameters:**
@@ -244,7 +244,7 @@ GET /api/bulk/history?limit=10
 Download a CSV template for a specific operation type.
 
 ```http
-GET /api/bulk/template/:operationType
+GET /api/v1/bulk/template/:operationType
 ```
 
 **Response (200 OK):**
@@ -265,7 +265,7 @@ Content-Disposition: attachment; filename="user_update_template.csv"
 Get all saved templates.
 
 ```http
-GET /api/bulk/templates
+GET /api/v1/bulk/templates
 ```
 
 **Response (200 OK):**
@@ -293,7 +293,7 @@ GET /api/bulk/templates
 Save a new template.
 
 ```http
-POST /api/bulk/templates
+POST /api/v1/bulk/templates
 Content-Type: application/json
 ```
 
@@ -338,7 +338,7 @@ Content-Type: application/json
 Get a single template by ID.
 
 ```http
-GET /api/bulk/templates/:templateId
+GET /api/v1/bulk/templates/:templateId
 ```
 
 **Response (200 OK):**
@@ -372,7 +372,7 @@ GET /api/bulk/templates/:templateId
 Delete a saved template.
 
 ```http
-DELETE /api/bulk/templates/:templateId
+DELETE /api/v1/bulk/templates/:templateId
 ```
 
 **Response (200 OK):**
@@ -393,7 +393,7 @@ DELETE /api/bulk/templates/:templateId
 Export users to CSV format.
 
 ```http
-GET /api/export/users?format=csv
+GET /api/v1/export/users?format=csv
 ```
 
 **Query Parameters:**
@@ -420,7 +420,7 @@ Content-Disposition: attachment; filename="users_export.csv"
 Export groups to CSV format.
 
 ```http
-GET /api/export/groups?format=csv
+GET /api/v1/export/groups?format=csv
 ```
 
 **Response (200 OK):**
@@ -577,10 +577,10 @@ All endpoints may return error responses:
 
 | Endpoint | Rate Limit |
 |----------|------------|
-| POST /api/bulk/upload | 10 requests/minute |
-| POST /api/bulk/execute | 5 requests/minute |
-| GET /api/bulk/status | 60 requests/minute |
-| GET /api/bulk/history | 30 requests/minute |
+| POST /api/v1/bulk/upload | 10 requests/minute |
+| POST /api/v1/bulk/execute | 5 requests/minute |
+| GET /api/v1/bulk/status | 60 requests/minute |
+| GET /api/v1/bulk/history | 30 requests/minute |
 
 ---
 

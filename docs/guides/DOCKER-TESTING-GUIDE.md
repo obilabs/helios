@@ -72,10 +72,10 @@ docker-compose ps
 ### Step 4: Test Swagger UI
 ```bash
 # Open browser
-http://localhost:3001/api/docs
+http://localhost:3001/api/v1/docs
 
 # Or curl
-curl http://localhost:3001/api/docs
+curl http://localhost:3001/api/v1/docs
 ```
 
 ### Step 5: Test Transparent Proxy
@@ -84,7 +84,7 @@ curl http://localhost:3001/api/docs
 # Login → Browser console → localStorage.getItem('helios_token')
 
 # Test proxy
-curl http://localhost:3001/api/google/admin/directory/v1/users?maxResults=5 \
+curl http://localhost:3001/api/v1/google/admin/directory/v1/users?maxResults=5 \
   -H "Authorization: Bearer YOUR_TOKEN"
 ```
 

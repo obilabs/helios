@@ -43,11 +43,11 @@ Write-Host ""
 # Step 3: Test transparent proxy - List Users
 Write-Host "Step 3: Test Transparent Proxy - List Google Workspace Users" -ForegroundColor Yellow
 Write-Host "------------------------------------------------------------"
-Write-Host "Calling: GET /api/google/admin/directory/v1/users?maxResults=5"
+Write-Host "Calling: GET /api/v1/google/admin/directory/v1/users?maxResults=5"
 Write-Host ""
 
 try {
-    $UsersResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/google/admin/directory/v1/users?maxResults=5" -WebSession $HeliosSession
+    $UsersResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/v1/google/admin/directory/v1/users?maxResults=5" -WebSession $HeliosSession
 
     Write-Host "✅ SUCCESS - Proxy returned Google Workspace data!" -ForegroundColor Green
 
@@ -75,11 +75,11 @@ try {
 # Step 4: Test proxy - Get specific user
 Write-Host "Step 4: Test Proxy - Get Specific User" -ForegroundColor Yellow
 Write-Host "------------------------------------------------------------"
-Write-Host "Calling: GET /api/google/admin/directory/v1/users/$LoginEmail"
+Write-Host "Calling: GET /api/v1/google/admin/directory/v1/users/$LoginEmail"
 Write-Host ""
 
 try {
-    $UserResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/google/admin/directory/v1/users/$LoginEmail" -WebSession $HeliosSession
+    $UserResponse = Invoke-RestMethod -Uri "$HELIOS_API/api/v1/google/admin/directory/v1/users/$LoginEmail" -WebSession $HeliosSession
 
     Write-Host "✅ SUCCESS - Got user details!" -ForegroundColor Green
     Write-Host "Email: $($UserResponse.primaryEmail)" -ForegroundColor Gray
@@ -103,7 +103,7 @@ Write-Host ""
 Write-Host "📋 Next Steps:" -ForegroundColor Yellow
 Write-Host ""
 Write-Host "1. Check Swagger UI in browser:" -ForegroundColor White
-Write-Host "   http://localhost:3001/api/docs" -ForegroundColor Cyan
+Write-Host "   http://localhost:3001/api/v1/docs" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "2. Check audit logs in database:" -ForegroundColor White
 Write-Host '   docker exec helios_postgres psql -U postgres -d helios -c "SELECT action, actor_type, outcome, created_at FROM audit_logs WHERE action LIKE '"'"'google_api.%'"'"' ORDER BY chain_seq DESC LIMIT 5;"' -ForegroundColor Cyan

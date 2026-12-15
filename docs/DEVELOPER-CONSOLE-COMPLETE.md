@@ -84,14 +84,14 @@ The Helios Developer Console provides a full-featured command-line interface for
 ### 3. Backend Integration
 
 #### **Transparent Proxy Usage**
-All write operations use the transparent proxy (`/api/google/*`) which provides:
+All write operations use the transparent proxy (`/api/v1/google/*`) which provides:
 - ✅ Full audit logging
 - ✅ Actor attribution
 - ✅ Automatic database sync
 - ✅ Access to ALL Google Workspace APIs
 
 #### **Helper Endpoints**
-List operations use helper endpoints (`/api/google-workspace/*`) for:
+List operations use helper endpoints (`/api/v1/google-workspace/*`) for:
 - ✅ Cached data (faster performance)
 - ✅ Helios-specific stats
 - ✅ Manual sync triggers
@@ -150,7 +150,7 @@ Response → Format → Display in Console
 ```
 CLI Command
     ↓
-/api/google/admin/directory/v1/users
+/api/v1/google/admin/directory/v1/users
     ↓
 Transparent Proxy Middleware
     ├─ Authenticate (JWT/API Key)
@@ -235,16 +235,16 @@ helios gw sync all
 
 ```bash
 # Get user via transparent proxy
-helios api GET /api/google/admin/directory/v1/users/john@company.com
+helios api GET /api/v1/google/admin/directory/v1/users/john@company.com
 
 # Create calendar resource
-helios api POST /api/google/admin/directory/v1/customer/my_customer/resources/calendars '{"resourceId":"conf-room-1","resourceName":"Conference Room 1"}'
+helios api POST /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars '{"resourceId":"conf-room-1","resourceName":"Conference Room 1"}'
 
 # List Chrome devices
-helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/chromeos
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/chromeos
 
 # Any Google Workspace API!
-helios api GET /api/google/<any-google-api-path>
+helios api GET /api/v1/google/<any-google-api-path>
 ```
 
 ---

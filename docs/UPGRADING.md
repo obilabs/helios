@@ -143,6 +143,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **One API path: `/api/v1`.** Every route was served twice, at `/api/...` and
+  at `/api/v1/...`; the unversioned copy is gone and answers 404. Only the
+  sign-in library (`/api/auth/*`), the tracking pixel (`/api/t/*`) and the
+  signature asset proxy (`/a/*`) stay outside `/api/v1`, so links in sent
+  email keep working. The Google and Microsoft Graph proxies move to
+  `/api/v1/google/*` and `/api/v1/microsoft/graph/*`, and the API docs to
+  `/api/v1/docs` and `/api/v1/openapi.json`. Scripts or integrations that call
+  `/api/...` without `v1` must add it.
 - **The audit log moves onto `@obilabs/core`.** Every audit row is a row of
   core's append-only, hash-chained `audit_logs`, written through one database
   function (`helios_audit_write`). `activity_logs`, `security_audit_logs`, the

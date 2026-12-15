@@ -7,5 +7,5 @@ helios_sign_in "${HELIOS_EMAIL:-jack@obilabs.dev}" "${HELIOS_PASSWORD:-Password1
 
 
 echo ""
-echo "2. Testing /api/organization/security-events..."
+echo "2. Testing /api/v1/organization/security-events..."
 helios_curl $HELIOS_API/api/v1/organization/security-events | head -10

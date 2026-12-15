@@ -16,11 +16,11 @@ Implemented a comprehensive Security Events and Audit Logs system for Helios Cli
 **File:** `backend/src/routes/security-events.routes.ts`
 
 **Endpoints:**
-- `GET /api/organization/security-events` - List security events with filtering
+- `GET /api/v1/organization/security-events` - List security events with filtering
   - Query params: `severity`, `acknowledged`, `limit`, `offset`
   - Returns: Events array + unacknowledged count
 
-- `PATCH /api/organization/security-events/:id/acknowledge` - Acknowledge an event
+- `PATCH /api/v1/organization/security-events/:id/acknowledge` - Acknowledge an event
   - Body: `{ note?: string }`
   - Marks event as acknowledged by current user
 
@@ -34,11 +34,11 @@ Implemented a comprehensive Security Events and Audit Logs system for Helios Cli
 **File:** `backend/src/routes/audit-logs.routes.ts`
 
 **Endpoints:**
-- `GET /api/organization/audit-logs` - List audit logs with filtering
+- `GET /api/v1/organization/audit-logs` - List audit logs with filtering
   - Query params: `action`, `userId`, `startDate`, `endDate`, `search`, `limit`, `offset`
   - Returns: Audit log entries with actor details
 
-- `GET /api/organization/audit-logs/export` - Export logs to CSV
+- `GET /api/v1/organization/audit-logs/export` - Export logs to CSV
   - Same filters as list endpoint
   - Returns: CSV file download
   - Filename: `audit-logs-YYYY-MM-DD.csv`
@@ -58,8 +58,8 @@ Added route registrations:
 import securityEventsRoutes from './routes/security-events.routes';
 import auditLogsRoutes from './routes/audit-logs.routes';
 
-app.use('/api/organization/security-events', securityEventsRoutes);
-app.use('/api/organization/audit-logs', auditLogsRoutes);
+app.use('/api/v1/organization/security-events', securityEventsRoutes);
+app.use('/api/v1/organization/audit-logs', auditLogsRoutes);
 ```
 
 ## Frontend Implementation
@@ -214,7 +214,7 @@ Settings > Security
 
 #### List Security Events
 ```http
-GET /api/organization/security-events?severity=critical&acknowledged=false&limit=100&offset=0
+GET /api/v1/organization/security-events?severity=critical&acknowledged=false&limit=100&offset=0
 Authorization: Bearer <token>
 
 Response:
@@ -239,7 +239,7 @@ Response:
 
 #### Acknowledge Event
 ```http
-PATCH /api/organization/security-events/123/acknowledge
+PATCH /api/v1/organization/security-events/123/acknowledge
 Authorization: Bearer <token>
 Content-Type: application/json
 
@@ -258,7 +258,7 @@ Response:
 
 #### List Audit Logs
 ```http
-GET /api/organization/audit-logs?action=user.create&startDate=2025-11-01&limit=50
+GET /api/v1/organization/audit-logs?action=user.create&startDate=2025-11-01&limit=50
 Authorization: Bearer <token>
 
 Response:
@@ -284,7 +284,7 @@ Response:
 
 #### Export Audit Logs
 ```http
-GET /api/organization/audit-logs/export?startDate=2025-11-01&endDate=2025-11-02
+GET /api/v1/organization/audit-logs/export?startDate=2025-11-01&endDate=2025-11-02
 Authorization: Bearer <token>
 
 Response: CSV file download

@@ -284,7 +284,7 @@ If errors occur during processing:
 
 ### Upload CSV
 ```
-POST /api/bulk/upload
+POST /api/v1/bulk/upload
 Content-Type: multipart/form-data
 
 {
@@ -295,7 +295,7 @@ Content-Type: multipart/form-data
 
 ### Execute Operation
 ```
-POST /api/bulk/execute
+POST /api/v1/bulk/execute
 Content-Type: application/json
 
 {
@@ -307,17 +307,17 @@ Content-Type: application/json
 
 ### Check Status
 ```
-GET /api/bulk/status/:bulkOperationId
+GET /api/v1/bulk/status/:bulkOperationId
 ```
 
 ### Get History
 ```
-GET /api/bulk/history?limit=50
+GET /api/v1/bulk/history?limit=50
 ```
 
 ### Download Template
 ```
-GET /api/bulk/template/:operationType
+GET /api/v1/bulk/template/:operationType
 ```
 
 ## Security & Compliance

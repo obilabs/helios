@@ -33,7 +33,7 @@ gam create user john.smith@example.com firstname John lastname Smith password "C
 
 **API Endpoint:**
 ```
-POST /api/google-workspace/users
+POST /api/v1/google-workspace/users
 ```
 
 **Request Body:**
@@ -145,7 +145,7 @@ gam print users ou /Engineering suspended off
 
 **API Endpoint:**
 ```
-GET /api/google-workspace/users?ou=/Engineering&status=active&limit=100&offset=0
+GET /api/v1/google-workspace/users?ou=/Engineering&status=active&limit=100&offset=0
 ```
 
 **Query Parameters:**
@@ -302,7 +302,7 @@ gam update user john.smith@example.com firstname Jonathan title "Senior Engineer
 
 **API Endpoint:**
 ```
-PATCH /api/google-workspace/users/:userId
+PATCH /api/v1/google-workspace/users/:userId
 ```
 
 **Request Body:**
@@ -415,7 +415,7 @@ Get-MsolUser -All | Select-Object UserPrincipalName, DisplayName, Department, Is
 
 **API Endpoint:**
 ```
-GET /api/microsoft-365/users?limit=100&offset=0
+GET /api/v1/microsoft-365/users?limit=100&offset=0
 ```
 
 **Query Parameters:**
