@@ -14,8 +14,9 @@ import {
 /**
  * Feature flags = code registry (config/feature-registry.ts) + release profile
  * (HELIOS_FEATURE_PROFILE) + per-organization overrides stored in the
- * `feature_flags` table. Only rows with `is_override = true` are read; rows
- * seeded before migration 100 were defaults and are ignored.
+ * `feature_flags` table ((organization_id, feature_key) -> is_enabled). Every
+ * row is an override; names, descriptions and categories live in the registry.
+ * Helios runs one organization, so the overrides of that organization apply.
  */
 
 export interface FeatureFlag {
@@ -53,7 +54,7 @@ class FeatureFlagsService {
     if (cached) return cached;
 
     const result = await db.query(
-      'SELECT feature_key, is_enabled FROM feature_flags WHERE is_override = true'
+      'SELECT feature_key, is_enabled FROM feature_flags'
     );
     const overrides: Record<string, boolean> = {};
     for (const row of result.rows) {
@@ -129,7 +130,7 @@ class FeatureFlagsService {
    * not registered or cannot be changed under the current profile (required,
    * or experimental in a release).
    */
-  async setFlag(featureKey: string, enabled: boolean): Promise<FeatureFlag> {
+  async setFlag(featureKey: string, enabled: boolean, updatedBy: string | null = null): Promise<FeatureFlag> {
     const def = getFeatureDefinition(featureKey);
     if (!def) {
       throw new FeatureFlagError('unknown_flag', `Feature flag not registered: ${featureKey}`);
@@ -143,12 +144,13 @@ class FeatureFlagsService {
       );
     }
 
+    // One organization: the override is stored against it.
     await db.query(
-      `INSERT INTO feature_flags (feature_key, name, description, is_enabled, category, is_override)
-       VALUES ($1, $2, $3, $4, $5, true)
-       ON CONFLICT (feature_key)
-       DO UPDATE SET is_enabled = EXCLUDED.is_enabled, is_override = true, updated_at = NOW()`,
-      [def.key, def.name, def.description, enabled, def.category]
+      `INSERT INTO feature_flags (organization_id, feature_key, is_enabled, updated_by)
+       SELECT id, $1, $2, $3 FROM organizations
+       ON CONFLICT (organization_id, feature_key)
+       DO UPDATE SET is_enabled = EXCLUDED.is_enabled, updated_by = EXCLUDED.updated_by`,
+      [def.key, enabled === true, updatedBy]
     );
     await cacheService.del(CACHE_KEY);
     logger.info('Feature flag override set', { featureKey: def.key, enabled: enabled === true });
@@ -159,14 +161,14 @@ class FeatureFlagsService {
   async clearOverride(featureKey: string): Promise<FeatureFlag | null> {
     const def = getFeatureDefinition(featureKey);
     if (!def) return null;
-    await db.query('UPDATE feature_flags SET is_override = false, updated_at = NOW() WHERE feature_key = $1', [featureKey]);
+    await db.query('DELETE FROM feature_flags WHERE feature_key = $1', [def.key]);
     await cacheService.del(CACHE_KEY);
     logger.info('Feature flag override cleared', { featureKey: def.key });
     return this.describe(def, await this.safeOverrides());
   }
 
   /** Bulk update. Validates every flag before writing any. */
-  async setMultipleFlags(flags: { feature_key: string; is_enabled: boolean }[]): Promise<void> {
+  async setMultipleFlags(flags: { feature_key: string; is_enabled: boolean }[], updatedBy: string | null = null): Promise<void> {
     for (const flag of flags) {
       const def = getFeatureDefinition(flag.feature_key);
       if (!def) throw new FeatureFlagError('unknown_flag', `Feature flag not registered: ${flag.feature_key}`);
@@ -175,7 +177,7 @@ class FeatureFlagsService {
       }
     }
     for (const flag of flags) {
-      await this.setFlag(flag.feature_key, flag.is_enabled);
+      await this.setFlag(flag.feature_key, flag.is_enabled, updatedBy);
     }
   }
 

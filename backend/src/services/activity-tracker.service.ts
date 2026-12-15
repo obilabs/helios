@@ -118,7 +118,7 @@ class ActivityTrackerService {
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
           -- The affected user's address, so the event still names them after
           -- the account is renamed or removed.
-          (SELECT email FROM organization_users WHERE id = $2),
+          (SELECT email FROM person_directory WHERE id = $2),
           NOW()
         )
       `, [

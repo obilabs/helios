@@ -73,7 +73,7 @@ export const mtpPollResponseSchema = z.object({
   organization_id: z.string(),
   polled_at: z.string(),
   aggregates: z.object({
-    /** Total portal directory users (organization_users). */
+    /** Total portal directory users (person_directory, staff). */
     user_count: z.number().int(),
     /** Active portal directory users. */
     active_user_count: z.number().int(),

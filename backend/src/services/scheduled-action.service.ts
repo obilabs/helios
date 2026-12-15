@@ -7,6 +7,9 @@
 
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { deletePerson, restorePerson } from '../lib/person-store.js';
+import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
+import { endSessions } from '../lib/session-gate.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { userOnboardingService } from './user-onboarding.service.js';
 import { userOffboardingService } from './user-offboarding.service.js';
@@ -262,7 +265,7 @@ class ScheduledActionService {
     };
     if (dto.userId && (!target.email || !target.firstName || !target.lastName)) {
       const found = await db.query(
-        'SELECT email, first_name, last_name FROM organization_users WHERE id = $1 AND organization_id = $2',
+        'SELECT email, first_name, last_name FROM person_directory WHERE id = $1 AND organization_id = $2',
         [dto.userId, organizationId]
       );
       const user = found.rows[0];
@@ -649,7 +652,7 @@ class ScheduledActionService {
     }
 
     const userResult = await db.query(
-      'SELECT email FROM organization_users WHERE id = $1',
+      'SELECT email FROM person_directory WHERE id = $1',
       [action.userId]
     );
 
@@ -659,12 +662,11 @@ class ScheduledActionService {
 
     const userEmail = userResult.rows[0].email;
 
-    // Use Google Workspace service to suspend
-    // For now, just update local status
-    await db.query(
-      `UPDATE organization_users SET status = 'suspended', is_active = false WHERE id = $1`,
-      [action.userId]
-    );
+    // Suspend the Helios account (a person without one has nothing to suspend)
+    // and end its live sessions.
+    if (await suspendAccount(action.userId, action.createdBy ?? null, 'scheduled_suspension')) {
+      await endSessions(action.userId);
+    }
 
     await lifecycleLogService.logSuccess(
       action.organizationId,
@@ -687,10 +689,7 @@ class ScheduledActionService {
       return { success: false, error: 'User ID required' };
     }
 
-    await db.query(
-      `UPDATE organization_users SET status = 'active', is_active = true WHERE id = $1`,
-      [action.userId]
-    );
+    await reinstateAccount(action.userId);
 
     await lifecycleLogService.logSuccess(
       action.organizationId,
@@ -713,10 +712,8 @@ class ScheduledActionService {
     }
 
     // Soft delete - mark as deleted instead of removing
-    await db.query(
-      `UPDATE organization_users SET status = 'deleted', is_active = false, deleted_at = NOW(), deleted_reason = NULL WHERE id = $1`,
-      [action.userId]
-    );
+    // Deleting suspends the account, ends its sessions and unlinks its Google sign-in.
+    await deletePerson(action.userId, action.createdBy ?? null, null);
 
     await lifecycleLogService.logSuccess(
       action.organizationId,
@@ -738,10 +735,7 @@ class ScheduledActionService {
       return { success: false, error: 'User ID required' };
     }
 
-    await db.query(
-      `UPDATE organization_users SET status = 'active', is_active = true, deleted_at = NULL, deleted_reason = NULL WHERE id = $1`,
-      [action.userId]
-    );
+    await restorePerson(action.userId, action.createdBy ?? null);
 
     await lifecycleLogService.logSuccess(
       action.organizationId,

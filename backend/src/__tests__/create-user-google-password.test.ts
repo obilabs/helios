@@ -12,7 +12,28 @@ import { randomUUID } from 'node:crypto';
 
 const ORG_ID = 'org-1';
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number }>>();
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: { query: mockQuery, inTransaction: async (work: () => Promise<unknown>) => work() },
+}));
+// People and accounts are written through the core libraries.
+const createPerson = jest.fn<any>(async () => 'u-new');
+const upsertPlatformAccount = jest.fn<any>(async () => 'pa-1');
+const setPlatformState = jest.fn<any>(async () => 1);
+jest.unstable_mockModule('../lib/person-store.js', () => ({
+  createPerson, upsertPlatformAccount, setPlatformState,
+  updatePerson: jest.fn(async () => true), deletePerson: jest.fn(async () => true),
+  restorePerson: jest.fn(async () => true), unlinkPlatformAccount: jest.fn(async () => 1),
+  PersonWriteError: class PersonWriteError extends Error { constructor(public code: string, m: string) { super(m); } },
+}));
+const createAccount = jest.fn<any>(async (a: any) => a.personId);
+const setPassword = jest.fn<any>(async (): Promise<void> => undefined);
+const pinnedProviderKey = jest.fn<any>(async () => 'credential');
+const suspendAccount = jest.fn<any>(async () => true);
+const reinstateAccount = jest.fn<any>(async () => true);
+jest.unstable_mockModule('../lib/accounts.js', () => ({
+  createAccount, setPassword, pinnedProviderKey, suspendAccount, reinstateAccount,
+  bootstrapOwner: jest.fn(), grantRole: jest.fn(), revokeRole: jest.fn(async () => 0),
+}));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -73,7 +94,7 @@ const BASE = { email: 'new.hire@example.com', firstName: 'New', lastName: 'Hire'
 beforeEach(() => {
   jest.clearAllMocks();
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('INSERT INTO organization_users')) {
+    if (text.includes('FROM person_directory WHERE id = $1')) {
       return { rows: [{ id: 'u-new', email: BASE.email, first_name: 'New', last_name: 'Hire', role: 'user' }], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
@@ -88,8 +109,8 @@ describe('POST /users with Google', () => {
     expect(createUser).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ password: CHOSEN, changePasswordAtNextLogin: true }));
     expect(storeInitialPassword).not.toHaveBeenCalled();
     // D-084: the admin knows it, so Helios also requires a change at first sign-in.
-    const flag = mockQuery.mock.calls.find(([t]) => String(t).includes('must_change_password'));
-    expect(flag?.[1]).toEqual(['u-new', true]);
+    expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({ personId: 'u-new', status: 'active', mustChangePassword: true }));
+    expect(setPassword).toHaveBeenCalledWith('u-new', CHOSEN);
   });
 
   it('setup link: Google gets a random password that is stored for one reveal', async () => {
@@ -100,8 +121,10 @@ describe('POST /users with Google', () => {
     expect(sent.length).toBeGreaterThanOrEqual(16);
     expect(storeInitialPassword).toHaveBeenCalledWith(ORG_ID, BASE.email, sent, 'admin-1');
     expect(res.body.message).toMatch(/Show initial password/);
-    // The person chooses their own password on the link: no forced change.
-    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('must_change_password'))).toBe(false);
+    // The person chooses their own password on the link: no forced change, no
+    // password yet, and the account is invited until the link is used.
+    expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({ status: 'invited', mustChangePassword: false }));
+    expect(setPassword).not.toHaveBeenCalled();
   });
 
   it('setup link: the admin who created the person is recorded as its sender', async () => {
@@ -115,7 +138,7 @@ describe('POST /users with Google', () => {
 describe('POST /users/:id/reset-password', () => {
   it('records the admin who asked for the reset as the sender of the link', async () => {
     mockQuery.mockImplementation(async (text: string) => {
-      if (text.includes('FROM organization_users WHERE id = $1 AND organization_id = $2')) {
+      if (text.includes('FROM person_directory WHERE id = $1 AND organization_id = $2')) {
         return { rows: [{ id: 'u-1', email: BASE.email, status: 'active', alternate_email: 'personal@example.net', google_workspace_id: null }] };
       }
       return { rows: [], rowCount: 0 };
@@ -139,16 +162,14 @@ describe('POST /users when Google refuses the account', () => {
     expect(res.body.error).toMatch(/Domain not found/);
     expect(res.body.error).toMatch(/Nothing was created/);
     expect(res.body.error).not.toContain('..');
-    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('INSERT INTO organization_users'))).toBe(false);
+    expect(createPerson).not.toHaveBeenCalled();
+    expect(createAccount).not.toHaveBeenCalled();
     expect(sendPasswordSetupEmail).not.toHaveBeenCalled();
     expect(storeInitialPassword).not.toHaveBeenCalled();
   });
 
   it('when Google accepts but Helios cannot save the person, says the account is in Google', async () => {
-    mockQuery.mockImplementation(async (text: string) => {
-      if (text.includes('INSERT INTO organization_users')) throw new Error('database unavailable');
-      return { rows: [], rowCount: 0 };
-    });
+    createPerson.mockRejectedValueOnce(new Error('database unavailable'));
     const res = await request(app()).post('/api/v1/organization/users')
       .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(500);
@@ -159,13 +180,19 @@ describe('POST /users when Google refuses the account', () => {
     const res = await request(app()).post('/api/v1/organization/users')
       .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
-    const order = mockQuery.mock.calls.map(([t]) => String(t));
-    const link = mockQuery.mock.calls.find(([t]) => String(t).includes('SET google_workspace_id'));
-    expect(link?.[1]).toEqual(['g-new', 'u-new']);
-    // Google is asked before the Helios row is written.
-    expect(createUser.mock.invocationCallOrder[0]).toBeLessThan(
-      mockQuery.mock.invocationCallOrder[order.findIndex((t) => t.includes('INSERT INTO organization_users'))],
-    );
+    expect(upsertPlatformAccount).toHaveBeenCalledWith(expect.objectContaining({
+      source: 'google_workspace', external_id: 'g-new', person_id: 'u-new',
+    }));
+    // Google is asked before the Helios person is written.
+    expect(createUser.mock.invocationCallOrder[0]).toBeLessThan(createPerson.mock.invocationCallOrder[0]);
+  });
+
+  it('an account pinned to Google gets no Helios password', async () => {
+    pinnedProviderKey.mockResolvedValueOnce('google');
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+    expect(res.status).toBe(201);
+    expect(setPassword).not.toHaveBeenCalled();
   });
 });
 
@@ -173,22 +200,21 @@ describe('a new person is never listed without their Google link (2026-12-05)', 
   // A suspend 1.4 s after Quick Add changed Helios only: the row was written,
   // then audit rows and email, and only then the Google link. A suspend in that
   // gap found no Google id and skipped Google with no error.
-  it('the Google id is written in the same insert as the person', async () => {
+  it('the Google link is written right after the person, before the account', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
       .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
-    const insert = mockQuery.mock.calls.find(([t]) => String(t).includes('INSERT INTO organization_users'));
-    expect(insert?.[1]).toContain('g-new');
+    expect(upsertPlatformAccount.mock.invocationCallOrder[0]).toBeGreaterThan(createPerson.mock.invocationCallOrder[0]);
+    expect(upsertPlatformAccount.mock.invocationCallOrder[0]).toBeLessThan(createAccount.mock.invocationCallOrder[0]);
   });
 
   it('the link is finished before the audit rows and any email', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
       .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
     expect(res.status).toBe(201);
-    const texts = mockQuery.mock.calls.map(([t]) => String(t));
-    const at = (needle: string) => mockQuery.mock.invocationCallOrder[texts.findIndex((t) => t.includes(needle))];
-    expect(at('SET google_workspace_id')).toBeLessThan(auditLog.mock.invocationCallOrder[0]);
-    expect(at('SET google_workspace_id')).toBeLessThan(sendPasswordSetupEmail.mock.invocationCallOrder[0]);
+    const linked = upsertPlatformAccount.mock.invocationCallOrder[0];
+    expect(linked).toBeLessThan(auditLog.mock.invocationCallOrder[0]);
+    expect(linked).toBeLessThan(sendPasswordSetupEmail.mock.invocationCallOrder[0]);
   });
 });
 
@@ -196,7 +222,7 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
   const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reporting_manager_id: null as string | null };
   beforeEach(() => {
     mockQuery.mockImplementation(async (text: string) => {
-      if (text.includes('FROM organization_users WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };
+      if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     });
   });
@@ -207,7 +233,8 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
     expect(res.status).toBe(502);
     expect(res.body.error).toMatch(/User creation is not complete/);
     expect(res.body.error).toMatch(/still setting up this new account\. Nothing was changed; try again in a minute\./);
-    expect(mockQuery.mock.calls.some(([t]) => /UPDATE organization_users\s+SET status/.test(String(t)))).toBe(false);
+    expect(reinstateAccount).not.toHaveBeenCalled();
+    expect(setPlatformState).not.toHaveBeenCalled();
   });
 
   it('any other refusal gets no such hint', async () => {
@@ -239,7 +266,7 @@ describe('a new Google account is still being set up (2026-12-05)', () => {
 
   it('the Users list says how long changes to that person are paused', async () => {
     mockQuery.mockImplementation(async (text: string) => {
-      if (/SELECT[\s\S]*FROM organization_users/.test(text)) {
+      if (/SELECT[\s\S]*FROM person_directory/.test(text)) {
         return { rows: [
           { id: 'u-new', email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-new' },
           { id: 'u-old', email: 'old.hand@example.com', first_name: 'Old', last_name: 'Hand', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-old' },

@@ -135,7 +135,7 @@ class TelemetryService {
     const client = await db.getClient();
     try {
       const result = await client.query(`
-        SELECT COUNT(*) as count FROM organization_users WHERE is_active = true
+        SELECT COUNT(*) as count FROM person_directory WHERE is_active = true AND person_type = 'staff'
       `);
       const count = parseInt(result.rows[0]?.count || '0');
 
@@ -157,7 +157,10 @@ class TelemetryService {
     const client = await db.getClient();
     try {
       const result = await client.query(`
-        SELECT slug FROM modules WHERE is_enabled = true
+        SELECT DISTINCT m.slug
+          FROM organization_modules om
+          JOIN modules m ON m.id = om.module_id
+         WHERE om.is_enabled = true
       `);
       return result.rows.map(row => row.slug);
     } catch {

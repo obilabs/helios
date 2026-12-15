@@ -57,18 +57,20 @@ const REPORTS = [
 function primeDb(reports: any[]): void {
   let moved = false; // after the reassign UPDATE, nobody reports to the manager any more
   mockQuery.mockImplementation(async (text: string, params?: unknown[]) => {
-    if (/reporting_manager_id = \$2\s+AND is_active = true/.test(text)) return { rows: moved ? [] : reports };
-    if (text.startsWith('SELECT id, email, first_name, last_name FROM organization_users WHERE reporting_manager_id')) return { rows: reports };
-    if (text.startsWith('UPDATE organization_users SET reporting_manager_id = $1, updated_at = NOW() WHERE reporting_manager_id')) {
+    if (/reports_to_id = \$2\s+AND is_active = true/.test(text)) return { rows: moved ? [] : reports };
+    if (text.startsWith('SELECT id, email, first_name, last_name FROM person_directory WHERE reports_to_id')) return { rows: reports };
+    // The person store (updatePerson): read the person, check the line does not loop, write.
+    if (text.startsWith('SELECT * FROM people WHERE id = $1')) return { rows: [{ id: params?.[0], organization_id: ORG_ID, reports_to_id: 'mgr-1' }] };
+    if (text.includes('helios_reports_to_loops')) return { rows: [{ loops: false }] };
+    if (text.startsWith('UPDATE people SET reports_to_id = $2 WHERE id = $1')) {
       moved = true;
-      const rows = reports.filter((r) => r.id !== params?.[0]).map((r) => ({ id: r.id, email: r.email }));
-      return { rows, rowCount: rows.length };
+      return { rows: [], rowCount: 1 };
     }
-    if (text.includes('SELECT google_workspace_id FROM organization_users WHERE id = $1')) return { rows: [{ google_workspace_id: `g-${params?.[0]}` }] };
-    if (text.includes('SELECT email FROM organization_users WHERE id = $1')) return { rows: [{ email: 'newboss@example.com' }] };
-    if (text.includes('FROM organization_users WHERE id = $1 AND organization_id = $2 AND status != \'deleted\'')) return { rows: [MANAGER] };
-    if (text.includes("SELECT id, email, role, status FROM organization_users WHERE id = $1")) return { rows: [MANAGER] };
-    if (text.includes('SELECT google_workspace_id FROM organization_users WHERE id = $1') ) return { rows: [{ google_workspace_id: 'g-mgr' }] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1')) return { rows: [{ google_workspace_id: `g-${params?.[0]}` }] };
+    if (text.includes('SELECT email FROM person_directory WHERE id = $1')) return { rows: [{ email: 'newboss@example.com' }] };
+    if (text.includes('FROM person_directory WHERE id = $1 AND organization_id = $2 AND status != \'deleted\'')) return { rows: [MANAGER] };
+    if (text.includes("SELECT id, email, role, status FROM person_directory WHERE id = $1")) return { rows: [MANAGER] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1') ) return { rows: [{ google_workspace_id: 'g-mgr' }] };
     if (text.includes('COUNT(*)')) return { rows: [{ count: '1', cnt: '1' }] };
     return { rows: [], rowCount: 0 };
   });
@@ -109,8 +111,8 @@ describe('service', () => {
   it('all-to-one leaves out the new manager when they are one of the reports and says so', async () => {
     primeDb(REPORTS);
     const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', targetManagerId: 'rep-1' });
-    const sql = mockQuery.mock.calls.find((c) => String(c[0]).includes('WHERE reporting_manager_id = $2 AND organization_id = $3 AND id <> $1'));
-    expect(sql).toBeDefined();
+    const moves = mockQuery.mock.calls.filter((c) => String(c[0]).startsWith('UPDATE people SET reports_to_id'));
+    expect(moves.map((c) => (c[1] as any[])[0])).toEqual(['rep-2']);
     const self = r.results.find((x) => x.reportId === 'rep-1');
     expect(self?.success).toBe(false);
     expect(self?.error).toMatch(/cannot report to themselves/);
@@ -128,9 +130,9 @@ describe('service', () => {
     expect(r.reassignedCount).toBe(1);
     expect(r.results.find((x) => x.reportId === 'rep-2')?.error).toMatch(/Google Workspace rejected/);
     // The Helios row is put back so Helios and Google never disagree.
-    const revert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE organization_users SET reporting_manager_id = $1, updated_at = NOW() WHERE id = $2 AND organization_id = $3'));
+    const revert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET reports_to_id') && (c[1] as any[])[1] === 'mgr-1');
     expect(revert).toBeDefined();
-    expect((revert![1] as any[]).slice(0, 2)).toEqual(['mgr-1', 'rep-2']);
+    expect((revert![1] as any[]).slice(0, 2)).toEqual(['rep-2', 'mgr-1']);
   });
 });
 

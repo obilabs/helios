@@ -7,7 +7,7 @@ import type { MtpPollResponse } from '../types/mtp-contract.js';
  * Helios's poll payload is directory/security posture, NOT tickets: user and
  * group counts, suspended/at-risk accounts, security-event counts, and
  * Google-Workspace sync freshness. Everything is aggregated from tables the
- * sync jobs already maintain (gw_synced_users, organization_users,
+ * sync jobs already maintain (gw_synced_users, person_directory,
  * access_groups, security_events, organization_modules) — the poll never
  * touches Google APIs, so its cost is a handful of COUNT queries.
  */
@@ -23,8 +23,9 @@ class MtpPollService {
           `SELECT
              COUNT(*)::int AS user_count,
              COUNT(*) FILTER (WHERE is_active)::int AS active_user_count
-           FROM organization_users
-           WHERE organization_id = $1`,
+           FROM person_directory
+           WHERE organization_id = $1
+             AND person_type = 'staff'`,
           [organizationId]
         ),
         // Google Workspace accounts (suspended = directly from GW sync)

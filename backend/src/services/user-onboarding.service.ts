@@ -11,6 +11,8 @@ import bcrypt from 'bcryptjs';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { ADMIN_SDK_CLIENT_SCOPES } from '../config/google-scopes.js';
 import { db } from '../database/connection.js';
+import { createPerson, upsertPlatformAccount } from '../lib/person-store.js';
+import { createAccount, setPasswordHash } from '../lib/accounts.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
@@ -367,7 +369,7 @@ class UserOnboardingService {
       // An address Helios already has stops here, before Google is asked. Asked
       // later, Google would create an account that Helios then cannot save.
       const existing = await db.query(
-        'SELECT id FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        'SELECT id FROM person_directory WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
         [config.email, organizationId]
       );
       if (existing.rows.length > 0) {
@@ -480,7 +482,7 @@ class UserOnboardingService {
       // than report that the account was not created.
       if (gwUser) {
         try {
-          await this.linkGoogleUser(result.userId!, gwUser.id, config.email);
+          await this.linkGoogleUser(organizationId, result.userId!, gwUser.id, config.email);
         } catch (linkError: any) {
           result.errors.push(
             `The Google account was created, but Helios could not record the link to it: ${linkError.message}. Run a sync to repair it.`
@@ -873,46 +875,46 @@ class UserOnboardingService {
     const passwordHash = await bcrypt.hash(tempPassword, 12);
     config.tempPassword = tempPassword;
 
-    const query = `
-      INSERT INTO organization_users (
-        organization_id,
-        email,
-        password_hash,
-        first_name,
-        last_name,
-        job_title,
-        department_id,
-        reporting_manager_id,
-        role,
-        is_active,
-        email_verified,
-        status,
-        user_type,
-        must_change_password,
-        google_workspace_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', true, false, 'active', 'staff', true, $9)
-      RETURNING id
-    `;
+    // The person, their Helios account (signs in with the first password and
+    // must replace it) and the Google account made in step 2, in one
+    // transaction: the person is never listed without the Google link, so a
+    // suspend straight away reaches Google.
+    const id = await db.inTransaction(async () => {
+      const personId = await createPerson({
+        organization_id: organizationId,
+        email: config.email,
+        first_name: config.firstName,
+        last_name: config.lastName,
+        job_title: config.jobTitle || undefined,
+        department_id: config.departmentId || null,
+        reports_to_id: config.managerId || null,
+      });
+      await createAccount({
+        personId,
+        organizationId,
+        email: config.email,
+        status: 'active',
+        emailVerified: false,
+        mustChangePassword: true,
+      });
+      await setPasswordHash(personId, passwordHash);
+      if (googleId) {
+        await upsertPlatformAccount({
+          organization_id: organizationId,
+          source: 'google_workspace',
+          external_id: googleId,
+          person_id: personId,
+          email: config.email,
+          sync_status: 'synced',
+        });
+      }
+      return personId;
+    });
 
-    const values = [
-      organizationId,
-      config.email,
-      passwordHash,
-      config.firstName,
-      config.lastName,
-      config.jobTitle || null,
-      config.departmentId || null,
-      config.managerId || null,
-      // The Google account made in step 2, in the same insert: the person is
-      // never listed without it, so a suspend straight away reaches Google.
-      googleId || null,
-    ];
-
-    // D-084 (1): must_change_password is set in the insert above. This temporary
-    // password is known to the admin (it is never emailed); the person must
-    // replace it at their first Helios sign-in.
-    const result = await db.query(query, values);
-    return { id: result.rows[0].id };
+    // D-084 (1): must_change_password is set on the account above. This
+    // temporary password is known to the admin (it is never emailed); the
+    // person must replace it at their first Helios sign-in.
+    return { id };
   }
 
   private async createGoogleUser(organizationId: string, config: OnboardingConfig): Promise<{ id: string }> {
@@ -936,7 +938,7 @@ class UserOnboardingService {
     let managerEmail: string | null = null;
     if (config.managerId) {
       const m = await db.query(
-        'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+        'SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2',
         [config.managerId, organizationId]
       );
       managerEmail = m.rows[0]?.email ?? null;
@@ -964,12 +966,16 @@ class UserOnboardingService {
     return { id: response.data.id! };
   }
 
-  private async linkGoogleUser(userId: string, googleId: string, email: string): Promise<void> {
-    // Update organization_users with Google Workspace ID
-    await db.query(
-      `UPDATE organization_users SET google_workspace_id = $1 WHERE id = $2`,
-      [googleId, userId]
-    );
+  private async linkGoogleUser(organizationId: string, userId: string, googleId: string, email: string): Promise<void> {
+    // Record the Google account on the person (already done at creation; repeated safely).
+    await upsertPlatformAccount({
+      organization_id: organizationId,
+      source: 'google_workspace',
+      external_id: googleId,
+      person_id: userId,
+      email,
+      sync_status: 'synced',
+    });
 
     // Also create entry in gw_synced_users if it doesn't exist
     await db.query(`
@@ -984,7 +990,7 @@ class UserOnboardingService {
         last_sync_at
       )
       SELECT organization_id, $1, $2, first_name, last_name, false, false, NOW()
-      FROM organization_users WHERE id = $3
+      FROM person_directory WHERE id = $3
       ON CONFLICT (organization_id, google_id) DO UPDATE SET last_sync_at = NOW()
     `, [googleId, email, userId]);
   }
@@ -1053,13 +1059,14 @@ class UserOnboardingService {
     organizationId: string,
     config: OnboardingConfig,
   ): Promise<void> {
-    await db.query(
-      `UPDATE organization_users
-       SET microsoft_365_id = $1, microsoft_365_upn = $2,
-           microsoft_365_sync_status = 'synced', microsoft_365_last_sync = NOW()
-       WHERE id = $3`,
-      [microsoftId, upn, userId]
-    );
+    await upsertPlatformAccount({
+      organization_id: organizationId,
+      source: 'microsoft_365',
+      external_id: microsoftId,
+      person_id: userId,
+      email: upn,
+      sync_status: 'synced',
+    });
     // Mirror into ms_synced_users so group/license routes can act immediately.
     await db.query(
       `INSERT INTO ms_synced_users (organization_id, ms_id, upn, display_name, email, is_account_enabled, last_sync_at)

@@ -65,7 +65,7 @@ class SignatureSyncService {
       // Get user info
       const userResult = await db.query(
         `SELECT ou.id, ou.email, ou.organization_id, ou.first_name, ou.last_name
-         FROM organization_users ou
+         FROM person_directory ou
          WHERE ou.id = $1 AND ou.is_active = true`,
         [userId]
       );
@@ -294,7 +294,7 @@ class SignatureSyncService {
       // Try to update status
       try {
         const userResult = await db.query(
-          'SELECT organization_id FROM organization_users WHERE id = $1',
+          'SELECT organization_id FROM person_directory WHERE id = $1',
           [userId]
         );
         if (userResult.rows.length > 0) {
@@ -327,7 +327,7 @@ class SignatureSyncService {
       // Get all users with pending or failed status (with retry allowed)
       const usersResult = await db.query(
         `SELECT ou.id, ou.email
-         FROM organization_users ou
+         FROM person_directory ou
          LEFT JOIN user_signature_status uss ON uss.user_id = ou.id
          WHERE ou.organization_id = $1
            AND ou.is_active = true
@@ -416,7 +416,7 @@ class SignatureSyncService {
       // Get all active users
       const usersResult = await db.query(
         `SELECT ou.id, ou.email
-         FROM organization_users ou
+         FROM person_directory ou
          WHERE ou.organization_id = $1 AND ou.is_active = true
          ORDER BY ou.email`,
         [organizationId]
@@ -510,7 +510,7 @@ class SignatureSyncService {
         COUNT(CASE WHEN uss.sync_status = 'skipped' THEN 1 END)::integer AS skipped,
         COUNT(CASE WHEN uss.id IS NULL THEN 1 END)::integer AS no_assignment,
         MAX(uss.last_synced_at) AS last_sync_at
-       FROM organization_users ou
+       FROM person_directory ou
        LEFT JOIN user_signature_status uss ON uss.user_id = ou.id
        WHERE ou.organization_id = $1 AND ou.is_active = true`,
       [organizationId]
@@ -565,7 +565,7 @@ class SignatureSyncService {
         uss.sync_attempts,
         uss.last_synced_at,
         uss.last_sync_attempt_at
-      FROM organization_users ou
+      FROM person_directory ou
       LEFT JOIN user_signature_status uss ON uss.user_id = ou.id
       LEFT JOIN signature_templates st ON st.id = uss.current_template_id
       WHERE ou.organization_id = $1 AND ou.is_active = true

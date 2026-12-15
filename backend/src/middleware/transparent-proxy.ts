@@ -36,6 +36,9 @@ import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { directResourceKey, isDeletedListing } from './proxy-paths.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
+import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
+import { forgetRequestAccess } from '../lib/session-gate.js';
+import { linkDirectoryAccount } from '../lib/directory-link.js';
 
 // Extend Express Request type for API keys
 // Note: The base user type is declared in auth.ts with isAdmin/isEmployee flags
@@ -924,42 +927,21 @@ async function syncUserResource(params: {
   const method = params.method.toUpperCase();
   const responseData = params.response.data;
 
-  // CREATE USER (POST)
+  if (!params.organizationId) return;
+  const organizationId = params.organizationId;
+
+  // CREATE USER (POST): the person and their Google account (lib/directory-link.ts).
+  // No Helios account is made.
   if (method === 'POST' && responseData.id) {
-    // Column names follow the seed (status / organizational_unit; the unique
-    // key on organization_users is email). Until 2026-09-08 this wrote
-    // user_status / platforms / org_unit_path, which do not exist, so every
-    // proxy-created user failed to mirror and the failure was only logged.
-    await db.query(`
-      INSERT INTO organization_users (
-        organization_id,
-        email,
-        first_name,
-        last_name,
-        google_workspace_id,
-        is_active,
-        status,
-        organizational_unit,
-        created_at,
-        updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
-      ON CONFLICT (email)
-      DO UPDATE SET
-        google_workspace_id = EXCLUDED.google_workspace_id,
-        first_name = COALESCE(NULLIF(EXCLUDED.first_name, ''), organization_users.first_name),
-        last_name = COALESCE(NULLIF(EXCLUDED.last_name, ''), organization_users.last_name),
-        organizational_unit = EXCLUDED.organizational_unit,
-        updated_at = NOW()
-    `, [
-      params.organizationId,
-      responseData.primaryEmail,
-      responseData.name?.givenName || '',
-      responseData.name?.familyName || '',
-      responseData.id,
-      !responseData.suspended,
-      responseData.suspended ? 'suspended' : 'active',
-      responseData.orgUnitPath || '/'
-    ]);
+    if (!responseData.primaryEmail) return;
+    await linkDirectoryAccount({
+      organizationId,
+      source: 'google_workspace',
+      externalId: responseData.id,
+      email: responseData.primaryEmail,
+      fields: googleNameFields(responseData),
+      platformState: responseData.suspended ? 'suspended' : 'active',
+    });
 
     logger.info('Synced user creation', {
       email: responseData.primaryEmail,
@@ -976,17 +958,25 @@ async function syncUserResource(params: {
       return;
     }
 
-    const marked = await db.query(`
-      UPDATE organization_users
-      SET
-        deleted_at = NOW(),
-        deleted_reason = NULL,
-        status = 'deleted',
-        is_active = false,
-        updated_at = NOW()
-      WHERE organization_id = $1
-        AND (LOWER(email) = LOWER($2) OR google_workspace_id = $2)
-    `, [params.organizationId, userKey]);
+    // The person whose Google account (id or address) this is. Their Google
+    // account is marked deleted (their Helios account is suspended by the
+    // database) and the person deleted, with no sync reason: an admin
+    // deletion that no later sync undoes.
+    const people = await db.query(`
+      SELECT DISTINCT pd.id
+        FROM person_directory pd
+        LEFT JOIN platform_accounts pa
+          ON pa.person_id = pd.id AND pa.source = 'google_workspace'
+       WHERE pd.organization_id = $1
+         AND pd.deleted_at IS NULL
+         AND (LOWER(pd.email) = LOWER($2) OR pa.external_id = $2)
+    `, [organizationId, userKey]);
+    let marked = 0;
+    for (const row of people.rows) {
+      await setPlatformState(row.id, 'google_workspace', 'deleted');
+      if (await deletePerson(row.id, null, null)) marked++;
+      forgetRequestAccess(row.id);
+    }
 
     // The cached copy of Google's users would otherwise keep listing them
     // until the next full sync.
@@ -994,35 +984,30 @@ async function syncUserResource(params: {
       DELETE FROM gw_synced_users
       WHERE organization_id = $1
         AND (LOWER(email) = LOWER($2) OR google_id = $2)
-    `, [params.organizationId, userKey]);
+    `, [organizationId, userKey]);
 
     // Say how many rows changed: "synced" with zero rows is the failure this
     // used to hide.
-    logger.info('Synced user deletion', { userKey, rowsMarked: marked.rowCount ?? 0 });
+    logger.info('Synced user deletion', { userKey, rowsMarked: marked });
   }
 
   // UPDATE USER (PATCH/PUT)
   else if ((method === 'PATCH' || method === 'PUT') && responseData.id) {
-    await db.query(`
-      UPDATE organization_users
-      SET
-        first_name = COALESCE($1, first_name),
-        last_name = COALESCE($2, last_name),
-        is_active = $3,
-        status = $4,
-        organizational_unit = COALESCE($5, organizational_unit),
-        updated_at = NOW()
-      WHERE organization_id = $6
-        AND google_workspace_id = $7
-    `, [
-      responseData.name?.givenName,
-      responseData.name?.familyName,
-      !responseData.suspended,
-      responseData.suspended ? 'suspended' : 'active',
-      responseData.orgUnitPath,
-      params.organizationId,
-      responseData.id
-    ]);
+    const linked = await db.query(`
+      SELECT person_id FROM platform_accounts
+       WHERE organization_id = $1 AND source = 'google_workspace' AND external_id = $2
+         AND person_id IS NOT NULL
+    `, [organizationId, responseData.id]);
+    const personId: string | undefined = linked.rows[0]?.person_id;
+    if (personId) {
+      const fields = googleNameFields(responseData);
+      if (Object.keys(fields).length) await updatePerson(personId, fields);
+      // Only a response that says whether the account is suspended changes the state.
+      if (typeof responseData.suspended === 'boolean') {
+        const changed = await setPlatformState(personId, 'google_workspace', responseData.suspended ? 'suspended' : 'active');
+        if (changed) forgetRequestAccess(personId);
+      }
+    }
 
     logger.info('Synced user update', { googleId: responseData.id });
   }
@@ -1042,53 +1027,32 @@ async function syncUserResource(params: {
       if (!user.id || !user.primaryEmail) {
         continue;
       }
-      const hasSuspended = typeof user.suspended === 'boolean';
-      await db.query(`
-        INSERT INTO organization_users (
-          organization_id,
-          email,
-          first_name,
-          last_name,
-          google_workspace_id,
-          is_active,
-          status,
-          organizational_unit,
-          created_at,
-          updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
-        ON CONFLICT (email)
-        DO UPDATE SET
-          google_workspace_id = COALESCE(EXCLUDED.google_workspace_id, organization_users.google_workspace_id),
-          first_name = COALESCE(NULLIF(EXCLUDED.first_name, ''), organization_users.first_name),
-          last_name = COALESCE(NULLIF(EXCLUDED.last_name, ''), organization_users.last_name),
-          -- A row deleted in Helios keeps its deleted state. Google goes on
-          -- listing a deleted account for a short while, and taking status
-          -- from that listing brought the row back as active with deleted_at
-          -- still set, after which it could be neither used nor restored.
-          -- Also kept when the listing did not include the suspended field
-          -- ($9 false): an absent field is not "active".
-          is_active = CASE WHEN organization_users.deleted_at IS NOT NULL OR NOT $9::boolean
-                           THEN organization_users.is_active ELSE EXCLUDED.is_active END,
-          status = CASE WHEN organization_users.deleted_at IS NOT NULL OR NOT $9::boolean
-                        THEN organization_users.status ELSE EXCLUDED.status END,
-          organizational_unit = COALESCE($10::text, organization_users.organizational_unit),
-          updated_at = NOW()
-      `, [
-        params.organizationId,
-        user.primaryEmail,
-        user.name?.givenName || '',
-        user.name?.familyName || '',
-        user.id,
-        !user.suspended,
-        user.suspended ? 'suspended' : 'active',
-        user.orgUnitPath || '/',
-        hasSuspended,
-        user.orgUnitPath || null
-      ]);
+      // A deleted person keeps their state (lib/directory-link.ts), and a
+      // listing without the suspended field leaves the state as it is: an
+      // absent field is not "active".
+      await linkDirectoryAccount({
+        organizationId,
+        source: 'google_workspace',
+        externalId: user.id,
+        email: user.primaryEmail,
+        fields: googleNameFields(user),
+        platformState: typeof user.suspended === 'boolean'
+          ? (user.suspended ? 'suspended' : 'active')
+          : undefined,
+      });
     }
 
     logger.info('Synced user list', { count: responseData.users.length });
   }
+}
+
+/** Names and organizational unit from a Google user; an empty or absent value changes nothing. */
+function googleNameFields(user: any): PersonFields {
+  const fields: PersonFields = {};
+  if (user?.name?.givenName) fields.first_name = user.name.givenName;
+  if (user?.name?.familyName) fields.last_name = user.name.familyName;
+  if (user?.orgUnitPath) fields.organizational_unit = user.orgUnitPath;
+  return fields;
 }
 
 /**

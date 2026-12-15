@@ -786,7 +786,11 @@ describe('UserOffboardingService', () => {
           },
         });
         // The person is signed out of Helios as well: their sessions are removed.
-        expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
+        expect(mockQuery).toHaveBeenCalledWith(
+          expect.stringContaining("UPDATE accounts SET status = 'suspended'"),
+          [config.userId, null, 'offboarding']
+        );
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.userId]);
         // A suspension does not cancel setup links; the link itself is refused while suspended.
         expect(mockQuery).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM password_setup_tokens'), expect.anything());
       });
@@ -824,7 +828,7 @@ describe('UserOffboardingService', () => {
         if (typeof text === 'string' && text.includes('admin_email')) {
           return { rows: [{ admin_email: 'admin@obilabs.dev' }] };
         }
-        if (typeof text === 'string' && text.includes('FROM organization_users')) {
+        if (typeof text === 'string' && text.includes('FROM person_directory')) {
           return { rows: [{ email: 'successor@obilabs.dev' }] };
         }
         return { rows: [] };
@@ -1338,7 +1342,8 @@ describe('UserOffboardingService', () => {
         expect(result.stepsCompleted).toContain('delete_account');
         expect(mockDeleteUser).toHaveBeenCalledWith(testOrgId, 'departing@obilabs.dev');
         // The person is signed out of Helios as well: their sessions are removed.
-        expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [config.userId]);
+        expect(mockQuery).toHaveBeenCalledWith('SELECT helios_delete_person($1, $2, $3) AS done', [config.userId, null, 'offboarding']);
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.userId]);
         // ...and the password setup links they have not used are cancelled.
         expect(mockQuery).toHaveBeenCalledWith(
           expect.stringContaining('DELETE FROM password_setup_tokens'),
@@ -1640,7 +1645,7 @@ describe('UserOffboardingService', () => {
         // Route DB reads by SQL text so the entrypoint's extra lookups (userId,
         // policy) coexist with the orchestrator's credential/admin reads.
         mockQuery.mockImplementation(async (text: string) => {
-          if (typeof text === 'string' && text.includes('FROM organization_users WHERE email')) {
+          if (typeof text === 'string' && text.includes('FROM person_directory WHERE email')) {
             return { rows: [{ id: 'resolved-user-id', google_workspace_id: 'gw-123', microsoft_365_id: null }] };
           }
           if (typeof text === 'string' && text.includes('FROM organization_settings')) {
@@ -1678,10 +1683,10 @@ describe('UserOffboardingService', () => {
         // Recorded live 2026-09-07: an M365-only user's offboard failed its Google
         // steps with "Not Authorized" instead of skipping them.
         mockQuery.mockImplementation(async (text: string) => {
-          if (typeof text === 'string' && text.includes('FROM organization_users WHERE email')) {
+          if (typeof text === 'string' && text.includes('FROM person_directory WHERE email')) {
             return { rows: [{ id: 'ms-only-user', google_workspace_id: null, microsoft_365_id: 'ms-guid' }] };
           }
-          if (typeof text === 'string' && text.includes('SELECT microsoft_365_id FROM organization_users')) {
+          if (typeof text === 'string' && text.includes('SELECT microsoft_365_id FROM person_directory')) {
             return { rows: [{ microsoft_365_id: 'ms-guid' }] };
           }
           return { rows: [] };

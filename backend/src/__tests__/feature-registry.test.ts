@@ -35,7 +35,7 @@ const preview = FEATURE_REGISTRY.filter((f) => f.maturity === 'preview');
 /** Stored overrides that try to switch EVERY flag on. */
 function primeOverridesAllOn(): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('is_override = true')) {
+    if (text.includes('SELECT feature_key, is_enabled FROM feature_flags')) {
       return { rows: FEATURE_REGISTRY.map((f) => ({ feature_key: f.key, is_enabled: true })) };
     }
     return { rows: [] };
@@ -139,10 +139,17 @@ describe('featureFlagsService under HELIOS_FEATURE_PROFILE=release', () => {
     await expect(featureFlagsService.setFlag('nav.not_a_flag', true)).rejects.toBeInstanceOf(FeatureFlagError);
   });
 
-  it('stores a preview override as an is_override row', async () => {
-    await featureFlagsService.setFlag(preview[0].key, true);
+  it('stores a preview override as an organization row', async () => {
+    await featureFlagsService.setFlag(preview[0].key, true, 'admin-1');
     const insert = mockQuery.mock.calls.find(([sql]) => sql.includes('INSERT INTO feature_flags'));
-    expect(insert?.[0]).toContain('is_override = true');
-    expect(insert?.[1]?.[0]).toBe(preview[0].key);
+    expect(insert?.[0]).toContain('ON CONFLICT (organization_id, feature_key)');
+    expect(insert?.[0]).not.toContain('is_override');
+    expect(insert?.[1]).toEqual([preview[0].key, true, 'admin-1']);
+  });
+
+  it('clears an override by deleting the row', async () => {
+    await featureFlagsService.clearOverride(preview[0].key);
+    const del = mockQuery.mock.calls.find(([sql]) => sql.includes('DELETE FROM feature_flags'));
+    expect(del?.[1]).toEqual([preview[0].key]);
   });
 });

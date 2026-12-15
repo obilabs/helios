@@ -1,11 +1,12 @@
 /**
  * Provisioning write-through: when the migration plan provisions a Google
  * destination account, the new account must appear in the Helios directory
- * (organization_users) IMMEDIATELY — not only after the next sync. These tests
- * mock the DB + Google service and assert provisionMigrationDestinations both
- * creates the account AND writes it through to organization_users (INSERT when
- * no row exists, UPDATE when a same-identity source row already does), and that
- * a write-through failure never fails the provisioning itself.
+ * IMMEDIATELY — not only after the next sync. These tests mock the DB + Google
+ * service and assert provisionMigrationDestinations both creates the account
+ * AND files it in the directory (a new person when nobody holds the address, a
+ * Google platform account linked to the same-identity person when one does),
+ * never a Helios account, and that a write-through failure never fails the
+ * provisioning itself.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 
@@ -49,13 +50,23 @@ const MS_ROW = {
 function primeDb(opts: { existingWriteThroughRow: boolean; existenceThrows?: boolean }) {
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('organization_settings')) return { rows: [] }; // no persisted plan
+    if (text.includes('FROM platform_accounts pa')) {
+      if (opts.existenceThrows) throw new Error('db down');
+      return { rows: [] }; // the new Google id is not linked yet
+    }
+    if (text.includes('FROM person_directory pd') && text.includes('lower(pd.email)')) {
+      return {
+        rows: opts.existingWriteThroughRow
+          ? [{ id: 'row-99', email: 'todd@example.org', deleted_at: null, deleted_reason: null, has_google: false }]
+          : [],
+      };
+    }
+    if (text.includes('INSERT INTO people')) return { rows: [{ id: 'person-new' }] };
+    if (text.includes('SELECT * FROM people')) return { rows: [{ id: 'row-99', organization_id: 'org-1' }] };
+    if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }] };
     if (text.includes('microsoft_365_id IS NOT NULL')) return { rows: [MS_ROW] };
     if (text.includes('google_workspace_id IS NOT NULL')) return { rows: [] }; // no existing Google users
-    if (text.includes('SELECT id FROM organization_users')) {
-      if (opts.existenceThrows) throw new Error('db down');
-      return { rows: opts.existingWriteThroughRow ? [{ id: 'row-99' }] : [] };
-    }
-    return { rows: [] }; // UPDATE / INSERT write-through
+    return { rows: [] };
   });
 }
 
@@ -68,34 +79,36 @@ beforeEach(() => {
   mockCreateUser.mockResolvedValue({ success: true, userId: 'gid-new' });
 });
 
+const platformInsert = () => mockQuery.mock.calls.find((c) => /INSERT INTO platform_accounts/i.test(c[0]));
+
 describe('provisioning write-through', () => {
-  it('INSERTs a new organization_users row when none exists for the destination', async () => {
+  it('makes a new person and their Google platform account when nobody holds the destination', async () => {
     primeDb({ existingWriteThroughRow: false });
 
     const res = await svc.provisionMigrationDestinations('org-1', true);
 
     expect(res.created).toBe(1);
     expect(mockCreateUser).toHaveBeenCalledTimes(1);
-    const insert = mockQuery.mock.calls.find((c) => /INSERT INTO organization_users/i.test(c[0]));
-    expect(insert).toBeTruthy();
-    // The new Google id is written through onto the directory row.
-    expect(insert![1]).toContain('gid-new');
-    expect(insert![1]).toContain('todd@example.org');
+    const person = mockQuery.mock.calls.find((c) => /INSERT INTO people/i.test(c[0]));
+    expect(person).toBeTruthy();
+    expect(person![1]).toContain('todd@example.org');
+    // The new Google id is recorded on the platform account, for the new person.
+    const pa = platformInsert();
+    expect(pa![1]).toEqual(expect.arrayContaining(['org-1', 'google_workspace', 'gid-new', 'person-new']));
+    // A directory write never makes a Helios account.
+    expect(mockQuery.mock.calls.some((c) => /INSERT INTO accounts/i.test(c[0]))).toBe(false);
   });
 
-  it('UPDATEs the existing same-identity row (links Google in place, keeps M365 side)', async () => {
+  it('links Google to the existing same-identity person in place (keeps the M365 side)', async () => {
     primeDb({ existingWriteThroughRow: true });
 
     const res = await svc.provisionMigrationDestinations('org-1', true);
 
     expect(res.created).toBe(1);
-    const update = mockQuery.mock.calls.find(
-      (c) => /UPDATE organization_users/i.test(c[0]) && /google_workspace_id/i.test(c[0]),
-    );
-    expect(update).toBeTruthy();
-    expect(update![1]).toEqual(['gid-new', 'row-99']);
-    // No INSERT when a row already exists.
-    expect(mockQuery.mock.calls.some((c) => /INSERT INTO organization_users/i.test(c[0]))).toBe(false);
+    const pa = platformInsert();
+    expect(pa![1]).toEqual(expect.arrayContaining(['google_workspace', 'gid-new', 'row-99']));
+    // No new person when one already holds the address.
+    expect(mockQuery.mock.calls.some((c) => /INSERT INTO people/i.test(c[0]))).toBe(false);
   });
 
   it('does NOT run write-through in dry-run mode (execute=false)', async () => {
@@ -106,7 +119,7 @@ describe('provisioning write-through', () => {
     expect(res.created).toBe(0);
     expect(res.wouldCreate).toBe(1);
     expect(mockCreateUser).not.toHaveBeenCalled();
-    expect(mockQuery.mock.calls.some((c) => /INSERT INTO organization_users/i.test(c[0]))).toBe(false);
+    expect(mockQuery.mock.calls.some((c) => /INSERT INTO (people|platform_accounts)/i.test(c[0]))).toBe(false);
   });
 
   it('a write-through DB failure does not fail provisioning (sync reconciles later)', async () => {

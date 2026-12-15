@@ -24,6 +24,19 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 
+// Mock the person store (manager writes go through updatePerson)
+class MockPersonWriteError extends Error {
+  constructor(public readonly code: string, message: string) {
+    super(message);
+    this.name = 'PersonWriteError';
+  }
+}
+const mockUpdatePerson = jest.fn<(...args: any[]) => Promise<boolean>>();
+jest.unstable_mockModule('../lib/person-store.js', () => ({
+  updatePerson: mockUpdatePerson,
+  PersonWriteError: MockPersonWriteError,
+}));
+
 // Import routes after mocking
 const { default: orgChartRoutes } = await import('../routes/org-chart.routes.js');
 
@@ -180,13 +193,17 @@ describe('Org Chart Routes', () => {
   });
 
   describe('PUT /api/users/:userId/manager', () => {
-    it('should update manager relationship', async () => {
+    beforeEach(() => {
+      mockUpdatePerson.mockReset();
+    });
+
+    it('should update manager relationship through the person store', async () => {
       // Mock validation query
       mockQuery.mockResolvedValueOnce({
         rows: [{ id: 'user-1' }, { id: 'manager-1' }],
       });
-
-      // Mock update query
+      mockUpdatePerson.mockResolvedValueOnce(true);
+      // Mock re-read from person_directory
       mockQuery.mockResolvedValueOnce({
         rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reporting_manager_id: 'manager-1' }],
       });
@@ -197,21 +214,24 @@ describe('Org Chart Routes', () => {
         .expect(200);
 
       expect(response.body.success).toBe(true);
-      expect(response.body.data).toBeDefined();
+      expect(response.body.data.reporting_manager_id).toBe('manager-1');
+      expect(mockUpdatePerson).toHaveBeenCalledWith('user-1', { reports_to_id: 'manager-1' });
+      const sql = mockQuery.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(sql).not.toContain('organization_users');
+      expect(sql).toContain('reports_to_id AS reporting_manager_id');
     });
 
     it('should reject circular manager references', async () => {
-      // Mock validation query
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1' }, { id: 'user-1' }],
+        rows: [{ id: 'user-1' }, { id: 'manager-1' }],
       });
-
-      // Mock update query that throws circular reference error
-      mockQuery.mockRejectedValueOnce(new Error('Circular manager reference detected'));
+      mockUpdatePerson.mockRejectedValueOnce(
+        new MockPersonWriteError('reports_to_loop', 'That manager reports to this person: the reporting line would loop')
+      );
 
       const response = await request(app)
         .put('/api/users/user-1/manager')
-        .send({ managerId: 'user-1' })
+        .send({ managerId: 'manager-1' })
         .expect(400);
 
       expect(response.body.success).toBe(false);
@@ -219,13 +239,13 @@ describe('Org Chart Routes', () => {
     });
 
     it('should reject if user tries to be their own manager', async () => {
-      // Mock validation query - both IDs (user-1 for user and user-1 for manager) resolve to same user
+      // Both IDs (user-1 for user and user-1 for manager) resolve to same user
       mockQuery.mockResolvedValueOnce({
         rows: [{ id: 'user-1' }, { id: 'user-1' }],
       });
-
-      // Mock update query that throws self-manager error from database trigger
-      mockQuery.mockRejectedValueOnce(new Error('A user cannot be their own manager'));
+      mockUpdatePerson.mockRejectedValueOnce(
+        new MockPersonWriteError('reports_to_loop', 'A person cannot be their own manager')
+      );
 
       const response = await request(app)
         .put('/api/users/user-1/manager')
@@ -237,12 +257,10 @@ describe('Org Chart Routes', () => {
     });
 
     it('should allow removing manager (setting to null)', async () => {
-      // Mock validation query
       mockQuery.mockResolvedValueOnce({
         rows: [{ id: 'user-1' }],
       });
-
-      // Mock update query
+      mockUpdatePerson.mockResolvedValueOnce(true);
       mockQuery.mockResolvedValueOnce({
         rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reporting_manager_id: null }],
       });
@@ -253,6 +271,7 @@ describe('Org Chart Routes', () => {
         .expect(200);
 
       expect(response.body.success).toBe(true);
+      expect(mockUpdatePerson).toHaveBeenCalledWith('user-1', { reports_to_id: null });
     });
   });
 

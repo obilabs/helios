@@ -1,6 +1,18 @@
 import { s3Service } from './s3.service.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { updatePerson, type PersonFields } from '../lib/person-store.js';
+
+/**
+ * Recomputes a person's profile completeness after an edit to their profile
+ * (and, unless told not to, stamps when the profile last changed).
+ */
+export async function refreshProfileCompleteness(userId: string, touched = true): Promise<void> {
+  const r = await db.query('SELECT calculate_profile_completeness($1) AS score', [userId]);
+  const fields: PersonFields = { profile_completeness: r.rows[0]?.score ?? 0 };
+  if (touched) fields.profile_updated_at = new Date();
+  await updatePerson(userId, fields);
+}
 
 // Supported media types and their constraints
 const MEDIA_CONFIG = {
@@ -160,13 +172,7 @@ class MediaUploadService {
       const mediaId = result.rows[0].id;
 
       // Update profile completeness
-      await db.query(
-        `UPDATE organization_users
-         SET profile_completeness = calculate_profile_completeness($1),
-             profile_updated_at = NOW()
-         WHERE id = $1`,
-        [userId]
-      );
+      await refreshProfileCompleteness(userId);
 
       // Get presigned URL for immediate playback
       const presignedUrl = await s3Service.getPresignedUrl(uploadResult.key!, false, 3600);
@@ -260,13 +266,7 @@ class MediaUploadService {
         ]);
 
         // Update profile completeness
-        await db.query(
-          `UPDATE organization_users
-           SET profile_completeness = calculate_profile_completeness($1),
-               profile_updated_at = NOW()
-           WHERE id = $1`,
-          [userId]
-        );
+        await refreshProfileCompleteness(userId);
 
         logger.info(`Media deleted for user ${userId}: ${mediaType}`);
       }

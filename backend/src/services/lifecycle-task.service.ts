@@ -135,8 +135,8 @@ class LifecycleTaskService {
         r.email as request_email,
         r.first_name || ' ' || r.last_name as request_name
       FROM lifecycle_tasks t
-      LEFT JOIN organization_users assignee ON t.assignee_id = assignee.id
-      LEFT JOIN organization_users completer ON t.completed_by = completer.id
+      LEFT JOIN person_directory assignee ON t.assignee_id = assignee.id
+      LEFT JOIN person_directory completer ON t.completed_by = completer.id
       LEFT JOIN user_requests r ON t.request_id = r.id
       WHERE t.id = $1 AND t.organization_id = $2`,
       [taskId, organizationId]
@@ -248,8 +248,8 @@ class LifecycleTaskService {
         r.first_name || ' ' || r.last_name as request_name,
         r.start_date as request_start_date
       FROM lifecycle_tasks t
-      LEFT JOIN organization_users assignee ON t.assignee_id = assignee.id
-      LEFT JOIN organization_users completer ON t.completed_by = completer.id
+      LEFT JOIN person_directory assignee ON t.assignee_id = assignee.id
+      LEFT JOIN person_directory completer ON t.completed_by = completer.id
       LEFT JOIN user_requests r ON t.request_id = r.id
       WHERE ${whereClause}
       ORDER BY t.due_date ASC NULLS LAST, t.sequence_order ASC
@@ -274,7 +274,7 @@ class LifecycleTaskService {
 
     // Get user's role info for role-based tasks
     const userResult = await db.query(
-      `SELECT role FROM organization_users WHERE id = $1 AND organization_id = $2`,
+      `SELECT role FROM person_directory WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
     const userRole = userResult.rows[0]?.role;

@@ -5,6 +5,7 @@ import {
   validateApiKeyFormat,
   MTP_PAIRING_KEY_TYPE,
   outdatedPairingScopes,
+  API_KEY_ROWS,
 } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 import { isEmailFormat } from '../utils/email-format.js';
@@ -112,7 +113,7 @@ export const authenticateMtpPairing = async (
         paired_at,
         pairing_window_expires_at,
         revoked_at
-      FROM api_keys
+      FROM ${API_KEY_ROWS} ak
       WHERE key_hash = $1
         AND type = $2`,
       [keyHash, MTP_PAIRING_KEY_TYPE]

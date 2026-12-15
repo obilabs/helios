@@ -173,9 +173,9 @@ class LifecycleRequestService {
         d.name as department_name,
         t.name as template_name
       FROM user_requests r
-      LEFT JOIN organization_users requester ON r.requested_by = requester.id
-      LEFT JOIN organization_users approver ON r.approved_by = approver.id
-      LEFT JOIN organization_users mgr ON r.manager_id = mgr.id
+      LEFT JOIN person_directory requester ON r.requested_by = requester.id
+      LEFT JOIN person_directory approver ON r.approved_by = approver.id
+      LEFT JOIN person_directory mgr ON r.manager_id = mgr.id
       LEFT JOIN departments d ON r.department_id = d.id
       LEFT JOIN onboarding_templates t ON r.template_id = t.id
       WHERE r.id = $1 AND r.organization_id = $2`,
@@ -276,9 +276,9 @@ class LifecycleRequestService {
         d.name as department_name,
         t.name as template_name
       FROM user_requests r
-      LEFT JOIN organization_users requester ON r.requested_by = requester.id
-      LEFT JOIN organization_users approver ON r.approved_by = approver.id
-      LEFT JOIN organization_users mgr ON r.manager_id = mgr.id
+      LEFT JOIN person_directory requester ON r.requested_by = requester.id
+      LEFT JOIN person_directory approver ON r.approved_by = approver.id
+      LEFT JOIN person_directory mgr ON r.manager_id = mgr.id
       LEFT JOIN departments d ON r.department_id = d.id
       LEFT JOIN onboarding_templates t ON r.template_id = t.id
       WHERE ${whereClause}
@@ -379,11 +379,11 @@ class LifecycleRequestService {
       if (request.requested_by) {
         const notificationService = new LifecycleNotificationService(organizationId);
         const requesterResult = await db.query(
-          `SELECT email, first_name, last_name FROM organization_users WHERE id = $1`,
+          `SELECT email, first_name, last_name FROM person_directory WHERE id = $1`,
           [request.requested_by]
         );
         const approverResult = await db.query(
-          `SELECT first_name, last_name FROM organization_users WHERE id = $1`,
+          `SELECT first_name, last_name FROM person_directory WHERE id = $1`,
           [approvedBy]
         );
 
@@ -459,11 +459,11 @@ class LifecycleRequestService {
       if (request.requested_by) {
         const notificationService = new LifecycleNotificationService(organizationId);
         const requesterResult = await db.query(
-          `SELECT email, first_name, last_name FROM organization_users WHERE id = $1`,
+          `SELECT email, first_name, last_name FROM person_directory WHERE id = $1`,
           [request.requested_by]
         );
         const rejectorResult = await db.query(
-          `SELECT first_name, last_name FROM organization_users WHERE id = $1`,
+          `SELECT first_name, last_name FROM person_directory WHERE id = $1`,
           [rejectedBy]
         );
 
@@ -582,7 +582,7 @@ class LifecycleRequestService {
         mgr.first_name || ' ' || mgr.last_name as manager_name,
         d.name as department_name
       FROM user_requests r
-      LEFT JOIN organization_users mgr ON r.manager_id = mgr.id
+      LEFT JOIN person_directory mgr ON r.manager_id = mgr.id
       LEFT JOIN departments d ON r.department_id = d.id
       WHERE r.organization_id = $1
         AND r.request_type = 'onboard'

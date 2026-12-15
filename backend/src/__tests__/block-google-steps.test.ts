@@ -84,8 +84,8 @@ beforeEach(() => {
   fetchMock = jest.fn<(...args: any[]) => Promise<any>>().mockRejectedValue(new Error('no network in this test'));
   global.fetch = fetchMock as unknown as typeof fetch;
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('SELECT * FROM organization_users WHERE id = $1')) return { rows: [LEAVER] };
-    if (text.includes('SELECT email FROM organization_users')) return { rows: [{ email: SUCCESSOR }] };
+    if (text.includes('SELECT * FROM person_directory WHERE id = $1')) return { rows: [LEAVER] };
+    if (text.includes('SELECT email FROM person_directory')) return { rows: [{ email: SUCCESSOR }] };
     return { rows: [], rowCount: 0 };
   });
 });
@@ -146,8 +146,10 @@ describe('POST /organization/users/:id/block', () => {
   it('still blocks the account in Helios when Google fails', async () => {
     failing = [{ method: 'POST', endsWith: '/signOut', status: 500 }];
     await block();
-    expect(mockQuery.mock.calls.some(([text]) => String(text).includes("status = 'blocked'"))).toBe(true);
-    expect(mockQuery.mock.calls.some(([text]) => String(text).includes('DELETE FROM auth_sessions'))).toBe(true);
+    // A block is a suspension of the Helios account, with the reason kept on it.
+    const suspend = mockQuery.mock.calls.find(([text]) => String(text).includes("UPDATE accounts SET status = 'suspended'"));
+    expect(suspend?.[1]).toEqual(['u-1', 'admin-1', 'test']);
+    expect(mockQuery.mock.calls.some(([text]) => String(text).includes('core_end_sessions'))).toBe(true);
   });
 });
 

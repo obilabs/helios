@@ -288,7 +288,7 @@ class DynamicGroupService {
           last_name as "lastName",
           department,
           job_title as "jobTitle"
-        FROM organization_users
+        FROM person_directory
         WHERE id = ANY($1::uuid[])
         LIMIT $2`,
         [matchingUserIds, limit]
@@ -470,7 +470,7 @@ class DynamicGroupService {
               SELECT id FROM departments WHERE id::text = $2 OR LOWER(name) = LOWER($2)
               UNION ALL
               SELECT d.id FROM departments d
-              JOIN dept_tree dt ON d.parent_department_id = dt.id
+              JOIN dept_tree dt ON d.parent_id = dt.id
             )
             SELECT id FROM dept_tree
           )`;
@@ -484,7 +484,7 @@ class DynamicGroupService {
               WITH RECURSIVE
                 -- First find the manager by ID, email, or name
                 manager AS (
-                  SELECT id FROM organization_users
+                  SELECT id FROM person_directory
                   WHERE organization_id = $1
                     AND (
                       id::text = $2
@@ -495,14 +495,14 @@ class DynamicGroupService {
                 ),
                 -- Then recursively get all reports (direct and nested)
                 reports AS (
-                  SELECT ou.id, ou.reporting_manager_id, 1 as depth
-                  FROM organization_users ou
-                  JOIN manager m ON ou.reporting_manager_id = m.id
+                  SELECT ou.id, ou.reports_to_id, 1 as depth
+                  FROM person_directory ou
+                  JOIN manager m ON ou.reports_to_id = m.id
                   WHERE ou.organization_id = $1 AND ou.status = 'active'
                   UNION ALL
-                  SELECT ou.id, ou.reporting_manager_id, r.depth + 1
-                  FROM organization_users ou
-                  JOIN reports r ON ou.reporting_manager_id = r.id
+                  SELECT ou.id, ou.reports_to_id, r.depth + 1
+                  FROM person_directory ou
+                  JOIN reports r ON ou.reports_to_id = r.id
                   WHERE ou.organization_id = $1 AND ou.status = 'active'
                     AND r.depth < 20  -- Prevent infinite loops with max depth
                 )
@@ -510,8 +510,8 @@ class DynamicGroupService {
             )`;
           } else {
             // Direct reports only
-            condition = `reporting_manager_id IN (
-              SELECT id FROM organization_users
+            condition = `reports_to_id IN (
+              SELECT id FROM person_directory
               WHERE organization_id = $1
                 AND (
                   id::text = $2
@@ -564,7 +564,7 @@ class DynamicGroupService {
 
     const query = `
       SELECT id
-      FROM organization_users
+      FROM person_directory
       WHERE organization_id = $1
         AND status = 'active'
         AND deleted_at IS NULL
@@ -723,11 +723,11 @@ class DynamicGroupService {
           ou.email,
           ou.first_name as "firstName",
           ou.last_name as "lastName",
-          ou.reporting_manager_id as "directManagerId",
+          ou.reports_to_id as "directManagerId",
           1 as depth
-        FROM organization_users ou
+        FROM person_directory ou
         WHERE ou.organization_id = $1
-          AND ou.reporting_manager_id = $2
+          AND ou.reports_to_id = $2
           AND ou.status = 'active'
           AND ou.deleted_at IS NULL
 
@@ -739,10 +739,10 @@ class DynamicGroupService {
           ou.email,
           ou.first_name,
           ou.last_name,
-          ou.reporting_manager_id,
+          ou.reports_to_id,
           r.depth + 1
-        FROM organization_users ou
-        JOIN reports r ON ou.reporting_manager_id = r.id
+        FROM person_directory ou
+        JOIN reports r ON ou.reports_to_id = r.id
         WHERE ou.organization_id = $1
           AND ou.status = 'active'
           AND ou.deleted_at IS NULL
@@ -772,15 +772,15 @@ class DynamicGroupService {
       const result = await db.query(
         `WITH RECURSIVE manager_chain AS (
           -- Start with the user's direct manager
-          SELECT reporting_manager_id as manager_id, 1 as depth
-          FROM organization_users
+          SELECT reports_to_id as manager_id, 1 as depth
+          FROM person_directory
           WHERE id = $1 AND organization_id = $2
 
           UNION ALL
 
           -- Walk up the chain
-          SELECT ou.reporting_manager_id, mc.depth + 1
-          FROM organization_users ou
+          SELECT ou.reports_to_id, mc.depth + 1
+          FROM person_directory ou
           JOIN manager_chain mc ON ou.id = mc.manager_id
           WHERE ou.organization_id = $2
             AND mc.depth < 20
@@ -794,8 +794,8 @@ class DynamicGroupService {
     } else {
       // Check direct manager only
       const result = await db.query(
-        `SELECT 1 FROM organization_users
-         WHERE id = $1 AND organization_id = $2 AND reporting_manager_id = $3`,
+        `SELECT 1 FROM person_directory
+         WHERE id = $1 AND organization_id = $2 AND reports_to_id = $3`,
         [userId, organizationId, managerId]
       );
 
@@ -825,11 +825,11 @@ class DynamicGroupService {
           ou.email,
           ou.first_name as "firstName",
           ou.last_name as "lastName",
-          ou.reporting_manager_id,
+          ou.reports_to_id,
           1 as depth
-        FROM organization_users ou
+        FROM person_directory ou
         WHERE ou.id = (
-          SELECT reporting_manager_id FROM organization_users WHERE id = $1 AND organization_id = $2
+          SELECT reports_to_id FROM person_directory WHERE id = $1 AND organization_id = $2
         )
         AND ou.organization_id = $2
 
@@ -841,10 +841,10 @@ class DynamicGroupService {
           ou.email,
           ou.first_name,
           ou.last_name,
-          ou.reporting_manager_id,
+          ou.reports_to_id,
           mc.depth + 1
-        FROM organization_users ou
-        JOIN manager_chain mc ON ou.id = mc.reporting_manager_id
+        FROM person_directory ou
+        JOIN manager_chain mc ON ou.id = mc.reports_to_id
         WHERE ou.organization_id = $2
           AND mc.depth < $3
       )

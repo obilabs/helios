@@ -130,7 +130,7 @@ class TimelineGeneratorService {
 
       if (task.assignee_id) {
         const userResult = await db.query(
-          `SELECT email, first_name, last_name FROM organization_users WHERE id = $1`,
+          `SELECT email, first_name, last_name FROM person_directory WHERE id = $1`,
           [task.assignee_id]
         );
         if (userResult.rows.length > 0) {
@@ -151,7 +151,7 @@ class TimelineGeneratorService {
     for (const [email, assigneeTasks] of tasksByAssignee.entries()) {
       const firstTask = assigneeTasks[0];
       const userResult = await db.query(
-        `SELECT first_name, last_name FROM organization_users WHERE email = $1 AND organization_id = $2`,
+        `SELECT first_name, last_name FROM person_directory WHERE email = $1 AND organization_id = $2`,
         [email, request.organization_id]
       );
 

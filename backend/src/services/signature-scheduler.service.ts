@@ -125,9 +125,9 @@ export class SignatureSchedulerService {
           u.email,
           u.first_name,
           u.last_name,
-          u.title,
+          u.job_title AS title,
           u.department,
-          u.phone_number,
+          u.work_phone AS phone_number,
           o.name as company,
           u.photo_url,
           -- Get the highest priority active campaign for this user
@@ -148,7 +148,7 @@ export class SignatureSchedulerService {
             ORDER BY c.priority DESC, c.created_at DESC
             LIMIT 1
           ) as campaign_id
-        FROM organization_users u
+        FROM person_directory u
         CROSS JOIN organizations o
         WHERE u.organization_id = $1
           AND u.is_active = true

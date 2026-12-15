@@ -523,7 +523,7 @@ export interface OffboardingConfig {
   userEmail: string;
   /**
    * Which platforms the Helios row is linked to, resolved by the entrypoints
-   * from organization_users (google_workspace_id / microsoft_365_id). Lets the
+   * from person_directory (google_workspace_id / microsoft_365_id). Lets the
    * orchestrator SKIP Google steps for a Microsoft-only user instead of failing
    * them. Absent = unknown = run every step (fail open).
    */

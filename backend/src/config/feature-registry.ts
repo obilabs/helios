@@ -2,9 +2,10 @@
  * Feature registry — the ONE place a Helios feature flag is defined.
  *
  * Every flag that gates a page, nav item, settings tab or panel lives here, with
- * its maturity. The database stores only per-organization OVERRIDES (rows with
- * `is_override = true` in `feature_flags`); defaults are never duplicated into
- * SQL. The frontend never hard-codes defaults either: it asks the API for the
+ * its maturity. The database stores only per-organization OVERRIDES (rows of
+ * `feature_flags`, keyed by organization and feature key); defaults are never
+ * duplicated into SQL (the old seeded `api_relay` row is the `defaultEnabled`
+ * below). The frontend never hard-codes defaults either: it asks the API for the
  * resolved map.
  *
  * Maturity and the release profile (HELIOS_FEATURE_PROFILE):

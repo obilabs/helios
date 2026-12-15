@@ -1,6 +1,7 @@
 import express from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
+import { updatePerson } from '../lib/person-store.js';
 
 const router = express.Router();
 
@@ -35,7 +36,7 @@ router.get('/', requireAuth, async (req: express.Request, res: express.Response)
     }
 
     const result = await db.query(
-      `SELECT user_preferences FROM organization_users WHERE id = $1`,
+      `SELECT user_preferences FROM person_directory WHERE id = $1`,
       [userId]
     );
 
@@ -97,22 +98,15 @@ router.put('/', requireAuth, async (req: express.Request, res: express.Response)
     }
 
     // Update user preferences
-    const result = await db.query(
-      `UPDATE organization_users
-       SET user_preferences = $1,
-           updated_at = NOW()
-       WHERE id = $2
-       RETURNING user_preferences`,
-      [JSON.stringify(preferences), userId]
-    );
+    const found = await updatePerson(userId, { user_preferences: preferences });
 
-    if (result.rows.length === 0) {
+    if (!found) {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
 
     res.json({
       success: true,
-      data: result.rows[0].user_preferences,
+      data: JSON.parse(JSON.stringify(preferences)),
       message: 'Preferences saved successfully'
     });
   } catch (error: any) {
@@ -166,7 +160,7 @@ router.patch('/dashboard-widgets', requireAuth, async (req: express.Request, res
 
     // Get current preferences
     const current = await db.query(
-      `SELECT user_preferences FROM organization_users WHERE id = $1`,
+      `SELECT user_preferences FROM person_directory WHERE id = $1`,
       [userId]
     );
 
@@ -179,18 +173,11 @@ router.patch('/dashboard-widgets', requireAuth, async (req: express.Request, res
     };
 
     // Save back
-    const result = await db.query(
-      `UPDATE organization_users
-       SET user_preferences = $1,
-           updated_at = NOW()
-       WHERE id = $2
-       RETURNING user_preferences`,
-      [JSON.stringify(updatedPreferences), userId]
-    );
+    await updatePerson(userId, { user_preferences: updatedPreferences });
 
     res.json({
       success: true,
-      data: result.rows[0].user_preferences,
+      data: JSON.parse(JSON.stringify(updatedPreferences)),
       message: 'Dashboard widgets updated successfully'
     });
   } catch (error: any) {

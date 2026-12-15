@@ -150,7 +150,7 @@ export interface MergeField {
   description: string;    // e.g., 'The user\'s full name'
   category: string;       // e.g., 'Personal', 'Contact', 'Organization'
   example: string;        // e.g., 'John Smith'
-  databaseColumn?: string; // Column in organization_users table
+  databaseColumn?: string; // Column in the person_directory view
   transform?: string;     // Optional transformation (e.g., 'uppercase', 'lowercase')
 }
 

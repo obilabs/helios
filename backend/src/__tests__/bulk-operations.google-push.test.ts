@@ -33,10 +33,14 @@ describe('bulk operations and Google Workspace', () => {
   const linked = (googleId: string | null, role = 'user') =>
     query.mockImplementation(async (text: string) => {
       const sql = String(text);
-      if (sql.includes('SELECT google_workspace_id')) return { rows: [{ google_workspace_id: googleId }] };
-      if (sql.includes('SELECT id, role')) return { rows: [{ id: 'u1', role }] };
-      if (sql.includes('UPDATE organization_users')) return { rows: [{ id: 'u1', email: 'a@corp.test' }] };
-      return { rows: [] };
+      if (sql.includes('FROM person_directory') && sql.includes('google_workspace_id')) {
+        return { rows: [{ id: 'u1', email: 'a@corp.test', role, google_workspace_id: googleId, account_id: 'u1' }] };
+      }
+      if (sql.includes('COUNT(*)')) return { rows: [{ count: '1' }] };
+      // The person store reads the person before changing them.
+      if (sql.startsWith('SELECT * FROM people WHERE id = $1')) return { rows: [{ id: 'u1', organization_id: 'org-1' }] };
+      if (sql.startsWith('SELECT id FROM')) return { rows: [{ id: 'list-1' }] };
+      return { rows: [], rowCount: 1 };
     });
 
   it('update: pushes the same fields to Google for a linked account, then updates Helios', async () => {
@@ -45,7 +49,7 @@ describe('bulk operations and Google Workspace', () => {
     const out = await run('user_update', { email: 'a@corp.test', jobTitle: 'Lead', department: 'Ops' });
 
     expect(updateUser).toHaveBeenCalledWith('org-1', 'g-123', expect.objectContaining({ jobTitle: 'Lead', department: 'Ops' }));
-    expect(wrote('UPDATE organization_users')).toBe(true);
+    expect(wrote('UPDATE people SET')).toBe(true);
     expect(out.googleWorkspace).toBe('updated');
   });
 
@@ -54,7 +58,7 @@ describe('bulk operations and Google Workspace', () => {
     updateUser.mockResolvedValue({ success: false, error: 'Invalid Input' });
 
     await expect(run('user_update', { email: 'a@corp.test', jobTitle: 'Lead' })).rejects.toThrow(/Google Workspace refused.*Invalid Input.*Nothing was changed/);
-    expect(wrote('UPDATE organization_users')).toBe(false);
+    expect(wrote('UPDATE people SET')).toBe(false);
   });
 
   it('update: an account that is not linked is changed in Helios only, and says so', async () => {
@@ -81,7 +85,8 @@ describe('bulk operations and Google Workspace', () => {
   it('suspend: removes the sessions of the person it suspends', async () => {
     linked(null);
     await run('user_suspend', { email: 'a@corp.test' });
-    expect(query).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', ['u1']);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("UPDATE accounts SET status = 'suspended'"), ['u1', null, 'bulk_suspension']);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), ['u1']);
   });
 
   it('suspend: when Google refuses, the user is not marked suspended in Helios', async () => {
@@ -89,6 +94,6 @@ describe('bulk operations and Google Workspace', () => {
     suspendUser.mockResolvedValue({ success: false, error: 'Not Authorized' });
     await expect(run('user_suspend', { email: 'a@corp.test' })).rejects.toThrow(/refused to suspend.*Nothing was changed/);
     expect(wrote("status = 'suspended'")).toBe(false);
-    expect(wrote('DELETE FROM auth_sessions')).toBe(false);
+    expect(wrote('core_end_sessions')).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { updatePerson } from '../lib/person-store.js';
 
 export interface CustomFieldDefinition {
   id: string;
@@ -255,7 +256,7 @@ class CustomFieldsService {
     try {
       const result = await db.query(`
         SELECT custom_fields
-        FROM organization_users
+        FROM person_directory
         WHERE id = $1
       `, [userId]);
 
@@ -280,18 +281,14 @@ class CustomFieldsService {
     try {
       // Merge with existing values
       const existingResult = await db.query(
-        'SELECT custom_fields FROM organization_users WHERE id = $1',
+        'SELECT custom_fields FROM people WHERE id = $1',
         [userId]
       );
 
       const existingFields = existingResult.rows[0]?.custom_fields || {};
       const mergedFields = { ...existingFields, ...fieldValues };
 
-      await db.query(`
-        UPDATE organization_users
-        SET custom_fields = $2, updated_at = NOW()
-        WHERE id = $1
-      `, [userId, JSON.stringify(mergedFields)]);
+      await updatePerson(userId, { custom_fields: mergedFields });
 
       logger.info('User custom fields updated', {
         userId,

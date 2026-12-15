@@ -208,11 +208,27 @@ export function validateEmailSettingsInput(
 // Reading and saving settings
 // ---------------------------------------------------------------------------
 
+/**
+ * Core email_settings records outcomes as 'success' | 'failure' in
+ * last_*_outcome / last_*_error; Helios answers 'success' | 'failed' as
+ * last_*_status / last_*_error_message.
+ */
+const STATUS_COLUMNS = `last_test_at,
+            CASE last_test_outcome WHEN 'failure' THEN 'failed' ELSE last_test_outcome END AS last_test_status,
+            last_test_error AS last_test_error_message,
+            last_send_at,
+            CASE last_send_outcome WHEN 'failure' THEN 'failed' ELSE last_send_outcome END AS last_send_status,
+            last_send_error AS last_send_error_message`;
+
+/** The core outcome for a Helios status. */
+function outcome(status: Status): 'success' | 'failure' {
+  return status === 'success' ? 'success' : 'failure';
+}
+
 async function loadRow(organizationId: string): Promise<EmailSettingsRow | null> {
   const result = await db.query(
     `SELECT organization_id, provider, config_envelope, from_address, from_name, reply_to,
-            last_test_at, last_test_status, last_test_error_message,
-            last_send_at, last_send_status, last_send_error_message
+            ${STATUS_COLUMNS}
        FROM email_settings
       WHERE organization_id = $1`,
     [organizationId],
@@ -223,8 +239,7 @@ async function loadRow(organizationId: string): Promise<EmailSettingsRow | null>
   if (await importLegacySmtpEnv() === 'imported') {
     const again = await db.query(
       `SELECT organization_id, provider, config_envelope, from_address, from_name, reply_to,
-              last_test_at, last_test_status, last_test_error_message,
-              last_send_at, last_send_status, last_send_error_message
+              ${STATUS_COLUMNS}
          FROM email_settings
         WHERE organization_id = $1`,
       [organizationId],
@@ -334,20 +349,21 @@ export async function getStoredConfig(
 export async function saveEmailSettings(
   organizationId: string,
   value: ValidatedEmailSettings,
+  updatedBy: string | null = null,
 ): Promise<void> {
   const envelope = encryptConfig(value.config, emailEnvelopeKeys());
   await db.query(
     `INSERT INTO email_settings (
-       organization_id, provider, config_envelope, from_address, from_name, reply_to
-     ) VALUES ($1, $2, $3, $4, $5, $6)
+       organization_id, provider, config_envelope, from_address, from_name, reply_to, updated_by
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (organization_id) DO UPDATE SET
        provider = EXCLUDED.provider,
        config_envelope = EXCLUDED.config_envelope,
        from_address = EXCLUDED.from_address,
        from_name = EXCLUDED.from_name,
        reply_to = EXCLUDED.reply_to,
-       updated_at = NOW()`,
-    [organizationId, value.provider, envelope, value.fromAddress, value.fromName, value.replyTo],
+       updated_by = EXCLUDED.updated_by`,
+    [organizationId, value.provider, envelope, value.fromAddress, value.fromName, value.replyTo, updatedBy],
   );
 }
 
@@ -462,11 +478,10 @@ export async function sendTestEmail(organizationId: string, to: string): Promise
     await db.query(
       `UPDATE email_settings
           SET last_test_at = NOW(),
-              last_test_status = $2,
-              last_test_error_message = $3,
-              updated_at = NOW()
+              last_test_outcome = $2,
+              last_test_error = $3
         WHERE organization_id = $1`,
-      [organizationId, result.success ? 'success' : 'failed', result.error?.message ?? null],
+      [organizationId, result.success ? 'success' : 'failure', result.error?.message ?? null],
     );
   } catch (error: any) {
     logger.error('Failed to record email test result', { organizationId, error: error?.message });
@@ -504,11 +519,10 @@ async function recordAttempt(
       await db.query(
         `UPDATE email_settings
             SET last_send_at = NOW(),
-                last_send_status = $2,
-                last_send_error_message = $3,
-                updated_at = NOW()
+                last_send_outcome = $2,
+                last_send_error = $3
           WHERE organization_id = $1`,
-        [request.organizationId, status, result.error?.message ?? null],
+        [request.organizationId, outcome(status), result.error?.message ?? null],
       );
     }
     await db.query(

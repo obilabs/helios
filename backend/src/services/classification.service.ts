@@ -105,30 +105,35 @@ export class ClassificationService {
     // Build domain list for SQL IN clause
     const domainPlaceholders = orgDomains.map((_, i) => `$${i + 2}`).join(', ')
 
-    // Domain reclassification ONLY flips between the two domain-derived types,
-    // staff (internal) and guest (external). It must never touch 'contact'
-    // (shared mailboxes / unlicensed accounts) or 'local' (Helios-native
-    // accounts) — those are deliberate classifications, not domain-derived.
-    // (Historic bug: this wrote the dead value 'user', which no view queries,
-    // and clobbered contact/local for every domain-matching row.)
+    // Domain reclassification ONLY flips the guest flag
+    // (helios_person_details.is_guest) of people the directory types as staff
+    // or guest. Contacts and Helios-native ('local') people are deliberate
+    // classifications, not domain-derived, and are never touched. The view's
+    // user_type is derived from the person and their platform accounts.
 
-    // Users on an org domain that were mis-tagged as guests become staff.
+    // People on an org domain that were flagged as guests are no longer guests.
     const userResult = await db.query(
-      `UPDATE organization_users
-       SET user_type = 'staff', is_guest = false, updated_at = NOW()
-       WHERE organization_id = $1
-         AND LOWER(SPLIT_PART(email, '@', 2)) IN (${domainPlaceholders})
-         AND (user_type = 'guest' OR user_type IS NULL)`,
+      `UPDATE helios_person_details d
+          SET is_guest = false, updated_at = now()
+         FROM person_directory pd
+        WHERE pd.id = d.person_id
+          AND pd.organization_id = $1
+          AND pd.user_type IN ('staff', 'guest')
+          AND d.is_guest
+          AND LOWER(SPLIT_PART(pd.email, '@', 2)) IN (${domainPlaceholders})`,
       [organizationId, ...orgDomains]
     )
 
-    // Users NOT on an org domain that were tagged staff become guests.
+    // People NOT on an org domain that are not flagged become guests.
     const guestResult = await db.query(
-      `UPDATE organization_users
-       SET user_type = 'guest', is_guest = true, updated_at = NOW()
-       WHERE organization_id = $1
-         AND LOWER(SPLIT_PART(email, '@', 2)) NOT IN (${domainPlaceholders})
-         AND (user_type = 'staff' OR user_type IS NULL)`,
+      `INSERT INTO helios_person_details (person_id, is_guest)
+       SELECT pd.id, true
+         FROM person_directory pd
+        WHERE pd.organization_id = $1
+          AND pd.user_type = 'staff'
+          AND NOT pd.is_guest
+          AND LOWER(SPLIT_PART(pd.email, '@', 2)) NOT IN (${domainPlaceholders})
+       ON CONFLICT (person_id) DO UPDATE SET is_guest = true, updated_at = now()`,
       [organizationId, ...orgDomains]
     )
 
@@ -148,9 +153,9 @@ export class ClassificationService {
    */
   async getUserClassification(userId: string): Promise<ClassificationResult | null> {
     const result = await db.query(
-      `SELECT ou.email, ou.organization_id, ou.user_type
-       FROM organization_users ou
-       WHERE ou.id = $1`,
+      `SELECT pd.email, pd.organization_id, pd.user_type
+       FROM person_directory pd
+       WHERE pd.id = $1`,
       [userId]
     )
 

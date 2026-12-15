@@ -713,9 +713,9 @@ class SignatureTemplateService {
         ou.*,
         d.name AS department_name,
         CONCAT(m.first_name, ' ', m.last_name) AS manager_name
-      FROM organization_users ou
+      FROM person_directory ou
       LEFT JOIN departments d ON d.id = ou.department_id
-      LEFT JOIN organization_users m ON m.id = ou.reporting_manager_id
+      LEFT JOIN person_directory m ON m.id = ou.reports_to_id
       WHERE ou.id = $1`,
       [userId]
     );
@@ -725,7 +725,10 @@ class SignatureTemplateService {
 
   private async getOrganizationData(organizationId: string): Promise<OrganizationRow | null> {
     const result = await db.query(
-      'SELECT * FROM organizations WHERE id = $1',
+      `SELECT o.*, hod.address
+         FROM organizations o
+         LEFT JOIN helios_organization_details hod ON hod.organization_id = o.id
+        WHERE o.id = $1`,
       [organizationId]
     );
 

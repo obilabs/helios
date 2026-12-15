@@ -151,7 +151,7 @@ beforeEach(() => {
     if (text.includes('FROM access_groups WHERE id = $1 AND organization_id = $2')) {
       return { rows: [group] };
     }
-    if (text.includes('FROM organization_users WHERE id = $1')) {
+    if (text.includes('FROM organization_users WHERE id = $1') || text.includes('FROM person_directory WHERE id = $1')) {
       return { rows: [{ email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee' }] };
     }
     if (text.includes('INSERT INTO access_groups')) {

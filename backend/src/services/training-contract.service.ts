@@ -77,7 +77,7 @@ class TrainingContractService {
     input: CreateRequirementInput,
   ): Promise<{ id: string }> {
     const user = await db.query(
-      `SELECT id, email FROM organization_users WHERE id = $1 AND organization_id = $2`,
+      `SELECT id, email FROM person_directory WHERE id = $1 AND organization_id = $2`,
       [input.userId, organizationId],
     );
     if (user.rows.length === 0) {
@@ -282,7 +282,7 @@ class TrainingContractService {
   ): Promise<string | null> {
     if (!parsed.actorEmail) return null;
     const result = await client.query(
-      `SELECT id FROM organization_users
+      `SELECT id FROM person_directory
         WHERE organization_id = $1 AND lower(email) = lower($2) AND deleted_at IS NULL
         LIMIT 1`,
       [organizationId, parsed.actorEmail],

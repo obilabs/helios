@@ -58,7 +58,12 @@ const baseConfig: any = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockQuery.mockResolvedValue({ rows: [], rowCount: 1 });
+  mockQuery.mockImplementation(async (text: string) => {
+    // The person store: the person being changed, and the platform account row.
+    if (String(text).startsWith('SELECT * FROM people WHERE id = $1')) return { rows: [{ id: 'u-1', organization_id: ORG, email: OLD }], rowCount: 1 };
+    if (String(text).includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  });
   gws.renameUserPrimaryEmail.mockResolvedValue({ success: true });
   gws.deleteUserAlias.mockReset();
   gws.deleteUserAlias.mockResolvedValue({ success: true });
@@ -78,8 +83,10 @@ describe('releaseAddress', () => {
     expect(gws.deleteUserAlias).toHaveBeenCalledWith(ORG, 'g-1', 'todd@example.net');
     expect(gws.createGroup).toHaveBeenCalledWith(ORG, 'todd@example.net', 'Former: todd', expect.stringContaining('todd@example.net'));
     expect(gws.addGroupMember).toHaveBeenCalledWith(ORG, 'todd@example.net', 'mike@example.com');
-    const rowMove = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE organization_users SET email = $3'));
-    expect(rowMove?.[1]).toEqual(['u-1', ORG, 'deprovisioned.todd@example.net']);
+    const rowMove = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET email = $2'));
+    expect(rowMove?.[1]).toEqual(['u-1', 'deprovisioned.todd@example.net']);
+    const link = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO platform_accounts'));
+    expect(link?.[1]).toEqual(expect.arrayContaining([ORG, 'google_workspace', 'g-1', 'u-1', 'deprovisioned.todd@example.net']));
   });
 
   it('is a no-op on an account already renamed', async () => {
@@ -135,8 +142,10 @@ describe('releaseAddress', () => {
     const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig }, localUser);
     expect(r.success).toBe(false);
     expect(r.newEmail).toBe('deprovisioned.todd@example.net');
-    const rowMove = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE organization_users SET email = $3'));
-    expect(rowMove?.[1]).toEqual(['u-1', ORG, 'deprovisioned.todd@example.net']);
+    const rowMove = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET email = $2'));
+    expect(rowMove?.[1]).toEqual(['u-1', 'deprovisioned.todd@example.net']);
+    const link = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO platform_accounts'));
+    expect(link?.[1]).toEqual(expect.arrayContaining([ORG, 'google_workspace', 'g-1', 'u-1', 'deprovisioned.todd@example.net']));
   });
 
   it('a group that is created recovers from a late "already exists" on retry', async () => {

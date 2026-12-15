@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger.js';
-import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions } from '../utils/apiKey.js';
+import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions, ipAllowed, API_KEY_ROWS } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 
 // Extend Express Request type to include API key context
@@ -41,7 +41,7 @@ declare global {
  * 2. Validate key format
  * 3. Hash and lookup in database
  * 4. Check expiration, active status
- * 5. Check IP whitelist (if configured)
+ * 5. Check allowed addresses (allowed_ips: addresses or CIDR ranges, if configured)
  * 6. For vendor keys: Enforce actor headers
  * 7. Validate against pre-approved actors (if configured)
  * 8. Update last_used_at timestamp
@@ -86,7 +86,7 @@ export const authenticateApiKey = async (
         vendor_config,
         service_config,
         ip_whitelist
-      FROM api_keys
+      FROM ${API_KEY_ROWS} ak
       WHERE key_hash = $1`,
       [keyHash]
     );
@@ -182,15 +182,11 @@ export const authenticateApiKey = async (
       return;
     }
 
-    // Check IP whitelist (if configured)
+    // Check allowed addresses (if configured): a request from outside every
+    // listed address or CIDR range is refused.
     if (key.ip_whitelist && Array.isArray(key.ip_whitelist) && key.ip_whitelist.length > 0) {
-      const clientIp = req.ip || req.socket.remoteAddress || '';
-      const isWhitelisted = key.ip_whitelist.some((allowedIp: string) => {
-        // Simple IP matching (could be enhanced with CIDR support)
-        return clientIp === allowedIp || clientIp.includes(allowedIp);
-      });
-
-      if (!isWhitelisted) {
+      const clientIp = req.ip || req.socket?.remoteAddress || '';
+      if (!ipAllowed(clientIp, key.ip_whitelist)) {
         logger.warn('API key authentication failed: IP not whitelisted', {
           keyId: key.id,
           keyName: key.name,

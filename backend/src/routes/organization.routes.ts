@@ -1,5 +1,4 @@
 import { Router, Request, Response } from 'express';
-import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
@@ -35,8 +34,15 @@ import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
 import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
-import { setMustChangePassword } from '../lib/password-change-required.js';
 import { endSessions, forgetRequestAccess } from '../lib/session-gate.js';
+import {
+  createPerson, updatePerson, deletePerson, restorePerson, PersonWriteError,
+  upsertPlatformAccount, unlinkPlatformAccount, setPlatformState,
+} from '../lib/person-store.js';
+import {
+  createAccount, setPassword, bootstrapOwner, grantRole, revokeRole,
+  suspendAccount, reinstateAccount, pinnedProviderKey,
+} from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
@@ -81,7 +87,7 @@ const PRIVILEGED_ROLES = ADMIN_ROLES;
 async function countOtherActiveAdmins(organizationId: string, excludeUserId: string): Promise<number> {
   const result = await db.query(
     `SELECT COUNT(*) as count
-     FROM organization_users
+     FROM person_directory
      WHERE organization_id = $1
        AND role = 'admin'
        AND is_active = true
@@ -90,6 +96,20 @@ async function countOtherActiveAdmins(organizationId: string, excludeUserId: str
     [organizationId, excludeUserId]
   );
   return parseInt(result.rows[0].count, 10);
+}
+
+/**
+ * Takes administrator access away: the admin role, and the owner role when the
+ * account holds it (core refuses removing the last owner).
+ */
+async function removeAdministrator(accountId: string): Promise<void> {
+  await revokeRole(accountId, 'admin');
+  const owner = await db.query(
+    `SELECT 1 FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+      WHERE ar.account_id = $1 AND r.is_built_in AND r.name = 'owner'`,
+    [accountId]
+  );
+  if (owner.rows.length > 0) await revokeRole(accountId, 'owner');
 }
 
 /**
@@ -130,7 +150,7 @@ router.get('/setup/status', async (req: Request, res: Response) => {
     const orgCount = parseInt(orgResult.rows[0].count);
 
     // Check if any admin exists
-    const adminResult = await db.query("SELECT COUNT(*) as count FROM organization_users WHERE role = 'admin'");
+    const adminResult = await db.query("SELECT COUNT(*) as count FROM person_directory WHERE role = 'admin'");
     const adminCount = parseInt(adminResult.rows[0].count);
 
     successResponse(res, {
@@ -247,57 +267,63 @@ router.post('/setup', async (req: Request, res: Response) => {
     // This is the ONLY code path that creates an admin account directly. Once
     // an organization (and its bootstrap admin) exists, this endpoint is
     // permanently closed (409 below — idempotent-closed). Break-glass
-    // recovery: if the system is ever left with zero admins
-    // (DatabaseInitializer.getAdminCount() === 0 in database/init.ts),
-    // recovery happens server-side ONLY — e.g. the DEFAULT_ADMIN_EMAIL /
-    // DEFAULT_ADMIN_PASSWORD seed in DatabaseInitializer.seedDefaultAdmin(),
-    // or direct operator DB access — never by re-opening a public page.
+    // recovery happens server-side ONLY (the admin password reset command,
+    // lib/admin-password-reset.ts, or direct operator database access),
+    // never by re-opening a public page.
     const existingOrg = await db.query('SELECT id FROM organizations LIMIT 1');
     if (existingOrg.rows.length > 0) {
       return errorResponse(res, ErrorCode.CONFLICT, 'Organization already exists');
     }
 
     // Check if admin already exists
-    const existingAdmin = await db.query('SELECT id FROM organization_users WHERE email = $1', [adminEmail]);
+    const existingAdmin = await db.query('SELECT id FROM accounts WHERE lower(email) = lower($1)', [adminEmail]);
     if (existingAdmin.rows.length > 0) {
       return errorResponse(res, ErrorCode.CONFLICT, 'Admin user already exists');
     }
 
-    // Start transaction
-    const { organization, admin } = await db.inTransaction(async () => {
-      // Create organization
+    // One transaction: the organization, its first person, their account,
+    // password and the one bootstrap owner grant are made together or not at all.
+    const setup: { organization: any; admin: any } | null = await db.inTransaction(async () => {
+      // Two setups at once: the second waits here, then sees the first.
+      await db.query(`SELECT pg_advisory_xact_lock(hashtext('helios.organization_setup'))`);
+      const already = await db.query('SELECT id FROM organizations LIMIT 1');
+      if (already.rows.length > 0) return null;
+
       const orgResult = await db.query(
-        `INSERT INTO organizations (name, domain, is_setup_complete)
-         VALUES ($1, $2, true)
+        `INSERT INTO organizations (name, domain)
+         VALUES ($1, $2)
          RETURNING id, name, domain`,
         [organizationName, organizationDomain]
       );
       const organization = orgResult.rows[0];
-
-      // Hash password
-      const passwordHash = await bcrypt.hash(adminPassword, 12);
-
-      // Create admin user
-      const userResult = await db.query(
-        `INSERT INTO organization_users (
-          email, password_hash, first_name, last_name,
-          role, organization_id, is_active, email_verified
-        )
-         VALUES ($1, $2, $3, $4, 'admin', $5, true, true)
-         RETURNING id, email, first_name, last_name, role`,
-        [adminEmail, passwordHash, adminFirstName, adminLastName, organization.id]
-      );
-      const admin = userResult.rows[0];
-
-      // Create auth_accounts entry for better-auth login.
-      // account_id is the user's id. The sign-in library matches a credential
-      // account on it and will not sign in a user whose account_id is anything else.
       await db.query(
-        `INSERT INTO auth_accounts (id, user_id, account_id, provider_id, password, created_at, updated_at)
-         VALUES (gen_random_uuid()::text, $1, $2, 'credential', $3, NOW(), NOW())
-         ON CONFLICT (provider_id, account_id) DO UPDATE
-           SET password = EXCLUDED.password, updated_at = NOW()`,
-        [admin.id, String(admin.id), passwordHash]
+        `INSERT INTO helios_organization_details (organization_id) VALUES ($1)
+         ON CONFLICT (organization_id) DO NOTHING`,
+        [organization.id]
+      );
+      // Default custom labels (the organization insert no longer seeds them).
+      await db.query('SELECT seed_default_labels($1)', [organization.id]);
+
+      const personId = await createPerson({
+        organization_id: organization.id,
+        person_type: 'staff',
+        first_name: adminFirstName,
+        last_name: adminLastName,
+        email: adminEmail,
+      });
+      await createAccount({
+        personId,
+        organizationId: organization.id,
+        email: adminEmail,
+        status: 'active',
+        emailVerified: true,
+      });
+      await setPassword(personId, adminPassword);
+      await bootstrapOwner(personId, organization.id);
+
+      await db.query(
+        'UPDATE organizations SET setup_completed_at = now() WHERE id = $1',
+        [organization.id]
       );
 
       // Create default organization settings
@@ -330,8 +356,33 @@ router.post('/setup', async (req: Request, res: Response) => {
         );
       }
 
+      const admin = {
+        id: personId,
+        email: adminEmail,
+        first_name: adminFirstName,
+        last_name: adminLastName,
+        role: 'admin',
+      };
       return { organization, admin };
     });
+    if (!setup) {
+      return errorResponse(res, ErrorCode.CONFLICT, 'Organization already exists');
+    }
+    const { organization, admin } = setup;
+
+    // Sign in with Google on: Google as a sign-in provider for the new
+    // organization's domain (new accounts of that domain sign in with Google;
+    // the setup owner keeps the password just chosen).
+    // Loaded here, not at the top: the sign-in library is only needed by setup.
+    const { googleSignInActive } = await import('../lib/auth.js');
+    if (googleSignInActive()) {
+      try {
+        const { ensureGoogleProvider } = await import('../lib/sign-in.js');
+        await ensureGoogleProvider(organization.id);
+      } catch (error: any) {
+        logger.warn('Setup completed but Google sign-in could not be prepared', { error: error?.message });
+      }
+    }
 
     // Setup is done: the one-time token must never work again.
     setupTokenStore.destroy();
@@ -430,7 +481,7 @@ router.get('/current', optionalAuth, async (req: Request, res: Response) => {
     const organizationId = req.user?.organizationId;
     if (organizationId) {
       const result = await db.query(
-        `SELECT id, name, domain, is_setup_complete, created_at
+        `SELECT id, name, domain, (setup_completed_at IS NOT NULL) AS is_setup_complete, created_at
          FROM organizations
          WHERE id = $1`,
         [organizationId]
@@ -722,10 +773,10 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
         ou.department,
         ou.department_id as "departmentId",
         d.name as "departmentName",
-        d.org_unit_path as "orgUnitPath",
+        dd.org_unit_path as "orgUnitPath",
         ou.organizational_unit as "organizationalUnit",
         ou.location,
-        ou.reporting_manager_id as "reportingManagerId",
+        ou.reports_to_id as "reportingManagerId",
         ou.employee_id as "employeeId",
         ou.employee_type as "employeeType",
         ou.cost_center as "costCenter",
@@ -743,20 +794,21 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
         ou.slack_user_id as "slackUserId",
         ou.jumpcloud_user_id as "jumpcloudUserId",
         ou.associate_id as "associateId",
-        ou.avatar_url as "avatarUrl",
+        ou.photo_url as "avatarUrl",
         ou.google_workspace_sync_status as "googleWorkspaceSyncStatus",
         ou.google_workspace_last_sync as "googleWorkspaceLastSync",
         ou.microsoft_365_sync_status as "microsoft365SyncStatus",
         ou.microsoft_365_last_sync as "microsoft365LastSync",
-        ou.last_login as "lastLogin"
-      FROM organization_users ou
+        ou.last_sign_in_at as "lastLogin"
+      FROM person_directory ou
       LEFT JOIN departments d ON ou.department_id = d.id
+      LEFT JOIN helios_department_details dd ON dd.department_id = d.id
       WHERE ou.organization_id = $1 ${statusCondition} ${searchCondition}
       ORDER BY ou.first_name, ou.last_name, ou.email
     `, listParams);
 
     // Secondary index by Google link id, so a synced cache row whose email
-    // differs from the canonical organization_users email still resolves to the
+    // differs from the canonical directory email still resolves to the
     // SAME identity instead of spawning a duplicate directory row.
     const googleIdMap = new Map<string, any>();
 
@@ -774,7 +826,8 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
         platforms: platforms,
         source: user.googleWorkspaceId ? 'google_workspace' : (user.microsoft365Id ? 'microsoft_365' : 'local')
       };
-      userEmailMap.set(user.email.toLowerCase(), userData);
+      // A person without an email (a contact) is still listed, keyed by id.
+      userEmailMap.set(user.email ? user.email.toLowerCase() : `id:${user.id}`, userData);
       if (user.googleWorkspaceId) googleIdMap.set(user.googleWorkspaceId, userData);
     });
 
@@ -813,13 +866,13 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
         return segments.length > 0 ? segments[segments.length - 1] : null;
       };
 
-      // Every organization_users row (not just the filtered page), so a cache
+      // Every person_directory row (not just the filtered page), so a cache
       // row is never emitted with the gw_synced_users id when a real identity
       // exists. Until 2026-09-08 a Google user whose org row fell outside the
       // current filter (e.g. user_type=contact on the Staff tab) came back with
       // the CACHE id, and every per-user action on that row 404'd.
       const allOrgRows = await db.query(
-        `SELECT id, LOWER(email) AS email, google_workspace_id FROM organization_users WHERE organization_id = $1`,
+        `SELECT id, LOWER(email) AS email, google_workspace_id FROM person_directory WHERE organization_id = $1`,
         [organizationId]
       );
       const orgIdByEmail = new Map<string, string>();
@@ -837,7 +890,7 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
 
         // Resolve to an existing identity by email OR by the Google link id, so
         // a linked person is never split into a second row when their cache
-        // email differs from their organization_users email.
+        // email differs from their directory email.
         const existingUser = userEmailMap.get(email) || googleIdMap.get(user.external_id);
         if (existingUser) {
           if (!existingUser.platforms.includes('google_workspace')) {
@@ -871,7 +924,7 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
         } else if (statusFilter === 'all' || includeDeleted) {
           // Only add GW-only users when not filtering by a specific status
           // When filtering by active/deleted/suspended/etc, only show users
-          // that match the filter from organization_users
+          // that match the filter from the directory
           userEmailMap.set(email, {
             id: user.id,
             email: user.email,
@@ -958,7 +1011,7 @@ router.get('/users/count', requireAdmin, authenticateToken, async (req: Request,
       : 'user_type = $2';
     const countParams = dbUserType === 'staff' ? [organizationId] : [organizationId, dbUserType];
     const result = await db.query(
-      `SELECT COUNT(*) as count FROM organization_users
+      `SELECT COUNT(*) as count FROM person_directory
        WHERE organization_id = $1 AND ${typeCondition} AND status != 'deleted'`,
       countParams
     );
@@ -1074,8 +1127,8 @@ router.get('/users/export', authenticateToken, requireAdmin, async (req: Request
         google_workspace_id,
         microsoft_365_id,
         created_at,
-        last_login
-      FROM organization_users
+        last_sign_in_at AS last_login
+      FROM person_directory
       ${whereClause}
       ORDER BY last_name, first_name
     `, params);
@@ -1174,11 +1227,11 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
     // Get counts by role
     const roleCountsResult = await db.query(`
       SELECT
-        role,
+        COALESCE(role, 'user') AS role,
         COUNT(*) as count
-      FROM organization_users
+      FROM person_directory
       WHERE organization_id = $1 AND is_active = true AND status != 'deleted'
-      GROUP BY role
+      GROUP BY COALESCE(role, 'user')
     `, [organizationId]);
 
     // Get counts by employee type
@@ -1186,17 +1239,17 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
       SELECT
         COALESCE(employee_type, 'Unknown') as employee_type,
         COUNT(*) as count
-      FROM organization_users
+      FROM person_directory
       WHERE organization_id = $1 AND is_active = true AND status != 'deleted'
       GROUP BY employee_type
     `, [organizationId]);
 
     // Get managers count (users who have direct reports)
     const managersResult = await db.query(`
-      SELECT COUNT(DISTINCT reporting_manager_id) as count
-      FROM organization_users
+      SELECT COUNT(DISTINCT reports_to_id) as count
+      FROM person_directory
       WHERE organization_id = $1
-        AND reporting_manager_id IS NOT NULL
+        AND reports_to_id IS NOT NULL
         AND is_active = true
         AND status != 'deleted'
     `, [organizationId]);
@@ -1204,11 +1257,11 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
     // Get orphaned users count (no manager, not CEO)
     const orphansResult = await db.query(`
       SELECT COUNT(*) as count
-      FROM organization_users
+      FROM person_directory
       WHERE organization_id = $1
         AND is_active = true
         AND status != 'deleted'
-        AND reporting_manager_id IS NULL
+        AND reports_to_id IS NULL
         AND job_title NOT LIKE '%Chief Executive%'
         AND COALESCE(job_title, '') != 'CEO'
     `, [organizationId]);
@@ -1216,7 +1269,7 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
     // Get total active users
     const totalResult = await db.query(`
       SELECT COUNT(*) as count
-      FROM organization_users
+      FROM person_directory
       WHERE organization_id = $1 AND is_active = true AND status != 'deleted'
     `, [organizationId]);
 
@@ -1389,7 +1442,7 @@ router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (r
 
       // Check if exists in Helios
       const heliosUser = await db.query(
-        'SELECT id FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        'SELECT id FROM person_directory WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
         [email, organizationId]
       );
 
@@ -1455,10 +1508,10 @@ router.get('/users/:userId', requireAdmin, authenticateToken, async (req: Reques
         ou.department,
         ou.department_id as "departmentId",
         d.name as "departmentName",
-        d.org_unit_path as "orgUnitPath",
+        dd.org_unit_path as "orgUnitPath",
         ou.organizational_unit as "organizationalUnit",
         ou.location,
-        ou.reporting_manager_id as "reportingManagerId",
+        ou.reports_to_id as "reportingManagerId",
         ou.employee_id as "employeeId",
         ou.employee_type as "employeeType",
         ou.cost_center as "costCenter",
@@ -1476,15 +1529,16 @@ router.get('/users/:userId', requireAdmin, authenticateToken, async (req: Reques
         ou.slack_user_id as "slackUserId",
         ou.jumpcloud_user_id as "jumpcloudUserId",
         ou.associate_id as "associateId",
-        ou.avatar_url as "avatarUrl",
+        ou.photo_url as "avatarUrl",
         ou.google_workspace_sync_status as "googleWorkspaceSyncStatus",
         ou.google_workspace_last_sync as "googleWorkspaceLastSync",
         ou.microsoft_365_sync_status as "microsoft365SyncStatus",
         ou.microsoft_365_last_sync as "microsoft365LastSync",
-        ou.last_login as "lastLogin",
+        ou.last_sign_in_at as "lastLogin",
         ou.alternate_email as "alternateEmail"
-      FROM organization_users ou
+      FROM person_directory ou
       LEFT JOIN departments d ON ou.department_id = d.id
+      LEFT JOIN helios_department_details dd ON dd.department_id = d.id
       WHERE ou.id = $1 AND ou.organization_id = $2
     `, [userId, organizationId]);
 
@@ -1641,7 +1695,7 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
 
     // Check if user already exists
     const existingUser = await db.query(
-      'SELECT id FROM organization_users WHERE email = $1 AND organization_id = $2',
+      'SELECT id FROM person_directory WHERE lower(email) = $1 AND organization_id = $2',
       [email.toLowerCase(), organizationId]
     );
 
@@ -1672,7 +1726,7 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       let createManagerEmail: string | undefined;
       if (reportingManagerId) {
         const mgrRow = await db.query(
-          'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+          'SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2',
           [reportingManagerId, organizationId]
         );
         createManagerEmail = mgrRow.rows[0]?.email || undefined;
@@ -1714,86 +1768,96 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       googleWorkspaceUserId = gwResult.userId || null;
     }
 
-    // Hash password if admin is setting it, otherwise use a random placeholder
-    let passwordHash = null;
-    if (method === 'admin_set' && password) {
-      passwordHash = await bcrypt.hash(password, 12);
-    } else {
-      // Generate a random password that will never be used (user will set their own)
-      passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
-    }
+    // Determine user status: an emailed setup link leaves the account invited
+    // until the person sets their password.
+    const userStatus: 'active' | 'invited' = method === 'email_link' ? 'invited' : 'active';
 
-    // Determine user status
-    const userStatus = method === 'email_link' ? 'invited' : 'active';
-
-    // Determine if this is an external admin
-    // External admins: can only be created when role is 'admin' and isExternalAdmin is true
-    // They don't have access to employee-facing features like People Directory
-    const externalAdmin = userRole === 'admin' && isExternalAdmin === true;
-
-    // Create user
-    // Note: professional_designations and pronouns columns may not exist in all installations
-    let result;
+    // The person, their Google link and their Helios account in one
+    // transaction: a person is never visible without their Google link, or a
+    // suspend made in that gap changes Helios only (seen 1.4 s after a Quick Add).
+    let newUser: any;
     try {
-      result = await db.query(
-        `INSERT INTO organization_users (
-          email, password_hash, first_name, last_name,
-          role, organization_id, is_active, email_verified,
-          alternate_email, password_setup_method, status,
-          job_title, department, department_id, organizational_unit, location,
-          reporting_manager_id, employee_id, employee_type, cost_center,
-          start_date, end_date, bio,
-          mobile_phone, work_phone, work_phone_extension, timezone, preferred_language,
-          google_workspace_id, microsoft_365_id, github_username, slack_user_id,
-          jumpcloud_user_id, associate_id,
-          avatar_url,
-          is_external_admin,
-          created_at
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, NOW())
-        RETURNING id, email, first_name, last_name, role, is_active, alternate_email, status as "userStatus", job_title, department, department_id, location, is_external_admin, created_at`,
-        [
-          email.toLowerCase(),
-          passwordHash,
-          firstName,
-          lastName,
-          userRole,
+      newUser = await db.inTransaction(async () => {
+        const personId = await createPerson({
+          organization_id: organizationId,
+          person_type: 'staff',
+          created_by: req.user?.userId || null,
+          email: email.toLowerCase(),
+          first_name: firstName,
+          last_name: lastName,
+          ...(departmentId ? { department_id: departmentId } : { department: department || null }),
+          job_title: jobTitle || null,
+          location: location || null,
+          cost_center: costCenter || null,
+          employee_type: employeeType || 'Full Time',
+          reports_to_id: reportingManagerId || null,
+          employee_id: employeeId || null,
+          start_date: startDate || null,
+          end_date: endDate || null,
+          mobile_phone: mobilePhone || null,
+          work_phone: workPhone || null,
+          photo_url: avatarUrl || null,
+          alternate_email: alternateEmail || null,
+          password_setup_method: method,
+          organizational_unit: organizationalUnit || null,
+          bio: bio || null,
+          work_phone_extension: workPhoneExtension || null,
+          timezone: timezone || 'UTC',
+          preferred_language: preferredLanguage || 'en',
+          github_username: githubUsername || null,
+          slack_user_id: slackUserId || null,
+          jumpcloud_user_id: jumpcloudUserId || null,
+          associate_id: associateId || null,
+        });
+
+        const linkedGoogleId = googleWorkspaceUserId || googleWorkspaceId || null;
+        if (linkedGoogleId) {
+          await upsertPlatformAccount({
+            organization_id: organizationId,
+            source: 'google_workspace',
+            external_id: String(linkedGoogleId),
+            person_id: personId,
+            email: email.toLowerCase(),
+            sync_status: googleWorkspaceUserId ? 'synced' : null,
+          });
+        }
+        if (microsoft365Id) {
+          await upsertPlatformAccount({
+            organization_id: organizationId,
+            source: 'microsoft_365',
+            external_id: String(microsoft365Id),
+            person_id: personId,
+          });
+        }
+
+        // The Helios account. D-084 (1): an admin-set password must be
+        // replaced at the person's first Helios sign-in.
+        await createAccount({
+          personId,
           organizationId,
-          method === 'admin_set', // is_active
-          alternateEmail || null,
-          method,
-          userStatus,
-          jobTitle || null,
-          department || null,
-          departmentId || null,
-          organizationalUnit || null,
-          location || null,
-          reportingManagerId || null,
-          employeeId || null,
-          employeeType || 'Full Time',
-          costCenter || null,
-          startDate || null,
-          endDate || null,
-          bio || null,
-          mobilePhone || null,
-          workPhone || null,
-          workPhoneExtension || null,
-          timezone || 'UTC',
-          preferredLanguage || 'en',
-          // The Google account made above, in the same insert: a person must
-          // never be visible without their Google link, or a suspend made in
-          // that gap changes Helios only (seen 1.4 s after a Quick Add).
-          googleWorkspaceUserId || googleWorkspaceId || null,
-          microsoft365Id || null,
-          githubUsername || null,
-          slackUserId || null,
-          jumpcloudUserId || null,
-          associateId || null,
-          avatarUrl || null,
-          externalAdmin
-        ]
-      );
+          email: email.toLowerCase(),
+          status: userStatus,
+          emailVerified: false,
+          mustChangePassword: method === 'admin_set',
+          createdBy: req.user?.userId || null,
+        });
+        // An account pinned to Google signs in with Google: no Helios password.
+        if (method === 'admin_set' && password && (await pinnedProviderKey(personId)) !== 'google') {
+          await setPassword(personId, password);
+        }
+
+        const created = await db.query(
+          `SELECT id, email, first_name, last_name, role, is_active, alternate_email, status AS "userStatus",
+                  job_title, department, department_id, location, is_external_admin, created_at
+             FROM person_directory WHERE id = $1`,
+          [personId]
+        );
+        return created.rows[0];
+      });
     } catch (insertError: any) {
+      if (insertError instanceof PersonWriteError && insertError.code === 'reports_to_loop') {
+        return res.status(400).json({ success: false, error: insertError.message });
+      }
       if (!createInGoogle) throw insertError;
       // Google already has the account: say so rather than a bare 500.
       logger.error('Created in Google Workspace but not saved in Helios', { email: email.toLowerCase(), error: insertError?.message });
@@ -1802,32 +1866,7 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         error: `Created in Google Workspace, but Helios could not save the person (${insertError?.message || 'database error'}). The next directory sync adds them to Helios.`
       });
     }
-
-    const newUser = result.rows[0];
-
-    // Finish the Google link before anything slower (audit rows, email): the
-    // person is already listed, and every action on them reads this row.
-    if (createInGoogle && googleWorkspaceUserId) {
-      await db.query(
-        `UPDATE organization_users
-         SET google_workspace_id = $1,
-             -- An account Helios just created inside the organization's own Google
-             -- tenant is a member of it by construction. Without this the row kept
-             -- the column default 'local' ("no platform account") forever: syncs
-             -- did not correct it, so Google-backed staff were typed as Helios-only.
-             user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
-             google_workspace_sync_status = 'synced',
-             google_workspace_last_sync = NOW()
-         WHERE id = $2`,
-        [googleWorkspaceUserId, newUser.id]
-      );
-    }
-
-    // D-084 (1): the admin knows this password, so the person must replace it
-    // at their first Helios sign-in.
-    if (method === 'admin_set') {
-      await setMustChangePassword(newUser.id, true);
-    }
+    if (method === 'admin_set') forgetRequestAccess(newUser.id);
 
     // Log the user creation to security_events using activity tracker
     await activityTracker.trackUserChange(
@@ -1992,15 +2031,15 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
           microsoft365UserId = created?.id || null;
 
           if (microsoft365UserId) {
-            await db.query(
-              `UPDATE organization_users
-               SET microsoft_365_id = $1, microsoft_365_upn = $2,
-                   -- Same reason as the Google path: created in our tenant, so a member.
-                   user_type = CASE WHEN user_type = 'local' THEN 'staff' ELSE user_type END,
-                   microsoft_365_sync_status = 'synced', microsoft_365_last_sync = NOW()
-               WHERE id = $3`,
-              [microsoft365UserId, upn, newUser.id]
-            );
+            // Created in our tenant, so a member (staff) from now on.
+            await upsertPlatformAccount({
+              organization_id: organizationId,
+              source: 'microsoft_365',
+              external_id: microsoft365UserId,
+              person_id: newUser.id,
+              email: upn,
+              sync_status: 'synced',
+            });
             // Mirror into ms_synced_users so group/license routes (which resolve
             // ms_synced_users.id -> ms_id) can act on the new user before the next sync.
             try {
@@ -2238,7 +2277,7 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
 
     // Check if user exists
     const existingUser = await db.query(
-      'SELECT id, role FROM organization_users WHERE id = $1 AND organization_id = $2',
+      'SELECT id, role, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2',
       [userId, organizationId]
     );
 
@@ -2257,11 +2296,15 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       return res.status(400).json({ success: false, error: `accountPurpose must be one of: ${Object.keys(ACCOUNT_PURPOSE_LABELS).join(', ')}` });
     }
     if (accountPurpose !== undefined && accountPurpose !== 'person') {
+      // The purpose is kept on the person's Google Workspace / Microsoft 365 account.
+      if (!existingUser.rows[0].google_workspace_id && !existingUser.rows[0].microsoft_365_id) {
+        return res.status(400).json({ success: false, error: 'Only a Google Workspace or Microsoft 365 account can be marked as a shared mailbox, service or resource account.' });
+      }
       // Only people belong on the org chart. Anyone reporting to this account would
       // drop off the chart with it, so they need another manager first.
       const reports = await db.query(
-        `SELECT COUNT(*)::int AS n FROM organization_users
-          WHERE reporting_manager_id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+        `SELECT COUNT(*)::int AS n FROM person_directory
+          WHERE reports_to_id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
         [userId, organizationId],
       );
       if (reports.rows[0].n > 0) {
@@ -2320,7 +2363,7 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
     const managerIdValue = (req.body.managerId !== undefined ? req.body.managerId : reportingManagerId) || null;
     if (managerIdValue) {
       const mgr = await db.query(
-        'SELECT account_purpose FROM organization_users WHERE id = $1 AND organization_id = $2',
+        'SELECT account_purpose FROM person_directory WHERE id = $1 AND organization_id = $2',
         [managerIdValue, organizationId],
       );
       if (mgr.rows[0] && mgr.rows[0].account_purpose !== 'person') {
@@ -2328,81 +2371,85 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       }
     }
 
-    // Update user
+    // Update the person. A field left out (or null) is not touched, except the
+    // manager, start date, end date and bio, which are written whenever sent.
+    const given = (v: unknown) => v !== undefined && v !== null;
+    const personFields: Record<string, unknown> = {};
+    if (given(email)) personFields.email = email;
+    if (given(firstName)) personFields.first_name = firstName;
+    if (given(lastName)) personFields.last_name = lastName;
+    if (given(jobTitle)) personFields.job_title = jobTitle;
+    if (given(department)) personFields.department = department;
+    if (given(organizationalUnit)) personFields.organizational_unit = organizationalUnit;
+    if (given(location)) personFields.location = location;
+    if (managerProvided) personFields.reports_to_id = managerIdValue;
+    if (given(employeeId)) personFields.employee_id = employeeId;
+    if (given(employeeType)) personFields.employee_type = employeeType;
+    if (given(costCenter)) personFields.cost_center = costCenter;
+    // Written only when the caller sent them. They were assigned unconditionally,
+    // so every save from the edit form (which never sends them) blanked a user's
+    // start date, end date and bio.
+    if (req.body.startDate !== undefined) personFields.start_date = startDate || null;
+    if (req.body.endDate !== undefined) personFields.end_date = endDate || null;
+    if (req.body.bio !== undefined) personFields.bio = bio;
+    if (given(mobilePhone)) personFields.mobile_phone = mobilePhone;
+    if (given(workPhone)) personFields.work_phone = workPhone;
+    if (given(workPhoneExtension)) personFields.work_phone_extension = workPhoneExtension;
+    if (given(timezone)) personFields.timezone = timezone;
+    if (given(preferredLanguage)) personFields.preferred_language = preferredLanguage;
+    if (given(githubUsername)) personFields.github_username = githubUsername;
+    if (given(slackUserId)) personFields.slack_user_id = slackUserId;
+    if (given(jumpcloudUserId)) personFields.jumpcloud_user_id = jumpcloudUserId;
+    if (given(associateId)) personFields.associate_id = associateId;
+    if (given(avatarUrl)) personFields.photo_url = avatarUrl;
+
+    let purposeChanged = false;
+    await db.inTransaction(async () => {
+      await updatePerson(userId, personFields);
+
+      if (given(googleWorkspaceId)) {
+        await upsertPlatformAccount({
+          organization_id: organizationId, source: 'google_workspace',
+          external_id: String(googleWorkspaceId), person_id: userId,
+        });
+      }
+      if (given(microsoft365Id)) {
+        await upsertPlatformAccount({
+          organization_id: organizationId, source: 'microsoft_365',
+          external_id: String(microsoft365Id), person_id: userId,
+        });
+      }
+
+      // Account purpose lives on the person's platform accounts.
+      if (accountPurpose !== undefined) {
+        const p = await db.query(
+          `UPDATE platform_accounts SET account_purpose = $1
+            WHERE person_id = $2 AND organization_id = $3 AND platform_state <> 'deleted'
+              AND account_purpose IS DISTINCT FROM $1 RETURNING id`,
+          [accountPurpose, userId, organizationId],
+        );
+        purposeChanged = p.rows.length > 0;
+      }
+    });
+
+    // Role: only a demotion reaches here (a grant was refused above).
+    if (isDemotion) {
+      await removeAdministrator(userId);
+      forgetRequestAccess(userId);
+    }
+    // Active: a deactivation is a suspension of the Helios account.
+    if (isActive === false) {
+      await suspendAccount(userId, req.user?.userId || null, 'Deactivated by an administrator');
+      await endSessions(userId);
+    } else if (isActive === true) {
+      await reinstateAccount(userId);
+      forgetRequestAccess(userId);
+    }
+
     const result = await db.query(
-      `UPDATE organization_users SET
-        email = COALESCE($1, email),
-        first_name = COALESCE($2, first_name),
-        last_name = COALESCE($3, last_name),
-        role = COALESCE($4, role),
-        is_active = COALESCE($5, is_active),
-        job_title = COALESCE($6, job_title),
-        department = COALESCE($7, department),
-        organizational_unit = COALESCE($8, organizational_unit),
-        location = COALESCE($9, location),
-        reporting_manager_id = CASE WHEN $32 THEN $10 ELSE reporting_manager_id END,
-        employee_id = COALESCE($11, employee_id),
-        employee_type = COALESCE($12, employee_type),
-        cost_center = COALESCE($13, cost_center),
-        -- Written only when the caller sent them. They were assigned unconditionally,
-        -- so every save from the edit form (which never sends them) blanked a user's
-        -- start date, end date and bio.
-        start_date = CASE WHEN $33 THEN $14 ELSE start_date END,
-        end_date = CASE WHEN $34 THEN $15 ELSE end_date END,
-        bio = CASE WHEN $35 THEN $16 ELSE bio END,
-        mobile_phone = COALESCE($17, mobile_phone),
-        work_phone = COALESCE($18, work_phone),
-        work_phone_extension = COALESCE($19, work_phone_extension),
-        timezone = COALESCE($20, timezone),
-        preferred_language = COALESCE($21, preferred_language),
-        google_workspace_id = COALESCE($22, google_workspace_id),
-        microsoft_365_id = COALESCE($23, microsoft_365_id),
-        github_username = COALESCE($24, github_username),
-        slack_user_id = COALESCE($25, slack_user_id),
-        jumpcloud_user_id = COALESCE($26, jumpcloud_user_id),
-        associate_id = COALESCE($27, associate_id),
-        avatar_url = COALESCE($28, avatar_url),
-        is_external_admin = COALESCE($29, is_external_admin),
-        updated_at = NOW()
-      WHERE id = $30 AND organization_id = $31
-      RETURNING id, email, first_name, last_name, role, is_active, is_external_admin, updated_at`,
-      [
-        email,
-        firstName,
-        lastName,
-        role,
-        isActive,
-        jobTitle,
-        department,
-        organizationalUnit,
-        location,
-        managerIdValue,
-        employeeId,
-        employeeType,
-        costCenter,
-        startDate,
-        endDate,
-        bio,
-        mobilePhone,
-        workPhone,
-        workPhoneExtension,
-        timezone,
-        preferredLanguage,
-        googleWorkspaceId,
-        microsoft365Id,
-        githubUsername,
-        slackUserId,
-        jumpcloudUserId,
-        associateId,
-        avatarUrl,
-        externalAdminValue,
-        userId,
-        organizationId,
-        managerProvided,
-        req.body.startDate !== undefined,
-        req.body.endDate !== undefined,
-        req.body.bio !== undefined
-      ]
+      `SELECT id, email, first_name, last_name, role, is_active, is_external_admin, updated_at
+         FROM person_directory WHERE id = $1 AND organization_id = $2`,
+      [userId, organizationId]
     );
 
     // Platform write-through outcomes, reported back instead of swallowed. A refused
@@ -2412,19 +2459,9 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
 
     const updatedUser = result.rows[0];
 
-    let purposeChanged = false;
-    if (accountPurpose !== undefined) {
-      const p = await db.query(
-        `UPDATE organization_users SET account_purpose = $1, updated_at = NOW()
-          WHERE id = $2 AND organization_id = $3 AND account_purpose IS DISTINCT FROM $1 RETURNING id`,
-        [accountPurpose, userId, organizationId],
-      );
-      purposeChanged = p.rows.length > 0;
-    }
-
     // Sync to Google Workspace if the user is linked
     const userDetailsResult = await db.query(
-      'SELECT google_workspace_id, microsoft_365_id, email FROM organization_users WHERE id = $1',
+      'SELECT google_workspace_id, microsoft_365_id, email FROM person_directory WHERE id = $1',
       [userId]
     );
 
@@ -2436,7 +2473,7 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       if (managerProvided) {
         if (managerIdValue) {
           const managerResult = await db.query(
-            'SELECT email FROM organization_users WHERE id = $1',
+            'SELECT email FROM person_directory WHERE id = $1',
             [managerIdValue]
           );
           managerEmail = managerResult.rows[0]?.email;
@@ -2520,7 +2557,7 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
         // so read it defensively from JSONB, not the bare column.
         try {
           const cf = await db.query(
-            'SELECT pronouns, custom_fields FROM organization_users WHERE id = $1 AND organization_id = $2',
+            'SELECT pronouns, custom_fields FROM person_directory WHERE id = $1 AND organization_id = $2',
             [userId, organizationId]
           );
           const row = cf.rows[0] || {};
@@ -2547,7 +2584,7 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
         if (managerProvided) {
           if (managerIdValue) {
             const mgr = await db.query(
-              'SELECT microsoft_365_id FROM organization_users WHERE id = $1 AND organization_id = $2',
+              'SELECT microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2',
               [managerIdValue, organizationId]
             );
             const managerMsId = mgr.rows[0]?.microsoft_365_id;
@@ -2615,8 +2652,10 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
     });
   } catch (error: any) {
     logger.error('Failed to update user', { error: error.message });
-    // The hierarchy trigger (migration 083) speaks plainly; pass it through
-    // instead of a generic 500 (2026-09-08).
+    // A reporting line that would loop is the caller's mistake, not a 500.
+    if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
+      return res.status(400).json({ success: false, error: error.message });
+    }
     if (/circular manager|own manager/i.test(error?.message || '')) {
       return res.status(400).json({ success: false, error: error.message });
     }
@@ -2748,7 +2787,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
 
     // Check if user exists and get their info for the audit log
     const userResult = await db.query(
-      'SELECT id, email, role, status FROM organization_users WHERE id = $1 AND organization_id = $2',
+      'SELECT id, email, role, status FROM person_directory WHERE id = $1 AND organization_id = $2',
       [userId, organizationId]
     );
 
@@ -2810,7 +2849,7 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
 
     // Get user's Google Workspace ID before deletion
     const userInfo = await db.query(
-      'SELECT google_workspace_id FROM organization_users WHERE id = $1',
+      'SELECT google_workspace_id FROM person_directory WHERE id = $1',
       [userId]
     );
     const googleWorkspaceId = userInfo.rows[0]?.google_workspace_id;
@@ -2875,14 +2914,11 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
       }
     }
 
-    // Soft delete user by setting status to deleted (deleted_at feeds the
-    // 20-day Google undelete window shown on restore)
-    await db.query(
-      `UPDATE organization_users
-       SET status = 'deleted', is_active = false, deleted_at = NOW(), deleted_reason = NULL, updated_at = NOW()
-       WHERE id = $1 AND organization_id = $2`,
-      [userId, organizationId]
-    );
+    // Soft delete: the person is marked deleted, their Helios account suspended
+    // and their Google sign-in link removed, in one statement (deleted_at feeds
+    // the 20-day Google undelete window shown on restore).
+    const deleteReason = typeof req.body?.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim() : null;
+    await deletePerson(userId, req.user?.userId || null, deleteReason);
     await endSessions(userId);
     await cancelUnusedSetupLinks(userId);
 
@@ -3019,8 +3055,8 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
 
     // Get current user info
     const userResult = await db.query(
-      `SELECT id, email, status, role, google_workspace_id, microsoft_365_id, reporting_manager_id
-         FROM organization_users WHERE id = $1 AND organization_id = $2 AND status != 'deleted'`,
+      `SELECT id, email, status, role, google_workspace_id, microsoft_365_id, reports_to_id AS reporting_manager_id
+         FROM person_directory WHERE id = $1 AND organization_id = $2 AND status != 'deleted'`,
       [userId, organizationId]
     );
 
@@ -3104,15 +3140,26 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
     // LAST-ADMIN GUARD: suspending/staging the final remaining admin would
     // lock out administration — refuse.
 
-    // Update user status
+    // Update the Helios account: active lifts a suspension; suspended and
+    // staged both take sign-in away (a staged person is not live yet).
     const isActive = status === 'active';
-    await db.query(
-      `UPDATE organization_users
-       SET status = $1, is_active = $2, updated_at = NOW()
-       WHERE id = $3 AND organization_id = $4`,
-      [status, isActive, userId, organizationId]
-    );
-    if (!isActive) await endSessions(userId);
+    // The platform accounts just changed: record their state too, so the
+    // directory shows it before the next sync.
+    if (status === 'suspended' || status === 'active') {
+      if (userResult.rows[0].google_workspace_id) await setPlatformState(userId, 'google_workspace', status);
+      if (userResult.rows[0].microsoft_365_id) await setPlatformState(userId, 'microsoft_365', status);
+    }
+    if (isActive) {
+      await reinstateAccount(userId);
+      forgetRequestAccess(userId);
+    } else {
+      await suspendAccount(
+        userId,
+        req.user?.userId || null,
+        status === 'staged' ? 'Staged by an administrator' : 'Suspended by an administrator'
+      );
+      await endSessions(userId);
+    }
 
     // Log the status change to security_events using activity tracker
     const actionType = status === 'suspended' ? 'suspended' : status === 'active' ? 'activated' : 'updated';
@@ -3202,8 +3249,13 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
 
     // Check if user exists and is deleted
     const userResult = await db.query(
-      `SELECT id, email, status, google_workspace_id, organizational_unit, deleted_at
-         FROM organization_users WHERE id = $1 AND organization_id = $2`,
+      // The Google link, even when a sync has since marked that account deleted.
+      `SELECT pd.id, pd.email, pd.status, pd.organizational_unit, pd.deleted_at,
+              COALESCE(pd.google_workspace_id,
+                       (SELECT pa.external_id FROM platform_accounts pa
+                         WHERE pa.person_id = pd.id AND pa.source = 'google_workspace'
+                         ORDER BY pa.state_changed_at DESC NULLS LAST, pa.updated_at DESC LIMIT 1)) AS google_workspace_id
+         FROM person_directory pd WHERE pd.id = $1 AND pd.organization_id = $2`,
       [userId, organizationId]
     );
 
@@ -3267,7 +3319,7 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
           // The address belongs to a newer Google account. Point this person
           // at it, unless another person in Helios already is.
           const holder = await db.query(
-            'SELECT id FROM organization_users WHERE organization_id = $1 AND google_workspace_id = $2 AND id <> $3',
+            'SELECT id FROM person_directory WHERE organization_id = $1 AND google_workspace_id = $2 AND id <> $3',
             [organizationId, live.googleId, userId]
           );
           if (holder.rows.length > 0) {
@@ -3277,10 +3329,11 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
               data: { daysSinceDeleted, pastWindow: false }
             });
           }
-          await db.query(
-            'UPDATE organization_users SET google_workspace_id = $3 WHERE id = $1 AND organization_id = $2',
-            [userId, organizationId, live.googleId]
-          );
+          await unlinkPlatformAccount(userId, 'google_workspace');
+          await upsertPlatformAccount({
+            organization_id: organizationId, source: 'google_workspace',
+            external_id: String(live.googleId), person_id: userId, email: user.email,
+          });
           user.google_workspace_id = live.googleId;
         }
         heliosOnly = { suspended: live.suspended, relinked };
@@ -3319,10 +3372,11 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
           restored: rc.restored,
           failures: rc.failures || []
         };
-        await db.query(
-          'UPDATE organization_users SET google_workspace_id = $3 WHERE id = $1 AND organization_id = $2',
-          [userId, organizationId, rc.googleWorkspaceId]
-        );
+        await unlinkPlatformAccount(userId, 'google_workspace');
+        await upsertPlatformAccount({
+          organization_id: organizationId, source: 'google_workspace',
+          external_id: String(rc.googleWorkspaceId), person_id: userId, email: user.email,
+        });
         user.google_workspace_id = rc.googleWorkspaceId;
       } else if (!gw.success) {
         return res.status(409).json({
@@ -3346,12 +3400,18 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
       } catch { /* leave active; the next sync corrects it */ }
     }
 
-    await db.query(
-      `UPDATE organization_users
-       SET status = $3, is_active = $4, deleted_at = NULL, deleted_reason = NULL, updated_at = NOW()
-       WHERE id = $1 AND organization_id = $2`,
-      [userId, organizationId, restoredStatus, restoredStatus === 'active']
-    );
+    // Restore the person (lifts only the suspension their deletion made), then
+    // record the Google account's state: a suspended one keeps the person
+    // suspended in Helios too.
+    await restorePerson(userId, req.user?.userId || null);
+    if (user.google_workspace_id) {
+      await upsertPlatformAccount({
+        organization_id: organizationId, source: 'google_workspace',
+        external_id: String(user.google_workspace_id), person_id: userId,
+        platform_state: restoredStatus,
+      });
+    }
+    forgetRequestAccess(userId);
 
     // Log the user restoration
     await db.query(
@@ -3441,7 +3501,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
     // Get user details
     const userResult = await db.query(
       `SELECT id, email, first_name, last_name, status, alternate_email, google_workspace_id
-         FROM organization_users WHERE id = $1 AND organization_id = $2`,
+         FROM person_directory WHERE id = $1 AND organization_id = $2`,
       [userId, organizationId]
     );
 
@@ -3558,7 +3618,7 @@ router.get('/users/:userId/activity', requireAdmin, authenticateToken, async (re
         actor.first_name as "actorFirstName",
         actor.last_name as "actorLastName"
       FROM security_events se
-      LEFT JOIN organization_users actor ON se.actor_id = actor.id
+      LEFT JOIN person_directory actor ON se.actor_id = actor.id
       WHERE se.organization_id = $1 AND (se.user_id = $2 OR se.actor_id = $2)
       ORDER BY se.created_at DESC
       LIMIT $3 OFFSET $4
@@ -3717,12 +3777,12 @@ router.get('/admins', requireAdmin, authenticateToken, async (req: Request, res:
       }
     }
 
-    // Get all admins from organization_users table
+    // Every person whose account holds the owner or admin role
     const adminsResult = await db.query(`
       SELECT
         id, email, first_name, last_name, role,
-        is_active, created_at, last_login
-      FROM organization_users
+        is_active, created_at, last_sign_in_at AS last_login
+      FROM person_directory
       WHERE organization_id = $1 AND role = 'admin'
       ORDER BY first_name, last_name, email
     `, [organizationId]);
@@ -3770,13 +3830,26 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
     // Update user role to admin (deleted accounts can never be elevated).
     // AUDIT: the role change and its audit row are one transaction. If the
     // row cannot be written, the change is rolled back and the request fails.
+    // Only a person with a Helios account can hold a role.
+    const target = await db.query(
+      `SELECT account_id FROM person_directory
+        WHERE id = $1 AND organization_id = $2 AND status IS DISTINCT FROM 'deleted'`,
+      [userId, organizationId]
+    );
+    if (target.rows.length > 0 && !target.rows[0].account_id) {
+      return res.status(400).json({
+        success: false,
+        error: 'This person has no Helios account, so cannot be an administrator.'
+      });
+    }
+
     const result = await db.inTransaction(async () => {
-      const updated = await db.query(`
-        UPDATE organization_users
-        SET role = 'admin', updated_at = NOW()
-        WHERE id = $1 AND organization_id = $2 AND status IS DISTINCT FROM 'deleted'
-        RETURNING id, email, first_name, last_name, role
-      `, [userId, organizationId]);
+      if (target.rows.length === 0) return { rows: [] as any[] };
+      await grantRole(userId, 'admin', req.user!.userId);
+      const updated = await db.query(
+        `SELECT id, email, first_name, last_name, role FROM person_directory WHERE id = $1`,
+        [userId]
+      );
       if (updated.rows.length === 0) return updated;
 
       await securityAudit.logRequired({
@@ -3802,6 +3875,9 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
         error: 'User not found'
       });
     }
+
+    // The person's open sessions carry the old role; the next request reads the new one.
+    forgetRequestAccess(userId);
 
     await activityTracker.trackUserChange(
       organizationId as string,
@@ -3880,13 +3956,16 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
     // AUDIT: the role change and its audit row are one transaction. If the
     // row cannot be written, the change is rolled back and the request fails.
     const result = await db.inTransaction(async () => {
-      const updated = await db.query(`
-        UPDATE organization_users
-        SET role = 'user', updated_at = NOW()
-        WHERE id = $1 AND organization_id = $2
-        RETURNING id, email, first_name, last_name, role
-      `, [userId, organizationId]);
-      if (updated.rows.length === 0) return updated;
+      const found = await db.query(
+        'SELECT id FROM person_directory WHERE id = $1 AND organization_id = $2',
+        [userId, organizationId]
+      );
+      if (found.rows.length === 0) return found;
+      await removeAdministrator(userId);
+      const updated = await db.query(
+        `SELECT id, email, first_name, last_name, role FROM person_directory WHERE id = $1`,
+        [userId]
+      );
 
       await securityAudit.logRequired({
         action: AuditActions.ACCOUNT_ROLE_CHANGE,
@@ -3956,7 +4035,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
 
     // Get user details
     const userResult = await db.query(
-      'SELECT * FROM organization_users WHERE id = $1 AND organization_id = $2',
+      'SELECT * FROM person_directory WHERE id = $1 AND organization_id = $2',
       [userId, organizationId]
     );
 
@@ -4127,18 +4206,9 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
       });
     }
 
-    // 8. Update Helios database
-    await db.query(`
-      UPDATE organization_users
-      SET
-        status = 'blocked',
-        is_active = false,
-        blocked_at = NOW(),
-        blocked_by = $1,
-        blocked_reason = $2,
-        updated_at = NOW()
-      WHERE id = $3
-    `, [req.user?.userId, reason || 'Security lockout', userId]);
+    // 8. Block in Helios: a block is a suspension of the Helios account, with
+    // the reason kept on it.
+    await suspendAccount(userId, req.user?.userId || null, reason || 'Security lockout');
     await endSessions(userId);
 
     // 9. Create security event
@@ -4284,7 +4354,7 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
 
     // Get source user
     const sourceResult = await db.query(
-      'SELECT * FROM organization_users WHERE id = $1 AND organization_id = $2',
+      'SELECT * FROM person_directory WHERE id = $1 AND organization_id = $2',
       [userId, organizationId]
     );
 
@@ -4297,7 +4367,7 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
     // Get target user (by UUID or email)
     let targetEmail: string;
     const targetResult = await db.query(
-      'SELECT email FROM organization_users WHERE (id = $1 OR LOWER(email) = LOWER($1)) AND organization_id = $2',
+      'SELECT email FROM person_directory WHERE (id::text = $1 OR LOWER(email) = LOWER($1)) AND organization_id = $2',
       [toUserId, organizationId]
     );
 
@@ -4548,7 +4618,7 @@ router.get('/users/:userId/email-settings', authenticateToken, requireAdmin, asy
 
     // Get user
     const userResult = await db.query(
-      'SELECT id, email, first_name, last_name FROM organization_users WHERE id = $1 AND organization_id = $2',
+      'SELECT id, email, first_name, last_name FROM person_directory WHERE id = $1 AND organization_id = $2',
       [userId, organizationId]
     );
 
@@ -4665,7 +4735,7 @@ router.post('/users/:userId/email-settings', authenticateToken, requireAdmin, as
 
     // Get user
     const userResult = await db.query(
-      'SELECT id, email, first_name, last_name FROM organization_users WHERE id = $1 AND organization_id = $2',
+      'SELECT id, email, first_name, last_name FROM person_directory WHERE id = $1 AND organization_id = $2',
       [userId, organizationId]
     );
 
@@ -4824,7 +4894,7 @@ async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organ
   if (!isAdminRole(req.user?.role)) { res.status(403).json({ success: false, error: 'Only administrators can manage licences' }); return null; }
   const { userId } = req.params;
   const r = await db.query(
-    `SELECT email, google_workspace_id FROM organization_users WHERE id = $1 AND organization_id = $2`,
+    `SELECT email, google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2`,
     [userId, organizationId]
   );
   if (r.rows.length === 0) { res.status(404).json({ success: false, error: 'User not found' }); return null; }
@@ -4904,7 +4974,7 @@ router.get('/delegations', authenticateToken, requireAdmin, async (req: Request,
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
     const users = await db.query(
-      `SELECT email FROM organization_users
+      `SELECT email FROM person_directory
         WHERE organization_id = $1 AND google_workspace_id IS NOT NULL
         ORDER BY email`,
       [organizationId]
