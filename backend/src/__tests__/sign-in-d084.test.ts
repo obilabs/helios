@@ -54,7 +54,7 @@ beforeEach(() => {
   flag = false;
   mockQuery.mockImplementation(async (text: string, params: unknown[] = []) => {
     if (text.includes('AS account_status') && text.includes('a.must_change_password')) {
-      return { rows: [{ account_status: 'active', person_deleted_at: null, must_change_password: flag, is_admin: false, is_contact: false }] };
+      return { rows: [{ account_status: 'active', person_deleted_at: null, must_change_password: flag, permissions: ['ai:write'], is_owner: false, is_contact: false }] };
     }
     if (text.includes('SET must_change_password')) { flag = params[1] as boolean; return { rows: [] }; }
     return { rows: [] };

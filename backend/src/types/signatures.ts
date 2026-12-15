@@ -468,68 +468,6 @@ export interface CampaignAnalytics {
 }
 
 // ==========================================
-// PERMISSION TYPES
-// ==========================================
-
-export type PermissionLevel = 'admin' | 'designer' | 'campaign_manager' | 'helpdesk' | 'viewer';
-
-export interface SignaturePermission {
-  id: string;
-  organizationId: string;
-  userId: string;
-  permissionLevel: PermissionLevel;
-  grantedBy?: string | null;
-  grantedAt: Date;
-  updatedAt: Date;
-}
-
-export interface CreatePermissionDTO {
-  userId: string;
-  permissionLevel: PermissionLevel;
-}
-
-// Permission capabilities by level
-export const PERMISSION_CAPABILITIES: Record<PermissionLevel, string[]> = {
-  admin: [
-    'templates.view', 'templates.create', 'templates.edit', 'templates.delete',
-    'assignments.view', 'assignments.create', 'assignments.edit', 'assignments.delete',
-    'campaigns.view', 'campaigns.create', 'campaigns.edit', 'campaigns.delete', 'campaigns.launch',
-    'analytics.view', 'analytics.export',
-    'permissions.view', 'permissions.manage',
-    'sync.view', 'sync.execute',
-  ],
-  designer: [
-    'templates.view', 'templates.create', 'templates.edit',
-    'assignments.view',
-    'campaigns.view',
-    'analytics.view',
-  ],
-  campaign_manager: [
-    'templates.view',
-    'assignments.view', 'assignments.create', 'assignments.edit',
-    'campaigns.view', 'campaigns.create', 'campaigns.edit', 'campaigns.launch',
-    'analytics.view', 'analytics.export',
-  ],
-  helpdesk: [
-    'templates.view',
-    'assignments.view',
-    'campaigns.view',
-    'sync.view', 'sync.execute',  // Can re-sync individual users
-  ],
-  viewer: [
-    'templates.view',
-    'assignments.view',
-    'campaigns.view',
-    'analytics.view',
-  ],
-};
-
-// Check if a permission level has a specific capability
-export function hasCapability(level: PermissionLevel, capability: string): boolean {
-  return PERMISSION_CAPABILITIES[level].includes(capability);
-}
-
-// ==========================================
 // EFFECTIVE SIGNATURE (view result)
 // ==========================================
 

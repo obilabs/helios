@@ -68,52 +68,6 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
 COMMENT ON EXTENSION "uuid-ossp" IS 'generate universally unique identifiers (UUIDs)';
 
 --
--- Name: audit_signature_permission_change(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.audit_signature_permission_change() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF TG_OP = 'INSERT' THEN
-        IF NEW.permission_level IS NOT NULL THEN
-            INSERT INTO signature_permission_audit (
-                organization_id, target_user_id, action,
-                old_permission_level, new_permission_level, performed_by
-            ) VALUES (
-                NEW.organization_id, NEW.user_id, 'grant',
-                NULL, NEW.permission_level, NEW.granted_by
-            );
-        END IF;
-        RETURN NEW;
-    ELSIF TG_OP = 'UPDATE' THEN
-        IF NEW.permission_level IS DISTINCT FROM OLD.permission_level THEN
-            INSERT INTO signature_permission_audit (
-                organization_id, target_user_id, action,
-                old_permission_level, new_permission_level, performed_by
-            ) VALUES (
-                NEW.organization_id, NEW.user_id, 'update',
-                OLD.permission_level, NEW.permission_level, NEW.granted_by
-            );
-        END IF;
-        RETURN NEW;
-    ELSIF TG_OP = 'DELETE' THEN
-        IF OLD.permission_level IS NOT NULL THEN
-            INSERT INTO signature_permission_audit (
-                organization_id, target_user_id, action,
-                old_permission_level, new_permission_level, performed_by
-            ) VALUES (
-                OLD.organization_id, OLD.user_id, 'revoke',
-                OLD.permission_level, NULL, NULL
-            );
-        END IF;
-        RETURN OLD;
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
---
 -- Name: calculate_audit_hash(uuid, timestamp with time zone, character varying, character varying, character varying, uuid, character varying); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -360,27 +314,37 @@ CREATE FUNCTION public.get_total_reports_count(user_id uuid) RETURNS integer
 $$;
 
 --
--- Name: get_user_signature_permission_level(uuid); Type: FUNCTION; Schema: public; Owner: -
+-- Name: helios_account_permissions(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.get_user_signature_permission_level(p_user_id uuid) RETURNS character varying
-    LANGUAGE plpgsql STABLE
+CREATE FUNCTION public.helios_account_permissions(p_account_id uuid) RETURNS text[]
+    LANGUAGE sql STABLE
     AS $$
-DECLARE
-  v_level VARCHAR(30);
-BEGIN
-  IF EXISTS (SELECT 1 FROM person_directory WHERE id = p_user_id AND role = 'admin') THEN
-    RETURN 'admin';
-  END IF;
-  SELECT permission_level INTO v_level
-    FROM signature_permissions
-   WHERE user_id = p_user_id
-     AND permission_level IS NOT NULL
-     AND is_active IS NOT FALSE
-     AND (expires_at IS NULL OR expires_at > NOW())
-   LIMIT 1;
-  RETURN COALESCE(v_level, 'viewer');
-END $$;
+  SELECT COALESCE(array_agg(DISTINCT rp.permission ORDER BY rp.permission), '{}'::text[])
+    FROM account_roles ar
+    JOIN role_permissions rp ON rp.role_id = ar.role_id
+   WHERE ar.account_id = p_account_id;
+$$;
+
+--
+-- Name: FUNCTION helios_account_permissions(p_account_id uuid); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.helios_account_permissions(p_account_id uuid) IS 'The permissions an account holds: the union of its roles'' role_permissions (core). admin:full grants every other name.';
+
+--
+-- Name: helios_account_role_names(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_account_role_names(p_account_id uuid) RETURNS text[]
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT CASE WHEN p_account_id IS NULL THEN NULL::text[] ELSE
+    COALESCE((SELECT array_agg(r.name ORDER BY r.is_built_in DESC,
+                     array_position(ARRAY['owner','admin','technician','reader','member','recovery'], r.name), r.name)
+                FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+               WHERE ar.account_id = p_account_id), '{}'::text[]) END;
+$$;
 
 --
 -- Name: helios_delete_person(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
@@ -392,6 +356,11 @@ CREATE FUNCTION public.helios_delete_person(p_person_id uuid, p_by uuid, p_reaso
 DECLARE
   v_by uuid;
 BEGIN
+  -- The organization's only active owner is never deleted: an owner must be
+  -- made first (the last owner is kept).
+  IF EXISTS (SELECT 1 FROM accounts a WHERE a.person_id = p_person_id AND helios_is_last_active_owner(a.id)) THEN
+    RETURN false;
+  END IF;
   v_by := (SELECT id FROM accounts WHERE id = p_by);
   UPDATE people
      SET deleted_at = now(), deleted_by = v_by, deleted_reason = COALESCE(p_reason, 'Deleted in Helios')
@@ -505,6 +474,25 @@ BEGIN
   END IF;
   RETURN NULL;
 END $$;
+
+--
+-- Name: helios_is_last_active_owner(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_is_last_active_owner(p_account_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT COALESCE((
+    SELECT a.status = 'active' AND core_account_holds_owner(a.id)
+           AND core_active_owner_count(a.organization_id) <= 1
+      FROM accounts a WHERE a.id = p_account_id), false);
+$$;
+
+--
+-- Name: FUNCTION helios_is_last_active_owner(p_account_id uuid); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.helios_is_last_active_owner(p_account_id uuid) IS 'True for the organization''s only active owner. Neither a directory sync nor a deletion takes that account away.';
 
 --
 -- Name: helios_lift_suspension(uuid, text); Type: FUNCTION; Schema: public; Owner: -
@@ -815,9 +803,19 @@ BEGIN
      AND (TG_OP = 'INSERT' OR NEW.platform_state IS DISTINCT FROM OLD.platform_state
           OR NEW.person_id IS DISTINCT FROM OLD.person_id) THEN
     -- The platform is one cause of the suspension; others are kept beside it.
+    -- The organization's only active owner keeps Helios: a suspension in
+    -- Google Workspace or Microsoft 365 alone would leave nobody able to
+    -- administer Helios. It is recorded as a critical security event instead.
     PERFORM helios_suspend_account(a.id, NEW.source,
                                    helios_platform_suspension_reason(NEW.source, NEW.platform_state), NULL)
-       FROM accounts a WHERE a.person_id = NEW.person_id;
+       FROM accounts a WHERE a.person_id = NEW.person_id AND NOT helios_is_last_active_owner(a.id);
+    INSERT INTO security_events (organization_id, user_id, event_type, severity, source, title, description, user_email, details)
+    SELECT a.organization_id, a.id, 'owner_kept_active', 'critical', NEW.source,
+           'Only owner kept active',
+           helios_platform_suspension_reason(NEW.source, NEW.platform_state)
+             || ', but this is the only active owner, so the Helios account was not suspended. Make another person an owner, then suspend this account in Helios.',
+           a.email, jsonb_build_object('platform_state', NEW.platform_state, 'platform_account_id', NEW.id)
+      FROM accounts a WHERE a.person_id = NEW.person_id AND helios_is_last_active_owner(a.id);
   ELSIF TG_OP = 'UPDATE' AND NEW.platform_state = 'active' AND OLD.platform_state IN ('suspended', 'deleted') THEN
     -- Lifts this platform's cause only: the account comes back when no cause remains.
     PERFORM helios_lift_suspension(a.id, NEW.source)
@@ -1379,27 +1377,6 @@ CREATE FUNCTION public.update_user_requests_updated_at() RETURNS trigger
 BEGIN
   NEW.updated_at = NOW();
   RETURN NEW;
-END;
-$$;
-
---
--- Name: user_has_signature_permission(uuid, character varying); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.user_has_signature_permission(p_user_id uuid, p_required_level character varying) RETURNS boolean
-    LANGUAGE plpgsql STABLE
-    AS $$
-DECLARE
-    v_level VARCHAR(30) := get_user_signature_permission_level(p_user_id);
-BEGIN
-    RETURN CASE p_required_level
-        WHEN 'viewer' THEN TRUE
-        WHEN 'helpdesk' THEN v_level IN ('admin', 'helpdesk')
-        WHEN 'campaign_manager' THEN v_level IN ('admin', 'campaign_manager')
-        WHEN 'designer' THEN v_level IN ('admin', 'designer')
-        WHEN 'admin' THEN v_level = 'admin'
-        ELSE FALSE
-    END;
 END;
 $$;
 
@@ -2257,20 +2234,14 @@ CREATE VIEW public.person_directory AS
     a.suspended_reason,
         CASE
             WHEN (a.id IS NULL) THEN NULL::text
-            WHEN (EXISTS ( SELECT 1
-               FROM (public.account_roles ar
-                 JOIN public.roles r ON ((r.id = ar.role_id)))
-              WHERE ((ar.account_id = a.id) AND r.is_built_in AND (r.name = ANY (ARRAY['owner'::text, 'admin'::text]))))) THEN 'admin'::text
+            WHEN public.core_account_holds_admin(a.id) THEN 'admin'::text
             ELSE 'user'::text
         END AS role,
     (EXISTS ( SELECT 1
            FROM (public.account_roles ar
              JOIN public.roles r ON ((r.id = ar.role_id)))
           WHERE ((ar.account_id = a.id) AND r.is_built_in AND (r.name = 'owner'::text)))) AS is_owner,
-    ((p.person_type = 'contact'::text) AND (EXISTS ( SELECT 1
-           FROM (public.account_roles ar
-             JOIN public.roles r ON ((r.id = ar.role_id)))
-          WHERE ((ar.account_id = a.id) AND r.is_built_in AND (r.name = ANY (ARRAY['owner'::text, 'admin'::text])))))) AS is_external_admin,
+    ((p.person_type = 'contact'::text) AND COALESCE(public.core_account_holds_admin(a.id), false)) AS is_external_admin,
         CASE
             WHEN (p.person_type = 'contact'::text) THEN
             CASE
@@ -2328,7 +2299,8 @@ CREATE VIEW public.person_directory AS
     d.guest_invited_at,
     ap.default_view,
     COALESCE(ap.preferences, '{}'::jsonb) AS preferences,
-    COALESCE(ap.user_preferences, '{}'::jsonb) AS user_preferences
+    COALESCE(ap.user_preferences, '{}'::jsonb) AS user_preferences,
+    public.helios_account_role_names(a.id) AS role_names
    FROM ((((((((((public.people p
      LEFT JOIN public.accounts a ON ((a.person_id = p.id)))
      LEFT JOIN public.helios_person_details d ON ((d.person_id = p.id)))
@@ -3777,59 +3749,6 @@ CREATE TABLE public.signature_campaigns (
 );
 
 --
--- Name: signature_permission_audit; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.signature_permission_audit (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    target_user_id uuid NOT NULL,
-    action character varying(20) NOT NULL,
-    old_permission_level character varying(30),
-    new_permission_level character varying(30),
-    performed_by uuid,
-    ip_address character varying(45),
-    user_agent text,
-    reason text,
-    created_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT signature_permission_audit_action_check CHECK (((action)::text = ANY (ARRAY[('grant'::character varying)::text, ('revoke'::character varying)::text, ('update'::character varying)::text])))
-);
-
---
--- Name: TABLE signature_permission_audit; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.signature_permission_audit IS 'Every grant, change and removal of a signature permission level.';
-
---
--- Name: signature_permissions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.signature_permissions (
-    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
-    organization_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    permission_type character varying(50),
-    scope character varying(50) DEFAULT 'self'::character varying NOT NULL,
-    target_id uuid,
-    granted_by uuid,
-    granted_at timestamp with time zone DEFAULT now(),
-    expires_at timestamp with time zone,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    permission_level character varying(30),
-    notes text,
-    CONSTRAINT signature_permissions_permission_level_check CHECK (((permission_level IS NULL) OR ((permission_level)::text = ANY (ARRAY[('admin'::character varying)::text, ('designer'::character varying)::text, ('campaign_manager'::character varying)::text, ('helpdesk'::character varying)::text, ('viewer'::character varying)::text]))))
-);
-
---
--- Name: COLUMN signature_permissions.permission_level; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.signature_permissions.permission_level IS 'Signature permission level: admin, designer, campaign_manager, helpdesk or viewer.';
-
---
 -- Name: signature_sync_logs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4588,29 +4507,6 @@ CREATE TABLE public.user_signature_assignments (
     opt_out_reason text,
     gmail_signature_id character varying(255)
 );
-
---
--- Name: user_signature_permissions; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.user_signature_permissions AS
- SELECT ou.id AS user_id,
-    ou.organization_id,
-    ou.email,
-    ou.first_name,
-    ou.last_name,
-    COALESCE(
-        CASE
-            WHEN (ou.role = 'admin'::text) THEN 'admin'::text
-            ELSE NULL::text
-        END, (sp.permission_level)::text, 'viewer'::text) AS effective_permission,
-    (sp.permission_level)::character varying(50) AS explicit_permission,
-    sp.granted_by,
-    sp.granted_at,
-    sp.expires_at,
-    (ou.role = 'admin'::text) AS is_org_admin
-   FROM (public.person_directory ou
-     LEFT JOIN public.signature_permissions sp ON (((sp.user_id = ou.id) AND (sp.permission_level IS NOT NULL) AND (sp.is_active IS NOT FALSE) AND ((sp.expires_at IS NULL) OR (sp.expires_at > now())))));
 
 --
 -- Name: user_signature_status; Type: TABLE; Schema: public; Owner: -
@@ -5418,27 +5314,6 @@ ALTER TABLE ONLY public.signature_assignments
 
 ALTER TABLE ONLY public.signature_campaigns
     ADD CONSTRAINT signature_campaigns_pkey PRIMARY KEY (id);
-
---
--- Name: signature_permission_audit signature_permission_audit_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.signature_permission_audit
-    ADD CONSTRAINT signature_permission_audit_pkey PRIMARY KEY (id);
-
---
--- Name: signature_permissions signature_permissions_organization_id_user_id_permission_ty_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.signature_permissions
-    ADD CONSTRAINT signature_permissions_organization_id_user_id_permission_ty_key UNIQUE (organization_id, user_id, permission_type, scope, target_id);
-
---
--- Name: signature_permissions signature_permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.signature_permissions
-    ADD CONSTRAINT signature_permissions_pkey PRIMARY KEY (id);
 
 --
 -- Name: signature_sync_logs signature_sync_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -6582,18 +6457,6 @@ CREATE INDEX idx_security_events_unresolved ON public.security_events USING btre
 CREATE INDEX idx_security_events_user ON public.security_events USING btree (user_id);
 
 --
--- Name: idx_sig_permissions_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_sig_permissions_org ON public.signature_permissions USING btree (organization_id);
-
---
--- Name: idx_sig_permissions_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_sig_permissions_user ON public.signature_permissions USING btree (user_id);
-
---
 -- Name: idx_sig_user_tracking_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6664,18 +6527,6 @@ CREATE INDEX idx_signature_campaigns_schedule ON public.signature_campaigns USIN
 --
 
 CREATE INDEX idx_signature_campaigns_status ON public.signature_campaigns USING btree (organization_id, status);
-
---
--- Name: idx_signature_permission_audit_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_signature_permission_audit_org ON public.signature_permission_audit USING btree (organization_id, created_at DESC);
-
---
--- Name: idx_signature_permission_audit_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_signature_permission_audit_user ON public.signature_permission_audit USING btree (target_user_id, created_at DESC);
 
 --
 -- Name: idx_signature_sync_logs_campaign; Type: INDEX; Schema: public; Owner: -
@@ -7044,12 +6895,6 @@ CREATE UNIQUE INDEX platform_accounts_one_live_per_person ON public.platform_acc
 CREATE INDEX platform_accounts_person_id_idx ON public.platform_accounts USING btree (person_id);
 
 --
--- Name: signature_permissions_org_user_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX signature_permissions_org_user_key ON public.signature_permissions USING btree (organization_id, user_id);
-
---
 -- Name: uq_training_completions_idempotency; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7229,12 +7074,6 @@ CREATE TRIGGER tr_media_assets_set_token BEFORE INSERT ON public.media_assets FO
 --
 
 CREATE TRIGGER tr_media_assets_updated_at BEFORE UPDATE ON public.media_assets FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
-
---
--- Name: signature_permissions trg_audit_signature_permissions; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_audit_signature_permissions AFTER INSERT OR DELETE OR UPDATE ON public.signature_permissions FOR EACH ROW EXECUTE FUNCTION public.audit_signature_permission_change();
 
 --
 -- Name: signature_templates trg_ensure_single_default_signature; Type: TRIGGER; Schema: public; Owner: -
@@ -8187,34 +8026,6 @@ ALTER TABLE ONLY public.signature_campaigns
 
 ALTER TABLE ONLY public.signature_campaigns
     ADD CONSTRAINT signature_campaigns_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.signature_templates(id) ON DELETE RESTRICT;
-
---
--- Name: signature_permission_audit signature_permission_audit_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.signature_permission_audit
-    ADD CONSTRAINT signature_permission_audit_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: signature_permission_audit signature_permission_audit_performed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.signature_permission_audit
-    ADD CONSTRAINT signature_permission_audit_performed_by_fkey FOREIGN KEY (performed_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: signature_permissions signature_permissions_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.signature_permissions
-    ADD CONSTRAINT signature_permissions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: signature_permissions signature_permissions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.signature_permissions
-    ADD CONSTRAINT signature_permissions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: signature_sync_logs signature_sync_logs_campaign_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

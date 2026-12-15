@@ -17,10 +17,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: ORG_ID };
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', permissions: ['admin:full'], organizationId: ORG_ID };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 jest.unstable_mockModule('../services/login-activity-sync.service.js', () => ({ loginActivitySync: {} }));
 jest.unstable_mockModule('../services/geoip.service.js', () => ({ geoipService: {} }));

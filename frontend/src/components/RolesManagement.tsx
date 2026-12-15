@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Users, Loader2 } from 'lucide-react';
 import { authFetch } from '../config/api';
+import { BUILT_IN_ROLES } from '../lib/userRoles';
 import './RolesManagement.css';
 
 // Use versioned API paths
@@ -8,40 +9,14 @@ const API_BASE = '/api/v1';
 
 interface UserStats {
   total: number;
-  byRole: {
-    admin: number;
-    manager: number;
-    user: number;
-  };
-  managers: number;
+  /** People holding each built-in role (lib/userRoles.ts BUILT_IN_ROLES). */
+  byRole: Record<string, number>;
 }
 
 /**
- * The roles Helios has, and how many people hold each.
- *
- * Helios has three built-in roles and no custom ones. This section used to
- * look like a role editor: permission tags that nothing enforces, a Create
- * Role dialog that saved nothing, and an Assign Users button connected to
- * nothing. It now shows what is true and says where a role is changed.
+ * The roles Helios has, and how many people hold each. A role is changed on
+ * the person (Users, then the person's Role). Custom roles are not offered.
  */
-const ROLES: { key: keyof UserStats['byRole']; name: string; description: string }[] = [
-  {
-    key: 'admin',
-    name: 'Administrator',
-    description: 'Full access to the Admin Console. Granted and removed under Administrators, above.',
-  },
-  {
-    key: 'manager',
-    name: 'Manager',
-    description: 'A member of staff with a few extra rights over other people\'s records. Chosen when a person is added.',
-  },
-  {
-    key: 'user',
-    name: 'User',
-    description: 'A member of staff. Signs in to their own profile and the staff pages.',
-  },
-];
-
 export function RolesManagement() {
   const [userStats, setUserStats] = useState<UserStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,7 +48,7 @@ export function RolesManagement() {
       <div className="section-header">
         <div>
           <h2>Roles</h2>
-          <p>Helios has three built-in roles. Custom roles are not available.</p>
+          <p>Helios has five built-in roles. A person's role is changed on the person. Custom roles are not available.</p>
         </div>
       </div>
 
@@ -84,13 +59,13 @@ export function RolesManagement() {
         </div>
       ) : (
         <div className="roles-grid">
-          {ROLES.map((role) => {
-            const count = userStats?.byRole?.[role.key];
+          {BUILT_IN_ROLES.map((role) => {
+            const count = userStats?.byRole?.[role.value];
             return (
-              <div key={role.key} className="role-card">
+              <div key={role.value} className="role-card">
                 <div className="role-header">
                   <div>
-                    <h3>{role.name}</h3>
+                    <h3>{role.label}</h3>
                     <span className="system-badge">Built in</span>
                   </div>
                 </div>

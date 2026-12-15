@@ -858,6 +858,7 @@ class LLMGatewayService {
    */
   async getChatHistory(
     organizationId: string,
+    userId: string,
     sessionId: string,
     limit: number = 50
   ): Promise<ChatMessage[]> {
@@ -870,10 +871,10 @@ class LLMGatewayService {
           tool_call_id,
           tool_name
         FROM ai_chat_history
-        WHERE organization_id = $1 AND session_id = $2
+        WHERE organization_id = $1 AND user_id = $2 AND session_id = $3
         ORDER BY created_at ASC
-        LIMIT $3`,
-        [organizationId, sessionId, limit]
+        LIMIT $4`,
+        [organizationId, userId, sessionId, limit]
       );
 
       interface ChatHistoryRow {

@@ -7,8 +7,9 @@
  * restore is written to the audit log first; if that fails, nothing happens.
  * The business rules live in services/mail-search.service.ts.
  */
+import { requirePermission } from '../middleware/require-permission.js';
 import express from 'express';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 import { mailSearchService, MailSearchError, type Actor } from '../services/mail-search.service.js';
 
 const router = express.Router();
@@ -64,7 +65,7 @@ function matchIdsOf(body: any): string[] {
  *       200:
  *         description: Status
  */
-router.get('/status', requireAuth, requireAdmin, async (req: express.Request, res: express.Response) => {
+router.get('/status', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
   try {
     const organizationId = req.user!.organizationId;
     return res.json({ success: true, data: await mailSearchService.status(organizationId) });
@@ -110,7 +111,7 @@ router.get('/status', requireAuth, requireAdmin, async (req: express.Request, re
  *       409:
  *         description: Google is not connected, or the Mail Search permission is not granted
  */
-router.get('/searches', requireAuth, requireAdmin, async (req: express.Request, res: express.Response) => {
+router.get('/searches', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
   try {
     const organizationId = req.user!.organizationId;
     return res.json({ success: true, data: { searches: await mailSearchService.list(organizationId) } });
@@ -119,7 +120,7 @@ router.get('/searches', requireAuth, requireAdmin, async (req: express.Request, 
   }
 });
 
-router.post('/searches', requireAuth, requireAdmin, async (req: express.Request, res: express.Response) => {
+router.post('/searches', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
   try {
     const organizationId = req.user!.organizationId;
     const { searchBy, value, dateFrom, dateTo } = req.body || {};
@@ -149,7 +150,7 @@ router.post('/searches', requireAuth, requireAdmin, async (req: express.Request,
  *       404:
  *         description: Not found
  */
-router.get('/searches/:id', requireAuth, requireAdmin, async (req: express.Request, res: express.Response) => {
+router.get('/searches/:id', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
   try {
     if (!UUID_RE.test(req.params.id)) return res.status(404).json({ success: false, error: 'That search was not found.' });
     const organizationId = req.user!.organizationId;
@@ -201,7 +202,7 @@ router.get('/searches/:id', requireAuth, requireAdmin, async (req: express.Reque
  *       200:
  *         description: How many copies moved back
  */
-router.post('/searches/:id/trash', requireAuth, requireAdmin, async (req: express.Request, res: express.Response) => {
+router.post('/searches/:id/trash', requirePermission('mail_messages:delete'), async (req: express.Request, res: express.Response) => {
   try {
     if (!UUID_RE.test(req.params.id)) return res.status(404).json({ success: false, error: 'That search was not found.' });
     const organizationId = req.user!.organizationId;
@@ -212,7 +213,7 @@ router.post('/searches/:id/trash', requireAuth, requireAdmin, async (req: expres
   }
 });
 
-router.post('/searches/:id/restore', requireAuth, requireAdmin, async (req: express.Request, res: express.Response) => {
+router.post('/searches/:id/restore', requirePermission('mail_messages:delete'), async (req: express.Request, res: express.Response) => {
   try {
     if (!UUID_RE.test(req.params.id)) return res.status(404).json({ success: false, error: 'That search was not found.' });
     const organizationId = req.user!.organizationId;

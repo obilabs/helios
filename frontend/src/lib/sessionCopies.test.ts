@@ -29,9 +29,14 @@ describe('reconcileStoredCopies', () => {
 
 describe('capabilitiesFromSession', () => {
   it('takes the view from the signed-in person, not from a stored copy', () => {
-    expect(capabilitiesFromSession(person)).toEqual({ isAdmin: false, isEmployee: true });
-    expect(capabilitiesFromSession(admin)).toEqual({ isAdmin: true, isEmployee: true });
-    expect(capabilitiesFromSession({ role: 'admin', isExternalAdmin: true })).toEqual({ isAdmin: true, isEmployee: false });
-    expect(capabilitiesFromSession({ role: 'user', isAdmin: false, isEmployee: true }).isAdmin).toBe(false);
+    expect(capabilitiesFromSession({ ...person, permissions: ['ai:write'] })).toEqual({ isAdmin: false, isEmployee: true });
+    expect(capabilitiesFromSession({ ...admin, permissions: ['admin:full'] })).toEqual({ isAdmin: true, isEmployee: true });
+    expect(capabilitiesFromSession({ role: 'admin', isExternalAdmin: true, permissions: ['admin:full'] })).toEqual({ isAdmin: true, isEmployee: false });
+  });
+
+  it('opens the admin console from permissions, not from the role name', () => {
+    // A role name alone opens nothing: the session's permissions decide.
+    expect(capabilitiesFromSession({ role: 'admin' }).isAdmin).toBe(false);
+    expect(capabilitiesFromSession({ role: 'user', permissions: ['people:read'] }).isAdmin).toBe(true);
   });
 });

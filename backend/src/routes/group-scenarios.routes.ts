@@ -22,8 +22,9 @@
  *        authorised, or the address already exists (nothing created)
  *   502  Google refused or failed before the group existed (nothing created)
  */
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response, NextFunction } from 'express';
-import { requireAdmin } from '../middleware/auth.js';
+
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { successResponse, createdResponse, errorResponse, noContentResponse } from '../utils/response.js';
@@ -41,7 +42,6 @@ const router = Router();
 
 const service = new GroupScenarioService({ db, gatewayFor: gatewayForOrganization });
 
-router.use(requireAdmin);
 
 router.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
@@ -76,7 +76,7 @@ function handleError(res: Response, error: unknown, what: string): Response {
   return errorResponse(res, ErrorCode.INTERNAL_ERROR, `Failed to ${what}`);
 }
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
     return successResponse(res, await service.list(orgId(req)));
   } catch (error) {
@@ -84,7 +84,7 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/status', async (req: Request, res: Response) => {
+router.get('/status', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
     return successResponse(res, await service.settingsScopeStatus(orgId(req)));
   } catch (error) {
@@ -92,7 +92,7 @@ router.get('/status', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/setting-fields', async (_req: Request, res: Response) => {
+router.get('/setting-fields', requirePermission('groups:read'), async (_req: Request, res: Response) => {
   return successResponse(res, {
     settings: GROUP_SETTING_FIELDS,
     memberDelivery: MEMBER_DELIVERY_VALUES,
@@ -100,7 +100,7 @@ router.get('/setting-fields', async (_req: Request, res: Response) => {
   });
 });
 
-router.get('/:key', async (req: Request, res: Response) => {
+router.get('/:key', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
     return successResponse(res, await service.get(orgId(req), req.params.key));
   } catch (error) {
@@ -108,7 +108,7 @@ router.get('/:key', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requirePermission('groups:write'), async (req: Request, res: Response) => {
   try {
     const a = actor(req);
     const scenario = await service.createCustom(orgId(req), a.actorId ?? null, req.body || {});
@@ -128,7 +128,7 @@ router.post('/', async (req: Request, res: Response) => {
   }
 });
 
-router.patch('/:key', async (req: Request, res: Response) => {
+router.patch('/:key', requirePermission('groups:write'), async (req: Request, res: Response) => {
   try {
     const a = actor(req);
     const scenario = await service.update(orgId(req), a.actorId ?? null, req.params.key, req.body || {});
@@ -148,7 +148,7 @@ router.patch('/:key', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/:key', async (req: Request, res: Response) => {
+router.delete('/:key', requirePermission('groups:write'), async (req: Request, res: Response) => {
   try {
     await service.deleteCustom(orgId(req), req.params.key);
     await securityAudit.log({
@@ -166,7 +166,7 @@ router.delete('/:key', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/:key/groups', async (req: Request, res: Response) => {
+router.post('/:key/groups', requirePermission('groups:write'), async (req: Request, res: Response) => {
   const organizationId = orgId(req);
   const body = req.body || {};
   try {

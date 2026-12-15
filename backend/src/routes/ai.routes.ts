@@ -1,5 +1,7 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
+import { sessionHolds } from '../utils/roles.js';
 import {
   validateLlmEndpoint,
   LlmEndpointError,
@@ -80,7 +82,7 @@ router.use(authenticateToken);
  *                     tokensPerDayLimit:
  *                       type: integer
  */
-router.get('/config', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/config', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -178,7 +180,7 @@ router.get('/config', requireAdmin, async (req: Request, res: Response): Promise
  *       200:
  *         description: Configuration saved successfully
  */
-router.put('/config', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.put('/config', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -269,7 +271,7 @@ router.put('/config', requireAdmin, async (req: Request, res: Response): Promise
  * The built-in assistant prompt, for an administrator to read, start from, or
  * go back to. `{{commands}}` marks where the command list is filled in.
  */
-router.get('/default-prompt', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/default-prompt', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -343,7 +345,7 @@ router.get('/default-prompt', requireAdmin, async (req: Request, res: Response):
  *                     error:
  *                       type: string
  */
-router.post('/test-connection', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/test-connection', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { endpoint, apiKey, model } = req.body;
 
@@ -413,7 +415,7 @@ router.post('/test-connection', requireAdmin, async (req: Request, res: Response
  *                     endpoint:
  *                       type: string
  */
-router.get('/models', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/models', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -509,7 +511,7 @@ router.get('/models', requireAdmin, async (req: Request, res: Response): Promise
  *                     details:
  *                       type: string
  */
-router.post('/test-tools', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/test-tools', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { endpoint, apiKey, model } = req.body;
 
@@ -602,7 +604,7 @@ router.post('/test-tools', requireAdmin, async (req: Request, res: Response): Pr
  *                         totalTokens:
  *                           type: integer
  */
-router.post('/chat', async (req: Request, res: Response): Promise<void> => {
+router.post('/chat', requirePermission('ai:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -651,7 +653,7 @@ The user is currently on the ${pageContext} page.` : '');
 
     // Include conversation history if requested
     if (includeHistory && providedSessionId) {
-      const history = await llmGatewayService.getChatHistory(organizationId, sessionId);
+      const history = await llmGatewayService.getChatHistory(organizationId, userId, sessionId);
       messages.push(...history);
     }
 
@@ -669,7 +671,8 @@ The user is currently on the ${pageContext} page.` : '');
     // - MCP disabled = no tools at all (admin override to disable AI capabilities)
     // - Viewer role = knowledge/documentation tools only
     // - Operator/Admin role = knowledge tools + data query tools
-    const tools: Tool[] = config?.mcpEnabled ? getToolsForRole(aiRole) : [];
+    // A data tool is offered only when the caller holds the read it needs.
+    const tools: Tool[] = config?.mcpEnabled ? getToolsForRole(aiRole, req.user) : [];
 
     // Send to LLM with optional tools
     let response = await llmGatewayService.complete(organizationId, userId, {
@@ -690,7 +693,7 @@ The user is currently on the ${pageContext} page.` : '');
 
       // Execute each tool call and add results
       for (const toolCall of response.message.tool_calls) {
-        const toolResult = await executeToolCall(toolCall, organizationId);
+        const toolResult = await executeToolCall(toolCall, organizationId, req.user);
         const toolMessage: ChatMessage = {
           role: 'tool',
           content: toolResult,
@@ -766,8 +769,8 @@ function getKnowledgeTools(): Tool[] {
 /**
  * Get data query tools (read-only data access) - available to operator/admin roles
  */
-function getDataQueryTools(): Tool[] {
-  return dataQueryTools.map(def => ({
+function getDataQueryTools(user: Request['user']): Tool[] {
+  return dataQueryTools.filter(def => callerMayUseTool(def.name, user)).map(def => ({
     type: 'function',
     function: def
   }));
@@ -779,7 +782,7 @@ function getDataQueryTools(): Tool[] {
  * - operator: knowledge + data queries (can ask "how many users do I have")
  * - admin: knowledge + data queries + future action tools
  */
-function getToolsForRole(role: AIRole): Tool[] {
+export function getToolsForRole(role: AIRole, user: Request['user']): Tool[] {
   const tools: Tool[] = [];
 
   // All roles get knowledge/documentation tools
@@ -787,7 +790,7 @@ function getToolsForRole(role: AIRole): Tool[] {
 
   // Operator and Admin get data query tools
   if (role === 'operator' || role === 'admin') {
-    tools.push(...getDataQueryTools());
+    tools.push(...getDataQueryTools(user));
   }
 
   // Future: Admin could get action tools here
@@ -798,19 +801,39 @@ function getToolsForRole(role: AIRole): Tool[] {
   return tools;
 }
 
-// List of data query tool names (these need organizationId)
-const DATA_QUERY_TOOLS = ['query_gw_users', 'query_gw_groups', 'query_ms365_users', 'get_sync_status'];
+/**
+ * The data tools and the permission each needs: the same read the API asks
+ * for the same data. The assistant acts for the caller, never beyond them.
+ */
+export const DATA_TOOL_PERMISSIONS: Readonly<Record<string, string>> = Object.freeze({
+  query_gw_users: 'people:read',
+  query_gw_groups: 'groups:read',
+  query_ms365_users: 'people:read',
+  get_sync_status: 'sync:read',
+});
+
+/** True when the caller holds the permission this data tool needs (false for an unknown data tool). */
+function callerMayUseTool(toolName: string, user: Request['user']): boolean {
+  const permission = DATA_TOOL_PERMISSIONS[toolName];
+  return !!permission && sessionHolds(user, permission);
+}
 
 /**
  * Execute a tool call and return the result
  */
-async function executeToolCall(toolCall: ToolCall, organizationId: string): Promise<string> {
+export async function executeToolCall(
+  toolCall: ToolCall, organizationId: string, user: Request['user'],
+): Promise<string> {
   try {
     const params = JSON.parse(toolCall.function.arguments || '{}');
     const toolName = toolCall.function.name;
 
-    // Check if this is a data query tool (needs organizationId)
-    if (DATA_QUERY_TOOLS.includes(toolName)) {
+    // A data tool runs only for a caller who holds its read, whatever the
+    // model asked for.
+    if (toolName in DATA_TOOL_PERMISSIONS || dataQueryTools.some((d) => d.name === toolName)) {
+      if (!callerMayUseTool(toolName, user)) {
+        return `The ${toolName} tool is not available to you: your role does not include the data it reads.`;
+      }
       return await executeDataQueryTool(toolName, organizationId, params);
     }
 
@@ -882,7 +905,7 @@ async function executeToolCall(toolCall: ToolCall, organizationId: string): Prom
  *                           tokens:
  *                             type: integer
  */
-router.get('/usage', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/usage', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -927,7 +950,7 @@ router.get('/usage', requireAdmin, async (req: Request, res: Response): Promise<
  *                       type: boolean
  *                       description: Whether AI Assistant is enabled and configured
  */
-router.get('/status', async (req: Request, res: Response): Promise<void> => {
+router.get('/status', requirePermission('ai:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 

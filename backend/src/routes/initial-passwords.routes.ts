@@ -1,5 +1,6 @@
-import { Router } from 'express';
 import { requirePermission } from '../middleware/require-permission.js';
+import { guardKnownTarget } from '../lib/account-guard.js';
+import { Router } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import {
@@ -17,7 +18,7 @@ const router = Router();
 /**
  * Store an initial password for a newly created user
  */
-router.post('/', requirePermission('admin:full'), async (req, res) => {
+router.post('/', requirePermission('passwords:write'), guardKnownTarget((r) => r.body?.email), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -57,7 +58,7 @@ router.post('/', requirePermission('admin:full'), async (req, res) => {
 /**
  * Reveal an initial password for a user
  */
-router.get('/:email', requirePermission('admin:full'), async (req, res) => {
+router.get('/:email', requirePermission('passwords:write'), guardKnownTarget((r) => r.params.email), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -112,7 +113,7 @@ router.get('/:email', requirePermission('admin:full'), async (req, res) => {
 /**
  * Clear an initial password (after user changes their password)
  */
-router.delete('/:email', requirePermission('admin:full'), async (req, res) => {
+router.delete('/:email', requirePermission('passwords:write'), guardKnownTarget((r) => r.params.email), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -147,7 +148,7 @@ router.delete('/:email', requirePermission('admin:full'), async (req, res) => {
 /**
  * List all initial passwords (metadata only, not the actual passwords)
  */
-router.get('/', requirePermission('admin:full'), async (req, res) => {
+router.get('/', requirePermission('passwords:write'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const { includeCleared } = req.query;
@@ -188,7 +189,7 @@ router.get('/', requirePermission('admin:full'), async (req, res) => {
 /**
  * Clear all initial passwords
  */
-router.delete('/', requirePermission('admin:full'), async (req, res) => {
+router.delete('/', requirePermission('passwords:write'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;

@@ -23,8 +23,9 @@ jest.unstable_mockModule('../lib/auth.js', () => ({
 }));
 
 const gate = await import('../lib/session-gate.js');
-const { authenticateToken, optionalAuth, requireAdmin } = await import('../middleware/auth.js');
+const { authenticateToken, optionalAuth } = await import('../middleware/auth.js');
 const { requirePermission } = await import('../middleware/require-permission.js');
+const requireAdmin = requirePermission('admin:full');
 
 const USER = '33333333-3333-4333-8333-333333333333';
 
@@ -38,7 +39,7 @@ beforeEach(() => {
   getSession.mockResolvedValue(null);
   mockQuery.mockImplementation(async (text: string) =>
     text.includes('FROM accounts a JOIN people p')
-      ? { rows: [{ account_status: 'active', person_deleted_at: null, must_change_password: false, is_admin: isAdmin, is_contact: false }] }
+      ? { rows: [{ account_status: 'active', person_deleted_at: null, must_change_password: false, permissions: (isAdmin) ? ['admin:full'] : ['ai:write'], is_owner: false, is_contact: false }] }
       : { rows: [], rowCount: 0 });
 });
 

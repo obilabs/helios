@@ -51,7 +51,6 @@
   "components/signatures/CampaignEditor.css": 13,
   "components/signatures/DeploymentStatus.css": 16,
   "components/signatures/PreviewModal.css": 6,
-  "components/signatures/SignaturePermissions.css": 19,
   "components/signatures/TemplateEditor.css": 2,
   "components/signatures/TemplatePreview.css": 8,
   "components/signatures/UserSignatureStatus.css": 8,

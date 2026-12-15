@@ -14,10 +14,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'admin-1', email: 'admin@corp.test', organizationId: 'org-1', role: 'admin' };
+    req.user = { userId: 'admin-1', email: 'admin@corp.test', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 
 const { default: router } = await import('../routes/audit-logs.routes.js');

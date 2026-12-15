@@ -20,10 +20,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: Request, _res: Response, next: NextFunction) => {
-    req.user = { userId: 'admin-1', email: 'admin@corp.test', role: 'admin', organizationId: 'org-1' } as any;
+    req.user = { userId: 'admin-1', email: 'admin@corp.test', role: 'admin', permissions: ['admin:full'], organizationId: 'org-1' } as any;
     next();
   },
-  requireAdmin: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
 const { authenticateApiKey } = await import('../middleware/api-key-auth.js');

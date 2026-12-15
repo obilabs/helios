@@ -1,8 +1,9 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import {
   successResponse,
   errorResponse,
@@ -61,7 +62,7 @@ const USER_COUNT = `(SELECT COUNT(*) FROM people p WHERE p.department_id = d.id 
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/', authenticateToken, async (req: Request, res: Response) => {
+router.get('/', requirePermission('departments:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -127,7 +128,7 @@ ${DEPARTMENT_FIELDS},
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:id', requirePermission('departments:read'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -216,18 +217,14 @@ ${DEPARTMENT_FIELDS},
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/',
-  authenticateToken,
-  requireAdmin,
-  [
+router.post('/', requirePermission('departments:write'), [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
     body('parentDepartmentId').optional().isUUID(),
     body('orgUnitId').optional().trim(),
     body('orgUnitPath').optional().trim(),
     body('autoSyncToOu').optional().isBoolean(),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return validationErrorResponse(res, errors.array().map(e => ({ field: (e as any).path, message: e.msg })));
@@ -361,10 +358,7 @@ ${DEPARTMENT_FIELDS},
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.put('/:id',
-  authenticateToken,
-  requireAdmin,
-  [
+router.put('/:id', requirePermission('departments:write'), [
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
     body('parentDepartmentId').optional().isUUID(),
@@ -372,8 +366,7 @@ router.put('/:id',
     body('orgUnitPath').optional().trim(),
     body('autoSyncToOu').optional().isBoolean(),
     body('isActive').optional().isBoolean(),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return validationErrorResponse(res, errors.array().map(e => ({ field: (e as any).path, message: e.msg })));
@@ -490,7 +483,7 @@ ${DEPARTMENT_FIELDS},
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/:id', requirePermission('departments:delete'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;

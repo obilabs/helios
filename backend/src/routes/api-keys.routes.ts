@@ -1,6 +1,7 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import {
   generateApiKey,
   invalidKeyPermissions,
@@ -113,7 +114,6 @@ router.use(authenticateToken);
  * relax this to plain `authenticateToken` without a capability model that
  * constrains which permissions a non-admin may grant.
  */
-router.use(requireAdmin);
 
 /**
  * @openapi
@@ -197,7 +197,7 @@ router.use(requireAdmin);
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/', async (req: Request, res: Response): Promise<void> => {
+router.post('/', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const {
       name,
@@ -435,7 +435,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+router.get('/', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -572,7 +572,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/:id', async (req: Request, res: Response): Promise<void> => {
+router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -708,7 +708,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.patch('/:id', async (req: Request, res: Response): Promise<void> => {
+router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -849,7 +849,7 @@ router.patch('/:id', async (req: Request, res: Response): Promise<void> => {
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
+router.delete('/:id', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -979,7 +979,7 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -1174,7 +1174,7 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/:id/usage', async (req: Request, res: Response): Promise<void> => {
+router.get('/:id/usage', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;

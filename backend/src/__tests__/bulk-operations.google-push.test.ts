@@ -3,11 +3,14 @@
  * for a linked account, Google first, so the two cannot disagree silently.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 const query = jest.fn<(...args: any[]) => Promise<any>>();
 const updateUser = jest.fn<(...args: any[]) => Promise<any>>();
 const suspendUser = jest.fn<(...args: any[]) => Promise<any>>();
 
+// The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -20,7 +23,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
 }));
 
 const { bulkOperationsService } = await import('../services/bulk-operations.service.js');
-const run = (type: string, item: any) => (bulkOperationsService as any).processItem(type, item, 'org-1');
+const run = (type: string, item: any) => (bulkOperationsService as any).processItem(type, item, 'org-1', 'admin-1');
 const wrote = (sql: string) => query.mock.calls.some(([text]) => String(text).includes(sql));
 
 describe('bulk operations and Google Workspace', () => {

@@ -8,8 +8,9 @@
  *
  * A change takes effect at once: the sign-in library is rebuilt (reloadAuth).
  */
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 import { reloadAuth } from '../lib/auth.js';
 import {
   googleSignInView, saveClientFile, removeClient, GoogleSignInSettingsError,
@@ -20,7 +21,7 @@ import { logger } from '../utils/logger.js';
 const router = Router();
 const MAX_FILE_CHARS = 20_000;
 
-router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.get('/', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     return res.json({ success: true, data: await googleSignInView(req.user!.organizationId) });
   } catch (error: any) {
@@ -29,7 +30,7 @@ router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
   }
 });
 
-router.put('/', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.put('/', requirePermission('admin:full'), async (req: Request, res: Response) => {
   const organizationId = req.user!.organizationId;
   const file = req.body?.file;
   if (typeof file !== 'string' || !file.trim() || file.length > MAX_FILE_CHARS) {
@@ -56,7 +57,7 @@ router.put('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
   }
 });
 
-router.delete('/', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/', requirePermission('admin:full'), async (req: Request, res: Response) => {
   const organizationId = req.user!.organizationId;
   try {
     const removed = await removeClient(organizationId);

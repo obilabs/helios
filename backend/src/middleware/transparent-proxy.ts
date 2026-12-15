@@ -12,6 +12,7 @@
  *   Result: Google's response + audit log + DB sync
  */
 
+import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from '../database/connection.js';
@@ -33,7 +34,7 @@ import {
 } from '../services/relay/enforce.js';
 import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
-import { directResourceKey, isDeletedListing } from './proxy-paths.js';
+import { directResourceKey, isDeletedListing, proxyPathTarget } from './proxy-paths.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
@@ -345,6 +346,28 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
           error: 'Cross-domain impersonation is not allowed',
           reason: 'The impersonation target must belong to one of this organization\'s verified Workspace domains'
         });
+      }
+    }
+
+    // 4.6 TARGET RULE: the caller acts as an owner, or on an owner's account
+    // named in the path, only when they are an owner themselves, and as or on
+    // an administrator only when they are an owner or admin
+    // (lib/account-guard.ts). An API key is held to the rule of the account
+    // that made it.
+    {
+      const pathTarget = proxyPathTarget('google', req.method, googleApiPath);
+      if (impersonateSubject || pathTarget) {
+        const actor = await proxyActor(req.user, req.apiKey?.id);
+        const decision = await checkProxyTargets(actor, req.user?.organizationId, [impersonateSubject, pathTarget]);
+        if (!decision.ok) {
+          await updateAuditLogEntry(auditLogId, {
+            status: 'failure',
+            statusCode: 403,
+            error: `target-denied: ${decision.code}`,
+            duration: Date.now() - startTime
+          });
+          return res.status(403).json({ success: false, code: decision.code, error: decision.error });
+        }
       }
     }
 

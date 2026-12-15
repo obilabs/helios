@@ -1,5 +1,7 @@
+import { requirePermission } from '../middleware/require-permission.js';
+import { guardKnownTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { microsoftGraphService } from '../services/microsoft-graph.service.js';
 import { microsoftSyncService } from '../services/microsoft-sync.service.js';
 import { migrationPlanService } from '../services/migration/migration-plan.service.js';
@@ -60,7 +62,7 @@ router.use(authenticateToken);
  *                         licenses:
  *                           type: integer
  */
-router.get('/status', async (req: Request, res: Response): Promise<void> => {
+router.get('/status', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -112,7 +114,7 @@ router.get('/status', async (req: Request, res: Response): Promise<void> => {
  *       400:
  *         description: Invalid credentials or connection failed
  */
-router.post('/connect', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/connect', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -200,7 +202,7 @@ router.post('/connect', requireAdmin, async (req: Request, res: Response): Promi
  *       200:
  *         description: Test result
  */
-router.post('/test', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/test', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { tenantId, clientId, clientSecret } = req.body;
 
@@ -245,7 +247,7 @@ router.post('/test', requireAdmin, async (req: Request, res: Response): Promise<
  *       200:
  *         description: Sync started
  */
-router.post('/sync', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/sync', requirePermission('sync:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -281,7 +283,7 @@ router.post('/sync', requireAdmin, async (req: Request, res: Response): Promise<
  *       200:
  *         description: Disconnected successfully
  */
-router.delete('/disconnect', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/disconnect', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -325,7 +327,7 @@ router.delete('/disconnect', requireAdmin, async (req: Request, res: Response): 
  *       200:
  *         description: List of Microsoft users
  */
-router.get('/users', async (req: Request, res: Response): Promise<void> => {
+router.get('/users', requirePermission('people:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -373,7 +375,7 @@ router.get('/users', async (req: Request, res: Response): Promise<void> => {
  *       404:
  *         description: User not found
  */
-router.get('/users/:id', async (req: Request, res: Response): Promise<void> => {
+router.get('/users/:id', requirePermission('people:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -422,7 +424,7 @@ router.get('/users/:id', async (req: Request, res: Response): Promise<void> => {
  *       200:
  *         description: List of Microsoft groups
  */
-router.get('/groups', async (req: Request, res: Response): Promise<void> => {
+router.get('/groups', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -468,7 +470,7 @@ router.get('/groups', async (req: Request, res: Response): Promise<void> => {
  *       404:
  *         description: Group not found
  */
-router.get('/groups/:id', async (req: Request, res: Response): Promise<void> => {
+router.get('/groups/:id', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -539,7 +541,7 @@ function unmanageableM365GroupReason(body: any): string | null {
 }
 
 /** POST /microsoft/groups — create a security or Unified/M365 group. */
-router.post('/groups', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/groups', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) { validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]); return; }
@@ -577,7 +579,7 @@ router.post('/groups', requireAdmin, async (req: Request, res: Response): Promis
 });
 
 /** PATCH /microsoft/groups/:id — update group metadata (displayName/description/mailNickname). */
-router.patch('/groups/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.patch('/groups/:id', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -610,7 +612,7 @@ router.patch('/groups/:id', requireAdmin, async (req: Request, res: Response): P
 });
 
 /** DELETE /microsoft/groups/:id — delete a group (memberships cascade in the mirror). */
-router.delete('/groups/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/groups/:id', requirePermission('groups:delete'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -633,7 +635,7 @@ router.delete('/groups/:id', requireAdmin, async (req: Request, res: Response): 
 });
 
 /** POST /microsoft/groups/:id/members { userId } — add a member. */
-router.post('/groups/:id/members', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/groups/:id/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.userId), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -664,7 +666,7 @@ router.post('/groups/:id/members', requireAdmin, async (req: Request, res: Respo
 });
 
 /** DELETE /microsoft/groups/:id/members/:userId — remove a member. */
-router.delete('/groups/:id/members/:userId', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/groups/:id/members/:userId', requirePermission('groups:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id, userId } = req.params;
@@ -706,7 +708,7 @@ router.delete('/groups/:id/members/:userId', requireAdmin, async (req: Request, 
  *       200:
  *         description: List of available licenses
  */
-router.get('/licenses', async (req: Request, res: Response): Promise<void> => {
+router.get('/licenses', requirePermission('platform_licenses:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -750,7 +752,7 @@ router.get('/licenses', async (req: Request, res: Response): Promise<void> => {
  *       200:
  *         description: User's assigned licenses
  */
-router.get('/users/:id/licenses', async (req: Request, res: Response): Promise<void> => {
+router.get('/users/:id/licenses', requirePermission('platform_licenses:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -826,7 +828,7 @@ router.get('/users/:id/licenses', async (req: Request, res: Response): Promise<v
  *       200:
  *         description: Licenses assigned successfully
  */
-router.post('/users/:id/licenses', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/users/:id/licenses', requirePermission('platform_licenses:write'), guardKnownTarget((r) => r.params.id), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -894,7 +896,7 @@ router.post('/users/:id/licenses', requireAdmin, async (req: Request, res: Respo
  *       200:
  *         description: License removed successfully
  */
-router.delete('/users/:id/licenses/:skuId', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/users/:id/licenses/:skuId', requirePermission('platform_licenses:write'), guardKnownTarget((r) => r.params.id), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id, skuId } = req.params;
@@ -938,7 +940,7 @@ router.delete('/users/:id/licenses/:skuId', requireAdmin, async (req: Request, r
  * mapping each M365 user to a chosen Google destination. Read-only; execution
  * stays out-of-band until the migration scopes + destination are in place.
  */
-router.get('/migration/plan', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/migration/plan', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -961,7 +963,7 @@ router.get('/migration/plan', requireAdmin, async (req: Request, res: Response):
  * into a DIFFERENT Google account Y. Returns validation (unmapped targets and
  * destinations that do not yet exist and must be created + licensed first).
  */
-router.put('/migration/plan', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.put('/migration/plan', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -994,7 +996,7 @@ router.put('/migration/plan', requireAdmin, async (req: Request, res: Response):
  * The source->destination mapping as CSV for Google's native Data Migration
  * import (READY targets only — both accounts must already exist).
  */
-router.get('/migration/plan/csv', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/migration/plan/csv', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1020,7 +1022,7 @@ router.get('/migration/plan/csv', requireAdmin, async (req: Request, res: Respon
  * import "Step 2: Set data import scope"). READY targets only. The mapping step
  * (OneDrive Step 3) uses /plan/csv, whose columns already match Google's sample.
  */
-router.get('/migration/plan/scope-csv', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/migration/plan/scope-csv', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1050,7 +1052,7 @@ router.get('/migration/plan/scope-csv', requireAdmin, async (req: Request, res: 
  * target's destinationType (mailbox / delegated licensed mailbox / Google Group).
  * Requires the destination domain to already be added to the Google workspace.
  */
-router.post('/migration/provision', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/migration/provision', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1080,7 +1082,7 @@ router.post('/migration/provision', requireAdmin, async (req: Request, res: Resp
  * also carries per-item `failures` detail and a per-user/per-execution `byTarget`
  * breakdown.
  */
-router.get('/migration/status', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/migration/status', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

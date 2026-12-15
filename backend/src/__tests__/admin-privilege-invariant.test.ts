@@ -13,13 +13,14 @@
  *   3. Elevation to admin is a SEPARATE, admin-gated, audited route
  *      (POST /organization/admins/promote/:userId) — non-admins are rejected.
  *   4. LAST-ADMIN GUARD: delete / demote / suspend / deactivate / block of
- *      the final remaining active admin is refused on every path.
+ *      the final remaining active admin is refused on every path (409, the
+ *      target rule in lib/account-guard.ts).
  *   5. Self-signup posture: better-auth public sign-up is disabled and
  *      privileged fields are not client-inputtable.
  *
  * Real handlers are exercised through the router via supertest, with the
  * database and external services mocked (no live Postgres / Google needed).
- * Auth uses the REAL middleware/auth.ts (real requireAdmin), with the
+ * Auth uses the REAL middleware/auth.ts and requirePermission, with the
  * better-auth session lookup reading a test session cookie.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
@@ -55,7 +56,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 
 // better-auth: the session is the test cookie (helpers/session-cookie.ts),
-// read by the REAL authenticateToken/requireAdmin middleware.
+// read by the REAL authenticateToken and requirePermission.
 jest.unstable_mockModule('../lib/auth.js', () => ({
   auth: { api: { getSession: sessionFromHeaders } },
 }));
@@ -134,7 +135,7 @@ function buildApp(): Express {
  * Prime the DB mock. Queries are routed by SQL fragment:
  *  - orgExists          → 'SELECT id FROM organizations LIMIT 1'
  *  - targetUser         → the per-route target-user lookup
- *  - otherActiveAdmins  → the last-admin-guard count (matched via "id != $2")
+ *  - otherActiveAdmins  → the target rule's "no other active admin" fact
  * Everything else returns empty rows / a generic RETURNING row.
  */
 function primeDb(opts: {
@@ -144,16 +145,28 @@ function primeDb(opts: {
   emailTaken?: boolean;
 }): void {
   mockQuery.mockImplementation(async (text: string, params?: unknown[]) => {
+    // The target rule (lib/account-guard.ts): the caller is an admin acting
+    // on the target person; the target is an administrator when its role is
+    // admin, and the last one when no other active admin remains.
+    if (text.includes('core_may_act_on_person')) {
+      if (!opts.targetUser) return { rows: [] };
+      const targetIsAdmin = opts.targetUser.role === 'admin';
+      return { rows: [{
+        person_id: opts.targetUser.id,
+        may_act: true,
+        target_is_owner: false,
+        target_is_admin: targetIsAdmin,
+        no_other_owner: true,
+        no_other_admin: (opts.otherActiveAdmins ?? 1) === 0,
+      }] };
+    }
     // The auth middleware's per-request check (lib/session-gate.ts): an active
     // account; the role comes from the database (admin-* ids hold admin).
     if (text.includes('FROM accounts a JOIN people p')) {
       return { rows: [{
         account_status: 'active', person_deleted_at: null, must_change_password: false,
-        is_admin: String(params?.[0]).startsWith('admin'), is_contact: false,
+        permissions: (String(params?.[0]).startsWith('admin')) ? ['admin:full'] : ['ai:write'], is_owner: false, is_contact: false,
       }] };
-    }
-    if (text.includes("role = 'admin'") && text.includes('id != $2')) {
-      return { rows: [{ count: String(opts.otherActiveAdmins ?? 1) }] };
     }
     if (text.includes('SELECT id FROM organizations LIMIT 1')) {
       return { rows: opts.orgExists === false ? [] : [{ id: ORG_ID }] };
@@ -435,7 +448,7 @@ describe('last-admin guard', () => {
       .delete('/organization/users/admin-2')
       .set('Cookie', ADMIN_TOKEN);
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/last administrator/i);
     expect(queriesMatching('helios_delete_person')).toHaveLength(0);
   });
@@ -455,7 +468,7 @@ describe('last-admin guard', () => {
 
   it('POST /organization/admins/demote/:id refuses to demote the last admin', async () => {
     primeDb({
-      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', role: 'user' },
+      targetUser: { id: 'admin-2', email: 'admin-2@corp.test', role: 'admin' },
       otherActiveAdmins: 0,
     });
     const res = await request(buildApp())
@@ -463,7 +476,7 @@ describe('last-admin guard', () => {
       .set('Cookie', ADMIN_TOKEN)
       .send({});
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/last administrator/i);
     expect(queriesMatching('DELETE FROM account_roles')).toHaveLength(0);
   });
@@ -511,7 +524,7 @@ describe('last-admin guard', () => {
       .set('Cookie', ADMIN_TOKEN)
       .send({ status: 'suspended' });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/last administrator/i);
     expect(queriesMatching('UPDATE accounts SET status')).toHaveLength(0);
   });
@@ -526,7 +539,7 @@ describe('last-admin guard', () => {
       .set('Cookie', ADMIN_TOKEN)
       .send({ role: 'user' });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/last administrator/i);
   });
 
@@ -540,7 +553,7 @@ describe('last-admin guard', () => {
       .set('Cookie', ADMIN_TOKEN)
       .send({ isActive: false });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/last administrator/i);
   });
 
@@ -561,7 +574,7 @@ describe('last-admin guard', () => {
       .set('Cookie', ADMIN_TOKEN)
       .send({ reason: 'test' });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/last administrator/i);
     expect(queriesMatching('UPDATE accounts SET status')).toHaveLength(0);
   });
@@ -573,7 +586,7 @@ describe('last-admin guard', () => {
     });
     const service = new BulkOperationsService() as any;
     await expect(
-      service.suspendUser({ email: 'admin-2@corp.test' }, ORG_ID)
+      service.suspendUser({ email: 'admin-2@corp.test' }, ORG_ID, false, 'admin-1')
     ).rejects.toThrow(/last administrator/i);
     expect(queriesMatching("status = 'suspended'")).toHaveLength(0);
   });

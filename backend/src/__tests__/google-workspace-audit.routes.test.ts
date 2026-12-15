@@ -36,10 +36,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 // for an audit-write test.
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'admin-1', email: 'admin@corp.test', role: 'admin', organizationId: ORG_ID };
+    req.user = { userId: 'admin-1', email: 'admin@corp.test', role: 'admin', permissions: ['admin:full'], organizationId: ORG_ID };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 
 const gw = {

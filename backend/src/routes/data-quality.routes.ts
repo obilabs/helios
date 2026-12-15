@@ -1,8 +1,9 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import { dataQualityService } from '../services/data-quality.service.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -28,7 +29,7 @@ const router = Router();
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/orphans', authenticateToken, async (req: Request, res: Response) => {
+router.get('/orphans', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -80,7 +81,7 @@ router.get('/orphans', authenticateToken, async (req: Request, res: Response) =>
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/report', authenticateToken, async (req: Request, res: Response) => {
+router.get('/report', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -121,7 +122,7 @@ router.get('/report', authenticateToken, async (req: Request, res: Response) => 
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/departments', authenticateToken, async (req: Request, res: Response) => {
+router.get('/departments', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -162,7 +163,7 @@ router.get('/departments', authenticateToken, async (req: Request, res: Response
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/locations', authenticateToken, async (req: Request, res: Response) => {
+router.get('/locations', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -203,7 +204,7 @@ router.get('/locations', authenticateToken, async (req: Request, res: Response) 
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/cost-centers', authenticateToken, async (req: Request, res: Response) => {
+router.get('/cost-centers', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -244,7 +245,7 @@ router.get('/cost-centers', authenticateToken, async (req: Request, res: Respons
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/managers', authenticateToken, async (req: Request, res: Response) => {
+router.get('/managers', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -309,16 +310,14 @@ router.get('/managers', authenticateToken, async (req: Request, res: Response) =
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/resolve-orphan',
-  authenticateToken,
-  requireAdmin,
-  [
+// A bulk change: it rewrites the field on everyone holding the value,
+// administrators and owners included, so it is admin:full.
+router.post('/resolve-orphan', requirePermission('admin:full'), [
     body('entityType').isIn(['department', 'location', 'cost_center']).withMessage('Invalid entity type'),
     body('orphanedValue').trim().notEmpty().withMessage('Orphaned value is required'),
     body('resolution').isIn(['map', 'create', 'ignore']).withMessage('Invalid resolution type'),
     body('targetId').optional().isUUID().withMessage('Target ID must be a valid UUID'),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({
@@ -424,13 +423,9 @@ router.post('/resolve-orphan',
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/auto-import',
-  authenticateToken,
-  requireAdmin,
-  [
+router.post('/auto-import', requirePermission('admin:full'), [
     body('entityType').isIn(['departments', 'locations', 'cost_centers']).withMessage('Invalid entity type'),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({

@@ -28,11 +28,17 @@ export function isAdminUser(user: { role?: string; isAdmin?: boolean } | undefin
 }
 
 /**
- * The permissions a signed-in person holds, as @obilabs/core names. Until
- * sessions read core roles, an administrator holds `admin:full` (which grants
- * every name) and every other person holds none, so a session passes
- * `requirePermission` only where an administrator would.
+ * The permissions a signed-in person holds, as @obilabs/core names: what the
+ * account's roles hold (core role_permissions), read from the database on
+ * every request by the auth middleware. Nothing else grants a session a
+ * permission.
  */
-export function sessionPermissions(user: { role?: string } | undefined | null): string[] {
-  return user && isAdminRole(user.role) ? ['admin:full'] : [];
+export function sessionPermissions(user: { permissions?: readonly string[] } | undefined | null): string[] {
+  return user && Array.isArray(user.permissions) ? [...user.permissions] : [];
+}
+
+/** True when the signed-in person holds the permission (admin:full holds every name). */
+export function sessionHolds(user: { permissions?: readonly string[] } | undefined | null, permission: string): boolean {
+  const held = sessionPermissions(user);
+  return held.includes('admin:full') || held.includes(permission);
 }

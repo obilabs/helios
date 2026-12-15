@@ -11,6 +11,14 @@ export interface TestSessionUser {
   role: string;
   organizationId?: string;
   isExternalAdmin?: boolean;
+  /**
+   * The permissions the access lookup answers for this person. Default:
+   * admin:full for role 'admin' / 'super_admin' / 'owner', otherwise a
+   * member's (ai:write).
+   */
+  permissions?: string[];
+  /** True when the person holds the owner role (default: role 'owner'). */
+  isOwner?: boolean;
 }
 
 const COOKIE = 'helios.session_token';
@@ -47,8 +55,9 @@ function remember(user: TestSessionUser): void {
 
 /**
  * The row the per-request access lookup (lib/session-gate.ts) reads for an
- * account: active, person not deleted, admin when the cookie's person was
- * given role 'admin' (or super_admin), a contact when isExternalAdmin.
+ * account: active, person not deleted, with the cookie person's permissions
+ * (admin:full for role 'admin', 'super_admin' or 'owner'; a member's
+ * otherwise), a contact when isExternalAdmin.
  * `overrides` replaces any column (for example account_status: 'suspended').
  */
 export function gateRowFor(accountId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -57,7 +66,8 @@ export function gateRowFor(accountId: string, overrides: Record<string, unknown>
     account_status: 'active',
     person_deleted_at: null,
     must_change_password: false,
-    is_admin: user ? user.role === 'admin' || user.role === 'super_admin' : false,
+    permissions: permissionsOf(user),
+    is_owner: user?.isOwner ?? user?.role === 'owner',
     is_contact: user?.isExternalAdmin === true,
     ...overrides,
   };
@@ -66,4 +76,11 @@ export function gateRowFor(accountId: string, overrides: Record<string, unknown>
 /** True for the access lookup's SQL (accounts joined to people, by account id). */
 export function isGateQuery(sql: unknown): boolean {
   return typeof sql === 'string' && /FROM accounts a JOIN people p ON p\.id = a\.person_id/.test(sql);
+}
+
+/** The permissions a test person holds (see TestSessionUser.permissions). */
+export function permissionsOf(user: TestSessionUser | undefined): string[] {
+  if (!user) return ['ai:write'];
+  if (user.permissions) return user.permissions;
+  return ['admin', 'super_admin', 'owner'].includes(user.role) ? ['admin:full'] : ['ai:write'];
 }

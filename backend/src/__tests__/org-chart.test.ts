@@ -1,9 +1,12 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import request from 'supertest';
 import express, { Express } from 'express';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 // Mock database
 const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
+// The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
     query: mockQuery,
@@ -11,17 +14,19 @@ jest.unstable_mockModule('../database/connection.js', () => ({
 }));
 
 // Mock authentication middleware
+const signIn = (req: any, _res: any, next: any) => {
+  req.user = {
+    userId: 'admin-user-id',
+    email: 'admin@obilabs.dev',
+    organizationId: 'test-org-id',
+    role: 'admin', permissions: ['admin:full'],
+  };
+  next();
+};
 jest.unstable_mockModule('../middleware/auth.js', () => ({
-  requireAuth: (req: any, _res: any, next: any) => {
-    req.user = {
-      userId: 'admin-user-id',
-      email: 'admin@obilabs.dev',
-      organizationId: 'test-org-id',
-      role: 'admin',
-    };
-    next();
-  },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  requireAuth: signIn,
+  // requirePermission (real) signs the request in through this.
+  authenticateToken: signIn,
 }));
 
 // Mock the person store (manager writes go through updatePerson)

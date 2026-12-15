@@ -378,12 +378,58 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **The person panel's Signature tab shows the real sync state.** It showed
   "Pending" and "Last synced: Never" after a successful deploy, because it read
   a table nothing writes. It now reads the state the sync records.
-- **The Signatures page no longer has a Permissions tab.** The tab granted
-  signature roles (Designer, Campaign manager, Helpdesk, Viewer) to people
-  who are not administrators, but no screen is open to those people and the
-  signature API still asks for an administrator, so a grant did nothing. The
-  tab is behind an experimental flag (`signatures.delegated_permissions`) until
-  the roles are honoured. Grants already stored are kept and have no effect.
+- **Access follows core roles and their permissions.** Every route asks for
+  a permission (`requirePermission`), and a session holds the permissions of
+  its roles. Helios has five built-in roles, synced at start-up:
+  - **Owner** and **Administrator**: everything (`admin:full`).
+  - **Technician**: everything a reader sees, and edits profiles, group
+    membership and lifecycle requests and tasks. Not passwords, setup links or
+    initial passwords, mailbox delegation or forwarding, data transfers,
+    licences, suspensions, offboarding, bulk changes, onboarding and
+    offboarding templates, linking a Google Workspace or Microsoft 365
+    account, an account's purpose, or acting as another user.
+  - **Reader**: a named list of reads; not the audit log, API keys, settings
+    or other people's mail. A read added by a later core release is not
+    granted until Helios names it.
+  - **Member**: their own profile and the staff pages (everyone holds it).
+
+  A role is changed on the person (Users, the person's Settings tab, User
+  Role). A new account starts as a member. The `manager` role is gone, and so
+  is the rule that let a manager change their direct reports' status; a
+  person's line manager is still used for lifecycle tasks and the org chart.
+  The screens show only what the signed-in person's permissions allow.
+  The AI assistant's data tools (Google and Microsoft users, groups, sync
+  status) are offered only to people who hold the same read, and a
+  conversation is read back only by the person who had it. A module's
+  settings are shown only with `settings:read`. Resolving an orphaned
+  department, location or cost center (it changes everyone holding the value)
+  is for administrators.
+- **Owners and administrators are protected.** Only an owner acts on an
+  owner (edit, suspend, delete, offboard, reset a password or initial
+  password, change a role, link an outside account, change their licences or
+  group membership, change their mailbox, act as them or change their account
+  through the Google or Microsoft proxy, a bulk row); only an owner or
+  administrator acts on an administrator. The person is recognised by any
+  address Helios knows for them: the Helios address, and the Google
+  Workspace or Microsoft 365 address, id and aliases from the last sync. An
+  API key is held to the rule of the account that made it. A scheduled
+  action is checked again when it runs, as the person who scheduled it. The last active owner and
+  the last active administrator (owners count) cannot be suspended, blocked,
+  deleted, demoted or offboarded.
+- **A sync never suspends the only owner.** When Google Workspace or
+  Microsoft 365 reports the only active owner suspended, Helios keeps the
+  Helios account active and records a critical security event ("Only owner
+  kept active"). Deleting that owner's person is refused. To recover an owner
+  who is locked out: another owner signs in and fixes the account; with no
+  other owner, an administrator is made owner by core's recovery account; with
+  neither, the operator resets it from the server shell. To let a sync
+  suspend an owner, first make another person an owner.
+- **Signature permissions are role permissions.** The separate signature
+  permission levels (Designer, Campaign manager, Helpdesk, Viewer) and the
+  Permissions tab are removed with their tables and functions; there is no
+  upgrade path for stored grants. Who may change, deploy or remove signatures
+  is now `signatures:write` and `signatures:delete` on a role; anyone with
+  `signatures:read` sees them.
 - **Outgoing email goes through a queue, and a failed send is tried again.**
   Password setup links, welcome emails and lifecycle notifications used to get
   one attempt; a failure was only recorded. Each email is now a job in a queue

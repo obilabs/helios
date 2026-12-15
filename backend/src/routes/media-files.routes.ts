@@ -1,8 +1,9 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { mediaAssetStorageService, DEFAULT_ALLOWED_MIME_TYPES } from '../services/media-asset-storage.service.js';
 import { mediaAssetCacheService } from '../services/media-asset-cache.service.js';
 import { googleDriveService } from '../services/google-drive.service.js';
@@ -198,7 +199,7 @@ function getPublicUrl(accessToken: string, filename?: string): string {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const { folderId, category, search, limit = '50', offset = '0' } = req.query as ListMediaAssetsQuery;
 
@@ -317,7 +318,7 @@ router.get('/', async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/:id', async (req: Request, res: Response, next) => {
+router.get('/:id', requirePermission('signatures:read'), async (req: Request, res: Response, next) => {
   const { id } = req.params;
 
   // Skip if id is not a valid UUID (let other routes handle it)
@@ -426,7 +427,7 @@ router.get('/:id', async (req: Request, res: Response, next) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/', requireAdmin, async (req: Request, res: Response) => {
+router.post('/', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const userId = getUserId(req);
   const body: CreateMediaAssetRequest = req.body;
@@ -555,7 +556,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.put('/:id', requireAdmin, async (req: Request, res: Response, next) => {
+router.put('/:id', requirePermission('signatures:write'), async (req: Request, res: Response, next) => {
   const { id } = req.params;
 
   // Skip if id is not a valid UUID
@@ -676,7 +677,7 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response, next) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.delete('/:id', requireAdmin, async (req: Request, res: Response, next) => {
+router.delete('/:id', requirePermission('signatures:delete'), async (req: Request, res: Response, next) => {
   const { id } = req.params;
 
   // Skip if id is not a valid UUID
@@ -782,7 +783,7 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response, next) =>
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/upload', requireAdmin, upload.single('file'), async (req: Request, res: Response) => {
+router.post('/upload', requirePermission('signatures:write'), upload.single('file'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const userId = getUserId(req);
 
@@ -934,7 +935,7 @@ router.post('/upload', requireAdmin, upload.single('file'), async (req: Request,
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/folders', async (req: Request, res: Response) => {
+router.get('/folders', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
 
   try {
@@ -1029,7 +1030,7 @@ router.get('/folders', async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/folders', requireAdmin, async (req: Request, res: Response) => {
+router.post('/folders', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const body: CreateMediaAssetFolderRequest = req.body;
 
@@ -1149,7 +1150,7 @@ router.post('/folders', requireAdmin, async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.delete('/folders/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/folders/:id', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const { id } = req.params;
 
@@ -1244,7 +1245,7 @@ router.delete('/folders/:id', requireAdmin, async (req: Request, res: Response) 
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/settings', async (req: Request, res: Response) => {
+router.get('/settings', requirePermission('settings:read'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
 
   try {
@@ -1307,7 +1308,7 @@ router.get('/settings', async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.put('/settings', requireAdmin, async (req: Request, res: Response) => {
+router.put('/settings', requirePermission('settings:write'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const body: UpdateMediaAssetSettingsRequest = req.body;
 
@@ -1370,7 +1371,7 @@ router.put('/settings', requireAdmin, async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/status', async (req: Request, res: Response) => {
+router.get('/status', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
 
   try {
@@ -1450,7 +1451,7 @@ router.get('/status', async (req: Request, res: Response) => {
  *       500:
  *         description: Failed to setup storage
  */
-router.post('/setup', requireAdmin, async (req: Request, res: Response) => {
+router.post('/setup', requirePermission('admin:full'), async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const { backend = 'google_drive' } = req.body;
 

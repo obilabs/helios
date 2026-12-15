@@ -9,9 +9,12 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 const ORG_ID = 'org-1';
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number }>>();
+// The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: { query: mockQuery, inTransaction: async (work: () => Promise<unknown>) => work() },
 }));
@@ -42,10 +45,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: ORG_ID };
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', permissions: ['admin:full'], organizationId: ORG_ID };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
   optionalAuth: (_req: any, _res: any, next: any) => next(),
 }));
 const sendPasswordSetupEmail = jest.fn<any>(async () => ({ state: 'sent', queueId: 'q' }));

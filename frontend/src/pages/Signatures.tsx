@@ -19,21 +19,18 @@ import {
   AlertCircle,
   X,
   Save,
-  Shield,
   LayoutDashboard,
   TrendingUp
 } from 'lucide-react';
 import './Signatures.css';
-import { TemplateEditor, TemplatePreview, CampaignEditor, CampaignAnalytics, SignaturePermissions, DeploymentStatus, AssignmentManager } from '../components/signatures';
+import { TemplateEditor, TemplatePreview, CampaignEditor, CampaignAnalytics, DeploymentStatus, AssignmentManager } from '../components/signatures';
 import { authFetch } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
-import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
+import { usePermissions } from '../contexts/PermissionsContext';
 import { errorText } from '../lib/errorText';
 import { toCampaignView, campaignDates, campaignAudience, campaignActions, campaignStatusLabel, type CampaignView } from '../lib/campaignView';
 
-/** The Permissions tab grants roles nothing honours yet, so a release does not show it. */
-const DELEGATED_PERMISSIONS_FLAG = 'signatures.delegated_permissions';
 
 interface SignatureTemplate {
   id: string;
@@ -68,9 +65,12 @@ interface TemplateFormData {
 
 const Signatures: React.FC = () => {
   const { showSuccess, showError } = useToast();
-  const { isEnabled } = useFeatureFlags();
-  const delegatedPermissionsOn = isEnabled(DELEGATED_PERMISSIONS_FLAG);
-  const [activeTab, setActiveTab] = useState<'overview' | 'templates' | 'campaigns' | 'analytics' | 'permissions'>('overview');
+  // Who may change or remove signatures is a role permission
+  // (signatures:write, signatures:delete), managed with the other roles.
+  const { can } = usePermissions();
+  const canWrite = can('signatures:write');
+  const canDelete = can('signatures:delete');
+  const [activeTab, setActiveTab] = useState<'overview' | 'templates' | 'campaigns' | 'analytics'>('overview');
   const [templates, setTemplates] = useState<SignatureTemplate[]>([]);
   const [campaigns, setCampaigns] = useState<SignatureCampaign[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<SignatureTemplate | null>(null);
@@ -381,7 +381,7 @@ const Signatures: React.FC = () => {
           <h1>Email Signature Management</h1>
           <p>Create and manage email signature templates and campaigns</p>
         </div>
-        <div className="header-actions">
+        {canWrite && <div className="header-actions">
           <button className="btn-secondary" onClick={handleManualSync}>
             <Play size={16} />
             Manual Sync
@@ -396,7 +396,7 @@ const Signatures: React.FC = () => {
             <Plus size={16} />
             {activeTab === 'templates' ? 'New Template' : 'New Campaign'}
           </button>
-        </div>
+        </div>}
       </div>
 
       {error && (
@@ -438,15 +438,6 @@ const Signatures: React.FC = () => {
           <BarChart3 size={16} />
           Analytics
         </button>
-        {delegatedPermissionsOn && (
-          <button
-            className={`tab-button ${activeTab === 'permissions' ? 'active' : ''}`}
-            onClick={() => setActiveTab('permissions')}
-          >
-            <Shield size={16} />
-            Permissions
-          </button>
-        )}
       </div>
 
       {activeTab === 'overview' && (
@@ -653,6 +644,7 @@ const Signatures: React.FC = () => {
                     >
                       <Eye size={16} />
                     </button>
+                    {canWrite && <>
                     <button
                       className="btn-icon"
                       onClick={() => openTemplateEditor(template)}
@@ -693,6 +685,8 @@ const Signatures: React.FC = () => {
                     >
                       <Target size={16} />
                     </button>
+                    </>}
+                    {canDelete && (
                     <button
                       className="btn-icon danger"
                       onClick={() => handleDeleteTemplate(template.id)}
@@ -700,6 +694,7 @@ const Signatures: React.FC = () => {
                     >
                       <Trash2 size={16} />
                     </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -889,12 +884,6 @@ const Signatures: React.FC = () => {
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {delegatedPermissionsOn && activeTab === 'permissions' && (
-        <div className="permissions-section">
-          <SignaturePermissions />
         </div>
       )}
 

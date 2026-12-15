@@ -7,9 +7,10 @@
  * - Rule testing and evaluation
  */
 
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response, NextFunction } from 'express';
-import { isAdminRole } from '../utils/roles.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+
+import { authenticateToken } from '../middleware/auth.js';
 import { rulesEngineService, RuleType } from '../services/rules-engine.service.js';
 import { logger } from '../utils/logger.js';
 
@@ -18,28 +19,7 @@ const router = Router();
 // All routes require authentication
 router.use(authenticateToken);
 
-/**
- * Admin roles (utils/roles.ts) always pass; `allowedRoles` adds delegated roles
- * such as hr_admin. Counted as an admin-inclusive guard by
- * __tests__/route-authorization.test.ts.
- */
-const requireRole = (allowedRoles: string[]) => {
-  return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user) {
-      return res.status(401).json({ success: false, error: 'Authentication required' });
-    }
-
-    if (!isAdminRole(req.user.role) && !allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden',
-        message: `This action requires one of these roles: ${allowedRoles.join(', ')}`
-      });
-    }
-
-    next();
-  };
-};
+// Automation rules run as the system: every route needs admin:full.
 
 // =====================
 // Named Conditions
@@ -49,7 +29,7 @@ const requireRole = (allowedRoles: string[]) => {
  * GET /api/v1/automation/conditions
  * List all named conditions for the organization
  */
-router.get('/conditions', requireAdmin, async (req: Request, res: Response) => {
+router.get('/conditions', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -75,7 +55,7 @@ router.get('/conditions', requireAdmin, async (req: Request, res: Response) => {
  * GET /api/v1/automation/conditions/:id
  * Get a single named condition
  */
-router.get('/conditions/:id', requireAdmin, async (req: Request, res: Response) => {
+router.get('/conditions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -102,7 +82,7 @@ router.get('/conditions/:id', requireAdmin, async (req: Request, res: Response) 
  * POST /api/v1/automation/conditions
  * Create a new named condition
  */
-router.post('/conditions', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.post('/conditions', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -160,7 +140,7 @@ router.post('/conditions', requireRole(['admin', 'hr_admin']), async (req: Reque
  * PUT /api/v1/automation/conditions/:id
  * Update a named condition
  */
-router.put('/conditions/:id', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.put('/conditions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -212,7 +192,7 @@ router.put('/conditions/:id', requireRole(['admin', 'hr_admin']), async (req: Re
  * DELETE /api/v1/automation/conditions/:id
  * Delete a named condition
  */
-router.delete('/conditions/:id', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.delete('/conditions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -245,7 +225,7 @@ router.delete('/conditions/:id', requireRole(['admin', 'hr_admin']), async (req:
  * GET /api/v1/automation/conditions/:id/usage
  * Get rules that use this named condition
  */
-router.get('/conditions/:id/usage', requireAdmin, async (req: Request, res: Response) => {
+router.get('/conditions/:id/usage', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -276,7 +256,7 @@ router.get('/conditions/:id/usage', requireAdmin, async (req: Request, res: Resp
  * GET /api/v1/automation/rules
  * List automation rules
  */
-router.get('/rules', requireAdmin, async (req: Request, res: Response) => {
+router.get('/rules', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -307,7 +287,7 @@ router.get('/rules', requireAdmin, async (req: Request, res: Response) => {
  * GET /api/v1/automation/rules/:id
  * Get a single rule
  */
-router.get('/rules/:id', requireAdmin, async (req: Request, res: Response) => {
+router.get('/rules/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -334,7 +314,7 @@ router.get('/rules/:id', requireAdmin, async (req: Request, res: Response) => {
  * POST /api/v1/automation/rules
  * Create a new automation rule
  */
-router.post('/rules', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.post('/rules', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -389,7 +369,7 @@ router.post('/rules', requireRole(['admin', 'hr_admin']), async (req: Request, r
  * PUT /api/v1/automation/rules/:id
  * Update an automation rule
  */
-router.put('/rules/:id', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.put('/rules/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -433,7 +413,7 @@ router.put('/rules/:id', requireRole(['admin', 'hr_admin']), async (req: Request
  * DELETE /api/v1/automation/rules/:id
  * Delete an automation rule
  */
-router.delete('/rules/:id', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.delete('/rules/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -461,7 +441,7 @@ router.delete('/rules/:id', requireRole(['admin', 'hr_admin']), async (req: Requ
  * POST /api/v1/automation/rules/:id/test
  * Test a rule with sample facts
  */
-router.post('/rules/:id/test', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.post('/rules/:id/test', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -509,7 +489,7 @@ router.post('/rules/:id/test', requireRole(['admin', 'hr_admin']), async (req: R
  * POST /api/v1/automation/rules/evaluate
  * Evaluate all rules of a type with given facts
  */
-router.post('/rules/evaluate', requireRole(['admin', 'hr_admin']), async (req: Request, res: Response) => {
+router.post('/rules/evaluate', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -560,7 +540,7 @@ router.post('/rules/evaluate', requireRole(['admin', 'hr_admin']), async (req: R
  * POST /api/v1/automation/validate
  * Validate conditions without creating a rule
  */
-router.post('/validate', requireRole(['hr_admin']), async (req: Request, res: Response) => {
+router.post('/validate', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -590,7 +570,7 @@ router.post('/validate', requireRole(['hr_admin']), async (req: Request, res: Re
  * POST /api/v1/automation/test
  * Test conditions without creating a rule
  */
-router.post('/test', requireRole(['hr_admin']), async (req: Request, res: Response) => {
+router.post('/test', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -623,7 +603,7 @@ router.post('/test', requireRole(['hr_admin']), async (req: Request, res: Respon
  * GET /api/v1/automation/facts
  * Get available facts/fields for rule building
  */
-router.get('/facts', requireAdmin, (_req: Request, res: Response) => {
+router.get('/facts', requirePermission('admin:full'), (_req: Request, res: Response) => {
   try {
     const facts = rulesEngineService.getAvailableFacts();
 
@@ -654,7 +634,7 @@ router.get('/facts', requireAdmin, (_req: Request, res: Response) => {
  * POST /api/v1/automation/user-facts/:userId
  * Build facts for a specific user (for testing/preview)
  */
-router.post('/user-facts/:userId', requireRole(['admin', 'hr_admin', 'manager']), async (req: Request, res: Response) => {
+router.post('/user-facts/:userId', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 

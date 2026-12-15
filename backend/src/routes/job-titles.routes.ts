@@ -1,8 +1,9 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import {
   successResponse,
   errorResponse,
@@ -66,7 +67,7 @@ const router = Router();
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/', authenticateToken, async (req: Request, res: Response) => {
+router.get('/', requirePermission('job_titles:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -139,7 +140,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:id', requirePermission('job_titles:read'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -209,15 +210,11 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/',
-  authenticateToken,
-  requireAdmin,
-  [
+router.post('/', requirePermission('job_titles:write'), [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
     body('departmentId').optional().isUUID(),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return validationErrorResponse(res, errors.array().map(e => ({ field: (e as any).path, message: e.msg })));
@@ -316,16 +313,12 @@ router.post('/',
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.put('/:id',
-  authenticateToken,
-  requireAdmin,
-  [
+router.put('/:id', requirePermission('job_titles:write'), [
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
     body('departmentId').optional().isUUID(),
     body('isActive').optional().isBoolean(),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return validationErrorResponse(res, errors.array().map(e => ({ field: (e as any).path, message: e.msg })));
@@ -413,7 +406,7 @@ router.put('/:id',
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/:id', requirePermission('job_titles:delete'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;

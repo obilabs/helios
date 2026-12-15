@@ -10,6 +10,7 @@ import { logger } from '../utils/logger.js';
 import { deletePerson, restorePerson } from '../lib/person-store.js';
 import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
 import { endSessions } from '../lib/session-gate.js';
+import { checkTarget } from '../lib/account-guard.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { userOnboardingService } from './user-onboarding.service.js';
 import { userOffboardingService } from './user-offboarding.service.js';
@@ -498,8 +499,8 @@ class ScheduledActionService {
           await this.updateStatus(action.id, 'completed');
           result.succeeded++;
         } else {
-          // Check retry
-          if (action.retryCount < action.maxRetries) {
+          // A refusal by the target rule is final: retrying would not change it.
+          if (!execResult.refused && action.retryCount < action.maxRetries) {
             await this.scheduleRetry(action);
           } else {
             await this.updateStatus(action.id, 'failed', execResult.error);
@@ -535,7 +536,18 @@ class ScheduledActionService {
    */
   private async executeAction(
     action: ScheduledUserAction
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<{ success: boolean; error?: string; refused?: boolean }> {
+    // The target rule again, as the person who scheduled it: who the target
+    // is (an owner, the last administrator) may have changed since.
+    if (action.userId && action.actionType !== 'onboard') {
+      if (!action.createdBy) {
+        return { success: false, refused: true, error: 'Nobody scheduled this action, so there is no one to act as.' };
+      }
+      const removesAccess = ['offboard', 'suspend', 'delete'].includes(action.actionType);
+      const d = await checkTarget(action.createdBy, action.userId, { removesAccess });
+      if (!d.ok) return { success: false, refused: true, error: d.error };
+    }
+
     switch (action.actionType) {
       case 'onboard':
         return this.executeOnboarding(action);

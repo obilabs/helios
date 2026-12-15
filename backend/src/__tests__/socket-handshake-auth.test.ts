@@ -59,7 +59,7 @@ beforeEach(() => {
       if (lookupFails) throw new Error('database unavailable');
       // The role is core's: only the staff member in these tests is not an administrator.
       const isAdmin = params[0] !== 'u-staff';
-      return { rows: [{ account_status: 'active', person_deleted_at: null, is_admin: isAdmin, is_contact: false, must_change_password: mustChange, ...personState }] };
+      return { rows: [{ account_status: 'active', person_deleted_at: null, permissions: (isAdmin) ? ['admin:full'] : ['ai:write'], is_owner: false, is_contact: false, must_change_password: mustChange, ...personState }] };
     }
     if (text.includes('FROM organization_users')) {
       return { rows: [{ id: 'u-token', email: 'token@corp.test', organization_id: ORG, role: 'admin' }] };

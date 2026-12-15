@@ -1,8 +1,10 @@
+import { requirePermission } from '../middleware/require-permission.js';
+import { guardTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { isAdminRole } from '../utils/roles.js';
+import { sessionHolds } from '../utils/roles.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { oauthTokenSyncService } from '../services/oauth-token-sync.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { appAccessActivitySync } from '../services/app-access-activity-sync.service.js';
@@ -79,7 +81,7 @@ router.use(authenticateToken);
  *       401:
  *         $ref: '#/components/responses/UnauthorizedError'
  */
-router.get('/2fa-status', requireAdmin, async (req: Request, res: Response) => {
+router.get('/2fa-status', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -204,7 +206,7 @@ router.get('/2fa-status', requireAdmin, async (req: Request, res: Response) => {
  *                             type: string
  *                             format: date-time
  */
-router.get('/unified-2fa', requireAdmin, async (req: Request, res: Response) => {
+router.get('/unified-2fa', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -280,7 +282,7 @@ router.get('/unified-2fa', requireAdmin, async (req: Request, res: Response) => 
  *       404:
  *         description: User not found
  */
-router.get('/unified-2fa/:email', requireAdmin, async (req: Request, res: Response) => {
+router.get('/unified-2fa/:email', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -321,7 +323,7 @@ router.get('/unified-2fa/:email', requireAdmin, async (req: Request, res: Respon
  *       404:
  *         description: User not found
  */
-router.get('/2fa-status/:email', requireAdmin, async (req: Request, res: Response) => {
+router.get('/2fa-status/:email', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -432,7 +434,7 @@ router.get('/2fa-status/:email', requireAdmin, async (req: Request, res: Respons
  *                             type: string
  *                             format: date-time
  */
-router.get('/oauth-apps', requireAdmin, async (req: Request, res: Response) => {
+router.get('/oauth-apps', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -494,7 +496,7 @@ router.get('/oauth-apps', requireAdmin, async (req: Request, res: Response) => {
  *       200:
  *         description: List of users with this app
  */
-router.get('/oauth-apps/:clientId/users', requireAdmin, async (req: Request, res: Response) => {
+router.get('/oauth-apps/:clientId/users', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -544,7 +546,7 @@ router.get('/oauth-apps/:clientId/users', requireAdmin, async (req: Request, res
  *                     failedCount:
  *                       type: integer
  */
-router.delete('/oauth-apps/:clientId', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/oauth-apps/:clientId', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -618,7 +620,7 @@ router.delete('/oauth-apps/:clientId', requireAdmin, async (req: Request, res: R
  *       200:
  *         description: Sync result
  */
-router.post('/oauth-apps/sync', requireAdmin, async (req: Request, res: Response) => {
+router.post('/oauth-apps/sync', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -680,7 +682,7 @@ export const APP_ACCESS_LINKS = {
  *       200:
  *         description: Register summary
  */
-router.get('/app-access/summary', requireAdmin, async (req: Request, res: Response) => {
+router.get('/app-access/summary', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -720,7 +722,7 @@ router.get('/app-access/summary', requireAdmin, async (req: Request, res: Respon
  *       200:
  *         description: Pull result
  */
-router.post('/app-access/sync', requireAdmin, async (req: Request, res: Response) => {
+router.post('/app-access/sync', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -769,7 +771,8 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
     const { email } = req.params;
 
     // Admins may read any user's security details; everyone else only their own.
-    if (!isAdminRole(req.user?.role) && (req.user?.email || '').toLowerCase() !== String(email).toLowerCase()) {
+    // Your own, or anyone's with security:read.
+    if (!sessionHolds(req.user, 'security:read') && (req.user?.email || '').toLowerCase() !== String(email).toLowerCase()) {
       return errorResponse(res, ErrorCode.FORBIDDEN, 'You can only view your own security details');
     }
     const tokens = await oauthTokenSyncService.getUserTokens(organizationId, email);
@@ -817,7 +820,7 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
  *       404:
  *         description: Token not found
  */
-router.delete('/users/:email/oauth-tokens/:clientId', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('security:write'), guardTarget('email'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -957,7 +960,8 @@ router.get('/users/:email/security', async (req: Request, res: Response) => {
     const { email } = req.params;
 
     // Admins may read any user's security details; everyone else only their own.
-    if (!isAdminRole(req.user?.role) && (req.user?.email || '').toLowerCase() !== String(email).toLowerCase()) {
+    // Your own, or anyone's with security:read.
+    if (!sessionHolds(req.user, 'security:read') && (req.user?.email || '').toLowerCase() !== String(email).toLowerCase()) {
       return errorResponse(res, ErrorCode.FORBIDDEN, 'You can only view your own security details');
     }
 

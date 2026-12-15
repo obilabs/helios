@@ -4,9 +4,10 @@
  * Routes for deploying and syncing signatures to Google Workspace Gmail.
  */
 
+import { guardKnownTarget } from '../lib/account-guard.js';
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
-import { requirePermission } from '../middleware/require-permission.js';
 import { signatureSyncService } from '../services/signature-sync.service.js';
 
 const router = Router();
@@ -31,7 +32,7 @@ const router = Router();
  *       200:
  *         description: Sync status summary
  */
-router.get('/status', requireAuth, async (req: Request, res: Response) => {
+router.get('/status', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -83,7 +84,7 @@ router.get('/status', requireAuth, async (req: Request, res: Response) => {
  *       200:
  *         description: User sync statuses
  */
-router.get('/users', requireAuth, async (req: Request, res: Response) => {
+router.get('/users', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -136,7 +137,7 @@ router.get('/users', requireAuth, async (req: Request, res: Response) => {
  *       200:
  *         description: User sync status
  */
-router.get('/users/:userId', requireAuth, async (req: Request, res: Response) => {
+router.get('/users/:userId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -184,7 +185,7 @@ router.get('/users/:userId', requireAuth, async (req: Request, res: Response) =>
  *       200:
  *         description: Deployment result
  */
-router.post('/deploy', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/deploy', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -225,7 +226,7 @@ router.post('/deploy', requireAuth, requirePermission('admin:full'), async (req:
  *       200:
  *         description: Deployment result
  */
-router.post('/deploy/all', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/deploy/all', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -273,7 +274,7 @@ router.post('/deploy/all', requireAuth, requirePermission('admin:full'), async (
  *       400:
  *         description: Sync failed
  */
-router.post('/users/:userId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/users/:userId', requirePermission('signatures:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -313,7 +314,7 @@ router.post('/users/:userId', requireAuth, requirePermission('admin:full'), asyn
  *       200:
  *         description: Retry result
  */
-router.post('/retry', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/retry', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

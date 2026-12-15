@@ -5,6 +5,8 @@ import type { CreateScheduledActionDTO } from '../types/user-lifecycle.js';
 
 // Mock database
 const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
     query: mockQuery,
@@ -736,6 +738,7 @@ describe('ScheduledActionService', () => {
           id: 'action-2',
           organization_id: testOrgId,
           user_id: 'departing-user-id',
+          created_by: 'admin-user-id',
           action_type: 'offboard',
           offboarding_template_id: 'template-1',
           action_config: {},
@@ -789,6 +792,7 @@ describe('ScheduledActionService', () => {
           id: 'action-3',
           organization_id: testOrgId,
           user_id: 'user-to-suspend',
+          created_by: 'admin-user-id',
           action_type: 'suspend',
           action_config: {},
           config_overrides: {},
@@ -827,7 +831,7 @@ describe('ScheduledActionService', () => {
         expect(result.succeeded).toBe(1);
         expect(mockQuery).toHaveBeenCalledWith(
           expect.stringContaining('helios_suspend_account'),
-          ['user-to-suspend', 'deactivated', 'scheduled_suspension', null]
+          ['user-to-suspend', 'deactivated', 'scheduled_suspension', 'admin-user-id']
         );
         expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), ['user-to-suspend']);
         expect(mockLogSuccess).toHaveBeenCalledWith(
@@ -846,6 +850,7 @@ describe('ScheduledActionService', () => {
         id: 'recurring-action',
         organization_id: testOrgId,
         user_id: 'user-id',
+          created_by: 'admin-user-id',
         action_type: 'suspend',
         action_config: {},
         config_overrides: {},

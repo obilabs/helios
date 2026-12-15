@@ -34,7 +34,7 @@ const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryRes
     const role = id.replace(/-id$/, '');
     return { rows: [{
       account_status: 'active', person_deleted_at: null, must_change_password: false, is_contact: false,
-      is_admin: role === 'admin' || role === 'super_admin',
+      permissions: (role === 'admin' || role === 'super_admin') ? ['admin:full'] : ['ai:write'], is_owner: false,
     }] };
   }
   return { rows: [], rowCount: 0 };
@@ -130,19 +130,21 @@ const sessionCases = SESSION_ROUTERS.flatMap((file) => guardedRoutes(file).map((
 
 describe('session routes guarded by requirePermission', () => {
   it('finds the routes it is meant to check', () => {
-    // 34 routes across the seven routers, pinned per file so a guard moved
+    // 60 routes across the seven routers, pinned per file so a guard moved
     // from one route to another is noticed.
     const perFile = Object.fromEntries(SESSION_ROUTERS.map((f) => [f, sessionCases.filter((c) => c.file === f).length]));
     expect(perFile).toEqual({
       'feature-flags.routes.ts': 3,
       'initial-passwords.routes.ts': 5,
-      'modules.routes.ts': 5,
-      'signature-assignments.routes.ts': 3,
-      'signature-campaigns.routes.ts': 9,
-      'signature-sync.routes.ts': 4,
-      'signatures.routes.ts': 5,
+      'modules.routes.ts': 6,
+      'signature-assignments.routes.ts': 10,
+      'signature-campaigns.routes.ts': 16,
+      'signature-sync.routes.ts': 7,
+      'signatures.routes.ts': 13,
     });
-    expect(sessionCases.every((c) => c.permission === 'admin:full' && !c.from)).toBe(true);
+    // None of them is held by the member and manager sessions below, and none
+    // is reachable by a key.
+    expect(sessionCases.every((c) => c.permission !== 'ai:write' && !c.from)).toBe(true);
     expect(sessionCases).toContainEqual(expect.objectContaining({ file: 'initial-passwords.routes.ts', method: 'get', path: '/:email' }));
   });
 

@@ -4,11 +4,12 @@
  * API endpoints for login activity monitoring and the login map widget.
  */
 
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
 import { loginActivitySync } from '../services/login-activity-sync.service.js';
 import { geoipService } from '../services/geoip.service.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 
 const router = Router();
@@ -39,7 +40,7 @@ router.use(authenticateToken);
  * GET /api/v1/login-activity
  * Get recent login activity
  */
-router.get('/', requireAdmin, async (req: Request, res: Response) => {
+router.get('/', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
@@ -102,7 +103,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  * GET /api/v1/login-activity/map
  * Get login activity aggregated by country for map widget
  */
-router.get('/map', requireAdmin, async (req: Request, res: Response) => {
+router.get('/map', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
@@ -168,7 +169,7 @@ router.get('/map', requireAdmin, async (req: Request, res: Response) => {
  * GET /api/v1/login-activity/stats
  * Get login activity statistics for dashboard
  */
-router.get('/stats', requireAdmin, async (req: Request, res: Response) => {
+router.get('/stats', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
@@ -232,7 +233,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response) => {
  * POST /api/v1/login-activity/sync
  * Manually trigger login activity sync
  */
-router.post('/sync', requireAdmin, async (req: Request, res: Response) => {
+router.post('/sync', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in
@@ -277,7 +278,7 @@ router.post('/sync', requireAdmin, async (req: Request, res: Response) => {
  * POST /api/v1/login-activity/enrich
  * Enrich existing login activity with GeoIP data
  */
-router.post('/enrich', requireAdmin, async (req: Request, res: Response) => {
+router.post('/enrich', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     // Session auth puts the organization on req.user; only API-key auth sets
     // req.organizationId. Reading only the latter made every call from the signed-in

@@ -82,7 +82,7 @@ beforeEach(() => {
         account_status: person.status === 'active' && person.is_active ? 'active' : 'suspended',
         person_deleted_at: person.deleted_at,
         must_change_password: person.must_change_password,
-        is_admin: person.role === 'admin',
+        permissions: (person.role === 'admin') ? ['admin:full'] : ['ai:write'], is_owner: false,
         is_contact: false,
       }] };
     }

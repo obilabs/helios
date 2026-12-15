@@ -22,7 +22,7 @@ const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: 
   const role = id.replace(/-id$/, '');
   return { rows: [{
     account_status: 'active', person_deleted_at: null, must_change_password: false, is_contact: false,
-    is_admin: role === 'admin',
+    permissions: (role === 'admin') ? ['admin:full'] : ['ai:write'], is_owner: false,
   }] };
 });
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
@@ -62,7 +62,9 @@ jest.unstable_mockModule('../config/swagger.js', () => ({
   },
 }));
 
-const { authenticateToken, requireAdmin, optionalAuth } = await import('../middleware/auth.js');
+const { authenticateToken, optionalAuth } = await import('../middleware/auth.js');
+const { requirePermission } = await import('../middleware/require-permission.js');
+const requireAdmin = requirePermission('admin:full');
 const { default: mcpRouter } = await import('../routes/mcp.routes.js');
 const { clearRequestAccessCacheForTests } = await import('../lib/session-gate.js');
 

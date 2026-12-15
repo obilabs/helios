@@ -1,6 +1,8 @@
+import { requirePermission } from '../middleware/require-permission.js';
+import { guardKnownTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 
 const router = Router();
@@ -28,7 +30,7 @@ router.use(authenticateToken);
  *       200:
  *         description: List of workspaces
  */
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+router.get('/', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -96,7 +98,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  *       404:
  *         description: Workspace not found
  */
-router.get('/:id', async (req: Request, res: Response): Promise<void> => {
+router.get('/:id', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -180,7 +182,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
  *       400:
  *         description: Name required
  */
-router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -261,7 +263,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void
  *       404:
  *         description: Workspace not found
  */
-router.post('/:id/members', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.userId), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;

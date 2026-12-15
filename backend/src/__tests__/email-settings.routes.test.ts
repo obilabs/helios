@@ -3,7 +3,7 @@
  *
  * The REAL routes, send module and @obilabs/email package run; only the
  * database (an in-memory email_settings / email_attempts), the logger and the
- * auth middleware are replaced. requireAdmin is reimplemented faithfully.
+ * auth middleware are replaced. the real requirePermission checks the user's permissions.
  *
  * Pins down:
  *   1. every route is admin-only (403 for a signed-in non-admin);
@@ -66,9 +66,9 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
     req.user = currentUser;
     next();
   },
-  requireAdmin: (req: any, res: any, next: any) => {
-    if (!req.user) return res.status(401).json({ success: false, error: 'Authentication required' });
-    if (!req.user.isAdmin) return res.status(403).json({ success: false, error: 'Forbidden' });
+  authenticateToken: (req: any, res: any, next: any) => {
+    if (!currentUser) return res.status(401).json({ success: false, error: 'Authentication required' });
+    req.user = currentUser;
     next();
   },
 }));
@@ -95,7 +95,7 @@ const stand: import('../services/email-queue.service.js').EmailQueueEngine = {
 };
 
 const ORG = 'org-1';
-const ADMIN = { userId: 'admin-1', email: 'admin@example.com', organizationId: ORG, role: 'admin', isAdmin: true };
+const ADMIN = { userId: 'admin-1', email: 'admin@example.com', organizationId: ORG, role: 'admin', isAdmin: true, permissions: ['admin:full'] };
 const NON_ADMIN = { userId: 'user-1', email: 'user@example.com', organizationId: ORG, role: 'user', isAdmin: false };
 const SECRET = 'smtp-password-never-returned';
 

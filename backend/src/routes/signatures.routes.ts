@@ -1,7 +1,7 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
-import { requirePermission } from '../middleware/require-permission.js';
+import { requireAuth } from '../middleware/auth.js';
 import { signatureTemplateService } from '../services/signature-template.service.js';
 import { MERGE_FIELDS } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
@@ -53,7 +53,7 @@ const router = Router();
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/merge-fields', requireAuth, async (req: Request, res: Response) => {
+router.get('/merge-fields', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const grouped = signatureTemplateService.getAvailableMergeFields();
     return res.json({ success: true, data: grouped });
@@ -99,7 +99,7 @@ router.get('/merge-fields', requireAuth, async (req: Request, res: Response) => 
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/merge-fields/list', requireAuth, async (req: Request, res: Response) => {
+router.get('/merge-fields/list', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     return res.json({ success: true, data: MERGE_FIELDS });
   } catch (error: any) {
@@ -160,7 +160,7 @@ router.get('/merge-fields/list', requireAuth, async (req: Request, res: Response
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/templates/validate', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/templates/validate', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const { html_content } = req.body;
 
@@ -234,7 +234,7 @@ router.post('/templates/validate', requireAuth, requireAdmin, async (req: Reques
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/templates/preview', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/templates/preview', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const { html_content, user_id } = req.body;
 
@@ -346,7 +346,7 @@ router.post('/templates/preview', requireAuth, requireAdmin, async (req: Request
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.post('/templates', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/templates', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -501,7 +501,7 @@ router.post('/templates', requireAuth, requirePermission('admin:full'), async (r
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/templates', requireAuth, async (req: Request, res: Response) => {
+router.get('/templates', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const {
@@ -627,7 +627,7 @@ router.get('/templates', requireAuth, async (req: Request, res: Response) => {
  *       404:
  *         description: Template not found
  */
-router.get('/templates/:templateId', requireAuth, async (req: Request, res: Response) => {
+router.get('/templates/:templateId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
@@ -737,7 +737,7 @@ router.get('/templates/:templateId', requireAuth, async (req: Request, res: Resp
  *       404:
  *         description: Template not found
  */
-router.put('/templates/:templateId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/templates/:templateId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
@@ -915,7 +915,7 @@ router.put('/templates/:templateId', requireAuth, requirePermission('admin:full'
  *       404:
  *         description: Template not found
  */
-router.delete('/templates/:templateId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.delete('/templates/:templateId', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
@@ -1070,7 +1070,7 @@ router.delete('/templates/:templateId', requireAuth, requirePermission('admin:fu
  *       404:
  *         description: Template not found
  */
-router.post('/assignments', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/assignments', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -1221,7 +1221,7 @@ router.post('/assignments', requireAuth, requirePermission('admin:full'), async 
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/assignments', requireAuth, async (req: Request, res: Response) => {
+router.get('/assignments', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { template_id, target_type } = req.query;
@@ -1312,7 +1312,7 @@ router.get('/assignments', requireAuth, async (req: Request, res: Response) => {
  *       404:
  *         description: Assignment not found
  */
-router.delete('/assignments/:assignmentId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.delete('/assignments/:assignmentId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { assignmentId } = req.params;
@@ -1404,7 +1404,7 @@ router.delete('/assignments/:assignmentId', requireAuth, requirePermission('admi
  *       404:
  *         description: User signature not found
  */
-router.get('/users/:userId', requireAuth, async (req: Request, res: Response) => {
+router.get('/users/:userId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { userId } = req.params;

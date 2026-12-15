@@ -15,8 +15,9 @@
  * Credentials are validated with the @obilabs/email provider schemas, stored
  * encrypted, and never returned (services/email-delivery.service.ts).
  */
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 import {
   getEmailSettingsView,
   getStoredConfig,
@@ -74,7 +75,7 @@ export function resetTestSendLimitForTests(): void {
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
-router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.get('/', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -104,7 +105,7 @@ router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
-router.put('/', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.put('/', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -141,7 +142,7 @@ router.put('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
  *       400: { description: Email is not configured, or the provider refused the message }
  *       429: { description: Too many test emails }
  */
-router.post('/test', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/test', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const to = req.user?.email;
@@ -191,7 +192,7 @@ router.post('/test', requireAuth, requireAdmin, async (req: Request, res: Respon
  *     responses:
  *       200: { description: Array of attempts }
  */
-router.get('/attempts', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.get('/attempts', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -243,7 +244,7 @@ async function auditQueueAction(
  *     responses:
  *       200: { description: Queue overview }
  */
-router.get('/queue', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.get('/queue', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -269,7 +270,7 @@ router.get('/queue', requireAuth, requireAdmin, async (req: Request, res: Respon
  *       400: { $ref: '#/components/responses/ValidationError' }
  *       409: { description: Email has not been set up yet }
  */
-router.put('/queue', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.put('/queue', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -322,7 +323,7 @@ router.put('/queue', requireAuth, requireAdmin, async (req: Request, res: Respon
  *       404: { description: No failed or cancelled email with this id }
  *       409: { description: An equal email is already waiting }
  */
-router.post('/queue/:id/retry', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/queue/:id/retry', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -356,7 +357,7 @@ router.post('/queue/:id/retry', requireAuth, requireAdmin, async (req: Request, 
  *       200: { description: Cancelled }
  *       404: { description: No waiting email with this id }
  */
-router.post('/queue/:id/cancel', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/queue/:id/cancel', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -385,7 +386,7 @@ router.post('/queue/:id/cancel', requireAuth, requireAdmin, async (req: Request,
  *     responses:
  *       200: { description: How many were cancelled }
  */
-router.post('/queue/cancel-waiting', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/queue/cancel-waiting', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

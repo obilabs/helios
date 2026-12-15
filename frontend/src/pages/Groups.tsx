@@ -8,6 +8,7 @@ import { DataTable, createColumnHelper } from '../components/ui/DataTable';
 import { useGroups, useSyncGroups, useCreateGroup, useCreateMicrosoftGroup, useCreateHeliosGroup } from '../hooks/queries/useGroups';
 import type { Group } from '../hooks/queries/useGroups';
 import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
+import { usePermissions } from '../contexts/PermissionsContext';
 import {
   GROUP_SCENARIOS_FLAG,
   useCreateGroupFromScenario,
@@ -30,6 +31,7 @@ const columnHelper = createColumnHelper<Group>();
 
 export function Groups({ organizationId, customLabel: _customLabel, onSelectGroup }: GroupsProps) {
   const labels = useEntityLabels(ENTITIES.ACCESS_GROUP);
+  const { can } = usePermissions();
   const [filterPlatform, setFilterPlatform] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -222,12 +224,14 @@ export function Groups({ organizationId, customLabel: _customLabel, onSelectGrou
           <h1>{labels.plural}</h1>
           <p>Manage groups and distribution lists from connected platforms</p>
         </div>
-        <button
-          className="btn-primary"
-          onClick={() => setShowCreateModal(true)}
-        >
-          <Plus size={14} /> Create Group
-        </button>
+        {can('groups:write') && (
+          <button
+            className="btn-primary"
+            onClick={() => setShowCreateModal(true)}
+          >
+            <Plus size={14} /> Create Group
+          </button>
+        )}
       </div>
 
       {(error || syncMutation.error) && (

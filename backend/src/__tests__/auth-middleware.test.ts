@@ -20,7 +20,7 @@ jest.unstable_mockModule('../database/connection.js', () => ({
       return {
         rows: [{
           account_status: 'active', person_deleted_at: null, must_change_password: false,
-          is_admin: /admin|^ext/.test(id), is_contact: id.startsWith('ext'),
+          permissions: (/admin|^ext/.test(id)) ? ['admin:full'] : ['ai:write'], is_owner: false, is_contact: id.startsWith('ext'),
         }],
       };
     }),

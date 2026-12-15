@@ -24,8 +24,12 @@ declare global {
         firstName?: string;
         lastName?: string;
         // Access control flags (added by auth middleware)
-        isAdmin: boolean;       // Can access admin UI
+        isAdmin: boolean;       // Holds admin:full
         isEmployee: boolean;    // Can access employee/user UI
+        /** A session's permissions (core role_permissions); absent for an API key caller. */
+        permissions?: string[];
+        /** A session holding the built-in owner role. */
+        isOwner?: boolean;
         // Authentication method
         authMethod?: 'session' | 'jwt' | 'api-key';
         // API Key context

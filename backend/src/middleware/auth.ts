@@ -13,10 +13,16 @@ export { isAdminRole };
 interface AuthenticatedUser {
   userId: string;
   email: string;
+  /** 'admin' when the account holds admin:full, else 'user' (display and logs only). */
   role: string;
   organizationId: string;
+  /** The account holds admin:full. */
   isAdmin: boolean;
   isEmployee: boolean;
+  /** What the account's roles hold (core role_permissions), read on every request. */
+  permissions: string[];
+  /** The account holds the built-in owner role. */
+  isOwner: boolean;
 }
 
 /** The Express request's headers as a Headers object, for better-auth. */
@@ -68,6 +74,8 @@ async function getUserFromSession(req: Request): Promise<AuthenticatedUser | nul
       organizationId: user.organizationId,
       isAdmin: false,
       isEmployee: false,
+      permissions: [],
+      isOwner: false,
     };
   } catch (error) {
     logger.debug('Session auth failed', { error: (error as Error).message });
@@ -85,8 +93,10 @@ export function userFromSessionHeaders(headers: Request['headers']): Promise<Aut
 
 /** The role and employee status the database gives the account now. */
 function applyAccess(user: AuthenticatedUser, access: RequestAccess): void {
+  user.permissions = access.permissions;
+  user.isOwner = access.isOwner;
   user.role = access.role ?? 'user';
-  user.isAdmin = isAdminRole(user.role);
+  user.isAdmin = access.permissions.includes('admin:full');
   user.isEmployee = access.isEmployee;
 }
 
@@ -155,51 +165,10 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
 };
 
 /**
- * The canonical admin guard. Apply it to every route that mutates
- * organization-wide state or reads org-wide sensitive data.
- *
- * Order-independent: if no authentication middleware has run yet it
- * authenticates the request itself first, so `router.post('/x', requireAdmin, ...)`
- * is safe even on a router without `router.use(authenticateToken)`.
- *
- * Admin = isAdminRole(role) (utils/roles.ts): admin, super_admin, platform_owner.
- * Enforced by __tests__/route-authorization.test.ts.
- */
-export const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
-  if (!req.user) {
-    return authenticateToken(req, res, () => checkAdmin(req, res, next));
-  }
-  return checkAdmin(req, res, next);
-};
-
-function checkAdmin(req: Request, res: Response, next: NextFunction) {
-  if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      error: 'Authentication required'
-    });
-  }
-
-  if (!isAdminRole(req.user.role)) {
-    logger.warn('Unauthorized admin access attempt', {
-      userId: req.user.userId,
-      role: req.user.role,
-      path: req.path
-    });
-
-    return res.status(403).json({
-      success: false,
-      error: 'Forbidden',
-      message: 'Admin access required'
-    });
-  }
-
-  next();
-}
-
-/**
- * Middleware to require employee status
- * Use for routes that require employee/user access (People, My Team, My Profile)
+ * The self-service routers (People, My Team, My Profile) are for staff: a
+ * contact (an outside administrator) is not an employee. This narrows who may
+ * use a self-service route; it never grants anything (permissions do, through
+ * requirePermission).
  */
 export const requireEmployee = (req: Request, res: Response, next: NextFunction) => {
   if (!req.user) {
@@ -220,34 +189,6 @@ export const requireEmployee = (req: Request, res: Response, next: NextFunction)
       success: false,
       error: 'Forbidden',
       message: 'Employee access required. External admins cannot access this feature.'
-    });
-  }
-
-  next();
-};
-
-/**
- * Middleware to require platform owner role
- */
-export const requirePlatformOwner = (req: Request, res: Response, next: NextFunction) => {
-  if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      error: 'Authentication required'
-    });
-  }
-
-  if (req.user.role !== 'platform_owner') {
-    logger.warn('Unauthorized access attempt', {
-      userId: req.user.userId,
-      role: req.user.role,
-      path: req.path
-    });
-
-    return res.status(403).json({
-      success: false,
-      error: 'Forbidden',
-      message: 'Platform owner access required'
     });
   }
 

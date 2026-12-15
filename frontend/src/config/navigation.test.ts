@@ -176,19 +176,23 @@ describe('release surfaces carry no "coming soon" placeholders', () => {
   });
 });
 
+const MEMBER: string[] = ['ai:write'];
+const ADMIN: string[] = ['admin:full'];
+const READER: string[] = ['people:read', 'groups:read', 'lifecycle:read', 'ai:write'];
+
 describe('pathAfterSignIn', () => {
   it('sends someone who signed in at /login home, by view', () => {
-    expect(pathAfterSignIn('/login', false)).toBe('/');
-    expect(pathAfterSignIn('/login', true)).toBe('/admin');
+    expect(pathAfterSignIn('/login', MEMBER)).toBe('/');
+    expect(pathAfterSignIn('/login', ADMIN)).toBe('/admin');
   });
 
   it('sends an unknown address home too', () => {
-    expect(pathAfterSignIn('/no-such-page', false)).toBe('/');
+    expect(pathAfterSignIn('/no-such-page', MEMBER)).toBe('/');
   });
 
   it('keeps a deep link', () => {
-    expect(pathAfterSignIn('/my-profile', false)).toBeNull();
-    expect(pathAfterSignIn('/admin/groups', true)).toBeNull();
+    expect(pathAfterSignIn('/my-profile', MEMBER)).toBeNull();
+    expect(pathAfterSignIn('/admin/groups', ADMIN)).toBeNull();
   });
 });
 
@@ -206,22 +210,42 @@ describe('adminPathForShortPath', () => {
 
 describe('canOpenPage', () => {
   it('keeps admin-only pages from non-administrators (Change Password took them to admin Settings)', () => {
-    expect(canOpenPage('settings', false)).toBe(false);
-    expect(canOpenPage('users', false)).toBe(false);
-    expect(canOpenPage('settings', true)).toBe(true);
+    expect(canOpenPage('settings', MEMBER)).toBe(false);
+    expect(canOpenPage('users', MEMBER)).toBe(false);
+    expect(canOpenPage('settings', ADMIN)).toBe(true);
   });
   it('lets everyone open employee pages', () => {
-    expect(canOpenPage('my-profile', false)).toBe(true);
+    expect(canOpenPage('my-profile', MEMBER)).toBe(true);
     // My Account (password, two-factor) is for everyone, under the stable profile flag.
-    expect(canOpenPage('my-account', false)).toBe(true);
+    expect(canOpenPage('my-account', MEMBER)).toBe(true);
     expect(getPageFromPath('/my-account')).toBe('my-account');
-    expect(canOpenPage('dashboard', false)).toBe(true);
+    expect(canOpenPage('dashboard', MEMBER)).toBe(true);
   });
   it('gives managers and task assignees their own routes (they are not administrators)', () => {
-    expect(canOpenPage('tasks', false)).toBe(true);
-    expect(canOpenPage('manager-dashboard', false)).toBe(true);
+    expect(canOpenPage('tasks', MEMBER)).toBe(true);
+    expect(canOpenPage('manager-dashboard', MEMBER)).toBe(true);
     expect(getPageFromPath('/my-tasks')).toBe('tasks');
     expect(getPageFromPath('/manager')).toBe('manager-dashboard');
+  });
+});
+
+describe('canOpenPage by permission', () => {
+  it('opens an admin page only with its permission, never by role name', () => {
+    expect(canOpenPage('users', READER)).toBe(true);
+    expect(canOpenPage('groups', READER)).toBe(true);
+    expect(canOpenPage('settings', READER)).toBe(false);
+    expect(canOpenPage('audit-logs', READER)).toBe(false);
+    expect(canOpenPage('user-offboarding', READER)).toBe(false);
+    expect(canOpenPage('bulk-operations', READER)).toBe(false);
+    expect(canOpenPage('bulk-operations', ADMIN)).toBe(true);
+  });
+  it('needs every permission a page lists (adding a person sets a password)', () => {
+    expect(canOpenPage('add-user', ['people:write'])).toBe(false);
+    expect(canOpenPage('add-user', ['people:write', 'passwords:write'])).toBe(true);
+  });
+  it('sends a reader to the admin console, a member to the staff view', () => {
+    expect(pathAfterSignIn('/login', READER)).toBe('/admin');
+    expect(pathAfterSignIn('/login', MEMBER)).toBe('/');
   });
 });
 
@@ -236,9 +260,9 @@ describe('employee menu', () => {
 
 describe('pathAfterSignIn for employees', () => {
   it('sends an employee who signed in at an admin-only address home', () => {
-    expect(pathAfterSignIn('/admin/settings', false)).toBe('/');
+    expect(pathAfterSignIn('/admin/settings', MEMBER)).toBe('/');
   });
   it('keeps an admin on the admin page they opened', () => {
-    expect(pathAfterSignIn('/admin/settings', true)).toBeNull();
+    expect(pathAfterSignIn('/admin/settings', ADMIN)).toBeNull();
   });
 });

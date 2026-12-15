@@ -1,3 +1,4 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
@@ -6,7 +7,6 @@ import {
   requirePairedMtpKey,
   requireActorAssertion,
 } from '../middleware/mtp-auth.js';
-import { requirePermission } from '../middleware/require-permission.js';
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
 import { mtpPollService } from '../services/mtp-poll.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';

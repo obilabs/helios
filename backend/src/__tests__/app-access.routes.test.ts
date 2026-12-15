@@ -16,8 +16,7 @@ let role = 'admin';
 
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
-  authenticateToken: (req: any, _res: any, next: any) => { req.user = { userId: 'u1', email: 'someone@corp.test', organizationId: 'org-1', role }; next(); },
-  requireAdmin: (req: any, res: any, next: any) => (req.user.role === 'admin' ? next() : res.status(403).json({ success: false })),
+  authenticateToken: (req: any, _res: any, next: any) => { req.user = { userId: 'u1', email: 'someone@corp.test', organizationId: 'org-1', role, permissions: role === 'admin' ? ['admin:full'] : ['ai:write'] }; next(); },
 }));
 jest.unstable_mockModule('../services/app-access-activity-sync.service.js', () => ({ appAccessActivitySync: { loadEvents, loadPullState, pull, loadDenyGroups, loadOrgUnitTree, loadPolicyState } }));
 jest.unstable_mockModule('../services/oauth-token-sync.service.js', () => ({ oauthTokenSyncService: {} }));

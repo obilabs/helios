@@ -1,6 +1,8 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { isAdminRole } from '../utils/roles.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { sessionHolds } from '../utils/roles.js';
+import { checkTarget } from '../lib/account-guard.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { customFieldsService } from '../services/custom-fields.service.js';
 import { logger } from '../utils/logger.js';
 
@@ -123,7 +125,7 @@ router.get('/definitions/category/:category', async (req: Request, res: Response
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/signature-fields', async (req: Request, res: Response): Promise<void> => {
+router.get('/signature-fields', requirePermission('signatures:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -165,7 +167,7 @@ router.get('/signature-fields', async (req: Request, res: Response): Promise<voi
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/available-defaults', async (req: Request, res: Response): Promise<void> => {
+router.get('/available-defaults', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const fields = await customFieldsService.getAvailableDefaultFields();
 
@@ -219,11 +221,10 @@ router.get('/available-defaults', async (req: Request, res: Response): Promise<v
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/definitions', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/definitions', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const userRole = req.user?.role;
 
     if (!organizationId || !userId) {
       res.status(400).json({
@@ -233,8 +234,8 @@ router.post('/definitions', requireAdmin, async (req: Request, res: Response): P
       return;
     }
 
-    // Only admins can create/modify field definitions
-    if (!isAdminRole(userRole)) {
+    // Field definitions are organization settings (settings:write).
+    if (!sessionHolds(req.user, 'settings:write')) {
       res.status(403).json({
         success: false,
         error: 'Only administrators can manage custom field definitions'
@@ -298,10 +299,9 @@ router.post('/definitions', requireAdmin, async (req: Request, res: Response): P
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.delete('/definitions/:fieldKey', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/definitions/:fieldKey', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-    const userRole = req.user?.role;
     const { fieldKey } = req.params;
 
     if (!organizationId) {
@@ -313,7 +313,7 @@ router.delete('/definitions/:fieldKey', requireAdmin, async (req: Request, res: 
     }
 
     // Only admins can delete field definitions
-    if (!isAdminRole(userRole)) {
+    if (!sessionHolds(req.user, 'settings:write')) {
       res.status(403).json({
         success: false,
         error: 'Only administrators can delete custom field definitions'
@@ -373,10 +373,9 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
   try {
     const { userId } = req.params;
     const requestingUserId = req.user?.userId;
-    const userRole = req.user?.role;
 
-    // Users can only view their own fields unless they're admin
-    if (userId !== requestingUserId && !isAdminRole(userRole) && userRole !== 'manager') {
+    // Your own fields, or anyone's with people:read.
+    if (userId !== requestingUserId && !sessionHolds(req.user, 'people:read')) {
       res.status(403).json({
         success: false,
         error: 'Insufficient permissions to view user custom fields'
@@ -435,16 +434,23 @@ router.put('/user/:userId', async (req: Request, res: Response): Promise<void> =
   try {
     const { userId } = req.params;
     const requestingUserId = req.user?.userId;
-    const userRole = req.user?.role;
     const fieldValues = req.body;
 
-    // Users can only update their own fields unless they're admin
-    if (userId !== requestingUserId && !isAdminRole(userRole)) {
-      res.status(403).json({
-        success: false,
-        error: 'Insufficient permissions to update user custom fields'
-      });
-      return;
+    // Your own fields, or someone else's with people:write and the target
+    // rule (lib/account-guard.ts).
+    if (userId !== requestingUserId) {
+      if (!sessionHolds(req.user, 'people:write')) {
+        res.status(403).json({
+          success: false,
+          error: 'Insufficient permissions to update user custom fields'
+        });
+        return;
+      }
+      const d = await checkTarget(requestingUserId!, userId);
+      if (!d.ok) {
+        res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+        return;
+      }
     }
 
     await customFieldsService.updateUserFieldValues(userId, fieldValues);
@@ -479,11 +485,10 @@ router.put('/user/:userId', async (req: Request, res: Response): Promise<void> =
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/initialize-defaults', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/initialize-defaults', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const userRole = req.user?.role;
 
     if (!organizationId || !userId) {
       res.status(400).json({
@@ -493,8 +498,8 @@ router.post('/initialize-defaults', requireAdmin, async (req: Request, res: Resp
       return;
     }
 
-    // Only admins can initialize defaults
-    if (!isAdminRole(userRole)) {
+    // Field definitions are organization settings (settings:write).
+    if (!sessionHolds(req.user, 'settings:write')) {
       res.status(403).json({
         success: false,
         error: 'Only administrators can initialize default fields'

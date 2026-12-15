@@ -277,13 +277,14 @@ interface GoogleWorkspaceModule {
 - Optional 2FA support
 
 ### Authorization
-```typescript
-enum UserRole {
-  ADMIN = 'admin',        // Full organization access
-  MANAGER = 'manager',    // Department management
-  USER = 'user'          // Self-service only
-}
-```
+Access is by permission, never by role name. Roles are `@obilabs/core` roles;
+Helios's built-in ones (`backend/src/lib/roles.ts`, synced at start-up) are
+owner, admin (both `admin:full`), technician, reader and member. A route is
+guarded by `requirePermission(...)` only, and an action on another person by
+the target rule in `backend/src/lib/account-guard.ts` (only an owner acts on
+an owner, only an owner or admin on an admin, the last owner and admin are
+kept). The screens hide what the session's permissions do not allow
+(`frontend/src/lib/permissions.ts`).
 
 ### Data Protection
 - Passwords: bcrypt with cost 12

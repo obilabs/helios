@@ -1,3 +1,5 @@
+import { requirePermission } from '../middleware/require-permission.js';
+import { guardTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { db } from '../database/connection.js';
@@ -5,8 +7,8 @@ import { logger } from '../utils/logger.js';
 import { startSessionAfterSetup } from '../lib/setup-sign-in.js';
 import { googleAsCaller } from '../lib/in-process-request.js';
 import { directoryView } from '../lib/directory-view.js';
-import { authenticateToken, optionalAuth, requireAdmin } from '../middleware/auth.js';
-import { ADMIN_ROLES, isAdminRole } from '../utils/roles.js';
+import { authenticateToken, optionalAuth } from '../middleware/auth.js';
+import { ADMIN_ROLES, sessionHolds } from '../utils/roles.js';
 import { setupTokenStore, presentedSetupToken } from '../services/setup-token.service.js';
 import { PasswordSetupService } from '../services/password-setup.service.js';
 import { queuedReasonText, type EmailOutcome } from '../services/email-queue.service.js';
@@ -44,6 +46,9 @@ import {
   suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
+import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
+import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
+import { checkTarget, checkPlatformRelink } from '../lib/account-guard.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
 
@@ -80,26 +85,6 @@ router.use('/users', (req, res, next) => {
  *   (POST /organization/admins/promote/:userId).
  */
 const PRIVILEGED_ROLES = ADMIN_ROLES;
-
-/**
- * LAST-ADMIN GUARD helper: count active, non-deleted admins in the
- * organization OTHER than the given user. Every path that could remove an
- * admin's access (delete, demote, suspend, deactivate, block) must refuse
- * when this returns 0 — the system must never lock out administration.
- */
-async function countOtherActiveAdmins(organizationId: string, excludeUserId: string): Promise<number> {
-  const result = await db.query(
-    `SELECT COUNT(*) as count
-     FROM person_directory
-     WHERE organization_id = $1
-       AND role = 'admin'
-       AND is_active = true
-       AND status IS DISTINCT FROM 'deleted'
-       AND id != $2`,
-    [organizationId, excludeUserId]
-  );
-  return parseInt(result.rows[0].count, 10);
-}
 
 /**
  * Takes administrator access away: the admin role, and the owner role when the
@@ -322,6 +307,8 @@ router.post('/setup', async (req: Request, res: Response) => {
         emailVerified: true,
       });
       await setPassword(personId, adminPassword);
+      // The built-in roles get their permissions before the owner is made.
+      await syncBuiltInRoles(db, organization.id);
       await bootstrapOwner(personId, organization.id);
 
       await db.query(
@@ -509,7 +496,7 @@ router.get('/current', optionalAuth, async (req: Request, res: Response) => {
 });
 
 // Update organization settings
-router.put('/settings', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.put('/settings', requirePermission('organization:write'), async (req: Request, res: Response) => {
   try {
     const { name, domain } = req.body;
 
@@ -556,7 +543,7 @@ router.put('/settings', authenticateToken, requireAdmin, async (req: Request, re
  * GET /api/organization/field-drift
  * Open differences between Helios and Google for owned profile fields.
  */
-router.get('/field-drift', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.get('/field-drift', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
@@ -573,7 +560,7 @@ router.get('/field-drift', authenticateToken, requireAdmin, async (req: Request,
  * touched); keeping Google copies Google's value into Helios. A refusal is an error,
  * not a silent success.
  */
-router.post('/field-drift/:id/resolve', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/field-drift/:id/resolve', requirePermission('people:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const adminId = req.user?.userId;
@@ -581,6 +568,15 @@ router.post('/field-drift/:id/resolve', authenticateToken, requireAdmin, async (
     const keep = req.body?.keep;
     if (keep !== 'helios' && keep !== 'google') {
       return res.status(400).json({ success: false, error: "keep must be 'helios' or 'google'" });
+    }
+    // The target rule for the person the difference is about.
+    const drift = await db.query(
+      'SELECT user_id FROM user_field_drift WHERE id = $1 AND organization_id = $2',
+      [req.params.id, organizationId],
+    );
+    if (drift.rows[0]?.user_id) {
+      const d = await checkTarget(adminId, String(drift.rows[0].user_id));
+      if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
     }
     await fieldDriftService.resolve(organizationId, req.params.id, keep, adminId);
     return res.json({ success: true, message: keep === 'google' ? 'Kept the Google value' : 'Sent the Helios value to Google' });
@@ -595,7 +591,7 @@ router.post('/field-drift/:id/resolve', authenticateToken, requireAdmin, async (
  * The saved directory sync settings, merged over defaults. There was no GET at all:
  * the Advanced page could only ever show its built-in defaults.
  */
-router.get('/sync-settings', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/sync-settings', requirePermission('sync:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
@@ -613,7 +609,7 @@ router.get('/sync-settings', requireAdmin, authenticateToken, async (req: Reques
  * key/value table's `sync_settings` key, and reschedules immediately so the change
  * takes effect now rather than at the next server restart.
  */
-router.put('/sync-settings', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.put('/sync-settings', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
@@ -634,7 +630,7 @@ router.put('/sync-settings', authenticateToken, requireAdmin, async (req: Reques
 });
 
 // Get all users for the organization
-router.get('/users', authenticateToken, async (req: Request, res: Response) => {
+router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user or query parameter (fallback to database)
     let organizationId = req.user?.organizationId || req.query.organizationId;
@@ -762,6 +758,7 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
         ou.first_name as "firstName",
         ou.last_name as "lastName",
         ou.role,
+        ou.role_names AS "roleNames",
         ou.is_active as "isActive",
         ou.status as "userStatus",
         ou.is_guest as "isGuest",
@@ -968,8 +965,8 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
       }
     });
 
-    // Admins see everything; anyone else gets directory fields only.
-    const visible = isAdminRole(req.user?.role) ? users : users.map((u: Record<string, unknown>) => directoryView(u));
+    // people:read sees everything; anyone else gets directory fields only.
+    const visible = sessionHolds(req.user, 'people:read') ? users : users.map((u: Record<string, unknown>) => directoryView(u));
     successResponse(res, visible, {
       total: users.length,
       source: googleWorkspaceEnabled ? 'google_workspace' : 'local'
@@ -984,7 +981,7 @@ router.get('/users', authenticateToken, async (req: Request, res: Response) => {
  * GET /api/organization/users/count
  * Get count of users by user type
  */
-router.get('/users/count', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/count', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user or query parameter (fallback to database)
     let organizationId = req.user?.organizationId || req.query.organizationId;
@@ -1070,7 +1067,7 @@ router.get('/users/count', requireAdmin, authenticateToken, async (req: Request,
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/users/export', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.get('/users/export', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     let organizationId = req.user?.organizationId;
     const userType = req.query.userType as string || 'staff';
@@ -1214,7 +1211,7 @@ function escapeCsvValue(value: any): string {
  * GET /api/organization/users/stats
  * Get user statistics by role, status, and type
  */
-router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/stats', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     let organizationId = req.user?.organizationId;
 
@@ -1227,14 +1224,13 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
       }
     }
 
-    // Get counts by role
+    // Counts by built-in role (an account can hold several; each counts once
+    // per role it holds).
     const roleCountsResult = await db.query(`
-      SELECT
-        COALESCE(role, 'user') AS role,
-        COUNT(*) as count
-      FROM person_directory
-      WHERE organization_id = $1 AND is_active = true AND status != 'deleted'
-      GROUP BY COALESCE(role, 'user')
+      SELECT r AS role, COUNT(*) AS count
+      FROM person_directory pd, unnest(COALESCE(pd.role_names, ARRAY[]::text[])) AS r
+      WHERE pd.organization_id = $1 AND pd.is_active = true AND pd.status != 'deleted'
+      GROUP BY r
     `, [organizationId]);
 
     // Get counts by employee type
@@ -1290,11 +1286,9 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
 
     successResponse(res, {
       total: parseInt(totalResult.rows[0].count),
-      byRole: {
-        admin: roleCounts['admin'] || 0,
-        manager: roleCounts['manager'] || 0,
-        user: roleCounts['user'] || 0
-      },
+      byRole: Object.fromEntries(
+        GRANTABLE_BUILT_IN_ROLES.map((name) => [name, roleCounts[name] || 0]),
+      ),
       byEmployeeType: employeeTypeCounts,
       managers: parseInt(managersResult.rows[0].count),
       orphans: parseInt(orphansResult.rows[0].count)
@@ -1367,7 +1361,7 @@ router.get('/users/stats', requireAdmin, authenticateToken, async (req: Request,
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/validate-delegate', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
     const { email } = req.query;
     const organizationId = req.user?.organizationId;
@@ -1481,7 +1475,7 @@ router.get('/users/validate-delegate', requireAdmin, authenticateToken, async (r
  * GET /api/organization/users/:userId
  * Get a single organization user by ID
  */
-router.get('/users/:userId', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -1501,6 +1495,7 @@ router.get('/users/:userId', requireAdmin, authenticateToken, async (req: Reques
         ou.first_name as "firstName",
         ou.last_name as "lastName",
         ou.role,
+        ou.role_names AS "roleNames",
         ou.is_active as "isActive",
         ou.created_at as "createdAt",
         ou.updated_at as "updatedAt",
@@ -1568,7 +1563,7 @@ router.get('/users/:userId', requireAdmin, authenticateToken, async (req: Reques
  * here, then elevate via POST /organization/admins/promote/:userId
  * (separate, admin-gated, audited).
  */
-router.post('/users', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/users', requirePermission(['people:write', 'passwords:write']), async (req: Request, res: Response) => {
   try {
     const {
       email,
@@ -1679,11 +1674,21 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
         error: 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.'
       });
     }
-    const validRoles = ['manager', 'user'];
+
+    // Linking an outside account that another person holds moves it: the
+    // target rule applies to that person too.
+    for (const [source, externalId] of [['google_workspace', googleWorkspaceId], ['microsoft_365', microsoft365Id]] as const) {
+      if (!externalId) continue;
+      const d = await checkPlatformRelink(req.user!.userId, req.user!.organizationId, source, String(externalId), null);
+      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+    }
+    // A new account is a member; another role is granted afterwards
+    // (PUT /users/:userId/role), so a grant always has its own audit row.
+    const validRoles = ['user', 'member'];
     if (!validRoles.includes(userRole)) {
       return res.status(400).json({
         success: false,
-        error: 'Invalid role. Must be manager or user'
+        error: 'A new account starts as a member. Grant another role after it is created.'
       });
     }
 
@@ -2237,7 +2242,7 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
  * privileged role (use POST /organization/admins/promote/:userId), and it
  * refuses to demote or deactivate the last remaining admin.
  */
-router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.put('/users/:userId', requirePermission('people:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const {
@@ -2301,6 +2306,26 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
 
     const currentRole = existingUser.rows[0].role;
 
+    // Some fields here are more than a profile edit, and ask more than
+    // people:write: whether the account is active is accounts:write; lifting
+    // a block, and which Google Workspace / Microsoft 365 account is this
+    // person's (it decides whose Helios account a sign-in lands in) or what
+    // the account is for, are admin:full.
+    const moreAsked: Array<[boolean, string]> = [
+      [isActive !== undefined && isActive !== null, 'accounts:write'],
+      [req.body?.unblock !== undefined, 'admin:full'],
+      [googleWorkspaceId !== undefined, 'admin:full'],
+      [microsoft365Id !== undefined, 'admin:full'],
+      [req.body?.accountPurpose !== undefined, 'admin:full'],
+    ];
+    const missing = moreAsked.find(([sent, perm]) => sent && !sessionHolds(req.user, perm));
+    if (missing) {
+      return res.status(403).json({
+        success: false, code: 'permission_denied', requiredPermission: missing[1],
+        error: 'You do not have permission to change this field.',
+      });
+    }
+
     // Account purpose (person, shared mailbox, service, resource).
     const accountPurpose = req.body.accountPurpose;
     if (accountPurpose !== undefined && !isAccountPurpose(accountPurpose)) {
@@ -2339,18 +2364,13 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       });
     }
 
-    // LAST-ADMIN GUARD: refuse to demote or deactivate the final remaining
-    // admin — the system must never lock out administration.
+    // The last owner and the last administrator keep their access
+    // (lib/account-guard.ts; owners count as administrators).
     const isDemotion = !!role && PRIVILEGED_ROLES.includes(currentRole) && !PRIVILEGED_ROLES.includes(role);
     const isDeactivation = isActive === false && PRIVILEGED_ROLES.includes(currentRole);
     if (isDemotion || isDeactivation) {
-      const otherAdmins = await countOtherActiveAdmins(organizationId, userId);
-      if (otherAdmins === 0) {
-        return res.status(400).json({
-          success: false,
-          error: 'Cannot demote or deactivate the last administrator'
-        });
-      }
+      const d = await checkTarget(req.user!.userId, userId, { removesAccess: true });
+      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
     }
 
     // Determine external admin status
@@ -2418,6 +2438,14 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
     const unblock = req.body?.unblock === true;
     if (isActive === true && !unblock && (await isBlocked(userId))) {
       return res.status(409).json({ success: false, code: 'account_blocked', error: BLOCKED_MESSAGE });
+    }
+
+    // Linking an outside account that another person holds moves it: the
+    // target rule applies to that person too.
+    for (const [source, externalId] of [['google_workspace', googleWorkspaceId], ['microsoft_365', microsoft365Id]] as const) {
+      if (!given(externalId) || !externalId) continue;
+      const d = await checkPlatformRelink(req.user!.userId, organizationId, source, String(externalId), userId);
+      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
     }
 
     let purposeChanged = false;
@@ -2691,11 +2719,10 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
  * Snapshots taken of this user's Google account before a suspend, offboard or
  * delete. Summary only (counts, OU, what was partial); the full record stays server-side.
  */
-router.get('/users/:userId/snapshots', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.get('/users/:userId/snapshots', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
-    if (!isAdminRole(req.user?.role)) return res.status(403).json({ success: false, error: 'Only administrators can view snapshots' });
     const rows = await userSnapshotService.list(organizationId, req.params.userId);
     return res.json({ success: true, data: rows });
   } catch (error: any) {
@@ -2710,7 +2737,7 @@ router.get('/users/:userId/snapshots', authenticateToken, requireAdmin, async (r
  * the same silent-staleness problem as a UI that says OK while the platform
  * was never touched, so the age is always on screen.
  */
-router.get('/sync-status', authenticateToken, async (req: Request, res: Response) => {
+router.get('/sync-status', requirePermission('sync:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -2773,7 +2800,7 @@ router.get('/sync-status', authenticateToken, async (req: Request, res: Response
   }
 });
 
-router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/users/:userId', requirePermission('people:delete'), guardTarget('userId', { removesAccess: true }), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -2786,13 +2813,6 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
       });
     }
 
-    // Check if requesting user is admin
-    if (!isAdminRole(req.user?.role)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Only administrators can delete users'
-      });
-    }
 
     // Prevent self-deletion
     if (userId === req.user?.userId) {
@@ -2817,17 +2837,8 @@ router.delete('/users/:userId', authenticateToken, requireAdmin, async (req: Req
 
     const userToDelete = userResult.rows[0];
 
-    // LAST-ADMIN GUARD: if deleting an admin, ensure at least one other
-    // active admin remains (never lock out administration).
-    if (PRIVILEGED_ROLES.includes(userToDelete.role)) {
-      const otherAdmins = await countOtherActiveAdmins(organizationId, userId);
-      if (otherAdmins === 0) {
-        return res.status(400).json({
-          success: false,
-          error: 'Cannot delete the last administrator'
-        });
-      }
-    }
+    // The last owner and the last administrator are kept by guardTarget
+    // (lib/account-guard.ts) on this route.
 
 
     // No-orphans policy: nobody is deleted while people still report to
@@ -3035,7 +3046,7 @@ export async function applyStatusToPlatforms(
  * PATCH /api/organization/users/:userId/status
  * Change user status (active, staged, suspended)
  */
-router.patch('/users/:userId/status', authenticateToken, async (req: Request, res: Response) => {
+router.patch('/users/:userId/status', requirePermission('accounts:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const { status } = req.body;
@@ -3058,21 +3069,13 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
       });
     }
 
-    // Admins may change anyone's status. A manager may change the status of
-    // their OWN direct reports only (documented exception: a manager staging or
-    // suspending someone on their team is a legitimate delegated action; an
-    // org-wide suspend by any manager is not).
-    const callerIsAdmin = isAdminRole(req.user?.role);
-    if (!callerIsAdmin && req.user?.role !== 'manager') {
-      return res.status(403).json({
-        success: false,
-        error: 'Only administrators and managers can change user status'
-      });
-    }
+    // accounts:write and the target rule are checked by the route's guards.
+    // Blocking and unblocking are an administrator's (admin:full).
+    const callerIsAdmin = sessionHolds(req.user, 'admin:full');
 
     // Get current user info
     const userResult = await db.query(
-      `SELECT id, email, status, role, google_workspace_id, microsoft_365_id, reports_to_id AS reporting_manager_id
+      `SELECT id, email, status, role, google_workspace_id, microsoft_365_id
          FROM person_directory WHERE id = $1 AND organization_id = $2 AND status != 'deleted'`,
       [userId, organizationId]
     );
@@ -3081,13 +3084,6 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
       return res.status(404).json({
         success: false,
         error: 'User not found'
-      });
-    }
-
-    if (!callerIsAdmin && userResult.rows[0].reporting_manager_id !== req.user?.userId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Managers can only change the status of their direct reports'
       });
     }
 
@@ -3105,14 +3101,12 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
       }
     }
 
-    // LAST-ADMIN GUARD first: a refusal must happen before any platform is touched.
-    if (status !== 'active' && PRIVILEGED_ROLES.includes(userResult.rows[0].role)) {
-      const otherAdmins = await countOtherActiveAdmins(organizationId, userId);
-      if (otherAdmins === 0) {
-        return res.status(400).json({
-          success: false,
-          error: 'Cannot suspend the last administrator'
-        });
+    // LAST-OWNER / LAST-ADMIN GUARD first: a refusal must happen before any
+    // platform is touched (lib/account-guard.ts; owners count as administrators).
+    if (status !== 'active') {
+      const d = await checkTarget(req.user!.userId, userId, { removesAccess: true });
+      if (!d.ok) {
+        return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
       }
     }
 
@@ -3255,7 +3249,7 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
  * PATCH /api/organization/users/:userId/restore
  * Restore a soft-deleted user
  */
-router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.patch('/users/:userId/restore', requirePermission('people:delete'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3268,13 +3262,6 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
       });
     }
 
-    // Check if requesting user is admin
-    if (!isAdminRole(req.user?.role)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Only administrators can restore users'
-      });
-    }
 
     // Check if user exists and is deleted
     const userResult = await db.query(
@@ -3506,7 +3493,7 @@ router.patch('/users/:userId/restore', authenticateToken, requireAdmin, async (r
  * POST /api/organization/users/:userId/reset-password
  * Send password reset email to user
  */
-router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/users/:userId/reset-password', requirePermission('passwords:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3519,13 +3506,6 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
       });
     }
 
-    // Check if requesting user is admin
-    if (!isAdminRole(req.user?.role)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Only administrators can trigger password resets'
-      });
-    }
 
     // Get user details
     const userResult = await db.query(
@@ -3615,7 +3595,7 @@ router.post('/users/:userId/reset-password', authenticateToken, requireAdmin, as
  * GET /api/organization/users/:userId/activity
  * Get activity log for a specific user
  */
-router.get('/users/:userId/activity', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId/activity', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const limit = parseInt(req.query.limit as string) || 50;
@@ -3691,7 +3671,7 @@ router.get('/users/:userId/activity', requireAdmin, authenticateToken, async (re
  * GET /api/organization/users/:userId/groups
  * Get groups for a specific user (both access groups and GW groups)
  */
-router.get('/users/:userId/groups', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/users/:userId/groups', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3751,7 +3731,7 @@ router.get('/users/:userId/groups', requireAdmin, authenticateToken, async (req:
 });
 
 // Get organization statistics (Platform-specific)
-router.get('/stats', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/stats', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user or query parameter (fallback to database)
     let organizationId = req.user?.organizationId || req.query.organizationId;
@@ -3788,7 +3768,7 @@ router.get('/stats', requireAdmin, authenticateToken, async (req: Request, res: 
 });
 
 // Get all administrators for the organization
-router.get('/admins', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/admins', requirePermission('roles:read'), async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user
     let organizationId = req.user?.organizationId;
@@ -3834,7 +3814,7 @@ router.get('/admins', requireAdmin, authenticateToken, async (req: Request, res:
 // SECURITY: this is the ONLY way to become admin after the one-time bootstrap
 // (POST /organization/setup). It is a separate, existing-admin-performed,
 // AUDITED elevation — account creation routes never set a privileged role.
-router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3848,12 +3828,16 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
       }
     }
 
-    // Check if requesting user is admin
-    if (!isAdminRole(req.user?.role)) {
+    // Only an owner or admin grants a role (core refuses anyone else too).
+    if (!sessionHolds(req.user, 'admin:full')) {
       return res.status(403).json({
         success: false,
         error: 'Only administrators can promote users'
       });
+    }
+    // Nobody grants themselves a role (core refuses it too).
+    if (userId === req.user?.userId) {
+      return res.status(400).json({ success: false, error: 'You cannot change your own role' });
     }
 
     // Update user role to admin (deleted accounts can never be elevated).
@@ -3939,8 +3923,79 @@ router.post('/admins/promote/:userId', authenticateToken, requireAdmin, async (r
   }
 });
 
+/**
+ * PUT /organization/users/:userId/role  { role: member | reader | technician | admin | owner }
+ *
+ * Gives the person's account one built-in role (every account also keeps
+ * member). Only an owner or admin grants (core); only an owner grants or
+ * removes owner; nobody changes their own role; the last owner and the last
+ * administrator keep their access.
+ */
+router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+  const { userId } = req.params;
+  const role = String(req.body?.role ?? '');
+  if (!GRANTABLE_BUILT_IN_ROLES.includes(role as BuiltInRoleName)) {
+    return res.status(400).json({ success: false, error: `role must be one of: ${GRANTABLE_BUILT_IN_ROLES.join(', ')}` });
+  }
+  if (userId === req.user?.userId) {
+    return res.status(400).json({ success: false, error: 'You cannot change your own role' });
+  }
+  // Only an owner or admin grants a role (core refuses anyone else too).
+  if (!sessionHolds(req.user, 'admin:full')) {
+    return res.status(403).json({ success: false, error: 'Only an owner or administrator can grant roles' });
+  }
+  try {
+    const target = await db.query(
+      `SELECT account_id, email, role, role_names FROM person_directory
+        WHERE id = $1 AND organization_id = $2 AND status IS DISTINCT FROM 'deleted'`,
+      [userId, req.user!.organizationId]
+    );
+    const row = target.rows[0];
+    if (!row) return res.status(404).json({ success: false, error: 'User not found' });
+    if (!row.account_id) {
+      return res.status(400).json({ success: false, error: 'This person has no Helios account, so cannot hold a role.' });
+    }
+    const before: string[] = Array.isArray(row.role_names) ? row.role_names : [];
+    // Taking owner or administrator away is refused for the last of either.
+    const losesAdmin = row.role === 'admin' && role !== 'admin' && role !== 'owner';
+    const losesOwner = before.includes('owner') && role !== 'owner';
+    if (losesAdmin || losesOwner) {
+      const d = await checkTarget(req.user!.userId, userId, { removesAccess: true });
+      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+    }
+    await db.inTransaction(async () => {
+      await setBuiltInRole(userId, role as BuiltInRoleName, req.user!.userId);
+      await securityAudit.logRequired({
+        action: AuditActions.ACCOUNT_ROLE_CHANGE,
+        actionCategory: 'admin',
+        actorId: req.user?.userId,
+        actorEmail: req.user?.email,
+        actorIp: req.ip || undefined,
+        actorUserAgent: req.get('User-Agent') || undefined,
+        targetType: 'user',
+        targetId: userId,
+        targetIdentifier: row.email,
+        organizationId: req.user!.organizationId,
+        outcome: 'success',
+        changesBefore: { roles: before },
+        changesAfter: { role },
+      });
+    });
+    forgetRequestAccess(userId);
+    const after = await db.query('SELECT id, email, first_name, last_name, role, role_names FROM person_directory WHERE id = $1', [userId]);
+    return res.json({ success: true, data: after.rows[0] });
+  } catch (error: any) {
+    // Core's grant rules (only an owner grants owner, the last owner stays).
+    if (error?.code === '42501') {
+      return res.status(403).json({ success: false, error: 'This role change is not allowed for you.' });
+    }
+    logger.error('Failed to change a role', safeErrorFields(error));
+    return res.status(500).json({ success: false, error: 'Failed to change the role' });
+  }
+});
+
 // Demote an admin to regular user
-router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTarget('userId', { removesAccess: true }), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 
@@ -3954,8 +4009,8 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
       }
     }
 
-    // Check if requesting user is admin
-    if (!isAdminRole(req.user?.role)) {
+    // Only an owner or admin removes a role (core refuses anyone else too).
+    if (!sessionHolds(req.user, 'admin:full')) {
       return res.status(403).json({
         success: false,
         error: 'Only administrators can demote users'
@@ -3970,16 +4025,8 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
       });
     }
 
-    // LAST-ADMIN GUARD: there must be at least one other ACTIVE admin left.
-    // (The previous count included deleted/inactive admins, which could let
-    // the last working admin be demoted — a lockout.)
-    const otherAdmins = await countOtherActiveAdmins(organizationId as string, userId);
-    if (otherAdmins === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot demote the last administrator'
-      });
-    }
+    // The last owner and the last administrator are kept by guardTarget
+    // (lib/account-guard.ts) on this route.
 
     // Update user role to user.
     // AUDIT: the role change and its audit row are one transaction. If the
@@ -4047,7 +4094,7 @@ router.post('/admins/demote/:userId', authenticateToken, requireAdmin, async (re
  * POST /api/organization/users/:userId/block
  * Block user account (security lockout while maintaining delegation capability)
  */
-router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/users/:userId/block', requirePermission('accounts:write'), guardTarget('userId', { removesAccess: true }), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const { reason, delegateTo, emailForwarding, dataTransfer } = req.body;
@@ -4057,10 +4104,6 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
       return res.status(401).json({ success: false, error: 'Organization ID not found' });
     }
 
-    // Check admin permissions
-    if (!isAdminRole(req.user?.role)) {
-      return res.status(403).json({ success: false, error: 'Admin access required' });
-    }
 
     // Get user details
     const userResult = await db.query(
@@ -4074,17 +4117,8 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
 
     const user = userResult.rows[0];
 
-    // LAST-ADMIN GUARD: blocking the final remaining admin would lock out
-    // administration — refuse before any side effects.
-    if (PRIVILEGED_ROLES.includes(user.role)) {
-      const otherAdmins = await countOtherActiveAdmins(organizationId, userId);
-      if (otherAdmins === 0) {
-        return res.status(400).json({
-          success: false,
-          error: 'Cannot block the last administrator'
-        });
-      }
-    }
+    // The last owner and the last administrator are kept by guardTarget
+    // (lib/account-guard.ts) on this route.
 
     if (!user.google_workspace_id) {
       return res.status(400).json({
@@ -4359,7 +4393,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
  *       404:
  *         description: User not found
  */
-router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/users/:userId/transfer', requirePermission('data_transfers:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const { toUserId, applications } = req.body;
@@ -4369,10 +4403,6 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
       return res.status(401).json({ success: false, error: 'Organization ID not found' });
     }
 
-    // Check admin permissions
-    if (!isAdminRole(req.user?.role)) {
-      return res.status(403).json({ success: false, error: 'Admin access required' });
-    }
 
     if (!toUserId || !applications || !Array.isArray(applications) || applications.length === 0) {
       return res.status(400).json({
@@ -4517,7 +4547,7 @@ router.post('/users/:userId/transfer', authenticateToken, requireAdmin, async (r
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.post('/users/:userId/reassign-reports', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/users/:userId/reassign-reports', requirePermission('people:write'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const { mode, targetManagerId, assignments } = req.body;
@@ -4527,10 +4557,6 @@ router.post('/users/:userId/reassign-reports', authenticateToken, requireAdmin, 
       return res.status(401).json({ success: false, error: 'Organization ID not found' });
     }
 
-    // Check admin permissions
-    if (!isAdminRole(req.user?.role)) {
-      return res.status(403).json({ success: false, error: 'Admin access required' });
-    }
 
     // Validate inputs
     if (!mode || (mode !== 'all_to_one' && mode !== 'individual')) {
@@ -4552,6 +4578,19 @@ router.post('/users/:userId/reassign-reports', authenticateToken, requireAdmin, 
         success: false,
         error: 'assignments array is required for individual mode'
       });
+    }
+
+    // The target rule for each person whose manager changes.
+    const reports = await db.query(
+      'SELECT id FROM people WHERE reports_to_id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+      [userId, organizationId],
+    );
+    const moving: string[] = mode === 'all_to_one'
+      ? reports.rows.map((r: { id: string }) => r.id)
+      : (assignments as Array<{ reportId?: string }>).map((a) => String(a?.reportId ?? '')).filter(Boolean);
+    for (const reportId of moving) {
+      const d = await checkTarget(req.user!.userId, reportId);
+      if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
     }
 
     // Get current direct reports
@@ -4636,7 +4675,7 @@ router.post('/users/:userId/reassign-reports', authenticateToken, requireAdmin, 
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/users/:userId/email-settings', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const organizationId = req.user?.organizationId;
@@ -4752,7 +4791,7 @@ router.get('/users/:userId/email-settings', authenticateToken, requireAdmin, asy
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/users/:userId/email-settings', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const organizationId = req.user?.organizationId;
@@ -4920,7 +4959,6 @@ router.post('/users/:userId/email-settings', authenticateToken, requireAdmin, as
 async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organizationId: string; email: string } | null> {
   const organizationId = req.user?.organizationId;
   if (!organizationId) { res.status(401).json({ success: false, error: 'Organization ID not found' }); return null; }
-  if (!isAdminRole(req.user?.role)) { res.status(403).json({ success: false, error: 'Only administrators can manage licences' }); return null; }
   const { userId } = req.params;
   const r = await db.query(
     `SELECT email, google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2`,
@@ -4931,7 +4969,7 @@ async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organ
   return { organizationId, email: r.rows[0].email };
 }
 
-router.get('/users/:userId/google-license', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.get('/users/:userId/google-license', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
@@ -4944,7 +4982,7 @@ router.get('/users/:userId/google-license', authenticateToken, requireAdmin, asy
   }
 });
 
-router.put('/users/:userId/google-license', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.put('/users/:userId/google-license', requirePermission('platform_licenses:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
@@ -4971,7 +5009,7 @@ router.put('/users/:userId/google-license', authenticateToken, requireAdmin, asy
   }
 });
 
-router.delete('/users/:userId/google-license', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/users/:userId/google-license', requirePermission('platform_licenses:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
@@ -4998,7 +5036,7 @@ router.delete('/users/:userId/google-license', authenticateToken, requireAdmin, 
   }
 });
 
-router.get('/delegations', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.get('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
@@ -5026,12 +5064,18 @@ router.get('/delegations', authenticateToken, requireAdmin, async (req: Request,
 });
 
 /** POST /organization/delegations { mailbox, delegateEmail } — add a Gmail delegate. */
-router.post('/delegations', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { mailbox, delegateEmail } = req.body || {};
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
+    }
+    // The target rule applies to the mailbox's person (a mailbox with no
+    // person in Helios, such as a shared mailbox, is not protected here).
+    const mailboxCheck = await checkTarget(req.user!.userId, String(mailbox));
+    if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
+      return res.status(mailboxCheck.status ?? 403).json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error });
     }
     const result = await changeMailDelegation(req, 'add', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
@@ -5043,12 +5087,18 @@ router.post('/delegations', authenticateToken, requireAdmin, async (req: Request
 });
 
 /** DELETE /organization/delegations { mailbox, delegateEmail } — remove a Gmail delegate. */
-router.delete('/delegations', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { mailbox, delegateEmail } = req.body || {};
     if (!organizationId || !mailbox || !delegateEmail) {
       return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
+    }
+    // The target rule applies to the mailbox's person (a mailbox with no
+    // person in Helios, such as a shared mailbox, is not protected here).
+    const mailboxCheck = await checkTarget(req.user!.userId, String(mailbox));
+    if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
+      return res.status(mailboxCheck.status ?? 403).json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error });
     }
     const result = await changeMailDelegation(req, 'remove', mailbox, delegateEmail);
     if (!result.success) return res.status(400).json({ success: false, error: result.error });
@@ -5065,7 +5115,7 @@ router.delete('/delegations', authenticateToken, requireAdmin, async (req: Reque
  * null means "use the provider-reported total" (or, for Google whose total is
  * not reliably reported, means "not tracked"). Stored as a single JSON setting.
  */
-router.get('/license-limits', requireAdmin, authenticateToken, async (req: Request, res: Response) => {
+router.get('/license-limits', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
@@ -5087,7 +5137,7 @@ router.get('/license-limits', requireAdmin, authenticateToken, async (req: Reque
 /** PUT /organization/license-limits { google, microsoft } — set the per-platform
  * available-license counts. null/empty clears a platform (falls back to provider
  * total). This is display-only guidance and NEVER enforces a hard cap. */
-router.put('/license-limits', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.put('/license-limits', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });

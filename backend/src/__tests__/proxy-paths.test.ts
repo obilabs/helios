@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
-import { directResourceKey, isDeletedListing } from '../middleware/proxy-paths.js';
+import { directResourceKey, isDeletedListing, proxyPathTarget } from '../middleware/proxy-paths.js';
 
 describe('directResourceKey', () => {
   it('decodes an address that arrives URL-encoded', () => {
@@ -40,5 +40,30 @@ describe('isDeletedListing', () => {
     expect(isDeletedListing({})).toBe(false);
     expect(isDeletedListing({ deletionTime: null })).toBe(false);
     expect(isDeletedListing(undefined)).toBe(false);
+  });
+});
+
+describe('proxyPathTarget', () => {
+  it('a change to a Google user, under the user, names the user', () => {
+    expect(proxyPathTarget('google', 'PUT', 'admin/directory/v1/users/ana%40example.com')).toBe('ana@example.com');
+    expect(proxyPathTarget('google', 'POST', 'admin/directory/v1/users/ana@example.com/makeAdmin')).toBe('ana@example.com');
+    expect(proxyPathTarget('google', 'DELETE', 'admin/directory/v1/users/113423699759092746019/aliases/a@x.com')).toBe('113423699759092746019');
+  });
+
+  it('a read of the directory and a new user name nobody', () => {
+    expect(proxyPathTarget('google', 'GET', 'admin/directory/v1/users/ana@example.com')).toBeNull();
+    expect(proxyPathTarget('google', 'POST', 'admin/directory/v1/users')).toBeNull();
+  });
+
+  it('a Gmail path names its user, read or change, except "me"', () => {
+    expect(proxyPathTarget('google', 'GET', 'gmail/v1/users/ana@example.com/settings/forwardingAddresses')).toBe('ana@example.com');
+    expect(proxyPathTarget('google', 'PUT', 'gmail/v1/users/me/settings/vacation')).toBeNull();
+  });
+
+  it('a change to a Microsoft 365 user names the user', () => {
+    expect(proxyPathTarget('microsoft', 'PATCH', 'v1.0/users/ana@example.com')).toBe('ana@example.com');
+    expect(proxyPathTarget('microsoft', 'POST', 'beta/users/0f1e/assignLicense')).toBe('0f1e');
+    expect(proxyPathTarget('microsoft', 'GET', 'v1.0/users/ana@example.com')).toBeNull();
+    expect(proxyPathTarget('microsoft', 'PATCH', 'v1.0/me')).toBeNull();
   });
 });

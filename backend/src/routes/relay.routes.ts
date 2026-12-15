@@ -23,11 +23,12 @@
  * This file surfaces the global flag (read + toggle) and the resulting state
  * alongside the org config so the whole thing is operable from one panel.
  *
- * Every route is admin-guarded (requireAuth + requireAdmin) and strictly scoped
+ * Every route needs admin:full (requirePermission) and is strictly scoped
  * to the caller's own organization.
  */
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 import {
   loadRelayConfig,
   setRelayConfig,
@@ -106,7 +107,7 @@ function relayConfigBody(config: RelayConfig, featureFlagEnabled: boolean) {
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
-router.get('/config', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.get('/config', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -141,7 +142,7 @@ router.get('/config', requireAuth, requireAdmin, async (req: Request, res: Respo
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
-router.put('/config', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.put('/config', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -200,7 +201,7 @@ router.put('/config', requireAuth, requireAdmin, async (req: Request, res: Respo
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
-router.get('/rules', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.get('/rules', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -231,7 +232,7 @@ router.get('/rules', requireAuth, requireAdmin, async (req: Request, res: Respon
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
-router.post('/rules', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/rules', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -332,7 +333,7 @@ router.post('/rules', requireAuth, requireAdmin, async (req: Request, res: Respo
  *       403: { $ref: '#/components/responses/Forbidden' }
  *       404: { $ref: '#/components/responses/NotFound' }
  */
-router.delete('/rules/:id', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/rules/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

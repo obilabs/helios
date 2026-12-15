@@ -1,3 +1,4 @@
+import { checkTarget } from '../lib/account-guard.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
@@ -172,7 +173,8 @@ export class BulkOperationsService {
             const result = await this.processItem(
               operation.operationType,
               item,
-              operation.organizationId
+              operation.organizationId,
+              operation.createdBy || null
             );
 
             results.push({
@@ -350,28 +352,39 @@ export class BulkOperationsService {
   private async processItem(
     operationType: string,
     item: any,
-    organizationId: string
+    organizationId: string,
+    actor: string | null
   ): Promise<any> {
     switch (operationType) {
       case 'user_update':
-        return await this.updateUser(item, organizationId);
+        return await this.updateUser(item, organizationId, true, actor);
       case 'user_create':
         return await this.createUser(item, organizationId);
       case 'user_suspend':
-        return await this.suspendUser(item, organizationId);
+        return await this.suspendUser(item, organizationId, true, actor);
       case 'group_membership_add':
-        return await this.addGroupMember(item, organizationId);
+        return await this.addGroupMember(item, organizationId, actor);
       case 'group_membership_remove':
-        return await this.removeGroupMember(item, organizationId);
+        return await this.removeGroupMember(item, organizationId, actor);
       default:
         throw new Error(`Unsupported operation type: ${operationType}`);
     }
   }
 
   /**
+   * The target rule for one row (lib/account-guard.ts), as the person who
+   * started the operation. A row with no one to act as is refused.
+   */
+  private async assertRowTarget(actor: string | null, personId: string, label: string, removesAccess: boolean): Promise<void> {
+    if (!actor) throw new Error(`${label}: no one to act as`);
+    const d = await checkTarget(actor, personId, { removesAccess });
+    if (!d.ok) throw new Error(`${label}: ${d.error}`);
+  }
+
+  /**
    * Update a user
    */
-  private async updateUser(item: any, organizationId: string, pushToGoogle = true): Promise<any> {
+  private async updateUser(item: any, organizationId: string, pushToGoogle = true, actor: string | null = null): Promise<any> {
     const fields: PersonFields = {};
     if (item.firstName) fields.first_name = item.firstName;
     if (item.lastName) fields.last_name = item.lastName;
@@ -384,6 +397,7 @@ export class BulkOperationsService {
     }
 
     const person = await this.findPerson(organizationId, item.email);
+    await this.assertRowTarget(actor, person.id, item.email, false);
 
     // A linked account is changed in Google Workspace first. If Google refuses,
     // nothing is changed in Helios either, so the two never disagree silently.
@@ -457,8 +471,8 @@ export class BulkOperationsService {
         'Create the user as a regular account, then promote via the admin elevation route.'
       );
     }
-    if (!['manager', 'user'].includes(requestedRole)) {
-      throw new Error(`Invalid role '${requestedRole}' for '${item.email}'. Must be manager or user.`);
+    if (!['user', 'member'].includes(requestedRole)) {
+      throw new Error(`Invalid role '${requestedRole}' for '${item.email}'. A new person starts as a member.`);
     }
 
     const userType = item.userType || 'staff';
@@ -480,26 +494,11 @@ export class BulkOperationsService {
   /**
    * Suspend a user
    */
-  private async suspendUser(item: any, organizationId: string, pushToGoogle = true): Promise<any> {
+  private async suspendUser(item: any, organizationId: string, pushToGoogle = true, actor: string | null = null): Promise<any> {
     const target = await this.findPerson(organizationId, item.email);
-
-    // LAST-ADMIN GUARD: refuse to suspend the final remaining active admin —
-    // the system must never lock out administration.
-    if (target.role === 'admin') {
-      const otherAdmins = await db.query(
-        `SELECT COUNT(*) as count
-         FROM person_directory
-         WHERE organization_id = $1
-           AND role = 'admin'
-           AND is_active = true
-           AND status <> 'deleted'
-           AND id != $2`,
-        [organizationId, target.id]
-      );
-      if (parseInt(otherAdmins.rows[0].count, 10) === 0) {
-        throw new Error(`Cannot suspend the last administrator: ${item.email}`);
-      }
-    }
+    // The target rule: owners and administrators are protected, and the last
+    // owner and administrator keep their access (lib/account-guard.ts).
+    await this.assertRowTarget(actor, target.id, item.email, true);
 
     // Google Workspace first for a linked account: a user shown as suspended in
     // Helios must not still be able to sign in to Google.
@@ -582,8 +581,9 @@ export class BulkOperationsService {
    * Add a person to a group. A Google Workspace group is changed in Google
    * first; if Google refuses, the row fails and Helios is not changed.
    */
-  private async addGroupMember(item: any, organizationId: string): Promise<any> {
+  private async addGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
+    await this.assertRowTarget(actor, user.id, user.email, false);
     const memberType = item.memberType || item.role || 'member';
 
     let googleWorkspace = 'not linked';
@@ -610,8 +610,9 @@ export class BulkOperationsService {
    * Remove a person from a group. A Google Workspace group is changed in
    * Google first; if Google refuses, the row fails and Helios is not changed.
    */
-  private async removeGroupMember(item: any, organizationId: string): Promise<any> {
+  private async removeGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
+    await this.assertRowTarget(actor, user.id, user.email, false);
 
     const member = await db.query(
       `SELECT id FROM access_group_members
@@ -938,7 +939,7 @@ export class BulkOperationsService {
 
     for (let i = 0; i < items.length; i++) {
       try {
-        const result = await this.updateUser(items[i], organizationId, false);
+        const result = await this.updateUser(items[i], organizationId, false, createdBy);
         localResults.push({ item: items[i], success: true, result });
         successCount++;
       } catch (error: any) {
@@ -1018,7 +1019,7 @@ export class BulkOperationsService {
 
     for (let i = 0; i < userEmails.length; i++) {
       try {
-        const result = await this.suspendUser({ email: userEmails[i] }, organizationId, false);
+        const result = await this.suspendUser({ email: userEmails[i] }, organizationId, false, createdBy);
         localResults.push({ email: userEmails[i], success: true, result });
         successCount++;
       } catch (error: any) {

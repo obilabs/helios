@@ -1,5 +1,6 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router } from 'express';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { driveSharingAuditService, type RiskLevel, type ExternalShare, type RevokeActor } from '../services/drive-sharing-audit.service.js';
 import { logger } from '../utils/logger.js';
 import { randomUUID } from 'crypto';
@@ -18,7 +19,6 @@ function revokeActor(req: Request): RevokeActor {
 
 // All routes require authentication and admin role
 router.use(authenticateToken);
-router.use(requireAdmin);
 
 /**
  * @openapi
@@ -70,7 +70,7 @@ router.use(requireAdmin);
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/scan', async (req, res) => {
+router.post('/scan', requirePermission('security:write'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const { folderId, sharedDriveId, maxFiles } = req.body;
@@ -134,7 +134,7 @@ router.post('/scan', async (req, res) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/summary', async (req, res) => {
+router.get('/summary', requirePermission('security:read'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -203,7 +203,7 @@ router.get('/summary', async (req, res) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/risk/:level', async (req, res) => {
+router.get('/risk/:level', requirePermission('security:read'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const level = req.params.level as RiskLevel;
@@ -272,7 +272,7 @@ router.get('/risk/:level', async (req, res) => {
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/file/:fileId', async (req, res) => {
+router.get('/file/:fileId', requirePermission('security:read'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const { fileId } = req.params;
@@ -340,7 +340,7 @@ router.get('/file/:fileId', async (req, res) => {
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  */
-router.post('/revoke', async (req, res) => {
+router.post('/revoke', requirePermission('security:write'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const { fileId, permissionId, ownerEmail } = req.body;
@@ -436,7 +436,7 @@ router.post('/revoke', async (req, res) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/bulk-revoke', async (req, res) => {
+router.post('/bulk-revoke', requirePermission('security:write'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const { shares } = req.body;
@@ -521,7 +521,7 @@ router.post('/bulk-revoke', async (req, res) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/export', async (req, res) => {
+router.post('/export', requirePermission('security:read'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
     const { riskLevel, maxFiles } = req.body;

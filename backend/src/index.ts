@@ -45,7 +45,6 @@ import signaturesRoutes from './routes/signatures.routes.js';
 import signatureAssignmentsRoutes from './routes/signature-assignments.routes.js';
 import signatureSyncRoutes from './routes/signature-sync.routes.js';
 import signatureCampaignsRoutes from './routes/signature-campaigns.routes.js';
-import signaturePermissionsRoutes from './routes/signature-permissions.routes.js';
 import customFieldsRoutes from './routes/custom-fields.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import departmentsRoutes from './routes/departments.routes.js';
@@ -693,7 +692,6 @@ apiRouter.use('/email-security', emailSecurityRoutes);
 apiRouter.use('/signatures/v2/assignments', signatureAssignmentsRoutes);
 apiRouter.use('/signatures/sync', signatureSyncRoutes);
 apiRouter.use('/signatures/campaigns', signatureCampaignsRoutes);
-apiRouter.use('/signatures/permissions', signaturePermissionsRoutes);
 apiRouter.use('/signatures', signaturesRoutes);
 
 // Authentication & User
@@ -843,6 +841,10 @@ async function startServer(): Promise<void> {
     // (backend/database/init.sql) on a fresh database, then any newer
     // migration. A failure aborts start-up rather than serve a drifted schema.
     await prepareSchema();
+
+    // Built-in roles hold the permissions lib/roles.ts gives them (idempotent).
+    const { syncBuiltInRolesAtStartup } = await import('./lib/role-store.js');
+    await syncBuiltInRolesAtStartup();
 
     // Sign in with Google: pick up a client saved in Settings (D-084).
     try {

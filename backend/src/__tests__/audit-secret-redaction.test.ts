@@ -22,10 +22,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({ logger: mockLogger }));
 
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'admin-1', email: 'admin@corp.test', role: 'admin', organizationId: 'org-1' };
+    req.user = { userId: 'admin-1', email: 'admin@corp.test', role: 'admin', permissions: ['admin:full'], organizationId: 'org-1' };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 
 jest.unstable_mockModule('../lib/audit-chain.js', () => ({ verifyAuditChain: jest.fn() }));
