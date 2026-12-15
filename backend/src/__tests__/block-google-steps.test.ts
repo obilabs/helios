@@ -147,8 +147,8 @@ describe('POST /organization/users/:id/block', () => {
     failing = [{ method: 'POST', endsWith: '/signOut', status: 500 }];
     await block();
     // A block is a suspension of the Helios account, with the reason kept on it.
-    const suspend = mockQuery.mock.calls.find(([text]) => String(text).includes("UPDATE accounts SET status = 'suspended'"));
-    expect(suspend?.[1]).toEqual(['u-1', 'admin-1', 'test']);
+    const suspend = mockQuery.mock.calls.find(([text]) => String(text).includes('helios_suspend_account'));
+    expect(suspend?.[1]).toEqual(['u-1', 'blocked', 'test', 'admin-1']);
     expect(mockQuery.mock.calls.some(([text]) => String(text).includes('core_end_sessions'))).toBe(true);
   });
 });

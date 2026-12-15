@@ -816,7 +816,7 @@ describe('ScheduledActionService', () => {
         });
 
         // Mock the account suspension, then ending its sessions
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+        mockQuery.mockResolvedValueOnce({ rows: [{ done: true }], rowCount: 1 });
         mockQuery.mockResolvedValueOnce({ rows: [] });
 
         // Mock updateStatus (completed)
@@ -826,8 +826,8 @@ describe('ScheduledActionService', () => {
 
         expect(result.succeeded).toBe(1);
         expect(mockQuery).toHaveBeenCalledWith(
-          expect.stringContaining("UPDATE accounts SET status = 'suspended'"),
-          ['user-to-suspend', null, 'scheduled_suspension']
+          expect.stringContaining('helios_suspend_account'),
+          ['user-to-suspend', 'deactivated', 'scheduled_suspension', null]
         );
         expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), ['user-to-suspend']);
         expect(mockLogSuccess).toHaveBeenCalledWith(
@@ -875,7 +875,7 @@ describe('ScheduledActionService', () => {
       });
 
       // Mock the account suspension, then ending its sessions
-      mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+      mockQuery.mockResolvedValueOnce({ rows: [{ done: true }], rowCount: 1 });
       mockQuery.mockResolvedValueOnce({ rows: [] });
 
       // Mock updateStatus (completed)

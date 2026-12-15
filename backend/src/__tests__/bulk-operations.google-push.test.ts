@@ -85,7 +85,7 @@ describe('bulk operations and Google Workspace', () => {
   it('suspend: removes the sessions of the person it suspends', async () => {
     linked(null);
     await run('user_suspend', { email: 'a@corp.test' });
-    expect(query).toHaveBeenCalledWith(expect.stringContaining("UPDATE accounts SET status = 'suspended'"), ['u1', null, 'bulk_suspension']);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('helios_suspend_account'), ['u1', 'deactivated', 'bulk_suspension', null]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), ['u1']);
   });
 
@@ -93,7 +93,7 @@ describe('bulk operations and Google Workspace', () => {
     linked('g-123');
     suspendUser.mockResolvedValue({ success: false, error: 'Not Authorized' });
     await expect(run('user_suspend', { email: 'a@corp.test' })).rejects.toThrow(/refused to suspend.*Nothing was changed/);
-    expect(wrote("status = 'suspended'")).toBe(false);
+    expect(wrote('helios_suspend_account')).toBe(false);
     expect(wrote('core_end_sessions')).toBe(false);
   });
 });

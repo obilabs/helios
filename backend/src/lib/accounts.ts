@@ -175,7 +175,7 @@ export async function suspendAccount(
   cause: SuspensionCause = 'deactivated', q: Queryable = db,
 ): Promise<boolean> {
   const r = await q.query('SELECT helios_suspend_account($1, $2, $3, $4) AS done', [accountId, cause, reason, by]);
-  return r.rows[0]?.done === true;
+  return r?.rows?.[0]?.done === true;
 }
 
 /**
@@ -188,7 +188,7 @@ export async function reinstateAccount(
   accountId: string, options: { unblock?: boolean } = {}, q: Queryable = db,
 ): Promise<boolean> {
   const r = await q.query('SELECT helios_reinstate_account($1, $2) AS active', [accountId, options.unblock === true]);
-  return r.rows[0]?.active === true;
+  return r?.rows?.[0]?.active === true;
 }
 
 /** True when the account is blocked (lifted only by an explicit unblock). */
@@ -197,7 +197,7 @@ export async function isBlocked(accountId: string, q: Queryable = db): Promise<b
     `SELECT 1 FROM helios_account_suspensions WHERE account_id = $1 AND cause = 'blocked'`,
     [accountId],
   );
-  return (r.rowCount ?? r.rows.length) > 0;
+  return (r?.rows?.length ?? 0) > 0;
 }
 
 /** Activates an invited account (the person set their password). */

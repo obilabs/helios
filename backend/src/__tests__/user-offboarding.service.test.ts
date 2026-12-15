@@ -787,8 +787,8 @@ describe('UserOffboardingService', () => {
         });
         // The person is signed out of Helios as well: their sessions are removed.
         expect(mockQuery).toHaveBeenCalledWith(
-          expect.stringContaining("UPDATE accounts SET status = 'suspended'"),
-          [config.userId, null, 'offboarding']
+          expect.stringContaining('helios_suspend_account'),
+          [config.userId, 'deactivated', 'offboarding', null]
         );
         expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), [config.userId]);
         // A suspension does not cancel setup links; the link itself is refused while suspended.
