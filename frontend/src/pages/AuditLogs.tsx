@@ -1,15 +1,17 @@
 import React, { useState, useMemo } from 'react';
-import { Activity, Clock, Search, Download, Filter, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, AlertTriangle, User, Building2, Ticket, Loader2 } from 'lucide-react';
+import { Activity, Clock, Search, Download, Filter, ChevronLeft, ChevronRight, CheckCircle, XCircle, AlertCircle, AlertTriangle, User, Building2, Ticket, Loader2, Flag } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable, createColumnHelper } from '../components/ui/DataTable';
 import { useAuditLogs, useAuditLogActions } from '../hooks/queries/useAuditLogs';
 import { auditLogsService } from '../services';
-import type { AuditLog, ActorType, ActionResult, AuditLogFilters } from '../services';
+import type { AuditLog, ActorType, ActionResult, AuditLogFilters, AuditReview } from '../services';
+import { usePermissions } from '../contexts/PermissionsContext';
 import { auditResultBadge } from '../lib/auditResult';
 import './AuditLogs.css';
 
 const columnHelper = createColumnHelper<AuditLog>();
 
-const RESULT_ICONS = { success: CheckCircle, failure: XCircle, denied: AlertCircle, partial: AlertTriangle };
+const RESULT_ICONS = { success: CheckCircle, failure: XCircle, blocked: AlertCircle, partial: AlertTriangle };
 const getResultBadge = (result: ActionResult | undefined) => {
   const badge = auditResultBadge(result);
   return { icon: RESULT_ICONS[badge.kind], label: badge.label, className: badge.className };
@@ -25,7 +27,11 @@ const AuditLogs: React.FC = () => {
   const [exportError, setExportError] = useState<string | null>(null);
   // New filters for actor attribution
   const [actorTypeFilter, setActorTypeFilter] = useState<ActorType | ''>('');
-  const [vendorNameFilter, setVendorNameFilter] = useState('');
+  const [providerNameFilter, setProviderNameFilter] = useState('');
+  const [reviewFilter, setReviewFilter] = useState<'' | 'open' | 'reviewed'>('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const { can } = usePermissions();
+  const queryClient = useQueryClient();
   const [technicianFilter, setTechnicianFilter] = useState('');
   const [ticketReferenceFilter, setTicketReferenceFilter] = useState('');
   const [resultFilter, setResultFilter] = useState<ActionResult | ''>('');
@@ -40,12 +46,13 @@ const AuditLogs: React.FC = () => {
     if (endDate) params.endDate = endDate;
     if (searchTerm) params.search = searchTerm;
     if (actorTypeFilter) params.actorType = actorTypeFilter;
-    if (vendorNameFilter) params.vendorName = vendorNameFilter;
+    if (providerNameFilter) params.providerName = providerNameFilter;
     if (technicianFilter) params.technician = technicianFilter;
     if (ticketReferenceFilter) params.ticketReference = ticketReferenceFilter;
-    if (resultFilter) params.result = resultFilter;
+    if (resultFilter) params.outcome = resultFilter;
+    if (reviewFilter) params.review = reviewFilter;
     return params;
-  }, [actionFilter, startDate, endDate, searchTerm, actorTypeFilter, vendorNameFilter, technicianFilter, ticketReferenceFilter, resultFilter]);
+  }, [actionFilter, startDate, endDate, searchTerm, actorTypeFilter, providerNameFilter, technicianFilter, ticketReferenceFilter, resultFilter, reviewFilter]);
 
   // TanStack Query hooks
   const { data, isLoading, error } = useAuditLogs({
@@ -58,6 +65,30 @@ const AuditLogs: React.FC = () => {
 
   const logs = data?.data ?? [];
   const hasMore = data?.hasMore ?? false;
+
+  // Review state lives beside the log (the entries never change).
+  const logIds = logs.map((log) => log.id);
+  const { data: reviewRows = [] } = useQuery({
+    queryKey: ['auditLogs', 'reviews', logIds],
+    queryFn: () => auditLogsService.getReviews(logIds),
+    enabled: logIds.length > 0,
+  });
+  const reviews = useMemo(() => {
+    const byId = new Map<string, AuditReview>();
+    for (const r of reviewRows) byId.set(r.audit_log_id, r);
+    return byId;
+  }, [reviewRows]);
+  const canReview = can(['audit:read', 'security:write']);
+
+  const markReviewed = async (id: string) => {
+    try {
+      setReviewError(null);
+      await auditLogsService.review(id, { reviewed: true });
+      await queryClient.invalidateQueries({ queryKey: ['auditLogs'] });
+    } catch (err: any) {
+      setReviewError(err.message || 'Failed to save the review');
+    }
+  };
 
   const handleSearch = () => {
     setSearchTerm(pendingSearch);
@@ -96,25 +127,19 @@ const AuditLogs: React.FC = () => {
     return 'action-default';
   };
 
-  const getActorName = (log: AuditLog) => {
-    if (log.actor_first_name && log.actor_last_name) {
-      return `${log.actor_first_name} ${log.actor_last_name}`;
-    }
-    return log.actor_email || 'System';
-  };
-
   const getActorTypeBadge = (type: ActorType | undefined) => {
     switch (type) {
-      case 'vendor':
-        return { label: 'Vendor', className: 'actor-type-vendor' };
-      case 'service':
-        return { label: 'Service', className: 'actor-type-service' };
-      case 'internal':
+      case 'provider':
+        return { label: 'Provider', className: 'actor-type-vendor' };
+      case 'api_key':
+        return { label: 'API key', className: 'actor-type-service' };
+      case 'system':
+        return { label: 'System', className: 'actor-type-service' };
+      case 'account':
       default:
-        return { label: 'Internal', className: 'actor-type-internal' };
+        return { label: 'Person', className: 'actor-type-internal' };
     }
   };
-
 
   // Define columns using TanStack Table
   const columns = useMemo(() => [
@@ -131,19 +156,13 @@ const AuditLogs: React.FC = () => {
       cell: ({ row }) => {
         const log = row.original;
         const actorTypeBadge = getActorTypeBadge(log.actor_type);
-        const actorName = log.actor_type === 'vendor' && log.vendor_technician_name
-          ? log.vendor_technician_name
-          : getActorName(log);
-        const actorEmail = log.actor_type === 'vendor' && log.vendor_technician_email
-          ? log.vendor_technician_email
-          : log.actor_email;
+        const audit = log.changes_after?._audit as Record<string, unknown> | undefined;
         const actorTooltip = [
-          actorEmail,
-          log.vendor_name && `Vendor: ${log.vendor_name}`,
-          log.ticket_reference && `Ticket: ${log.ticket_reference}`,
-          log.service_name && `Service: ${log.service_name}`,
-          log.api_key_name && `API Key: ${log.api_key_name}`
+          log.actor_email,
+          log.provider_name && `Provider: ${log.provider_name}`,
+          typeof audit?.ticket_reference === 'string' && `Ticket: ${audit.ticket_reference}`,
         ].filter(Boolean).join('\n');
+        const actorName = log.actor_name;
 
         return (
           <div className="actor-cell" title={actorTooltip || undefined}>
@@ -168,7 +187,7 @@ const AuditLogs: React.FC = () => {
       },
       size: 150,
     }),
-    columnHelper.accessor('result', {
+    columnHelper.accessor('outcome', {
       header: 'Result',
       cell: ({ getValue }) => {
         const resultBadge = getResultBadge(getValue());
@@ -187,20 +206,52 @@ const AuditLogs: React.FC = () => {
       header: 'Resource',
       cell: ({ row }) => {
         const log = row.original;
-        return log.resource_type ? (
-          <span className="resource-text">
-            {log.resource_type}{log.resource_id && ` #${log.resource_id}`}
+        return log.target_type ? (
+          <span className="resource-text" title={log.target_id || undefined}>
+            {log.target_type}{log.target_name && `: ${log.target_name}`}
           </span>
         ) : '-';
       },
       size: 150,
     }),
-    columnHelper.accessor('ip_address', {
+    columnHelper.accessor('actor_ip', {
       header: 'IP Address',
       cell: ({ getValue }) => getValue() || '-',
       size: 120,
     }),
-  ], []);
+    columnHelper.display({
+      id: 'review',
+      header: 'Review',
+      cell: ({ row }) => {
+        const review = reviews.get(row.original.id);
+        if (review?.reviewed_at) {
+          return (
+            <span className="result-badge result-success" title={review.reviewed_by_name ? `Reviewed by ${review.reviewed_by_name}` : undefined}>
+              <CheckCircle size={12} />
+              Reviewed
+            </span>
+          );
+        }
+        if (review?.flagged) {
+          return (
+            <span className="review-cell">
+              <span className="result-badge result-partial">
+                <Flag size={12} />
+                Flagged
+              </span>
+              {canReview && (
+                <button type="button" className="pagination-button" onClick={() => markReviewed(row.original.id)}>
+                  Mark reviewed
+                </button>
+              )}
+            </span>
+          );
+        }
+        return '-';
+      },
+      size: 170,
+    }),
+  ], [reviews, canReview]);
 
   return (
     <div className="audit-logs-page">
@@ -224,7 +275,7 @@ const AuditLogs: React.FC = () => {
           <Search size={16} className="search-icon" />
           <input
             type="text"
-            placeholder="Search descriptions or metadata..."
+            placeholder="Search actions, targets, people or changes..."
             value={pendingSearch}
             onChange={(e) => setPendingSearch(e.target.value)}
             onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
@@ -272,9 +323,10 @@ const AuditLogs: React.FC = () => {
               className="filter-select"
             >
               <option value="">All Sources</option>
-              <option value="internal">Internal Users</option>
-              <option value="service">API / Services</option>
-              <option value="vendor">Vendors</option>
+              <option value="account">People</option>
+              <option value="api_key">API keys</option>
+              <option value="provider">Providers</option>
+              <option value="system">System</option>
             </select>
           </div>
 
@@ -295,7 +347,26 @@ const AuditLogs: React.FC = () => {
               <option value="success">Success</option>
               <option value="partial">Partial</option>
               <option value="failure">Failure</option>
-              <option value="denied">Denied</option>
+              <option value="blocked">Blocked</option>
+            </select>
+          </div>
+
+          <div className="filter-group">
+            <label>
+              <Flag size={14} />
+              Review
+            </label>
+            <select
+              value={reviewFilter}
+              onChange={(e) => {
+                setReviewFilter(e.target.value as '' | 'open' | 'reviewed');
+                setCurrentPage(1);
+              }}
+              className="filter-select"
+            >
+              <option value="">All Entries</option>
+              <option value="open">Flagged, not reviewed</option>
+              <option value="reviewed">Reviewed</option>
             </select>
           </div>
 
@@ -332,20 +403,20 @@ const AuditLogs: React.FC = () => {
           </div>
         </div>
 
-        {/* Vendor-specific filters - shown only when Vendor actor type is selected */}
-        {actorTypeFilter === 'vendor' && (
+        {/* Provider filters - shown only when Providers is selected */}
+        {actorTypeFilter === 'provider' && (
           <div className="filters-row vendor-filters">
             <div className="filter-group">
               <label>
                 <Building2 size={14} />
-                Vendor Name
+                Provider
               </label>
               <input
                 type="text"
-                placeholder="Filter by vendor..."
-                value={vendorNameFilter}
+                placeholder="Filter by provider..."
+                value={providerNameFilter}
                 onChange={(e) => {
-                  setVendorNameFilter(e.target.value);
+                  setProviderNameFilter(e.target.value);
                   setCurrentPage(1);
                 }}
                 className="filter-input"
@@ -389,10 +460,10 @@ const AuditLogs: React.FC = () => {
         )}
       </div>
 
-      {(error || exportError) && (
+      {(error || exportError || reviewError) && (
         <div className="error-banner">
           <Activity size={16} />
-          {(error as Error)?.message || exportError}
+          {(error as Error)?.message || exportError || reviewError}
         </div>
       )}
 

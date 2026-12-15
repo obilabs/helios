@@ -1,35 +1,46 @@
 import { apiPath, authFetch } from '../config/api';
 
-export type ActorType = 'internal' | 'service' | 'vendor';
-export type ActionResult = 'success' | 'failure' | 'denied' | 'partial';
+/** Core's audit actor types (@obilabs/core). */
+export type ActorType = 'account' | 'api_key' | 'provider' | 'system';
+/** Core's audit outcomes. */
+export type ActionResult = 'success' | 'failure' | 'partial' | 'blocked';
 
+/**
+ * One audit entry: core's audit log item (@obilabs/core `auditLog`).
+ * actor_name and actor_email are read at read time: an erased person reads
+ * "Deleted user" and has no email.
+ */
 export type AuditLog = {
-  id: number;
-  organization_id: number;
-  user_id?: number;
-  actor_id?: number;
+  id: string;
+  actor_type: ActorType;
+  actor_id: string | null;
+  actor_name: string;
+  actor_email: string | null;
+  actor_ip: string | null;
+  provider_name: string | null;
   action: string;
-  resource_type?: string;
-  resource_id?: string;
-  description: string;
-  metadata?: any;
-  ip_address?: string;
-  user_agent?: string;
+  action_category: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  target_name: string | null;
+  changes_before: Record<string, unknown> | null;
+  changes_after: (Record<string, unknown> & { _audit?: Record<string, unknown> }) | null;
+  changed_fields: string[] | null;
+  outcome: ActionResult;
   created_at: string;
-  actor_email?: string;
-  actor_first_name?: string;
-  actor_last_name?: string;
-  // Actor attribution fields
-  actor_type?: ActorType;
-  api_key_id?: string;
-  api_key_name?: string;
-  vendor_name?: string;
-  vendor_technician_name?: string;
-  vendor_technician_email?: string;
-  ticket_reference?: string;
-  service_name?: string;
-  service_owner?: string;
-  result?: ActionResult;
+  chain_seq: number;
+  previous_hash: string | null;
+  record_hash: string;
+}
+
+/** An entry's review state (Helios side table; the entry never changes). */
+export type AuditReview = {
+  audit_log_id: string;
+  flagged: boolean;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  reviewed_by_name: string | null;
+  note: string | null;
 }
 
 export type AuditLogsResponse = {
@@ -39,64 +50,69 @@ export type AuditLogsResponse = {
 
 export type AuditLogFilters = {
   action?: string;
-  userId?: number;
+  actorId?: string;
   startDate?: string;
   endDate?: string;
   search?: string;
   actorType?: ActorType;
-  vendorName?: string;
+  providerName?: string;
   technician?: string;
   ticketReference?: string;
-  result?: ActionResult;
+  outcome?: ActionResult;
+  /** 'open': flagged and not reviewed; 'reviewed': marked reviewed. */
+  review?: 'open' | 'reviewed';
   limit?: number;
   offset?: number;
 }
 
+const FILTER_KEYS: Array<keyof AuditLogFilters> = [
+  'action', 'actorId', 'startDate', 'endDate', 'search', 'actorType', 'providerName',
+  'technician', 'ticketReference', 'outcome', 'review', 'limit', 'offset',
+];
+
+function filterQuery(params?: AuditLogFilters): string {
+  const query = new URLSearchParams();
+  for (const key of FILTER_KEYS) {
+    const value = params?.[key];
+    if (value !== undefined && value !== null && value !== '') query.append(key, String(value));
+  }
+  return query.toString();
+}
+
 export const auditLogsService = {
   async getAuditLogs(params?: AuditLogFilters): Promise<AuditLogsResponse> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.action) queryParams.append('action', params.action);
-    if (params?.userId) queryParams.append('userId', params.userId.toString());
-    if (params?.startDate) queryParams.append('startDate', params.startDate);
-    if (params?.endDate) queryParams.append('endDate', params.endDate);
-    if (params?.search) queryParams.append('search', params.search);
-    if (params?.actorType) queryParams.append('actorType', params.actorType);
-    if (params?.vendorName) queryParams.append('vendorName', params.vendorName);
-    if (params?.technician) queryParams.append('technician', params.technician);
-    if (params?.ticketReference) queryParams.append('ticketReference', params.ticketReference);
-    if (params?.result) queryParams.append('result', params.result);
-    if (params?.limit) queryParams.append('limit', params.limit.toString());
-    if (params?.offset) queryParams.append('offset', params.offset.toString());
-
-    const response = await authFetch(
-      apiPath(`/organization/audit-logs?${queryParams.toString()}`)
-    );
-
+    const response = await authFetch(apiPath(`/organization/audit-logs?${filterQuery(params)}`));
     if (!response.ok) {
       throw new Error('Failed to fetch audit logs');
     }
-
     return response.json();
   },
 
+  /** Review state of the given entries (only those with one are returned). */
+  async getReviews(ids: string[]): Promise<AuditReview[]> {
+    if (ids.length === 0) return [];
+    const response = await authFetch(apiPath(`/organization/audit-logs/reviews?ids=${ids.join(',')}`));
+    if (!response.ok) {
+      throw new Error('Failed to fetch audit reviews');
+    }
+    const body = await response.json();
+    return Array.isArray(body?.data) ? body.data : [];
+  },
+
+  /** Flag an entry, or mark it reviewed. Writes the review, never the entry. */
+  async review(id: string, change: { flagged?: boolean; reviewed?: boolean; note?: string }): Promise<void> {
+    const response = await authFetch(apiPath(`/organization/audit-logs/${id}/review`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    });
+    if (!response.ok) {
+      throw new Error('Failed to save the review');
+    }
+  },
+
   async exportAuditLogs(params?: Omit<AuditLogFilters, 'limit' | 'offset'>): Promise<void> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.action) queryParams.append('action', params.action);
-    if (params?.userId) queryParams.append('userId', params.userId.toString());
-    if (params?.startDate) queryParams.append('startDate', params.startDate);
-    if (params?.endDate) queryParams.append('endDate', params.endDate);
-    if (params?.actorType) queryParams.append('actorType', params.actorType);
-    if (params?.vendorName) queryParams.append('vendorName', params.vendorName);
-    if (params?.search) queryParams.append('search', params.search);
-    if (params?.technician) queryParams.append('technician', params.technician);
-    if (params?.ticketReference) queryParams.append('ticketReference', params.ticketReference);
-    if (params?.result) queryParams.append('result', params.result);
-
-    const response = await authFetch(
-      apiPath(`/organization/audit-logs/export?${queryParams.toString()}`)
-    );
+    const response = await authFetch(apiPath(`/organization/audit-logs/export?${filterQuery(params)}`));
 
     if (!response.ok) {
       throw new Error('Failed to export audit logs');
