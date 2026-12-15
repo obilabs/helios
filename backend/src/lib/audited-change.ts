@@ -40,6 +40,9 @@ export interface OpenAudit {
  * caller must then change nothing and answer with AUDIT_REFUSAL.
  */
 export async function beginAudit(req: Request, change: AuditedChange): Promise<OpenAudit | null> {
+  // Kept on the request, so rows the database writes for the same change
+  // (group members, lib/group-members.ts) carry the same request id.
+  if (!req.requestId) req.requestId = randomUUID();
   const entry = {
     organizationId: req.user?.organizationId as string,
     actorId: req.user?.userId,
@@ -50,7 +53,7 @@ export async function beginAudit(req: Request, change: AuditedChange): Promise<O
     targetId: change.targetId,
     targetIdentifier: change.targetIdentifier,
     changesBefore: change.changesBefore,
-    requestId: req.requestId || randomUUID(),
+    requestId: req.requestId,
   };
 
   try {

@@ -545,6 +545,10 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
       context: requestContext(req),
     });
 
+    // A person already in the group: no member row changed, so the request
+    // is closed here.
+    if (!added) await audit.done('success', { changesAfter: { unchanged: 'already a member' } });
+
     if (added) {
       await activityTracker.trackGroupChange(organizationId, id, req.user?.userId!, req.user?.email!, 'member_added', {
         memberEmail: person.email,
@@ -611,7 +615,8 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
     }
 
     // The database writes the group_member.remove row with the removed row.
-    await removeGroupMember({ groupId: id, personId: userId, actorId: requestActor(req), context: requestContext(req) });
+    const removed = await removeGroupMember({ groupId: id, personId: userId, actorId: requestActor(req), context: requestContext(req) });
+    if (!removed) await audit.done('success', { changesAfter: { unchanged: 'no longer a member' } });
 
     await activityTracker.trackGroupChange(organizationId!, id, req.user?.userId!, req.user?.email!, 'member_removed', {
       memberEmail: member.email,
