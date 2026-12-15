@@ -46,13 +46,19 @@ export function isDeletedListing(user: { deletionTime?: unknown } | null | undef
  * header.
  *
  *   Google:    a change under admin/directory/v1/users/{key}  (password,
- *              suspension, aliases, admin status, deletion), and anything
- *              under gmail/v1/users/{key} other than "me".
- *   Microsoft: a change under {v1.0|beta}/users/{key}.
+ *              suspension, aliases, admin status, deletion), anything
+ *              under gmail/v1/users/{key} other than "me", and a change to a
+ *              group member: admin/directory/v1/groups/{group}/members/{key},
+ *              or the member a POST to .../members names in its body.
+ *   Microsoft: a change under {v1.0|beta}/users/{key}, and a change to a
+ *              group member: groups/{group}/members/{key}/$ref, or the
+ *              directory object a POST to groups/{group}/members/$ref names.
  *
  * Reads of the directory are not an action on the person.
  */
-export function proxyPathTarget(provider: 'google' | 'microsoft', method: string, path: string): string | null {
+export function proxyPathTarget(
+  provider: 'google' | 'microsoft', method: string, path: string, body?: unknown,
+): string | null {
   const clean = path.split('?')[0].replace(/^\/+/, '');
   const changes = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
   const key = (m: RegExpMatchArray | null): string | null => {
@@ -63,8 +69,25 @@ export function proxyPathTarget(provider: 'google' | 'microsoft', method: string
     if (changes) {
       const k = key(clean.match(/^admin\/directory\/v1\/users\/([^/]+)/));
       if (k) return k;
+      const member = key(clean.match(/^admin\/directory\/v1\/groups\/[^/]+\/members\/([^/]+)/));
+      if (member) return member;
+      if (/^admin\/directory\/v1\/groups\/[^/]+\/members\/?$/.test(clean)) {
+        const named = (body as { email?: unknown; id?: unknown } | null | undefined);
+        const k2 = typeof named?.email === 'string' ? named.email : typeof named?.id === 'string' ? named.id : '';
+        return k2.trim() || null;
+      }
     }
     return key(clean.match(/^gmail\/v1\/users\/([^/]+)/));
   }
-  return changes ? key(clean.match(/^(?:v1\.0|beta)\/users\/([^/]+)/)) : null;
+  if (!changes) return null;
+  const user = key(clean.match(/^(?:v1\.0|beta)\/users\/([^/]+)/));
+  if (user) return user;
+  const member = key(clean.match(/^(?:v1\.0|beta)\/groups\/[^/]+\/(?:members|owners)\/([^/$][^/]*)/));
+  if (member) return member;
+  if (/^(?:v1\.0|beta)\/groups\/[^/]+\/(?:members|owners)\/\$ref\/?$/.test(clean)) {
+    const ref = (body as Record<string, unknown> | null | undefined)?.['@odata.id'];
+    const m = typeof ref === 'string' ? ref.match(/\/(?:users|directoryObjects)\/([^/?]+)\/?$/) : null;
+    return key(m);
+  }
+  return null;
 }

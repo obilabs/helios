@@ -86,8 +86,8 @@ class SignatureAssignmentService {
           st.status AS template_status,
           CASE sa.assignment_type
             WHEN 'user' THEN (SELECT CONCAT(first_name, ' ', last_name) FROM person_directory WHERE id = sa.target_id)
-            WHEN 'group' THEN (SELECT name FROM access_groups WHERE id = sa.target_id)
-            WHEN 'dynamic_group' THEN (SELECT name FROM access_groups WHERE id = sa.target_id)
+            WHEN 'group' THEN (SELECT name FROM groups WHERE id = sa.target_id)
+            WHEN 'dynamic_group' THEN (SELECT name FROM groups WHERE id = sa.target_id)
             WHEN 'department' THEN (SELECT name FROM departments WHERE id = sa.target_id)
             WHEN 'ou' THEN sa.target_value
             WHEN 'organization' THEN 'All Users'
@@ -396,9 +396,9 @@ class SignatureAssignmentService {
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name, d.name AS department
           FROM person_directory ou
-          JOIN access_group_members agm ON agm.user_id = ou.id AND agm.is_active = true
+          JOIN group_members gm ON gm.person_id = ou.id
           LEFT JOIN departments d ON d.id = ou.department_id
-          WHERE agm.access_group_id = $2 AND ou.organization_id = $1 AND ou.is_active = true
+          WHERE gm.group_id = $2 AND ou.organization_id = $1 AND ou.is_active = true
         `;
         values.push(targetId);
         break;
@@ -480,23 +480,23 @@ class SignatureAssignmentService {
 
       case 'group':
         query = `
-          SELECT ag.id, ag.name, COUNT(agm.id)::integer AS count
-          FROM access_groups ag
-          LEFT JOIN access_group_members agm ON agm.access_group_id = ag.id AND agm.is_active = true
-          WHERE ag.organization_id = $1 AND ag.is_active = true AND ag.membership_type = 'static'
-          GROUP BY ag.id, ag.name
-          ORDER BY ag.name
+          SELECT g.id, g.name, COUNT(gm.id)::integer AS count
+          FROM groups g
+          LEFT JOIN group_members gm ON gm.group_id = g.id
+          WHERE g.organization_id = $1 AND g.membership_type = 'assigned'
+          GROUP BY g.id, g.name
+          ORDER BY g.name
         `;
         break;
 
       case 'dynamic_group':
         query = `
-          SELECT ag.id, ag.name, COUNT(agm.id)::integer AS count
-          FROM access_groups ag
-          LEFT JOIN access_group_members agm ON agm.access_group_id = ag.id AND agm.is_active = true
-          WHERE ag.organization_id = $1 AND ag.is_active = true AND ag.membership_type = 'dynamic'
-          GROUP BY ag.id, ag.name
-          ORDER BY ag.name
+          SELECT g.id, g.name, COUNT(gm.id)::integer AS count
+          FROM groups g
+          LEFT JOIN group_members gm ON gm.group_id = g.id
+          WHERE g.organization_id = $1 AND g.membership_type = 'dynamic'
+          GROUP BY g.id, g.name
+          ORDER BY g.name
         `;
         break;
 
@@ -613,7 +613,7 @@ class SignatureAssignmentService {
       case 'group':
       case 'dynamic_group':
         const groupResult = await db.query(
-          'SELECT id FROM access_groups WHERE id = $1 AND organization_id = $2',
+          'SELECT id FROM groups WHERE id = $1 AND organization_id = $2',
           [targetId, organizationId]
         );
         exists = groupResult.rows.length > 0;

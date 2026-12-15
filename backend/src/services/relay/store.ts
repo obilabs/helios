@@ -64,7 +64,7 @@ function rowToRule(row: RelayRuleRow): Rule {
 /**
  * Load the organization's rule set. Deny rules are org-wide and absolute;
  * allow rules are the additive union. Group-membership scoping
- * (access_group_id) arrives with the admin UI — until rules are authored
+ * (group_id) arrives with the admin UI — until rules are authored
  * per-group, all of the org's allow rules apply (an empty table still means
  * default-deny, so nothing is reachable until an admin creates rules).
  */
@@ -148,13 +148,13 @@ export interface StoredRelayRule {
   subjectAllowPrivileged: boolean;
   subjectOrgUnits: string[] | null;
   expiresAt: string | null;
-  accessGroupId: string | null;
+  groupId: string | null;
   createdBy: string | null;
   createdAt: string | null;
 }
 
 interface StoredRelayRuleRow extends RelayRuleRow {
-  access_group_id: string | null;
+  group_id: string | null;
   created_by: string | null;
   created_at: string | Date | null;
 }
@@ -167,7 +167,7 @@ function rowToStoredRule(row: StoredRelayRuleRow): StoredRelayRule {
     subjectAllowPrivileged: row.subject_allow_privileged === true,
     subjectOrgUnits: Array.isArray(row.subject_org_units) ? row.subject_org_units : null,
     expiresAt: row.expires_at ? new Date(row.expires_at).toISOString() : null,
-    accessGroupId: row.access_group_id ?? null,
+    groupId: row.group_id ?? null,
     createdBy: row.created_by ?? null,
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
   };
@@ -181,14 +181,14 @@ export interface CreateRelayRuleInput {
   subjectOrgUnits?: string[] | null;
   /** ISO-8601 string or null (no expiry). */
   expiresAt?: string | null;
-  accessGroupId?: string | null;
+  groupId?: string | null;
 }
 
 /** List an organization's relay rules (deny rules first, then newest allows). */
 export async function listRelayRules(organizationId: string): Promise<StoredRelayRule[]> {
   const result = await db.query(
     `SELECT id, effect, match_pattern, subject_allow_privileged, subject_org_units,
-            expires_at, access_group_id, created_by, created_at
+            expires_at, group_id, created_by, created_at
        FROM relay_rules
       WHERE organization_id = $1
       ORDER BY effect DESC, created_at DESC`,
@@ -206,10 +206,10 @@ export async function createRelayRule(
   const result = await db.query(
     `INSERT INTO relay_rules
        (organization_id, effect, match_pattern, subject_allow_privileged,
-        subject_org_units, expires_at, access_group_id, created_by)
+        subject_org_units, expires_at, group_id, created_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING id, effect, match_pattern, subject_allow_privileged, subject_org_units,
-               expires_at, access_group_id, created_by, created_at`,
+               expires_at, group_id, created_by, created_at`,
     [
       organizationId,
       input.effect,
@@ -219,7 +219,7 @@ export async function createRelayRule(
         ? JSON.stringify(input.subjectOrgUnits)
         : null,
       input.expiresAt ? new Date(input.expiresAt) : null,
-      input.accessGroupId ?? null,
+      input.groupId ?? null,
       createdBy ?? null,
     ],
   );

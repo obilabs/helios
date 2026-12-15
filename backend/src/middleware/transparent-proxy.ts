@@ -39,6 +39,7 @@ import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
+import { addGroupMember, deleteGroup, googleMemberRole, peopleByEmail, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
 
 // Extend Express Request type for API keys
@@ -355,7 +356,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
     // (lib/account-guard.ts). An API key is held to the rule of the account
     // that made it.
     {
-      const pathTarget = proxyPathTarget('google', req.method, googleApiPath);
+      const pathTarget = proxyPathTarget('google', req.method, googleApiPath, req.body);
       if (impersonateSubject || pathTarget) {
         const actor = await proxyActor(req.user, req.apiKey?.id);
         const decision = await checkProxyTargets(actor, req.user?.organizationId, [impersonateSubject, pathTarget]);
@@ -392,7 +393,10 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
       method: req.method,
       path: googleApiPath,
       response: googleResponse,
-      organizationId: req.user?.organizationId
+      organizationId: req.user?.organizationId,
+      body: req.body,
+      actorId: req.apiKey ? null : (req.user?.userId ?? null),
+      context: { ...requestContext(req), reason: 'Google Workspace API call through Helios' },
     });
 
     // 7. UPDATE AUDIT LOG (SUCCESS)
@@ -880,6 +884,9 @@ async function intelligentSync(params: {
   path: string;
   response: any;
   organizationId?: string;
+  body?: any;
+  actorId?: string | null;
+  context?: GroupChangeContext;
 }): Promise<void> {
   if (!params.organizationId) {
     return;
@@ -1079,66 +1086,81 @@ function googleNameFields(user: any): PersonFields {
 }
 
 /**
- * Sync group resource changes to Helios DB
+ * Follow a Google group change made through the proxy in Helios's groups. A
+ * member change goes through the audited member functions
+ * (lib/group-members.ts) and is recorded as synced, since Google holds it.
  */
 async function syncGroupResource(params: {
   method: string;
   path: string;
   response: any;
   organizationId?: string;
+  body?: any;
+  actorId?: string | null;
+  context?: GroupChangeContext;
 }): Promise<void> {
   const method = params.method.toUpperCase();
-  const responseData = params.response.data;
+  const responseData = params.response?.data ?? {};
+  const organizationId = params.organizationId!;
+  const actorId = params.actorId ?? null;
+  const clean = params.path.split('?')[0].replace(/^\/+/, '').replace(/\/+$/, '');
 
-  // CREATE GROUP
-  if (method === 'POST' && responseData.id) {
-    await db.query(`
-      INSERT INTO access_groups (
-        organization_id,
-        name,
-        email,
-        description,
-        platform,
-        external_id,
-        created_at,
-        updated_at
-      ) VALUES ($1, $2, $3, $4, 'google_workspace', $5, NOW(), NOW())
-      ON CONFLICT (organization_id, platform, external_id)
-      DO UPDATE SET
-        email = EXCLUDED.email,
-        name = EXCLUDED.name,
-        description = EXCLUDED.description,
-        updated_at = NOW()
-    `, [
-      params.organizationId,
-      responseData.name,
-      responseData.email,
-      responseData.description,
-      responseData.id
-    ]);
+  const findGroup = async (key: string): Promise<string | null> => {
+    const r = await db.query(
+      `SELECT id FROM groups
+        WHERE organization_id = $1 AND external_source = 'google_workspace'
+          AND (external_id = $2 OR lower(email) = lower($2))
+        LIMIT 1`,
+      [organizationId, key]
+    );
+    return r.rows[0]?.id ?? null;
+  };
 
-    logger.info('Synced group creation', {
-      email: responseData.email,
-      googleId: responseData.id
-    });
+  // A member of a group: groups/{group}/members or groups/{group}/members/{member}
+  const memberPath = clean.match(/groups\/([^/]+)\/members(?:\/([^/]+))?$/);
+  if (memberPath) {
+    const groupKey = decodeURIComponent(memberPath[1]);
+    const memberKey = memberPath[2] ? decodeURIComponent(memberPath[2]) : null;
+    const groupId = await findGroup(groupKey);
+    if (!groupId) return; // Not a group Helios has yet; the next sync brings it.
+    const memberEmail = String(responseData.email || memberKey || params.body?.email || '');
+    const personId = (await peopleByEmail(organizationId, [memberEmail])).get(memberEmail.toLowerCase());
+    if (!personId) return;
+    if (method === 'DELETE' && memberKey) {
+      await removeGroupMember({ groupId, personId, actorId, context: params.context });
+    } else if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+      await addGroupMember({
+        groupId, personId, actorId, source: 'synced',
+        role: googleMemberRole(responseData.role || params.body?.role), context: params.context,
+      });
+    }
+    return;
   }
 
-  // DELETE GROUP
-  else if (method === 'DELETE') {
-    // Only a DELETE of the group itself. Removing a member is also a DELETE
-    // under groups/{key} and must not remove the group.
-    const groupKey = directResourceKey(params.path, 'groups');
-    if (!groupKey) {
-      return;
+  const groupKey = directResourceKey(params.path, 'groups');
+
+  // CREATE GROUP (POST groups) or a change to the group itself
+  if ((method === 'POST' && !groupKey) || ((method === 'PUT' || method === 'PATCH') && groupKey)) {
+    if (!responseData.id) return;
+    await upsertExternalGroup({
+      organizationId,
+      source: 'google_workspace',
+      externalId: responseData.id,
+      name: responseData.name,
+      email: responseData.email,
+      description: responseData.description,
+      groupType: 'google_group',
+    });
+    logger.info('Synced group change', { email: responseData.email, googleId: responseData.id });
+    return;
+  }
+
+  // DELETE GROUP: only a DELETE of the group itself.
+  if (method === 'DELETE' && groupKey) {
+    const groupId = await findGroup(groupKey);
+    if (groupId) {
+      await deleteGroup({ groupId, actorId, context: params.context });
     }
-
-    await db.query(`
-      DELETE FROM access_groups
-      WHERE organization_id = $1
-        AND platform = 'google_workspace'
-        AND (LOWER(email) = LOWER($2) OR external_id = $2)
-    `, [params.organizationId, groupKey]);
-
     logger.info('Synced group deletion', { groupKey });
   }
 }

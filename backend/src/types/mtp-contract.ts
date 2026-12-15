@@ -81,7 +81,7 @@ export const mtpPollResponseSchema = z.object({
     suspended_user_count: z.number().int(),
     /** Distinct users with unresolved high/critical security events. */
     at_risk_account_count: z.number().int(),
-    /** Active synced groups (access_groups). */
+    /** Groups (core groups: Helios, Google Workspace and Microsoft 365). */
     group_count: z.number().int(),
     /** Unresolved security events, all severities. */
     security_event_count_open: z.number().int(),

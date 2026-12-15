@@ -3,6 +3,7 @@ import { guardTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { db } from '../database/connection.js';
+import { addGroupMember, requestActor, requestContext } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { startSessionAfterSetup } from '../lib/setup-sign-in.js';
 import { googleAsCaller } from '../lib/in-process-request.js';
@@ -2106,28 +2107,26 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       }
     }
 
-    // Group memberships chosen in the form. Local row always; Google group when
-    // both sides are Google-bound. Until 2026-09-08 the array was ignored.
+    // Group memberships chosen in the form. A Google group is changed in
+    // Google first and the member recorded as synced; a Helios group locally.
+    // Until 2026-09-08 the array was ignored.
     const requestedGroups: string[] = Array.isArray(req.body.groups) ? req.body.groups.filter((g: unknown) => typeof g === 'string' && g) : [];
     const groupFailures: string[] = [];
     let groupsAdded = 0;
     for (const groupRef of requestedGroups) {
       try {
         const gRes = await db.query(
-          `SELECT id, name, email, platform, external_id FROM access_groups
+          `SELECT id, name, email, external_source, external_id FROM groups
             WHERE organization_id = $1 AND (id::text = $2 OR LOWER(email) = LOWER($2) OR LOWER(name) = LOWER($2))
             LIMIT 1`,
           [organizationId, groupRef]
         );
         const grp = gRes.rows[0];
         if (!grp) { groupFailures.push(`${groupRef}: group not found`); continue; }
-        await db.query(
-          `INSERT INTO access_group_members (access_group_id, user_id, member_type, joined_at, is_active)
-           VALUES ($1, $2, 'member', NOW(), true)
-           ON CONFLICT (access_group_id, user_id) DO UPDATE SET is_active = true, updated_at = NOW()`,
-          [grp.id, newUser.id]
-        );
-        if (grp.platform === 'google_workspace' && grp.external_id && googleWorkspaceUserId) {
+        if (grp.external_source === 'microsoft_365') { groupFailures.push(`${grp.name}: add Microsoft 365 group members from the group's page`); continue; }
+        const googleGroup = grp.external_source === 'google_workspace' && !!grp.external_id;
+        if (googleGroup) {
+          if (!googleWorkspaceUserId) { groupFailures.push(`${grp.name}: the person has no Google account to add`); continue; }
           // A user created moments ago can still be unknown to the groups
           // service for a few seconds; retry a "not found" briefly before
           // calling it a failure.
@@ -2138,6 +2137,14 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
           }
           if (!gw.success) { groupFailures.push(`${grp.name}: Google rejected the membership (${gw.error})`); continue; }
         }
+        await addGroupMember({
+          groupId: grp.id,
+          personId: newUser.id,
+          actorId: requestActor(req),
+          source: googleGroup ? 'synced' : 'assigned',
+          role: googleGroup ? 'member' : null,
+          context: requestContext(req),
+        });
         groupsAdded++;
       } catch (e: any) {
         groupFailures.push(`${groupRef}: ${e?.message || 'failed'}`);
@@ -3684,28 +3691,27 @@ router.get('/users/:userId/groups', requirePermission('groups:read'), async (req
       });
     }
 
-    // Fetch access groups for this user with member count subquery
+    // The person's groups, with each group's member count.
     const accessGroupsResult = await db.query(`
-      SELECT DISTINCT
-        ag.id,
-        ag.external_id as "externalId",
-        ag.name,
-        ag.email,
-        ag.description,
-        (SELECT COUNT(*) FROM access_group_members WHERE access_group_id = ag.id AND is_active = true) as "memberCount",
-        ag.platform as source,
-        agm.member_type as "memberType",
-        ag.group_type as "groupType"
-      FROM access_groups ag
-      JOIN access_group_members agm ON ag.id = agm.access_group_id
-      WHERE ag.organization_id = $1
-        AND agm.user_id = $2
-        AND agm.is_active = true
-      ORDER BY ag.name
+      SELECT
+        g.id,
+        g.external_id as "externalId",
+        g.name,
+        g.email,
+        g.description,
+        (SELECT count(*)::int FROM group_members c WHERE c.group_id = g.id) as "memberCount",
+        COALESCE(g.external_source, 'helios') as source,
+        gm.membership_source as "membershipSource",
+        COALESCE(mr.role, 'member') as "role",
+        COALESCE(d.group_type, 'helios') as "groupType"
+      FROM groups g
+      JOIN group_members gm ON gm.group_id = g.id
+      LEFT JOIN helios_group_member_roles mr ON mr.group_id = gm.group_id AND mr.person_id = gm.person_id
+      LEFT JOIN helios_group_details d ON d.group_id = g.id
+      WHERE g.organization_id = $1
+        AND gm.person_id = $2
+      ORDER BY g.name
     `, [organizationId, userId]);
-
-    // Note: gw_group_members table doesn't exist, so we only use access_groups
-    // GW group memberships should be imported into access_groups during sync
 
     logger.info('User groups fetched', {
       userId,

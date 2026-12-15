@@ -766,8 +766,8 @@ class SignatureCampaignService {
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name
           FROM person_directory ou
-          JOIN access_group_members agm ON agm.user_id = ou.id AND agm.is_active = true
-          WHERE agm.access_group_id = $2 AND ou.organization_id = $1 AND ou.is_active = true
+          JOIN group_members gm ON gm.person_id = ou.id
+          WHERE gm.group_id = $2 AND ou.organization_id = $1 AND ou.is_active = true
         `;
         values.push(targetId);
         break;
@@ -961,8 +961,8 @@ class SignatureCampaignService {
       case 'dynamic_group':
         if (!assignment.targetId) return false;
         const groupResult = await db.query(
-          `SELECT 1 FROM access_group_members
-           WHERE access_group_id = $1 AND user_id = $2 AND is_active = true`,
+          `SELECT 1 FROM group_members
+           WHERE group_id = $1 AND person_id = $2`,
           [assignment.targetId, userId]
         );
         return groupResult.rows.length > 0;

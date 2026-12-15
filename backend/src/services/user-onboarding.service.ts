@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { ADMIN_SDK_CLIENT_SCOPES } from '../config/google-scopes.js';
 import { db } from '../database/connection.js';
+import { addGroupMember, peopleByEmail } from '../lib/group-members.js';
 import { createPerson, upsertPlatformAccount } from '../lib/person-store.js';
 import { createAccount, setPasswordHash, settleNewAccount } from '../lib/accounts.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
@@ -1102,9 +1103,9 @@ class UserOnboardingService {
 
     for (const groupId of groupIds) {
       try {
-        // Get the group email from access_groups table
+        // The group's address and Google id (core groups).
         const groupResult = await db.query(
-          'SELECT email, external_id FROM access_groups WHERE id = $1',
+          "SELECT email, external_id FROM groups WHERE id = $1 AND external_source = 'google_workspace'",
           [groupId]
         );
 
@@ -1124,6 +1125,21 @@ class UserOnboardingService {
             role: 'MEMBER',
           },
         });
+
+        // Helios's copy follows, as a synced member, through the audited
+        // member function. If the person is not in Helios yet, the next
+        // group sync brings the membership.
+        try {
+          const personId = (await peopleByEmail(organizationId, [email])).get(email.toLowerCase());
+          if (personId) {
+            await addGroupMember({
+              groupId, personId, actorId: null, source: 'synced', role: 'member',
+              context: { actorType: 'system', reason: 'onboarding' },
+            });
+          }
+        } catch (mirrorError: any) {
+          logger.warn('Added to the Google group, but not yet in Helios', { groupId, error: mirrorError.message });
+        }
 
         succeeded.push(groupId);
       } catch (error: any) {

@@ -7,6 +7,7 @@ import { microsoftSyncService } from '../services/microsoft-sync.service.js';
 import { migrationPlanService } from '../services/migration/migration-plan.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { db } from '../database/connection.js';
+import { addGroupMember, deleteGroup, peopleByMicrosoftId, removeGroupMember, requestActor, requestContext } from '../lib/group-members.js';
 import { disconnectPlatform, MICROSOFT_DISCONNECTED } from '../lib/directory-link.js';
 import { logger } from '../utils/logger.js';
 import {
@@ -625,6 +626,8 @@ router.delete('/groups/:id', requirePermission('groups:delete'), async (req: Req
     await microsoftGraphService.deleteGroup(g.rows[0].ms_id);
     try {
       await db.query('DELETE FROM ms_synced_groups WHERE organization_id = $1 AND id = $2', [organizationId, id]);
+      const core = await heliosGroupFor(organizationId, g.rows[0].ms_id);
+      if (core) await deleteGroup({ groupId: core, actorId: requestActor(req), context: requestContext(req) });
     } catch (mErr) { logger.warn('Group deleted in M365 but local mirror delete failed', { error: (mErr as Error).message }); }
 
     successResponse(res, { message: 'Group deleted successfully' });
@@ -633,6 +636,33 @@ router.delete('/groups/:id', requirePermission('groups:delete'), async (req: Req
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to delete group: ' + error.message);
   }
 });
+
+/** Helios's group (core groups) for a Microsoft 365 group id, or null. */
+async function heliosGroupFor(organizationId: string, msGroupId: string): Promise<string | null> {
+  const r = await db.query(
+    `SELECT id FROM groups WHERE organization_id = $1 AND external_source = 'microsoft_365' AND external_id = $2`,
+    [organizationId, msGroupId]
+  );
+  return r.rows[0]?.id ?? null;
+}
+
+/**
+ * Follow a member change Microsoft accepted in Helios's group, as a synced
+ * member, through the audited member functions. Nothing happens when Helios
+ * does not have the group or the person yet; the next sync brings them.
+ */
+async function mirrorMicrosoftMember(
+  req: Request, organizationId: string, msGroupId: string, msUserId: string, change: 'add' | 'remove',
+): Promise<void> {
+  const groupId = await heliosGroupFor(organizationId, msGroupId);
+  const personId = (await peopleByMicrosoftId(organizationId, [msUserId])).get(msUserId);
+  if (!groupId || !personId) return;
+  if (change === 'add') {
+    await addGroupMember({ groupId, personId, actorId: requestActor(req), source: 'synced', context: requestContext(req) });
+  } else {
+    await removeGroupMember({ groupId, personId, actorId: requestActor(req), context: requestContext(req) });
+  }
+}
 
 /** POST /microsoft/groups/:id/members { userId } — add a member. */
 router.post('/groups/:id/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.userId), async (req: Request, res: Response): Promise<void> => {
@@ -656,6 +686,7 @@ router.post('/groups/:id/members', requirePermission('groups:write'), guardKnown
         [organizationId, g.rows[0].id, u.rows[0].id]
       );
       await db.query('UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = $1) WHERE id = $1', [g.rows[0].id]);
+      await mirrorMicrosoftMember(req, organizationId, g.rows[0].ms_id, u.rows[0].ms_id, 'add');
     } catch (mErr) { logger.warn('Member added in M365 but local mirror insert failed', { error: (mErr as Error).message }); }
 
     successResponse(res, { message: 'Member added successfully' });
@@ -682,6 +713,7 @@ router.delete('/groups/:id/members/:userId', requirePermission('groups:write'), 
     try {
       await db.query('DELETE FROM ms_group_memberships WHERE group_id = $1 AND user_id = $2', [g.rows[0].id, u.rows[0].id]);
       await db.query('UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = $1) WHERE id = $1', [g.rows[0].id]);
+      await mirrorMicrosoftMember(req, organizationId, g.rows[0].ms_id, u.rows[0].ms_id, 'remove');
     } catch (mErr) { logger.warn('Member removed in M365 but local mirror delete failed', { error: (mErr as Error).message }); }
 
     successResponse(res, { message: 'Member removed successfully' });

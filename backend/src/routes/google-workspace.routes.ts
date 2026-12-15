@@ -5,6 +5,7 @@ import { body, validationResult } from 'express-validator';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
+import { addGroupMember, googleMemberRole, peopleByEmail, removeGroupMember, requestActor, requestContext } from '../lib/group-members.js';
 import { syncScheduler } from '../services/sync-scheduler.service.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
@@ -773,6 +774,36 @@ router.get('/groups/:groupId/members', requirePermission('groups:read'), async (
 });
 
 /**
+ * Follow a member change Google accepted in Helios's copy of the group, as a
+ * synced member, through the audited member functions. True when Helios has
+ * the group and the person (the function wrote the audit row).
+ */
+async function mirrorGoogleMember(
+  req: Request, organizationId: string, googleGroupKey: string, memberEmail: string,
+  change: 'add' | 'remove', role?: string,
+): Promise<boolean> {
+  try {
+    const g = await db.query(
+      `SELECT id FROM groups WHERE organization_id = $1 AND external_source = 'google_workspace'
+          AND (external_id = $2 OR lower(email) = lower($2)) LIMIT 1`,
+      [organizationId, googleGroupKey]
+    );
+    const personId = (await peopleByEmail(organizationId, [memberEmail])).get(memberEmail.toLowerCase());
+    if (!g.rows[0] || !personId) return false;
+    if (change === 'add') {
+      await addGroupMember({ groupId: g.rows[0].id, personId, actorId: requestActor(req), source: 'synced',
+                             role: googleMemberRole(role), context: requestContext(req) });
+    } else {
+      await removeGroupMember({ groupId: g.rows[0].id, personId, actorId: requestActor(req), context: requestContext(req) });
+    }
+    return true;
+  } catch (error: any) {
+    logger.warn('Group member changed in Google but not in Helios; the next sync brings it', { error: error?.message });
+    return false;
+  }
+}
+
+/**
  * POST /api/google-workspace/groups/:groupId/members
  * Add a member to a group
  */
@@ -794,7 +825,13 @@ router.post('/groups/:groupId/members', requirePermission('groups:write'), guard
       role || 'MEMBER'
     );
 
-    if (result?.success) {
+    // Helios's copy follows through the audited member function, which
+    // writes the audit row; one is written here only when Helios does not
+    // have the group or the person.
+    const mirrored = result?.success
+      ? await mirrorGoogleMember(req, organizationId, groupId, email, 'add', role || 'MEMBER')
+      : false;
+    if (result?.success && !mirrored) {
       const actor = auditActor(req);
       await securityAudit.log({
         action: AuditActions.GROUP_MEMBER_ADD,
@@ -846,7 +883,10 @@ router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups
       memberEmail
     );
 
-    if (result?.success) {
+    const mirrored = result?.success
+      ? await mirrorGoogleMember(req, organizationId as string, groupId, memberEmail, 'remove')
+      : false;
+    if (result?.success && !mirrored) {
       const actor = auditActor(req);
       await securityAudit.log({
         action: AuditActions.GROUP_MEMBER_REMOVE,
@@ -897,7 +937,7 @@ router.post('/groups', requirePermission('groups:write'), [
     );
 
     if (result?.success) {
-      // The Groups page lists access_groups (local). Write the new group from
+      // The Groups page lists Helios's groups. Write the new group from
       // Google's answer to the create: a full sync here read Google's groups
       // list, which can take minutes to include a new group, so the group
       // stayed missing until a later "Sync Groups".

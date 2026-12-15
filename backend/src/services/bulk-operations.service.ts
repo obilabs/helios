@@ -1,5 +1,6 @@
 import { checkTarget } from '../lib/account-guard.js';
 import { db } from '../database/connection.js';
+import { addGroupMember, removeGroupMember } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
 import { bulkOperationEvents } from '../websocket/bulk-operations.gateway.js';
@@ -526,12 +527,12 @@ export class BulkOperationsService {
 
   /**
    * Resolve the person and the group for a membership row. Groups are the
-   * groups on the Groups page (access_groups); the CSV names a group by its
+   * groups on the Groups page (core groups); the CSV names a group by its
    * address (groupEmail), and groupId or groupName also work.
    */
   private async resolveMembership(item: any, organizationId: string): Promise<{
     user: { id: string; email: string };
-    group: { id: string; name: string; external_id: string | null; platform: string };
+    group: { id: string; name: string; external_id: string | null; external_source: string | null };
   }> {
     const { userEmail, userId, groupId, groupEmail, groupName } = item;
 
@@ -554,17 +555,17 @@ export class BulkOperationsService {
     let groupResult;
     if (groupId) {
       groupResult = await db.query(
-        'SELECT id, name, external_id, platform FROM access_groups WHERE id = $1 AND organization_id = $2',
+        'SELECT id, name, external_id, external_source FROM groups WHERE id = $1 AND organization_id = $2',
         [groupId, organizationId]
       );
     } else if (groupEmail) {
       groupResult = await db.query(
-        'SELECT id, name, external_id, platform FROM access_groups WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+        'SELECT id, name, external_id, external_source FROM groups WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
         [groupEmail, organizationId]
       );
     } else if (groupName) {
       groupResult = await db.query(
-        'SELECT id, name, external_id, platform FROM access_groups WHERE name = $1 AND organization_id = $2',
+        'SELECT id, name, external_id, external_source FROM groups WHERE lower(name) = lower($1) AND organization_id = $2',
         [groupName, organizationId]
       );
     } else {
@@ -584,23 +585,30 @@ export class BulkOperationsService {
   private async addGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
     await this.assertRowTarget(actor, user.id, user.email, false);
-    const memberType = item.memberType || item.role || 'member';
+    if (group.external_source === 'microsoft_365') {
+      throw new Error('Microsoft 365 group members are changed from the group\'s page. Nothing was changed.');
+    }
+    const requestedRole = String(item.role || item.memberType || 'member').toLowerCase();
+    const role = (['owner', 'manager', 'member'] as const).find((r) => r === requestedRole) ?? 'member';
 
+    const googleGroup = group.external_source === 'google_workspace' && !!group.external_id;
     let googleWorkspace = 'not linked';
-    if (group.platform === 'google_workspace' && group.external_id) {
-      const pushed = await googleWorkspaceService.addUserToGroup(organizationId, user.email, group.external_id);
+    if (googleGroup) {
+      const pushed = await googleWorkspaceService.addUserToGroup(organizationId, user.email, group.external_id!);
       if (!pushed.success) {
         throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
       }
       googleWorkspace = 'added';
     }
 
-    await db.query(
-      `INSERT INTO access_group_members (access_group_id, user_id, member_type)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (access_group_id, user_id) DO UPDATE SET member_type = $3, is_active = true, removed_at = NULL`,
-      [group.id, user.id, memberType]
-    );
+    await addGroupMember({
+      groupId: group.id,
+      personId: user.id,
+      actorId: actor,
+      source: googleGroup ? 'synced' : 'assigned',
+      role: googleGroup ? role : null,
+      context: { actorType: actor ? 'user' : 'system', reason: 'bulk operation' },
+    });
 
     logger.info('Group membership added', { userId: user.id, groupId: group.id });
     return { userId: user.id, groupId: group.id, action: 'added', googleWorkspace };
@@ -613,10 +621,12 @@ export class BulkOperationsService {
   private async removeGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
     await this.assertRowTarget(actor, user.id, user.email, false);
+    if (group.external_source === 'microsoft_365') {
+      throw new Error('Microsoft 365 group members are changed from the group\'s page. Nothing was changed.');
+    }
 
     const member = await db.query(
-      `SELECT id FROM access_group_members
-       WHERE access_group_id = $1 AND user_id = $2 AND is_active = true`,
+      'SELECT membership_source FROM group_members WHERE group_id = $1 AND person_id = $2',
       [group.id, user.id]
     );
     if (member.rows.length === 0) {
@@ -624,7 +634,7 @@ export class BulkOperationsService {
     }
 
     let googleWorkspace = 'not linked';
-    if (group.platform === 'google_workspace' && group.external_id) {
+    if (group.external_source === 'google_workspace' && group.external_id && member.rows[0].membership_source === 'synced') {
       const pushed = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.external_id);
       if (!pushed.success) {
         throw new Error(`Google Workspace refused the change: ${pushed.error || 'no reason given'}. Nothing was changed.`);
@@ -632,11 +642,12 @@ export class BulkOperationsService {
       googleWorkspace = 'removed';
     }
 
-    await db.query(
-      `UPDATE access_group_members SET is_active = false, removed_at = NOW()
-       WHERE access_group_id = $1 AND user_id = $2`,
-      [group.id, user.id]
-    );
+    await removeGroupMember({
+      groupId: group.id,
+      personId: user.id,
+      actorId: actor,
+      context: { actorType: actor ? 'user' : 'system', reason: 'bulk operation' },
+    });
 
     logger.info('Group membership removed', { userId: user.id, groupId: group.id });
     return { userId: user.id, groupId: group.id, action: 'removed', googleWorkspace };

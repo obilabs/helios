@@ -3,7 +3,6 @@
 # its gap is closed (by a migration, or by deleting the code). Do not add lines
 # to make a new failure pass: fix the schema or the query instead.
 
-column access_groups.google_workspace_id <- services/email-forwarding.service.ts
 column organization_domains.created_by <- services/domain.service.ts
 column organization_domains.domain_type <- services/domain.service.ts
 column organization_domains.verification_method <- services/domain.service.ts

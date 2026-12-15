@@ -286,11 +286,11 @@ class ActivityTrackerService {
     groupId: string,
     actorId: string,
     actorEmail: string,
-    action: 'created' | 'updated' | 'deleted' | 'member_added' | 'member_removed' | 'rule_added' | 'rule_deleted' | 'rules_applied' | 'membership_type_changed' | 'synced_to_google',
+    action: 'created' | 'updated' | 'deleted' | 'member_added' | 'member_removed' | 'rule_added' | 'rule_deleted' | 'rules_applied' | 'membership_type_changed' | 'synced_from_google',
     metadata?: Record<string, any>
   ): Promise<void> {
-    // Map synced_to_google to sync.completed for activity type
-    const activityType = action === 'synced_to_google' ? 'sync.completed' : `group.${action}`;
+    // Map synced_from_google to sync.completed for activity type
+    const activityType = action === 'synced_from_google' ? 'sync.completed' : `group.${action}`;
     // The page shows the description, not the metadata: name the group and the
     // member there when the caller gave them.
     const groupName = metadata?.groupName || metadata?.email;
@@ -305,7 +305,7 @@ class ActivityTrackerService {
       actorEmail,
       type: activityType as ActivityType,
       severity: action === 'deleted' ? 'warning' : 'info',
-      title: action === 'synced_to_google' ? 'Group synced to Google Workspace' : `Group ${action.replace('_', ' ')}`,
+      title: action === 'synced_from_google' ? 'Group members read from Google Workspace' : `Group ${action.replace('_', ' ')}`,
       description: description || undefined,
       metadata: { groupId, ...metadata }
     });
