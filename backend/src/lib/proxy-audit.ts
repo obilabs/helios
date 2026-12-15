@@ -7,8 +7,10 @@
  *     it cannot be written the call is refused. It holds the path, the
  *     (redacted) body and query, and the person the caller asked the proxy to
  *     act as, so an attempt is on record even when it is refused or fails.
- *   - "<api>.<method>" when the call ends: the outcome, status, duration,
- *     the relay decision and the (redacted, shortened) answer.
+ *   - "<api>.<method>" when the call ends: the outcome, the status Google or
+ *     Microsoft answered (or the error), duration, the relay decision and the
+ *     size of the answer. The answer itself is not kept: it can list other
+ *     people, and an audit row can never be changed afterwards.
  * The actor is the request's (auditActorOf): a session's account, a service
  * key, or a vendor key as a provider with the person it reported.
  */
@@ -31,11 +33,25 @@ export interface ProxyAuditUpdate {
 }
 
 export interface ProxyAudit {
-  /** Record how the call ended. Once per call; best-effort. */
-  done(update: ProxyAuditUpdate): Promise<void>;
+  /**
+   * Record how the call ended. Once per call: after the outcome row is
+   * written, later calls do nothing. True when the row is written (now or
+   * before); false when it could not be, and a later call tries again. Never
+   * throws: the call has already happened.
+   */
+  done(update: ProxyAuditUpdate): Promise<boolean>;
 }
 
-const MAX_RESPONSE_CHARS = 5000;
+/** The size in bytes of an answer as JSON, or null when it has none. */
+export function responseSize(body: unknown): number | null {
+  if (body === undefined || body === null) return null;
+  try {
+    const text = typeof body === 'string' ? body : JSON.stringify(body);
+    return text === undefined ? null : Buffer.byteLength(text, 'utf8');
+  } catch {
+    return null;
+  }
+}
 
 /** Write the request row (required) and return the call's outcome writer. */
 export async function openProxyAudit(
@@ -77,23 +93,27 @@ export async function openProxyAudit(
   let closed = false;
   return {
     async done(update) {
-      if (closed) return;
-      closed = true;
-      await securityAudit.log({
-        ...base,
-        action: `${params.api}.${method}`,
-        outcome: update.status,
-        errorMessage: update.error ? String(redactSensitiveData(update.error)) : undefined,
-        changesAfter: {
-          status_code: update.statusCode,
-          duration_ms: update.duration,
-          ...(update.responseBody !== undefined && update.responseBody !== null
-            ? { response_body: JSON.stringify(redactSensitiveData(update.responseBody)).substring(0, MAX_RESPONSE_CHARS) }
-            : {}),
-          ...(update.relayDecision ? { relay_decision: update.relayDecision } : {}),
-          ...(subject ? { impersonated_subject: subject } : {}),
-        },
-      });
+      if (closed) return true;
+      try {
+        await securityAudit.logRequired({
+          ...base,
+          action: `${params.api}.${method}`,
+          outcome: update.status,
+          errorMessage: update.error ? String(redactSensitiveData(update.error)) : undefined,
+          changesAfter: {
+            status_code: update.statusCode,
+            duration_ms: update.duration,
+            response_bytes: responseSize(update.responseBody),
+            ...(update.relayDecision ? { relay_decision: update.relayDecision } : {}),
+            ...(subject ? { impersonated_subject: subject } : {}),
+          },
+        });
+        closed = true;
+        return true;
+      } catch {
+        // logRequired has logged and counted the failure (/health).
+        return false;
+      }
     },
   };
 }

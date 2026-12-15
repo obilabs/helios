@@ -39,7 +39,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ goo
 jest.unstable_mockModule('../services/password-setup.service.js', () => ({ PasswordSetupService: { sendPasswordSetupEmail: jest.fn() } }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncScheduler: { manualSync: jest.fn() } }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: jest.fn(async () => 'audit') },
+  securityAudit: { log: jest.fn(async () => 'audit'), logRequired: jest.fn(async () => 'audit') },
   AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
 }));
 

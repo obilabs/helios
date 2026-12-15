@@ -154,9 +154,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   user". Request id, browser, ticket and error are kept under
   `changes_after._audit`. A proxied Google or Microsoft Graph call is two rows
   (`<api>.<method>.requested` before it is sent, then the outcome) that share
-  one request id. Flagging an entry or marking it reviewed
+  one request id; the outcome keeps the answer's size, not the answer.
+  Flagging an entry or marking it reviewed
   (`PATCH /api/v1/organization/audit-logs/{id}/review`, needs `audit:read` and
-  `security:write`) writes `helios_audit_reviews`, never the entry. The list
+  `security:write`) adds to the entry's review history in
+  `helios_audit_reviews` (append-only), never the entry, and writes an
+  `audit_review.update` row; nobody reviews an entry about themselves (403).
+  A request that sends both a session cookie and an API key is refused with
+  400. Rows that mention an erased person show their details redacted. The
+  export is recorded (`audit_log.export`) and capped at 50,000 rows
+  (`X-Export-Truncated` says when). A database made by an earlier build of
+  this change is refused at start-up; start from an empty one. The list
   and export serve core's audit item fields; the filters are `actorType`
   (`account` / `api_key` / `provider` / `system`), `outcome` (`success` /
   `failure` / `partial` / `blocked`), `providerName`, `actorId` and `review`.

@@ -40,7 +40,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ goo
 jest.unstable_mockModule('../services/microsoft-graph.service.js', () => ({ microsoftGraphService: {}, chooseUpnDomain: jest.fn(() => 'example.net') }));
 jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackUserChange: jest.fn(async () => undefined) } }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: jest.fn(async () => 'audit') },
+  securityAudit: { log: jest.fn(async () => 'audit'), logRequired: jest.fn(async () => 'audit') },
   AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
 }));
 const snapshots = {

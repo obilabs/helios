@@ -21,6 +21,56 @@ import { auditActorOf } from '../lib/audit-actor.js';
 import { auditRequestId } from '../lib/audited-change.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { auditEnrichment } from '../lib/audit-enrichment.js';
+import { logger } from '../utils/logger.js';
+
+// Requests about a person: their body is kept as field names only. The
+// person is the row's target; values (names, addresses, phone numbers) would
+// stay in a row that can never be changed.
+const PERSON_BODY_ROUTES = ['/users', '/people', '/person', '/me', '/profile'];
+
+const UUID_IN_PATH = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** The target of a request: the last id in its path. Never from the body, which the caller chooses. */
+export function pathTargetId(path: string): string | null {
+  const ids = path.match(UUID_IN_PATH);
+  return ids ? ids[ids.length - 1].toLowerCase() : null;
+}
+
+/**
+ * Rows for requests nobody signed in for are capped: per address and in all,
+ * per minute. Anyone can send those requests, and every row is kept for good.
+ * Skipped rows are counted and reported in the log once a minute.
+ */
+export const UNAUTHENTICATED_CAP = { perAddress: 30, total: 300, windowMs: 60_000 };
+const unauthenticated = { windowStart: 0, total: 0, skipped: 0, byAddress: new Map<string, number>() };
+
+export function allowUnauthenticatedRow(address: string, now = Date.now()): boolean {
+  if (now - unauthenticated.windowStart >= UNAUTHENTICATED_CAP.windowMs) {
+    if (unauthenticated.skipped > 0) {
+      logger.warn('Audit rows for unauthenticated requests were capped', { skipped: unauthenticated.skipped });
+    }
+    unauthenticated.windowStart = now;
+    unauthenticated.total = 0;
+    unauthenticated.skipped = 0;
+    unauthenticated.byAddress.clear();
+  }
+  const fromAddress = unauthenticated.byAddress.get(address) ?? 0;
+  if (fromAddress >= UNAUTHENTICATED_CAP.perAddress || unauthenticated.total >= UNAUTHENTICATED_CAP.total) {
+    unauthenticated.skipped++;
+    return false;
+  }
+  unauthenticated.byAddress.set(address, fromAddress + 1);
+  unauthenticated.total++;
+  return true;
+}
+
+/** For tests: start a fresh window. */
+export function resetUnauthenticatedCap(): void {
+  unauthenticated.windowStart = 0;
+  unauthenticated.total = 0;
+  unauthenticated.skipped = 0;
+  unauthenticated.byAddress.clear();
+}
 
 // Routes that should NOT be logged (health checks, static assets, etc.)
 const EXCLUDED_ROUTES = [
@@ -200,10 +250,14 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
 
   // Prepare request metadata
   const isSensitiveRoute = SENSITIVE_BODY_ROUTES.some(route => path.includes(route));
-  const requestBody = isSensitiveRoute ? '[SENSITIVE]' : redactSensitiveData(req.body);
+  const isPersonRoute = PERSON_BODY_ROUTES.some(route => path.includes(route));
+  const requestBody = isSensitiveRoute ? '[SENSITIVE]'
+    : isPersonRoute ? (req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? { fields: Object.keys(req.body) } : undefined)
+    : redactSensitiveData(req.body);
 
-  // Extract target from URL params or body
-  const targetId = req.params.id || req.params.userId || req.body?.id || null;
+  // The target is the last id in the path.
+  const targetId = pathTargetId(path);
   const targetType = path.split('/').filter(Boolean)[2] || null; // e.g., /api/v1/users -> users
 
 
@@ -232,7 +286,9 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
     const actor = auditActorOf(req);
     // Core has no anonymous actor. A request nobody signed in for (first-run
     // setup, a refused call) is the system's, and _audit.caller says which.
+    const address = req.ip || req.socket.remoteAddress || 'unknown';
     if (actor.actorType === 'system') {
+      if (!allowUnauthenticatedRow(address)) return;
       actor.context = { caller: path.includes('/setup') ? 'setup' : 'unauthenticated' };
     }
     const organizationId =
@@ -251,7 +307,7 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
       actorType: actor.actorType,
       actorId: actor.actorId,
       actorEmail: actor.actorEmail,
-      actorIp: req.ip || req.socket.remoteAddress || undefined,
+      actorIp: address === 'unknown' ? undefined : address,
       actorUserAgent: req.get('User-Agent') || undefined,
       action,
       actionCategory,

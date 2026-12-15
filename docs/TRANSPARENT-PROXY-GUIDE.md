@@ -276,7 +276,8 @@ The transparent proxy includes **intelligent sync**:
 
 ## Audit Trail
 
-Every transparent proxy call creates an audit log entry:
+Every transparent proxy call creates two audit rows. The outcome keeps the
+status Google answered and the size of the answer, not the answer itself:
 
 ```sql
 -- Two rows per call: google_api.<method>.requested, then google_api.<method>
@@ -290,7 +291,7 @@ SELECT
   changes_after->'_audit'->>'request_id' AS request_id,
   created_at
 FROM helios_audit_entries
-WHERE target_type = 'api'
+WHERE target_type IN ('google_api', 'microsoft_graph')
 ORDER BY chain_seq DESC;
 ```
 
@@ -301,12 +302,13 @@ ORDER BY chain_seq DESC;
   "actor_type": "account",
   "actor_name": "John Doe",
   "actor_email": "john@company.com",
-  "target_type": "api",
+  "target_type": "google_api",
   "target_id": "admin/directory/v1/users",
   "outcome": "success",
   "changes_after": {
     "status_code": 200,
     "duration_ms": 342,
+    "response_bytes": 1840,
     "_audit": { "request_id": "..." }
   }
 }

@@ -55,6 +55,8 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
       permissions: isAdminRole(sessionRole) ? ['admin:full'] : ['ai:write'],
       isEmployee: true,
     };
+    // What middleware/auth.ts records for a session.
+    req.auditActor = { actorType: 'account', actorId: req.user.userId, actorEmail: req.user.email };
     next();
   },
 }));

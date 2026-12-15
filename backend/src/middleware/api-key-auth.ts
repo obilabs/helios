@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { setAuditActor, hasSessionCookie, BOTH_CREDENTIALS } from '../lib/audit-actor.js';
 import { logger } from '../utils/logger.js';
 import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions, ipAllowed, API_KEY_ROWS } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
@@ -57,6 +58,13 @@ export const authenticateApiKey = async (
   // If no API key provided, skip API key auth (the session routes check the cookie)
   if (!apiKeyHeader) {
     return next();
+  }
+
+  // One credential per request: a key sent with a session cookie is refused
+  // before either is used, so the request has one actor in the audit log.
+  if (hasSessionCookie(req)) {
+    res.status(400).json(BOTH_CREDENTIALS);
+    return;
   }
 
   try {
@@ -280,6 +288,22 @@ export const authenticateApiKey = async (
 
     // Also set organizationId for compatibility with existing code
     req.organizationId = key.organization_id;
+
+    // The key authorised this request. A vendor key is a provider, with the
+    // person the vendor reported (X-Actor-*, read above for vendor keys only);
+    // any other key is itself.
+    setAuditActor(req, key.type === 'vendor'
+      ? {
+          actorType: 'provider',
+          actorId: key.id,
+          actorEmail: req.actorContext?.email || undefined,
+          context: {
+            key_type: 'vendor',
+            reported_name: req.actorContext?.name || undefined,
+            ticket_reference: req.actorContext?.clientReference || undefined,
+          },
+        }
+      : { actorType: 'api_key', actorId: key.id, context: { key_type: key.type || 'service' } });
 
     logger.info('API key authentication successful', {
       keyId: key.id,

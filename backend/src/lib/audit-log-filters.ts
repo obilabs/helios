@@ -29,6 +29,31 @@ const ACTOR_TYPES = new Set(['account', 'api_key', 'provider', 'system']);
 const OUTCOMES = new Set(['success', 'failure', 'partial', 'blocked']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const FILTER_KEYS: readonly (keyof AuditLogFilters)[] = [
+  'action', 'actorId', 'startDate', 'endDate', 'search', 'actorType', 'providerName',
+  'technician', 'ticketReference', 'outcome', 'review',
+];
+
+/**
+ * Why the filters cannot be used, or null. Every filter is one string (a
+ * repeated query parameter is refused), dates must parse and the review
+ * filter must be one of its two words. The answer is a 400, not a failed query.
+ */
+export function auditLogFilterError(filters: AuditLogFilters): string | null {
+  for (const key of FILTER_KEYS) {
+    const value = filters[key];
+    if (value !== undefined && typeof value !== 'string') return `${key} must be given once, as text`;
+  }
+  for (const key of ['startDate', 'endDate'] as const) {
+    const value = filters[key];
+    if (typeof value === 'string' && value !== '' && Number.isNaN(Date.parse(value))) return `${key} is not a date`;
+  }
+  if (filters.review !== undefined && filters.review !== '' && filters.review !== 'open' && filters.review !== 'reviewed') {
+    return "review must be 'open' or 'reviewed'";
+  }
+  return null;
+}
+
 /** LIKE wildcards in a search term are searched for, not used. */
 function likeTerm(value: unknown): string {
   return `%${String(value).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -78,9 +103,9 @@ export function auditLogFilterSql(filters: AuditLogFilters, params: unknown[]): 
     else sql += ' AND false';
   }
   if (filters.review === 'open') {
-    sql += ' AND EXISTS (SELECT 1 FROM helios_audit_reviews r WHERE r.audit_log_id = al.id AND r.flagged AND r.reviewed_at IS NULL)';
+    sql += ' AND EXISTS (SELECT 1 FROM helios_audit_review_state r WHERE r.audit_log_id = al.id AND r.flagged AND r.reviewed_at IS NULL)';
   } else if (filters.review === 'reviewed') {
-    sql += ' AND EXISTS (SELECT 1 FROM helios_audit_reviews r WHERE r.audit_log_id = al.id AND r.reviewed_at IS NOT NULL)';
+    sql += ' AND EXISTS (SELECT 1 FROM helios_audit_review_state r WHERE r.audit_log_id = al.id AND r.reviewed_at IS NOT NULL)';
   }
   return sql;
 }

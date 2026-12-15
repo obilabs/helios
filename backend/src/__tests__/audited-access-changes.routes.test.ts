@@ -56,6 +56,8 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
     req.user = { userId: ADMIN_ID, email: 'admin@corp.test', role: 'admin', permissions: ['admin:full'], organizationId: ORG_ID };
+    // What middleware/auth.ts records for a session.
+    req.auditActor = { actorType: 'account', actorId: req.user.userId, actorEmail: req.user.email };
     next();
   },
   optionalAuth: (_req: any, _res: any, next: any) => next(),

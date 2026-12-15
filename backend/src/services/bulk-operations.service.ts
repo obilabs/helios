@@ -185,6 +185,7 @@ export class BulkOperationsService {
               result,
             });
             successCount++;
+            await this.addItemAuditLog(operation, item, 'success');
           } catch (error: any) {
             results.push({
               item,
@@ -192,6 +193,7 @@ export class BulkOperationsService {
               error: error.message,
             });
             failureCount++;
+            await this.addItemAuditLog(operation, item, 'failure', error.message);
           }
 
           // Update progress
@@ -229,12 +231,14 @@ export class BulkOperationsService {
         results,
       });
 
+      // The closing row says how it went: every item, some, or none.
       await this.addAuditLog(
         operation.organizationId,
         bulkOperationId,
         'complete',
-        { operation_type: operation.operationType, success_count: successCount, failure_count: failureCount },
-        operation.createdBy || null
+        { operation_type: operation.operationType, item_count: items.length, success_count: successCount, failure_count: failureCount },
+        operation.createdBy || null,
+        failureCount === 0 ? 'success' : successCount === 0 ? 'failure' : 'partial'
       );
 
       // Emit WebSocket completion event
@@ -270,6 +274,21 @@ export class BulkOperationsService {
       // Emit WebSocket failure event
       const operation = await this.getBulkOperation(bulkOperationId);
       if (operation) {
+        // A bulk operation that stopped still gets its closing row.
+        await this.addAuditLog(
+          operation.organizationId,
+          bulkOperationId,
+          'fail',
+          {
+            operation_type: operation.operationType,
+            processed_count: operation.processedItems,
+            success_count: operation.successCount,
+            failure_count: operation.failureCount,
+          },
+          operation.createdBy || null,
+          'failure',
+          error.message
+        );
         this.emitFailureEvent({
           bulkOperationId,
           organizationId: operation.organizationId,
@@ -742,12 +761,18 @@ export class BulkOperationsService {
   /**
    * Record a step of a bulk operation in the audit log ("bulk_operation.<verb>").
    */
+  /**
+   * A bulk operation's own rows (create, start, and complete or fail). Its
+   * rows and its items' rows share the operation's id as their request id.
+   */
   private async addAuditLog(
     organizationId: string,
     bulkOperationId: string,
-    verb: 'create' | 'start' | 'complete',
+    verb: 'create' | 'start' | 'complete' | 'fail',
     details: Record<string, unknown>,
-    performedBy: string | null
+    performedBy: string | null,
+    outcome: 'success' | 'failure' | 'partial' = 'success',
+    errorMessage?: string
   ): Promise<void> {
     await securityAudit.log({
       action: `bulk_operation.${verb}`,
@@ -757,8 +782,40 @@ export class BulkOperationsService {
       targetType: 'bulk_operation',
       targetId: bulkOperationId,
       organizationId,
-      outcome: 'success',
+      requestId: bulkOperationId,
+      outcome,
+      ...(errorMessage ? { errorMessage } : {}),
       changesAfter: details,
+    });
+  }
+
+  /**
+   * One row per item of a bulk operation: who it was about and how it went.
+   * The fields changed are named, their values are not kept.
+   */
+  private async addItemAuditLog(
+    operation: BulkOperation,
+    item: any,
+    outcome: 'success' | 'failure',
+    errorMessage?: string
+  ): Promise<void> {
+    const subject = typeof item?.email === 'string' ? item.email
+      : typeof item?.groupEmail === 'string' ? item.groupEmail : undefined;
+    await securityAudit.log({
+      action: `bulk_operation.${operation.operationType}`,
+      actionCategory: 'data',
+      actorType: operation.createdBy ? 'account' : 'system',
+      actorId: operation.createdBy || undefined,
+      targetType: operation.operationType.startsWith('group_') ? 'group' : 'person',
+      targetIdentifier: subject,
+      organizationId: operation.organizationId,
+      requestId: operation.id,
+      outcome,
+      ...(errorMessage ? { errorMessage } : {}),
+      changesAfter: {
+        bulk_operation_id: operation.id,
+        fields: item && typeof item === 'object' ? Object.keys(item).filter((k) => k !== 'email') : [],
+      },
     });
   }
 

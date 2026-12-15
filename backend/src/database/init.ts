@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { applyCoreSql } from '@obilabs/core/db';
 import { db } from './connection.js';
 import { logger } from '../utils/logger.js';
+import { assertSchemaCurrent } from './schema-check.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,6 +85,8 @@ export async function prepareSchema(): Promise<void> {
         throw error;
       }
     }
+
+    await assertSchemaCurrent(client);
   } finally {
     // init.sql sets search_path for its own session (pg_dump's header): this
     // connection is not given back to the pool.

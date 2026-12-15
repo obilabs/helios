@@ -394,10 +394,13 @@ class SecurityAuditService {
   }
 
   /**
-   * Flag an entry for review, or mark it reviewed. Writes helios_audit_reviews,
-   * never the entry: the log is append-only and the review is not part of
-   * what happened. Returns false when there is no such entry in the
-   * organization.
+   * Flag an entry for review, mark it reviewed, or undo either. Adds a row to
+   * the entry's review history (helios_audit_reviews, append-only), never
+   * changes the entry, and writes an `audit_review.update` row in the same
+   * transaction: when that row cannot be written, nothing changes. Returns
+   * 'not_found' when there is no such entry in the organization and 'own'
+   * when the entry is about the reviewer (as actor or target): nobody reviews
+   * their own entries.
    */
   async review(params: {
     organizationId: string;
@@ -406,24 +409,33 @@ class SecurityAuditService {
     flagged?: boolean;
     reviewed?: boolean;
     note?: string | null;
-  }): Promise<boolean> {
-    const result = await db.query(
-      `INSERT INTO helios_audit_reviews (audit_log_id, organization_id, flagged, reviewed_at, reviewed_by, note)
-       SELECT al.id, al.organization_id, COALESCE($3::boolean, false),
-              CASE WHEN $4::boolean IS TRUE THEN now() END, CASE WHEN $4::boolean IS TRUE THEN $5::uuid END, $6::text
-         FROM audit_logs al
-        WHERE al.id = $1 AND al.organization_id = $2
-       ON CONFLICT (audit_log_id) DO UPDATE SET
-         flagged     = COALESCE($3::boolean, helios_audit_reviews.flagged),
-         reviewed_at = CASE WHEN $4::boolean IS TRUE THEN now() WHEN $4::boolean IS FALSE THEN NULL ELSE helios_audit_reviews.reviewed_at END,
-         reviewed_by = CASE WHEN $4::boolean IS TRUE THEN $5::uuid WHEN $4::boolean IS FALSE THEN NULL ELSE helios_audit_reviews.reviewed_by END,
-         note        = COALESCE($6::text, helios_audit_reviews.note),
-         updated_at  = now()
-       RETURNING audit_log_id`,
-      [params.auditLogId, params.organizationId, params.flagged ?? null, params.reviewed ?? null,
-       params.reviewerId, params.note ?? null],
-    );
-    return result.rows.length > 0;
+    audit: Omit<AuditLogEntry, 'action' | 'outcome' | 'organizationId'>;
+  }): Promise<'done' | 'not_found' | 'own'> {
+    try {
+      return await db.inTransaction(async () => {
+        const result = await db.query(
+          'SELECT state_before, state_after FROM helios_audit_review($1, $2, $3, $4::boolean, $5::boolean, $6::text)',
+          [params.auditLogId, params.organizationId, params.reviewerId, params.flagged ?? null,
+           params.reviewed ?? null, params.note ?? null],
+        );
+        if (result.rows.length === 0) return 'not_found' as const;
+        await this.logRequired({
+          ...params.audit,
+          organizationId: params.organizationId,
+          action: 'audit_review.update',
+          actionCategory: 'security',
+          targetType: 'audit_log',
+          targetId: params.auditLogId,
+          changesBefore: result.rows[0].state_before,
+          changesAfter: result.rows[0].state_after,
+          outcome: 'success',
+        });
+        return 'done' as const;
+      });
+    } catch (error: any) {
+      if (error?.code === '42501') return 'own';
+      throw error;
+    }
   }
 
   /**

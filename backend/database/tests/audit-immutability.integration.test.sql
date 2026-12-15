@@ -125,14 +125,38 @@ BEGIN
     RAISE EXCEPTION 'T06: the old actor type user was accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
-  RAISE NOTICE 'T06 passed (unknown accounts, system, old actor types refused)';
+  -- _audit is the writer's: one in a caller's details is dropped.
+  v_id := helios_audit_write(org, 'system', NULL, NULL, NULL, 'sync.google.start', 'sync', NULL, NULL, NULL,
+                             '{"_audit": {"request_id": "forged"}}', '{"a": 1, "_audit": {"request_id": "forged"}}', 'success');
+  SELECT * INTO r FROM audit_logs WHERE id = v_id;
+  ASSERT r.changes_after = '{"a": 1}'::jsonb AND r.changes_before = '{}'::jsonb,
+    format('T06: caller _audit kept: %s / %s', r.changes_before, r.changes_after);
+  RAISE NOTICE 'T06 passed (unknown accounts, system, old actor types refused, caller _audit dropped)';
 
-  -- T07: a flag and a review write helios_audit_reviews; the entry is unchanged.
-  v_id := helios_audit_write(org, 'account', ann, NULL, NULL, 'api_key.revoke', 'api', 'api_key', service::text,
+  -- T07: a flag and a review add to the entry's review history (append-only);
+  --      the entry is unchanged; nobody reviews an entry about themselves.
+  v_id := helios_audit_write(org, 'account', bo, NULL, NULL, 'api_key.revoke', 'api', 'api_key', service::text,
                              'Backup job', NULL, NULL, 'success', '{}', true);
   SELECT record_hash, changes_after INTO v_hash, v_after FROM audit_logs WHERE id = v_id;
-  ASSERT (SELECT flagged AND reviewed_at IS NULL FROM helios_audit_reviews WHERE audit_log_id = v_id), 'T07: no open flag';
-  UPDATE helios_audit_reviews SET reviewed_at = now(), reviewed_by = ann, note = 'expected' WHERE audit_log_id = v_id;
+  ASSERT (SELECT flagged AND reviewed_at IS NULL FROM helios_audit_review_state WHERE audit_log_id = v_id), 'T07: no open flag';
+  BEGIN
+    PERFORM helios_audit_review(v_id, org, bo, NULL, true, NULL);
+    RAISE EXCEPTION 'T07: the actor reviewed their own entry';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM helios_audit_review(v_id, org, ann, NULL, true, 'expected');
+  ASSERT (SELECT reviewed_by = ann AND note = 'expected' FROM helios_audit_review_state WHERE audit_log_id = v_id), 'T07: review not the state';
+  ASSERT (SELECT count(*) FROM helios_audit_reviews WHERE audit_log_id = v_id) = 2, 'T07: the flag row was overwritten';
+  BEGIN
+    UPDATE helios_audit_reviews SET note = 'rewritten' WHERE audit_log_id = v_id;
+    RAISE EXCEPTION 'T07: a review row was updated';
+  EXCEPTION WHEN integrity_constraint_violation THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM helios_audit_reviews WHERE audit_log_id = v_id;
+    RAISE EXCEPTION 'T07: a review row was deleted';
+  EXCEPTION WHEN integrity_constraint_violation THEN NULL;
+  END;
   ASSERT (SELECT record_hash FROM audit_logs WHERE id = v_id) = v_hash, 'T07: the entry''s hash changed';
   ASSERT (SELECT changes_after FROM audit_logs WHERE id = v_id) IS NOT DISTINCT FROM v_after, 'T07: the entry changed';
   BEGIN
@@ -143,18 +167,25 @@ BEGIN
   END;
   RAISE NOTICE 'T07 passed (reviews never touch the entry)';
 
-  -- T08: an erased person reads "Deleted user", as actor and as target.
-  v_by_bo := helios_audit_write(org, 'account', bo, NULL, NULL, 'person.update', 'admin',
+  -- T08: an erased person reads "Deleted user", as actor and as target, and
+  --      the details of rows that mention them are hidden when read.
+  v_by_bo := helios_audit_write(org, 'account', bo, NULL, '198.51.100.7', 'person.update', 'admin',
                                 'person', ann::text, 'ann@audit-test.example', NULL, NULL, 'success');
   v_about := helios_audit_write(org, 'account', ann, NULL, NULL, 'person.update', 'admin',
-                                'person', bo::text, 'bo@audit-test.example', NULL, NULL, 'success');
+                                'person', bo::text, 'bo@audit-test.example', NULL,
+                                '{"note": "asked by BO@audit-test.example"}', 'success');
   ASSERT (SELECT actor_name FROM helios_audit_entries WHERE id = v_by_bo) <> 'Deleted user', 'T08: named before erase';
   PERFORM helios_delete_person(bo, ann, 'left');
   PERFORM helios_erase_person(bo, ann);
   SELECT * INTO r FROM helios_audit_entries WHERE id = v_by_bo;
   ASSERT r.actor_name = 'Deleted user', format('T08: actor_name %s', r.actor_name);
   ASSERT r.actor_email IS NULL, 'T08: the erased actor''s email is still served';
-  ASSERT (SELECT target_name FROM helios_audit_entries WHERE id = v_about) = 'Deleted user', 'T08: target still named';
+  ASSERT r.actor_ip IS NULL, 'T08: the erased actor''s address is still served';
+  SELECT * INTO r FROM helios_audit_entries WHERE id = v_about;
+  ASSERT r.target_name = 'Deleted user', 'T08: target still named';
+  ASSERT r.changes_after = '{"_redacted": "erased person"}'::jsonb, format('T08: details still served: %s', r.changes_after);
+  ASSERT (SELECT changes_after ->> 'note' FROM audit_logs WHERE id = v_about) LIKE 'asked by%', 'T08: the stored row changed';
+  ASSERT (SELECT email_hash IS NOT NULL FROM helios_erased_people WHERE person_id = bo), 'T08: erasure not recorded';
   RAISE NOTICE 'T08 passed (erased person reads Deleted user)';
 
   -- T09: the whole chain verifies after the mixed writes above (and the

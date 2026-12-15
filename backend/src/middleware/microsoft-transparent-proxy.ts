@@ -343,9 +343,10 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     if (audit) {
       await audit.done({
         status: 'failure',
-        statusCode: error.response?.status || 500,
-        error: error.message,
-        responseBody: error.response?.data,
+        // proxyTo* rethrows upstream errors as { status, message, data }.
+        statusCode: error.status || error.response?.status || 500,
+        error: error.message || (error.data ? JSON.stringify(error.data).slice(0, 500) : 'Proxy request failed'),
+        responseBody: error.data ?? error.response?.data,
         duration: Date.now() - startTime
       });
     }

@@ -370,6 +370,105 @@ BEGIN
 END $$;
 
 --
+-- Name: helios_audit_actor_erased(public.audit_logs); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_actor_erased(r public.audit_logs) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM helios_erased_people e
+     WHERE (r.actor_type = 'account' AND r.actor_id IS NOT NULL AND r.actor_id = e.account_id)
+        OR (r.actor_type = 'provider' AND e.email_hash IS NOT NULL AND r.actor_email IS NOT NULL
+            AND helios_erased_email_hash(e.email_salt, r.actor_email) = e.email_hash)
+  );
+$$;
+
+--
+-- Name: helios_audit_mentions_erased(public.audit_logs); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_mentions_erased(r public.audit_logs) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM helios_erased_people)
+     AND (helios_audit_actor_erased(r) OR EXISTS (
+       SELECT 1
+         FROM helios_erased_people e,
+              LATERAL (SELECT concat_ws(' ', r.target_id, r.target_name, r.actor_email,
+                                        r.changes_before::text, r.changes_after::text) AS t) s
+        WHERE (r.organization_id IS NULL OR e.organization_id = r.organization_id)
+          AND (position(e.person_id::text IN s.t) > 0
+               OR (e.account_id IS NOT NULL AND position(e.account_id::text IN s.t) > 0)
+               OR (e.email_hash IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM regexp_matches(s.t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', 'g') AS m
+                      WHERE helios_erased_email_hash(e.email_salt, m[1]) = e.email_hash)))
+     ));
+$$;
+
+--
+-- Name: helios_audit_review(uuid, uuid, uuid, boolean, boolean, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_review(p_audit_log_id uuid, p_organization_id uuid, p_by uuid, p_flagged boolean, p_reviewed boolean, p_note text) RETURNS TABLE(state_before jsonb, state_after jsonb)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  e        audit_logs%ROWTYPE;
+  v_person uuid;
+  prev     helios_audit_review_state%ROWTYPE;
+  v_flag   boolean;
+  v_at     timestamptz;
+  v_by     uuid;
+  v_note   text;
+BEGIN
+  SELECT * INTO e FROM audit_logs WHERE id = p_audit_log_id AND organization_id = p_organization_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  SELECT person_id INTO v_person FROM accounts WHERE id = p_by;
+  IF (e.actor_type = 'account' AND e.actor_id = p_by)
+     OR e.target_id = p_by::text OR (v_person IS NOT NULL AND e.target_id = v_person::text) THEN
+    RAISE EXCEPTION 'helios_audit_review: nobody reviews an entry about themselves'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  SELECT * INTO prev FROM helios_audit_review_state WHERE audit_log_id = p_audit_log_id;
+  v_flag := COALESCE(p_flagged, prev.flagged, false);
+  v_note := CASE WHEN p_note IS NULL THEN prev.note ELSE NULLIF(btrim(p_note), '') END;
+  IF p_reviewed IS TRUE THEN
+    v_at := COALESCE(prev.reviewed_at, now());
+    v_by := COALESCE(prev.reviewed_by, p_by);
+  ELSIF p_reviewed IS FALSE THEN
+    v_at := NULL; v_by := NULL;
+  ELSE
+    v_at := prev.reviewed_at; v_by := prev.reviewed_by;
+  END IF;
+
+  INSERT INTO helios_audit_reviews (audit_log_id, organization_id, flagged, reviewed_at, reviewed_by, note, recorded_by)
+  VALUES (p_audit_log_id, p_organization_id, v_flag, v_at, v_by, v_note, p_by);
+
+  state_before := jsonb_build_object('flagged', COALESCE(prev.flagged, false),
+                                     'reviewed', prev.reviewed_at IS NOT NULL,
+                                     'reviewed_by', prev.reviewed_by, 'note', prev.note);
+  state_after := jsonb_build_object('flagged', v_flag, 'reviewed', v_at IS NOT NULL,
+                                    'reviewed_by', v_by, 'note', v_note);
+  RETURN NEXT;
+END $$;
+
+--
+-- Name: helios_audit_reviews_append_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_reviews_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'helios_audit_reviews is append-only: a change of review is a new row'
+    USING ERRCODE = 'integrity_constraint_violation';
+END $$;
+
+--
 -- Name: helios_audit_write(uuid, text, uuid, text, text, text, text, text, text, text, jsonb, jsonb, text, jsonb, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -377,17 +476,22 @@ CREATE FUNCTION public.helios_audit_write(p_organization_id uuid, p_actor_type t
     LANGUAGE plpgsql
     AS $$
 DECLARE
+  v_org     uuid := p_organization_id;
   v_type    text := p_actor_type;
   v_id      uuid := p_actor_id;
   v_email   text := NULLIF(btrim(p_actor_email), '');
   v_account_email text;
   v_ip      inet;
   v_context jsonb;
+  v_before  jsonb := p_changes_before;
   v_after   jsonb := p_changes_after;
   v_row     uuid;
 BEGIN
   IF v_type NOT IN ('account', 'api_key', 'provider', 'system') THEN
     RAISE EXCEPTION 'helios_audit_write: unknown actor type %', v_type USING ERRCODE = 'check_violation';
+  END IF;
+  IF v_org IS NULL AND (SELECT count(*) FROM organizations) = 1 THEN
+    SELECT id INTO v_org FROM organizations;
   END IF;
   IF v_type = 'account' THEN
     -- SELECT INTO clears its targets when no row is found, so the account's
@@ -408,6 +512,10 @@ BEGIN
     v_ip := NULL;
   END;
 
+  -- _audit is written here only, from p_context.
+  IF jsonb_typeof(v_before) = 'object' THEN v_before := v_before - '_audit'; END IF;
+  IF jsonb_typeof(v_after) = 'object' THEN v_after := v_after - '_audit'; END IF;
+
   SELECT jsonb_object_agg(key, value) INTO v_context
     FROM jsonb_each(COALESCE(p_context, '{}'::jsonb))
    WHERE value IS NOT NULL AND value <> 'null'::jsonb AND value <> '""'::jsonb;
@@ -421,14 +529,14 @@ BEGIN
   INSERT INTO audit_logs (organization_id, actor_type, actor_id, actor_email, actor_ip,
                           action, action_category, target_type, target_id, target_name,
                           changes_before, changes_after, outcome, record_hash, chain_seq)
-  VALUES (p_organization_id, v_type, v_id, v_email, v_ip,
+  VALUES (v_org, v_type, v_id, v_email, v_ip,
           p_action, p_action_category, p_target_type, p_target_id, left(p_target_name, 500),
-          p_changes_before, v_after, COALESCE(p_outcome, 'success'), '', 0)
+          v_before, v_after, COALESCE(p_outcome, 'success'), '', 0)
   RETURNING id INTO v_row;
 
   IF p_flagged THEN
     INSERT INTO helios_audit_reviews (audit_log_id, organization_id, flagged)
-    VALUES (v_row, p_organization_id, true);
+    VALUES (v_row, v_org, true);
   END IF;
   RETURN v_row;
 END $$;
@@ -541,11 +649,16 @@ CREATE FUNCTION public.helios_erase_person(p_person_id uuid, p_erased_by uuid) R
     AS $$
 DECLARE
   v_email text;
+  v_org   uuid;
+  v_salt  text := gen_random_uuid()::text;
 BEGIN
-  SELECT lower(email) INTO v_email FROM people WHERE id = p_person_id;
+  SELECT lower(email), organization_id INTO v_email, v_org FROM people WHERE id = p_person_id;
   IF NOT EXISTS (SELECT 1 FROM people WHERE id = p_person_id AND deleted_at IS NOT NULL AND erased_at IS NULL) THEN
     RAISE EXCEPTION 'helios_erase_person: delete the person before erasing them' USING ERRCODE = 'check_violation';
   END IF;
+  INSERT INTO helios_erased_people (person_id, organization_id, account_id, email_salt, email_hash)
+  VALUES (p_person_id, v_org, (SELECT id FROM accounts WHERE person_id = p_person_id), v_salt,
+          CASE WHEN v_email IS NULL THEN NULL ELSE helios_erased_email_hash(v_salt, v_email) END);
   DELETE FROM user_fun_facts WHERE user_id = p_person_id;
   DELETE FROM user_interests WHERE user_id = p_person_id;
   DELETE FROM user_expertise_topics WHERE user_id = p_person_id;
@@ -574,6 +687,16 @@ BEGIN
   END IF;
   RETURN erase_person(p_person_id, p_erased_by);
 END $$;
+
+--
+-- Name: helios_erased_email_hash(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_erased_email_hash(p_salt text, p_email text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT encode(sha256(convert_to(p_salt || lower(btrim(p_email)), 'UTF8')), 'hex');
+$$;
 
 --
 -- Name: helios_evaluate_group(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -2417,51 +2540,98 @@ CREATE TABLE public.helios_api_key_details (
 );
 
 --
+-- Name: helios_erased_people; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_erased_people (
+    person_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    account_id uuid,
+    email_salt text NOT NULL,
+    email_hash text,
+    erased_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: TABLE helios_erased_people; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_erased_people IS 'Erased people, by id and a salted hash of their address, so helios_audit_entries hides them in rows that cannot change.';
+
+--
 -- Name: helios_audit_entries; Type: VIEW; Schema: public; Owner: -
 --
 
 CREATE VIEW public.helios_audit_entries AS
- SELECT id,
-    organization_id,
-    actor_type,
-    actor_id,
-    public.audit_log_actor_name(al.*) AS actor_name,
-    public.audit_log_actor_email(al.*) AS actor_email,
-    host(actor_ip) AS actor_ip,
-    public.audit_log_provider_name(al.*) AS provider_name,
-    action,
-    action_category,
-    target_type,
-    target_id,
+ SELECT al.id,
+    al.organization_id,
+    al.actor_type,
+    al.actor_id,
         CASE
-            WHEN ((target_type = ANY (ARRAY['person'::text, 'user'::text, 'account'::text])) AND (EXISTS ( SELECT 1
-               FROM public.people p
-              WHERE (((p.id)::text = al.target_id) AND (p.erased_at IS NOT NULL))))) THEN 'Deleted user'::text
-            ELSE target_name
+            WHEN (x.actor_erased AND (al.actor_type = 'provider'::text)) THEN public.audit_log_provider_name(al.*)
+            ELSE public.audit_log_actor_name(al.*)
+        END AS actor_name,
+        CASE
+            WHEN x.actor_erased THEN NULL::text
+            ELSE public.audit_log_actor_email(al.*)
+        END AS actor_email,
+        CASE
+            WHEN x.actor_erased THEN NULL::text
+            ELSE host(al.actor_ip)
+        END AS actor_ip,
+    public.audit_log_provider_name(al.*) AS provider_name,
+    al.action,
+    al.action_category,
+    al.target_type,
+        CASE
+            WHEN (x.mentions AND (al.target_id ~~ '%@%'::text)) THEN '[redacted]'::text
+            ELSE al.target_id
+        END AS target_id,
+        CASE
+            WHEN x.target_erased THEN 'Deleted user'::text
+            WHEN x.mentions THEN '[redacted]'::text
+            ELSE al.target_name
         END AS target_name,
-    changes_before,
-    changes_after,
+        CASE
+            WHEN x.mentions THEN jsonb_build_object('_redacted', 'erased person')
+            ELSE al.changes_before
+        END AS changes_before,
+        CASE
+            WHEN x.mentions THEN (jsonb_build_object('_redacted', 'erased person') ||
+            CASE
+                WHEN (((al.changes_after -> '_audit'::text) -> 'request_id'::text) IS NULL) THEN '{}'::jsonb
+                ELSE jsonb_build_object('_audit', jsonb_build_object('request_id', ((al.changes_after -> '_audit'::text) -> 'request_id'::text)))
+            END)
+            ELSE al.changes_after
+        END AS changes_after,
     public.audit_log_changed_fields(al.*) AS changed_fields,
-    outcome,
-    created_at,
-    chain_seq,
-    previous_hash,
-    record_hash
-   FROM public.audit_logs al;
+    al.outcome,
+    al.created_at,
+    al.chain_seq,
+    al.previous_hash,
+    al.record_hash
+   FROM (public.audit_logs al
+     CROSS JOIN LATERAL ( SELECT public.helios_audit_mentions_erased(al.*) AS mentions,
+            public.helios_audit_actor_erased(al.*) AS actor_erased,
+            (EXISTS ( SELECT 1
+                   FROM public.helios_erased_people e
+                  WHERE ((al.target_id = (e.person_id)::text) OR (al.target_id = (e.account_id)::text)))) AS target_erased) x);
 
 --
 -- Name: helios_audit_reviews; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.helios_audit_reviews (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    seq bigint NOT NULL,
     audit_log_id uuid NOT NULL,
     organization_id uuid,
     flagged boolean DEFAULT false NOT NULL,
     reviewed_at timestamp with time zone,
     reviewed_by uuid,
     note text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    recorded_by uuid,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT helios_audit_reviews_note_length CHECK (((note IS NULL) OR (length(note) <= 2000))),
     CONSTRAINT helios_audit_reviews_reviewed_pair CHECK (((reviewed_at IS NULL) = (reviewed_by IS NULL)))
 );
@@ -2470,7 +2640,36 @@ CREATE TABLE public.helios_audit_reviews (
 -- Name: TABLE helios_audit_reviews; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.helios_audit_reviews IS 'Flag and review state of a core audit_logs entry. Written instead of the entry, which is append-only.';
+COMMENT ON TABLE public.helios_audit_reviews IS 'Flag and review history of a core audit_logs entry, append-only: the newest row per entry is its state. Written instead of the entry, which is append-only too.';
+
+--
+-- Name: helios_audit_review_state; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.helios_audit_review_state AS
+ SELECT DISTINCT ON (audit_log_id) audit_log_id,
+    organization_id,
+    flagged,
+    reviewed_at,
+    reviewed_by,
+    note,
+    recorded_by,
+    recorded_at
+   FROM public.helios_audit_reviews r
+  ORDER BY audit_log_id, seq DESC;
+
+--
+-- Name: helios_audit_reviews_seq_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.helios_audit_reviews ALTER COLUMN seq ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.helios_audit_reviews_seq_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 --
 -- Name: helios_department_details; Type: TABLE; Schema: public; Owner: -
@@ -4786,7 +4985,7 @@ ALTER TABLE ONLY public.helios_api_key_details
 --
 
 ALTER TABLE ONLY public.helios_audit_reviews
-    ADD CONSTRAINT helios_audit_reviews_pkey PRIMARY KEY (audit_log_id);
+    ADD CONSTRAINT helios_audit_reviews_pkey PRIMARY KEY (id);
 
 --
 -- Name: helios_department_details helios_department_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4794,6 +4993,13 @@ ALTER TABLE ONLY public.helios_audit_reviews
 
 ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_pkey PRIMARY KEY (department_id);
+
+--
+-- Name: helios_erased_people helios_erased_people_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_people
+    ADD CONSTRAINT helios_erased_people_pkey PRIMARY KEY (person_id);
 
 --
 -- Name: helios_group_details helios_group_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5482,10 +5688,10 @@ ALTER TABLE ONLY public.workspaces
     ADD CONSTRAINT workspaces_pkey PRIMARY KEY (id);
 
 --
--- Name: helios_audit_reviews_open_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: helios_audit_reviews_entry_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX helios_audit_reviews_open_idx ON public.helios_audit_reviews USING btree (organization_id) WHERE (flagged AND (reviewed_at IS NULL));
+CREATE INDEX helios_audit_reviews_entry_idx ON public.helios_audit_reviews USING btree (audit_log_id, seq DESC);
 
 --
 -- Name: idx_ai_chat_org; Type: INDEX; Schema: public; Owner: -
@@ -6713,6 +6919,18 @@ CREATE TRIGGER ensure_single_default_offboarding BEFORE INSERT OR UPDATE ON publ
 CREATE TRIGGER ensure_single_default_onboarding BEFORE INSERT OR UPDATE ON public.onboarding_templates FOR EACH ROW WHEN ((new.is_default = true)) EXECUTE FUNCTION public.ensure_single_default_onboarding_template();
 
 --
+-- Name: helios_audit_reviews helios_audit_reviews_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER helios_audit_reviews_no_truncate BEFORE TRUNCATE ON public.helios_audit_reviews FOR EACH STATEMENT EXECUTE FUNCTION public.helios_audit_reviews_append_only();
+
+--
+-- Name: helios_audit_reviews helios_audit_reviews_no_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER helios_audit_reviews_no_update BEFORE DELETE OR UPDATE ON public.helios_audit_reviews FOR EACH ROW EXECUTE FUNCTION public.helios_audit_reviews_append_only();
+
+--
 -- Name: lifecycle_tasks lifecycle_tasks_update_counts; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7194,6 +7412,13 @@ ALTER TABLE ONLY public.helios_audit_reviews
     ADD CONSTRAINT helios_audit_reviews_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
+-- Name: helios_audit_reviews helios_audit_reviews_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_audit_reviews
+    ADD CONSTRAINT helios_audit_reviews_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
 -- Name: helios_audit_reviews helios_audit_reviews_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7206,6 +7431,13 @@ ALTER TABLE ONLY public.helios_audit_reviews
 
 ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_department_id_fkey FOREIGN KEY (department_id) REFERENCES public.departments(id) ON DELETE CASCADE;
+
+--
+-- Name: helios_erased_people helios_erased_people_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_people
+    ADD CONSTRAINT helios_erased_people_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: helios_group_details helios_group_details_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

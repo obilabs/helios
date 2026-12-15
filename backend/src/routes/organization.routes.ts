@@ -20,7 +20,7 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { microsoftGraphService, chooseUpnDomain } from '../services/microsoft-graph.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
-import { auditRequestId } from '../lib/audited-change.js';
+import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
 import {
   successResponse,
@@ -1903,7 +1903,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 
     // AUDIT TRAIL: surface user creation in the compliance audit trail
     // (core's `audit_logs`). activityTracker above writes to security_events,
-    // which is not in the unified view; this hash-chained row is.
+    // which the Audit log page does not show; this hash-chained row is.
     await securityAudit.log({
       action: AuditActions.PERSON_CREATE,
       actionCategory: 'admin',
@@ -1916,8 +1916,9 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       targetIdentifier: newUser.email,
       organizationId,
       outcome: 'success',
+      // The address is the row's target name (hidden once the person is
+      // erased); the details keep ids and choices only.
       changesAfter: {
-        email: newUser.email,
         role: userRole,
         passwordSetupMethod: method,
         createInGoogle: createInGoogle || false,
@@ -2852,6 +2853,17 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
 
     const userToDelete = userResult.rows[0];
 
+    // Recorded before anything changes (here or in Google); refused when it cannot be.
+    const audit = await beginAudit(req, {
+      action: AuditActions.PERSON_DELETE,
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: userToDelete.email,
+      changesBefore: { status: userToDelete.status },
+    });
+    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    closeAuditOnFinish(res, audit);
+
     // The last owner and the last administrator are kept by guardTarget
     // (lib/account-guard.ts) on this route.
 
@@ -2965,18 +2977,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
     await endSessions(userId);
     await cancelUnusedSetupLinks(userId);
 
-    await securityAudit.log({
-      action: AuditActions.PERSON_DELETE,
-      actionCategory: 'admin',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      targetType: 'person',
-      targetId: userId,
-      targetIdentifier: userToDelete.email,
-      organizationId,
-      requestId: auditRequestId(req),
-      outcome: 'success',
+    await audit.done('success', {
       changesAfter: { soft_deleted: true, google: googleWorkspaceId ? googleAction : null, reason: deleteReason },
     });
     await activityTracker.trackUserChange(organizationId, userId, req.user?.userId || '', req.user?.email || '', 'deleted', { userEmail: userToDelete.email, googleAction: googleWorkspaceId ? googleAction : null });
@@ -3291,6 +3292,17 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
     }
 
     const user = userResult.rows[0];
+
+    // Recorded before anything changes (here or in Google); refused when it cannot be.
+    const audit = await beginAudit(req, {
+      action: 'person.restore',
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: user.email,
+      changesBefore: { status: user.status },
+    });
+    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    closeAuditOnFinish(res, audit);
     const daysSinceDeleted = user.deleted_at
       ? Math.floor((Date.now() - new Date(user.deleted_at).getTime()) / 86400000)
       : 0;
@@ -3437,19 +3449,8 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
     }
     forgetRequestAccess(userId);
 
-    await securityAudit.log({
-      action: 'person.restore',
-      actionCategory: 'admin',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      targetType: 'person',
-      targetId: userId,
-      targetIdentifier: user.email,
-      organizationId,
-      requestId: auditRequestId(req),
-      outcome: 'success',
-      changesAfter: { days_since_deleted: daysSinceDeleted },
+    await audit.done('success', {
+      changesAfter: { days_since_deleted: daysSinceDeleted, status: restoredStatus },
     });
 
     logger.info('User restored successfully', {
@@ -4401,17 +4402,35 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
 
     // Get target user (by UUID or email)
     let targetEmail: string;
+    let targetPersonId: string | null = null;
     const targetResult = await db.query(
-      'SELECT email FROM person_directory WHERE (id::text = $1 OR LOWER(email) = LOWER($1)) AND organization_id = $2',
+      'SELECT id, email FROM person_directory WHERE (id::text = $1 OR LOWER(email) = LOWER($1)) AND organization_id = $2',
       [toUserId, organizationId]
     );
 
     if (targetResult.rows.length > 0) {
       targetEmail = targetResult.rows[0].email;
+      targetPersonId = targetResult.rows[0].id;
     } else {
       // Assume it's an email if not found by UUID
       targetEmail = toUserId;
     }
+
+    // Recorded before the transfer starts; refused when it cannot be. The
+    // receiving person is kept by id (an outside address only when there is no person).
+    const audit = await beginAudit(req, {
+      action: 'data_transfer.create',
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: sourceUser.email,
+      changesBefore: {
+        to_person_id: targetPersonId,
+        ...(targetPersonId ? {} : { to_address: targetEmail }),
+        applications,
+      },
+    });
+    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    closeAuditOnFinish(res, audit);
 
     // Initiate transfer via Google Admin API
     const { initiateDataTransfer } = await import('../services/data-transfer.service.js');
@@ -4432,25 +4451,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
       });
     }
 
-    // Log the action
-    await securityAudit.log({
-      action: 'data_transfer.create',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      targetType: 'person',
-      targetId: userId,
-      targetIdentifier: `Data transfer initiated from ${sourceUser.email} to ${targetEmail}`,
-      organizationId,
-      requestId: auditRequestId(req),
-      outcome: 'success',
-      changesAfter: {
-        sourceEmail: sourceUser.email,
-        targetEmail,
-        applications,
-        transferId: transferResult.transferId
-      },
-    });
+    await audit.done('success', { changesAfter: { transfer_id: transferResult.transferId } });
 
     res.json({
       success: true,
@@ -4781,6 +4782,24 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
 
     const user = userResult.rows[0];
 
+    // Recorded before anything changes in Gmail; refused when it cannot be.
+    // Forwarding and delegates decide who can read this mailbox, so their
+    // addresses are kept; the person is the row's target.
+    const audit = await beginAudit(req, {
+      action: 'settings.email.update',
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: user.email,
+      changesBefore: {
+        forwarding: forwarding ? { enabled: forwarding.enabled, forward_to: forwarding.forwardTo } : undefined,
+        vacation: vacation ? { enabled: vacation.enabled } : undefined,
+        delegates_add: Array.isArray(addDelegates) ? addDelegates : undefined,
+        delegates_remove: Array.isArray(removeDelegates) ? removeDelegates : undefined,
+      },
+    });
+    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    closeAuditOnFinish(res, audit);
+
     const googleWorkspaceService = await import('../services/google-workspace.service.js');
     const gwService = new googleWorkspaceService.GoogleWorkspaceService();
 
@@ -4867,31 +4886,20 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
       }
     }
 
-    // Log the action
-    await securityAudit.log({
-      action: 'settings.email.update',
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email,
-      actorIp: req.ip || undefined,
-      targetType: 'person',
-      targetId: userId,
-      targetIdentifier: `Updated email settings for ${user.email}`,
-      organizationId,
-      requestId: auditRequestId(req),
-      outcome: 'success',
+    // The outcome: every part done, some, or none.
+    const parts = [
+      results.forwarding, results.vacation,
+      ...(results.delegatesAdded ?? []), ...(results.delegatesRemoved ?? []),
+    ].filter((p): p is { success: boolean; error?: string } => Boolean(p));
+    const failed = parts.filter((p) => !p.success).length;
+    await audit.done(failed === 0 ? 'success' : failed === parts.length ? 'failure' : 'partial', {
       changesAfter: {
-        forwarding: forwarding ? {
-          enabled: forwarding.enabled,
-          forwardTo: forwarding.forwardTo
-        } : undefined,
-        vacation: vacation ? {
-          enabled: vacation.enabled,
-          subject: vacation.subject
-        } : undefined,
-        delegatesAdded: addDelegates?.length || 0,
-        delegatesRemoved: removeDelegates?.length || 0,
-        results
+        forwarding: results.forwarding ? { success: results.forwarding.success } : undefined,
+        vacation: results.vacation ? { success: results.vacation.success } : undefined,
+        delegates_added: results.delegatesAdded?.map((d) => ({ email: d.email, success: d.success })),
+        delegates_removed: results.delegatesRemoved?.map((d) => ({ email: d.email, success: d.success })),
       },
+      ...(failed > 0 ? { errorMessage: `${failed} of ${parts.length} changes failed` } : {}),
     });
 
     res.json({

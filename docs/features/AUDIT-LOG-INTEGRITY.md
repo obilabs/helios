@@ -35,14 +35,46 @@ Core's actor types:
 | `provider` | an outside firm through a vendor or MTP pairing key | the key (core checks it is a vendor or pairing key of the organization) | the person the firm reported |
 | `system` | Helios itself: sync, schedules, operator scripts, a request nobody signed in for (`_audit.caller` says which) | none | none |
 
-Names are read when the log is read (core's `audit_log_actor_name()` and
-`audit_log_actor_email()`, through the `helios_audit_entries` view): an
-erased person reads **"Deleted user"** and has no email, as actor and as the
-target of a row about them.
+A request has one actor: the credential that authorised it, set once by the
+middleware that checked it (session, API key or MTP pairing;
+`backend/src/lib/audit-actor.ts`). A request that carries both a session
+cookie and an API key is refused with 400 before either is used. The
+`X-Actor-Email` and `X-Actor-Name` headers count only for a vendor key (and
+the technician headers only for an MTP pairing). A provider's row names the
+provider first; the person is shown as "reported" by it.
+
+A row with no organization (a request nobody signed in for) belongs to the
+organization when the installation has exactly one, so its owner sees it.
+Rows for requests nobody signed in for are capped per address and in all, per
+minute; skipped rows are counted in the log.
+
+## An erased person
+
+Rows are never changed, so erasure is applied when the log is read, by the
+`helios_audit_entries` view that the Audit log page, its search and its
+export read. `helios_erase_person` records the person in
+`helios_erased_people` (their ids, and their address only as a salted hash).
+From then on:
+
+- as **actor**: the name reads "Deleted user" (core), the email and IP
+  address are empty; a provider row whose reported person was erased shows
+  the provider's name only;
+- in any row that **mentions** them (their person or account id, or their
+  address, in the target or the stored details): the target reads "Deleted
+  user" (when it is them) or "[redacted]", an address used as the target id
+  reads "[redacted]", and `changes_before` / `changes_after` are replaced by
+  `{"_redacted": "erased person"}` (keeping the request id).
+
+The stored rows, and so the hash chain, are unchanged: anyone with direct
+database access still reads them. What Helios stores in the first place is
+kept small: a proxied call keeps the size of the answer, not the answer; a
+request about a person keeps the names of the fields sent, not their values;
+a data transfer names the receiving person by id.
 
 Fields core's row has no column for (request id, browser, session, ticket,
 error, risk score, a reason) are kept in `changes_after._audit`, inside the
-hash. Core's `changed_fields` ignores keys that start with `_`.
+hash. Only the writer sets `_audit`: one sent in a caller's details is
+dropped. Core's `changed_fields` ignores keys that start with `_`.
 
 ## What is enforced
 
@@ -53,9 +85,13 @@ hash. Core's `changed_fields` ignores keys that start with `_`.
 | `TRUNCATE` | **Refused** by core's trigger. |
 
 A change of mind about an entry is a new entry. Flagging an entry for review,
-or marking it reviewed, writes **`helios_audit_reviews`** (one row per entry:
-`flagged`, `reviewed_at`, `reviewed_by`, `note`), never the entry. The request
-that does it is recorded as a new audit row by the request middleware.
+marking it reviewed, or undoing either adds a row to the entry's review
+history, **`helios_audit_reviews`** (append-only by trigger, like the log;
+the newest row per entry is its state, `helios_audit_review_state`), never
+the entry. Nobody reviews, unflags or clears the review of an entry about
+themselves, as its actor or its target (403). Each review change writes an
+`audit_review.update` row with the state before and after, in the same
+transaction: when it cannot be written, nothing changes.
 
 ## A proxied call
 
@@ -63,7 +99,8 @@ A call through the Google or Microsoft Graph proxy is two rows that share one
 request id: `<api>.<method>.requested` before anything is sent (required: when
 it cannot be written, the call is refused), holding the path, the redacted body
 and query and the person the caller asked to act as; then `<api>.<method>`
-with the outcome, the status, the duration and the relay decision.
+with the outcome, the status Google or Microsoft answered (or the error), the
+duration, the relay decision and the size of the answer (not the answer).
 
 ## Verifying the chain
 
@@ -88,20 +125,41 @@ because its audit row could not be written. A failed write is never silent:
   in the audit log`, with the action, the actor and a fixed error word;
 - it is counted, and `GET /health` reports the count as `auditWriteFailures`.
 
-Writes that must happen before the act (`logRequired`: a request row of an
-access change, a proxied call) refuse the act when they fail.
+Writes that must happen before the act (`logRequired`) refuse the act when
+they fail. Each of these is a `<action>.requested` row first, then the
+outcome under the same request id: access changes (groups, delegations),
+deleting and restoring a person, a data transfer, mail forwarding and
+delegates, creating and revoking an API key, a proxied call, a review, and
+an export of the log (`audit_log.export`, capped at 50,000 rows). An outcome
+row that cannot be written is retried by a later close of the same request,
+and otherwise logged and counted like any other failed write.
+
+A bulk operation writes its own rows (create, start, then complete with
+success, partial or failure, or fail when it stopped) and one row per item,
+all under the operation's id as request id.
+
+Start-up refuses a database that lacks this build's audit objects (made by
+an earlier build) and says so.
 
 ## Limits (state these honestly, do not oversell)
 
-- **A superuser can still tamper.** Disabling core's trigger gets past the
-  guard. The chain makes it detectable, not impossible; the database test does
-  exactly this and checks that the verifier names the row.
+- **Triggers are the guard, and the table owner can remove them.** Helios's
+  database role owns `audit_logs`, so anyone with that role (or a superuser)
+  can disable the trigger and change rows. Append-only is enforced against
+  the application's code paths, not against whoever holds the database
+  password.
+- **The chain is unkeyed.** Someone who can change rows can also recompute
+  every hash after them, and the chain then verifies clean. It catches an
+  edit that was not followed by a recompute; the database test does exactly
+  that and checks that the verifier names the row.
 - **Deleting the newest row(s) is undetectable** by a self-contained chain.
-  That needs an external anchor (recording the latest `record_hash` outside
-  the database). Not implemented.
+  That, and a recomputed chain, need an external anchor (recording the latest
+  `record_hash` outside the database). Not implemented.
 - **Nothing watches the verifier.** It answers when asked.
 - **Backups are not covered.** Restoring an older dump rewinds history, and
   the chain verifies clean because it is internally consistent.
+- **Erasure is a read-time view.** Stored rows keep what they held; see "An
+  erased person".
 - **Every audit write takes core's advisory lock until its transaction
   commits.** Keep audit writes out of transactions that wait on a network
   call (the group syncs read Google first, then write).
@@ -110,8 +168,10 @@ access change, a proxied call) refuse the act when they fail.
 
 - `backend/database/tests/audit-immutability.integration.test.sql` (CI "Seed
   Schema Contract"): UPDATE, DELETE and TRUNCATE refused; each actor type;
-  reviews never change the entry; an erased person reads "Deleted user"; the
-  chain verifies after mixed writes; tampering is found.
+  reviews never change the entry and are append-only; an erased person reads
+  "Deleted user"; the chain verifies after mixed writes; tampering is found.
 - `backend/src/__tests__/db/audit-on-core.db.test.ts` (`HELIOS_DB_TESTS=1`):
-  the same through the routes, the request middleware and the proxy audit.
+  the same through the routes, the request middleware and the proxy audit;
+  a session and a key on one request; an erased actor and target; the review
+  rules.
 - `backend/src/__tests__/audit-writers.test.ts`: the one-writer rule.

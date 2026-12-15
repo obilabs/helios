@@ -114,8 +114,8 @@ jobs:
                 -- Tables the running code queries (each was once missing on a fresh install).
                 'organization_domains','public_assets','onboarding_requests','relay_config','relay_rules',
                 'group_scenarios','group_scenario_builtin_state','app_access_events','app_access_pull_state',
-                'app_access_policy_state','google_scope_grants','google_api_status','login_activity',
-                'helios_audit_reviews','training_requirements','training_completions',
+                'app_access_policy_state','google_scope_grants','google_api_status','login_activity','login_activity_pull_state',
+                'helios_audit_reviews','helios_erased_people','training_requirements','training_completions',
                 'training_webhook_endpoints','training_webhook_deliveries'
               ]) AS t
              WHERE NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
@@ -135,7 +135,7 @@ jobs:
 
             SELECT string_agg(v, ', ') INTO missing
               FROM unnest(ARRAY['person_directory','org_chart_members','training_requirement_records',
-                                'user_effective_signatures','lifecycle_activity_feed','helios_audit_entries']) AS v
+                                'user_effective_signatures','lifecycle_activity_feed','helios_audit_entries','helios_audit_review_state']) AS v
              WHERE NOT EXISTS (SELECT 1 FROM information_schema.views WHERE table_name = v);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema is missing view(s): %', missing;
@@ -143,7 +143,7 @@ jobs:
 
             SELECT string_agg(f, ', ') INTO missing
               FROM unnest(ARRAY['helios_delete_person','helios_restore_person','helios_erase_person',
-                                'helios_reports_to_loops','helios_audit_write','helios_group_audit',
+                                'helios_reports_to_loops','helios_audit_write','helios_audit_review','helios_group_audit',
                                 'get_direct_reports_count','get_total_reports_count','get_org_hierarchy',
                                 'calculate_profile_completeness','helios_add_group_member',
                                 'helios_remove_group_member','helios_sync_group_members','helios_evaluate_group',

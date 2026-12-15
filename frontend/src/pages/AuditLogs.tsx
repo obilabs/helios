@@ -157,12 +157,16 @@ const AuditLogs: React.FC = () => {
         const log = row.original;
         const actorTypeBadge = getActorTypeBadge(log.actor_type);
         const audit = log.changes_after?._audit as Record<string, unknown> | undefined;
+        // A provider's row names the provider first; the person is only as
+        // the provider reported them.
+        const isProvider = log.actor_type === 'provider';
         const actorTooltip = [
-          log.actor_email,
-          log.provider_name && `Provider: ${log.provider_name}`,
+          isProvider ? log.actor_email && `Reported by the provider: ${log.actor_email}` : log.actor_email,
           typeof audit?.ticket_reference === 'string' && `Ticket: ${audit.ticket_reference}`,
         ].filter(Boolean).join('\n');
-        const actorName = log.actor_name;
+        const actorName = isProvider
+          ? `${log.provider_name ?? 'Provider'}${log.actor_email ? ` (reported: ${log.actor_email})` : ''}`
+          : log.actor_name;
 
         return (
           <div className="actor-cell" title={actorTooltip || undefined}>

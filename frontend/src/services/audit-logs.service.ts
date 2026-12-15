@@ -99,7 +99,11 @@ export const auditLogsService = {
     return Array.isArray(body?.data) ? body.data : [];
   },
 
-  /** Flag an entry, or mark it reviewed. Writes the review, never the entry. */
+  /**
+   * Flag an entry, or mark it reviewed. Adds to the entry's review history,
+   * never changes the entry. An entry about the caller is reviewed by
+   * someone else: the server answers 403 and says so.
+   */
   async review(id: string, change: { flagged?: boolean; reviewed?: boolean; note?: string }): Promise<void> {
     const response = await authFetch(apiPath(`/organization/audit-logs/${id}/review`), {
       method: 'PATCH',
@@ -107,7 +111,8 @@ export const auditLogsService = {
       body: JSON.stringify(change),
     });
     if (!response.ok) {
-      throw new Error('Failed to save the review');
+      const body = await response.json().catch(() => null);
+      throw new Error(typeof body?.error === 'string' ? body.error : 'Failed to save the review');
     }
   },
 

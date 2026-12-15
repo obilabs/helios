@@ -18,9 +18,17 @@ jest.unstable_mockModule('../database/connection.js', () => ({ db: { query, inTr
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
+// Key create and revoke are recorded before they happen; the rows themselves
+// are covered by the audit tests.
+jest.unstable_mockModule('../services/security-audit.service.js', () => ({
+  securityAudit: { log: jest.fn(async () => 'audit'), logRequired: jest.fn(async () => 'audit') },
+  AuditActions: { API_KEY_CREATE: 'api_key.create', API_KEY_REVOKE: 'api_key.revoke' },
+}));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: Request, _res: Response, next: NextFunction) => {
     req.user = { userId: 'admin-1', email: 'admin@corp.test', role: 'admin', permissions: ['admin:full'], organizationId: 'org-1' } as any;
+    // What middleware/auth.ts records for a session.
+    (req as any).auditActor = { actorType: 'account', actorId: (req as any).user.userId, actorEmail: (req as any).user.email };
     next();
   },
 }));

@@ -15,6 +15,8 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
     req.user = { userId: 'admin-1', email: 'admin@corp.test', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] };
+    // What middleware/auth.ts records for a session.
+    req.auditActor = { actorType: 'account', actorId: req.user.userId, actorEmail: req.user.email };
     next();
   },
 }));
@@ -39,7 +41,9 @@ function auditQuery(): [string, unknown[]] {
 const FILTERS = 'search=nia&technician=sam&ticketReference=T-42&outcome=failure';
 
 beforeEach(() => {
-  query.mockReset().mockResolvedValue({ rows: [] });
+  // The export records itself (audit_log.export) before sending the file.
+  query.mockReset().mockImplementation(async (text: string) =>
+    (/helios_audit_write/.test(text) ? { rows: [{ id: 'audit-row' }] } : { rows: [] }));
 });
 
 describe('audit log export', () => {

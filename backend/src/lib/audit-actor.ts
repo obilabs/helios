@@ -5,6 +5,13 @@
  * Core's actor types: a signed-in person (`account`), an API key
  * (`api_key`), an outside firm through a vendor or MTP pairing key
  * (`provider`), or Helios itself (`system`).
+ *
+ * The actor is set once, by the middleware that decides which credential
+ * authorised the request: the session check (middleware/auth.ts), API key
+ * auth (middleware/api-key-auth.ts) or MTP pairing auth
+ * (middleware/mtp-auth.ts). A request that carries a session and a key is
+ * refused before either is used (hasSessionCookie below), so every audit row
+ * of one request names the same actor. Nothing set means `system`.
  */
 import type { Request } from 'express';
 
@@ -19,43 +26,57 @@ export interface RequestActor {
   context?: Record<string, unknown>;
 }
 
+type WithActor = Request & { auditActor?: RequestActor };
+
 /**
- * The audit actor of a request. A key is the key, never the session: a vendor
- * or MTP pairing key is a provider (with the person the firm reported), a
- * service key an api_key. A session is its account. Nothing is the system.
+ * Record the credential that authorised the request. Called once, where auth
+ * is decided. A second call may only add detail to the same credential (the
+ * MTP technician, read after the pairing key); naming a different actor
+ * throws, because one request has one actor.
  */
-export function auditActorOf(req: Request): RequestActor {
-  const r = req as Request & {
-    apiKey?: { id: string; type?: string };
-    actorContext?: { name?: string; email?: string; clientReference?: string };
-    mtpPairing?: { id: string };
-    mtpActor?: { email?: string };
-    user?: { userId?: string; id?: string; email?: string };
-  };
-  if (r.mtpPairing?.id) {
-    return {
-      actorType: 'provider',
-      actorId: r.mtpPairing.id,
-      actorEmail: r.mtpActor?.email || undefined,
-      context: { key_type: 'mtp_pairing' },
-    };
+export function setAuditActor(req: Request, actor: RequestActor): void {
+  const r = req as WithActor;
+  const prev = r.auditActor;
+  if (prev && (prev.actorType !== actor.actorType || prev.actorId !== actor.actorId)) {
+    throw new Error('setAuditActor: this request already has a different audit actor');
   }
-  if (r.apiKey?.id) {
-    if (r.apiKey.type === 'vendor' || r.apiKey.type === 'helios-mtp-pairing') {
-      return {
-        actorType: 'provider',
-        actorId: r.apiKey.id,
-        actorEmail: r.actorContext?.email || undefined,
-        context: {
-          key_type: r.apiKey.type === 'vendor' ? 'vendor' : 'mtp_pairing',
-          reported_name: r.actorContext?.name || undefined,
-          ticket_reference: r.actorContext?.clientReference || undefined,
-        },
-      };
-    }
-    return { actorType: 'api_key', actorId: r.apiKey.id, context: { key_type: r.apiKey.type || 'service' } };
-  }
-  const accountId = r.user?.userId || r.user?.id;
-  if (accountId) return { actorType: 'account', actorId: accountId, actorEmail: r.user?.email || undefined };
-  return { actorType: 'system' };
+  r.auditActor = prev
+    ? {
+        ...prev,
+        actorEmail: actor.actorEmail ?? prev.actorEmail,
+        context: { ...(prev.context ?? {}), ...(actor.context ?? {}) },
+      }
+    : actor;
 }
+
+/** The audit actor of a request: the credential that authorised it, else the system. */
+export function auditActorOf(req: Request): RequestActor {
+  return (req as WithActor).auditActor ?? { actorType: 'system' };
+}
+
+/** The session's account id, or null when the request was not made by a signed-in person. */
+export function accountActorId(req: Request): string | null {
+  const actor = auditActorOf(req);
+  return actor.actorType === 'account' ? actor.actorId ?? null : null;
+}
+
+/** better-auth session cookies (cookiePrefix 'helios'; `__Secure-` in production). */
+export const SESSION_COOKIES = ['helios.session_token', '__Secure-helios.session_token'] as const;
+
+/** True when the request carries a session cookie. */
+export function hasSessionCookie(req: Request): boolean {
+  const cookies = (req as Request & { cookies?: Record<string, unknown> }).cookies ?? {};
+  if (SESSION_COOKIES.some((name) => typeof cookies[name] === 'string' && cookies[name] !== '')) return true;
+  // Without cookie-parser (some tests), read the header.
+  const header = req.headers?.cookie;
+  return typeof header === 'string' && SESSION_COOKIES.some((name) => header.includes(`${name}=`));
+}
+
+/** The answer to a request that carries both a session and a key. */
+export const BOTH_CREDENTIALS = {
+  success: false,
+  error: 'Send one credential',
+  kind: 'two_credentials',
+  message:
+    'This request carries a signed-in session and an API key. Send the key from a client that is not signed in (no session cookie), or sign in without a key.',
+} as const;

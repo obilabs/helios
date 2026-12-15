@@ -82,14 +82,17 @@ describe('The audit log has one writer', () => {
     expect(sqlFunctions().filter((f) => CHANGES_AUDIT.test(f.body)).map((f) => f.name)).toEqual([]);
   });
 
-  it('review state is written only by the audit service and helios_audit_write', () => {
+  it('review state is written only by helios_audit_write (a flag) and helios_audit_review', () => {
     const writes = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:public\.)?helios_audit_reviews\b/i;
-    expect(SOURCES.filter((s) => writes.test(s.text)).map((s) => s.file)).toEqual([HELPER]);
-    expect(sqlFunctions().filter((f) => writes.test(f.body)).map((f) => f.name)).toEqual(['helios_audit_write']);
+    expect(SOURCES.filter((s) => writes.test(s.text)).map((s) => s.file)).toEqual([]);
+    expect(sqlFunctions().filter((f) => writes.test(f.body)).map((f) => f.name).sort())
+      .toEqual(['helios_audit_review', 'helios_audit_write']);
   });
 
   it('the replaced audit tables are gone from the schema and the code', () => {
     expect(INIT_SQL).not.toMatch(REPLACED);
-    expect(SOURCES.filter((s) => REPLACED.test(s.text)).map((s) => s.file)).toEqual([]);
+    // Only the start-up check names one, to refuse a database that still has it.
+    expect(SOURCES.filter((s) => REPLACED.test(s.text)).map((s) => s.file))
+      .toEqual([['database', 'schema-check.ts'].join(sep)]);
   });
 });

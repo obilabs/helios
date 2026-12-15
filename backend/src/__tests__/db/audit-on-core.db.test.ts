@@ -4,10 +4,12 @@
  *
  * Every row is core's audit_logs, written through helios_audit_write() (the
  * one writer): the log refuses UPDATE and DELETE; a vendor key is a provider;
- * a review writes helios_audit_reviews and never the entry; an erased person
- * reads "Deleted user"; and verify_audit_logs_chain() passes after a mixed run
- * of writes (sessions, keys, providers, the system, the group functions and
- * core's erase).
+ * a session and a key on one request are refused; a review adds to the
+ * entry's append-only history, never the entry, and nobody reviews an entry
+ * about themselves; an erased person reads "Deleted user" and rows that
+ * mention them are redacted; and verify_audit_logs_chain() passes after a
+ * mixed run of writes (sessions, keys, providers, the system, the group
+ * functions and core's erase).
  */
 import { jest, describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
@@ -39,7 +41,7 @@ const { db } = await import('../../database/connection.js');
 const { securityAudit } = await import('../../services/security-audit.service.js');
 
 run('Audit log on core (real database)', () => {
-  const ids = { owner: '', member: '', leaver: '' };
+  const ids = { owner: '', member: '', leaver: '', auditor: '', gone: '' };
   const keys = { vendor: { id: '', key: '' }, service: { id: '', key: '' } };
   const email = (name: string) => `${name}@${domain}`;
   let routes: Express;
@@ -84,6 +86,10 @@ run('Audit log on core (real database)', () => {
     await bootstrapOwner(ids.owner, org);
     ids.member = await person('member');
     ids.leaver = await person('leaver');
+    ids.auditor = await person('auditor');
+    ids.gone = await person('gone');
+    const { grantRole } = await import('../../lib/accounts.js');
+    await grantRole(ids.auditor, 'admin', ids.owner);
     keys.vendor = await apiKey('vendor');
     keys.service = await apiKey('service');
 
@@ -178,7 +184,7 @@ run('Audit log on core (real database)', () => {
 
   it('a review writes helios_audit_reviews and never the entry', async () => {
     const id = (await securityAudit.log({
-      action: 'api_key.revoke', actorId: ids.owner, organizationId: org, outcome: 'success', flagged: true,
+      action: 'api_key.revoke', actorId: ids.member, organizationId: org, outcome: 'success', flagged: true,
       targetType: 'api_key', targetId: keys.service.id,
     }))!;
     const before = (await rows('id = $2', [id]))[0];
@@ -190,8 +196,8 @@ run('Audit log on core (real database)', () => {
 
     const done = await request(routes).patch(`/r/${id}/review`).set(as(ids.owner)).send({ reviewed: true, note: 'expected' });
     expect(done.status).toBe(200);
-    const review = (await db.query('SELECT * FROM helios_audit_reviews WHERE audit_log_id = $1', [id])).rows[0];
-    expect(review).toMatchObject({ flagged: true, reviewed_by: ids.owner, note: 'expected' });
+    const review = (await db.query('SELECT * FROM helios_audit_review_state WHERE audit_log_id = $1', [id])).rows[0];
+    expect(review).toMatchObject({ flagged: true, reviewed_by: ids.owner, note: 'expected', recorded_by: ids.owner });
     expect(review.reviewed_at).not.toBeNull();
 
     const after = (await rows('id = $2', [id]))[0];
@@ -201,6 +207,119 @@ run('Audit log on core (real database)', () => {
     expect(listed.body.data.map((e: any) => e.id)).toContain(id);
     const missing = await request(routes).patch(`/r/${randomUUID()}/review`).set(as(ids.owner)).send({ flagged: true });
     expect(missing.status).toBe(404);
+  });
+
+  it('a request with a session and an API key is refused, and no row names the key', async () => {
+    const provider = async () => (await rows(`actor_id = $2`, [keys.vendor.id])).length;
+    const before = await provider();
+    const res = await request(api)
+      .post('/api/v1/directory-exports')
+      .set('X-API-Key', keys.vendor.key)
+      .set('Cookie', `helios.session_token=${ids.owner}`)
+      .set('X-Actor-Email', 'tess@acme.example')
+      .set('X-Actor-Name', 'Tess Tech')
+      .send({});
+    expect(res.status).toBe(400);
+    expect(res.body.kind).toBe('two_credentials');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await provider()).toBe(before);
+  });
+
+  it('nobody reviews an entry about themselves; a review is history, recorded in the log', async () => {
+    // By the member, about the owner.
+    const id = (await securityAudit.log({
+      action: 'person.update', actorId: ids.member, organizationId: org, outcome: 'success', flagged: true,
+      targetType: 'person', targetId: ids.owner,
+    }))!;
+    const own = await request(routes).patch(`/r/${id}/review`).set(as(ids.owner)).send({ reviewed: true });
+    expect(own.status).toBe(403);
+    const mine = (await securityAudit.log({
+      action: 'settings.update', actorId: ids.auditor, organizationId: org, outcome: 'success', flagged: true,
+    }))!;
+    expect((await request(routes).patch(`/r/${mine}/review`).set(as(ids.auditor)).send({ flagged: false })).status).toBe(403);
+
+    expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.auditor)).send({ reviewed: true, note: 'ok' })).status).toBe(200);
+    // The owner cannot clear it either; the auditor can, and the earlier review stays.
+    expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.owner)).send({ reviewed: false })).status).toBe(403);
+    expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.auditor)).send({ reviewed: false })).status).toBe(200);
+
+    const history = (await db.query(
+      'SELECT flagged, reviewed_by, recorded_by FROM helios_audit_reviews WHERE audit_log_id = $1 ORDER BY seq', [id],
+    )).rows;
+    expect(history).toEqual([
+      { flagged: true, reviewed_by: null, recorded_by: null },
+      { flagged: true, reviewed_by: ids.auditor, recorded_by: ids.auditor },
+      { flagged: true, reviewed_by: null, recorded_by: ids.auditor },
+    ]);
+    await expect(db.query('UPDATE helios_audit_reviews SET note = $2 WHERE audit_log_id = $1', [id, 'x'])).rejects.toThrow(/append-only/);
+    await expect(db.query('DELETE FROM helios_audit_reviews WHERE audit_log_id = $1', [id])).rejects.toThrow(/append-only/);
+
+    const logged = await rows(`action = 'audit_review.update' AND target_id = $2`, [id]);
+    expect(logged.map((r: any) => [r.actor_id, r.changes_before.reviewed, r.changes_after.reviewed])).toEqual([
+      [ids.auditor, false, true], [ids.auditor, true, false],
+    ]);
+  });
+
+  it('a review that cannot be recorded in the log changes nothing', async () => {
+    const id = (await securityAudit.log({
+      action: 'person.update', actorId: ids.member, organizationId: org, outcome: 'success', flagged: true,
+    }))!;
+    const spy = jest.spyOn(securityAudit, 'logRequired').mockRejectedValueOnce(new Error('audit down'));
+    try {
+      const res = await request(routes).patch(`/r/${id}/review`).set(as(ids.auditor)).send({ reviewed: true });
+      expect(res.status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    const history = (await db.query('SELECT reviewed_by FROM helios_audit_reviews WHERE audit_log_id = $1', [id])).rows;
+    expect(history).toEqual([{ reviewed_by: null }]);
+  });
+
+  it('rows that mention an erased person are redacted when read; stored rows are unchanged', async () => {
+    const address = email('gone');
+    const about = (await securityAudit.log({
+      action: 'person.update', actorId: ids.owner, organizationId: org, outcome: 'success',
+      targetType: 'person', targetId: ids.gone, targetIdentifier: address,
+      changesBefore: { title: 'a' }, changesAfter: { title: 'b', note: `mailed ${address}` }, requestId: 'req-gone',
+    }))!;
+    const proxied = (await securityAudit.log({
+      action: 'google_api.get.requested', actorId: ids.owner, organizationId: org, outcome: 'success',
+      targetType: 'google_api', targetId: `admin/directory/v1/users/${address}`,
+      changesAfter: { path: `admin/directory/v1/users/${address}` },
+    }))!;
+    const reported = (await securityAudit.log({
+      action: 'directory_exports.create', actorType: 'provider', actorId: keys.vendor.id, actorEmail: address.toUpperCase(),
+      actorIp: '203.0.113.9', organizationId: org, outcome: 'success', context: { reported_name: 'Gone Test' },
+    }))!;
+    const unrelated = (await securityAudit.log({
+      action: 'person.update', actorId: ids.owner, organizationId: org, outcome: 'success',
+      targetType: 'person', targetId: ids.member, targetIdentifier: email('member'), changesAfter: { title: 'c' },
+    }))!;
+    const stored = (await rows('id = ANY($2::uuid[])', [[about, proxied, reported]]));
+
+    await db.query('SELECT helios_suspend_account($1, $2, $3, NULL)', [ids.gone, 'deactivated', 'Left']);
+    await db.query('SELECT helios_delete_person($1, $2, $3)', [ids.gone, ids.owner, 'left']);
+    await db.query('SELECT helios_erase_person($1, $2)', [ids.gone, ids.owner]);
+
+    const list = await request(routes).get('/r?limit=1000').set(as(ids.owner));
+    expect(list.status).toBe(200);
+    const text = JSON.stringify(list.body).toLowerCase();
+    expect(text).not.toContain(address.toLowerCase());
+    const byId = (id: string) => list.body.data.find((e: any) => e.id === id);
+    expect(byId(about)).toMatchObject({
+      target_name: 'Deleted user', changes_before: { _redacted: 'erased person' },
+    });
+    expect(byId(about).changes_after).toEqual({ _redacted: 'erased person', _audit: { request_id: 'req-gone' } });
+    expect(byId(proxied)).toMatchObject({ target_id: '[redacted]', target_name: '[redacted]' });
+    expect(byId(reported)).toMatchObject({ actor_email: null, actor_ip: null, actor_name: `Acme IT ${tag}` });
+    expect(byId(unrelated)).toMatchObject({ target_name: email('member'), changes_after: { title: 'c' } });
+
+    const csv = await request(routes).get('/r/export').set(as(ids.owner));
+    expect(csv.status).toBe(200);
+    expect(csv.text.toLowerCase()).not.toContain(address.toLowerCase());
+
+    // The rows themselves, and so the chain, are as written.
+    expect(await rows('id = ANY($2::uuid[])', [[about, proxied, reported]])).toEqual(stored);
   });
 
   it('an erased actor reads "Deleted user", and the list serves core audit items', async () => {

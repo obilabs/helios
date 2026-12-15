@@ -16,7 +16,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 
 const { auditWriteParams } = await import('../services/security-audit.service.js');
-const { auditActorOf } = await import('../lib/audit-actor.js');
+const { auditActorOf, setAuditActor, accountActorId, hasSessionCookie } = await import('../lib/audit-actor.js');
 
 const ORG = '3f2a1c9e-8b7d-4e6f-9a1b-2c3d4e5f6a7b';
 const ACCOUNT = '11111111-2222-4333-8444-555555555555';
@@ -56,33 +56,46 @@ describe('auditWriteParams', () => {
 });
 
 describe('auditActorOf', () => {
-  const req = (extra: Record<string, unknown>) => extra as any;
+  const req = (extra: Record<string, unknown> = {}) => ({ headers: {}, ...extra }) as any;
+
+  it('is the actor the auth middleware set, never read from req.user', () => {
+    const r = req({ user: { userId: KEY, email: 'tess@acme.example' } });
+    setAuditActor(r, {
+      actorType: 'provider', actorId: KEY, actorEmail: 'tess@acme.example',
+      context: { key_type: 'vendor', reported_name: 'Tess' },
+    });
+    expect(auditActorOf(r)).toEqual({
+      actorType: 'provider', actorId: KEY, actorEmail: 'tess@acme.example',
+      context: { key_type: 'vendor', reported_name: 'Tess' },
+    });
+    expect(accountActorId(r)).toBeNull();
+  });
 
   it('a session is its account', () => {
-    expect(auditActorOf(req({ user: { userId: ACCOUNT, email: 'a@example.com' } })))
-      .toEqual({ actorType: 'account', actorId: ACCOUNT, actorEmail: 'a@example.com' });
+    const r = req();
+    setAuditActor(r, { actorType: 'account', actorId: ACCOUNT, actorEmail: 'a@example.com' });
+    expect(auditActorOf(r)).toEqual({ actorType: 'account', actorId: ACCOUNT, actorEmail: 'a@example.com' });
+    expect(accountActorId(r)).toBe(ACCOUNT);
   });
 
-  it('a vendor key is a provider with the person it reported, even with req.user set', () => {
-    const actor = auditActorOf(req({
-      user: { userId: KEY, email: 'tess@acme.example' },
-      apiKey: { id: KEY, type: 'vendor' },
-      actorContext: { name: 'Tess', email: 'tess@acme.example', clientReference: 'T-9' },
-    }));
-    expect(actor).toEqual({
-      actorType: 'provider', actorId: KEY, actorEmail: 'tess@acme.example',
-      context: { key_type: 'vendor', reported_name: 'Tess', ticket_reference: 'T-9' },
+  it('one request has one actor: a later credential cannot replace it, only add detail', () => {
+    const r = req();
+    setAuditActor(r, { actorType: 'provider', actorId: KEY, context: { key_type: 'mtp_pairing' } });
+    setAuditActor(r, { actorType: 'provider', actorId: KEY, actorEmail: 'msp@example.com', context: { reported_name: 'M' } });
+    expect(auditActorOf(r)).toEqual({
+      actorType: 'provider', actorId: KEY, actorEmail: 'msp@example.com',
+      context: { key_type: 'mtp_pairing', reported_name: 'M' },
     });
+    expect(() => setAuditActor(r, { actorType: 'account', actorId: ACCOUNT })).toThrow(/different audit actor/);
   });
 
-  it('a service key is an api_key; an MTP pairing is a provider', () => {
-    expect(auditActorOf(req({ apiKey: { id: KEY, type: 'service' } })))
-      .toEqual({ actorType: 'api_key', actorId: KEY, context: { key_type: 'service' } });
-    expect(auditActorOf(req({ mtpPairing: { id: KEY }, mtpActor: { email: 'msp@example.com' } })))
-      .toMatchObject({ actorType: 'provider', actorId: KEY, actorEmail: 'msp@example.com' });
+  it('nothing set is the system, even with req.user', () => {
+    expect(auditActorOf(req({ user: { userId: ACCOUNT } }))).toEqual({ actorType: 'system' });
   });
 
-  it('no session and no key is the system', () => {
-    expect(auditActorOf(req({}))).toEqual({ actorType: 'system' });
+  it('finds a session cookie by name, in parsed cookies or the header', () => {
+    expect(hasSessionCookie(req({ cookies: { 'helios.session_token': 'x' } }))).toBe(true);
+    expect(hasSessionCookie(req({ headers: { cookie: 'a=1; __Secure-helios.session_token=x' } }))).toBe(true);
+    expect(hasSessionCookie(req({ headers: { cookie: 'a=1' } }))).toBe(false);
   });
 });
