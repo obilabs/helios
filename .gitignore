@@ -105,3 +105,8 @@ projects/
 # Per-developer agent tool settings (local permission allowlists — never shared)
 .claude/settings.local.json
 .claude_settings_autonomous.json
+
+# Raw Google API recordings and anonymiser options hold real tenant data.
+e2e/cassettes/raw/
+*.cassette.jsonl
+**/anonymize*.local.json

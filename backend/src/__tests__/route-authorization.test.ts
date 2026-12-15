@@ -67,6 +67,10 @@ const SELF_SERVICE_ROUTERS: Record<string, string> = {
  * action itself.
  */
 const NON_ADMIN_MUTATIONS: Record<string, string> = {
+  'test-cassette.routes.ts POST /cassette':
+    'Test-only: mounted only when HELIOS_GOOGLE_CASSETTE_DIR is set (the disposable browser-test stack); never on an install.',
+  'test-cassette.routes.ts DELETE /cassette':
+    'Test-only: mounted only when HELIOS_GOOGLE_CASSETTE_DIR is set (the disposable browser-test stack); never on an install.',
   'organization.routes.ts POST /setup':
     'First-run bootstrap: public, but requires the one-time setup token and is closed (409) once an organization exists.',
   'organization.routes.ts PATCH /users/:userId/status':

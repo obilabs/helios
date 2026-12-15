@@ -1,0 +1,16 @@
+# Replay overlay for the recorded browser tests (run-recorded.sh). Used on top
+# of docker-compose.e2e.yml, so the stack stays disposable and isolated.
+#
+# The backend answers every Google API call from the anonymised cassettes in
+# e2e/cassettes (read-only), and the background jobs that would call Google on
+# their own are off so they cannot use up a test's recorded answers.
+services:
+  backend:
+    environment:
+      HELIOS_GOOGLE_CASSETTE_DIR: /cassettes
+      GOOGLE_BACKGROUND_SYNC_ENABLED: "false"
+      SIGNATURE_SYNC_JOB_ENABLED: "false"
+      CAMPAIGN_SCHEDULER_ENABLED: "false"
+      SCHEDULED_ACTIONS_ENABLED: "false"
+    volumes:
+      - ./e2e/cassettes:/cassettes:ro
