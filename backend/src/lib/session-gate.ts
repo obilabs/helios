@@ -41,8 +41,8 @@ export function mayHaveSession(row: SessionGateRow | undefined | null): boolean 
 
 const GATE_SQL = `
   SELECT a.status AS account_status, p.deleted_at AS person_deleted_at, a.must_change_password,
-         EXISTS (SELECT 1 FROM account_roles ar JOIN roles r ON r.id = ar.role_id
-                  WHERE ar.account_id = a.id AND r.is_built_in AND r.name IN ('owner', 'admin')) AS is_admin,
+         helios_account_permissions(a.id) AS permissions,
+         core_account_holds_owner(a.id) AS is_owner,
          (p.person_type = 'contact') AS is_contact
     FROM accounts a JOIN people p ON p.id = a.person_id
    WHERE a.id = $1`;
@@ -59,8 +59,15 @@ export interface RequestAccess {
   allowed: boolean;
   /** D-084 (1): an admin-set password must be changed before anything else. */
   mustChangePassword: boolean;
-  /** 'admin' when the account holds the owner or admin role, else 'user'; null without an account. */
+  /** 'admin' when the account holds admin:full, else 'user'; null without an account. */
   role: string | null;
+  /**
+   * The permissions the account's roles hold (core role_permissions, Helios
+   * names). The one source of what a session may do; admin:full grants all.
+   */
+  permissions: string[];
+  /** The account holds the built-in owner role. */
+  isOwner: boolean;
   /** False for a contact (an outside administrator): not an employee. */
   isEmployee: boolean;
 }
@@ -76,15 +83,18 @@ const cache = new Map<string, { value: RequestAccess; at: number }>();
  * request is not let through on a guess.
  */
 export async function requestAccess(accountId: string | undefined, now = Date.now()): Promise<RequestAccess> {
-  if (!accountId) return { allowed: false, mustChangePassword: false, role: null, isEmployee: false };
+  if (!accountId) return { allowed: false, mustChangePassword: false, role: null, permissions: [], isOwner: false, isEmployee: false };
   const hit = cache.get(accountId);
   if (hit && now - hit.at < TTL_MS) return hit.value;
   const r = await db.query(GATE_SQL, [accountId]);
   const row = r.rows[0];
+  const permissions: string[] = Array.isArray(row?.permissions) ? row.permissions.map(String) : [];
   const value: RequestAccess = {
     allowed: mayHaveSession(row),
     mustChangePassword: row?.must_change_password === true,
-    role: row ? (row.is_admin ? 'admin' : 'user') : null,
+    role: row ? (permissions.includes('admin:full') ? 'admin' : 'user') : null,
+    permissions,
+    isOwner: row?.is_owner === true,
     isEmployee: row ? row.is_contact !== true : false,
   };
   if (value.allowed) cache.set(accountId, { value, at: now });

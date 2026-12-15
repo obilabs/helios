@@ -21,10 +21,14 @@
  *     it does not rely on requirePairedMtpKey being in the chain. Refusals
  *     keep the MTP contract's frozen shapes (`kind: 'insufficient_scope'`).
  *
- * What a session holds comes from sessionPermissions (utils/roles.ts): until
- * sessions read core roles, an administrator holds `admin:full` and nobody
- * else holds anything, so every name other than one an administrator holds
- * is refused for a session.
+ * What a session holds comes from sessionPermissions (utils/roles.ts): the
+ * permissions of the account's roles in core (role_permissions), read from
+ * the database on every request.
+ *
+ * `requirePermission(['a:write', 'b:write'])` needs every name in the list
+ * (a route whose action is two things at once, such as creating a person and
+ * setting their password). The guard is the only route guard: a static test
+ * (route-guard-only-permissions.test.ts) refuses any other.
  */
 import { Request, Response, NextFunction, RequestHandler } from 'express';
 import { hasPermission, isPermission, type HeliosPermission } from '@obilabs/core';
@@ -51,12 +55,18 @@ function refuse(res: Response, permission: HeliosPermission): void {
 }
 
 export function requirePermission(
-  permission: HeliosPermission,
+  required: HeliosPermission | readonly HeliosPermission[],
   options: RequirePermissionOptions = {},
 ): RequestHandler {
-  if (!isPermission('helios', permission)) {
-    throw new Error(`requirePermission: '${String(permission)}' is not a Helios permission in @obilabs/core`);
+  const names: readonly HeliosPermission[] = Array.isArray(required) ? required : [required as HeliosPermission];
+  if (names.length === 0) throw new Error('requirePermission: no permission named');
+  for (const name of names) {
+    if (!isPermission('helios', name)) {
+      throw new Error(`requirePermission: '${String(name)}' is not a Helios permission in @obilabs/core`);
+    }
   }
+  const holdsAll = (held: readonly string[]): HeliosPermission | null =>
+    names.find((name) => !hasPermission(held, name)) ?? null;
   const from = options.from ?? 'session';
   if (!CALLERS.includes(from)) {
     throw new Error(`requirePermission: unknown caller kind '${String(from)}'`);
@@ -73,12 +83,13 @@ export function requirePermission(
         return;
       }
       const held = Array.isArray(req.apiKey.permissions) ? req.apiKey.permissions : [];
-      if (!hasPermission(held, permission)) {
+      const missing = holdsAll(held);
+      if (missing) {
         logger.warn('API key refused: permission not held', {
-          required: permission,
+          required: missing,
           path: req.path,
         });
-        refuse(res, permission);
+        refuse(res, missing);
         return;
       }
       next();
@@ -108,17 +119,18 @@ export function requirePermission(
         return;
       }
       const scopes = Array.isArray(req.mtpPairing.scopes) ? req.mtpPairing.scopes : [];
-      if (!hasPermission(scopes, permission)) {
+      const missing = holdsAll(scopes);
+      if (missing) {
         logger.warn('MTP action refused: insufficient scope', {
           keyId: req.mtpPairing.id,
-          required: permission,
+          required: missing,
           path: req.path,
         });
         res.status(403).json({
           success: false,
           kind: 'insufficient_scope',
           error: 'Insufficient scope',
-          message: `This action requires the '${permission}' scope, which this pairing was not granted`,
+          message: `This action requires the '${missing}' scope, which this pairing was not granted`,
         });
         return;
       }
@@ -128,14 +140,14 @@ export function requirePermission(
 
   return (req: Request, res: Response, next: NextFunction) =>
     authenticateToken(req, res, () => {
-      if (!req.user || !hasPermission(sessionPermissions(req.user), permission)) {
+      const missing = req.user ? holdsAll(sessionPermissions(req.user)) : names[0];
+      if (missing) {
         logger.warn('Session refused: permission not held', {
           userId: req.user?.userId,
-          role: req.user?.role,
-          required: permission,
+          required: missing,
           path: req.path,
         });
-        return refuse(res, permission);
+        return refuse(res, missing);
       }
       next();
     });

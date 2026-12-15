@@ -386,12 +386,13 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
   // Plugins
   plugins: [
     // What the web app shows about the signed-in person (name, role, default
-    // view), read from the directory on every session lookup. The role is
-    // core's (owner or admin reads as 'admin'); it only shapes the screens:
+    // view, permissions), read from the directory on every session lookup. The
+    // role and permissions are core's; they only shape the screens:
     // every request is authorised by the server (middleware/auth.ts).
     customSession(async ({ user, session }) => {
       const r = await pool.query(
-        `SELECT first_name, last_name, role, is_external_admin, default_view, is_active, department
+        `SELECT first_name, last_name, role, is_external_admin, default_view, is_active, department,
+                role_names, helios_account_permissions(id) AS permissions
            FROM person_directory WHERE id = $1`,
         [user.id],
       );
@@ -407,6 +408,10 @@ function createAuth(googleSignIn: GoogleSignInConfig | null) {
           defaultView: p.default_view ?? null,
           isActive: p.is_active !== false,
           department: p.department ?? null,
+          // What the screens may offer: the account's role permissions.
+          // Every request is still checked by the server.
+          permissions: Array.isArray(p.permissions) ? p.permissions : [],
+          roleNames: Array.isArray(p.role_names) ? p.role_names : [],
         },
       };
     }),
