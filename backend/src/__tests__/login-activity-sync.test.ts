@@ -47,6 +47,8 @@ const {
   LOGIN_PULL_OVERLAP_MS,
   LOGIN_PULL_MAX_WINDOW_MS,
   LOCATION_BATCH,
+  LOGIN_UNREAD_MAX_AGE_MS,
+  mergeUnread,
 } = await import('../services/login-activity-sync.service.js');
 const { SyncSchedulerService } = await import('../services/sync-scheduler.service.js');
 
@@ -59,6 +61,7 @@ const newestStored = (value: string | null) => ({ rows: [{ newest: value }] });
 
 beforeEach(() => {
   query.mockReset();
+  query.mockResolvedValue({ rows: [] });
   syncLoginActivity.mockReset();
   enrichLoginActivity.mockReset();
   Object.values(log).forEach((fn) => fn.mockReset());
@@ -233,5 +236,121 @@ describe('the scheduled sync', () => {
     query.mockResolvedValue({ rows: [] });
     await expect(tick(scheduler, 'org-1')).resolves.toBeUndefined();
     pull.mockRestore();
+  });
+});
+
+/**
+ * A pull stopped at the page limit has not read the oldest part of its window
+ * (Google returns newest first). That part is kept and read by the next pull,
+ * so it is not lost when the next window starts at the newest stored event.
+ */
+describe('the part a pull did not read', () => {
+  const UNREAD_FROM = '2026-06-10T00:00:00.000Z';
+  const UNREAD_TO = '2026-06-12T08:00:00.000Z';
+
+  /** Answers the newest-event query and the pull-state query. */
+  const database = (newest: string | null, unread: { from: string; to: string } | null) => {
+    query.mockImplementation(async (sql: string) => {
+      if (/MAX\(login_timestamp\)/.test(sql)) return newestStored(newest);
+      if (/FROM login_activity_pull_state/.test(sql)) {
+        return { rows: unread ? [{ unread_from: unread.from, unread_to: unread.to }] : [] };
+      }
+      return { rows: [] };
+    });
+  };
+  const stateWrites = () => query.mock.calls.filter(([sql]) => /INSERT INTO login_activity_pull_state/.test(String(sql)));
+
+  it('a pull stopped short keeps the part it did not read', async () => {
+    database(null, null);
+    syncLoginActivity.mockResolvedValueOnce({
+      success: true, fetched: 20000, stored: 20000, errors: 0,
+      truncated: true, coveredFrom: new Date(UNREAD_TO),
+    });
+
+    const r = await new LoginActivitySyncService().pull('org-1', NOW);
+
+    const [, window] = syncLoginActivity.mock.calls[0] as any[];
+    expect(r.unread).toEqual({ from: window.startTime, to: new Date(UNREAD_TO) });
+    expect(stateWrites()).toHaveLength(1);
+    expect(stateWrites()[0][1]).toEqual(['org-1', window.startTime, new Date(UNREAD_TO)]);
+  });
+
+  it('the next pull reads that part after its own window, then clears it', async () => {
+    database('2026-06-15T11:00:00.000Z', { from: UNREAD_FROM, to: UNREAD_TO });
+    syncLoginActivity
+      .mockResolvedValueOnce({ success: true, fetched: 5, stored: 5, errors: 0, truncated: false })
+      .mockResolvedValueOnce({ success: true, fetched: 700, stored: 700, errors: 0, truncated: false });
+
+    const r = await new LoginActivitySyncService().pull('org-1', NOW);
+
+    expect(syncLoginActivity).toHaveBeenCalledTimes(2);
+    expect(syncLoginActivity.mock.calls[1][1]).toEqual({ startTime: new Date(UNREAD_FROM), endTime: new Date(UNREAD_TO) });
+    expect(r).toMatchObject({ success: true, fetched: 705, stored: 705, unread: null });
+    expect(stateWrites()[0][1]).toEqual(['org-1', null, null]);
+  });
+
+  it('a part read only in part keeps what is still unread', async () => {
+    database('2026-06-15T11:00:00.000Z', { from: UNREAD_FROM, to: UNREAD_TO });
+    const stillFrom = new Date('2026-06-11T00:00:00.000Z');
+    syncLoginActivity
+      .mockResolvedValueOnce({ success: true, fetched: 5, stored: 5, errors: 0, truncated: false })
+      .mockResolvedValueOnce({ success: true, fetched: 20000, stored: 20000, errors: 0, truncated: true, coveredFrom: stillFrom });
+
+    const r = await new LoginActivitySyncService().pull('org-1', NOW);
+
+    expect(r.unread).toEqual({ from: new Date(UNREAD_FROM), to: stillFrom });
+    expect(stateWrites()[0][1]).toEqual(['org-1', new Date(UNREAD_FROM), stillFrom]);
+  });
+
+  it('a failed read of that part keeps it for the next pull', async () => {
+    database('2026-06-15T11:00:00.000Z', { from: UNREAD_FROM, to: UNREAD_TO });
+    syncLoginActivity
+      .mockResolvedValueOnce({ success: true, fetched: 5, stored: 5, errors: 0, truncated: false })
+      .mockResolvedValueOnce({ success: false, fetched: 0, stored: 0, errors: 1, error: 'Backend Error' });
+
+    const r = await new LoginActivitySyncService().pull('org-1', NOW);
+
+    expect(r.success).toBe(true);
+    expect(r.unread).toEqual({ from: new Date(UNREAD_FROM), to: new Date(UNREAD_TO) });
+    expect(stateWrites()[0][1]).toEqual(['org-1', new Date(UNREAD_FROM), new Date(UNREAD_TO)]);
+  });
+
+  it('a failed pull of the window leaves the kept part alone', async () => {
+    database('2026-06-15T11:00:00.000Z', { from: UNREAD_FROM, to: UNREAD_TO });
+    syncLoginActivity.mockResolvedValueOnce({ success: false, fetched: 0, stored: 0, errors: 1, error: 'Backend Error' });
+
+    const r = await new LoginActivitySyncService().pull('org-1', NOW);
+
+    expect(r.success).toBe(false);
+    expect(syncLoginActivity).toHaveBeenCalledTimes(1);
+    expect(stateWrites()).toHaveLength(0);
+  });
+
+  it('a part older than Google keeps is read from the oldest point Google still has', async () => {
+    const tooOld = new Date(NOW.getTime() - LOGIN_UNREAD_MAX_AGE_MS - 10 * DAY).toISOString();
+    const to = new Date(NOW.getTime() - LOGIN_UNREAD_MAX_AGE_MS + DAY).toISOString();
+    database('2026-06-15T11:00:00.000Z', { from: tooOld, to });
+    syncLoginActivity.mockResolvedValue({ success: true, fetched: 0, stored: 0, errors: 0, truncated: false });
+
+    await new LoginActivitySyncService().pull('org-1', NOW);
+
+    expect(syncLoginActivity.mock.calls[1][1]).toEqual({
+      startTime: new Date(NOW.getTime() - LOGIN_UNREAD_MAX_AGE_MS),
+      endTime: new Date(to),
+    });
+  });
+
+  it('two unread parts are kept as one span covering both', () => {
+    const a = { from: new Date('2026-06-01T00:00:00Z'), to: new Date('2026-06-02T00:00:00Z') };
+    const b = { from: new Date('2026-06-05T00:00:00Z'), to: new Date('2026-06-06T00:00:00Z') };
+    expect(mergeUnread(a, b)).toEqual({ from: a.from, to: b.to });
+    expect(mergeUnread(null, b)).toBe(b);
+    expect(mergeUnread(a, null)).toBe(a);
+  });
+
+  it('a pull with nothing unread, before or after, writes no state', async () => {
+    database('2026-06-15T11:00:00.000Z', null);
+    await new LoginActivitySyncService().pull('org-1', NOW);
+    expect(stateWrites()).toHaveLength(0);
   });
 });

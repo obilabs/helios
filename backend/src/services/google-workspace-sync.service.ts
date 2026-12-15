@@ -166,13 +166,15 @@ export class GoogleWorkspaceSyncService {
         existingUsersResult.rows.map((row: any) => [row.google_id, row.email])
       );
 
-      // Fetch all users from Google Workspace
+      // Fetch all users from Google Workspace: the whole account, every domain.
+      // Listing one domain left out people on the others, and the clean-up
+      // below then deleted them.
       let pageToken: string | undefined;
       const processedIds = new Set<string>();
 
       do {
         const response = await admin.users.list({
-          domain: domain,
+          customer: 'my_customer',
           maxResults: 500,
           orderBy: 'email',
           pageToken: pageToken,
@@ -331,19 +333,10 @@ export class GoogleWorkspaceSyncService {
         total += groups.length;
 
         for (const group of groups) {
-          // Get member count
-          let memberCount = 0;
-          try {
-            const membersResponse = await admin.members.list({
-              groupKey: group.id,
-              maxResults: 1
-            });
-            // We just need to know if there are members, actual count would require pagination
-            memberCount = membersResponse.data.members ? 1 : 0;
-          } catch (err) {
-            // Group might not have list members permission
-            memberCount = 0;
-          }
+          // Google's own count of direct members, on the group itself. Unknown
+          // (null) when Google leaves it out, never a made-up 0.
+          const parsedCount = Number.parseInt(String(group.directMembersCount ?? ''), 10);
+          const memberCount: number | null = Number.isNaN(parsedCount) ? null : parsedCount;
 
           if (existingGroups.has(group.id)) {
             // Update existing group
