@@ -21,7 +21,10 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   },
 }));
 jest.unstable_mockModule('../middleware/require-permission.js', () => ({
-  requirePermission: () => (_req: any, _res: any, next: any) => next(),
+  requirePermission: () => (req: any, _res: any, next: any) => {
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', permissions: ['admin:full'], organizationId: 'org-1' };
+    next();
+  },
 }));
 jest.unstable_mockModule('../services/signature-template.service.js', () => ({ signatureTemplateService: {} }));
 

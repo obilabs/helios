@@ -6,6 +6,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 const executeFromTemplate = jest.fn<(...a: any[]) => Promise<any>>();
 const executeOffboardingFromConfig = jest.fn<(...a: any[]) => Promise<any>>();
@@ -16,6 +17,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => { req.user = { userId: 'admin-1', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] }; next(); },
 }));
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../services/user-onboarding.service.js', () => ({ userOnboardingService: {} }));
 jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({
   userOffboardingService: { executeFromTemplate, executeOffboardingFromConfig, emailOfUser },

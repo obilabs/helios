@@ -11,6 +11,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 const log = jest.fn<(entry: any) => Promise<string | null>>();
 const logRequired = jest.fn<(entry: any) => Promise<string>>();
@@ -27,6 +28,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
     next();
   },
 }));
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../services/oauth-token-sync.service.js', () => ({
   oauthTokenSyncService: { revokeAppFromAll, revokeToken },
 }));
