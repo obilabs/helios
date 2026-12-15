@@ -3,6 +3,7 @@ import { JWT } from 'google-auth-library';
 import { skuHasVault, skuName } from '../config/google-license-skus.js';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
+import { upsertExternalGroup, syncGroupMembers, deleteGroup, peopleByEmail, googleMemberRole } from '../lib/group-members.js';
 import { encodeServiceAccountKey, decodeServiceAccountKey } from './gw-credentials.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import {
@@ -989,13 +990,23 @@ export class GoogleWorkspaceService {
       // Create admin client
       const adminClient = this.createAdminClient(credentials, admin_email);
 
-      // Get groups
-      const response = await adminClient.groups.list({
-        customer: 'my_customer',
-        maxResults: 200
-      });
+      // Every page of groups. A page that fails fails the whole read, so a
+      // caller never takes a partial list for the full one.
+      const listed: any[] = [];
+      let pageToken: string | undefined;
+      let pages = 0;
+      do {
+        const response = await adminClient.groups.list({
+          customer: 'my_customer',
+          maxResults: 200,
+          pageToken,
+        });
+        listed.push(...(response.data.groups || []));
+        pageToken = response.data.nextPageToken || undefined;
+        if (++pages > 1000) throw new Error('Google returned more pages of groups than expected');
+      } while (pageToken);
 
-      const groups = (response.data.groups || []).map((group: any) => ({
+      const groups = listed.map((group: any) => ({
         id: group.id,
         name: group.name,
         email: group.email,
@@ -1297,12 +1308,22 @@ export class GoogleWorkspaceService {
       // Create admin client
       const adminClient = this.createAdminClient(credentials, admin_email);
 
-      // Get group members
-      const response = await adminClient.members.list({
-        groupKey: groupId
-      });
+      // Every page of members; a page that fails fails the whole read.
+      const listed: any[] = [];
+      let pageToken: string | undefined;
+      let pages = 0;
+      do {
+        const response = await adminClient.members.list({
+          groupKey: groupId,
+          maxResults: 200,
+          pageToken,
+        });
+        listed.push(...(response.data.members || []));
+        pageToken = response.data.nextPageToken || undefined;
+        if (++pages > 1000) throw new Error('Google returned more pages of members than expected');
+      } while (pageToken);
 
-      const members = (response.data.members || []).map((member: any) => ({
+      const members = listed.map((member: any) => ({
         id: member.id,
         email: member.email,
         role: member.role,
@@ -1338,206 +1359,181 @@ export class GoogleWorkspaceService {
   }
 
   /**
-   * Sync groups from Google Workspace to database
-   */
-  /**
    * Add a group just created in Google to the local group list, from Google's
    * own answer to the create call.
    *
-   * The Groups page lists access_groups. Google's groups list can take minutes
-   * to include a new group (seen on a real tenant: about 3 minutes), so a sync
-   * straight after the create left the group missing. The create answer is
-   * consistent, so the group is written from it. Keyed on Google's id, the
-   * same way syncGroups writes it, so a later sync updates this row in place.
-   * Returns the Helios id of the row.
+   * Google's groups list can take minutes to include a new group (seen on a
+   * real tenant: about 3 minutes), so a sync straight after the create left
+   * the group missing. The create answer is consistent, so the group is
+   * written from it, keyed on Google's id the same way syncGroups writes it.
+   * Returns the Helios id of the group.
    */
   async recordCreatedGroup(
     organizationId: string,
     group: { id?: string | null; email?: string | null; name?: string | null; description?: string | null },
   ): Promise<string | null> {
     if (!group?.id) return null;
-    const result = await db.query(`
-      INSERT INTO access_groups
-      (organization_id, name, email, description, platform, group_type, external_id, synced_at, metadata)
-      VALUES ($1, $2, $3, $4, 'google_workspace', 'google_group', $5, NOW(), $6)
-      ON CONFLICT (organization_id, platform, external_id) DO UPDATE SET
-        name = EXCLUDED.name,
-        email = EXCLUDED.email,
-        description = EXCLUDED.description,
-        synced_at = NOW(),
-        updated_at = NOW()
-      RETURNING id
-    `, [
+    return upsertExternalGroup({
       organizationId,
-      group.name || group.email || group.id,
-      group.email || null,
-      group.description || '',
-      group.id,
-      JSON.stringify({ directMembersCount: 0, adminCreated: true }),
-    ]);
-    return result.rows[0]?.id ?? null;
+      source: 'google_workspace',
+      externalId: group.id,
+      name: group.name || group.email || group.id,
+      email: group.email || null,
+      description: group.description || '',
+      groupType: 'google_group',
+      metadata: { directMembersCount: 0, adminCreated: true },
+    });
   }
 
+  /**
+   * Copy one Google group's members into Helios as synced members. Members
+   * added in Helios by hand or by a rule are not touched.
+   */
+  async pullGroupMembers(organizationId: string, groupId: string, externalId: string): Promise<{
+    success: boolean; added: number; removed: number; unchanged: number; notInHelios: number; error?: string;
+  }> {
+    const membersResult = await this.getGroupMembers(organizationId, externalId);
+    if (!membersResult?.success || !membersResult.data?.members) {
+      return { success: false, added: 0, removed: 0, unchanged: 0, notInHelios: 0,
+               error: membersResult?.error || 'Google did not return the group\'s members' };
+    }
+    const googleMembers: Array<{ email?: string; role?: string }> = membersResult.data.members;
+    const people = await peopleByEmail(organizationId, googleMembers.map((m) => m.email || ''));
+    const members = googleMembers
+      .filter((m) => m.email && people.has(m.email.toLowerCase()))
+      .map((m) => ({ personId: people.get(m.email!.toLowerCase())!, role: googleMemberRole(m.role) }));
+    const counts = await syncGroupMembers({ groupId, members });
+    return { success: true, ...counts, notInHelios: googleMembers.length - members.length };
+  }
+
+  /**
+   * Sync groups from Google Workspace into Helios's groups.
+   *
+   * Everything is read from Google first (every page; a failed read stops the
+   * sync before anything is written), so no audit row is held open across a
+   * call to Google; each group is then written in its own transaction. Groups keep their Helios id (keyed on Google's
+   * id); a group's synced members become exactly Google's, and members added
+   * in Helios by hand or by a rule stay.
+   */
   async syncGroups(organizationId: string): Promise<any> {
     try {
-      // Fetch groups from Google
       const fetchResult = await this.getGroups(organizationId);
-
       if (!fetchResult.success) {
         return fetchResult;
       }
-
       const groups = fetchResult.data.groups;
 
-      // Begin transaction
+      // Members of every group, read before anything is written. A group whose
+      // members could not be read keeps its members as they are.
+      const membersByGroup = new Map<string, Array<{ email?: string; role?: string }>>();
+      for (const group of groups) {
+        try {
+          const membersResult = await this.getGroupMembers(organizationId, group.id);
+          if (membersResult.success && membersResult.data?.members) {
+            membersByGroup.set(group.id, membersResult.data.members);
+          } else {
+            logger.warn('Failed to read members for group', { organizationId, groupId: group.id, groupName: group.name });
+          }
+        } catch (memberError: any) {
+          logger.warn('Failed to read members for group', {
+            organizationId, groupId: group.id, groupName: group.name, error: memberError.message,
+          });
+        }
+      }
+      const allEmails = [...membersByGroup.values()].flat().map((m) => m.email || '');
+      const people = await peopleByEmail(organizationId, allEmails);
+
+      // gw_groups is the raw copy of Google's list.
       await db.inTransaction(async () => {
-        // Update groups in place, keyed on Google's id, so each keeps its Helios
-        // id. Until 2026-12-01 this deleted every Google group and inserted it
-        // again with a new id: onboarding templates lost their groups, and the
-        // delete cascaded to group members and API relay rules (seen on a real
-        // tenant: a template's all-staff group vanished after "Sync Groups").
-        // Groups that are gone from Google are removed after the loop.
-        const syncedExternalIds: string[] = [];
-
-        // Also maintain gw_groups for backward compatibility (will be deprecated)
-        await db.query(
-          'DELETE FROM gw_groups WHERE organization_id = $1',
-          [organizationId]
-        );
-
-        // Insert new groups into access_groups table
+        await db.query('DELETE FROM gw_groups WHERE organization_id = $1', [organizationId]);
         for (const group of groups) {
-          // Insert into new canonical access_groups table
-          const groupInsertResult = await db.query(`
-            INSERT INTO access_groups
-            (organization_id, name, email, description, platform, group_type, external_id, synced_at, metadata)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8)
-            ON CONFLICT (organization_id, platform, external_id) DO UPDATE SET
-              name = EXCLUDED.name,
-              email = EXCLUDED.email,
-              description = EXCLUDED.description,
-              group_type = EXCLUDED.group_type,
-              synced_at = NOW(),
-              metadata = EXCLUDED.metadata,
-              updated_at = NOW()
-            RETURNING id
-          `, [
-            organizationId,
-            group.name,
-            group.email,
-            group.description || '',
-            'google_workspace',
-            'google_group',
-            group.id,
-            JSON.stringify({
-              directMembersCount: group.directMembersCount || 0,
-              adminCreated: group.adminCreated || false
-            })
-          ]);
-
-          const accessGroupId = groupInsertResult.rows[0].id;
-          syncedExternalIds.push(group.id);
-
-          // Also insert into gw_groups for backward compatibility
           await db.query(`
             INSERT INTO gw_groups
             (organization_id, google_id, name, email, description, member_count, last_sync_at)
             VALUES ($1, $2, $3, $4, $5, $6, NOW())
-          `, [
-            organizationId,
-            group.id,
-            group.name,
-            group.email,
-            group.description,
-            group.directMembersCount || 0
-          ]);
-
-          // Sync group members
-          try {
-            const membersResult = await this.getGroupMembers(organizationId, group.id);
-            if (membersResult.success && membersResult.data?.members) {
-              // Clear existing members for this group
-              await db.query(
-                'DELETE FROM access_group_members WHERE access_group_id = $1',
-                [accessGroupId]
-              );
-
-              // Insert group members
-              for (const member of membersResult.data.members) {
-                // Look up the person by email in the directory
-                const userResult = await db.query(
-                  'SELECT id FROM person_directory WHERE organization_id = $1 AND lower(email) = $2 AND deleted_at IS NULL',
-                  [organizationId, member.email.toLowerCase()]
-                );
-
-                if (userResult.rows.length > 0) {
-                  const userId = userResult.rows[0].id;
-
-                  // Insert into access_group_members
-                  await db.query(`
-                    INSERT INTO access_group_members
-                    (access_group_id, user_id, member_type, joined_at, is_active)
-                    VALUES ($1, $2, $3, NOW(), true)
-                    ON CONFLICT (access_group_id, user_id) DO UPDATE
-                    SET member_type = $3, is_active = true, updated_at = NOW()
-                  `, [
-                    accessGroupId,
-                    userId,
-                    member.role === 'OWNER' ? 'owner' : member.role === 'MANAGER' ? 'manager' : 'member'
-                  ]);
-                }
-              }
-              logger.info('Synced group members', {
-                organizationId,
-                groupId: group.id,
-                groupName: group.name,
-                memberCount: membersResult.data.members.length
-              });
-            }
-          } catch (memberError: any) {
-            logger.warn('Failed to sync members for group', {
-              organizationId,
-              groupId: group.id,
-              groupName: group.name,
-              error: memberError.message
-            });
-            // Don't fail the entire sync if member sync fails for one group
-          }
-        }
-
-        // Remove only the groups that no longer exist in Google. A group added
-        // in the last 10 minutes is kept even when the list leaves it out:
-        // Google's groups list can take minutes to include a group just
-        // created, and removing it then hid a group Helios had just made.
-        await db.query(
-          `DELETE FROM access_groups
-            WHERE organization_id = $1 AND platform = 'google_workspace'
-              AND NOT (external_id = ANY($2::text[]))
-              AND created_at < NOW() - INTERVAL '10 minutes'`,
-          [organizationId, syncedExternalIds]
-        );
-
-        // Update module sync timestamp
-        const moduleResult = await db.query(
-          `SELECT id FROM modules WHERE slug = 'google-workspace' LIMIT 1`
-        );
-
-        if (moduleResult.rows.length > 0) {
-          const moduleId = moduleResult.rows[0].id;
-
-          await db.query(`
-            UPDATE organization_modules
-            SET last_sync_at = NOW(),
-                config = config || jsonb_build_object('groups_count', $3::integer)
-            WHERE organization_id = $1 AND module_id = $2
-          `, [organizationId, moduleId, groups.length]);
+          `, [organizationId, group.id, group.name, group.email, group.description, group.directMembersCount || 0]);
         }
       });
 
+      // One transaction per group, so the audit chain is not held for the
+      // whole sync.
+      const syncedExternalIds: string[] = [];
+      for (const group of groups) {
+        await db.inTransaction(async () => {
+          const helioId = await upsertExternalGroup({
+            organizationId,
+            source: 'google_workspace',
+            externalId: group.id,
+            name: group.name,
+            email: group.email,
+            description: group.description || '',
+            groupType: 'google_group',
+            metadata: {
+              directMembersCount: group.directMembersCount || 0,
+              adminCreated: group.adminCreated || false,
+            },
+          });
+          const googleMembers = membersByGroup.get(group.id);
+          if (googleMembers) {
+            const members = googleMembers
+              .filter((m) => m.email && people.has(m.email.toLowerCase()))
+              .map((m) => ({ personId: people.get(m.email!.toLowerCase())!, role: googleMemberRole(m.role) }));
+            await syncGroupMembers({ groupId: helioId, members });
+          }
+        });
+        syncedExternalIds.push(group.id);
+      }
+
+      // Remove only the groups that no longer exist in Google. The list above
+      // is complete (every page read, or the sync stopped before this). A
+      // group added in the last 10 minutes is kept even when the list leaves
+      // it out: Google's groups list can take minutes to include a group just
+      // created. When more than half of Helios's Google groups would go at
+      // once, nothing is removed and the sync says so.
+      const gone = await db.query(
+        `SELECT id FROM groups
+          WHERE organization_id = $1 AND external_source = 'google_workspace'
+            AND NOT (external_id = ANY($2::text[]))
+            AND created_at < NOW() - INTERVAL '10 minutes'`,
+        [organizationId, syncedExternalIds]
+      );
+      const held = await db.query(
+        `SELECT count(*)::int AS n FROM groups WHERE organization_id = $1 AND external_source = 'google_workspace'`,
+        [organizationId]
+      );
+      const removalsHeld = gone.rows.length > 3 && gone.rows.length * 2 > (held.rows[0]?.n ?? 0);
+      if (removalsHeld) {
+        logger.warn('Group sync left groups missing from Google in place: too many at once', {
+          organizationId, missing: gone.rows.length, held: held.rows[0]?.n,
+        });
+      } else {
+        for (const row of gone.rows) {
+          await deleteGroup({
+            groupId: row.id,
+            actorId: null,
+            context: { actorType: 'system', category: 'sync', reason: 'deleted in Google Workspace' },
+          });
+        }
+      }
+
+      const moduleResult = await db.query(
+        `SELECT id FROM modules WHERE slug = 'google-workspace' LIMIT 1`
+      );
+      if (moduleResult.rows.length > 0) {
+        await db.query(`
+          UPDATE organization_modules
+          SET last_sync_at = NOW(),
+              config = config || jsonb_build_object('groups_count', $3::integer)
+          WHERE organization_id = $1 AND module_id = $2
+        `, [organizationId, moduleResult.rows[0].id, groups.length]);
+      }
+
       return {
         success: true,
-        message: `Successfully synced ${groups.length} groups`,
+        message: `Successfully synced ${groups.length} groups`
+          + (removalsHeld ? `; ${gone.rows.length} group(s) missing from Google were left in place` : ''),
         count: groups.length,
+        removalsHeld: removalsHeld ? gone.rows.length : 0,
         groups
       };
 
@@ -2220,11 +2216,19 @@ export class GoogleWorkspaceService {
   /**
    * Add user to group in Google Workspace
    */
+  /**
+   * Add a person to a Google group. With a role, the person is added with it,
+   * or, already in the group, given it, so the role Helios records is the one
+   * Google holds. Without one they are added as MEMBER and an existing
+   * member's role is left as it is.
+   */
   async addUserToGroup(
     organizationId: string,
     userEmail: string,
-    groupId: string
+    groupId: string,
+    role?: 'OWNER' | 'MANAGER' | 'MEMBER'
   ): Promise<{ success: boolean; error?: string }> {
+    let admin: any = null;
     try {
       const credentials = await this.getCredentials(organizationId);
       if (!credentials) {
@@ -2236,30 +2240,29 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Admin email not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/admin.directory.group.member'],
-        subject: adminEmail
-      });
+      admin = this.createAdminClient(credentials, adminEmail, ['https://www.googleapis.com/auth/admin.directory.group.member']);
 
-      const admin = google.admin({ version: 'directory_v1', auth: jwtClient });
-
-      // Add member to group
       await admin.members.insert({
         groupKey: groupId,
         requestBody: {
           email: userEmail,
-          role: 'MEMBER'
+          role: role ?? 'MEMBER'
         }
       });
 
-      logger.info('User added to group in Google Workspace', { userEmail, groupId });
+      logger.info('User added to group in Google Workspace', { userEmail, groupId, role });
       return { success: true };
     } catch (error: any) {
-      // Check if user is already a member
+      // Already a member: set the role asked for.
       if (error.message?.includes('Member already exists')) {
-        return { success: true }; // Not an error if already a member
+        if (!role || !admin) return { success: true };
+        try {
+          await admin.members.patch({ groupKey: groupId, memberKey: userEmail, requestBody: { role } });
+          return { success: true };
+        } catch (patchError: any) {
+          logger.error('Failed to set the member role in Google Workspace', { userEmail, groupId, error: patchError.message });
+          return { success: false, error: patchError.message };
+        }
       }
       logger.error('Failed to add user to group in Google Workspace', {
         userEmail,
@@ -2289,14 +2292,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Admin email not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/admin.directory.group.member'],
-        subject: adminEmail
-      });
-
-      const admin = google.admin({ version: 'directory_v1', auth: jwtClient });
+      const admin = this.createAdminClient(credentials, adminEmail, ['https://www.googleapis.com/auth/admin.directory.group.member']);
 
       // Remove member from group
       await admin.members.delete({
@@ -3367,106 +3363,6 @@ export class GoogleWorkspaceService {
         error: error.message
       });
       return { success: false, error: error.message };
-    }
-  }
-
-  /**
-   * Sync group members from Helios to Google Workspace
-   * @param direction 'push' = Helios -> Google, 'pull' = Google -> Helios, 'bidirectional' = merge both
-   */
-  async syncGroupMembers(
-    organizationId: string,
-    groupId: string,
-    externalId: string,
-    heliosMembers: string[],
-    direction: 'push' | 'pull' | 'bidirectional' = 'push'
-  ): Promise<{
-    success: boolean;
-    added: number;
-    removed: number;
-    errors: string[];
-    details?: any;
-  }> {
-    const errors: string[] = [];
-    let added = 0;
-    let removed = 0;
-
-    try {
-      // Get current Google Workspace members
-      const gwResult = await this.getGroupMemberEmails(organizationId, externalId);
-      if (!gwResult.success || !gwResult.members) {
-        return {
-          success: false,
-          added: 0,
-          removed: 0,
-          errors: [gwResult.error || 'Failed to fetch Google Workspace members']
-        };
-      }
-
-      const gwMembers = new Set(gwResult.members.map((e: string) => e.toLowerCase()));
-      const heliosMemberSet = new Set(heliosMembers.map((e: string) => e.toLowerCase()));
-
-      if (direction === 'push' || direction === 'bidirectional') {
-        // Add members that are in Helios but not in Google Workspace
-        for (const email of heliosMembers) {
-          if (!gwMembers.has(email.toLowerCase())) {
-            const result = await this.addUserToGroup(organizationId, email, externalId);
-            if (result.success) {
-              added++;
-              logger.info('Added member to Google Workspace group', { email, groupId: externalId });
-            } else {
-              errors.push(`Failed to add ${email}: ${result.error}`);
-            }
-          }
-        }
-
-        // Remove members that are in Google Workspace but not in Helios
-        for (const email of gwResult.members) {
-          if (!heliosMemberSet.has(email.toLowerCase())) {
-            const result = await this.removeUserFromGroup(organizationId, email, externalId);
-            if (result.success) {
-              removed++;
-              logger.info('Removed member from Google Workspace group', { email, groupId: externalId });
-            } else {
-              errors.push(`Failed to remove ${email}: ${result.error}`);
-            }
-          }
-        }
-      }
-
-      logger.info('Group sync completed', {
-        organizationId,
-        groupId,
-        externalId,
-        direction,
-        added,
-        removed,
-        errorCount: errors.length
-      });
-
-      return {
-        success: errors.length === 0,
-        added,
-        removed,
-        errors,
-        details: {
-          heliosMemberCount: heliosMembers.length,
-          gwMemberCount: gwResult.members.length
-        }
-      };
-    } catch (error: any) {
-      logger.error('Group sync failed', {
-        organizationId,
-        groupId,
-        externalId,
-        error: error.message
-      });
-      return {
-        success: false,
-        added,
-        removed,
-        errors: [...errors, error.message]
-      };
     }
   }
 

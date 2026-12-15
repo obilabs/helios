@@ -535,16 +535,21 @@ PUT /api/organization/access-groups/:id/membership-type
 ```json
 {
   "membershipType": "dynamic",
-  "ruleLogic": "AND",
-  "refreshInterval": 60
+  "ruleLogic": "and",
+  "refreshIntervalMinutes": 60
 }
 ```
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| membershipType | string | Yes | Either "static" or "dynamic" |
-| ruleLogic | string | No | "AND" or "OR" for rule combination (default: "AND") |
-| refreshInterval | number | No | Minutes between automatic rule evaluations (0 = manual only) |
+| membershipType | string | Yes | Either "assigned" or "dynamic" |
+| ruleLogic | string | No | "and" or "or" for rule combination (default: "and") |
+| refreshIntervalMinutes | number | No | Stored for a later release. Helios does not yet re-apply rules on a schedule: members change only when rules are applied (`POST .../apply-rules`). |
+
+The change is refused (403) when, applied, the group's rules would add or
+remove someone you may not act on, or remove anyone without `groups:delete`.
+Adding, changing and deleting a rule are checked the same way. Each of these
+changes is recorded in the audit log.
 
 **Response:**
 ```json

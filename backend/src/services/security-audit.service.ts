@@ -62,6 +62,10 @@ export const AuditActions = {
   GROUP_DELETE: 'group.delete',
   GROUP_MEMBER_ADD: 'group_member.add',
   GROUP_MEMBER_REMOVE: 'group_member.remove',
+  GROUP_RULE_CREATE: 'group_rule.create',
+  GROUP_RULE_UPDATE: 'group_rule.update',
+  GROUP_RULE_DELETE: 'group_rule.delete',
+  GROUP_MEMBERSHIP_TYPE: 'group.membership_type',
 
   // Mail delegation: one person's access to another person's mailbox
   MAIL_DELEGATE_ADD: 'mail_delegate.add',

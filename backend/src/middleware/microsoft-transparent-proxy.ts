@@ -14,6 +14,7 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../database/connection.js';
+import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, peopleByMicrosoftId, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from './auth.js';
 import { encryptionService } from '../services/encryption.service.js';
@@ -28,7 +29,7 @@ import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
-import { proxyPathTarget } from './proxy-paths.js';
+import { proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
 
 export const microsoftTransparentProxyRouter = Router();
 
@@ -280,7 +281,29 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     // 365 account is held to the same rule as one made in Helios
     // (lib/account-guard.ts). An API key is held to the rule of the account
     // that made it.
-    const pathTarget = proxyPathTarget('microsoft', req.method, graphApiPath);
+    // A system group (mail forwarding): its members are Helios's to change.
+    const groupKey = proxiedGroupKey('microsoft', req.method, graphApiPath);
+    if (groupKey && await isSystemProviderGroup(req.user?.organizationId, 'microsoft_365', groupKey)) {
+      await updateAuditLogEntry(auditLogId, {
+        status: 'failure',
+        statusCode: 409,
+        error: 'system-group',
+        duration: Date.now() - startTime
+      });
+      return res.status(409).json({ success: false, error: 'This is a system group (mail forwarding). Its members are managed by Helios.' });
+    }
+    const rawQuery = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+    const refusedShape = proxyRefusedShape('microsoft', req.method, graphApiPath + rawQuery, req.body);
+    if (refusedShape) {
+      await updateAuditLogEntry(auditLogId, {
+        status: 'failure',
+        statusCode: 400,
+        error: `refused-shape: ${refusedShape}`,
+        duration: Date.now() - startTime
+      });
+      return res.status(400).json({ success: false, error: refusedShape });
+    }
+    const pathTarget = proxyPathTarget('microsoft', req.method, graphApiPath, req.body);
     if (pathTarget) {
       const actor = await proxyActor(req.user, req.apiKey?.id);
       const decision = await checkProxyTargets(actor, req.user?.organizationId, [pathTarget]);
@@ -309,7 +332,10 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
       method: req.method,
       path: graphApiPath,
       response: graphResponse,
-      organizationId: req.user?.organizationId
+      organizationId: req.user?.organizationId,
+      body: req.body,
+      actorId: req.apiKey ? null : (req.user?.userId ?? null),
+      context: { ...requestContext(req), reason: 'Microsoft Graph call through Helios' },
     });
 
     // 7. UPDATE AUDIT LOG (SUCCESS)
@@ -664,6 +690,9 @@ async function intelligentSync(params: {
   path: string;
   response: any;
   organizationId?: string;
+  body?: any;
+  actorId?: string | null;
+  context?: GroupChangeContext;
 }): Promise<void> {
   if (!params.organizationId) {
     return;
@@ -878,9 +907,48 @@ async function syncGroupResource(params: {
   path: string;
   response: any;
   organizationId?: string;
+  body?: any;
+  actorId?: string | null;
+  context?: GroupChangeContext;
 }): Promise<void> {
   const method = params.method.toUpperCase();
   const responseData = params.response.data;
+  const organizationId = params.organizationId!;
+
+  // Helios's group (core groups) follows each change, its members through the
+  // audited member functions (lib/group-members.ts), as synced members.
+  const heliosGroup = async (msGroupId: string): Promise<string | null> => {
+    const r = await db.query(
+      `SELECT id FROM groups WHERE organization_id = $1 AND external_source = 'microsoft_365' AND external_id = $2`,
+      [organizationId, msGroupId]
+    );
+    return r.rows[0]?.id ?? null;
+  };
+  const heliosMember = async (msGroupId: string, msUserId: string, change: 'add' | 'remove'): Promise<void> => {
+    const groupId = await heliosGroup(msGroupId);
+    const personId = (await peopleByMicrosoftId(organizationId, [msUserId])).get(msUserId);
+    if (!groupId || !personId) return;
+    if (change === 'add') {
+      await addGroupMember({ groupId, personId, actorId: params.actorId ?? null, source: 'synced', context: params.context });
+    } else {
+      await removeGroupMember({ groupId, personId, actorId: params.actorId ?? null, context: params.context });
+    }
+  };
+
+  // ADD MEMBER: POST groups/{gid}/members/$ref { "@odata.id": ".../directoryObjects/{uid}" }
+  const addMember = method === 'POST' ? params.path.match(/groups\/([^/?]+)\/members\/\$ref/i) : null;
+  if (addMember) {
+    const ref = String(params.body?.['@odata.id'] || '');
+    const uid = ref.match(/\/(?:users|directoryObjects)\/([^/?]+)\/?$/i)?.[1];
+    if (uid) {
+      try {
+        await heliosMember(decodeURIComponent(addMember[1]), decodeURIComponent(uid), 'add');
+      } catch (e) {
+        logger.warn('proxy member-add mirror failed', { error: (e as Error).message });
+      }
+    }
+    return;
+  }
 
   // CREATE GROUP
   if (method === 'POST' && responseData?.id) {
@@ -916,6 +984,17 @@ async function syncGroupResource(params: {
       JSON.stringify(responseData.groupTypes || [])
     ]);
 
+    const isUnified = Array.isArray(responseData.groupTypes) && responseData.groupTypes.includes('Unified');
+    await upsertExternalGroup({
+      organizationId,
+      source: 'microsoft_365',
+      externalId: responseData.id,
+      name: responseData.displayName,
+      email: responseData.mail,
+      description: responseData.description,
+      groupType: isUnified ? 'microsoft_365_group' : responseData.securityEnabled ? 'security_group' : 'distribution_group',
+    });
+
     logger.info('Synced Microsoft group creation', {
       displayName: responseData.displayName,
       msId: responseData.id
@@ -943,6 +1022,7 @@ async function syncGroupResource(params: {
           UPDATE ms_synced_groups SET member_count = (SELECT COUNT(*) FROM ms_group_memberships WHERE group_id = ms_synced_groups.id)
           WHERE organization_id = $1 AND ms_id = $2
         `, [params.organizationId, gMsId]);
+        await heliosMember(gMsId, uMsId, 'remove');
       } catch (e) {
         logger.warn('proxy member-remove mirror failed', { error: (e as Error).message });
       }
@@ -958,6 +1038,8 @@ async function syncGroupResource(params: {
         WHERE organization_id = $1
           AND ms_id = $2
       `, [params.organizationId, groupKey]);
+      const groupId = await heliosGroup(groupKey);
+      if (groupId) await deleteGroup({ groupId, actorId: params.actorId ?? null, context: params.context });
       logger.info('Synced Microsoft group deletion', { groupKey });
     } else {
       // Some other group sub-resource (owners / senders / …) the mirror doesn't

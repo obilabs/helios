@@ -265,8 +265,9 @@ The transparent proxy includes **intelligent sync**:
 | **Users** | UPDATE | Update `organization_users` |
 | **Users** | DELETE | Mark as deleted in `organization_users` |
 | **Users** | LIST | Upsert all users in `organization_users` |
-| **Groups** | CREATE | Insert into `access_groups` |
-| **Groups** | DELETE | Remove from `access_groups` |
+| **Groups** | CREATE / UPDATE | Record the group (core `groups`, external source Google or Microsoft 365) |
+| **Groups** | DELETE | Delete the group, each member removed through the audited removal |
+| **Group members** | ADD / CHANGE / REMOVE | Through `lib/group-members.ts` as a synced member (audited) |
 | **OrgUnits** | (any) | Not yet synced (future) |
 
 **Location in code:** `backend/src/middleware/transparent-proxy.ts:464-750`

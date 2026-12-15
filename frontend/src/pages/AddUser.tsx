@@ -40,9 +40,9 @@ export function AddUser() {
   // exist in Google — 2026-09-07 run). Empty until Google Workspace is connected.
   const [googleOrgUnits, setGoogleOrgUnits] = useState<Array<{ id?: string; path: string }>>([]);
   // Groups are picked from the org's list (house rule: select, never type);
-  // formData.groups holds access_groups ids. Until 2026-09-08 this was a free
+  // formData.groups holds group ids. Until 2026-09-08 this was a free
   // text box and the create route ignored the value.
-  const [availableGroups, setAvailableGroups] = useState<Array<{ id: string; name: string; email?: string; platform?: string }>>([]);
+  const [availableGroups, setAvailableGroups] = useState<Array<{ id: string; name: string; email?: string; source?: string }>>([]);
   const [locations, setLocations] = useState<any[]>([]);
   const [licenses, setLicenses] = useState<any[]>([]);
   const [selectedLicenseId, setSelectedLicenseId] = useState('');
@@ -96,7 +96,7 @@ export function AddUser() {
       if (gResponse.ok) {
         const gData = await gResponse.json();
         const list = Array.isArray(gData?.data) ? gData.data : (gData?.data?.groups || []);
-        setAvailableGroups(list.filter((g: any) => g.is_active !== false && g.isActive !== false).map((g: any) => ({ id: g.id, name: g.name, email: g.email, platform: g.platform })));
+        setAvailableGroups(list.map((g: any) => ({ id: g.id, name: g.name, email: g.email, source: g.external_source || 'helios' })));
       }
     } catch (error) {
       console.error('Error fetching groups:', error);
@@ -1067,7 +1067,7 @@ export function AddUser() {
                 .filter((g) => !formData.groups.includes(g.id))
                 .map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.name}{g.email ? ` (${g.email})` : ''}{g.platform === 'google_workspace' ? ' — Google' : g.platform === 'microsoft_365' ? ' — Microsoft' : ''}
+                    {g.name}{g.email ? ` (${g.email})` : ''}{g.source === 'google_workspace' ? ' — Google' : g.source === 'microsoft_365' ? ' — Microsoft' : ''}
                   </option>
                 ))}
             </select>

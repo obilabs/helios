@@ -39,6 +39,19 @@ export interface OpenAudit {
  * Record the request. Returns null when it could not be recorded, and the
  * caller must then change nothing and answer with AUDIT_REFUSAL.
  */
+/**
+ * The request id the audit rows of one request share. Made here, not taken
+ * from the caller's X-Request-ID (which only correlates logs), so two
+ * requests never share one in the audit log. Kept on the request, so rows
+ * the database writes for the same change (group members,
+ * lib/group-members.ts) carry it too.
+ */
+export function auditRequestId(req: Request): string {
+  const r = req as Request & { auditRequestId?: string };
+  if (!r.auditRequestId) r.auditRequestId = randomUUID();
+  return r.auditRequestId;
+}
+
 export async function beginAudit(req: Request, change: AuditedChange): Promise<OpenAudit | null> {
   const entry = {
     organizationId: req.user?.organizationId as string,
@@ -50,7 +63,7 @@ export async function beginAudit(req: Request, change: AuditedChange): Promise<O
     targetId: change.targetId,
     targetIdentifier: change.targetIdentifier,
     changesBefore: change.changesBefore,
-    requestId: req.requestId || randomUUID(),
+    requestId: auditRequestId(req),
   };
 
   try {

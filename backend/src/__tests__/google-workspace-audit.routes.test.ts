@@ -79,7 +79,7 @@ jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
 
 const mockAuditLog = jest.fn<(entry: any) => Promise<string>>(async () => 'audit-id');
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: mockAuditLog },
+  securityAudit: { log: mockAuditLog, logRequired: mockAuditLog },
   AuditActions: {
     PERSON_CREATE: 'person.create',
     PERSON_UPDATE: 'person.update',
@@ -189,9 +189,13 @@ describe('google-workspace REST mutations write the audit trail', () => {
       .send({ organizationId: ORG_ID, email: 'member@corp.test', role: 'MEMBER' });
 
     expect(res.status).toBe(200);
+    // The request is recorded before Google is asked; the outcome row is
+    // written here because Helios does not have this group.
+    expect(auditFor('group_member.add.requested')).toBeTruthy();
     const entry = auditFor('group_member.add');
     expect(entry).toBeTruthy();
-    expect(entry.targetId).toBe('grp-1');
+    expect(entry.outcome).toBe('success');
+    expect(entry.changesBefore?.googleGroup).toBe('grp-1');
     expect(entry.changesAfter?.memberEmail).toBe('member@corp.test');
   });
 
@@ -201,9 +205,12 @@ describe('google-workspace REST mutations write the audit trail', () => {
       .query({ organizationId: ORG_ID });
 
     expect(res.status).toBe(200);
+    expect(auditFor('group_member.remove.requested')).toBeTruthy();
     const entry = auditFor('group_member.remove');
     expect(entry).toBeTruthy();
-    expect(entry.targetId).toBe('grp-1');
+    expect(entry.outcome).toBe('success');
+    expect(entry.changesBefore?.googleGroup).toBe('grp-1');
+    expect(entry.changesAfter?.memberEmail).toBe('member@corp.test');
   });
 
   it('POST /gw/users audits creation of a Google directory user', async () => {

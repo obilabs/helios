@@ -863,7 +863,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
               },
               body: JSON.stringify({
                 userId: user.id,
-                memberType: 'member'
+                role: 'member'
               })
             }
           );

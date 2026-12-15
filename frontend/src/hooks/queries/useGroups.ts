@@ -53,7 +53,7 @@ async function fetchGroups(): Promise<Group[]> {
         description: group.description || '',
         email: group.email,
         memberCount: parseInt(group.member_count) || parseInt(group.metadata?.directMembersCount) || group.directMembersCount || 0,
-        platform: group.platform || 'google_workspace',
+        platform: group.external_source || 'manual',
         type: group.group_type || (group.metadata?.adminCreated ? 'Admin' : 'User'),
         createdAt: group.created_at || group.createdAt || new Date().toISOString()
       }))

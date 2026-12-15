@@ -8,7 +8,7 @@ import type { MtpPollResponse } from '../types/mtp-contract.js';
  * group counts, suspended/at-risk accounts, security-event counts, and
  * Google-Workspace sync freshness. Everything is aggregated from tables the
  * sync jobs already maintain (gw_synced_users, person_directory,
- * access_groups, security_events, organization_modules) — the poll never
+ * groups, security_events, organization_modules) — the poll never
  * touches Google APIs, so its cost is a handful of COUNT queries.
  */
 
@@ -37,8 +37,8 @@ class MtpPollService {
         ),
         // Synced groups
         db.query(
-          `SELECT COUNT(*) FILTER (WHERE is_active)::int AS group_count
-           FROM access_groups
+          `SELECT COUNT(*)::int AS group_count
+           FROM groups
            WHERE organization_id = $1`,
           [organizationId]
         ),

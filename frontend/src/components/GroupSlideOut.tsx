@@ -12,11 +12,11 @@ import { useToast } from '../contexts/ToastContext';
 // Dynamic group types
 type DynamicGroupField = 'department' | 'location' | 'job_title' | 'reports_to' | 'org_unit_path' | 'employee_type' | 'user_type' | 'email' | 'cost_center';
 type DynamicGroupOperator = 'equals' | 'not_equals' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'in_list' | 'is_empty' | 'is_not_empty' | 'is_under';
-type RuleLogic = 'AND' | 'OR';
+type RuleLogic = 'and' | 'or';
 
 interface DynamicGroupRule {
   id: string;
-  accessGroupId: string;
+  groupId: string;
   field: DynamicGroupField;
   operator: DynamicGroupOperator;
   value: string;
@@ -48,28 +48,31 @@ interface GroupMember {
   email: string;
   first_name: string;
   last_name: string;
-  member_type: string;
-  is_active: boolean;
+  /** Role in a Google group: owner, manager or member. */
+  role: string;
+  /** How they are a member: assigned, dynamic or synced. */
+  membership_source?: string;
   joined_at: string;
 }
 
 interface Group {
   id: string;
-  organization_id: string;
   name: string;
   description: string | null;
   email: string | null;
+  /** Where the group lives: google_workspace, microsoft_365, or null for Helios. */
+  external_source: string | null;
+  /** external_source, or 'manual' for a Helios group (for the platform badges). */
   platform: string;
   group_type: string;
-  membership_type?: 'static' | 'dynamic';
+  membership_type?: 'assigned' | 'dynamic';
   rule_logic?: RuleLogic;
-  refresh_interval?: number;
-  last_rule_evaluation?: string | null;
+  refresh_interval_minutes?: number | null;
+  last_evaluated_at?: string | null;
   external_id: string | null;
   external_url: string | null;
   allow_external_members: boolean;
   is_public: boolean;
-  is_active: boolean;
   metadata: any;
   created_at: string;
   created_by: string | null;
@@ -142,7 +145,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
   // Dynamic group rules state
   const [rules, setRules] = useState<DynamicGroupRule[]>([]);
-  const [ruleLogic, setRuleLogic] = useState<RuleLogic>('AND');
+  const [ruleLogic, setRuleLogic] = useState<RuleLogic>('and');
   const [rulesLoading, setRulesLoading] = useState(false);
   const [isAddingRule, setIsAddingRule] = useState(false);
   const [newRule, setNewRule] = useState<{ field: DynamicGroupField; operator: DynamicGroupOperator; value: string }>({
@@ -162,7 +165,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
   const [memberToRemove, setMemberToRemove] = useState<{ userId: string; name: string } | null>(null);
   const [ruleToDelete, setRuleToDelete] = useState<string | null>(null);
   const [showApplyRulesConfirm, setShowApplyRulesConfirm] = useState(false);
-  const [membershipTypeConfirm, setMembershipTypeConfirm] = useState<{ newType: 'static' | 'dynamic'; message: string } | null>(null);
+  const [membershipTypeConfirm, setMembershipTypeConfirm] = useState<{ newType: 'assigned' | 'dynamic'; message: string } | null>(null);
 
   useEffect(() => {
     fetchGroupDetails();
@@ -213,11 +216,11 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
         const g = data.data;
         const isUnified = Array.isArray(g.group_types) && g.group_types.includes('Unified');
         const mapped: Group = {
-          id: g.id, organization_id: _organizationId, name: g.display_name,
+          id: g.id, name: g.display_name, external_source: 'microsoft_365',
           description: g.description ?? null, email: g.mail ?? null, platform: 'microsoft_365',
-          group_type: isUnified ? 'Microsoft 365' : 'Security', membership_type: 'static',
+          group_type: isUnified ? 'Microsoft 365' : 'Security', membership_type: 'assigned',
           external_id: g.ms_id ?? null, external_url: null, allow_external_members: false,
-          is_public: false, is_active: true, metadata: {}, created_at: '', created_by: null,
+          is_public: false, metadata: {}, created_at: '', created_by: null,
           updated_at: '', synced_at: g.last_sync_at ?? null,
         };
         setGroup(mapped);
@@ -227,7 +230,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
           return {
             id: m.id, user_id: m.id, email: m.email || '',
             first_name: first || '', last_name: rest.join(' '),
-            member_type: 'member', is_active: true, joined_at: '',
+            role: 'member', membership_source: 'synced', joined_at: '',
           } as GroupMember;
         }));
         return;
@@ -241,9 +244,10 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
       const data = await response.json();
       if (data.success) {
-        setGroup(data.data.group);
+        const loaded: Group = { ...data.data.group, platform: data.data.group.external_source || 'manual' };
+        setGroup(loaded);
         setMembers(data.data.members || []);
-        setEditedGroup(data.data.group);
+        setEditedGroup(loaded);
       } else {
         throw new Error(data.error?.message || data.error ||'Failed to fetch group details');
       }
@@ -575,10 +579,10 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
   };
 
   const handleToggleMembershipType = () => {
-    const newType = group?.membership_type === 'dynamic' ? 'static' : 'dynamic';
+    const newType = group?.membership_type === 'dynamic' ? 'assigned' : 'dynamic';
     const message = newType === 'dynamic'
       ? 'Convert to dynamic group? You will be able to set membership rules.'
-      : 'Convert to static group? Existing members will be kept but rules will no longer apply.';
+      : 'Convert to an assigned group? Existing members will be kept but rules will no longer apply.';
 
     setMembershipTypeConfirm({ newType, message });
   };
@@ -599,8 +603,8 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
           },
           body: JSON.stringify({
             membershipType: newType,
-            ruleLogic: 'AND',
-            refreshInterval: 0
+            ruleLogic: 'and',
+            refreshIntervalMinutes: 0
           })
         }
       );
@@ -643,7 +647,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
   const getGroupTypeLabel = (type: string) => {
     switch (type) {
-      case 'static': return 'Static';
+      case 'assigned': return 'Assigned';
       case 'dynamic': return 'Dynamic';
       case 'manual': return 'Manual';
       default: return type;
@@ -887,7 +891,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
                         <div className="member-email">{member.email}</div>
                       </div>
                       <div className="member-type">
-                        {member.member_type}
+                        {member.membership_source === 'synced' || !member.membership_source ? member.role : member.membership_source}
                       </div>
                       <button
                         className="btn-icon danger"
@@ -916,7 +920,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
                   >
                     <Zap size={14} />
                     {isMembershipTypeChanging ? 'Updating...' : (
-                      group.membership_type === 'dynamic' ? 'Convert to Static' : 'Enable Dynamic'
+                      group.membership_type === 'dynamic' ? 'Convert to Assigned' : 'Enable Dynamic'
                     )}
                   </button>
                 </div>
@@ -925,8 +929,8 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
               {group.membership_type !== 'dynamic' ? (
                 <div className="empty-state">
                   <Zap size={48} strokeWidth={1.5} />
-                  <h4>Static Group</h4>
-                  <p>This group uses manual membership. Enable dynamic mode to automatically add members based on rules.</p>
+                  <h4>Assigned Group</h4>
+                  <p>This group uses manual membership. Enable dynamic mode to set members by rules, applied when you press Apply rules.</p>
                   <button
                     className="btn-primary"
                     onClick={handleToggleMembershipType}
@@ -938,25 +942,28 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
                 </div>
               ) : (
                 <>
+                  <p className="form-hint">
+                    Members change when you press Apply rules. Helios does not yet re-apply rules on a schedule.
+                  </p>
                   {/* Rule Logic Selector */}
                   <div className="rule-logic-section">
                     <label>Match:</label>
                     <div className="rule-logic-options">
-                      <label className={`radio-option ${ruleLogic === 'AND' ? 'selected' : ''}`}>
+                      <label className={`radio-option ${ruleLogic === 'and' ? 'selected' : ''}`}>
                         <input
                           type="radio"
                           name="ruleLogic"
-                          checked={ruleLogic === 'AND'}
-                          onChange={() => setRuleLogic('AND')}
+                          checked={ruleLogic === 'and'}
+                          onChange={() => setRuleLogic('and')}
                         />
                         <span>All rules (AND)</span>
                       </label>
-                      <label className={`radio-option ${ruleLogic === 'OR' ? 'selected' : ''}`}>
+                      <label className={`radio-option ${ruleLogic === 'or' ? 'selected' : ''}`}>
                         <input
                           type="radio"
                           name="ruleLogic"
-                          checked={ruleLogic === 'OR'}
-                          onChange={() => setRuleLogic('OR')}
+                          checked={ruleLogic === 'or'}
+                          onChange={() => setRuleLogic('or')}
                         />
                         <span>Any rule (OR)</span>
                       </label>
@@ -1212,18 +1219,6 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
                   </div>
                   <span className={`setting-value ${group.is_public ? 'enabled' : 'disabled'}`}>
                     {group.is_public ? 'Public' : 'Private'}
-                  </span>
-                </div>
-
-                <div className="setting-item">
-                  <div className="setting-header">
-                    <label>Active Status</label>
-                    <span className="setting-description">
-                      Whether this group is active and functional
-                    </span>
-                  </div>
-                  <span className={`setting-value ${group.is_active ? 'enabled' : 'disabled'}`}>
-                    {group.is_active ? 'Active' : 'Inactive'}
                   </span>
                 </div>
               </div>

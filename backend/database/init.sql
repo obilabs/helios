@@ -347,6 +347,85 @@ CREATE FUNCTION public.helios_account_role_names(p_account_id uuid) RETURNS text
 $$;
 
 --
+-- Name: helios_add_group_member(uuid, uuid, uuid, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_add_group_member(p_group uuid, p_person uuid, p_actor uuid, p_source text DEFAULT 'assigned'::text, p_role text DEFAULT NULL::text, p_context jsonb DEFAULT '{}'::jsonb) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g       groups%ROWTYPE;
+  v_row   group_members%ROWTYPE;
+  v_email text;
+  v_old   text;
+BEGIN
+  SELECT * INTO g FROM groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'helios_add_group_member: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  SELECT email INTO v_email FROM people
+   WHERE id = p_person AND organization_id = g.organization_id AND deleted_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'helios_add_group_member: not a current person of this organization'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'helios_group_member_person';
+  END IF;
+  INSERT INTO group_members (group_id, person_id, membership_source, rule_matched_at, created_by)
+  VALUES (p_group, p_person, p_source, CASE WHEN p_source = 'dynamic' THEN now() END, p_actor)
+  ON CONFLICT (group_id, person_id) DO NOTHING
+  RETURNING * INTO v_row;
+  IF v_row.id IS NULL THEN
+    IF p_role IS NOT NULL THEN
+      SELECT role INTO v_old FROM helios_group_member_roles WHERE group_id = p_group AND person_id = p_person;
+      IF v_old IS DISTINCT FROM p_role THEN
+        INSERT INTO helios_group_member_roles (group_id, person_id, role) VALUES (p_group, p_person, p_role)
+        ON CONFLICT (group_id, person_id) DO UPDATE SET role = EXCLUDED.role;
+        PERFORM helios_group_audit(g.organization_id, p_actor, 'group_member.update', g.id,
+          COALESCE(g.email, g.name) || ', member ' || COALESCE(v_email, p_person::text),
+          jsonb_build_object('person_id', p_person, 'role', v_old),
+          jsonb_build_object('person_id', p_person, 'role', p_role), p_context);
+        RETURN true;
+      END IF;
+    END IF;
+    RETURN false;
+  END IF;
+  IF p_role IS NOT NULL THEN
+    INSERT INTO helios_group_member_roles (group_id, person_id, role) VALUES (p_group, p_person, p_role);
+  END IF;
+  PERFORM helios_group_audit(g.organization_id, p_actor, 'group_member.add', g.id,
+    COALESCE(g.email, g.name) || ', member ' || COALESCE(v_email, p_person::text),
+    NULL, to_jsonb(v_row) || jsonb_build_object('role', p_role), p_context);
+  RETURN true;
+END $$;
+
+--
+-- Name: helios_delete_group(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_delete_group(p_group uuid, p_actor uuid, p_context jsonb DEFAULT '{}'::jsonb) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g        groups%ROWTYPE;
+  v_person uuid;
+  v_rules  jsonb;
+BEGIN
+  SELECT * INTO g FROM groups WHERE id = p_group FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  FOR v_person IN SELECT person_id FROM group_members WHERE group_id = p_group LOOP
+    PERFORM helios_remove_group_member(p_group, v_person, p_actor,
+                                       p_context || jsonb_build_object('reason', 'group deleted'));
+  END LOOP;
+  SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.sort_order), '[]'::jsonb) INTO v_rules
+    FROM group_rules r WHERE r.group_id = p_group;
+  DELETE FROM groups WHERE id = p_group;
+  PERFORM helios_group_audit(g.organization_id, p_actor, 'group.delete', g.id,
+    COALESCE(g.email, g.name), to_jsonb(g) || jsonb_build_object('rules', v_rules), NULL, p_context);
+  RETURN true;
+END $$;
+
+--
 -- Name: helios_delete_person(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -461,6 +540,46 @@ BEGIN
 END $$;
 
 --
+-- Name: helios_evaluate_group(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_evaluate_group(p_group uuid, p_actor uuid, p_context jsonb DEFAULT '{}'::jsonb) RETURNS TABLE(added integer, removed integer, unchanged integer)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g         groups%ROWTYPE;
+  v_match   uuid[];
+  v_current uuid[];
+  v_id      uuid;
+  v_added   integer := 0;
+  v_removed integer := 0;
+BEGIN
+  SELECT * INTO g FROM groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'helios_evaluate_group: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF g.membership_type <> 'dynamic' THEN
+    RAISE EXCEPTION 'helios_evaluate_group: not a dynamic group' USING ERRCODE = 'check_violation';
+  END IF;
+  v_match := helios_group_rule_people(p_group);
+  v_current := ARRAY(SELECT person_id FROM group_members WHERE group_id = p_group AND membership_source = 'dynamic');
+  FOR v_id IN SELECT unnest(v_match) EXCEPT SELECT unnest(v_current) LOOP
+    IF helios_add_group_member(p_group, v_id, p_actor, 'dynamic', NULL,
+                               p_context || jsonb_build_object('reason', 'matches the group rules')) THEN
+      v_added := v_added + 1;
+    END IF;
+  END LOOP;
+  FOR v_id IN SELECT unnest(v_current) EXCEPT SELECT unnest(v_match) LOOP
+    IF helios_remove_group_member(p_group, v_id, p_actor,
+                                  p_context || jsonb_build_object('reason', 'no longer matches the group rules')) THEN
+      v_removed := v_removed + 1;
+    END IF;
+  END LOOP;
+  UPDATE groups SET last_evaluated_at = now() WHERE id = p_group;
+  RETURN QUERY SELECT v_added, v_removed, COALESCE(array_length(v_match, 1), 0) - v_added;
+END $$;
+
+--
 -- Name: helios_google_domain_rule(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -473,6 +592,196 @@ BEGIN
     PERFORM helios_ensure_google_provider(NEW.organization_id);
   END IF;
   RETURN NULL;
+END $$;
+
+--
+-- Name: helios_group_audit(uuid, uuid, text, uuid, text, jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_group_audit(p_org uuid, p_actor uuid, p_action text, p_group uuid, p_identifier text, p_before jsonb, p_after jsonb, p_context jsonb) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_email text;
+  v_ip    inet;
+BEGIN
+  IF p_actor IS NOT NULL THEN
+    SELECT email INTO v_email FROM accounts WHERE id = p_actor;
+  END IF;
+  BEGIN
+    v_ip := NULLIF(p_context ->> 'actor_ip', '')::inet;
+  EXCEPTION WHEN others THEN
+    v_ip := NULL;
+  END;
+  INSERT INTO security_audit_logs (
+    actor_id, actor_type, actor_email, actor_ip, actor_user_agent,
+    action, action_category, target_type, target_id, target_identifier,
+    organization_id, request_id, outcome, changes_before, changes_after)
+  VALUES (
+    p_actor,
+    COALESCE(p_context ->> 'actor_type', CASE WHEN p_actor IS NULL THEN 'system' ELSE 'user' END),
+    COALESCE(v_email, p_context ->> 'actor_email'),
+    v_ip,
+    p_context ->> 'actor_user_agent',
+    p_action,
+    COALESCE(p_context ->> 'category', 'admin'),
+    'group', p_group, left(p_identifier, 255),
+    p_org, left(p_context ->> 'request_id', 64), 'success',
+    p_before,
+    CASE WHEN p_context ? 'reason'
+         THEN COALESCE(p_after, '{}'::jsonb) || jsonb_build_object('reason', left(p_context ->> 'reason', 255))
+         ELSE p_after END);
+END $$;
+
+--
+-- Name: helios_group_rule_columns(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_group_rule_columns() RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT '{"department": "department", "department_id": "department_id",
+           "location": "location", "location_id": "location_id",
+           "job_title": "job_title", "reports_to": "reports_to_id", "manager_id": "reports_to_id",
+           "org_unit_path": "organizational_unit", "employee_type": "employee_type",
+           "user_type": "user_type", "cost_center": "cost_center", "email": "email"}'::jsonb;
+$$;
+
+--
+-- Name: FUNCTION helios_group_rule_columns(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.helios_group_rule_columns() IS 'The fields a group rule may use, and the person_directory column each matches. Mirrored by RULE_FIELD_COLUMNS in backend/src/lib/group-rule-fields.ts (a test compares them).';
+
+--
+-- Name: helios_group_rule_matches(uuid, text, text, text, boolean, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_group_rule_matches(p_org uuid, p_field text, p_operator text, p_value text, p_case_sensitive boolean DEFAULT false, p_include_nested boolean DEFAULT false) RETURNS uuid[]
+    LANGUAGE plpgsql STABLE
+    AS $_$
+DECLARE
+  v_column text := helios_group_rule_columns() ->> p_field;
+  v_col    text;
+  v_cmp    text;
+  v_arg    text;
+  v_cond   text;
+  v_list   text[];
+  v_like   text;
+  v_out    uuid[];
+BEGIN
+  IF v_column IS NULL THEN
+    RAISE EXCEPTION 'group rule: unknown field %', p_field USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF NOT (p_operator = ANY (helios_group_rule_operators())) THEN
+    RAISE EXCEPTION 'group rule: unknown operator %', p_operator USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  v_col := quote_ident(v_column) || '::text';
+  -- Compare as written, or both sides lower-cased.
+  v_cmp := CASE WHEN p_case_sensitive THEN v_col ELSE 'lower(' || v_col || ')' END;
+  v_arg := CASE WHEN p_case_sensitive THEN '$2' ELSE 'lower($2)' END;
+  -- The value as a LIKE pattern: % and _ in it match themselves.
+  v_like := 'replace(replace(replace(' || v_arg || ', ''\'', ''\\''), ''%'', ''\%''), ''_'', ''\_'')';
+  IF p_operator NOT IN ('is_empty', 'is_not_empty') AND btrim(COALESCE(p_value, '')) = '' THEN
+    RAISE EXCEPTION 'group rule: % needs a value', p_operator USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  v_list := ARRAY(SELECT CASE WHEN p_case_sensitive THEN btrim(x) ELSE lower(btrim(x)) END
+                     FROM unnest(string_to_array(COALESCE(p_value, ''), ',')) AS x);
+
+  CASE p_operator
+    WHEN 'equals'       THEN v_cond := v_cmp || ' = ' || v_arg;
+    WHEN 'not_equals'   THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' <> ' || v_arg || ')';
+    WHEN 'contains'     THEN v_cond := v_cmp || ' LIKE ''%'' || ' || v_like || ' || ''%''';
+    WHEN 'not_contains' THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' NOT LIKE ''%'' || ' || v_like || ' || ''%'')';
+    WHEN 'starts_with'  THEN v_cond := v_cmp || ' LIKE ' || v_like || ' || ''%''';
+    WHEN 'ends_with'    THEN v_cond := v_cmp || ' LIKE ''%'' || ' || v_like;
+    WHEN 'regex'        THEN v_cond := v_col || ' ~ $2';
+    WHEN 'in_list'      THEN v_cond := v_cmp || ' = ANY ($3)';
+    WHEN 'not_in_list'  THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' <> ALL ($3))';
+    WHEN 'is_empty'     THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_col || ' = '''')';
+    WHEN 'is_not_empty' THEN v_cond := '(' || v_col || ' IS NOT NULL AND ' || v_col || ' <> '''')';
+    WHEN 'is_not_under' THEN v_cond := '(' || v_col || ' IS NULL OR ' || v_cmp || ' NOT LIKE ' || v_like || ' || ''%'')';
+    WHEN 'is_under' THEN
+      IF p_field IN ('department', 'department_id') THEN
+        v_cond := 'department_id IN (WITH RECURSIVE t AS (
+                     SELECT id FROM departments WHERE organization_id = $1 AND (id::text = $2 OR lower(name) = lower($2))
+                     UNION ALL SELECT d.id FROM departments d JOIN t ON d.parent_id = t.id)
+                   SELECT id FROM t)';
+      ELSIF p_field IN ('location', 'location_id') THEN
+        v_cond := 'location_id IN (WITH RECURSIVE t AS (
+                     SELECT id FROM locations WHERE organization_id = $1 AND (id::text = $2 OR lower(name) = lower($2))
+                     UNION ALL SELECT l.id FROM locations l JOIN t ON l.parent_id = t.id)
+                   SELECT id FROM t)';
+      ELSIF p_field IN ('reports_to', 'manager_id') THEN
+        -- The manager is named by id, address or full name; nested counts
+        -- indirect reports too (at most 20 levels).
+        v_cond := 'id IN (WITH RECURSIVE m AS (
+                     SELECT id FROM person_directory WHERE organization_id = $1
+                        AND (id::text = $2 OR lower(email) = lower($2)
+                             OR lower(concat(first_name, '' '', last_name)) = lower($2))),
+                   r AS (SELECT pd.id, 1 AS depth FROM person_directory pd JOIN m ON pd.reports_to_id = m.id
+                          WHERE pd.organization_id = $1
+                         UNION ALL
+                         SELECT pd.id, r.depth + 1 FROM person_directory pd JOIN r ON pd.reports_to_id = r.id
+                          WHERE pd.organization_id = $1 AND $4 AND r.depth < 20)
+                   SELECT id FROM r)';
+      ELSE
+        v_cond := v_cmp || ' LIKE ' || v_like || ' || ''%''';
+      END IF;
+  END CASE;
+
+  -- An invalid regular expression is an error, not "matches nobody": a rule
+  -- that matched nobody would remove every member when applied.
+  EXECUTE 'SELECT ARRAY(SELECT id FROM person_directory
+                         WHERE organization_id = $1 AND status = ''active'' AND deleted_at IS NULL
+                           AND ' || v_cond || ')'
+    INTO v_out USING p_org, p_value, v_list, p_include_nested;
+  RETURN COALESCE(v_out, '{}'::uuid[]);
+END $_$;
+
+--
+-- Name: helios_group_rule_operators(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_group_rule_operators() RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT ARRAY['equals', 'not_equals', 'contains', 'not_contains', 'starts_with', 'ends_with',
+               'regex', 'in_list', 'not_in_list', 'is_empty', 'is_not_empty', 'is_under', 'is_not_under'];
+$$;
+
+--
+-- Name: helios_group_rule_people(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_group_rule_people(p_group uuid) RETURNS uuid[]
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE
+  g       groups%ROWTYPE;
+  r       record;
+  v_rule  uuid[];
+  v_match uuid[];
+  v_first boolean := true;
+BEGIN
+  SELECT * INTO g FROM groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'helios_group_rule_people: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  FOR r IN SELECT gr.*, COALESCE(o.case_sensitive, false) AS cs, COALESCE(o.include_nested, false) AS nested
+             FROM group_rules gr LEFT JOIN helios_group_rule_options o ON o.rule_id = gr.id
+            WHERE gr.group_id = p_group ORDER BY gr.sort_order, gr.created_at LOOP
+    v_rule := helios_group_rule_matches(g.organization_id, r.field, r.operator, r.value, r.cs, r.nested);
+    IF v_first THEN
+      v_match := v_rule;
+      v_first := false;
+    ELSIF g.rule_logic = 'and' THEN
+      v_match := ARRAY(SELECT unnest(v_match) INTERSECT SELECT unnest(v_rule));
+    ELSE
+      v_match := ARRAY(SELECT unnest(v_match) UNION SELECT unnest(v_rule));
+    END IF;
+  END LOOP;
+  RETURN COALESCE(v_match, '{}'::uuid[]);
 END $$;
 
 --
@@ -570,6 +879,36 @@ BEGIN
                        WHERE pa.person_id = a.person_id AND pa.source = s.cause
                          AND pa.platform_state IN ('suspended', 'deleted'));
   RETURN EXISTS (SELECT 1 FROM accounts WHERE id = p_account_id AND status IN ('active', 'invited'));
+END $$;
+
+--
+-- Name: helios_remove_group_member(uuid, uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_remove_group_member(p_group uuid, p_person uuid, p_actor uuid, p_context jsonb DEFAULT '{}'::jsonb) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g       groups%ROWTYPE;
+  v_row   group_members%ROWTYPE;
+  v_role  text;
+  v_email text;
+BEGIN
+  SELECT * INTO g FROM groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  SELECT role INTO v_role FROM helios_group_member_roles WHERE group_id = p_group AND person_id = p_person;
+  DELETE FROM group_members WHERE group_id = p_group AND person_id = p_person
+  RETURNING * INTO v_row;
+  IF v_row.id IS NULL THEN
+    RETURN false;
+  END IF;
+  SELECT email INTO v_email FROM people WHERE id = p_person;
+  PERFORM helios_group_audit(g.organization_id, p_actor, 'group_member.remove', g.id,
+    COALESCE(g.email, g.name) || ', member ' || COALESCE(v_email, p_person::text),
+    to_jsonb(v_row) || jsonb_build_object('role', v_role), NULL, p_context);
+  RETURN true;
 END $$;
 
 --
@@ -673,6 +1012,110 @@ CREATE FUNCTION public.helios_suspension_rank(p_cause text) RETURNS integer
     AS $$
   SELECT CASE p_cause WHEN 'blocked' THEN 1 WHEN 'deactivated' THEN 2 WHEN 'person_deleted' THEN 3 ELSE 4 END;
 $$;
+
+--
+-- Name: helios_sync_group_members(uuid, jsonb, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_sync_group_members(p_group uuid, p_members jsonb, p_actor uuid, p_context jsonb DEFAULT '{}'::jsonb) RETURNS TABLE(added integer, removed integer, unchanged integer)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g         groups%ROWTYPE;
+  m         record;
+  v_ids     uuid[];
+  v_id      uuid;
+  v_added   integer := 0;
+  v_removed integer := 0;
+BEGIN
+  SELECT * INTO g FROM groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'helios_sync_group_members: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF g.external_source IS NULL THEN
+    RAISE EXCEPTION 'helios_sync_group_members: only a group with an external_source has synced members'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  p_context := COALESCE(p_context, '{}'::jsonb) || jsonb_build_object('category', COALESCE(p_context ->> 'category', 'sync'));
+  v_ids := ARRAY(SELECT DISTINCT (x ->> 'person_id')::uuid FROM jsonb_array_elements(COALESCE(p_members, '[]'::jsonb)) AS x
+                  WHERE x ->> 'person_id' IS NOT NULL);
+  FOR m IN SELECT DISTINCT ON ((x ->> 'person_id')::uuid) (x ->> 'person_id')::uuid AS person_id, x ->> 'role' AS role
+             FROM jsonb_array_elements(COALESCE(p_members, '[]'::jsonb)) AS x
+            WHERE x ->> 'person_id' IS NOT NULL LOOP
+    IF EXISTS (SELECT 1 FROM people WHERE id = m.person_id AND organization_id = g.organization_id AND deleted_at IS NULL) THEN
+      IF helios_add_group_member(p_group, m.person_id, p_actor, 'synced', m.role, p_context) THEN
+        v_added := v_added + 1;
+      END IF;
+    END IF;
+  END LOOP;
+  FOR v_id IN SELECT person_id FROM group_members
+               WHERE group_id = p_group AND membership_source = 'synced' AND NOT (person_id = ANY (v_ids)) LOOP
+    IF helios_remove_group_member(p_group, v_id, p_actor, p_context) THEN
+      v_removed := v_removed + 1;
+    END IF;
+  END LOOP;
+  UPDATE helios_group_details SET synced_at = now(), updated_at = now() WHERE group_id = p_group;
+  RETURN QUERY SELECT v_added, v_removed,
+    (SELECT count(*)::int FROM group_members WHERE group_id = p_group AND membership_source = 'synced') - v_added;
+END $$;
+
+--
+-- Name: helios_upsert_external_group(uuid, text, text, text, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_upsert_external_group(p_org uuid, p_source text, p_external_id text, p_name text, p_email text, p_description text, p_details jsonb DEFAULT '{}'::jsonb) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_id   uuid;
+  v_name text := COALESCE(NULLIF(btrim(p_name), ''), NULLIF(p_email, ''), p_external_id);
+BEGIN
+  IF p_source NOT IN ('google_workspace', 'microsoft_365') OR COALESCE(p_external_id, '') = '' THEN
+    RAISE EXCEPTION 'helios_upsert_external_group: a source and an external id are required'
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT id INTO v_id FROM groups
+   WHERE organization_id = p_org AND external_source = p_source AND external_id = p_external_id;
+  IF EXISTS (SELECT 1 FROM groups WHERE organization_id = p_org AND lower(name) = lower(v_name)
+                AND id IS DISTINCT FROM v_id) THEN
+    v_name := v_name || ' (' || COALESCE(NULLIF(p_email, ''), p_external_id) || ')';
+  END IF;
+  IF v_id IS NULL THEN
+    BEGIN
+      INSERT INTO groups (organization_id, name, description, email, external_source, external_id)
+      VALUES (p_org, v_name, NULLIF(p_description, ''), NULLIF(p_email, ''), p_source, p_external_id)
+      RETURNING id INTO v_id;
+    EXCEPTION WHEN unique_violation THEN
+      -- Written meanwhile by another sync or call: use that row.
+      SELECT id INTO v_id FROM groups
+       WHERE organization_id = p_org AND external_source = p_source AND external_id = p_external_id;
+      IF v_id IS NULL THEN
+        RAISE;
+      END IF;
+    END;
+  ELSE
+    -- A system group (mail forwarding) keeps the name Helios gave it.
+    UPDATE groups SET name = CASE WHEN is_system THEN name ELSE v_name END,
+                      description = NULLIF(p_description, ''), email = NULLIF(p_email, '')
+     WHERE id = v_id
+       AND (CASE WHEN is_system THEN name ELSE v_name END, description, email)
+           IS DISTINCT FROM (name, NULLIF(p_description, ''), NULLIF(p_email, ''));
+  END IF;
+  INSERT INTO helios_group_details (group_id, group_type, external_url, metadata, synced_at)
+  VALUES (v_id,
+          COALESCE(p_details ->> 'group_type', CASE p_source WHEN 'google_workspace' THEN 'google_group' ELSE 'microsoft_group' END),
+          p_details ->> 'external_url',
+          COALESCE(p_details -> 'metadata', '{}'::jsonb),
+          now())
+  ON CONFLICT (group_id) DO UPDATE
+     SET group_type   = CASE WHEN helios_group_details.group_type LIKE 'system\_%'
+                             THEN helios_group_details.group_type ELSE EXCLUDED.group_type END,
+         external_url = COALESCE(EXCLUDED.external_url, helios_group_details.external_url),
+         metadata     = helios_group_details.metadata || EXCLUDED.metadata,
+         synced_at    = now(),
+         updated_at   = now();
+  RETURN v_id;
+END $$;
 
 --
 -- Name: initialize_default_custom_fields(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -1535,74 +1978,6 @@ END $$;
 COMMENT ON FUNCTION public.verify_security_audit_chain(p_from_seq bigint, p_legacy_timezone text) IS 'Walks the security_audit_logs hash chain in chain_seq order. ok covers every row with hash_version >= 2 (migrations 101 and 105), each recomputed with its own version''s function, plus the link back into v1 history; it names the FIRST break with its row id and reason (chain_link_mismatch | record_hash_mismatch). The checked_v2_rows / v2_start_seq / v2_end_seq columns keep their names from 101 and describe that whole chained segment. Pre-101 v1 rows are reported in the legacy_v1_* columns only. Pass p_from_seq to verify a suffix from a known-good point, p_legacy_timezone to reproduce the TimeZone v1 rows were written under.';
 
 --
--- Name: access_group_members; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.access_group_members (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    access_group_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    member_type character varying(50) DEFAULT 'member'::character varying NOT NULL,
-    is_active boolean DEFAULT true,
-    joined_at timestamp with time zone DEFAULT now(),
-    removed_at timestamp with time zone,
-    synced_from_platform boolean DEFAULT true,
-    updated_at timestamp with time zone DEFAULT now(),
-    membership_source character varying(20) DEFAULT 'manual'::character varying NOT NULL,
-    rule_matched_at timestamp with time zone,
-    CONSTRAINT access_group_members_membership_source_check CHECK (((membership_source)::text = ANY (ARRAY[('manual'::character varying)::text, ('dynamic'::character varying)::text, ('sync'::character varying)::text])))
-);
-
---
--- Name: COLUMN access_group_members.membership_source; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.access_group_members.membership_source IS 'How the member was added: manual, dynamic (a rule) or sync (from Google or Microsoft).';
-
---
--- Name: access_groups; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.access_groups (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    email character varying(255),
-    platform character varying(50) NOT NULL,
-    group_type character varying(50) NOT NULL,
-    external_id character varying(255),
-    external_url character varying(500),
-    allow_external_members boolean DEFAULT false,
-    is_public boolean DEFAULT false,
-    is_active boolean DEFAULT true,
-    metadata jsonb,
-    created_at timestamp with time zone DEFAULT now(),
-    created_by uuid,
-    updated_at timestamp with time zone DEFAULT now(),
-    synced_at timestamp with time zone,
-    membership_type character varying(20) DEFAULT 'static'::character varying NOT NULL,
-    rule_logic character varying(10) DEFAULT 'AND'::character varying NOT NULL,
-    refresh_interval integer DEFAULT 0 NOT NULL,
-    last_rule_evaluation timestamp with time zone,
-    is_system boolean DEFAULT false NOT NULL,
-    CONSTRAINT access_groups_membership_type_check CHECK (((membership_type)::text = ANY (ARRAY[('static'::character varying)::text, ('dynamic'::character varying)::text]))),
-    CONSTRAINT access_groups_rule_logic_check CHECK (((rule_logic)::text = ANY (ARRAY[('AND'::character varying)::text, ('OR'::character varying)::text])))
-);
-
---
--- Name: COLUMN access_groups.membership_type; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.access_groups.membership_type IS 'static = members added by hand; dynamic = members are the people matching the group''s rules.';
-
---
--- Name: COLUMN access_groups.refresh_interval; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.access_groups.refresh_interval IS 'Minutes between automatic re-evaluation of the rules; 0 = only when applied by hand.';
-
---
 -- Name: activity_logs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2365,30 +2740,6 @@ CREATE TABLE public.default_custom_fields (
 COMMENT ON TABLE public.default_custom_fields IS 'Ready-made custom fields an admin can add to the organisation.';
 
 --
--- Name: dynamic_group_rules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dynamic_group_rules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    operator character varying(20) NOT NULL,
-    value text NOT NULL,
-    sort_order integer DEFAULT 0,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    access_group_id uuid NOT NULL,
-    field character varying(50),
-    case_sensitive boolean DEFAULT false NOT NULL,
-    include_nested boolean DEFAULT false NOT NULL,
-    created_by uuid
-);
-
---
--- Name: COLUMN dynamic_group_rules.field; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.dynamic_group_rules.field IS 'The person attribute the rule matches: department, location, job_title, reports_to, ...';
-
---
 -- Name: email_attempts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2643,6 +2994,60 @@ CREATE TABLE public.helios_department_details (
     org_unit_path text,
     auto_sync_to_ou boolean DEFAULT false NOT NULL
 );
+
+--
+-- Name: helios_group_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_group_details (
+    group_id uuid NOT NULL,
+    group_type text DEFAULT 'helios'::text NOT NULL,
+    external_url text,
+    is_public boolean DEFAULT false NOT NULL,
+    allow_external_members boolean DEFAULT false NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    synced_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: TABLE helios_group_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_group_details IS 'Helios-only fields of a core group: the kind of group in Google Workspace or Microsoft 365, its link and settings, when a sync last wrote it.';
+
+--
+-- Name: helios_group_member_roles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_group_member_roles (
+    group_id uuid NOT NULL,
+    person_id uuid NOT NULL,
+    role text NOT NULL,
+    CONSTRAINT helios_group_member_roles_role_check CHECK ((role = ANY (ARRAY['owner'::text, 'manager'::text, 'member'::text])))
+);
+
+--
+-- Name: TABLE helios_group_member_roles; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_group_member_roles IS 'A member''s role in a Google Workspace group (owner, manager, member). Removed with the membership.';
+
+--
+-- Name: helios_group_rule_options; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_group_rule_options (
+    rule_id uuid NOT NULL,
+    case_sensitive boolean DEFAULT false NOT NULL,
+    include_nested boolean DEFAULT false NOT NULL
+);
+
+--
+-- Name: TABLE helios_group_rule_options; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_group_rule_options IS 'How a group rule compares: case-sensitive text, and for reports_to whether indirect reports count.';
 
 --
 -- Name: helios_location_details; Type: TABLE; Schema: public; Owner: -
@@ -3552,7 +3957,7 @@ CREATE TABLE public.relay_rules (
     organization_id uuid NOT NULL,
     effect character varying(10) NOT NULL,
     match_pattern character varying(255) NOT NULL,
-    access_group_id uuid,
+    group_id uuid,
     subject_allow_privileged boolean DEFAULT false NOT NULL,
     subject_org_units jsonb,
     expires_at timestamp with time zone,
@@ -4161,8 +4566,8 @@ CREATE VIEW public.user_effective_signatures AS
              CROSS JOIN public.signature_campaigns sc)
              LEFT JOIN public.campaign_assignments ca ON ((ca.campaign_id = sc.id)))
           WHERE ((sc.organization_id = ou.organization_id) AND ((sc.status)::text = 'active'::text) AND (sc.start_date <= now()) AND (sc.end_date > now()) AND ou.is_active AND ((ca.id IS NULL) OR ((ca.assignment_type)::text = 'organization'::text) OR (((ca.assignment_type)::text = 'user'::text) AND (ca.target_id = ou.id)) OR (((ca.assignment_type)::text = ANY (ARRAY['group'::text, 'dynamic_group'::text])) AND (EXISTS ( SELECT 1
-                   FROM public.access_group_members agm
-                  WHERE ((agm.access_group_id = ca.target_id) AND (agm.user_id = ou.id) AND agm.is_active)))) OR (((ca.assignment_type)::text = 'department'::text) AND (ca.target_id = ou.department_id)) OR (((ca.assignment_type)::text = 'ou'::text) AND (EXISTS ( SELECT 1
+                   FROM public.group_members gm
+                  WHERE ((gm.group_id = ca.target_id) AND (gm.person_id = ou.id))))) OR (((ca.assignment_type)::text = 'department'::text) AND (ca.target_id = ou.department_id)) OR (((ca.assignment_type)::text = 'ou'::text) AND (EXISTS ( SELECT 1
                    FROM public.gw_synced_users gsu
                   WHERE (((gsu.email)::text = ou.email) AND (gsu.organization_id = ou.organization_id) AND ((gsu.org_unit_path)::text = (ca.target_value)::text)))))))
         ), ranked_assignments AS (
@@ -4199,8 +4604,8 @@ CREATE VIEW public.user_effective_signatures AS
              JOIN public.signature_assignments sa ON ((sa.organization_id = ou.organization_id)))
              JOIN public.signature_templates st ON (((st.id = sa.template_id) AND ((st.status)::text = 'active'::text))))
           WHERE (sa.is_active AND ((((sa.assignment_type)::text = 'user'::text) AND (sa.target_id = ou.id)) OR (((sa.assignment_type)::text = ANY (ARRAY['group'::text, 'dynamic_group'::text])) AND (EXISTS ( SELECT 1
-                   FROM public.access_group_members agm
-                  WHERE ((agm.access_group_id = sa.target_id) AND (agm.user_id = ou.id) AND agm.is_active)))) OR (((sa.assignment_type)::text = 'department'::text) AND (sa.target_id = ou.department_id)) OR (((sa.assignment_type)::text = 'ou'::text) AND (EXISTS ( SELECT 1
+                   FROM public.group_members gm
+                  WHERE ((gm.group_id = sa.target_id) AND (gm.person_id = ou.id))))) OR (((sa.assignment_type)::text = 'department'::text) AND (sa.target_id = ou.department_id)) OR (((sa.assignment_type)::text = 'ou'::text) AND (EXISTS ( SELECT 1
                    FROM public.gw_synced_users gsu
                   WHERE (((gsu.email)::text = ou.email) AND (gsu.organization_id = ou.organization_id) AND ((gsu.org_unit_path)::text = (sa.target_value)::text))))) OR ((sa.assignment_type)::text = 'organization'::text)))
         ), all_assignments AS (
@@ -4602,34 +5007,6 @@ CREATE TABLE public.workspaces (
 );
 
 --
--- Name: access_group_members access_group_members_access_group_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_group_members
-    ADD CONSTRAINT access_group_members_access_group_id_user_id_key UNIQUE (access_group_id, user_id);
-
---
--- Name: access_group_members access_group_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_group_members
-    ADD CONSTRAINT access_group_members_pkey PRIMARY KEY (id);
-
---
--- Name: access_groups access_groups_organization_id_platform_external_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_groups
-    ADD CONSTRAINT access_groups_organization_id_platform_external_id_key UNIQUE (organization_id, platform, external_id);
-
---
--- Name: access_groups access_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_groups
-    ADD CONSTRAINT access_groups_pkey PRIMARY KEY (id);
-
---
 -- Name: activity_logs activity_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4784,27 +5161,6 @@ ALTER TABLE ONLY public.default_custom_fields
     ADD CONSTRAINT default_custom_fields_pkey PRIMARY KEY (id);
 
 --
--- Name: dynamic_group_rules dynamic_group_rules_field_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_field_check CHECK (((field IS NULL) OR ((field)::text = ANY (ARRAY[('department'::character varying)::text, ('department_id'::character varying)::text, ('location'::character varying)::text, ('location_id'::character varying)::text, ('job_title'::character varying)::text, ('reports_to'::character varying)::text, ('manager_id'::character varying)::text, ('org_unit_path'::character varying)::text, ('employee_type'::character varying)::text, ('user_type'::character varying)::text, ('cost_center'::character varying)::text, ('email'::character varying)::text])))) NOT VALID;
-
---
--- Name: dynamic_group_rules dynamic_group_rules_operator_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_operator_check CHECK (((operator)::text = ANY (ARRAY[('equals'::character varying)::text, ('not_equals'::character varying)::text, ('contains'::character varying)::text, ('not_contains'::character varying)::text, ('starts_with'::character varying)::text, ('ends_with'::character varying)::text, ('regex'::character varying)::text, ('in_list'::character varying)::text, ('not_in_list'::character varying)::text, ('is_empty'::character varying)::text, ('is_not_empty'::character varying)::text, ('is_under'::character varying)::text, ('is_not_under'::character varying)::text]))) NOT VALID;
-
---
--- Name: dynamic_group_rules dynamic_group_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_pkey PRIMARY KEY (id);
-
---
 -- Name: email_attempts email_attempts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4950,6 +5306,27 @@ ALTER TABLE ONLY public.helios_api_key_details
 
 ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_pkey PRIMARY KEY (department_id);
+
+--
+-- Name: helios_group_details helios_group_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_group_details
+    ADD CONSTRAINT helios_group_details_pkey PRIMARY KEY (group_id);
+
+--
+-- Name: helios_group_member_roles helios_group_member_roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_group_member_roles
+    ADD CONSTRAINT helios_group_member_roles_pkey PRIMARY KEY (group_id, person_id);
+
+--
+-- Name: helios_group_rule_options helios_group_rule_options_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_group_rule_options
+    ADD CONSTRAINT helios_group_rule_options_pkey PRIMARY KEY (rule_id);
 
 --
 -- Name: helios_location_details helios_location_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5617,54 +5994,6 @@ ALTER TABLE ONLY public.workspaces
     ADD CONSTRAINT workspaces_pkey PRIMARY KEY (id);
 
 --
--- Name: idx_access_group_members_group; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_group_members_group ON public.access_group_members USING btree (access_group_id);
-
---
--- Name: idx_access_group_members_source; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_group_members_source ON public.access_group_members USING btree (access_group_id, membership_source);
-
---
--- Name: idx_access_group_members_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_group_members_user ON public.access_group_members USING btree (user_id);
-
---
--- Name: idx_access_groups_active; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_groups_active ON public.access_groups USING btree (organization_id, is_active) WHERE (is_active = true);
-
---
--- Name: idx_access_groups_dynamic; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_groups_dynamic ON public.access_groups USING btree (organization_id) WHERE ((membership_type)::text = 'dynamic'::text);
-
---
--- Name: idx_access_groups_email; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_groups_email ON public.access_groups USING btree (email);
-
---
--- Name: idx_access_groups_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_groups_org ON public.access_groups USING btree (organization_id);
-
---
--- Name: idx_access_groups_platform; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_groups_platform ON public.access_groups USING btree (platform, external_id);
-
---
 -- Name: idx_activity_logs_action; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5867,12 +6196,6 @@ CREATE INDEX idx_custom_labels_canonical ON public.custom_labels USING btree (ca
 --
 
 CREATE INDEX idx_custom_labels_org ON public.custom_labels USING btree (organization_id);
-
---
--- Name: idx_dynamic_group_rules_access_group; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_group_rules_access_group ON public.dynamic_group_rules USING btree (access_group_id);
 
 --
 -- Name: idx_email_attempts_attempted_at; Type: INDEX; Schema: public; Owner: -
@@ -7244,27 +7567,6 @@ CREATE TRIGGER update_organization_settings_updated_at BEFORE UPDATE ON public.o
 CREATE TRIGGER user_requests_updated_at BEFORE UPDATE ON public.user_requests FOR EACH ROW EXECUTE FUNCTION public.update_user_requests_updated_at();
 
 --
--- Name: access_group_members access_group_members_access_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_group_members
-    ADD CONSTRAINT access_group_members_access_group_id_fkey FOREIGN KEY (access_group_id) REFERENCES public.access_groups(id) ON DELETE CASCADE;
-
---
--- Name: access_group_members access_group_members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_group_members
-    ADD CONSTRAINT access_group_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.people(id) ON DELETE RESTRICT;
-
---
--- Name: access_groups access_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_groups
-    ADD CONSTRAINT access_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
 -- Name: activity_logs activity_logs_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7433,20 +7735,6 @@ ALTER TABLE ONLY public.custom_labels
     ADD CONSTRAINT custom_labels_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
--- Name: dynamic_group_rules dynamic_group_rules_access_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_access_group_id_fkey FOREIGN KEY (access_group_id) REFERENCES public.access_groups(id) ON DELETE CASCADE;
-
---
--- Name: dynamic_group_rules dynamic_group_rules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
 -- Name: email_attempts email_attempts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7564,6 +7852,27 @@ ALTER TABLE ONLY public.helios_api_key_details
 
 ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_department_id_fkey FOREIGN KEY (department_id) REFERENCES public.departments(id) ON DELETE CASCADE;
+
+--
+-- Name: helios_group_details helios_group_details_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_group_details
+    ADD CONSTRAINT helios_group_details_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+--
+-- Name: helios_group_member_roles helios_group_member_roles_member_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_group_member_roles
+    ADD CONSTRAINT helios_group_member_roles_member_fkey FOREIGN KEY (group_id, person_id) REFERENCES public.group_members(group_id, person_id) ON DELETE CASCADE;
+
+--
+-- Name: helios_group_rule_options helios_group_rule_options_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_group_rule_options
+    ADD CONSTRAINT helios_group_rule_options_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES public.group_rules(id) ON DELETE CASCADE;
 
 --
 -- Name: helios_location_details helios_location_details_location_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -7902,11 +8211,11 @@ ALTER TABLE ONLY public.relay_config
     ADD CONSTRAINT relay_config_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
--- Name: relay_rules relay_rules_access_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: relay_rules relay_rules_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.relay_rules
-    ADD CONSTRAINT relay_rules_access_group_id_fkey FOREIGN KEY (access_group_id) REFERENCES public.access_groups(id) ON DELETE CASCADE;
+    ADD CONSTRAINT relay_rules_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
 
 --
 -- Name: relay_rules relay_rules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

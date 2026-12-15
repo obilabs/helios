@@ -219,11 +219,16 @@ beforeEach(() => {
     if (text.includes('FROM organizations')) return { rows: [{ id: ORG_ID, domain: 'corp.test' }] };
 
     // Groups
-    if (text.includes('FROM access_groups WHERE id = $1 AND organization_id = $2')) {
-      return { rows: [{ id: GROUP_ID, name: 'Finance', description: null, email: 'finance@corp.test', platform: 'manual', external_id: null }] };
+    if (text.includes('FROM groups g LEFT JOIN helios_group_details d')) {
+      return { rows: [{ id: GROUP_ID, name: 'Finance', description: null, email: 'finance@corp.test', external_source: null, external_id: null }] };
     }
-    if (text.includes('INSERT INTO access_groups')) return { rows: [{ id: GROUP_ID, name: params[1], email: params[3] }] };
-    if (text.includes('UPDATE access_groups SET')) return { rows: [{ id: GROUP_ID, name: params[0] ?? 'Finance' }] };
+    if (text.includes('INSERT INTO groups')) return { rows: [{ id: GROUP_ID }] };
+    if (text.includes('UPDATE groups SET')) return { rows: [{ id: GROUP_ID, name: params[0] ?? 'Finance' }] };
+    if (text.includes('helios_add_group_member')) return { rows: [{ changed: true }] };
+    if (text.includes('helios_remove_group_member')) return { rows: [{ changed: true }] };
+    if (text.includes('FROM group_members gm') && text.includes('person_directory')) {
+      return { rows: [{ membership_source: 'assigned', email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee' }] };
+    }
 
     // People
     if (text.includes("role = 'admin'") && text.includes('id != $2')) return { rows: [{ count: '1' }] };

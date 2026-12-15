@@ -1,7 +1,9 @@
-// The fields and operators a rule-based group rule may use. A rule field names
-// a column of the person_directory view and that column name goes into the query
-// text, so the service and the routes accept only the fields listed here.
-// The database checks the same lists (migration 121).
+// The fields and operators a group rule may use. A rule field names a column
+// of the person_directory view and that column name goes into the query text,
+// so only the fields listed here are accepted. The database holds the same
+// lists, helios_group_rule_columns() and helios_group_rule_operators() in
+// init.sql, and refuses any other field or operator when it evaluates a rule;
+// src/__tests__/group-rule-fields.test.ts fails when the two differ.
 
 import type { DynamicGroupField, DynamicGroupOperator } from '../services/dynamic-group.service.js';
 /** The person attribute each rule field matches. Only these fields are accepted. */

@@ -373,7 +373,9 @@ test.describe('First-run: setup wizard and login form', () => {
     // Stored as a Helios-only group: no email, nothing in Google or Microsoft 365.
     const read = await page.request.get(`/api/v1/organization/access-groups/${groupId}`);
     const group = (await read.json()).data.group;
-    expect(group.platform).toBe('manual');
+    expect(group.external_source).toBeNull();
+    expect(group.group_type).toBe('helios');
+    expect(group.membership_type).toBe('assigned');
     expect(group.email).toBeNull();
     expect(group.external_id).toBeNull();
   });

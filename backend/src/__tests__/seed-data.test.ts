@@ -231,9 +231,9 @@ describe('Seed Data Verification', () => {
     it('should have proper group structure', async () => {
       const groups = [
         { name: 'All Staff', membership_type: 'dynamic', member_count: '28' },
-        { name: 'Leadership Team', membership_type: 'static', member_count: '7' },
+        { name: 'Leadership Team', membership_type: 'assigned', member_count: '7' },
         { name: 'Tech Team', membership_type: 'dynamic', member_count: '12' },
-        { name: 'Project Phoenix', membership_type: 'static', member_count: '6' },
+        { name: 'Project Phoenix', membership_type: 'assigned', member_count: '6' },
       ];
 
       mockQuery.mockResolvedValueOnce({
@@ -245,13 +245,13 @@ describe('Seed Data Verification', () => {
       expect(allStaff?.membership_type).toBe('dynamic');
 
       const leadership = groups.find(g => g.name === 'Leadership Team');
-      expect(leadership?.membership_type).toBe('static');
+      expect(leadership?.membership_type).toBe('assigned');
 
       const techTeam = groups.find(g => g.name === 'Tech Team');
       expect(techTeam?.membership_type).toBe('dynamic');
 
       const phoenix = groups.find(g => g.name === 'Project Phoenix');
-      expect(phoenix?.membership_type).toBe('static');
+      expect(phoenix?.membership_type).toBe('assigned');
     });
   });
 });

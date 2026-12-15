@@ -1,4 +1,5 @@
 import { db } from '../database/connection.js';
+import { deleteGroup, peopleByMicrosoftId, syncGroupMembers, upsertExternalGroup } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { microsoftGraphService, MicrosoftUser, MicrosoftGroup } from './microsoft-graph.service.js';
 import crypto from 'crypto';
@@ -266,8 +267,10 @@ class MicrosoftSyncService {
         if (result === 'created') stats.created++;
         if (result === 'updated') stats.updated++;
 
-        // Sync group memberships
-        await this.syncGroupMembers(organizationId, group.id);
+        // Sync group memberships (the raw copy), then Helios's group: its
+        // synced members through the audited member functions.
+        const memberIds = await this.syncGroupMembers(organizationId, group.id);
+        await this.syncHeliosGroup(organizationId, group, memberIds);
       }
 
       // Clean up groups that no longer exist
@@ -357,7 +360,7 @@ class MicrosoftSyncService {
   /**
    * Sync group memberships
    */
-  private async syncGroupMembers(organizationId: string, msGroupId: string): Promise<void> {
+  private async syncGroupMembers(organizationId: string, msGroupId: string): Promise<string[] | null> {
     try {
       // Get the internal group ID
       const groupResult = await db.query(
@@ -366,7 +369,7 @@ class MicrosoftSyncService {
       );
 
       if (groupResult.rows.length === 0) {
-        return;
+        return null;
       }
 
       const internalGroupId = groupResult.rows[0].id;
@@ -403,8 +406,40 @@ class MicrosoftSyncService {
         `UPDATE ms_synced_groups SET member_count = $2 WHERE id = $1`,
         [internalGroupId, members.length]
       );
+      return members.map((m) => m.id);
     } catch (error: any) {
       logger.warn('Failed to sync group members', { msGroupId, error: error.message });
+      return null;
+    }
+  }
+
+  /**
+   * Helios's group for a Microsoft 365 group (core groups, external_source
+   * microsoft_365): created or updated, and its synced members made
+   * Microsoft's. `memberIds` null (members could not be read) leaves the
+   * members as they are.
+   */
+  private async syncHeliosGroup(organizationId: string, group: MicrosoftGroup, memberIds: string[] | null): Promise<void> {
+    try {
+      const isUnified = Array.isArray(group.groupTypes) && group.groupTypes.includes('Unified');
+      const groupId = await upsertExternalGroup({
+        organizationId,
+        source: 'microsoft_365',
+        externalId: group.id,
+        name: group.displayName,
+        email: group.mail,
+        description: group.description,
+        groupType: isUnified ? 'microsoft_365_group' : group.securityEnabled ? 'security_group' : 'distribution_group',
+      });
+      if (memberIds) {
+        const people = await peopleByMicrosoftId(organizationId, memberIds);
+        await syncGroupMembers({
+          groupId,
+          members: memberIds.filter((id) => people.has(id)).map((id) => ({ personId: people.get(id)! })),
+        });
+      }
+    } catch (error: any) {
+      logger.warn('Failed to sync the Helios group for a Microsoft 365 group', { msGroupId: group.id, error: error.message });
     }
   }
 
@@ -425,6 +460,20 @@ class MicrosoftSyncService {
 
     if (result.rowCount && result.rowCount > 0) {
       logger.info(`Removed ${result.rowCount} deleted Microsoft groups`, { organizationId });
+    }
+
+    // Helios's groups for them: each member removed (audited), then the group.
+    const gone = await db.query(
+      `SELECT id FROM groups
+        WHERE organization_id = $1 AND external_source = 'microsoft_365' AND NOT (external_id = ANY($2::text[]))`,
+      [organizationId, currentMsIds]
+    );
+    for (const row of gone.rows) {
+      await deleteGroup({
+        groupId: row.id,
+        actorId: null,
+        context: { actorType: 'system', category: 'sync', reason: 'deleted in Microsoft 365' },
+      });
     }
 
     return result.rowCount || 0;
