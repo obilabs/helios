@@ -4142,7 +4142,8 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
       delegationEnabled: false,
       emailForwardingEnabled: false,
       dataTransferInitiated: false,
-      groupsRemoved: 0
+      groupsRemoved: 0,
+      groupsNotRemoved: [] as string[]
     };
 
     const step = async (name: string, run: () => Promise<boolean>): Promise<boolean> => {
@@ -4217,57 +4218,31 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
         (await initiateDataTransfer(user, dataTransfer, google)).success);
     }
 
-    // 7.5. Remove user from all groups in Google Workspace
-    try {
+    // 7.5. Remove the user from every Google group. A list that could not be
+    // read, or a group the user could not be removed from, fails the step and
+    // is named: neither may pass as "no groups".
+    await step('groupsRemoved', async () => {
       const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
-
-      // Get all groups the user belongs to
-      const userGroupsResult = await googleWorkspaceService.getUserGroups(
-        organizationId,
-        user.google_workspace_id
-      );
-
-      if (userGroupsResult.success && userGroupsResult.data.length > 0) {
-        logger.info('Removing user from groups during block', {
-          userEmail: user.email,
-          groupCount: userGroupsResult.data.length
-        });
-
-        // Remove user from each group
-        for (const group of userGroupsResult.data) {
-          try {
-            const removeResult = await googleWorkspaceService.removeUserFromGroup(
-              organizationId,
-              user.email,
-              group.id
-            );
-            if (removeResult.success) {
-              blockResult.groupsRemoved++;
-            }
-          } catch (groupError: any) {
-            // Log but continue - don't fail the entire block operation
-            logger.warn('Failed to remove user from group', {
-              userEmail: user.email,
-              groupId: group.id,
-              groupEmail: group.email,
-              error: groupError.message
-            });
-          }
-        }
-
-        logger.info('Completed group removal during block', {
-          userEmail: user.email,
-          groupsRemoved: blockResult.groupsRemoved,
-          totalGroups: userGroupsResult.data.length
-        });
+      const userGroupsResult = await googleWorkspaceService.getUserGroups(organizationId, user.google_workspace_id);
+      if (!userGroupsResult.success) {
+        logger.warn('Could not list the user\'s groups during block', { userEmail: user.email, error: userGroupsResult.error });
+        return false;
       }
-    } catch (groupRemovalError: any) {
-      // Log but don't fail the block operation
-      logger.warn('Error during group removal', {
+      for (const group of userGroupsResult.data as Array<{ id: string; email?: string }>) {
+        const removeResult = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.id);
+        if (removeResult.success) {
+          blockResult.groupsRemoved++;
+        } else {
+          blockResult.groupsNotRemoved.push(group.email || group.id);
+        }
+      }
+      logger.info('Completed group removal during block', {
         userEmail: user.email,
-        error: groupRemovalError.message
+        groupsRemoved: blockResult.groupsRemoved,
+        groupsNotRemoved: blockResult.groupsNotRemoved,
       });
-    }
+      return blockResult.groupsNotRemoved.length === 0;
+    });
 
     // 8. Block in Helios: a block is a suspension of the Helios account, with
     // the reason kept on it.
@@ -4300,6 +4275,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
         emailForwardingEnabled: blockResult.emailForwardingEnabled,
         dataTransferInitiated: blockResult.dataTransferInitiated,
         groupsRemoved: blockResult.groupsRemoved,
+        groupsNotRemoved: blockResult.groupsNotRemoved,
         failedSteps
       })
     ]);

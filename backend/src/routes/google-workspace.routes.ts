@@ -404,7 +404,7 @@ router.post('/test-credentials', requirePermission('admin:full'), [
  */
 router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    const { organizationId, domain, adminEmail, maxResults } = req.query;
+    const { organizationId, domain, adminEmail } = req.query;
 
     if (!organizationId || !domain) {
       return res.status(400).json({
@@ -415,11 +415,13 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
 
     logger.info('Fetching Google Workspace users via DWD', { organizationId, domain });
 
+    // Every user, every page: one page was returned as if it were the list.
     const result = await googleWorkspaceService.getUsers(
       organizationId as string,
       domain as string,
       adminEmail as string,
-      maxResults ? parseInt(maxResults as string) : 100
+      500,
+      { allPages: true }
     );
 
     serviceResultResponse(res, result);

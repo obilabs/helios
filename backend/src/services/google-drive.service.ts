@@ -5,7 +5,7 @@ import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
 import type { ServiceAccountCredentials } from './google-workspace.service.js';
-import type { StorageUploadResult, StorageFile } from '../types/media-assets.js';
+import type { StorageUploadResult } from '../types/media-assets.js';
 
 /**
  * Google Drive Service for Asset Management
@@ -139,36 +139,6 @@ export class GoogleDriveService {
       }
 
       return { success: false, error: errorMessage };
-    }
-  }
-
-  /**
-   * List Shared Drives
-   */
-  async listSharedDrives(organizationId: string): Promise<{
-    success: boolean;
-    drives?: Array<{ id: string; name: string }>;
-    error?: string;
-  }> {
-    try {
-      const drive = await this.getDriveClient(organizationId);
-      if (!drive) {
-        return { success: false, error: 'No credentials configured' };
-      }
-
-      const response = await drive.drives.list({
-        pageSize: 100,
-      });
-
-      const drives = (response.data.drives || []).map((d) => ({
-        id: d.id!,
-        name: d.name!,
-      }));
-
-      return { success: true, drives };
-    } catch (error: any) {
-      logger.error('Failed to list Shared Drives', { organizationId, error: error.message });
-      return { success: false, error: error.message };
     }
   }
 
@@ -398,54 +368,6 @@ export class GoogleDriveService {
       return { success: true };
     } catch (error: any) {
       logger.error('Failed to delete file', { organizationId, fileId, error: error.message });
-      return { success: false, error: error.message };
-    }
-  }
-
-  /**
-   * List files in a folder
-   */
-  async listFiles(
-    organizationId: string,
-    folderId?: string,
-    sharedDriveId?: string
-  ): Promise<{ success: boolean; files?: StorageFile[]; error?: string }> {
-    try {
-      const drive = await this.getDriveClient(organizationId);
-      if (!drive) {
-        return { success: false, error: 'No credentials configured' };
-      }
-
-      // Build query
-      let query = 'trashed = false';
-      if (folderId) {
-        query += ` and '${folderId}' in parents`;
-      }
-
-      const response = await drive.files.list({
-        q: query,
-        supportsAllDrives: true,
-        includeItemsFromAllDrives: true,
-        corpora: sharedDriveId ? 'drive' : 'allDrives',
-        driveId: sharedDriveId,
-        fields: 'files(id, name, mimeType, size, createdTime, modifiedTime)',
-        pageSize: 100,
-      });
-
-      const files: StorageFile[] = (response.data.files || [])
-        .filter((f) => f.mimeType !== 'application/vnd.google-apps.folder')
-        .map((f) => ({
-          id: f.id!,
-          name: f.name!,
-          mimeType: f.mimeType!,
-          size: parseInt(f.size || '0', 10),
-          createdTime: new Date(f.createdTime!),
-          modifiedTime: new Date(f.modifiedTime!),
-        }));
-
-      return { success: true, files };
-    } catch (error: any) {
-      logger.error('Failed to list files', { organizationId, folderId, error: error.message });
       return { success: false, error: error.message };
     }
   }

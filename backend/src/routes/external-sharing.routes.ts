@@ -200,6 +200,13 @@ router.get('/summary', requirePermission('security:read'), async (req, res) => {
  *                   type: array
  *                   items:
  *                     $ref: '#/components/schemas/ExternalShare'
+ *                 truncated:
+ *                   type: boolean
+ *                   description: The scan stopped at its file limit; shares past it are not listed
+ *                 accountsNotScanned:
+ *                   type: array
+ *                   items:
+ *                     type: object
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -229,6 +236,9 @@ router.get('/risk/:level', requirePermission('security:read'), async (req, res) 
       success: true,
       shares: result.shares,
       count: result.shares?.length || 0,
+      // The scan reads at most 500 files: say when it stopped short.
+      truncated: !!result.truncated,
+      accountsNotScanned: result.accountsNotScanned ?? [],
     });
   } catch (error: any) {
     logger.error('Risk level query failed', { error: error.message });

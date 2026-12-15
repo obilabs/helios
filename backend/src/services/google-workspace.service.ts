@@ -21,6 +21,7 @@ import { markGoogleAccountCreated } from '../lib/google-setup.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
 import { isNoCalendarError } from '../lib/google-calendar-errors.js';
 import { googleConnectionErrorMessage } from '../utils/google-connection-error.js';
+import { readAllPages } from '../lib/list-paging.js';
 
 /** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
 export type LiveAccountAnswer =
@@ -87,8 +88,6 @@ export interface ConnectionTestResult {
     projectId: string;
     clientEmail: string;
     domain?: string;
-    userCount?: number;
-    adminUsers?: number;
   };
   error?: string;
 }
@@ -150,8 +149,8 @@ export class GoogleWorkspaceService {
       // Create admin client
       const admin = google.admin({ version: 'directory_v1', auth: jwtClient });
 
-      // Test by fetching user count
-      const usersResponse = await admin.users.list({
+      // Test access: one user and one group. These are probes, not counts.
+      await admin.users.list({
         domain: domain,
         maxResults: 1
       });
@@ -168,9 +167,7 @@ export class GoogleWorkspaceService {
         details: {
           projectId: serviceAccount.project_id,
           clientEmail: serviceAccount.client_email,
-          domain: domain,
-          userCount: usersResponse.data.users?.length || 0,
-          adminUsers: 0
+          domain: domain
         }
       };
     } catch (error: any) {
@@ -507,21 +504,17 @@ export class GoogleWorkspaceService {
       // Test basic domain access
       await adminClient.domains.list({ customer: 'my_customer' });
 
-      // Test user access to verify DWD is working
-      const users = await adminClient.users.list({
+      // Test user access to verify DWD is working. One user is enough to
+      // prove access; it is not a count, so none is reported.
+      await adminClient.users.list({
         customer: 'my_customer',
-        maxResults: 5
+        maxResults: 1
       });
-
-      const userCount = users.data.users?.length || 0;
-      const adminUsers = users.data.users?.filter((user: any) => user.isAdmin).length || 0;
 
       logger.info('Google Workspace DWD connection test successful', {
         organizationId,
         domain,
-        projectId: credentials.project_id,
-        userCount,
-        adminUsers
+        projectId: credentials.project_id
       });
 
       return {
@@ -530,9 +523,7 @@ export class GoogleWorkspaceService {
         details: {
           projectId: credentials.project_id,
           clientEmail: credentials.client_email,
-          domain,
-          userCount,
-          adminUsers
+          domain
         }
       };
 
@@ -2028,14 +2019,17 @@ export class GoogleWorkspaceService {
 
       const admin = google.admin({ version: 'directory_v1', auth: jwtClient });
 
-      // Get all groups for the user
-      const response = await admin.groups.list({
-        userKey: googleWorkspaceId
-      });
+      // Every group the user is in, all pages. A page that fails fails the
+      // read, with no list: a caller must not take part of it, or an empty
+      // one, for the whole.
+      const groups = await readAllPages(async (pageToken) => {
+        const response = await admin.groups.list({ userKey: googleWorkspaceId, maxResults: 200, pageToken });
+        return { items: response.data.groups, next: response.data.nextPageToken };
+      }, 'groups');
 
       return {
         success: true,
-        data: response.data.groups || []
+        data: groups
       };
     } catch (error: any) {
       logger.error('Failed to get user groups', {
@@ -2044,8 +2038,7 @@ export class GoogleWorkspaceService {
       });
       return {
         success: false,
-        error: error.message,
-        data: []
+        error: error.message
       };
     }
   }
@@ -3747,7 +3740,12 @@ export class GoogleWorkspaceService {
   /**
    * Fetch login activity from Google Workspace Reports API
    * Returns login events from the last 24 hours by default, all pages up to
-   * LOGIN_ACTIVITY_MAX_PAGES
+   * LOGIN_ACTIVITY_MAX_PAGES.
+   *
+   * Google returns the newest events first, so a pull stopped at the page limit
+   * has read [coveredFrom, endTime] and not the older part of the window
+   * [startTime, coveredFrom). `truncated` says so; the caller reads that part
+   * on a later pull (login-activity-sync.service).
    */
   async fetchLoginActivity(
     organizationId: string,
@@ -3757,7 +3755,7 @@ export class GoogleWorkspaceService {
       maxResults?: number;
       maxPages?: number;
     } = {}
-  ): Promise<{ success: boolean; events: any[]; error?: string }> {
+  ): Promise<{ success: boolean; events: any[]; truncated?: boolean; coveredFrom?: Date; error?: string }> {
     try {
       // Get credentials and admin email
       const credentials = await this.getCredentials(organizationId);
@@ -3799,13 +3797,19 @@ export class GoogleWorkspaceService {
         pages++;
       } while (pageToken && pages < maxPages);
 
-      if (pageToken) {
+      const truncated = !!pageToken;
+      let coveredFrom = startTime;
+      if (truncated) {
+        const times = items.map((i: any) => new Date(i?.id?.time).getTime()).filter((t: number) => !Number.isNaN(t));
+        // Nothing dated was read: none of the window counts as covered.
+        coveredFrom = times.length > 0 ? new Date(Math.min(...times)) : endTime;
         logger.warn('Login activity pull stopped at the page limit; older events in this window were not read', {
           organizationId,
           pages,
           eventCount: items.length,
           startTime: startTime.toISOString(),
-          endTime: endTime.toISOString()
+          endTime: endTime.toISOString(),
+          coveredFrom: coveredFrom.toISOString()
         });
       }
 
@@ -3829,7 +3833,7 @@ export class GoogleWorkspaceService {
         endTime: endTime.toISOString()
       });
 
-      return { success: true, events };
+      return { success: true, events, truncated, coveredFrom };
     } catch (error: any) {
       // The caller (login-activity-sync.service) reports the failure: at warn
       // level, and only once per backend start when the scope is missing.
@@ -4206,7 +4210,7 @@ export class GoogleWorkspaceService {
   async syncLoginActivity(
     organizationId: string,
     options: { startTime?: Date; endTime?: Date } = {}
-  ): Promise<{ success: boolean; fetched: number; stored: number; errors: number; error?: string }> {
+  ): Promise<{ success: boolean; fetched: number; stored: number; errors: number; truncated?: boolean; coveredFrom?: Date; error?: string }> {
     // Fetch login events
     const fetchResult = await this.fetchLoginActivity(organizationId, options);
     if (!fetchResult.success) {
@@ -4227,7 +4231,9 @@ export class GoogleWorkspaceService {
       success: true,
       fetched: fetchResult.events.length,
       stored: storeResult.stored,
-      errors: storeResult.errors
+      errors: storeResult.errors,
+      truncated: !!fetchResult.truncated,
+      coveredFrom: fetchResult.coveredFrom
     };
   }
 
@@ -4257,11 +4263,12 @@ export class GoogleWorkspaceService {
 
       const admin = this.createAdminClient(credentials, adminEmail, scopes);
 
-      const response = await admin.resources.buildings.list({
-        customer: 'my_customer'
-      });
+      const listed = await readAllPages(async (pageToken) => {
+        const response = await admin.resources.buildings.list({ customer: 'my_customer', maxResults: 500, pageToken });
+        return { items: response.data.buildings, next: response.data.nextPageToken };
+      }, 'buildings');
 
-      const buildings = (response.data.buildings || []).map((building: any) => ({
+      const buildings = listed.map((building: any) => ({
         buildingId: building.buildingId,
         buildingName: building.buildingName,
         description: building.description,
@@ -4311,13 +4318,18 @@ export class GoogleWorkspaceService {
         query = `buildingId=${options.buildingId}`;
       }
 
-      const response = await admin.resources.calendars.list({
-        customer: 'my_customer',
-        query: query || undefined,
-        maxResults: 500
-      });
+      // Every page first; the type filter below applies to the whole list.
+      const listed = await readAllPages(async (pageToken) => {
+        const response = await admin.resources.calendars.list({
+          customer: 'my_customer',
+          query: query || undefined,
+          maxResults: 500,
+          pageToken
+        });
+        return { items: response.data.items, next: response.data.nextPageToken };
+      }, 'calendar resources');
 
-      let resources = (response.data.items || []).map((resource: any) => ({
+      let resources = listed.map((resource: any) => ({
         resourceId: resource.resourceId,
         resourceName: resource.resourceName,
         generatedResourceName: resource.generatedResourceName,
@@ -4698,11 +4710,16 @@ export class GoogleWorkspaceService {
 
       const calendar = google.calendar({ version: 'v3', auth: jwtClient });
 
-      const response = await calendar.acl.list({
-        calendarId: calendarId === 'primary' ? 'primary' : calendarId
-      });
+      const entries = await readAllPages(async (pageToken) => {
+        const response = await calendar.acl.list({
+          calendarId: calendarId === 'primary' ? 'primary' : calendarId,
+          maxResults: 250,
+          pageToken
+        });
+        return { items: response.data.items, next: response.data.nextPageToken };
+      }, 'calendar sharing entries');
 
-      const acl = (response.data.items || []).map((entry: any) => ({
+      const acl = entries.map((entry: any) => ({
         id: entry.id,
         scope: entry.scope,
         role: entry.role,

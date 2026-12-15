@@ -2785,6 +2785,24 @@ CREATE VIEW public.login_activity_by_country AS
   GROUP BY organization_id, country_code, country_name;
 
 --
+-- Name: login_activity_pull_state; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.login_activity_pull_state (
+    organization_id uuid NOT NULL,
+    unread_from timestamp with time zone,
+    unread_to timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT login_activity_pull_state_unread_span CHECK (((unread_from IS NULL) = (unread_to IS NULL)))
+);
+
+--
+-- Name: TABLE login_activity_pull_state; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.login_activity_pull_state IS 'The part of Google''s login history a pull stopped short of reading; the next pull reads it.';
+
+--
 -- Name: mail_search_jobs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4832,6 +4850,13 @@ ALTER TABLE ONLY public.lifecycle_tasks
 
 ALTER TABLE ONLY public.login_activity
     ADD CONSTRAINT login_activity_pkey PRIMARY KEY (id);
+
+--
+-- Name: login_activity_pull_state login_activity_pull_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.login_activity_pull_state
+    ADD CONSTRAINT login_activity_pull_state_pkey PRIMARY KEY (organization_id);
 
 --
 -- Name: mail_search_jobs mail_search_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -7286,6 +7311,13 @@ ALTER TABLE ONLY public.lifecycle_tasks
 
 ALTER TABLE ONLY public.login_activity
     ADD CONSTRAINT login_activity_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: login_activity_pull_state login_activity_pull_state_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.login_activity_pull_state
+    ADD CONSTRAINT login_activity_pull_state_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: mail_search_jobs mail_search_jobs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

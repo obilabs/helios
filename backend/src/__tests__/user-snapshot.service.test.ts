@@ -87,6 +87,27 @@ describe('capture', () => {
     expect(body.signature).toBe('<p>sig</p>');
     expect(body.partial).toEqual(['mail']);
   });
+
+  // getUserGroups reads every page (google-list-paging.test.ts); the snapshot
+  // keeps all of them, and a list that could not be read is partial, not empty.
+  it('stores every group the full list returns', async () => {
+    const all = Array.from({ length: 250 }, (_, i) => ({ id: `g${i}`, email: `g${i}@example.com`, name: `G${i}` }));
+    gws.getUserGroups.mockResolvedValue({ success: true, data: all });
+    await userSnapshotService.capture(ORG, { googleWorkspaceId: '1001', primaryEmail: 'user1@example.com', reason: 'offboard' });
+    const insert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('INSERT INTO user_google_snapshots'))!;
+    const body = JSON.parse((insert[1] as any[])[5]);
+    expect(body.groups).toHaveLength(250);
+    expect(body.partial).toEqual([]);
+  });
+
+  it('a group list that could not be read marks groups partial', async () => {
+    gws.getUserGroups.mockResolvedValue({ success: false, error: 'Backend Error' });
+    await userSnapshotService.capture(ORG, { googleWorkspaceId: '1001', primaryEmail: 'user1@example.com', reason: 'offboard' });
+    const insert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('INSERT INTO user_google_snapshots'))!;
+    const body = JSON.parse((insert[1] as any[])[5]);
+    expect(body.groups).toEqual([]);
+    expect(body.partial).toContain('groups');
+  });
 });
 
 describe('recreate', () => {

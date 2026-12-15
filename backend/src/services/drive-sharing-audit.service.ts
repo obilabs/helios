@@ -759,6 +759,10 @@ export class DriveSharingAuditService {
   ): Promise<{
     success: boolean;
     shares?: ExternalShare[];
+    /** True when the scan stopped at its file limit: shares past it are not in the list. */
+    truncated?: boolean;
+    /** Accounts whose files could not be listed, with the reason. */
+    accountsNotScanned?: Array<{ email: string; reason: string }>;
     error?: string;
   }> {
     // Scan and filter by risk level
@@ -772,7 +776,12 @@ export class DriveSharingAuditService {
       .filter(s => s.riskLevel === riskLevel)
       .slice(0, limit);
 
-    return { success: true, shares: filteredShares };
+    return {
+      success: true,
+      shares: filteredShares,
+      truncated: !!result.summary?.truncated,
+      accountsNotScanned: result.summary?.accountsNotScanned ?? [],
+    };
   }
 
   /**

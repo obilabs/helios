@@ -88,8 +88,6 @@ export interface ConnectionTestResult {
   details?: {
     tenantId: string;
     displayName?: string;
-    userCount?: number;
-    groupCount?: number;
   };
   error?: string;
 }
@@ -271,11 +269,10 @@ export class MicrosoftGraphService {
       // Test by fetching organization info
       const org = await client.api('/organization').select('id,displayName').get();
 
-      // Try to fetch a single user to verify permissions
-      const users = await client.api('/users').top(1).select('id').get();
-
-      // Try to fetch a single group to verify permissions
-      const groups = await client.api('/groups').top(1).select('id').get();
+      // Read one user and one group to verify permissions. These are probes,
+      // not counts, so no count is reported.
+      await client.api('/users').top(1).select('id').get();
+      await client.api('/groups').top(1).select('id').get();
 
       return {
         success: true,
@@ -283,8 +280,6 @@ export class MicrosoftGraphService {
         details: {
           tenantId: credentials.tenantId,
           displayName: org.value?.[0]?.displayName || 'Unknown',
-          userCount: users.value?.length || 0,
-          groupCount: groups.value?.length || 0,
         },
       };
     } catch (error: any) {
@@ -839,21 +834,6 @@ export class MicrosoftGraphService {
     await this.graphClient.api(`/users/${userId}/manager/$ref`).delete();
   }
 
-  /**
-   * Get user's direct reports
-   */
-  async getUserDirectReports(userId: string): Promise<MicrosoftUser[]> {
-    if (!this.graphClient) {
-      throw new Error('Microsoft Graph client not initialized');
-    }
-
-    const response = await this.graphClient
-      .api(`/users/${userId}/directReports`)
-      .select('id,displayName,userPrincipalName,mail,jobTitle')
-      .get();
-
-    return response.value || [];
-  }
 }
 
 // Export singleton instance

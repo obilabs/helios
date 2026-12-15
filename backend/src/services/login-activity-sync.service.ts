@@ -11,6 +11,14 @@
  * reports arrive late) up to now. When nothing is stored, the last 7 days. Never
  * more than 7 days in one pull. Events already stored are skipped by
  * googleWorkspaceService.storeLoginEvents (same user, timestamp and IP).
+ *
+ * Unread part: one pull reads at most LOGIN_ACTIVITY_MAX_PAGES pages, and Google
+ * returns the newest events first, so a pull cut short has not read the oldest
+ * part of its window. Starting the next window at the newest stored event would
+ * skip that part for good, so it is kept in login_activity_pull_state
+ * (unread_from, unread_to) and the next pull reads it after its own window,
+ * until it has all been read. Two unread parts are kept as one span covering
+ * both; re-reading stored events stores nothing twice.
  */
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
@@ -26,6 +34,9 @@ export const LOGIN_PULL_MAX_WINDOW_MS = 7 * 24 * HOUR_MS;
 /** Automatic pulls run at most this often, however short the directory sync interval. */
 export const LOGIN_PULL_MIN_INTERVAL_MS = HOUR_MS;
 
+/** Google keeps login reports about 6 months; an unread part older than this can no longer be read. */
+export const LOGIN_UNREAD_MAX_AGE_MS = 180 * 24 * HOUR_MS;
+
 /** Stored logins without a location that each pull fills in, newest first. */
 export const LOCATION_BATCH = 5000;
 
@@ -37,6 +48,20 @@ export interface LoginPullResult {
   errors: number;
   error?: string;
   window: { startTime: Date; endTime: Date };
+  /** Part of the login history not read yet; the next pull reads it. Null when none. */
+  unread: { from: Date; to: Date } | null;
+}
+
+type Span = { from: Date; to: Date };
+
+/** One span covering both, or whichever exists. */
+export function mergeUnread(a: Span | null, b: Span | null): Span | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    from: a.from < b.from ? a.from : b.from,
+    to: a.to > b.to ? a.to : b.to,
+  };
 }
 
 /**
@@ -111,22 +136,74 @@ export class LoginActivitySyncService {
       const raw = newest.rows[0]?.newest;
       window = computeLoginPullWindow(raw ? new Date(raw) : null, now);
 
+      const state = await db.query(
+        'SELECT unread_from, unread_to FROM login_activity_pull_state WHERE organization_id = $1',
+        [organizationId],
+      );
+      const row = state.rows[0];
+      const pending: Span | null = row?.unread_from && row?.unread_to
+        ? { from: new Date(row.unread_from), to: new Date(row.unread_to) }
+        : null;
+
       const syncResult = await googleWorkspaceService.syncLoginActivity(organizationId, window);
       if (!syncResult.success) {
         this.reportFailure(organizationId, syncResult.error);
-        return { ...syncResult, geoEnriched: 0, window };
+        return { ...syncResult, geoEnriched: 0, window, unread: pending };
+      }
+      let fetched = syncResult.fetched;
+      let stored = syncResult.stored;
+      let errors = syncResult.errors;
+      let unread: Span | null = syncResult.truncated
+        ? { from: window.startTime, to: syncResult.coveredFrom ?? window.endTime }
+        : null;
+
+      // Then the part an earlier pull did not read, as far back as Google keeps it.
+      if (pending) {
+        const oldest = new Date(now.getTime() - LOGIN_UNREAD_MAX_AGE_MS);
+        const from = pending.from < oldest ? oldest : pending.from;
+        if (from < pending.to) {
+          const back = await googleWorkspaceService.syncLoginActivity(organizationId, { startTime: from, endTime: pending.to });
+          if (!back.success) {
+            // Still unread: kept for the next pull.
+            logger.warn('Login activity pull could not read the part an earlier pull missed', { organizationId, reason: back.error });
+            unread = mergeUnread(unread, { from, to: pending.to });
+          } else {
+            fetched += back.fetched;
+            stored += back.stored;
+            errors += back.errors;
+            if (back.truncated) unread = mergeUnread(unread, { from, to: back.coveredFrom ?? pending.to });
+          }
+        } else {
+          logger.warn('Login activity older than Google keeps was never read', {
+            organizationId,
+            from: pending.from.toISOString(),
+            to: pending.to.toISOString(),
+          });
+        }
+      }
+
+      if (pending || unread) {
+        await db.query(
+          `INSERT INTO login_activity_pull_state (organization_id, unread_from, unread_to, updated_at)
+           VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (organization_id) DO UPDATE SET
+             unread_from = EXCLUDED.unread_from,
+             unread_to = EXCLUDED.unread_to,
+             updated_at = NOW()`,
+          [organizationId, unread?.from ?? null, unread?.to ?? null],
+        );
       }
 
       // Locations come from the local database (no network request). Also
       // fills in logins stored before a database was present.
       const geo = await geoipService.enrichLoginActivity(organizationId, LOCATION_BATCH);
       const geoEnriched = geo.updated;
-      const errors = syncResult.errors + geo.errors;
-      return { success: true, fetched: syncResult.fetched, stored: syncResult.stored, geoEnriched, errors, window };
+      errors += geo.errors;
+      return { success: true, fetched, stored, geoEnriched, errors, window, unread };
     } catch (error: any) {
       const message = String(error?.message || error);
       this.reportFailure(organizationId, message);
-      return { success: false, fetched: 0, stored: 0, geoEnriched: 0, errors: 1, error: message, window };
+      return { success: false, fetched: 0, stored: 0, geoEnriched: 0, errors: 1, error: message, window, unread: null };
     }
   }
 

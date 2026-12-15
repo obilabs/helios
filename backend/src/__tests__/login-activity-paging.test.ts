@@ -68,6 +68,38 @@ describe('fetchLoginActivity paging', () => {
     );
   });
 
+  it('a pull stopped at the page limit says so, and how far back it read', async () => {
+    // Newest first: the second page holds the older events.
+    const at = (iso: string, n: number) => ({ ...item(n), id: { time: iso, uniqueQualifier: `q${n}` } });
+    list
+      .mockResolvedValueOnce({ data: { items: [at('2026-11-19T12:00:00Z', 1), at('2026-11-19T11:00:00Z', 2)], nextPageToken: 't1' } })
+      .mockResolvedValueOnce({ data: { items: [at('2026-11-19T10:00:00Z', 3), at('2026-11-19T09:00:00Z', 4)], nextPageToken: 't2' } });
+
+    const r = await googleWorkspaceService.fetchLoginActivity('org-1', {
+      startTime: new Date('2026-11-13T00:00:00Z'),
+      endTime: new Date('2026-11-20T00:00:00Z'),
+      maxPages: 2,
+    });
+
+    expect(r.truncated).toBe(true);
+    expect(r.coveredFrom?.toISOString()).toBe('2026-11-19T09:00:00.000Z');
+  });
+
+  it('a complete pull covers its whole window', async () => {
+    list.mockResolvedValueOnce(page(0, 2));
+    const startTime = new Date('2026-11-13T00:00:00Z');
+    const r = await googleWorkspaceService.fetchLoginActivity('org-1', { startTime, endTime: new Date('2026-11-20T00:00:00Z') });
+    expect(r.truncated).toBe(false);
+    expect(r.coveredFrom).toEqual(startTime);
+  });
+
+  it('a failed page fails the pull', async () => {
+    list.mockResolvedValueOnce(page(0, 2, 't1')).mockRejectedValueOnce(new Error('Backend Error'));
+    const r = await googleWorkspaceService.fetchLoginActivity('org-1');
+    expect(r.success).toBe(false);
+    expect(r.events).toEqual([]);
+  });
+
   it('the default limit is 20 pages', async () => {
     expect(LOGIN_ACTIVITY_MAX_PAGES).toBe(20);
     list.mockImplementation(async () => page(0, 1, 'more'));

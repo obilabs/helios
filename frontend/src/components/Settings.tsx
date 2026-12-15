@@ -459,7 +459,6 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                         lines: [
                                           `Project: ${data.details?.projectId}`,
                                           `Domain: ${data.details?.domain}`,
-                                          `Users accessible: ${data.details?.userCount || 0}`,
                                         ],
                                       });
                                     } else {

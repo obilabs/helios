@@ -42,6 +42,7 @@ import {
   UpdateOffboardingTemplateDTO,
 } from '../types/user-lifecycle.js';
 import { trimTrailing } from '../utils/strings.js';
+import { readAllPages } from '../lib/list-paging.js';
 
 interface OffboardingResult {
   success: boolean;
@@ -2220,13 +2221,15 @@ class UserOffboardingService {
 
     const adminClient = this.createAdminClient(credentials, adminEmail, ['admin/directory/v1/groups', 'admin/directory/v1/groups/{groupKey}/members']);
 
-    // Get all groups the user belongs to
-    const groupsResponse = await adminClient.groups.list({
-      userKey: userEmail,
-    });
+    // Every group the user belongs to, all pages, before removing any. A page
+    // that fails fails the step: removing from part of the list and calling it
+    // done would leave the user in the rest.
+    const groups = await readAllPages(async (pageToken) => {
+      const res = await adminClient.groups.list({ userKey: userEmail, maxResults: 200, pageToken });
+      return { items: res.data.groups, next: res.data.nextPageToken };
+    }, 'groups');
 
-    const groups = groupsResponse.data.groups || [];
-
+    const notRemoved: string[] = [];
     for (const group of groups) {
       try {
         await adminClient.members.delete({
@@ -2244,7 +2247,15 @@ class UserOffboardingService {
           groupId: group.id,
           error: error.message,
         });
+        notRemoved.push(group.email || group.id || 'unknown group');
       }
+    }
+
+    if (notRemoved.length > 0) {
+      throw new Error(
+        `Removed from ${groups.length - notRemoved.length} of ${groups.length} groups; ` +
+        `still a member of ${notRemoved.join(', ')}`
+      );
     }
   }
 
