@@ -13,6 +13,7 @@ import { dedupeKey } from '../lib/email-queue-policy.js';
 import { appUrl } from '../config/public-address.js';
 import { hashSetupToken, setupLinkFor, cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { maySetPassword } from '../lib/session-gate.js';
+import { pinnedProviderKey } from '../lib/accounts.js';
 
 /** The queue purpose of the account setup (and reset) link email. */
 export const PASSWORD_SETUP_PURPOSE = 'password_setup';
@@ -48,7 +49,7 @@ export class PasswordSetupService {
       const expiresAt = new Date(Date.now() + expiryHours * 60 * 60 * 1000);
 
       await db.query(
-        `INSERT INTO password_setup_tokens (user_id, token_hash, expires_at, created_by)
+        `INSERT INTO password_setup_tokens (account_id, token_hash, expires_at, created_by)
          VALUES ($1, $2, $3, $4)`,
         [userId, hashSetupToken(token), expiresAt, createdBy || null]
       );
@@ -77,9 +78,11 @@ export class PasswordSetupService {
   static async verifyToken(token: string): Promise<{ valid: boolean; userId?: string; error?: string }> {
     try {
       const result = await db.query(
-        `SELECT t.user_id, t.expires_at, t.used, u.status, u.deleted_at
+        `SELECT t.account_id AS user_id, t.expires_at, t.used,
+                a.status AS account_status, p.deleted_at AS person_deleted_at
          FROM password_setup_tokens t
-         JOIN organization_users u ON u.id = t.user_id
+         JOIN accounts a ON a.id = t.account_id
+         JOIN people p ON p.id = a.person_id
          WHERE t.token_hash = $1`,
         [hashSetupToken(token)]
       );
@@ -181,13 +184,19 @@ export class PasswordSetupService {
     const userId = item.subjectUserId;
     if (!userId) return { cancelled: 'The person this email was for no longer exists.' };
     const userResult = await db.query(
-      'SELECT email, first_name, status, deleted_at FROM organization_users WHERE id = $1',
+      `SELECT email, first_name, account_status, deleted_at AS person_deleted_at
+         FROM person_directory WHERE id = $1`,
       [userId]
     );
     const user = userResult.rows[0];
     if (!user) return { cancelled: 'The person this email was for no longer exists.' };
     if (!maySetPassword(user)) {
       return { cancelled: 'The person is suspended, blocked or deleted, so no setup link was sent.' };
+    }
+    // An account that signs in with Google never has a Helios password.
+    const provider = await pinnedProviderKey(userId);
+    if (provider && provider !== 'credential') {
+      return { cancelled: 'The person signs in with Google, so no password setup link was sent.' };
     }
 
     const requested = Number(item.inputs['expiryHours']);

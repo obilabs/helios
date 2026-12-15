@@ -1,5 +1,5 @@
 /**
- * A successful sign-in records organization_users.last_login: the session
+ * A successful sign-in records accounts.last_sign_in_at: the session
  * endpoints served by better-auth (lib/auth.ts, session-create hook) go
  * through lib/last-login.ts.
  */
@@ -22,7 +22,7 @@ jest.unstable_mockModule('../config/secrets.js', () => ({
 const { recordLastLogin } = await import('../lib/last-login.js');
 
 const isLastLoginWrite = (call: any[]) =>
-  /UPDATE organization_users SET last_login = NOW\(\) WHERE id = \$1/.test(String(call[0]));
+  /UPDATE accounts SET last_sign_in_at = NOW\(\) WHERE id = \$1/.test(String(call[0]));
 const lastLoginWrites = () => query.mock.calls.filter(isLastLoginWrite);
 
 describe('recordLastLogin', () => {

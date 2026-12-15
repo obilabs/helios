@@ -32,8 +32,8 @@ const auditServiceSource = readFileSync(new URL('../services/security-audit.serv
 
 const knownUser = () =>
   query.mockImplementation(async (sql: string) => {
-    if (String(sql).includes('FROM passkeys')) return { rows: [{ user_id: 'u-pk' }] };
-    if (String(sql).includes('FROM organization_users')) return { rows: [{ email: 'p@corp.test', organization_id: 'org-1' }] };
+    if (String(sql).includes('FROM passkeys')) return { rows: [{ account_id: 'u-pk' }] };
+    if (String(sql).includes('FROM accounts')) return { rows: [{ email: 'p@corp.test', organization_id: 'org-1' }] };
     return { rows: [{ id: 'org-1' }] };
   });
 

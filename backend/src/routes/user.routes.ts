@@ -3,9 +3,10 @@ import bcrypt from 'bcryptjs';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { authenticateToken, currentSessionToken } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { perUserLimit, PASSWORD_CHANGE_ATTEMPTS } from '../middleware/rate-limits.js';
 import { endOtherSessions } from '../lib/session-gate.js';
+import { passwordHash, pinnedProviderKey, setPasswordHash } from '../lib/accounts.js';
 import { mustChangePassword, setMustChangePassword } from '../lib/password-change-required.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
@@ -48,7 +49,7 @@ router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
 
     const result = await db.query(
       `SELECT id, email, first_name, last_name, role, created_at, organization_id
-       FROM organization_users
+       FROM person_directory
        WHERE id = $1 AND is_active = true`,
       [userId]
     );
@@ -158,21 +159,24 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
       });
     }
 
-    // Get current password hash
-    const userResult = await db.query(
-      'SELECT password_hash FROM organization_users WHERE id = $1',
-      [userId]
-    );
-
-    if (userResult.rows.length === 0) {
+    // An account that signs in with Google never has a Helios password.
+    const provider = await pinnedProviderKey(userId);
+    if (!provider) {
       return res.status(404).json({
         success: false,
         error: 'User not found'
       });
     }
+    if (provider !== 'credential') {
+      return res.status(409).json({
+        success: false,
+        error: 'This account signs in with Google and has no Helios password to change'
+      });
+    }
 
     // Verify current password
-    const isPasswordValid = await bcrypt.compare(currentPassword, userResult.rows[0].password_hash);
+    const storedHash = await passwordHash(userId);
+    const isPasswordValid = storedHash ? await bcrypt.compare(currentPassword, storedHash) : false;
     if (!isPasswordValid) {
       return res.status(401).json({
         success: false,
@@ -190,21 +194,12 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
     // Hash new password
     const newPasswordHash = await bcrypt.hash(newPassword, 12);
 
-    // Update password. The person chose it, so a change is no longer required (D-084).
-    // The web sign-in checks auth_accounts (provider 'credential'), so both
-    // copies change together, as in lib/admin-password-reset.ts.
+    // Update password (auth_accounts, provider 'credential'). The person
+    // chose it, so a change is no longer required (D-084).
     // The change and its audit row are one transaction: if the row cannot be
     // written, the password is not changed and the request fails.
     await db.inTransaction(async () => {
-      await db.query(
-        'UPDATE organization_users SET password_hash = $1 WHERE id = $2',
-        [newPasswordHash, userId]
-      );
-      await db.query(
-        `UPDATE auth_accounts SET password = $1, updated_at = NOW()
-          WHERE user_id = $2 AND provider_id = 'credential'`,
-        [newPasswordHash, userId]
-      );
+      await setPasswordHash(userId, newPasswordHash);
       await setMustChangePassword(userId, false);
 
       await securityAudit.logRequired({
@@ -220,14 +215,17 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
       });
     });
 
-    // Sign the person out on every other device; this one stays signed in.
-    const endedSessions = await endOtherSessions(userId, await currentSessionToken(req));
+    // Core ends every session of the account when its password changes, this
+    // one included: the person signs in again with the new password. This
+    // also tells open sockets.
+    const endedSessions = await endOtherSessions(userId, null);
 
     logger.info('Password changed successfully', { userId, endedSessions });
 
     res.json({
       success: true,
-      message: 'Password changed successfully'
+      message: 'Password changed. Sign in again with the new password.',
+      signedOut: true,
     });
   } catch (error) {
     logger.error('Failed to change password', safeErrorFields(error));

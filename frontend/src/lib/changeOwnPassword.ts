@@ -35,9 +35,27 @@ export async function changeOwnPassword(
       body: JSON.stringify({ userId: signedInUserId(), currentPassword, newPassword }),
     });
     const data = await response.json().catch(() => ({}));
-    if (data.success) return { ok: true };
+    if (data.success) {
+      signInAgain();
+      return { ok: true };
+    }
     return { ok: false, error: errorText(data.error, 'Could not change the password') };
   } catch {
     return { ok: false, error: 'Could not reach Helios. Try again.' };
+  }
+}
+
+/**
+ * A password change ends every session of the account, this one included
+ * (the person signs in again with the new password everywhere). Clear the
+ * saved copies and go back to the sign-in screen.
+ */
+function signInAgain(): void {
+  try {
+    localStorage.removeItem('helios_user');
+    localStorage.removeItem('helios_organization');
+    if (typeof window !== 'undefined') window.location.href = '/?password=changed';
+  } catch {
+    // Nothing saved, or no window (tests).
   }
 }

@@ -12,9 +12,23 @@ import { join } from 'path';
 // ---- mocks for the route test (registered before dynamic imports) ----
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
+// Statements run inside a transaction are noted, to show setup is one transaction.
+let transactions = 0;
+let inTransaction = false;
+const statementsInTransaction: string[] = [];
 jest.unstable_mockModule('../database/connection.js', () => ({
   // The real inTransaction runs the work on one connection; here the work just runs.
-  db: { query: mockQuery, inTransaction: (work: () => Promise<unknown>) => work() },
+  db: {
+    query: (text: string, params?: unknown[]) => {
+      if (inTransaction) statementsInTransaction.push(text);
+      return mockQuery(text, params);
+    },
+    inTransaction: async (work: () => Promise<unknown>) => {
+      transactions++;
+      inTransaction = true;
+      try { return await work(); } finally { inTransaction = false; }
+    },
+  },
 }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -26,7 +40,11 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
 }));
 // The first session is started through better-auth's own email sign-in.
 const signInEmail = jest.fn<(...args: any[]) => Promise<any>>();
-jest.unstable_mockModule('../lib/auth.js', () => ({ auth: { api: { signInEmail } } }));
+let googleSignInOn = false;
+jest.unstable_mockModule('../lib/auth.js', () => ({
+  auth: { api: { signInEmail } },
+  googleSignInActive: () => googleSignInOn,
+}));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
   securityAudit: { log: jest.fn(async () => 'audit-id') },
   AuditActions: {},
@@ -138,6 +156,9 @@ describe('POST /organization/setup requires the setup token', () => {
     process.env.HELIOS_SETUP_TOKEN_FILE = join(dir, 'setup-token');
     delete process.env.HELIOS_SETUP_TOKEN;
     orgExists = false;
+    googleSignInOn = false;
+    transactions = 0;
+    statementsInTransaction.length = 0;
     mockQuery.mockReset();
     mockQuery.mockImplementation(async (text: string) => {
       if (text.includes('SELECT id FROM organizations LIMIT 1')) {
@@ -147,10 +168,8 @@ describe('POST /organization/setup requires the setup token', () => {
         orgExists = true;
         return { rows: [{ id: 'org-1', name: 'Acme', domain: 'acme.test' }] };
       }
-      if (text.includes('INSERT INTO organization_users')) {
-        return { rows: [{ id: 'user-1', email: 'admin@acme.test', first_name: 'Ada', last_name: 'Admin', role: 'admin' }] };
-      }
-      return { rows: [] };
+      if (text.includes('INSERT INTO people')) return { rows: [{ id: 'user-1' }], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
     });
     app = express();
     app.use(express.json());
@@ -204,6 +223,49 @@ describe('POST /organization/setup requires the setup token', () => {
 
     const again = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
     expect(again.status).toBe(409);
+  });
+
+  it('makes the organization, person, account, password and owner grant in one transaction', async () => {
+    const token = arm();
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    expect(res.status).toBe(200);
+    expect(res.body.data.admin).toEqual({
+      id: 'user-1', email: VALID_BODY.adminEmail, firstName: 'Ada', lastName: 'Admin', role: 'admin',
+    });
+    expect(transactions).toBe(1);
+    const inTx = (needle: string) => statementsInTransaction.filter((t) => t.includes(needle));
+    expect(inTx('INSERT INTO organizations')).toHaveLength(1);
+    expect(inTx('INSERT INTO helios_organization_details')).toHaveLength(1);
+    expect(inTx('seed_default_labels')).toHaveLength(1);
+    expect(inTx('INSERT INTO people')).toHaveLength(1);
+    expect(inTx('INSERT INTO accounts')).toHaveLength(1);
+    expect(inTx("provider_id, provider_account_id, password")).toHaveLength(1);
+    expect(inTx("r.name = 'owner'")).toHaveLength(1);
+    expect(inTx('setup_completed_at = now()')).toHaveLength(1);
+    // The second setup is refused inside the same transaction too.
+    expect(inTx('SELECT id FROM organizations LIMIT 1')).toHaveLength(1);
+    // The account is made active and verified, for the person just created.
+    const account = mockQuery.mock.calls.find(([t]) => String(t).includes('INSERT INTO accounts'));
+    expect(account?.[1]).toEqual(['user-1', 'org-1', VALID_BODY.adminEmail, null, 'active', true, false, null]);
+    // The password is stored hashed, never as typed.
+    const password = mockQuery.mock.calls.find(([t]) => String(t).includes('provider_id, provider_account_id, password'));
+    expect(String((password?.[1] as unknown[])[1])).toMatch(/^\$2[aby]\$12\$/);
+    // No sign-in provider is touched while Sign in with Google is off.
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('INSERT INTO sign_in_providers'))).toBe(false);
+  });
+
+  it('with Sign in with Google on, adds Google as a sign-in provider after setup', async () => {
+    googleSignInOn = true;
+    const token = arm();
+    const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
+    expect(res.status).toBe(200);
+    const provider = mockQuery.mock.calls.find(([t]) => String(t).includes('INSERT INTO sign_in_providers'));
+    expect(provider?.[1]).toEqual(['org-1']);
+    // After the setup transaction, in a transaction of its own.
+    const texts = mockQuery.mock.calls.map(([t]) => String(t));
+    expect(texts.findIndex((t) => t.includes('INSERT INTO sign_in_providers')))
+      .toBeGreaterThan(texts.findIndex((t) => t.includes('setup_completed_at = now()')));
+    expect(transactions).toBe(2);
   });
 
   it('ends signed in by the session cookie, with no access token in the reply', async () => {

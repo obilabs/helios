@@ -4,11 +4,15 @@
  * Authority comes from shell access to the server, the same place the first-run
  * setup token is read from. There is deliberately no HTTP route for this.
  *
- * The password change, the sign-out of existing sessions and the audit row are
- * one transaction: either all three happen or none does.
+ * The password change and the audit row are one transaction: either both
+ * happen or neither does. Core ends every live session of the account in the
+ * same transaction when its password changes; endSessions afterwards also
+ * closes any open socket of this process.
  */
 import bcrypt from 'bcryptjs';
 import type { PoolClient } from 'pg';
+import { pinnedProviderKey, setPasswordHash } from './accounts.js';
+import { endSessions } from './session-gate.js';
 
 export const MIN_PASSWORD_LENGTH = 12;
 
@@ -31,8 +35,8 @@ export async function resetAdminPassword(
 
   const admins = (
     await client.query(
-      `SELECT id, email, organization_id FROM organization_users
-        WHERE role = 'admin' AND is_active = true
+      `SELECT id, email, organization_id FROM person_directory
+        WHERE role = 'admin' AND account_status = 'active' AND deleted_at IS NULL
         ORDER BY created_at`
     )
   ).rows as Array<{ id: string; email: string; organization_id: string | null }>;
@@ -56,20 +60,19 @@ export async function resetAdminPassword(
     };
   }
 
+  const provider = await pinnedProviderKey(admin.id, client);
+  if (provider && provider !== 'credential') {
+    return {
+      ok: false,
+      message: `${admin.email} signs in with ${provider}, not a Helios password. Nothing was changed.`,
+    };
+  }
+
   const hash = await bcrypt.hash(options.password, 12);
 
   await client.query('BEGIN');
   try {
-    const account = await client.query(
-      `UPDATE auth_accounts SET password = $1, updated_at = NOW()
-        WHERE user_id = $2 AND provider_id = 'credential'`,
-      [hash, admin.id]
-    );
-    if (account.rowCount !== 1) {
-      throw new Error(`expected one password record for ${admin.email}, found ${account.rowCount}`);
-    }
-    await client.query('UPDATE organization_users SET password_hash = $1 WHERE id = $2', [hash, admin.id]);
-    await client.query('DELETE FROM auth_sessions WHERE user_id = $1', [admin.id]);
+    await setPasswordHash(admin.id, hash, client);
     await client.query(
       `INSERT INTO security_audit_logs (
          actor_type, action, action_category, target_type, target_id, target_identifier,
@@ -81,6 +84,12 @@ export async function resetAdminPassword(
   } catch (error: any) {
     await client.query('ROLLBACK');
     return { ok: false, message: `Failed, nothing was changed: ${error.message}` };
+  }
+
+  try {
+    await endSessions(admin.id);
+  } catch {
+    // Core already ended the sessions with the password change.
   }
 
   return {
