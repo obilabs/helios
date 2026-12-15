@@ -251,7 +251,7 @@ describe('POST /organization/setup requires the setup token', () => {
     const password = mockQuery.mock.calls.find(([t]) => String(t).includes('provider_id, provider_account_id, password'));
     expect(String((password?.[1] as unknown[])[1])).toMatch(/^\$2[aby]\$12\$/);
     // No sign-in provider is touched while Sign in with Google is off.
-    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('INSERT INTO sign_in_providers'))).toBe(false);
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('helios_ensure_google_provider'))).toBe(false);
   });
 
   it('with Sign in with Google on, adds Google as a sign-in provider after setup', async () => {
@@ -259,11 +259,11 @@ describe('POST /organization/setup requires the setup token', () => {
     const token = arm();
     const res = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
     expect(res.status).toBe(200);
-    const provider = mockQuery.mock.calls.find(([t]) => String(t).includes('INSERT INTO sign_in_providers'));
+    const provider = mockQuery.mock.calls.find(([t]) => String(t).includes('helios_ensure_google_provider'));
     expect(provider?.[1]).toEqual(['org-1']);
     // After the setup transaction, in a transaction of its own.
     const texts = mockQuery.mock.calls.map(([t]) => String(t));
-    expect(texts.findIndex((t) => t.includes('INSERT INTO sign_in_providers')))
+    expect(texts.findIndex((t) => t.includes('helios_ensure_google_provider')))
       .toBeGreaterThan(texts.findIndex((t) => t.includes('setup_completed_at = now()')));
     expect(transactions).toBe(2);
   });

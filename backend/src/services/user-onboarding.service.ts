@@ -12,7 +12,7 @@ import { decodeServiceAccountKey } from './gw-credentials.js';
 import { ADMIN_SDK_CLIENT_SCOPES } from '../config/google-scopes.js';
 import { db } from '../database/connection.js';
 import { createPerson, upsertPlatformAccount } from '../lib/person-store.js';
-import { createAccount, setPasswordHash } from '../lib/accounts.js';
+import { createAccount, setPasswordHash, settleNewAccount } from '../lib/accounts.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
@@ -897,7 +897,10 @@ class UserOnboardingService {
         emailVerified: false,
         mustChangePassword: true,
       });
-      await setPasswordHash(personId, passwordHash);
+      // An organization address pinned to Google signs in with Google: no
+      // Helios password and nothing to change (core refuses a password on it).
+      const { signsInWithGoogle } = await settleNewAccount(personId);
+      if (!signsInWithGoogle) await setPasswordHash(personId, passwordHash);
       if (googleId) {
         await upsertPlatformAccount({
           organization_id: organizationId,

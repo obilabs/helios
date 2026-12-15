@@ -28,10 +28,13 @@ jest.unstable_mockModule('../lib/person-store.js', () => ({
 const createAccount = jest.fn<any>(async (a: any) => a.personId);
 const setPassword = jest.fn<any>(async (): Promise<void> => undefined);
 const pinnedProviderKey = jest.fn<any>(async () => 'credential');
+// The real rule (lib/accounts.ts): an account core pinned to Google signs in with Google.
+const settleNewAccount = jest.fn<any>(async (id: string) => ({ signsInWithGoogle: (await pinnedProviderKey(id)) === 'google' }));
 const suspendAccount = jest.fn<any>(async () => true);
 const reinstateAccount = jest.fn<any>(async () => true);
+const isBlocked = jest.fn<any>(async () => false);
 jest.unstable_mockModule('../lib/accounts.js', () => ({
-  createAccount, setPassword, pinnedProviderKey, suspendAccount, reinstateAccount,
+  createAccount, setPassword, pinnedProviderKey, settleNewAccount, suspendAccount, reinstateAccount, isBlocked,
   bootstrapOwner: jest.fn(), grantRole: jest.fn(), revokeRole: jest.fn(async () => 0),
 }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
@@ -192,7 +195,21 @@ describe('POST /users when Google refuses the account', () => {
     const res = await request(app()).post('/api/v1/organization/users')
       .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
+    expect(settleNewAccount).toHaveBeenCalledWith('u-new');
     expect(setPassword).not.toHaveBeenCalled();
+    expect(res.body.data.signsInWithGoogle).toBe(true);
+  });
+
+  it('an account pinned to Google gets no setup link: it signs in with Google', async () => {
+    pinnedProviderKey.mockResolvedValueOnce('google');
+    const res = await request(app()).post('/api/v1/organization/users')
+      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+    expect(res.status).toBe(201);
+    expect(settleNewAccount).toHaveBeenCalledWith('u-new');
+    expect(sendPasswordSetupEmail).not.toHaveBeenCalled();
+    expect(res.body.data.signsInWithGoogle).toBe(true);
+    expect(res.body.message).toMatch(/sign in to Helios with Google/);
+    expect(res.body.message).not.toMatch(/NOT sent/);
   });
 });
 
@@ -225,6 +242,30 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
       if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     });
+  });
+
+  it('a blocked account is not made active without an explicit unblock', async () => {
+    isBlocked.mockResolvedValue(true);
+    try {
+      const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('account_blocked');
+      expect(restoreUser).not.toHaveBeenCalled();
+      expect(reinstateAccount).not.toHaveBeenCalled();
+
+      const unblocked = await request(app()).patch('/api/v1/organization/users/u-1/status')
+        .send({ status: 'active', unblock: true });
+      expect(unblocked.status).toBe(200);
+      expect(reinstateAccount).toHaveBeenCalledWith('u-1', { unblock: true });
+    } finally {
+      isBlocked.mockResolvedValue(false);
+    }
+  });
+
+  it('set active lifts the deactivation only', async () => {
+    const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
+    expect(res.status).toBe(200);
+    expect(reinstateAccount).toHaveBeenCalledWith('u-1', { unblock: false });
   });
 
   it('a restore Google refuses changes nothing and says to try again', async () => {

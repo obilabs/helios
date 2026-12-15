@@ -36,6 +36,9 @@ interface Directory {
 function database(row: Directory | null, pinned: string | null = 'google') {
   let linkedTo: string | null = null;
   query.mockImplementation(async (sql: string, params: any[] = []) => {
+    if (/FROM organization_domains WHERE organization_id = \$1 AND lower\(domain\) = \$2/.test(sql)) {
+      return { rows: params[1] === 'example.com' ? [{ '?column?': 1 }] : [] };
+    }
     if (/FROM platform_accounts pa/.test(sql)) {
       return {
         rows: row
@@ -80,6 +83,21 @@ describe('Sign in with Google', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it('refuses a Google token whose hosted domain is not one of the organization\'s domains', async () => {
+    database({});
+    expect(await accountForGoogleSignIn(ORG, claims({ email: 'pat@elsewhere.example', hd: 'elsewhere.example' })))
+      .toEqual({ refused: 'profile' });
+    expect(sqlCalls().some((s) => /FROM platform_accounts pa/.test(s))).toBe(false);
+  });
+
+  it('activates an invited account pinned to Google at its first Google sign-in', async () => {
+    database({ account_id: 'person-1', account_status: 'invited', account_email: 'pat@example.com' });
+    expect(await accountForGoogleSignIn(ORG, claims())).toEqual({
+      account: { accountId: 'person-1', email: 'pat@example.com', name: 'Pat Lee' },
+    });
+    expect(sqlCalls().some((s) => /UPDATE accounts SET status = 'active' WHERE id = \$1 AND status = 'invited'/.test(s))).toBe(true);
+  });
+
   it('refuses a Google account the directory does not hold (an unlinked account)', async () => {
     database(null);
     expect(await accountForGoogleSignIn(ORG, claims())).toEqual({ refused: 'not_in_directory' });
@@ -89,7 +107,7 @@ describe('Sign in with Google', () => {
   it('finds the person by the Google user id only, never by email', async () => {
     database(null);
     await accountForGoogleSignIn(ORG, claims());
-    const [lookupSql, lookupParams] = query.mock.calls[0] as [string, any[]];
+    const [lookupSql, lookupParams] = query.mock.calls.find((c) => /FROM platform_accounts pa/.test(String(c[0]))) as [string, any[]];
     expect(lookupSql).toMatch(/pa\.source = 'google_workspace' AND pa\.external_id = \$2/);
     expect(lookupSql).not.toMatch(/email\s*=/i);
     expect(lookupParams).toEqual([ORG, 'google-123']);

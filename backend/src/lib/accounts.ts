@@ -61,6 +61,25 @@ export async function pinnedProviderKey(accountId: string, q: Queryable = db): P
 }
 
 /**
+ * Settles an account an administrator has just made, by its pin. An account
+ * core pinned to Google signs in with Google only: it never has a Helios
+ * password, so it is active (Google is the invitation), has no password to
+ * change, and gets no password or setup link. Call it right after
+ * createAccount, in the same transaction; skip the password when it answers
+ * signsInWithGoogle.
+ */
+export async function settleNewAccount(accountId: string, q: Queryable = db): Promise<{ signsInWithGoogle: boolean }> {
+  if ((await pinnedProviderKey(accountId, q)) !== 'google') return { signsInWithGoogle: false };
+  await q.query(
+    `UPDATE accounts SET must_change_password = false,
+            status = CASE WHEN status = 'invited' THEN 'active' ELSE status END
+      WHERE id = $1`,
+    [accountId],
+  );
+  return { signsInWithGoogle: true };
+}
+
+/**
  * Sets the account's Helios password (bcrypt, cost 12) as its library
  * credential link. Core ends the account's live sessions on any password
  * change and refuses a password on an account pinned to another method.
@@ -136,30 +155,49 @@ export async function isAdministrator(accountId: string, q: Queryable = db): Pro
 }
 
 /**
- * Suspends the account (reason stored). Core ends its live sessions in the
- * same transaction. Returns false when there was no active or invited account.
+ * Why an administrator suspended an account. Each cause is kept on its own
+ * (helios_account_suspensions), beside the platform causes the directory
+ * records (Google Workspace, Microsoft 365) and a person's deletion; the
+ * account comes back only when no cause remains.
+ *   blocked     - the security block (Block user); lifted only by an unblock
+ *   deactivated - deactivate, suspend or stage, offboarding, bulk and
+ *                 scheduled suspensions; lifted by "set active"
  */
-export async function suspendAccount(accountId: string, by: string | null, reason: string, q: Queryable = db): Promise<boolean> {
-  const r = await q.query(
-    `UPDATE accounts SET status = 'suspended', suspended_at = now(), suspended_by = $2, suspended_reason = $3
-      WHERE id = $1 AND status IN ('active', 'invited')`,
-    [accountId, by, reason],
-  );
-  return (r.rowCount ?? 0) > 0;
+export type SuspensionCause = 'blocked' | 'deactivated';
+
+/**
+ * Suspends the account for this cause (reason stored; an administrator's
+ * reason is shown before a platform's). Core ends its live sessions in the
+ * same transaction. Returns false when there is no account to suspend.
+ */
+export async function suspendAccount(
+  accountId: string, by: string | null, reason: string,
+  cause: SuspensionCause = 'deactivated', q: Queryable = db,
+): Promise<boolean> {
+  const r = await q.query('SELECT helios_suspend_account($1, $2, $3, $4) AS done', [accountId, cause, reason, by]);
+  return r.rows[0]?.done === true;
 }
 
 /**
- * Lifts a suspension. With `onlyReason`, only a suspension with that reason
- * is lifted (so lifting one cause never lifts another).
+ * An administrator's "set active": lifts the deactivation, and the block only
+ * with `unblock`. A cause that remains (the block, a suspension in Google
+ * Workspace or Microsoft 365, the person's deletion) keeps the account
+ * suspended. Returns true when the account is no longer suspended.
  */
-export async function reinstateAccount(accountId: string, onlyReason?: string | null, q: Queryable = db): Promise<boolean> {
+export async function reinstateAccount(
+  accountId: string, options: { unblock?: boolean } = {}, q: Queryable = db,
+): Promise<boolean> {
+  const r = await q.query('SELECT helios_reinstate_account($1, $2) AS active', [accountId, options.unblock === true]);
+  return r.rows[0]?.active === true;
+}
+
+/** True when the account is blocked (lifted only by an explicit unblock). */
+export async function isBlocked(accountId: string, q: Queryable = db): Promise<boolean> {
   const r = await q.query(
-    `UPDATE accounts SET status = 'active', suspended_at = NULL, suspended_by = NULL, suspended_reason = NULL,
-            suspended_until = NULL
-      WHERE id = $1 AND status = 'suspended' AND ($2::text IS NULL OR suspended_reason = $2)`,
-    [accountId, onlyReason ?? null],
+    `SELECT 1 FROM helios_account_suspensions WHERE account_id = $1 AND cause = 'blocked'`,
+    [accountId],
   );
-  return (r.rowCount ?? 0) > 0;
+  return (r.rowCount ?? r.rows.length) > 0;
 }
 
 /** Activates an invited account (the person set their password). */

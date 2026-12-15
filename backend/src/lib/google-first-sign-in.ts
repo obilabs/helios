@@ -7,7 +7,8 @@
  * as Helios's directory sync recorded it (platform_accounts, source
  * google_workspace, external_id = sub). It is allowed only when that Google
  * account is
- *   - in this organization,
+ *   - in this organization, and the ID token's hosted domain is one of the
+ *     organization's domains,
  *   - a person's own account (not a shared mailbox, service or resource),
  *   - active in Google Workspace (not suspended or deleted), and
  *   - the account of a person who is not deleted in Helios.
@@ -15,10 +16,11 @@
  * The first time, the person's Helios account is made here, pinned to
  * Google, with the member role and nothing else; an administrator grants any
  * other role. A person who already has an account signs in to it only when
- * it is pinned to Google (a password account stays on password).
+ * it is pinned to Google (a password account stays on password); an invited
+ * account pinned to Google is activated by its first Google sign-in.
  */
 import { db } from '../database/connection.js';
-import { createAccount, pinnedProviderKey } from './accounts.js';
+import { activateAccount, createAccount, pinnedProviderKey } from './accounts.js';
 import type { GoogleClaims } from './sign-in.js';
 import { googleProfileRefused } from './sign-in.js';
 import { logger } from '../utils/logger.js';
@@ -50,7 +52,19 @@ export async function accountForGoogleSignIn(
   const sub = String(claims.sub);
   const email = String(claims.email).trim().toLowerCase();
 
+  const hostedDomain = String(claims.hd).trim().toLowerCase();
+
   return db.inTransaction(async () => {
+    // The ID token's hosted domain is one of this organization's domains.
+    const ours = await db.query(
+      `SELECT 1 FROM organizations WHERE id = $1 AND lower(domain) = $2
+       UNION ALL
+       SELECT 1 FROM organization_domains WHERE organization_id = $1 AND lower(domain) = $2
+       LIMIT 1`,
+      [organizationId, hostedDomain],
+    );
+    if (!ours.rows.length) return { refused: 'profile' as const };
+
     const found = await db.query(
       `SELECT pa.person_id, pa.account_purpose, pa.platform_state,
               p.deleted_at, p.email AS person_email, person_display_name(p.*) AS name,
@@ -71,8 +85,12 @@ export async function accountForGoogleSignIn(
     let accountId: string = row.account_id;
     let accountEmail: string = row.account_email;
     if (accountId) {
-      if (row.account_status !== 'active') return { refused: 'account_inactive' as const };
+      if (row.account_status !== 'active' && row.account_status !== 'invited') return { refused: 'account_inactive' as const };
       if ((await pinnedProviderKey(accountId)) !== 'google') return { refused: 'other_method' as const };
+      // An administrator made this Google account's Helios account and it has
+      // not been used yet: Google is its invitation, so the first Google
+      // sign-in activates it.
+      if (row.account_status === 'invited') await activateAccount(accountId);
     } else {
       accountEmail = email;
       accountId = await createAccount({

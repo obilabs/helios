@@ -160,9 +160,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   matches the Google user id recorded by the sync, never the email.
 - **Access follows the directory.** Suspending or deleting a person's Google
   Workspace or Microsoft 365 account, or deleting the person in Helios,
-  suspends their Helios account and ends their sessions at once. Restoring
-  the person or reactivating the account does not lift a suspension an
-  administrator made.
+  suspends their Helios account and ends their sessions at once. Each reason
+  for a suspension is kept on its own: an administrator's block, an
+  administrator's deactivation (deactivate, suspend or stage, offboarding,
+  bulk and scheduled suspensions), each platform account, and the person's
+  deletion. Lifting one never lifts another; the account comes back only when
+  none remains, and an invited account comes back invited. Restoring a
+  deleted person lifts the deletion only; a Google Workspace or Microsoft 365
+  account becoming active again lifts that platform's suspension only. When a
+  person has a Google Workspace account, the directory sync follows Google for
+  their state; disabling them in Microsoft 365 alone does not suspend their
+  Helios account.
+- **"Set active" does not unblock.** Setting a blocked account active answers
+  409 (`code: account_blocked`); send `unblock: true` with the status change
+  (administrators only) to lift the block. The user panel asks before doing so.
+  "Set active" lifts an administrator's deactivation, and a platform
+  suspension only when that platform account is no longer suspended or deleted.
+- **Sign in with Google follows the setting.** Turning Sign in with Google on
+  (the client saved in Settings, or set in the environment) adds Google as the
+  organization's sign-in method for its domains at once and at every start-up,
+  not only at first-run setup; a domain added later is included. Accounts made
+  from then on for an address in those domains sign in with Google: Add user
+  and onboarding make them active with no Helios password and send no setup
+  link, and an invited one becomes active at its first Google sign-in.
+  Accounts made before Google sign-in was turned on keep signing in with their
+  password. A Google sign-in is accepted only for a Google Workspace domain of
+  the organization. Removing or moving a person's Google account, a change of
+  its Google id, and Disconnect Google end the sessions that Google sign-in
+  made.
 - **Changing your password signs you out everywhere**, this browser too; sign
   in again with the new password.
 - **Locations are one level.** A location can no longer sit under another

@@ -434,6 +434,7 @@ describe('UserOnboardingService', () => {
       insertError?: Error;
       managerEmail?: string;
       groups?: Record<string, { email: string; external_id: string }>;
+      pinned?: string;
     } = {}) => {
       mockQuery.mockImplementation(async (sql: any, values?: any) => {
         const q = String(sql);
@@ -446,6 +447,9 @@ describe('UserOnboardingService', () => {
           return { rows: [{ id: 'new-user-id' }] };
         }
         if (q.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'platform-account-id' }] };
+        if (q.includes('JOIN sign_in_providers p ON p.id = a.sign_in_provider_id')) {
+          return { rows: o.pinned ? [{ key: o.pinned }] : [] };
+        }
         if (q.includes('FROM access_groups')) {
           const g = o.groups?.[values?.[0]];
           return { rows: g ? [g] : [] };
@@ -598,6 +602,17 @@ describe('UserOnboardingService', () => {
         // id, organization, email, name, status, email_verified, must_change_password
         expect((account![1] as unknown[]).slice(4, 7)).toEqual(['active', false, true]);
         expect(mockQuery.mock.calls.some((c) => String(c[0]).includes('auth_accounts'))).toBe(true);
+      });
+
+      it('an organization address pinned to Google gets no Helios password and nothing to change', async () => {
+        answerQueries({ google: true, pinned: 'google' });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+
+        expect(result.stepsCompleted).toContain('create_helios_user');
+        expect(mockQuery.mock.calls.some((c) => String(c[0]).includes('auth_accounts'))).toBe(false);
+        expect(mockQuery.mock.calls.some((c) => /UPDATE accounts SET must_change_password = false/.test(String(c[0])))).toBe(true);
       });
     });
 

@@ -41,13 +41,16 @@ import {
 } from '../lib/person-store.js';
 import {
   createAccount, setPassword, bootstrapOwner, grantRole, revokeRole,
-  suspendAccount, reinstateAccount, pinnedProviderKey,
+  suspendAccount, reinstateAccount, isBlocked, settleNewAccount,
 } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
 
 const router = Router();
+
+/** "Set active" on a blocked account: the block is lifted only on purpose. */
+const BLOCKED_MESSAGE = 'This account is blocked. Unblock it to make it active (send unblock: true).';
 
 /**
  * Any successful write to the user directory invalidates the views derived from it.
@@ -1776,6 +1779,7 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     // transaction: a person is never visible without their Google link, or a
     // suspend made in that gap changes Helios only (seen 1.4 s after a Quick Add).
     let newUser: any;
+    let signsInWithGoogle = false;
     try {
       newUser = await db.inTransaction(async () => {
         const personId = await createPerson({
@@ -1841,8 +1845,11 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
           mustChangePassword: method === 'admin_set',
           createdBy: req.user?.userId || null,
         });
-        // An account pinned to Google signs in with Google: no Helios password.
-        if (method === 'admin_set' && password && (await pinnedProviderKey(personId)) !== 'google') {
+        // An account pinned to Google signs in with Google: active, no Helios
+        // password, nothing to change, no setup link.
+        const settled = await settleNewAccount(personId);
+        signsInWithGoogle = settled.signsInWithGoogle;
+        if (method === 'admin_set' && password && !signsInWithGoogle) {
           await setPassword(personId, password);
         }
 
@@ -1913,7 +1920,7 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     // when it has not gone yet and the queue keeps trying.
     let emailSent = false;
     let setupEmail: EmailOutcome | null = null;
-    if (method === 'email_link' && alternateEmail) {
+    if (method === 'email_link' && alternateEmail && !signsInWithGoogle) {
       const hours = expiryHours || 48;
       setupEmail = await PasswordSetupService.sendPasswordSetupEmail(
         newUser.id,
@@ -2164,7 +2171,9 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
     // ever receive the setup link. The server logged the failure; the admin saw
     // nothing. Say it in the result, and return the flag so the UI can style it.
     const setupEmailQueued = setupEmail?.state === 'queued' || setupEmail?.state === 'duplicate';
-    if (method === 'email_link' && setupEmailQueued) {
+    if (signsInWithGoogle) {
+      message += '. They sign in to Helios with Google';
+    } else if (method === 'email_link' && setupEmailQueued) {
       const why = setupEmail?.state === 'queued' ? queuedReasonText(setupEmail) : 'an earlier one is already waiting';
       message += `. The password setup email has NOT been sent yet: ${why}. Settings > Email shows its progress`;
     } else if (method === 'email_link' && !emailSent) {
@@ -2175,8 +2184,10 @@ router.post('/users', authenticateToken, requireAdmin, async (req: Request, res:
       success: true,
       message,
       data: {
-        emailSent: method === 'email_link' ? emailSent : null,
-        emailQueued: method === 'email_link' ? setupEmailQueued : null,
+        emailSent: method === 'email_link' && !signsInWithGoogle ? emailSent : null,
+        emailQueued: method === 'email_link' && !signsInWithGoogle ? setupEmailQueued : null,
+        // The account signs in with Google: no Helios password or setup link.
+        signsInWithGoogle,
         user: {
           id: newUser.id,
           email: newUser.email,
@@ -2403,6 +2414,12 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
     if (given(associateId)) personFields.associate_id = associateId;
     if (given(avatarUrl)) personFields.photo_url = avatarUrl;
 
+    // A blocked account is activated only by an explicit unblock.
+    const unblock = req.body?.unblock === true;
+    if (isActive === true && !unblock && (await isBlocked(userId))) {
+      return res.status(409).json({ success: false, code: 'account_blocked', error: BLOCKED_MESSAGE });
+    }
+
     let purposeChanged = false;
     await db.inTransaction(async () => {
       await updatePerson(userId, personFields);
@@ -2442,7 +2459,7 @@ router.put('/users/:userId', authenticateToken, requireAdmin, async (req: Reques
       await suspendAccount(userId, req.user?.userId || null, 'Deactivated by an administrator');
       await endSessions(userId);
     } else if (isActive === true) {
-      await reinstateAccount(userId);
+      await reinstateAccount(userId, { unblock });
       forgetRequestAccess(userId);
     }
 
@@ -3076,6 +3093,18 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
 
     const oldStatus = userResult.rows[0].status;
 
+    // A blocked account is activated only by an explicit unblock, and only by
+    // an administrator. Checked before any platform is touched.
+    const unblock = req.body?.unblock === true;
+    if (status === 'active' && (await isBlocked(userId))) {
+      if (!unblock) {
+        return res.status(409).json({ success: false, code: 'account_blocked', error: BLOCKED_MESSAGE });
+      }
+      if (!callerIsAdmin) {
+        return res.status(403).json({ success: false, error: 'Only an administrator can unblock an account' });
+      }
+    }
+
     // LAST-ADMIN GUARD first: a refusal must happen before any platform is touched.
     if (status !== 'active' && PRIVILEGED_ROLES.includes(userResult.rows[0].role)) {
       const otherAdmins = await countOtherActiveAdmins(organizationId, userId);
@@ -3150,7 +3179,7 @@ router.patch('/users/:userId/status', authenticateToken, async (req: Request, re
       if (userResult.rows[0].microsoft_365_id) await setPlatformState(userId, 'microsoft_365', status);
     }
     if (isActive) {
-      await reinstateAccount(userId);
+      await reinstateAccount(userId, { unblock });
       forgetRequestAccess(userId);
     } else {
       await suspendAccount(
@@ -4208,7 +4237,7 @@ router.post('/users/:userId/block', authenticateToken, requireAdmin, async (req:
 
     // 8. Block in Helios: a block is a suspension of the Helios account, with
     // the reason kept on it.
-    await suspendAccount(userId, req.user?.userId || null, reason || 'Security lockout');
+    await suspendAccount(userId, req.user?.userId || null, reason || 'Security lockout', 'blocked');
     await endSessions(userId);
 
     // 9. Create security event

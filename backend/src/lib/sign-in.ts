@@ -78,41 +78,17 @@ export function roughLocation(headers: Headers | null | undefined): string | nul
  * Google as a core sign-in provider, when Sign in with Google is on: the
  * `social_google` provider row (key 'google'), and for each organization
  * domain an internal rule that pins NEW accounts of that domain to Google
- * with member as the default role. A domain that has a rule keeps it; a
- * personal-email domain never gets one. Accounts that exist keep their pin
- * (a password account, the setup owner's included, stays on password).
- * Running it again changes nothing.
+ * with member as the default role (helios_ensure_google_provider in
+ * init.sql; a domain added later gets its rule from a trigger). A domain that
+ * has a rule keeps it; a personal-email domain never gets one. Accounts that
+ * exist keep their pin (a password account, the setup owner's included, stays
+ * on password). Running it again changes nothing. Called at first-run setup,
+ * at start-up and when the client is saved in Settings (lib/auth.ts reloadAuth).
  */
 export async function ensureGoogleProvider(organizationId: string): Promise<void> {
-  await db.inTransaction(() => writeGoogleProvider(organizationId, db));
-}
-
-async function writeGoogleProvider(organizationId: string, q: Queryable): Promise<void> {
-  // core_seed: core's own writes, without an administrator as updated_by.
-  await q.query(`SELECT set_config('obilabs.core_seed', 'on', true)`);
-  try {
-    await q.query(
-      `INSERT INTO sign_in_providers (organization_id, kind, name)
-       VALUES ($1, 'social_google', 'Google')
-       ON CONFLICT (organization_id, provider_key) DO NOTHING`,
-      [organizationId],
-    );
-    await q.query(
-      `INSERT INTO sign_in_domains (organization_id, domain, audience, provider_id, default_role_id)
-       SELECT DISTINCT $1::uuid, d.domain, 'internal', p.id, core_member_role($1)
-         FROM (SELECT lower(domain) AS domain FROM organizations WHERE id = $1 AND domain IS NOT NULL
-               UNION
-               SELECT lower(domain) FROM organization_domains WHERE organization_id = $1) d
-         JOIN sign_in_providers p ON p.organization_id = $1 AND p.provider_key = 'google'
-        WHERE core_member_role($1) IS NOT NULL
-          AND NOT core_is_personal_email_domain(d.domain)
-          AND d.domain ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,62}$'
-       ON CONFLICT (organization_id, domain) DO NOTHING`,
-      [organizationId],
-    );
-  } finally {
-    await q.query(`SELECT set_config('obilabs.core_seed', 'off', true)`);
-  }
+  await db.inTransaction(async () => {
+    await db.query('SELECT helios_ensure_google_provider($1)', [organizationId]);
+  });
 }
 
 /** What Google's ID token says about the person (the claims Helios reads). */

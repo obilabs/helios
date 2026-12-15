@@ -566,6 +566,20 @@ export async function reloadAuth(): Promise<void> {
   const { config } = await effectiveGoogleSignIn();
   currentGoogleSignIn = config;
   auth = createAuth(config);
+  // Google as the organization's sign-in provider, with a rule for each of
+  // its domains, whenever Sign in with Google is on: at start-up and when the
+  // client is saved in Settings (not only at first-run setup). Idempotent.
+  if (config) {
+    try {
+      const { ensureGoogleProvider } = await import('./sign-in.js');
+      const { db } = await import('../database/connection.js');
+      const orgs = await db.query('SELECT id FROM organizations ORDER BY created_at');
+      for (const row of orgs.rows) await ensureGoogleProvider(row.id);
+    } catch (error: any) {
+      // eslint-disable-next-line no-console
+      console.error('[auth] Sign in with Google is on but its provider could not be prepared:', error?.message);
+    }
+  }
 }
 
 // Export auth type for use in other files
