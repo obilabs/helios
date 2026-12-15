@@ -13,6 +13,8 @@ import {
   toStoredKeyType,
 } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
+import { AUDIT_REFUSAL, beginAudit, closeAuditOnFinish } from '../lib/audited-change.js';
+import { AuditActions } from '../services/security-audit.service.js';
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
 
 /**
@@ -233,6 +235,23 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
 
     if (permissions !== undefined && !permissionsAcceptable(res, permissions)) return;
 
+    // Recorded before the key exists; refused when it cannot be.
+    const audit = await beginAudit(req, {
+      action: AuditActions.API_KEY_CREATE,
+      targetType: 'api_key',
+      targetIdentifier: String(name),
+      changesBefore: {
+        type,
+        permissions: Array.isArray(permissions) ? permissions : undefined,
+        expires_in_days: expiresInDays ?? undefined,
+      },
+    });
+    if (!audit) {
+      res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+      return;
+    }
+    closeAuditOnFinish(res, audit);
+
     // MTP pairing keys have their own lifecycle (single-use, 15-minute
     // pairing window, atomic bind on first handshake) — delegate to the
     // pairing service instead of the generic insert below.
@@ -264,6 +283,7 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
         createdBy: req.user?.userId,
       });
 
+      await audit.done('success', { targetId: issued.id, changesAfter: { key_id: issued.id, key_prefix: issued.keyPrefix } });
       res.status(201).json({
         success: true,
         data: {
@@ -367,6 +387,11 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
       type,
       organizationId,
       createdBy,
+    });
+
+    await audit.done('success', {
+      targetId: createdKey.id,
+      changesAfter: { key_id: createdKey.id, key_prefix: createdKey.key_prefix, expires_at: createdKey.expires_at },
     });
 
     // Return the key (ONLY ONCE!)
@@ -871,6 +896,20 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
       return;
     }
 
+    // Recorded before the key is revoked; refused when it cannot be.
+    const audit = await beginAudit(req, {
+      action: AuditActions.API_KEY_REVOKE,
+      targetType: 'api_key',
+      targetId: id,
+      targetIdentifier: typeCheck.rows[0].name,
+      changesBefore: { type: typeCheck.rows[0].type },
+    });
+    if (!audit) {
+      res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+      return;
+    }
+    closeAuditOnFinish(res, audit);
+
     if (typeCheck.rows[0].type === MTP_PAIRING_KEY_TYPE) {
       const revoked = await mtpPairingService.revokePairing(id!, organizationId!, {
         revokedBy: req.user?.userId,
@@ -878,6 +917,7 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
 
       if (!revoked) {
         // Already revoked earlier — treat as success (idempotent revoke).
+        await audit.done('success', { changesAfter: { already_revoked: true } });
         res.json({
           success: true,
           message: 'MTP pairing was already revoked',
@@ -885,6 +925,7 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
         return;
       }
 
+      await audit.done('success', { changesAfter: { revoked: true } });
       logger.info('MTP pairing key revoked via api-keys route', {
         keyId: id,
         keyName: revoked.name,
@@ -898,13 +939,14 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
     }
 
     // Revoking sets revoked_at once; a key already revoked stays as it was.
-    await db.query(
+    const revokedRows = await db.query(
       `UPDATE api_keys
        SET revoked_at = now(), revoked_by = $3, revoked_reason = 'Revoked by an administrator'
        WHERE id = $1 AND organization_id = $2 AND revoked_at IS NULL`,
       [id, organizationId, req.user?.userId ?? null]
     );
     const result = { rows: [{ id, name: typeCheck.rows[0].name }] };
+    await audit.done('success', { changesAfter: revokedRows.rowCount ? { revoked: true } : { already_revoked: true } });
 
     logger.info('API key revoked', {
       keyId: id,

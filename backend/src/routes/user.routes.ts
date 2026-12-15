@@ -205,7 +205,7 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
       await securityAudit.logRequired({
         action: AuditActions.AUTH_PASSWORD_CHANGE,
         actionCategory: 'auth',
-        actorType: 'user',
+        actorType: 'account',
         actorId: req.user!.userId,
         actorEmail: req.user!.email,
         actorIp: req.ip || undefined,

@@ -130,15 +130,15 @@ a different story.
       Known Issues #2).
 - [ ] **Audit log writes AND is visible** — do an auditable action, then open
       Security → Audit Logs and confirm a row appears (see Known Issues #1). Cross-
-      check: `SELECT action,outcome,timestamp FROM security_audit_logs ORDER BY
-      timestamp DESC LIMIT 5;`
+      check: `SELECT action,outcome,created_at FROM audit_logs ORDER BY
+      chain_seq DESC LIMIT 5;`
 - [ ] **Dashboard suspended count** is sane (see Known Issues #3).
 - [ ] **External Sharing** (Drive audit) loads without a 403.
 - [ ] **Gmail settings** action (e.g. signature) works without `unauthorized_client`.
 - [ ] **Licenses** page loads (values may be N/A on Cloud Identity Free with no paid
       licenses — that's expected, not a failure).
 - [ ] **Create-user write path** — create a user in Helios; confirm it appears in the
-      Google Admin console; note which audit table the action writes to.
+      Google Admin console; confirm the action is in the audit log.
 - [ ] **Offboard / suspend** a **throwaway** user only; confirm the admin-protection
       guard refuses the same action on the impersonation admin.
 
@@ -149,10 +149,8 @@ a different story.
 Don't be misled by these during a run — they are tracked defects, documented so a
 tester can tell "known bug" from "new regression":
 
-1. **Audit Logs page shows "No audit logs found" even though actions are audited.**
-   The page reads the `activity_logs` table, but connection/setup/sync actions write
-   to `security_audit_logs`. Expected: rows visible. Actual: empty unless a developer-
-   console command was run. (`backend/src/routes/audit-logs.routes.ts`)
+1. *(Fixed: the Audit log page and every audit write now use the one core
+   `audit_logs` table.)*
 2. **Module shows "Disabled" after a successful Complete Setup.** The wizard syncs +
    validates but doesn't write `organization_modules`, and clicking **Enable** re-opens
    the whole wizard demanding the JSON key again. Functionally the integration is on

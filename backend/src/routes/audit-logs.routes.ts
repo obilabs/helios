@@ -1,11 +1,58 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
+import type { AuditLog } from '@obilabs/core';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { verifyAuditChain } from '../lib/audit-chain.js';
 import { redactSecretsInText } from '../lib/audit-redaction.js';
-import { auditLogFilterSql } from '../lib/audit-log-filters.js';
+import { auditLogFilterSql, auditLogFilterError } from '../lib/audit-log-filters.js';
+import { securityAudit } from '../services/security-audit.service.js';
+import { auditRequestId } from '../lib/audited-change.js';
+import { auditActorOf } from '../lib/audit-actor.js';
+
+/** The most rows one export holds; narrow the filters for more (the answer says so in X-Export-Truncated). */
+const EXPORT_LIMIT = 50_000;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Core's audit log item, read from helios_audit_entries (SQL). */
+const AUDIT_ENTRY_COLUMNS = `al.id, al.actor_type, al.actor_id, al.actor_name, al.actor_email, al.actor_ip,
+  al.provider_name, al.action, al.action_category, al.target_type, al.target_id, al.target_name,
+  al.changes_before, al.changes_after, al.changed_fields, al.outcome, al.created_at, al.chain_seq,
+  al.previous_hash, al.record_hash`;
+
+/** A row in core's audit log item shape (@obilabs/core auditLog). */
+function auditEntry(row: any): AuditLog {
+  return {
+    id: row.id,
+    actor_type: row.actor_type,
+    actor_id: row.actor_id ?? null,
+    actor_name: row.actor_name,
+    actor_email: row.actor_email ?? null,
+    actor_ip: row.actor_ip ?? null,
+    provider_name: row.provider_name ?? null,
+    action: row.action,
+    action_category: row.action_category ?? null,
+    target_type: row.target_type ?? null,
+    target_id: row.target_id ?? null,
+    target_name: row.target_name ?? null,
+    changes_before: row.changes_before ?? null,
+    changes_after: row.changes_after ?? null,
+    changed_fields: row.changed_fields ?? null,
+    outcome: row.outcome,
+    created_at: new Date(row.created_at).toISOString(),
+    chain_seq: Number(row.chain_seq),
+    previous_hash: row.previous_hash ?? null,
+    record_hash: row.record_hash,
+  };
+}
+
+/** One CSV cell, quoted, with a leading formula character neutralised. */
+function csvCell(value: string): string {
+  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${text.replace(/"/g, '""')}"`;
+}
 
 const router = Router();
 
@@ -25,13 +72,13 @@ router.use(authenticateToken);
  *         name: action
  *         schema:
  *           type: string
- *         description: Filter by action type
+ *         description: Filter by action name (exact)
  *       - in: query
- *         name: userId
+ *         name: actorId
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Filter by user ID
+ *         description: Filter by actor (an account, or a key)
  *       - in: query
  *         name: startDate
  *         schema:
@@ -48,18 +95,18 @@ router.use(authenticateToken);
  *         name: search
  *         schema:
  *           type: string
- *         description: Search in description and metadata
+ *         description: Search the action, target, actor and changes
  *       - in: query
  *         name: actorType
  *         schema:
  *           type: string
- *           enum: [internal, service, vendor]
+ *           enum: [account, api_key, provider, system]
  *         description: Filter by actor type
  *       - in: query
- *         name: vendorName
+ *         name: providerName
  *         schema:
  *           type: string
- *         description: Filter by vendor name (only applicable when actorType is vendor)
+ *         description: Filter by provider name (provider rows)
  *       - in: query
  *         name: technician
  *         schema:
@@ -71,10 +118,10 @@ router.use(authenticateToken);
  *           type: string
  *         description: Filter by ticket reference
  *       - in: query
- *         name: result
+ *         name: outcome
  *         schema:
  *           type: string
- *           enum: [success, partial, failure, denied]
+ *           enum: [success, failure, partial, blocked]
  *         description: Filter by action result
  *       - in: query
  *         name: limit
@@ -101,87 +148,31 @@ router.use(authenticateToken);
  *                 data:
  *                   type: array
  *                   items:
+ *                     description: >
+ *                       Core's audit log item (@obilabs/core auditLog). actor_name
+ *                       and actor_email are read at read time: an erased person
+ *                       reads "Deleted user" and has no email.
  *                     type: object
- *                     properties:
- *                       id:
- *                         type: string
- *                       action:
- *                         type: string
- *                       resourceType:
- *                         type: string
- *                       description:
- *                         type: string
- *                       actorEmail:
- *                         type: string
- *                       actorType:
- *                         type: string
- *                         enum: [internal, service, vendor]
- *                       vendorName:
- *                         type: string
- *                       vendorTechnicianName:
- *                         type: string
- *                       vendorTechnicianEmail:
- *                         type: string
- *                       ticketReference:
- *                         type: string
- *                       result:
- *                         type: string
- *                         enum: [success, partial, failure, denied]
- *                       createdAt:
- *                         type: string
- *                         format: date-time
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { limit = 100, offset = 0 } = req.query;
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? '100'), 10) || 100, 1), 1000);
+    const offset = Math.max(parseInt(String(req.query.offset ?? '0'), 10) || 0, 0);
 
-    let query = `
-      SELECT
-        al.id,
-        al.organization_id,
-        al.user_id,
-        al.actor_id,
-        al.action,
-        al.resource_type,
-        al.resource_id,
-        al.description,
-        al.metadata,
-        al.ip_address,
-        al.user_agent,
-        al.created_at,
-        al.actor_type,
-        al.api_key_id,
-        al.api_key_name,
-        al.vendor_name,
-        al.vendor_technician_name,
-        al.vendor_technician_email,
-        al.ticket_reference,
-        al.service_name,
-        al.service_owner,
-        al.result,
-        u.email as actor_email,
-        u.first_name as actor_first_name,
-        u.last_name as actor_last_name
-      FROM audit_logs_unified al
-      LEFT JOIN person_directory u ON al.actor_id = u.id
-      WHERE al.organization_id = $1
-    `;
+    const filterError = auditLogFilterError(req.query);
+    if (filterError) return res.status(400).json({ success: false, error: filterError });
 
-    const params: any[] = [organizationId];
+    const params: unknown[] = [organizationId];
+    let query = `SELECT ${AUDIT_ENTRY_COLUMNS} FROM helios_audit_entries al WHERE al.organization_id = $1`;
     query += auditLogFilterSql(req.query, params);
-
-    query += ` ORDER BY al.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    query += ` ORDER BY al.chain_seq DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
     params.push(limit, offset);
 
-    const result_data = await db.query(query, params);
-
-    res.json({
-      success: true,
-      data: result_data.rows
-    });
+    const result = await db.query(query, params);
+    res.json({ success: true, data: result.rows.map(auditEntry) });
   } catch (error: any) {
     logger.error('Failed to fetch audit logs', { error: error.message });
     res.status(500).json({ success: false, error: 'Failed to fetch audit logs' });
@@ -202,13 +193,13 @@ router.get('/', requirePermission('audit:read'), async (req: Request, res: Respo
  *         name: action
  *         schema:
  *           type: string
- *         description: Filter by action type
+ *         description: Filter by action name (exact)
  *       - in: query
- *         name: userId
+ *         name: actorId
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Filter by user ID
+ *         description: Filter by actor (an account, or a key)
  *       - in: query
  *         name: startDate
  *         schema:
@@ -225,18 +216,18 @@ router.get('/', requirePermission('audit:read'), async (req: Request, res: Respo
  *         name: actorType
  *         schema:
  *           type: string
- *           enum: [internal, service, vendor]
+ *           enum: [account, api_key, provider, system]
  *         description: Filter by actor type
  *       - in: query
- *         name: vendorName
+ *         name: providerName
  *         schema:
  *           type: string
- *         description: Filter by vendor name
+ *         description: Filter by provider name
  *       - in: query
- *         name: result
+ *         name: outcome
  *         schema:
  *           type: string
- *           enum: [success, partial, failure, denied]
+ *           enum: [success, failure, partial, blocked]
  *         description: Filter by action result
  *     responses:
  *       200:
@@ -251,65 +242,73 @@ router.get('/', requirePermission('audit:read'), async (req: Request, res: Respo
 router.get('/export', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    let query = `
-      SELECT
-        al.created_at,
-        u.email as actor_email,
-        al.action,
-        al.resource_type,
-        al.resource_id,
-        al.description,
-        al.ip_address,
-        al.actor_type,
-        al.vendor_name,
-        al.vendor_technician_name,
-        al.vendor_technician_email,
-        al.ticket_reference,
-        al.api_key_name,
-        al.service_name,
-        al.result
-      FROM audit_logs_unified al
-      LEFT JOIN person_directory u ON al.actor_id = u.id
-      WHERE al.organization_id = $1
-    `;
+    const filterError = auditLogFilterError(req.query);
+    if (filterError) return res.status(400).json({ success: false, error: filterError });
 
-    const params: any[] = [organizationId];
+    const params: unknown[] = [organizationId];
+    let query = `SELECT al.created_at, al.actor_type, al.actor_name, al.actor_email, al.provider_name,
+                        al.changes_after -> '_audit' ->> 'ticket_reference' AS ticket_reference,
+                        al.action, al.target_type, al.target_id, al.target_name, al.outcome,
+                        al.actor_ip, al.chain_seq, al.record_hash
+                   FROM helios_audit_entries al WHERE al.organization_id = $1`;
     query += auditLogFilterSql(req.query, params);
+    query += ` ORDER BY al.chain_seq DESC LIMIT ${EXPORT_LIMIT + 1}`;
 
-    query += ` ORDER BY al.created_at DESC`;
+    const result = await db.query(query, params);
+    const truncated = result.rows.length > EXPORT_LIMIT;
+    const entries = truncated ? result.rows.slice(0, EXPORT_LIMIT) : result.rows;
 
-    const export_result = await db.query(query, params);
+    // The export is itself recorded, before the file is sent.
+    const actor = auditActorOf(req);
+    await securityAudit.logRequired({
+      action: 'audit_log.export',
+      actionCategory: 'security',
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      actorEmail: actor.actorEmail,
+      context: actor.context,
+      actorIp: req.ip || undefined,
+      actorUserAgent: req.get('User-Agent') || undefined,
+      organizationId,
+      requestId: auditRequestId(req),
+      targetType: 'audit_log',
+      outcome: 'success',
+      changesAfter: {
+        filters: Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')),
+        rows: entries.length,
+        truncated,
+      },
+    });
 
-    // Generate CSV with actor attribution columns
+    // A provider row names the provider first; the person is as the provider reported them.
     const headers = [
-      'Timestamp', 'Actor Type', 'Actor', 'Vendor', 'Technician', 'Technician Email',
-      'Ticket', 'API Key', 'Service', 'Action', 'Resource Type', 'Resource ID',
-      'Description', 'Result', 'IP Address'
+      'Timestamp', 'Actor Type', 'Actor', 'Reported Person', 'Actor Email', 'Ticket', 'Action',
+      'Target Type', 'Target ID', 'Target', 'Outcome', 'IP Address', 'Chain Seq', 'Record Hash',
     ];
-    const csv = [
-      headers.join(','),
-      ...export_result.rows.map((row: any) => [
-        new Date(row.created_at).toISOString(),
-        row.actor_type || 'internal',
-        row.actor_email || 'System',
-        row.vendor_name || '',
-        row.vendor_technician_name || '',
-        row.vendor_technician_email || '',
-        row.ticket_reference || '',
-        row.api_key_name || '',
-        row.service_name || '',
-        row.action,
-        row.resource_type || '',
-        row.resource_id || '',
-        `"${(row.description || '').replace(/"/g, '""')}"`,
-        row.result || 'success',
-        row.ip_address || ''
-      ].join(','))
-    ].join('\n');
+    const rows = entries.map((e: any) => {
+      const provider = e.actor_type === 'provider';
+      return [
+        new Date(e.created_at).toISOString(),
+        e.actor_type,
+        provider ? (e.provider_name ?? 'Provider') : e.actor_name,
+        provider ? (e.actor_email ?? '') : '',
+        provider ? '' : (e.actor_email ?? ''),
+        e.ticket_reference ?? '',
+        e.action,
+        e.target_type ?? '',
+        e.target_id ?? '',
+        e.target_name ?? '',
+        e.outcome,
+        e.actor_ip ?? '',
+        String(e.chain_seq),
+        e.record_hash,
+      ].map(csvCell).join(',');
+    });
 
     res.setHeader('Content-Type', 'text/csv');
+    if (truncated) res.setHeader('X-Export-Truncated', String(EXPORT_LIMIT));
     res.setHeader('Content-Disposition', `attachment; filename="audit-logs-${new Date().toISOString().split('T')[0]}.csv"`);
-    res.send(csv);
+    res.send([headers.join(','), ...rows].join('\n'));
   } catch (error: any) {
     logger.error('Failed to export audit logs', { error: error.message });
     res.status(500).json({ success: false, error: 'Failed to export audit logs' });
@@ -396,7 +395,7 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
     const metadata: Record<string, any> = {
       command,
       duration_ms: durationMs,
-      result_status: resultStatus || 'success',
+      result_status: resultStatus === 'error' ? 'error' : 'success',
     };
 
     if (resultCount !== undefined) {
@@ -407,30 +406,21 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
       metadata.error_message = errorMessage;
     }
 
-    // Get IP and user agent from request
-    const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection?.remoteAddress;
-    const userAgent = req.headers['user-agent'];
-
-    const result = await db.query(
-      `INSERT INTO activity_logs (
-        id, organization_id, user_id, actor_id, action, resource_type,
-        description, metadata, ip_address, user_agent, actor_type, result, created_at
-      ) VALUES (
-        gen_random_uuid(), $1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW()
-      ) RETURNING id`,
-      [
-        organizationId,
-        userId,
-        'console_command.run',
-        'developer_console',
-        description,
-        JSON.stringify(metadata),
-        ipAddress,
-        userAgent,
-        'internal',
-        resultStatus || 'success'
-      ]
-    );
+    const id = await securityAudit.logRequired({
+      actorType: 'account',
+      actorId: userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip || undefined,
+      actorUserAgent: req.get('User-Agent') || undefined,
+      action: 'console_command.run',
+      actionCategory: 'admin',
+      targetType: 'developer_console',
+      targetIdentifier: description,
+      organizationId: organizationId as string,
+      requestId: auditRequestId(req),
+      outcome: resultStatus === 'error' ? 'failure' : 'success',
+      changesAfter: metadata,
+    });
 
     logger.info('Console command logged', {
       userId,
@@ -441,7 +431,7 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
 
     res.status(201).json({
       success: true,
-      data: { id: result.rows[0].id }
+      data: { id }
     });
   } catch (error: any) {
     logger.error('Failed to log console command', { error: error.message });
@@ -453,78 +443,154 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
  * @openapi
  * /api/v1/organization/audit-logs/integrity:
  *   get:
- *     summary: Verify the security audit chain
+ *     summary: Verify the audit chain
  *     description: >
- *       Walks the hash chain on `security_audit_logs` (migration 101) and
- *       reports the first break with its row id. Read-only; it cannot repair
- *       anything, because a repairable audit trail is not evidence.
- *       Returns 200 with `data.ok: false` when the chain is broken — a broken
- *       chain is a successful verification with a bad answer, not a request
- *       failure.
+ *       Walks core's audit_logs hash chain (verify_audit_logs_chain()) and
+ *       reports the first break with its row id, in core's auditChainCheck
+ *       shape. Read-only; it cannot repair anything, because a repairable
+ *       audit trail is not evidence. Returns 200 with `data.ok: false` when
+ *       the chain is broken.
  *     tags: [Audit Logs]
  *     security:
  *       - SessionCookie: []
- *     parameters:
- *       - in: query
- *         name: fromSeq
- *         schema:
- *           type: integer
- *           minimum: 1
- *         description: Verify only from this chain_seq, for a suffix from a known-good point
- *       - in: query
- *         name: legacyTimezone
- *         schema:
- *           type: string
- *         description: >
- *           The TimeZone pre-101 rows were written under, if not this session's.
- *           A default install writes under UTC.
  *     responses:
  *       200:
  *         description: Verification result
- *       400:
- *         description: Invalid query parameter
  *       401:
  *         description: Unauthorized
  *       403:
- *         description: Admin access required
+ *         description: audit:read required
  *       500:
  *         description: Verification failed
  */
-// Admin-only: the response says exactly where the trail stops being
+// Audit readers only: the response says exactly where the trail stops being
 // trustworthy, which is also exactly what someone covering their tracks would
 // want to know.
-router.get('/integrity', requirePermission('audit:read'), async (req: Request, res: Response): Promise<void> => {
-  const { fromSeq, legacyTimezone } = req.query;
-
-  let parsedFromSeq: number | undefined;
-  if (fromSeq !== undefined) {
-    parsedFromSeq = Number(fromSeq);
-    if (!Number.isInteger(parsedFromSeq) || parsedFromSeq < 1) {
-      res.status(400).json({ success: false, error: 'fromSeq must be a positive integer' });
-      return;
-    }
-  }
-
-  // Passed to set_config('TimeZone', ...), so keep it to the shape a timezone
-  // name has rather than forwarding arbitrary text.
-  let parsedTimezone: string | undefined;
-  if (legacyTimezone !== undefined) {
-    if (typeof legacyTimezone !== 'string' || !/^[A-Za-z0-9+\-_/]{1,64}$/.test(legacyTimezone)) {
-      res.status(400).json({ success: false, error: 'legacyTimezone is not a timezone name' });
-      return;
-    }
-    parsedTimezone = legacyTimezone;
-  }
-
+router.get('/integrity', requirePermission('audit:read'), async (_req: Request, res: Response): Promise<void> => {
   try {
-    const verification = await verifyAuditChain({
-      fromSeq: parsedFromSeq,
-      legacyTimezone: parsedTimezone,
-    });
+    const verification = await verifyAuditChain();
     res.json({ success: true, data: verification });
   } catch (error: any) {
     logger.error('Audit chain verification failed', { error: error.message });
     res.status(500).json({ success: false, error: 'Failed to verify the audit chain' });
+  }
+});
+
+/**
+ * @openapi
+ * /api/v1/organization/audit-logs/reviews:
+ *   get:
+ *     summary: Review state of audit entries
+ *     description: >
+ *       The current flag and review state of audit entries (the newest row
+ *       of each entry's review history). With `ids` (comma-separated), only
+ *       those entries; otherwise every entry with a review history.
+ *     tags: [Audit Logs]
+ *     security:
+ *       - SessionCookie: []
+ *     responses:
+ *       200:
+ *         description: Review rows
+ */
+router.get('/reviews', requirePermission('audit:read'), async (req: Request, res: Response) => {
+  try {
+    const ids = typeof req.query.ids === 'string'
+      ? req.query.ids.split(',').map((v) => v.trim()).filter((v) => UUID_RE.test(v)).slice(0, 1000)
+      : null;
+    const result = await db.query(
+      `SELECT r.audit_log_id, r.flagged, r.reviewed_at, r.reviewed_by, r.note,
+              CASE WHEN r.reviewed_by IS NULL THEN NULL
+                   ELSE (SELECT person_display_name(p) FROM accounts a JOIN people p ON p.id = a.person_id
+                          WHERE a.id = r.reviewed_by) END AS reviewed_by_name
+         FROM helios_audit_review_state r
+        WHERE r.organization_id = $1 AND ($2::uuid[] IS NULL OR r.audit_log_id = ANY($2::uuid[]))
+        ORDER BY r.recorded_at DESC
+        LIMIT 1000`,
+      [req.user?.organizationId, ids],
+    );
+    res.json({ success: true, data: result.rows });
+  } catch (error: any) {
+    logger.error('Failed to fetch audit reviews', { error: error.message });
+    res.status(500).json({ success: false, error: 'Failed to fetch audit reviews' });
+  }
+});
+
+/**
+ * @openapi
+ * /api/v1/organization/audit-logs/{id}/review:
+ *   patch:
+ *     summary: Flag an audit entry, mark it reviewed, or undo either
+ *     description: >
+ *       Adds a row to the entry's review history (helios_audit_reviews,
+ *       append-only; the newest row is the state). The entry itself never
+ *       changes. An `audit_review.update` audit row, with the state before
+ *       and after, is written in the same transaction; when it cannot be
+ *       written nothing changes and the answer is 500. Nobody reviews,
+ *       unflags or clears the review of an entry about themselves (as its
+ *       actor or its target): that answers 403. Needs audit:read and
+ *       security:write.
+ *     tags: [Audit Logs]
+ *     security:
+ *       - SessionCookie: []
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               flagged: { type: boolean }
+ *               reviewed: { type: boolean }
+ *               note: { type: string, maxLength: 2000 }
+ *     responses:
+ *       200:
+ *         description: Review state written
+ *       400:
+ *         description: Invalid body
+ *       403:
+ *         description: The entry is about the caller
+ *       404:
+ *         description: No such entry
+ *       500:
+ *         description: Not changed (the audit row could not be written)
+ */
+router.patch('/:id/review', requirePermission(['audit:read', 'security:write']), async (req: Request, res: Response) => {
+  const { flagged, reviewed, note } = req.body ?? {};
+  if (!UUID_RE.test(req.params.id)) {
+    return res.status(404).json({ success: false, error: 'Audit entry not found' });
+  }
+  if ((flagged !== undefined && typeof flagged !== 'boolean') ||
+      (reviewed !== undefined && typeof reviewed !== 'boolean') ||
+      (note !== undefined && note !== null && (typeof note !== 'string' || note.length > 2000)) ||
+      (flagged === undefined && reviewed === undefined && (note === undefined || note === null))) {
+    return res.status(400).json({ success: false, error: 'Give flagged, reviewed (true or false) or a note of up to 2000 characters' });
+  }
+  try {
+    const actor = auditActorOf(req);
+    const result = await securityAudit.review({
+      organizationId: req.user?.organizationId as string,
+      auditLogId: req.params.id,
+      reviewerId: req.user?.userId as string,
+      flagged,
+      reviewed,
+      note: typeof note === 'string' ? note : null,
+      audit: {
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        actorEmail: actor.actorEmail,
+        context: actor.context,
+        actorIp: req.ip || undefined,
+        actorUserAgent: req.get('User-Agent') || undefined,
+        requestId: auditRequestId(req),
+      },
+    });
+    if (result === 'not_found') return res.status(404).json({ success: false, error: 'Audit entry not found' });
+    if (result === 'own') {
+      return res.status(403).json({ success: false, error: 'An entry about you is reviewed by someone else' });
+    }
+    return res.json({ success: true });
+  } catch (error: any) {
+    logger.error('Failed to write audit review', { error: error.message });
+    return res.status(500).json({ success: false, error: 'Not changed: the review could not be recorded' });
   }
 });
 

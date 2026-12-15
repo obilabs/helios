@@ -179,7 +179,7 @@ describe('successful self-revoke', () => {
     // Audited as an API-key revoke by the asserted MSP technician.
     expect(mockAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
-        actorType: 'mtp',
+        actorType: 'provider',
         actorEmail: ACTOR_EMAIL,
         action: 'api_key.revoke',
         targetType: 'mtp_pairing',

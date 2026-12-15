@@ -6,10 +6,10 @@ describe('audit result wording', () => {
     expect(auditResultBadge('partial')).toEqual({ kind: 'partial', label: 'Partial', className: 'result-partial' });
   });
 
-  it('keeps the three results it already had', () => {
+  it('words core\'s other outcomes', () => {
     expect(auditResultBadge('success').label).toBe('Success');
     expect(auditResultBadge('failure').label).toBe('Failed');
-    expect(auditResultBadge('denied').label).toBe('Denied');
+    expect(auditResultBadge('blocked').label).toBe('Blocked');
   });
 
   it('a row with no result reads Success, as before', () => {

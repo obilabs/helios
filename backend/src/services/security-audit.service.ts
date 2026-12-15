@@ -1,13 +1,31 @@
 /**
- * Security Audit Service
+ * The audit log writer.
  *
- * Provides comprehensive logging for security-relevant events.
- * All events are stored in tamper-evident logs with hash chains.
+ * Every audit row Helios writes goes into @obilabs/core's `audit_logs`, the
+ * append-only, hash-chained log, through one database function,
+ * `helios_audit_write()` (backend/database/init.sql). This service is the
+ * TypeScript side of it; the database functions that audit their own changes
+ * (group members, lib/group-members.ts) call the same function. A static test
+ * (audit-writers.test.ts) refuses any other writer.
+ *
+ * Who acted is core's actor type:
+ *   - 'account': a signed-in person (actorId = the account). A failed sign-in
+ *     for an address with no account keeps the address, actor_id NULL.
+ *   - 'api_key': a service key (actorId = the key).
+ *   - 'provider': an outside firm through a vendor or MTP pairing key
+ *     (actorId = the key, actorEmail = the person the firm reported).
+ *   - 'system': Helios itself (sync, scheduled work, operator scripts).
+ * Names are read at read time (core's audit_log_actor_name()), so an erased
+ * person reads "Deleted user".
+ *
+ * Fields core's row has no column for (request id, user agent, session,
+ * ticket, error, risk score) are kept in changes_after._audit. A flag for
+ * review is a row in helios_audit_reviews, never a change to the entry.
  *
  * Usage:
  *   await securityAudit.log({
  *     action: 'auth.sign_in.success',
- *     actorId: userId,
+ *     actorId: accountId,
  *     actorEmail: email,
  *     organizationId: orgId,
  *     outcome: 'success'
@@ -15,14 +33,14 @@
  */
 
 import { db } from '../database/connection.js';
-import { logger } from '../utils/logger.js';
+import type { ActorType } from '../lib/audit-actor.js';
 import { recordAuditWriteFailure } from '../lib/audit-write-failures.js';
 
 // Action categories for filtering
 export type ActionCategory = 'auth' | 'admin' | 'data' | 'security' | 'api' | 'sync';
 
-// Actor types
-export type ActorType = 'user' | 'service' | 'mtp' | 'system' | 'anonymous';
+// Who acted: core's audit actor types (lib/audit-actor.ts).
+export type { ActorType };
 
 // Outcome types
 export type Outcome = 'success' | 'failure' | 'partial' | 'blocked';
@@ -117,27 +135,7 @@ export const AuditActions = {
 
 export type AuditAction = typeof AuditActions[keyof typeof AuditActions] | string;
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * target_id is a uuid column. Callers also pass Google's own ids there (a group's
- * id is a short hex string), and the insert then failed, so the act went
- * unrecorded. A non-uuid id is kept, in target_identifier, rather than lost.
- */
-export function normaliseAuditTarget(targetId?: string | null, targetIdentifier?: string | null): {
-  targetId: string | null;
-  targetIdentifier: string | null;
-} {
-  if (!targetId || UUID_RE.test(targetId)) {
-    return { targetId: targetId || null, targetIdentifier: targetIdentifier || null };
-  }
-  return {
-    targetId: null,
-    targetIdentifier: targetIdentifier ? `${targetIdentifier} (${targetId})` : targetId,
-  };
-}
-
-interface AuditLogEntry {
+export interface AuditLogEntry {
   // Actor
   actorId?: string;
   actorType?: ActorType;
@@ -149,7 +147,8 @@ interface AuditLogEntry {
   action: AuditAction;
   actionCategory?: ActionCategory;
 
-  // Target
+  // Target. targetIdentifier is stored as target_name: name what was
+  // changed in words a person searches for (an address, a group's name).
   targetType?: string;
   targetId?: string;
   targetIdentifier?: string;
@@ -171,14 +170,63 @@ interface AuditLogEntry {
 
   // Security
   riskScore?: number;
+  /** Opens a review (helios_audit_reviews). The entry itself never changes. */
   flagged?: boolean;
+  /** Anything else for changes_after._audit (a reported name, a reason). */
+  context?: Record<string, unknown>;
+}
+
+/** A client to write on: the pool, or a transaction's client. */
+export interface AuditClient {
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
+}
+
+/** The one statement that writes an audit row (see the header). */
+export const AUDIT_WRITE_SQL =
+  `SELECT helios_audit_write($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14::jsonb, $15) AS id`;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuidOrNull = (v: string | null | undefined): string | null => (v && UUID_RE.test(v) ? v : null);
+
+/** The parameters of AUDIT_WRITE_SQL for an entry. */
+export function auditWriteParams(entry: AuditLogEntry, actionCategory: string): unknown[] {
+  const context: Record<string, unknown> = {
+    request_id: entry.requestId,
+    user_agent: entry.actorUserAgent,
+    session_id: entry.sessionId,
+    ticket_reference: entry.ticketReference,
+    error_code: entry.errorCode,
+    error: entry.errorMessage,
+    risk_score: entry.riskScore,
+    ...(entry.context ?? {}),
+  };
+  for (const key of Object.keys(context)) {
+    if (context[key] === undefined || context[key] === null || context[key] === '') delete context[key];
+  }
+  return [
+    uuidOrNull(entry.organizationId),
+    entry.actorType || 'account',
+    uuidOrNull(entry.actorId),
+    entry.actorEmail || null,
+    entry.actorIp || null,
+    entry.action,
+    actionCategory,
+    entry.targetType || null,
+    entry.targetId ?? null,
+    entry.targetIdentifier || null,
+    entry.changesBefore ? JSON.stringify(entry.changesBefore) : null,
+    entry.changesAfter ? JSON.stringify(entry.changesAfter) : null,
+    entry.outcome,
+    JSON.stringify(context),
+    entry.flagged === true,
+  ];
 }
 
 class SecurityAuditService {
   /**
    * Log a security event
    */
-  async log(entry: AuditLogEntry): Promise<string | null> {
+  async log(entry: AuditLogEntry, source = 'security-audit.service'): Promise<string | null> {
     try {
       return await this.insert(entry);
     } catch (error: any) {
@@ -186,8 +234,8 @@ class SecurityAuditService {
       // action and the actor, and counted for /health.
       recordAuditWriteFailure({
         action: entry.action,
-        actor: entry.actorEmail || entry.actorId || entry.actorType || 'user',
-        source: 'security-audit.service',
+        actor: entry.actorEmail || entry.actorId || entry.actorType || 'account',
+        source,
         error,
       });
       return null;
@@ -207,7 +255,7 @@ class SecurityAuditService {
     } catch (error: any) {
       recordAuditWriteFailure({
         action: entry.action,
-        actor: entry.actorEmail || entry.actorId || entry.actorType || 'user',
+        actor: entry.actorEmail || entry.actorId || entry.actorType || 'account',
         source: 'security-audit.service (required)',
         error,
       });
@@ -215,60 +263,21 @@ class SecurityAuditService {
     }
   }
 
-  private async insert(entry: AuditLogEntry): Promise<string | null> {
-    // Derive action category from action name if not provided
+  /**
+   * Write on a caller's client, inside its transaction: the row and the
+   * change commit together or not at all. Throws when the row is not written.
+   */
+  async logOn(client: AuditClient, entry: AuditLogEntry): Promise<string> {
+    const id = await this.insert(entry, client);
+    if (!id) throw new Error('audit insert returned no id');
+    return id;
+  }
+
+  private async insert(entry: AuditLogEntry, client: AuditClient = db): Promise<string | null> {
     const actionCategory = entry.actionCategory || this.deriveCategory(entry.action);
-    const actorType = entry.actorType || 'user';
-    const target = normaliseAuditTarget(entry.targetId, entry.targetIdentifier);
-
-    // previous_hash and record_hash are NOT passed. record_hash is NOT
-    // NULL, but the BEFORE INSERT trigger from migration 101 fills it (plus
-    // chain_seq, hash_version and previous_hash) from the row it is about to
-    // write, under an advisory lock, before the constraint is checked.
-    // Anything sent from here was overwritten.
-    const result = await db.query(`
-      INSERT INTO security_audit_logs (
-        actor_id, actor_type, actor_email, actor_ip, actor_user_agent,
-        action, action_category,
-        target_type, target_id, target_identifier,
-        session_id, organization_id, request_id, ticket_reference,
-        outcome, error_code, error_message,
-        changes_before, changes_after,
-        risk_score, flagged
-      ) VALUES (
-        $1, $2, $3, $4, $5,
-        $6, $7,
-        $8, $9, $10,
-        $11, $12, $13, $14,
-        $15, $16, $17,
-        $18, $19,
-        $20, $21
-      )
-      RETURNING id
-    `, [
-      entry.actorId || null,
-      actorType,
-      entry.actorEmail || null,
-      entry.actorIp || null,
-      entry.actorUserAgent || null,
-      entry.action,
-      actionCategory,
-      entry.targetType || null,
-      target.targetId,
-      target.targetIdentifier,
-      entry.sessionId || null,
-      entry.organizationId,
-      entry.requestId || null,
-      entry.ticketReference || null,
-      entry.outcome,
-      entry.errorCode || null,
-      entry.errorMessage || null,
-      entry.changesBefore ? JSON.stringify(entry.changesBefore) : null,
-      entry.changesAfter ? JSON.stringify(entry.changesAfter) : null,
-      entry.riskScore || null,
-      entry.flagged || false,
-    ]);
-
+    // The chain columns (chain_seq, previous_hash, record_hash, created_at)
+    // are set by core's BEFORE INSERT trigger, under its advisory lock.
+    const result = await client.query(AUDIT_WRITE_SQL, auditWriteParams(entry, actionCategory));
     return result.rows[0]?.id || null;
   }
 
@@ -292,7 +301,8 @@ class SecurityAuditService {
       actionCategory: 'auth',
       actorId: params.userId,
       actorEmail: params.email,
-      actorType: params.userId ? 'user' : 'anonymous',
+      // An unknown address is kept as the address tried (actor_id NULL).
+      actorType: 'account',
       actorIp: params.ip,
       actorUserAgent: params.userAgent,
       sessionId: params.sessionId,
@@ -322,8 +332,8 @@ class SecurityAuditService {
       actionCategory: 'admin',
       actorId: params.actorId,
       actorEmail: params.actorEmail,
-      actorType: 'user',
-      targetType: 'user',
+      actorType: 'account',
+      targetType: 'person',
       targetId: params.targetUserId,
       targetIdentifier: params.targetEmail,
       organizationId: params.organizationId,
@@ -350,7 +360,7 @@ class SecurityAuditService {
       actionCategory: 'security',
       actorId: params.actorId,
       actorEmail: params.actorEmail,
-      actorType: 'user',
+      actorType: 'account',
       targetType: 'service_account',
       targetIdentifier: `${params.serviceType}_workspace`,
       organizationId: params.organizationId,
@@ -384,91 +394,48 @@ class SecurityAuditService {
   }
 
   /**
-   * Flag an entry for review
+   * Flag an entry for review, mark it reviewed, or undo either. Adds a row to
+   * the entry's review history (helios_audit_reviews, append-only), never
+   * changes the entry, and writes an `audit_review.update` row in the same
+   * transaction: when that row cannot be written, nothing changes. Returns
+   * 'not_found' when there is no such entry in the organization and 'own'
+   * when the entry is about the reviewer (as actor or target): nobody reviews
+   * their own entries.
    */
-  async flagEntry(entryId: string, reviewerId: string): Promise<void> {
-    // Deliberately does not UPDATE the row. Since migration 101 an UPDATE
-    // raises rather than silently doing nothing, and `flagged` / `reviewed_at`
-    // / `reviewed_by` are inside the record hash, so editing them would
-    // invalidate it. A review belongs in a separate table or as a new audit
-    // event; for now it is logged.
-    logger.warn('Security audit entry flagged', { entryId, reviewerId });
-  }
-
-  /**
-   * Query audit logs
-   */
-  async query(params: {
+  async review(params: {
     organizationId: string;
-    startDate?: Date;
-    endDate?: Date;
-    action?: string;
-    actionCategory?: ActionCategory;
-    actorId?: string;
-    targetId?: string;
-    outcome?: Outcome;
+    auditLogId: string;
+    reviewerId: string;
     flagged?: boolean;
-    limit?: number;
-    offset?: number;
-  }): Promise<{ logs: any[]; total: number }> {
-    const conditions: string[] = ['organization_id = $1'];
-    const values: any[] = [params.organizationId];
-    let paramIndex = 2;
-
-    if (params.startDate) {
-      conditions.push(`timestamp >= $${paramIndex++}`);
-      values.push(params.startDate);
+    reviewed?: boolean;
+    note?: string | null;
+    audit: Omit<AuditLogEntry, 'action' | 'outcome' | 'organizationId'>;
+  }): Promise<'done' | 'not_found' | 'own'> {
+    try {
+      return await db.inTransaction(async () => {
+        const result = await db.query(
+          'SELECT state_before, state_after FROM helios_audit_review($1, $2, $3, $4::boolean, $5::boolean, $6::text)',
+          [params.auditLogId, params.organizationId, params.reviewerId, params.flagged ?? null,
+           params.reviewed ?? null, params.note ?? null],
+        );
+        if (result.rows.length === 0) return 'not_found' as const;
+        await this.logRequired({
+          ...params.audit,
+          organizationId: params.organizationId,
+          action: 'audit_review.update',
+          actionCategory: 'security',
+          targetType: 'audit_log',
+          targetId: params.auditLogId,
+          changesBefore: result.rows[0].state_before,
+          changesAfter: result.rows[0].state_after,
+          outcome: 'success',
+        });
+        return 'done' as const;
+      });
+    } catch (error: any) {
+      if (error?.code === '42501') return 'own';
+      throw error;
     }
-    if (params.endDate) {
-      conditions.push(`timestamp <= $${paramIndex++}`);
-      values.push(params.endDate);
-    }
-    if (params.action) {
-      conditions.push(`action = $${paramIndex++}`);
-      values.push(params.action);
-    }
-    if (params.actionCategory) {
-      conditions.push(`action_category = $${paramIndex++}`);
-      values.push(params.actionCategory);
-    }
-    if (params.actorId) {
-      conditions.push(`actor_id = $${paramIndex++}`);
-      values.push(params.actorId);
-    }
-    if (params.targetId) {
-      conditions.push(`target_id = $${paramIndex++}`);
-      values.push(params.targetId);
-    }
-    if (params.outcome) {
-      conditions.push(`outcome = $${paramIndex++}`);
-      values.push(params.outcome);
-    }
-    if (params.flagged !== undefined) {
-      conditions.push(`flagged = $${paramIndex++}`);
-      values.push(params.flagged);
-    }
-
-    const whereClause = conditions.join(' AND ');
-    const limit = params.limit || 50;
-    const offset = params.offset || 0;
-
-    const [logsResult, countResult] = await Promise.all([
-      db.query(`
-        SELECT * FROM security_audit_logs
-        WHERE ${whereClause}
-        ORDER BY timestamp DESC
-        LIMIT $${paramIndex++} OFFSET $${paramIndex}
-      `, [...values, limit, offset]),
-      db.query(`
-        SELECT COUNT(*) as total FROM security_audit_logs
-        WHERE ${whereClause}
-      `, values),
-    ]);
-
-    return {
-      logs: logsResult.rows,
-      total: parseInt(countResult.rows[0]?.total || '0'),
-    };
   }
 
   /**

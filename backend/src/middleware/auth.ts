@@ -1,4 +1,5 @@
 import { allowedWhileChangeRequired, PASSWORD_CHANGE_HEADER, PASSWORD_CHANGE_CODE } from '../lib/password-change-required.js';
+import { setAuditActor } from '../lib/audit-actor.js';
 import { requestAccess, type RequestAccess } from '../lib/session-gate.js';
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger.js';
@@ -152,6 +153,8 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
     if (!user) return refuseUnauthenticated(res);
 
     req.user = user;
+    // The session authorised this request: every audit row names its account.
+    setAuditActor(req, { actorType: 'account', actorId: user.userId, actorEmail: user.email });
     if (!(await passesAccountChecks(req, res, user))) return;
     return next();
   } catch (error) {
@@ -207,6 +210,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
   if (user && access?.allowed) {
     applyAccess(user, access);
     req.user = user;
+    setAuditActor(req, { actorType: 'account', actorId: user.userId, actorEmail: user.email });
   }
 
   next();

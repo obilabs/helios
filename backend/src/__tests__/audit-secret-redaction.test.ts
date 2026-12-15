@@ -2,7 +2,7 @@
  * Secrets never reach an audit record.
  *
  * Three writers keep request content in the audit trail: the Google proxy
- * (request and response bodies on its activity_logs row), the console route
+ * (request and response bodies on its audit row), the console route
  * (the command text a person typed) and the audit middleware (a copy of the
  * request body on the hash-chained security log, where a row cannot be edited
  * later). Each must hide a password whether it arrives as a JSON field or as
@@ -84,7 +84,7 @@ describe('console audit route', () => {
       .send({ command: `gw users create a@corp.test --firstName=A --lastName=B --password=${SECRET}`, durationMs: 5, resultStatus: 'success' })
       .expect(201);
 
-    const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO activity_logs'));
+    const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('helios_audit_write('));
     expect(insert).toBeDefined();
     expect(JSON.stringify(insert![1])).not.toContain(SECRET);
     expect(JSON.stringify(insert![1])).toContain('--password=[REDACTED]');

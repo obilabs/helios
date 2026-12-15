@@ -72,7 +72,7 @@ run('Groups on core (real database)', () => {
     )).rows as Array<{ person_id: string; membership_source: string }>;
   const audit = async (groupId: string, action: string) =>
     (await db.query(
-      `SELECT action_category, changes_before, changes_after FROM security_audit_logs
+      `SELECT action_category, changes_before, changes_after FROM audit_logs
         WHERE organization_id = $1 AND action = $2 AND target_id = $3 ORDER BY chain_seq`,
       [org, action, groupId],
     )).rows;
@@ -117,7 +117,7 @@ run('Groups on core (real database)', () => {
     const removed = await audit(g, 'group_member.remove');
     expect(removed).toHaveLength(1);
     expect(removed[0].changes_before).toMatchObject({ person_id: ids.ana, membership_source: 'assigned' });
-    expect(removed[0].changes_after).toMatchObject({ reason: 'left the team' });
+    expect(removed[0].changes_after).toMatchObject({ _audit: { reason: 'left the team' } });
   });
 
   it('a rule on department_id adds and removes', async () => {
@@ -250,7 +250,7 @@ run('Groups on core (real database)', () => {
       // The route's request row and the database's outcome row share one
       // request id, made by the server (not the caller's X-Request-ID).
       const rows = (await db.query(
-        `SELECT action, request_id, actor_id FROM security_audit_logs
+        `SELECT action, changes_after->'_audit'->>'request_id' AS request_id, actor_id FROM audit_logs
           WHERE organization_id = $1 AND target_id = $2 AND action IN ('group_member.add.requested', 'group_member.add')
           ORDER BY chain_seq`,
         [org, g],

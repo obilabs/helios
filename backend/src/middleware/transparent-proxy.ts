@@ -13,6 +13,7 @@
  */
 
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
+import { openProxyAudit, type ProxyAudit } from '../lib/proxy-audit.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from '../database/connection.js';
@@ -35,7 +36,6 @@ import {
 import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { directResourceKey, isDeletedListing, proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
-import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { deletePerson, setPlatformState, updatePerson, type PersonFields } from '../lib/person-store.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
@@ -79,20 +79,6 @@ interface ProxyRequest {
   headers: any;
 }
 
-interface Actor {
-  type: 'user' | 'service' | 'vendor';
-  id: string;
-  name: string;
-  email: string;
-  vendorName?: string;
-  serviceName?: string;
-  serviceOwner?: string;
-  // Additional attribution fields
-  apiKeyId?: string;
-  technicianName?: string;
-  technicianEmail?: string;
-  ticketReference?: string;
-}
 
 interface GoogleCredentials {
   client_email: string;
@@ -167,15 +153,11 @@ function impersonationTargetOf(req: Request): string | null {
  * the handler and for one the administrator gate refuses, so both are recorded
  * with the same fields.
  */
-function openAuditEntry(req: Request): Promise<string> {
-  return createAuditLogEntry({
-    organizationId: req.user?.organizationId,
-    actor: extractActor(req),
-    method: req.method,
+function openAuditEntry(req: Request): Promise<ProxyAudit> {
+  return openProxyAudit(req, {
+    api: 'google_api',
     path: googleApiPathOf(req),
-    body: req.body,
-    query: req.query,
-    impersonatedSubject: impersonationTargetOf(req)
+    impersonatedSubject: impersonationTargetOf(req),
   });
 }
 
@@ -190,8 +172,8 @@ const requireAdministrator = requireProxyAdmin({
   source: 'google-proxy',
   relayEnforcing: isRelayEnforcing,
   recordRefusal: async (req, reason) => {
-    const auditLogId = await openAuditEntry(req);
-    await updateAuditLogEntry(auditLogId, {
+    const audit = await openAuditEntry(req);
+    await audit.done({
       status: 'failure',
       statusCode: 403,
       error: `access-denied: ${reason}`,
@@ -211,7 +193,7 @@ const requireAdministrator = requireProxyAdmin({
  */
 transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
   const startTime = Date.now();
-  let auditLogId: string | null = null;
+  let audit: ProxyAudit | null = null;
 
   try {
     // 1. EXTRACT GOOGLE API PATH
@@ -243,7 +225,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
     // The impersonated subject is recorded on the audit row from the outset, so
     // it is captured even when the request is later rejected (cross-domain) or
     // fails — an attempted impersonation is itself audit-worthy.
-    auditLogId = await openAuditEntry(req);
+    audit = await openAuditEntry(req);
 
     // 3.5 RELAY AUTHORIZATION (OpenSpec: secure-api-relay-authorization)
     //
@@ -279,7 +261,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
         reason: relayVerdict.reason
       });
 
-      await updateAuditLogEntry(auditLogId, {
+      await audit.done({
         status: 'failure',
         statusCode: 403,
         error: `relay-denied: ${relayVerdict.reason}`,
@@ -298,7 +280,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
     const googleCreds = await getGoogleCredentials(req.user?.organizationId);
 
     if (!googleCreds) {
-      await updateAuditLogEntry(auditLogId, {
+      await audit.done({
         status: 'failure',
         statusCode: 400,
         error: 'Google Workspace not configured',
@@ -335,7 +317,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
           allowedDomains: Array.from(allowedDomains),
         });
 
-        await updateAuditLogEntry(auditLogId, {
+        await audit.done({
           status: 'failure',
           statusCode: 403,
           error: `impersonation-denied: target '${impersonateSubject}' is not in a verified domain of this workspace`,
@@ -359,7 +341,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
       // A system group (mail forwarding): its members are Helios's to change.
       const groupKey = proxiedGroupKey('google', req.method, googleApiPath);
       if (groupKey && await isSystemProviderGroup(req.user?.organizationId, 'google_workspace', groupKey)) {
-        await updateAuditLogEntry(auditLogId, {
+        await audit.done({
           status: 'failure',
           statusCode: 409,
           error: 'system-group',
@@ -369,7 +351,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
       }
       const refusedShape = proxyRefusedShape('google', req.method, googleApiPath, req.body);
       if (refusedShape) {
-        await updateAuditLogEntry(auditLogId, {
+        await audit.done({
           status: 'failure',
           statusCode: 400,
           error: `refused-shape: ${refusedShape}`,
@@ -382,7 +364,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
         const actor = await proxyActor(req.user, req.apiKey?.id);
         const decision = await checkProxyTargets(actor, req.user?.organizationId, [impersonateSubject, pathTarget]);
         if (!decision.ok) {
-          await updateAuditLogEntry(auditLogId, {
+          await audit.done({
             status: 'failure',
             statusCode: 403,
             error: `target-denied: ${decision.code}`,
@@ -423,7 +405,7 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
     // 7. UPDATE AUDIT LOG (SUCCESS)
     // When enforcement is active, the allow decision is recorded too — every
     // decision is audited, allow and deny alike (design §12).
-    await updateAuditLogEntry(auditLogId, {
+    await audit.done({
       status: 'success',
       statusCode: googleResponse.status,
       responseBody: googleResponse.data,
@@ -442,12 +424,13 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
     });
 
     // Update audit log with error
-    if (auditLogId) {
-      await updateAuditLogEntry(auditLogId, {
+    if (audit) {
+      await audit.done({
         status: 'failure',
-        statusCode: error.response?.status || 500,
-        error: error.message,
-        responseBody: error.response?.data,
+        // proxyTo* rethrows upstream errors as { status, message, data }.
+        statusCode: error.status || error.response?.status || 500,
+        error: error.message || (error.data ? JSON.stringify(error.data).slice(0, 500) : 'Proxy request failed'),
+        responseBody: error.data ?? error.response?.data,
         duration: Date.now() - startTime
       });
     }
@@ -469,43 +452,6 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
 
 // ===== HELPER FUNCTIONS =====
 
-/**
- * Extract actor information from request
- */
-function extractActor(req: Request): Actor {
-  const user = req.user as any; // Type assertion for API key fields
-
-  // Service API Key
-  if (user?.keyType === 'service') {
-    return {
-      type: 'service',
-      id: user.apiKeyId || 'unknown',
-      name: user.apiKeyName || 'Unknown Service',
-      email: user.serviceEmail || 'service',
-      serviceName: user.serviceName,
-      serviceOwner: user.serviceOwner
-    };
-  }
-
-  // Vendor API Key (requires X-Actor-Name and X-Actor-Email headers)
-  if (user?.keyType === 'vendor') {
-    return {
-      type: 'vendor',
-      id: user.apiKeyId || 'unknown',
-      name: req.headers['x-actor-name'] as string || 'Unknown',
-      email: req.headers['x-actor-email'] as string || 'unknown',
-      vendorName: user.vendorName
-    };
-  }
-
-  // Regular User
-  return {
-    type: 'user',
-    id: user?.userId || 'unknown',
-    name: `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || req.user?.email || 'Unknown User',
-    email: req.user?.email || 'unknown'
-  };
-}
 
 /**
  * Allowed impersonation domains per org, cached briefly.
@@ -767,134 +713,6 @@ async function proxyToGoogle(
       data: error.response?.data
     };
   }
-}
-
-/**
- * Create audit log entry for proxy request
- */
-async function createAuditLogEntry(params: {
-  organizationId?: string;
-  actor: Actor;
-  method: string;
-  path: string;
-  body: any;
-  query: any;
-  /** The user impersonated via X-Impersonate-User, if any (recorded for audit). */
-  impersonatedSubject?: string | null;
-}): Promise<string> {
-  // Determine user_id, actor_id, and actor_type based on actor type
-  let userId = null;
-  let actorId = null;
-  let actorType: 'internal' | 'service' | 'vendor' = 'internal';
-
-  if (params.actor.type === 'user') {
-    // For regular users, set both user_id and actor_id to the user's UUID
-    userId = params.actor.id;
-    actorId = params.actor.id;
-    actorType = 'internal';
-  } else if (params.actor.type === 'service') {
-    actorType = 'service';
-  } else if (params.actor.type === 'vendor') {
-    actorType = 'vendor';
-  }
-
-  const result = await db.query(`
-    INSERT INTO activity_logs (
-      organization_id,
-      user_id,
-      actor_id,
-      action,
-      resource_type,
-      resource_id,
-      description,
-      metadata,
-      ip_address,
-      user_agent,
-      actor_type,
-      api_key_id,
-      api_key_name,
-      vendor_name,
-      vendor_technician_name,
-      vendor_technician_email,
-      ticket_reference,
-      service_name,
-      service_owner,
-      result,
-      created_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
-    RETURNING id
-  `, [
-    params.organizationId,
-    userId,
-    actorId,
-    `google_api.${params.method.toLowerCase()}`,
-    'google_api',
-    params.path,
-    `${params.method} ${params.path} via ${params.actor.type} (${params.actor.name})` +
-      (params.impersonatedSubject ? ` impersonating ${params.impersonatedSubject}` : ''),
-    JSON.stringify({
-      method: params.method,
-      path: params.path,
-      // Stored copies pass through the shared redaction: a password sent to Google is never kept.
-      body: redactSensitiveData(params.body),
-      query: redactSensitiveData(params.query),
-      status: 'in_progress',
-      // Records WHO the proxy was asked to act as (domain-wide delegation `sub`).
-      // Reuses the existing metadata jsonb column — no new table/column.
-      ...(params.impersonatedSubject ? { impersonatedSubject: params.impersonatedSubject } : {})
-    }),
-    null, // IP address (can be extracted from req if needed)
-    null, // User agent
-    actorType,
-    params.actor.apiKeyId || null,
-    params.actor.name || null,
-    params.actor.vendorName || null,
-    params.actor.technicianName || null,
-    params.actor.technicianEmail || null,
-    params.actor.ticketReference || null,
-    params.actor.serviceName || null,
-    params.actor.serviceOwner || null,
-    'success' // Default to success, will be updated on completion
-  ]);
-
-  return result.rows[0].id;
-}
-
-/**
- * Update audit log entry with results
- */
-async function updateAuditLogEntry(
-  auditLogId: string,
-  update: {
-    status: 'success' | 'failure';
-    statusCode: number;
-    responseBody?: any;
-    error?: string;
-    duration: number;
-    /** Relay authorization decision (allow or deny) when enforcement ran. */
-    relayDecision?: RelayAuditRecord;
-  }
-): Promise<void> {
-  await db.query(`
-    UPDATE activity_logs
-    SET
-      metadata = metadata || $1::jsonb,
-      result = $3,
-      created_at = created_at
-    WHERE id = $2
-  `, [
-    JSON.stringify({
-      status: update.status,
-      statusCode: update.statusCode,
-      responseBody: update.responseBody ? JSON.stringify(redactSensitiveData(update.responseBody)).substring(0, 5000) : null, // Limit size
-      error: redactSensitiveData(update.error),
-      durationMs: update.duration,
-      completedAt: new Date().toISOString(),
-      ...(update.relayDecision ? { relayDecision: update.relayDecision } : {})
-    }),
-    auditLogId,
-    update.status // Update the result column with success/failure
-  ]);
 }
 
 /**

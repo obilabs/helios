@@ -23,6 +23,7 @@ import express, { Express } from 'express';
 import request from 'supertest';
 import type { GoogleFixture } from '../testing/google-replay.js';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
+import { auditWritesFor, isAuditWrite } from './helpers/audit-writes.js';
 
 // ---- mocks (registered before the dynamic import of the proxy) ----
 
@@ -119,7 +120,7 @@ function vacationPath(userId: string): string {
 
 function primeDb(): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('INSERT INTO activity_logs')) return { rows: [{ id: 'audit-1' }] };
+    if (isAuditWrite(text)) return { rows: [{ id: 'audit-1' }] };
     if (text.includes('FROM gw_credentials')) {
       return {
         rows: [
@@ -147,23 +148,10 @@ function signedPayload(): any {
   return mockSign.mock.calls.length ? (mockSign.mock.calls[0][0] as any) : null;
 }
 
-/** The metadata JSON recorded on the audit-log INSERT. */
+/** What the row written before the call is sent records (lib/proxy-audit.ts). */
 function auditMetadata(): any {
-  const insert = mockQuery.mock.calls.find(
-    (c) => typeof c[0] === 'string' && (c[0] as string).includes('INSERT INTO activity_logs'),
-  );
-  if (!insert) return null;
-  const params = insert[1] as unknown[];
-  return JSON.parse(params[7] as string); // $8 metadata
-}
-
-/** The description recorded on the audit-log INSERT. */
-function auditDescription(): string {
-  const insert = mockQuery.mock.calls.find(
-    (c) => typeof c[0] === 'string' && (c[0] as string).includes('INSERT INTO activity_logs'),
-  );
-  const params = insert![1] as unknown[];
-  return params[6] as string; // $7 description
+  const row = auditWritesFor(mockQuery.mock.calls, /\.requested$/)[0];
+  return row ? { ...row.after, impersonatedSubject: row.after?.impersonated_subject } : null;
 }
 
 beforeEach(() => {
@@ -295,7 +283,7 @@ describe('cross-domain impersonation guard', () => {
 });
 
 describe('audit records the impersonated subject', () => {
-  it('writes impersonatedSubject into the audit metadata and description on success', async () => {
+  it('writes the impersonated subject into the audit row on success', async () => {
     useGoogleReplay(vacationFixture(TARGET_USER) as any);
 
     await request(buildApp())
@@ -304,7 +292,6 @@ describe('audit records the impersonated subject', () => {
       .expect(200);
 
     expect(auditMetadata()?.impersonatedSubject).toBe(TARGET_USER);
-    expect(auditDescription()).toContain(`impersonating ${TARGET_USER}`);
   });
 
   it('records the subject even when the request is rejected cross-domain', async () => {
@@ -355,8 +342,8 @@ describe('audit never keeps a password sent through the proxy', () => {
 
     expect(auditMetadata()?.body?.password).toBe('[REDACTED]');
     expect(auditMetadata()?.body?.primaryEmail).toBe(TARGET_USER);
-    const writes = mockQuery.mock.calls.filter((c) => /activity_logs/.test(String(c[0])));
-    expect(writes.length).toBeGreaterThan(1); // the insert and the completion update
+    const writes = mockQuery.mock.calls.filter((c) => isAuditWrite(c[0]));
+    expect(writes.length).toBeGreaterThan(1); // the request row and the outcome row
     expect(JSON.stringify(writes)).not.toContain(SECRET);
   });
 });

@@ -68,34 +68,6 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
 COMMENT ON EXTENSION "uuid-ossp" IS 'generate universally unique identifiers (UUIDs)';
 
 --
--- Name: calculate_audit_hash(uuid, timestamp with time zone, character varying, character varying, character varying, uuid, character varying); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.calculate_audit_hash(p_id uuid, p_timestamp timestamp with time zone, p_actor_type character varying, p_action character varying, p_outcome character varying, p_organization_id uuid, p_previous_hash character varying) RETURNS character varying
-    LANGUAGE plpgsql IMMUTABLE
-    AS $$
-DECLARE
-  v_data TEXT;
-BEGIN
-  v_data := COALESCE(p_id::TEXT, '') || '|' ||
-            COALESCE(p_timestamp::TEXT, '') || '|' ||
-            COALESCE(p_actor_type, '') || '|' ||
-            COALESCE(p_action, '') || '|' ||
-            COALESCE(p_outcome, '') || '|' ||
-            COALESCE(p_organization_id::TEXT, '') || '|' ||
-            COALESCE(p_previous_hash, 'GENESIS');
-
-  RETURN encode(sha256(v_data::bytea), 'hex');
-END;
-$$;
-
---
--- Name: FUNCTION calculate_audit_hash(p_id uuid, p_timestamp timestamp with time zone, p_actor_type character varying, p_action character varying, p_outcome character varying, p_organization_id uuid, p_previous_hash character varying); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.calculate_audit_hash(p_id uuid, p_timestamp timestamp with time zone, p_actor_type character varying, p_action character varying, p_outcome character varying, p_organization_id uuid, p_previous_hash character varying) IS 'Canonical v1 (migration 066) record hash: seven fields joined with "|". Superseded by security_audit_canonical_payload_v2 for new rows; retained as the only definition of v1 so pre-101 rows stay checkable. Do not use for new writes.';
-
---
 -- Name: calculate_profile_completeness(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -398,6 +370,178 @@ BEGIN
 END $$;
 
 --
+-- Name: helios_audit_actor_erased(public.audit_logs); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_actor_erased(r public.audit_logs) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM helios_erased_people e
+     WHERE (r.actor_type = 'account' AND r.actor_id IS NOT NULL AND r.actor_id = e.account_id)
+        OR (r.actor_type = 'provider' AND e.email_hash IS NOT NULL AND r.actor_email IS NOT NULL
+            AND helios_erased_email_hash(e.email_salt, r.actor_email) = e.email_hash)
+  );
+$$;
+
+--
+-- Name: helios_audit_mentions_erased(public.audit_logs); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_mentions_erased(r public.audit_logs) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM helios_erased_people)
+     AND (helios_audit_actor_erased(r) OR EXISTS (
+       SELECT 1
+         FROM helios_erased_people e,
+              LATERAL (SELECT concat_ws(' ', r.target_id, r.target_name, r.actor_email,
+                                        r.changes_before::text, r.changes_after::text) AS t) s
+        WHERE (r.organization_id IS NULL OR e.organization_id = r.organization_id)
+          AND (position(e.person_id::text IN s.t) > 0
+               OR (e.account_id IS NOT NULL AND position(e.account_id::text IN s.t) > 0)
+               OR (e.email_hash IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM regexp_matches(s.t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', 'g') AS m
+                      WHERE helios_erased_email_hash(e.email_salt, m[1]) = e.email_hash)))
+     ));
+$$;
+
+--
+-- Name: helios_audit_review(uuid, uuid, uuid, boolean, boolean, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_review(p_audit_log_id uuid, p_organization_id uuid, p_by uuid, p_flagged boolean, p_reviewed boolean, p_note text) RETURNS TABLE(state_before jsonb, state_after jsonb)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  e        audit_logs%ROWTYPE;
+  v_person uuid;
+  prev     helios_audit_review_state%ROWTYPE;
+  v_flag   boolean;
+  v_at     timestamptz;
+  v_by     uuid;
+  v_note   text;
+BEGIN
+  SELECT * INTO e FROM audit_logs WHERE id = p_audit_log_id AND organization_id = p_organization_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  SELECT person_id INTO v_person FROM accounts WHERE id = p_by;
+  IF (e.actor_type = 'account' AND e.actor_id = p_by)
+     OR e.target_id = p_by::text OR (v_person IS NOT NULL AND e.target_id = v_person::text) THEN
+    RAISE EXCEPTION 'helios_audit_review: nobody reviews an entry about themselves'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  SELECT * INTO prev FROM helios_audit_review_state WHERE audit_log_id = p_audit_log_id;
+  v_flag := COALESCE(p_flagged, prev.flagged, false);
+  v_note := CASE WHEN p_note IS NULL THEN prev.note ELSE NULLIF(btrim(p_note), '') END;
+  IF p_reviewed IS TRUE THEN
+    v_at := COALESCE(prev.reviewed_at, now());
+    v_by := COALESCE(prev.reviewed_by, p_by);
+  ELSIF p_reviewed IS FALSE THEN
+    v_at := NULL; v_by := NULL;
+  ELSE
+    v_at := prev.reviewed_at; v_by := prev.reviewed_by;
+  END IF;
+
+  INSERT INTO helios_audit_reviews (audit_log_id, organization_id, flagged, reviewed_at, reviewed_by, note, recorded_by)
+  VALUES (p_audit_log_id, p_organization_id, v_flag, v_at, v_by, v_note, p_by);
+
+  state_before := jsonb_build_object('flagged', COALESCE(prev.flagged, false),
+                                     'reviewed', prev.reviewed_at IS NOT NULL,
+                                     'reviewed_by', prev.reviewed_by, 'note', prev.note);
+  state_after := jsonb_build_object('flagged', v_flag, 'reviewed', v_at IS NOT NULL,
+                                    'reviewed_by', v_by, 'note', v_note);
+  RETURN NEXT;
+END $$;
+
+--
+-- Name: helios_audit_reviews_append_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_reviews_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'helios_audit_reviews is append-only: a change of review is a new row'
+    USING ERRCODE = 'integrity_constraint_violation';
+END $$;
+
+--
+-- Name: helios_audit_write(uuid, text, uuid, text, text, text, text, text, text, text, jsonb, jsonb, text, jsonb, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_audit_write(p_organization_id uuid, p_actor_type text, p_actor_id uuid, p_actor_email text, p_actor_ip text, p_action text, p_action_category text, p_target_type text, p_target_id text, p_target_name text, p_changes_before jsonb, p_changes_after jsonb, p_outcome text, p_context jsonb DEFAULT '{}'::jsonb, p_flagged boolean DEFAULT false) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_org     uuid := p_organization_id;
+  v_type    text := p_actor_type;
+  v_id      uuid := p_actor_id;
+  v_email   text := NULLIF(btrim(p_actor_email), '');
+  v_account_email text;
+  v_ip      inet;
+  v_context jsonb;
+  v_before  jsonb := p_changes_before;
+  v_after   jsonb := p_changes_after;
+  v_row     uuid;
+BEGIN
+  IF v_type NOT IN ('account', 'api_key', 'provider', 'system') THEN
+    RAISE EXCEPTION 'helios_audit_write: unknown actor type %', v_type USING ERRCODE = 'check_violation';
+  END IF;
+  IF v_org IS NULL AND (SELECT count(*) FROM organizations) = 1 THEN
+    SELECT id INTO v_org FROM organizations;
+  END IF;
+  IF v_type = 'account' THEN
+    -- SELECT INTO clears its targets when no row is found, so the account's
+    -- address goes into its own variable.
+    SELECT a.id, a.email INTO v_id, v_account_email FROM accounts a WHERE a.id = p_actor_id;
+    v_email := COALESCE(v_email, v_account_email);
+    IF v_id IS NULL AND v_email IS NULL THEN v_type := 'system'; END IF;
+  ELSIF v_type = 'api_key' THEN
+    v_email := NULL;
+  ELSIF v_type = 'system' THEN
+    v_id := NULL;
+    v_email := NULL;
+  END IF;
+
+  BEGIN
+    v_ip := NULLIF(btrim(p_actor_ip), '')::inet;
+  EXCEPTION WHEN others THEN
+    v_ip := NULL;
+  END;
+
+  -- _audit is written here only, from p_context.
+  IF jsonb_typeof(v_before) = 'object' THEN v_before := v_before - '_audit'; END IF;
+  IF jsonb_typeof(v_after) = 'object' THEN v_after := v_after - '_audit'; END IF;
+
+  SELECT jsonb_object_agg(key, value) INTO v_context
+    FROM jsonb_each(COALESCE(p_context, '{}'::jsonb))
+   WHERE value IS NOT NULL AND value <> 'null'::jsonb AND value <> '""'::jsonb;
+  IF v_context IS NOT NULL THEN
+    v_after := CASE WHEN jsonb_typeof(v_after) = 'object' THEN v_after
+                    WHEN v_after IS NULL THEN '{}'::jsonb
+                    ELSE jsonb_build_object('value', v_after) END
+               || jsonb_build_object('_audit', v_context);
+  END IF;
+
+  INSERT INTO audit_logs (organization_id, actor_type, actor_id, actor_email, actor_ip,
+                          action, action_category, target_type, target_id, target_name,
+                          changes_before, changes_after, outcome, record_hash, chain_seq)
+  VALUES (v_org, v_type, v_id, v_email, v_ip,
+          p_action, p_action_category, p_target_type, p_target_id, left(p_target_name, 500),
+          v_before, v_after, COALESCE(p_outcome, 'success'), '', 0)
+  RETURNING id INTO v_row;
+
+  IF p_flagged THEN
+    INSERT INTO helios_audit_reviews (audit_log_id, organization_id, flagged)
+    VALUES (v_row, v_org, true);
+  END IF;
+  RETURN v_row;
+END $$;
+
+--
 -- Name: helios_delete_group(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -505,11 +649,16 @@ CREATE FUNCTION public.helios_erase_person(p_person_id uuid, p_erased_by uuid) R
     AS $$
 DECLARE
   v_email text;
+  v_org   uuid;
+  v_salt  text := gen_random_uuid()::text;
 BEGIN
-  SELECT lower(email) INTO v_email FROM people WHERE id = p_person_id;
+  SELECT lower(email), organization_id INTO v_email, v_org FROM people WHERE id = p_person_id;
   IF NOT EXISTS (SELECT 1 FROM people WHERE id = p_person_id AND deleted_at IS NOT NULL AND erased_at IS NULL) THEN
     RAISE EXCEPTION 'helios_erase_person: delete the person before erasing them' USING ERRCODE = 'check_violation';
   END IF;
+  INSERT INTO helios_erased_people (person_id, organization_id, account_id, email_salt, email_hash)
+  VALUES (p_person_id, v_org, (SELECT id FROM accounts WHERE person_id = p_person_id), v_salt,
+          CASE WHEN v_email IS NULL THEN NULL ELSE helios_erased_email_hash(v_salt, v_email) END);
   DELETE FROM user_fun_facts WHERE user_id = p_person_id;
   DELETE FROM user_interests WHERE user_id = p_person_id;
   DELETE FROM user_expertise_topics WHERE user_id = p_person_id;
@@ -538,6 +687,16 @@ BEGIN
   END IF;
   RETURN erase_person(p_person_id, p_erased_by);
 END $$;
+
+--
+-- Name: helios_erased_email_hash(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_erased_email_hash(p_salt text, p_email text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT encode(sha256(convert_to(p_salt || lower(btrim(p_email)), 'UTF8')), 'hex');
+$$;
 
 --
 -- Name: helios_evaluate_group(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -602,35 +761,22 @@ CREATE FUNCTION public.helios_group_audit(p_org uuid, p_actor uuid, p_action tex
     LANGUAGE plpgsql
     AS $$
 DECLARE
-  v_email text;
-  v_ip    inet;
+  v_type text := COALESCE(p_context ->> 'actor_type', 'account');
+  v_id   uuid;
 BEGIN
-  IF p_actor IS NOT NULL THEN
-    SELECT email INTO v_email FROM accounts WHERE id = p_actor;
+  IF v_type IN ('api_key', 'provider') THEN
+    v_id := NULLIF(p_context ->> 'actor_id', '')::uuid;
+  ELSE
+    v_type := CASE WHEN p_actor IS NULL THEN 'system' ELSE 'account' END;
+    v_id := p_actor;
   END IF;
-  BEGIN
-    v_ip := NULLIF(p_context ->> 'actor_ip', '')::inet;
-  EXCEPTION WHEN others THEN
-    v_ip := NULL;
-  END;
-  INSERT INTO security_audit_logs (
-    actor_id, actor_type, actor_email, actor_ip, actor_user_agent,
-    action, action_category, target_type, target_id, target_identifier,
-    organization_id, request_id, outcome, changes_before, changes_after)
-  VALUES (
-    p_actor,
-    COALESCE(p_context ->> 'actor_type', CASE WHEN p_actor IS NULL THEN 'system' ELSE 'user' END),
-    COALESCE(v_email, p_context ->> 'actor_email'),
-    v_ip,
-    p_context ->> 'actor_user_agent',
-    p_action,
-    COALESCE(p_context ->> 'category', 'admin'),
-    'group', p_group, left(p_identifier, 255),
-    p_org, left(p_context ->> 'request_id', 64), 'success',
-    p_before,
-    CASE WHEN p_context ? 'reason'
-         THEN COALESCE(p_after, '{}'::jsonb) || jsonb_build_object('reason', left(p_context ->> 'reason', 255))
-         ELSE p_after END);
+  PERFORM helios_audit_write(
+    p_org, v_type, v_id, p_context ->> 'actor_email', p_context ->> 'actor_ip',
+    p_action, COALESCE(p_context ->> 'category', 'admin'), 'group', p_group::text, left(p_identifier, 255),
+    p_before, p_after, 'success',
+    jsonb_build_object('request_id', left(p_context ->> 'request_id', 64),
+                       'user_agent', p_context ->> 'actor_user_agent',
+                       'reason', left(p_context ->> 'reason', 255)));
 END $$;
 
 --
@@ -1175,30 +1321,6 @@ END;
 $$;
 
 --
--- Name: log_activity(uuid, character varying, uuid, uuid, character varying, character varying, text, jsonb, inet, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.log_activity(p_organization_id uuid, p_action character varying, p_user_id uuid DEFAULT NULL::uuid, p_actor_id uuid DEFAULT NULL::uuid, p_resource_type character varying DEFAULT NULL::character varying, p_resource_id character varying DEFAULT NULL::character varying, p_description text DEFAULT NULL::text, p_metadata jsonb DEFAULT '{}'::jsonb, p_ip_address inet DEFAULT NULL::inet, p_user_agent text DEFAULT NULL::text) RETURNS uuid
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_log_id UUID;
-BEGIN
-    INSERT INTO activity_logs (
-        organization_id, user_id, actor_id, action,
-        resource_type, resource_id, description,
-        metadata, ip_address, user_agent
-    ) VALUES (
-        p_organization_id, p_user_id, p_actor_id, p_action,
-        p_resource_type, p_resource_id, p_description,
-        p_metadata, p_ip_address, p_user_agent
-    ) RETURNING id INTO v_log_id;
-
-    RETURN v_log_id;
-END;
-$$;
-
---
 -- Name: platform_accounts_follow(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1265,310 +1387,6 @@ BEGIN
        FROM accounts a WHERE a.person_id = NEW.person_id;
   END IF;
   RETURN NEW;
-END $$;
-
---
--- Name: security_audit_logs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.security_audit_logs (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    "timestamp" timestamp with time zone DEFAULT now() NOT NULL,
-    actor_id uuid,
-    actor_type character varying(20) NOT NULL,
-    actor_email character varying(255),
-    actor_ip inet,
-    actor_user_agent text,
-    action character varying(100) NOT NULL,
-    action_category character varying(50) NOT NULL,
-    target_type character varying(50),
-    target_id uuid,
-    target_identifier character varying(255),
-    session_id uuid,
-    organization_id uuid,
-    request_id character varying(64),
-    ticket_reference character varying(100),
-    outcome character varying(20) NOT NULL,
-    error_code character varying(50),
-    error_message text,
-    changes_before jsonb,
-    changes_after jsonb,
-    risk_score smallint,
-    flagged boolean DEFAULT false,
-    reviewed_at timestamp with time zone,
-    reviewed_by uuid,
-    previous_hash character varying(64),
-    record_hash character varying(64) NOT NULL,
-    chain_seq bigint NOT NULL,
-    hash_version smallint DEFAULT 3 NOT NULL,
-    CONSTRAINT security_audit_logs_hash_version_known CHECK ((hash_version = ANY (ARRAY[1, 2, 3]))),
-    CONSTRAINT valid_action_category CHECK (((action_category)::text = ANY (ARRAY[('auth'::character varying)::text, ('admin'::character varying)::text, ('data'::character varying)::text, ('security'::character varying)::text, ('api'::character varying)::text, ('sync'::character varying)::text]))),
-    CONSTRAINT valid_actor_type CHECK (((actor_type)::text = ANY (ARRAY[('user'::character varying)::text, ('service'::character varying)::text, ('mtp'::character varying)::text, ('system'::character varying)::text, ('anonymous'::character varying)::text]))),
-    CONSTRAINT valid_outcome CHECK (((outcome)::text = ANY (ARRAY[('success'::character varying)::text, ('failure'::character varying)::text, ('partial'::character varying)::text, ('blocked'::character varying)::text])))
-);
-
---
--- Name: TABLE security_audit_logs; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.security_audit_logs IS 'APPEND-ONLY, hash-chained security audit trail. UPDATE / DELETE / TRUNCATE are rejected by trigger and revoked at the table ACL. Verify with SELECT * FROM verify_security_audit_chain(). See migration 101 and docs/features/AUDIT-LOG-INTEGRITY.md.';
-
---
--- Name: COLUMN security_audit_logs.organization_id; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.security_audit_logs.organization_id IS 'NULL is legitimate: pre-setup events and failed logins for unknown addresses have no organization. Do not restore NOT NULL.';
-
---
--- Name: COLUMN security_audit_logs.chain_seq; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.security_audit_logs.chain_seq IS 'Total append order. Assigned by the insert trigger under an advisory lock so it agrees with the hash links. Gaps are expected (rolled-back appends) and harmless.';
-
---
--- Name: COLUMN security_audit_logs.hash_version; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.security_audit_logs.hash_version IS '1 = the seven-field hash from migration 066 (kept, verified separately, never rewritten). 2 = canonical payload v2 from migration 101, hashed through a text-to-bytea cast (kept, still verified as v2). 3 = the same 26 fields hashed over the payload''s UTF-8 bytes (migration 105); all new rows.';
-
---
--- Name: security_audit_canonical_payload_v2(public.security_audit_logs); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_canonical_payload_v2(r public.security_audit_logs) RETURNS text
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT 'helios.security_audit_logs.v2|26|'
-      || security_audit_hash_field(r.id::text)
-      || security_audit_hash_field(
-           to_char(r."timestamp" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-      || security_audit_hash_field(r.actor_id::text)
-      || security_audit_hash_field(r.actor_type)
-      || security_audit_hash_field(r.actor_email)
-      || security_audit_hash_field(r.actor_ip::text)
-      || security_audit_hash_field(r.actor_user_agent)
-      || security_audit_hash_field(r.action)
-      || security_audit_hash_field(r.action_category)
-      || security_audit_hash_field(r.target_type)
-      || security_audit_hash_field(r.target_id::text)
-      || security_audit_hash_field(r.target_identifier)
-      || security_audit_hash_field(r.session_id::text)
-      || security_audit_hash_field(r.organization_id::text)
-      || security_audit_hash_field(r.request_id)
-      || security_audit_hash_field(r.ticket_reference)
-      || security_audit_hash_field(r.outcome)
-      || security_audit_hash_field(r.error_code)
-      || security_audit_hash_field(r.error_message)
-      || security_audit_hash_field(r.changes_before::text)
-      || security_audit_hash_field(r.changes_after::text)
-      || security_audit_hash_field(r.risk_score::text)
-      || security_audit_hash_field(r.flagged::text)
-      || security_audit_hash_field(
-           to_char(r.reviewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-      || security_audit_hash_field(r.reviewed_by::text)
-      || security_audit_hash_field(r.previous_hash);
-$$;
-
---
--- Name: FUNCTION security_audit_canonical_payload_v2(r public.security_audit_logs); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.security_audit_canonical_payload_v2(r public.security_audit_logs) IS 'Canonical, unambiguous serialisation of a security_audit_logs row: 26 length-prefixed fields (all 25 content columns plus previous_hash). Field list in the header of migration 101. Never edit in place — add a v3.';
-
---
--- Name: security_audit_canonical_payload_v3(public.security_audit_logs); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_canonical_payload_v3(r public.security_audit_logs) RETURNS text
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT 'helios.security_audit_logs.v3|26|'
-      || security_audit_hash_field(r.id::text)
-      || security_audit_hash_field(
-           to_char(r."timestamp" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-      || security_audit_hash_field(r.actor_id::text)
-      || security_audit_hash_field(r.actor_type)
-      || security_audit_hash_field(r.actor_email)
-      || security_audit_hash_field(r.actor_ip::text)
-      || security_audit_hash_field(r.actor_user_agent)
-      || security_audit_hash_field(r.action)
-      || security_audit_hash_field(r.action_category)
-      || security_audit_hash_field(r.target_type)
-      || security_audit_hash_field(r.target_id::text)
-      || security_audit_hash_field(r.target_identifier)
-      || security_audit_hash_field(r.session_id::text)
-      || security_audit_hash_field(r.organization_id::text)
-      || security_audit_hash_field(r.request_id)
-      || security_audit_hash_field(r.ticket_reference)
-      || security_audit_hash_field(r.outcome)
-      || security_audit_hash_field(r.error_code)
-      || security_audit_hash_field(r.error_message)
-      || security_audit_hash_field(r.changes_before::text)
-      || security_audit_hash_field(r.changes_after::text)
-      || security_audit_hash_field(r.risk_score::text)
-      || security_audit_hash_field(r.flagged::text)
-      || security_audit_hash_field(
-           to_char(r.reviewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-      || security_audit_hash_field(r.reviewed_by::text)
-      || security_audit_hash_field(r.previous_hash);
-$$;
-
---
--- Name: FUNCTION security_audit_canonical_payload_v3(r public.security_audit_logs); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.security_audit_canonical_payload_v3(r public.security_audit_logs) IS 'Canonical serialisation of a security_audit_logs row, version 3: the same 26 length-prefixed fields as v2 under its own version tag. Field list in the header of migration 101. Never edit in place — add a v4.';
-
---
--- Name: security_audit_chain_before_insert(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_chain_before_insert() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-  v_previous_hash varchar(64);
-BEGIN
-  -- Same lock and same head read as migration 101; only the version changes.
-  PERFORM pg_advisory_xact_lock(7741101);
-
-  SELECT record_hash INTO v_previous_hash
-    FROM security_audit_logs
-   ORDER BY chain_seq DESC
-   LIMIT 1;
-
-  NEW.chain_seq     := nextval('security_audit_logs_chain_seq');
-  NEW.hash_version  := 3;
-  NEW.previous_hash := v_previous_hash;
-  NEW.record_hash   := security_audit_record_hash_v3(NEW);
-
-  RETURN NEW;
-END $$;
-
---
--- Name: security_audit_hash_field(text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_hash_field(p_value text) RETURNS text
-    LANGUAGE sql IMMUTABLE PARALLEL SAFE
-    AS $$
-  SELECT CASE
-           WHEN p_value IS NULL THEN '-1:'
-           ELSE octet_length(p_value)::text || ':' || p_value
-         END;
-$$;
-
---
--- Name: FUNCTION security_audit_hash_field(p_value text); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.security_audit_hash_field(p_value text) IS 'Length-prefixed encoding of one audit field, so free text cannot shift bytes across a field boundary. NULL is -1:, the empty string is 0:.';
-
---
--- Name: security_audit_record_hash(public.security_audit_logs); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_record_hash(r public.security_audit_logs) RETURNS character varying
-    LANGUAGE sql STABLE
-    AS $$
-  SELECT CASE r.hash_version
-           WHEN 3 THEN security_audit_record_hash_v3(r)
-           WHEN 2 THEN security_audit_record_hash_v2(r)
-           WHEN 1 THEN security_audit_record_hash_v1(r)
-         END;
-$$;
-
---
--- Name: FUNCTION security_audit_record_hash(r public.security_audit_logs); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.security_audit_record_hash(r public.security_audit_logs) IS 'Recomputes a row''s record_hash with the function for its own hash_version. NULL for a version nothing verifies (the CHECK constraint refuses those).';
-
---
--- Name: security_audit_record_hash_v1(public.security_audit_logs); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_record_hash_v1(r public.security_audit_logs) RETURNS character varying
-    LANGUAGE sql STABLE
-    AS $$
-  SELECT calculate_audit_hash(
-           r.id, r."timestamp", r.actor_type, r.action,
-           r.outcome, r.organization_id, r.previous_hash);
-$$;
-
---
--- Name: FUNCTION security_audit_record_hash_v1(r public.security_audit_logs); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.security_audit_record_hash_v1(r public.security_audit_logs) IS 'Recomputes a pre-101 (v1) record_hash via calculate_audit_hash(). STABLE, not IMMUTABLE: v1 casts timestamptz to text, so the result depends on the session TimeZone and DateStyle. That dependence is why v2 exists and why a v1 mismatch is reported apart from ok.';
-
---
--- Name: security_audit_record_hash_v2(public.security_audit_logs); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_record_hash_v2(r public.security_audit_logs) RETURNS character varying
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT encode(sha256(security_audit_canonical_payload_v2(r)::bytea), 'hex');
-$$;
-
---
--- Name: FUNCTION security_audit_record_hash_v2(r public.security_audit_logs); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.security_audit_record_hash_v2(r public.security_audit_logs) IS 'Record hash for hash_version 2 rows (migration 101). Superseded by security_audit_record_hash_v3 for new rows; retained as the only definition of v2 so existing rows stay checkable. Do not use for new writes.';
-
---
--- Name: security_audit_record_hash_v3(public.security_audit_logs); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_record_hash_v3(r public.security_audit_logs) RETURNS character varying
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT encode(sha256(convert_to(security_audit_canonical_payload_v3(r), 'UTF8')), 'hex');
-$$;
-
---
--- Name: FUNCTION security_audit_record_hash_v3(r public.security_audit_logs); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.security_audit_record_hash_v3(r public.security_audit_logs) IS 'sha256 over the UTF-8 bytes of canonical payload v3. convert_to encodes the text as it is; the v2 function cast text to bytea, which parses backslash escapes instead.';
-
---
--- Name: security_audit_reject_mutation(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_reject_mutation() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  IF TG_OP = 'DELETE' THEN
-    RAISE EXCEPTION
-      'security_audit_logs is append-only: DELETE rejected (id=%, chain_seq=%)', OLD.id, OLD.chain_seq
-      USING ERRCODE = 'integrity_constraint_violation',
-            DETAIL  = 'Audit history is immutable and hash-chained; removing this row would break the chain for every row after it.',
-            HINT    = 'Nothing in Helios may delete audit rows. Record the correction as a NEW audit event.';
-  END IF;
-
-  RAISE EXCEPTION
-    'security_audit_logs is append-only: UPDATE rejected (id=%, chain_seq=%)', OLD.id, OLD.chain_seq
-    USING ERRCODE = 'integrity_constraint_violation',
-          DETAIL  = 'Audit history is immutable and hash-chained; editing this row would invalidate its record_hash.',
-          HINT    = 'Nothing in Helios may edit audit rows — including the flagged / reviewed_at / reviewed_by columns. Record the review as a NEW audit event.';
-END $$;
-
---
--- Name: security_audit_reject_truncate(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.security_audit_reject_truncate() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  RAISE EXCEPTION 'security_audit_logs is append-only: TRUNCATE rejected'
-    USING ERRCODE = 'integrity_constraint_violation',
-          DETAIL  = 'Audit history is immutable and hash-chained; TRUNCATE would destroy the whole chain at once.',
-          HINT    = 'There is no supported way to clear the audit trail.';
 END $$;
 
 --
@@ -1824,189 +1642,6 @@ END;
 $$;
 
 --
--- Name: verify_security_audit_chain(bigint, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.verify_security_audit_chain(p_from_seq bigint DEFAULT NULL::bigint, p_legacy_timezone text DEFAULT NULL::text) RETURNS TABLE(ok boolean, checked_v2_rows bigint, v2_start_seq bigint, v2_end_seq bigint, first_break_id uuid, first_break_seq bigint, first_break_at timestamp with time zone, first_break_reason text, legacy_v1_rows bigint, legacy_v1_verified bigint, legacy_v1_unverified bigint, legacy_v1_first_issue_id uuid, legacy_v1_first_issue_reason text)
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-  r                 security_audit_logs;
-  v_expected        varchar(64);
-  v_recomputed      varchar(64);
-  v_checked         bigint := 0;
-  v_start           bigint;
-  v_end             bigint;
-  v_break_id        uuid;
-  v_break_seq       bigint;
-  v_break_at        timestamptz;
-  v_break_reason    text;
-  v_legacy          bigint := 0;
-  v_legacy_ok       bigint := 0;
-  v_legacy_bad      bigint := 0;
-  v_legacy_id       uuid;
-  v_legacy_reason   text;
-  v_prev_tz         text;
-BEGIN
-  -- ---- v1 segment: informational, reported apart from ok (unchanged) ------
-  IF p_legacy_timezone IS NOT NULL THEN
-    v_prev_tz := current_setting('TimeZone');
-    PERFORM set_config('TimeZone', p_legacy_timezone, true);
-  END IF;
-
-  v_expected := NULL;
-  FOR r IN
-    SELECT * FROM security_audit_logs
-     WHERE hash_version = 1
-     ORDER BY chain_seq
-  LOOP
-    v_legacy := v_legacy + 1;
-
-    IF r.previous_hash IS DISTINCT FROM v_expected THEN
-      v_legacy_bad := v_legacy_bad + 1;
-      IF v_legacy_id IS NULL THEN
-        v_legacy_id := r.id;
-        IF EXISTS (SELECT 1 FROM security_audit_logs p
-                    WHERE p.hash_version = 1 AND p.record_hash = r.previous_hash) THEN
-          v_legacy_reason := format(
-            'legacy_v1_fork: previous_hash=%s is a row that is present but is not this row''s predecessor in chain order. Migration 066 chose the predecessor without a lock, so concurrent or batched appends fork the chain legitimately — not proof of tampering.',
-            r.previous_hash);
-        ELSE
-          v_legacy_reason := format(
-            'legacy_v1_orphan_link: previous_hash=%s matches no row in v1 history (expected %s), so a row before this one is missing.',
-            COALESCE(r.previous_hash, '<none>'), COALESCE(v_expected, '<none>'));
-        END IF;
-      END IF;
-    ELSIF security_audit_record_hash_v1(r) IS DISTINCT FROM r.record_hash THEN
-      v_legacy_bad := v_legacy_bad + 1;
-      IF v_legacy_id IS NULL THEN
-        v_legacy_id := r.id;
-        v_legacy_reason := format(
-          'legacy_v1_record_hash_mismatch: stored=%s recomputed=%s. Migration 066 hashed timestamptz::text, so a TimeZone/DateStyle different from the writing session also produces this — pass p_legacy_timezone before reading it as tampering.',
-          r.record_hash, security_audit_record_hash_v1(r));
-      END IF;
-    ELSE
-      v_legacy_ok := v_legacy_ok + 1;
-    END IF;
-
-    v_expected := r.record_hash;
-  END LOOP;
-
-  IF p_legacy_timezone IS NOT NULL THEN
-    PERFORM set_config('TimeZone', v_prev_tz, true);
-  END IF;
-
-  -- ---- chained segment (hash_version >= 2): this is what ok means ---------
-  --
-  -- Seeded with the last v1 record_hash (or NULL when there is none), so a
-  -- removed newest-v1 row is caught at the first chained row. v2 and v3 rows
-  -- are one sequence here: the first v3 row's previous_hash is the last v2
-  -- row's record_hash.
-  IF p_from_seq IS NOT NULL THEN
-    SELECT previous_hash INTO v_expected
-      FROM security_audit_logs
-     WHERE hash_version >= 2 AND chain_seq >= p_from_seq
-     ORDER BY chain_seq
-     LIMIT 1;
-  END IF;
-
-  FOR r IN
-    SELECT * FROM security_audit_logs
-     WHERE hash_version >= 2
-       AND (p_from_seq IS NULL OR chain_seq >= p_from_seq)
-     ORDER BY chain_seq
-  LOOP
-    IF v_start IS NULL THEN
-      v_start := r.chain_seq;
-    END IF;
-    v_end     := r.chain_seq;
-    v_checked := v_checked + 1;
-
-    -- (a) The link. Catches a DELETED row.
-    IF r.previous_hash IS DISTINCT FROM v_expected THEN
-      v_break_id     := r.id;
-      v_break_seq    := r.chain_seq;
-      v_break_at     := r."timestamp";
-      v_break_reason := format(
-        'chain_link_mismatch: row previous_hash=%s but predecessor record_hash=%s (a row before this one was removed or altered)',
-        COALESCE(r.previous_hash, '<genesis>'), COALESCE(v_expected, '<genesis>'));
-      EXIT;
-    END IF;
-
-    -- (b) The content, with the function for this row's own version. A v2 row
-    --     edited into something the v2 cast cannot parse raises instead of
-    --     returning a hash; that is a content break, not a verifier failure.
-    BEGIN
-      v_recomputed := security_audit_record_hash(r);
-    EXCEPTION WHEN OTHERS THEN
-      v_recomputed := NULL;
-    END;
-
-    IF v_recomputed IS DISTINCT FROM r.record_hash THEN
-      v_break_id     := r.id;
-      v_break_seq    := r.chain_seq;
-      v_break_at     := r."timestamp";
-      v_break_reason := format(
-        'record_hash_mismatch: stored=%s recomputed=%s (this row''s contents were altered)',
-        r.record_hash, COALESCE(v_recomputed, '<not computable>'));
-      EXIT;
-    END IF;
-
-    v_expected := r.record_hash;
-  END LOOP;
-
-  RETURN QUERY SELECT
-    v_break_reason IS NULL,
-    v_checked,
-    v_start,
-    v_end,
-    v_break_id,
-    v_break_seq,
-    v_break_at,
-    v_break_reason,
-    v_legacy,
-    v_legacy_ok,
-    v_legacy_bad,
-    v_legacy_id,
-    v_legacy_reason;
-END $$;
-
---
--- Name: FUNCTION verify_security_audit_chain(p_from_seq bigint, p_legacy_timezone text); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.verify_security_audit_chain(p_from_seq bigint, p_legacy_timezone text) IS 'Walks the security_audit_logs hash chain in chain_seq order. ok covers every row with hash_version >= 2 (migrations 101 and 105), each recomputed with its own version''s function, plus the link back into v1 history; it names the FIRST break with its row id and reason (chain_link_mismatch | record_hash_mismatch). The checked_v2_rows / v2_start_seq / v2_end_seq columns keep their names from 101 and describe that whole chained segment. Pre-101 v1 rows are reported in the legacy_v1_* columns only. Pass p_from_seq to verify a suffix from a known-good point, p_legacy_timezone to reproduce the TimeZone v1 rows were written under.';
-
---
--- Name: activity_logs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.activity_logs (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    user_id uuid,
-    actor_id uuid,
-    action character varying(100) NOT NULL,
-    resource_type character varying(50),
-    resource_id character varying(255),
-    description text,
-    metadata jsonb DEFAULT '{}'::jsonb,
-    ip_address inet,
-    user_agent text,
-    created_at timestamp with time zone DEFAULT now(),
-    actor_type character varying(20) DEFAULT 'internal'::character varying,
-    api_key_id uuid,
-    api_key_name character varying(255),
-    vendor_name character varying(255),
-    vendor_technician_name character varying(255),
-    vendor_technician_email character varying(255),
-    ticket_reference character varying(255),
-    service_name character varying(255),
-    service_owner character varying(255),
-    result character varying(20) DEFAULT 'success'::character varying
-);
-
---
 -- Name: ai_chat_history; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2168,67 +1803,6 @@ CREATE TABLE public.app_access_pull_state (
 COMMENT ON TABLE public.app_access_pull_state IS 'When Helios last read Google''s app access events and how far back the stored copy reaches.';
 
 --
--- Name: audit_logs_unified; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.audit_logs_unified AS
- SELECT activity_logs.id,
-    activity_logs.organization_id,
-    activity_logs.user_id,
-    activity_logs.actor_id,
-    activity_logs.action,
-    activity_logs.resource_type,
-    activity_logs.resource_id,
-    activity_logs.description,
-    activity_logs.metadata,
-    activity_logs.ip_address,
-    activity_logs.user_agent,
-    activity_logs.created_at,
-    activity_logs.actor_type,
-    activity_logs.api_key_id,
-    activity_logs.api_key_name,
-    activity_logs.vendor_name,
-    activity_logs.vendor_technician_name,
-    activity_logs.vendor_technician_email,
-    activity_logs.ticket_reference,
-    activity_logs.service_name,
-    activity_logs.service_owner,
-    activity_logs.result
-   FROM public.activity_logs
-UNION ALL
- SELECT security_audit_logs.id,
-    security_audit_logs.organization_id,
-    security_audit_logs.actor_id AS user_id,
-    security_audit_logs.actor_id,
-    security_audit_logs.action,
-    security_audit_logs.target_type AS resource_type,
-    (security_audit_logs.target_id)::text AS resource_id,
-    COALESCE(security_audit_logs.error_message, (security_audit_logs.target_identifier)::text, (security_audit_logs.action)::text) AS description,
-    security_audit_logs.changes_after AS metadata,
-    security_audit_logs.actor_ip AS ip_address,
-    security_audit_logs.actor_user_agent AS user_agent,
-    security_audit_logs."timestamp" AS created_at,
-        CASE security_audit_logs.actor_type
-            WHEN 'user'::text THEN 'internal'::text
-            WHEN 'anonymous'::text THEN 'internal'::text
-            WHEN 'mtp'::text THEN 'vendor'::text
-            ELSE 'service'::text
-        END AS actor_type,
-    NULL::uuid AS api_key_id,
-    NULL::character varying AS api_key_name,
-    NULL::character varying AS vendor_name,
-    NULL::character varying AS vendor_technician_name,
-    NULL::character varying AS vendor_technician_email,
-    security_audit_logs.ticket_reference,
-    NULL::character varying AS service_name,
-    NULL::character varying AS service_owner,
-        CASE security_audit_logs.outcome
-            WHEN 'blocked'::text THEN 'denied'::character varying
-            ELSE security_audit_logs.outcome
-        END AS result
-   FROM public.security_audit_logs;
-
---
 -- Name: automation_rules; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2264,25 +1838,6 @@ COMMENT ON TABLE public.automation_rules IS 'Unified rules for dynamic groups, t
 --
 
 COMMENT ON COLUMN public.automation_rules.rule_type IS 'Type: dynamic_group, template_match, training_assign, notification, workflow';
-
---
--- Name: bulk_operation_audit; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.bulk_operation_audit (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    bulk_operation_id uuid NOT NULL,
-    action character varying(50) NOT NULL,
-    details jsonb,
-    performed_by uuid,
-    performed_at timestamp with time zone DEFAULT now()
-);
-
---
--- Name: TABLE bulk_operation_audit; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.bulk_operation_audit IS 'Lifecycle events for a bulk operation';
 
 --
 -- Name: bulk_operation_templates; Type: TABLE; Schema: public; Owner: -
@@ -2982,6 +2537,138 @@ CREATE TABLE public.helios_api_key_details (
     vendor_config jsonb,
     rate_limit_config jsonb,
     relay_patterns text[] DEFAULT '{}'::text[] NOT NULL
+);
+
+--
+-- Name: helios_erased_people; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_erased_people (
+    person_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    account_id uuid,
+    email_salt text NOT NULL,
+    email_hash text,
+    erased_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: TABLE helios_erased_people; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_erased_people IS 'Erased people, by id and a salted hash of their address, so helios_audit_entries hides them in rows that cannot change.';
+
+--
+-- Name: helios_audit_entries; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.helios_audit_entries AS
+ SELECT al.id,
+    al.organization_id,
+    al.actor_type,
+    al.actor_id,
+        CASE
+            WHEN (x.actor_erased AND (al.actor_type = 'provider'::text)) THEN public.audit_log_provider_name(al.*)
+            ELSE public.audit_log_actor_name(al.*)
+        END AS actor_name,
+        CASE
+            WHEN x.actor_erased THEN NULL::text
+            ELSE public.audit_log_actor_email(al.*)
+        END AS actor_email,
+        CASE
+            WHEN x.actor_erased THEN NULL::text
+            ELSE host(al.actor_ip)
+        END AS actor_ip,
+    public.audit_log_provider_name(al.*) AS provider_name,
+    al.action,
+    al.action_category,
+    al.target_type,
+        CASE
+            WHEN (x.mentions AND (al.target_id ~~ '%@%'::text)) THEN '[redacted]'::text
+            ELSE al.target_id
+        END AS target_id,
+        CASE
+            WHEN x.target_erased THEN 'Deleted user'::text
+            WHEN x.mentions THEN '[redacted]'::text
+            ELSE al.target_name
+        END AS target_name,
+        CASE
+            WHEN x.mentions THEN jsonb_build_object('_redacted', 'erased person')
+            ELSE al.changes_before
+        END AS changes_before,
+        CASE
+            WHEN x.mentions THEN (jsonb_build_object('_redacted', 'erased person') ||
+            CASE
+                WHEN (((al.changes_after -> '_audit'::text) -> 'request_id'::text) IS NULL) THEN '{}'::jsonb
+                ELSE jsonb_build_object('_audit', jsonb_build_object('request_id', ((al.changes_after -> '_audit'::text) -> 'request_id'::text)))
+            END)
+            ELSE al.changes_after
+        END AS changes_after,
+    public.audit_log_changed_fields(al.*) AS changed_fields,
+    al.outcome,
+    al.created_at,
+    al.chain_seq,
+    al.previous_hash,
+    al.record_hash
+   FROM (public.audit_logs al
+     CROSS JOIN LATERAL ( SELECT public.helios_audit_mentions_erased(al.*) AS mentions,
+            public.helios_audit_actor_erased(al.*) AS actor_erased,
+            (EXISTS ( SELECT 1
+                   FROM public.helios_erased_people e
+                  WHERE ((al.target_id = (e.person_id)::text) OR (al.target_id = (e.account_id)::text)))) AS target_erased) x);
+
+--
+-- Name: helios_audit_reviews; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_audit_reviews (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    seq bigint NOT NULL,
+    audit_log_id uuid NOT NULL,
+    organization_id uuid,
+    flagged boolean DEFAULT false NOT NULL,
+    reviewed_at timestamp with time zone,
+    reviewed_by uuid,
+    note text,
+    recorded_by uuid,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT helios_audit_reviews_note_length CHECK (((note IS NULL) OR (length(note) <= 2000))),
+    CONSTRAINT helios_audit_reviews_reviewed_pair CHECK (((reviewed_at IS NULL) = (reviewed_by IS NULL)))
+);
+
+--
+-- Name: TABLE helios_audit_reviews; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.helios_audit_reviews IS 'Flag and review history of a core audit_logs entry, append-only: the newest row per entry is its state. Written instead of the entry, which is append-only too.';
+
+--
+-- Name: helios_audit_review_state; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.helios_audit_review_state AS
+ SELECT DISTINCT ON (audit_log_id) audit_log_id,
+    organization_id,
+    flagged,
+    reviewed_at,
+    reviewed_by,
+    note,
+    recorded_by,
+    recorded_at
+   FROM public.helios_audit_reviews r
+  ORDER BY audit_log_id, seq DESC;
+
+--
+-- Name: helios_audit_reviews_seq_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.helios_audit_reviews ALTER COLUMN seq ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.helios_audit_reviews_seq_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 --
@@ -4081,17 +3768,6 @@ CREATE VIEW public.security_2fa_summary AS
 COMMENT ON VIEW public.security_2fa_summary IS 'Aggregated 2FA enrollment statistics per organization';
 
 --
--- Name: security_audit_logs_chain_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.security_audit_logs_chain_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
---
 -- Name: security_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5025,13 +4701,6 @@ CREATE TABLE public.workspaces (
 );
 
 --
--- Name: activity_logs activity_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.activity_logs
-    ADD CONSTRAINT activity_logs_pkey PRIMARY KEY (id);
-
---
 -- Name: ai_chat_history ai_chat_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5100,13 +4769,6 @@ ALTER TABLE ONLY public.app_access_pull_state
 
 ALTER TABLE ONLY public.automation_rules
     ADD CONSTRAINT automation_rules_pkey PRIMARY KEY (id);
-
---
--- Name: bulk_operation_audit bulk_operation_audit_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_operation_audit
-    ADD CONSTRAINT bulk_operation_audit_pkey PRIMARY KEY (id);
 
 --
 -- Name: bulk_operation_templates bulk_operation_templates_org_name_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5319,11 +4981,25 @@ ALTER TABLE ONLY public.helios_api_key_details
     ADD CONSTRAINT helios_api_key_details_pkey PRIMARY KEY (api_key_id);
 
 --
+-- Name: helios_audit_reviews helios_audit_reviews_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_audit_reviews
+    ADD CONSTRAINT helios_audit_reviews_pkey PRIMARY KEY (id);
+
+--
 -- Name: helios_department_details helios_department_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_pkey PRIMARY KEY (department_id);
+
+--
+-- Name: helios_erased_people helios_erased_people_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_people
+    ADD CONSTRAINT helios_erased_people_pkey PRIMARY KEY (person_id);
 
 --
 -- Name: helios_group_details helios_group_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5690,13 +5366,6 @@ ALTER TABLE ONLY public.scheduled_user_actions
     ADD CONSTRAINT scheduled_user_actions_pkey PRIMARY KEY (id);
 
 --
--- Name: security_audit_logs security_audit_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.security_audit_logs
-    ADD CONSTRAINT security_audit_logs_pkey PRIMARY KEY (id);
-
---
 -- Name: security_events security_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6019,46 +5688,10 @@ ALTER TABLE ONLY public.workspaces
     ADD CONSTRAINT workspaces_pkey PRIMARY KEY (id);
 
 --
--- Name: idx_activity_logs_action; Type: INDEX; Schema: public; Owner: -
+-- Name: helios_audit_reviews_entry_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_activity_logs_action ON public.activity_logs USING btree (action);
-
---
--- Name: idx_activity_logs_actor; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_activity_logs_actor ON public.activity_logs USING btree (actor_id) WHERE (actor_id IS NOT NULL);
-
---
--- Name: idx_activity_logs_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_activity_logs_created ON public.activity_logs USING btree (created_at DESC);
-
---
--- Name: idx_activity_logs_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_activity_logs_org ON public.activity_logs USING btree (organization_id);
-
---
--- Name: idx_activity_logs_resource; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_activity_logs_resource ON public.activity_logs USING btree (resource_type, resource_id) WHERE (resource_type IS NOT NULL);
-
---
--- Name: idx_activity_logs_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_activity_logs_user ON public.activity_logs USING btree (user_id) WHERE (user_id IS NOT NULL);
-
---
--- Name: idx_activity_logs_user_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_activity_logs_user_created ON public.activity_logs USING btree (user_id, created_at DESC) WHERE (user_id IS NOT NULL);
+CREATE INDEX helios_audit_reviews_entry_idx ON public.helios_audit_reviews USING btree (audit_log_id, seq DESC);
 
 --
 -- Name: idx_ai_chat_org; Type: INDEX; Schema: public; Owner: -
@@ -6143,12 +5776,6 @@ CREATE INDEX idx_automation_rules_priority ON public.automation_rules USING btre
 --
 
 CREATE INDEX idx_automation_rules_type ON public.automation_rules USING btree (organization_id, rule_type);
-
---
--- Name: idx_bulk_operation_audit_operation; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_bulk_operation_audit_operation ON public.bulk_operation_audit USING btree (bulk_operation_id);
 
 --
 -- Name: idx_bulk_operation_templates_org; Type: INDEX; Schema: public; Owner: -
@@ -6707,60 +6334,6 @@ CREATE INDEX idx_scheduled_actions_status ON public.scheduled_user_actions USING
 --
 
 CREATE INDEX idx_scheduled_actions_user ON public.scheduled_user_actions USING btree (user_id, scheduled_for DESC) WHERE (user_id IS NOT NULL);
-
---
--- Name: idx_security_audit_action; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_action ON public.security_audit_logs USING btree (action, "timestamp" DESC);
-
---
--- Name: idx_security_audit_actor; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_actor ON public.security_audit_logs USING btree (actor_id, "timestamp" DESC);
-
---
--- Name: idx_security_audit_category; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_category ON public.security_audit_logs USING btree (action_category, "timestamp" DESC);
-
---
--- Name: idx_security_audit_chain_seq; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX idx_security_audit_chain_seq ON public.security_audit_logs USING btree (chain_seq);
-
---
--- Name: idx_security_audit_failures; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_failures ON public.security_audit_logs USING btree (outcome, "timestamp" DESC) WHERE ((outcome)::text = 'failure'::text);
-
---
--- Name: idx_security_audit_flagged; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_flagged ON public.security_audit_logs USING btree (flagged, "timestamp" DESC) WHERE (flagged = true);
-
---
--- Name: idx_security_audit_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_org ON public.security_audit_logs USING btree (organization_id, "timestamp" DESC);
-
---
--- Name: idx_security_audit_target; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_target ON public.security_audit_logs USING btree (target_id, "timestamp" DESC);
-
---
--- Name: idx_security_audit_timestamp; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_security_audit_timestamp ON public.security_audit_logs USING btree ("timestamp" DESC);
 
 --
 -- Name: idx_security_events_actor; Type: INDEX; Schema: public; Owner: -
@@ -7346,6 +6919,18 @@ CREATE TRIGGER ensure_single_default_offboarding BEFORE INSERT OR UPDATE ON publ
 CREATE TRIGGER ensure_single_default_onboarding BEFORE INSERT OR UPDATE ON public.onboarding_templates FOR EACH ROW WHEN ((new.is_default = true)) EXECUTE FUNCTION public.ensure_single_default_onboarding_template();
 
 --
+-- Name: helios_audit_reviews helios_audit_reviews_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER helios_audit_reviews_no_truncate BEFORE TRUNCATE ON public.helios_audit_reviews FOR EACH STATEMENT EXECUTE FUNCTION public.helios_audit_reviews_append_only();
+
+--
+-- Name: helios_audit_reviews helios_audit_reviews_no_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER helios_audit_reviews_no_update BEFORE DELETE OR UPDATE ON public.helios_audit_reviews FOR EACH ROW EXECUTE FUNCTION public.helios_audit_reviews_append_only();
+
+--
 -- Name: lifecycle_tasks lifecycle_tasks_update_counts; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7428,30 +7013,6 @@ CREATE TRIGGER tr_media_assets_updated_at BEFORE UPDATE ON public.media_assets F
 --
 
 CREATE TRIGGER trg_ensure_single_default_signature BEFORE INSERT OR UPDATE OF is_default ON public.signature_templates FOR EACH ROW WHEN ((new.is_default = true)) EXECUTE FUNCTION public.ensure_single_default_signature_template();
-
---
--- Name: security_audit_logs trg_security_audit_chain; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_security_audit_chain BEFORE INSERT ON public.security_audit_logs FOR EACH ROW EXECUTE FUNCTION public.security_audit_chain_before_insert();
-
---
--- Name: security_audit_logs trg_security_audit_no_delete; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_security_audit_no_delete BEFORE DELETE ON public.security_audit_logs FOR EACH ROW EXECUTE FUNCTION public.security_audit_reject_mutation();
-
---
--- Name: security_audit_logs trg_security_audit_no_truncate; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_security_audit_no_truncate BEFORE TRUNCATE ON public.security_audit_logs FOR EACH STATEMENT EXECUTE FUNCTION public.security_audit_reject_truncate();
-
---
--- Name: security_audit_logs trg_security_audit_no_update; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_security_audit_no_update BEFORE UPDATE ON public.security_audit_logs FOR EACH ROW EXECUTE FUNCTION public.security_audit_reject_mutation();
 
 --
 -- Name: signature_assignments trg_signature_assignments_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -7592,27 +7153,6 @@ CREATE TRIGGER update_organization_settings_updated_at BEFORE UPDATE ON public.o
 CREATE TRIGGER user_requests_updated_at BEFORE UPDATE ON public.user_requests FOR EACH ROW EXECUTE FUNCTION public.update_user_requests_updated_at();
 
 --
--- Name: activity_logs activity_logs_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.activity_logs
-    ADD CONSTRAINT activity_logs_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: activity_logs activity_logs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.activity_logs
-    ADD CONSTRAINT activity_logs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: activity_logs activity_logs_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.activity_logs
-    ADD CONSTRAINT activity_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
 -- Name: ai_chat_history ai_chat_history_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7695,20 +7235,6 @@ ALTER TABLE ONLY public.automation_rules
 
 ALTER TABLE ONLY public.automation_rules
     ADD CONSTRAINT automation_rules_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: bulk_operation_audit bulk_operation_audit_bulk_operation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_operation_audit
-    ADD CONSTRAINT bulk_operation_audit_bulk_operation_id_fkey FOREIGN KEY (bulk_operation_id) REFERENCES public.bulk_operations(id) ON DELETE CASCADE;
-
---
--- Name: bulk_operation_audit bulk_operation_audit_performed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_operation_audit
-    ADD CONSTRAINT bulk_operation_audit_performed_by_fkey FOREIGN KEY (performed_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: bulk_operation_templates bulk_operation_templates_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -7872,11 +7398,46 @@ ALTER TABLE ONLY public.helios_api_key_details
     ADD CONSTRAINT helios_api_key_details_api_key_id_fkey FOREIGN KEY (api_key_id) REFERENCES public.api_keys(id) ON DELETE CASCADE;
 
 --
+-- Name: helios_audit_reviews helios_audit_reviews_audit_log_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_audit_reviews
+    ADD CONSTRAINT helios_audit_reviews_audit_log_id_fkey FOREIGN KEY (audit_log_id) REFERENCES public.audit_logs(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_audit_reviews helios_audit_reviews_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_audit_reviews
+    ADD CONSTRAINT helios_audit_reviews_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_audit_reviews helios_audit_reviews_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_audit_reviews
+    ADD CONSTRAINT helios_audit_reviews_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_audit_reviews helios_audit_reviews_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_audit_reviews
+    ADD CONSTRAINT helios_audit_reviews_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
 -- Name: helios_department_details helios_department_details_department_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.helios_department_details
     ADD CONSTRAINT helios_department_details_department_id_fkey FOREIGN KEY (department_id) REFERENCES public.departments(id) ON DELETE CASCADE;
+
+--
+-- Name: helios_erased_people helios_erased_people_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_erased_people
+    ADD CONSTRAINT helios_erased_people_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: helios_group_details helios_group_details_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

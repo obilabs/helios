@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { setAuditActor, hasSessionCookie, BOTH_CREDENTIALS } from '../lib/audit-actor.js';
 import { logger } from '../utils/logger.js';
 import {
   hashApiKey,
@@ -90,6 +91,12 @@ export const authenticateMtpPairing = async (
 ): Promise<void> => {
   try {
     const rawKey = extractPairingKey(req);
+
+    // One credential per request (see lib/audit-actor.ts).
+    if (rawKey && hasSessionCookie(req)) {
+      res.status(400).json(BOTH_CREDENTIALS);
+      return;
+    }
 
     if (!rawKey || !validateApiKeyFormat(rawKey)) {
       res.status(401).json({
@@ -193,6 +200,10 @@ export const authenticateMtpPairing = async (
     // Compatibility with org-scoped code paths
     req.organizationId = key.organization_id;
 
+    // The pairing authorised this request: a provider. The technician is
+    // added by requireMtpActor.
+    setAuditActor(req, { actorType: 'provider', actorId: key.id, context: { key_type: 'mtp_pairing' } });
+
     next();
   } catch (error: any) {
     logger.error('MTP pairing authentication error', {
@@ -272,5 +283,8 @@ export const requireActorAssertion = (
   }
 
   req.mtpActor = { email, name };
+  if (req.mtpPairing) {
+    setAuditActor(req, { actorType: 'provider', actorId: req.mtpPairing.id, actorEmail: email, context: { reported_name: name } });
+  }
   next();
 };

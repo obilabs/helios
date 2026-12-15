@@ -215,24 +215,19 @@ describe('audit action names have the core form', () => {
           bad.push(...problems(sample(m[2]), where));
         }
       }
-      // Written straight into an audit table.
-      for (const m of text.matchAll(/INSERT INTO (?:security_audit_logs|activity_logs)\s*\(([^)]*)\)\s*VALUES\s*\(([\s\S]*?)\)\s*(?:RETURNING|`)/g)) {
-        const cols = m[1].split(',').map((c) => c.trim());
-        const vals = m[2].split(',').map((v) => v.trim());
-        const value = vals[cols.indexOf('action')];
-        const literal = value && /^'([^']*)'$/.exec(value);
-        if (literal) bad.push(...problems(literal[1], where));
-      }
     }
     expect(bad).toEqual([]);
   });
 
-  it('the action the API proxies write', () => {
-    for (const [file, prefix] of [['middleware/transparent-proxy.ts', 'google_api'], ['middleware/microsoft-transparent-proxy.ts', 'microsoft_graph']]) {
-      const text = fs.readFileSync(path.join(src, file), 'utf8');
-      const m = new RegExp('`(' + prefix + '[^`]*)`').exec(text);
-      expect(m).not.toBeNull();
-      expect(problems(sample(m![1]), file)).toEqual([]);
+  it('the actions the API proxies write', () => {
+    // lib/proxy-audit.ts: `${api}.${method}.requested`, then `${api}.${method}`.
+    const text = fs.readFileSync(path.join(src, 'lib/proxy-audit.ts'), 'utf8');
+    const templates = [...text.matchAll(/action:\s*`([^`]+)`/g)].map((m) => m[1]);
+    expect(templates).toHaveLength(2);
+    for (const api of ['google_api', 'microsoft_graph']) {
+      for (const t of templates) {
+        expect(problems(t.replace('${params.api}', api).replace('${method}', 'post'), 'lib/proxy-audit.ts')).toEqual([]);
+      }
     }
   });
 });

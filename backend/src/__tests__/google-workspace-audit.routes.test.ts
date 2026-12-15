@@ -4,9 +4,8 @@
  * Regression guard for the coverage hole where UI-driven Google directory
  * mutations (create user, group create/update, group membership add/remove,
  * and service-account credential setup) wrote NOTHING of their own to the
- * compliance audit trail (`audit_logs_unified`, which UNIONs `activity_logs`
- * and `security_audit_logs`). These tests pin that every such mutation now
- * emits a semantic `securityAudit.log()` row via the shared writer.
+ * audit log. These tests pin that every such mutation emits a semantic
+ * `securityAudit.log()` row via the shared writer (core's audit_logs).
  *
  * The real router is exercised through supertest with the database, Google
  * service, and auth middleware mocked (no live Postgres / Google needed).

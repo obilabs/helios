@@ -1417,10 +1417,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', '  No audit logs found');
         } else {
           for (const log of logs) {
-            const timestamp = new Date(log.timestamp || log.created_at).toLocaleString().padEnd(22);
+            const timestamp = new Date(log.created_at).toLocaleString().padEnd(22);
             const action = (log.action || 'unknown').substring(0, 25).padEnd(26);
-            const actor = (log.actor_email || log.actor_identifier || 'system').substring(0, 28).padEnd(30);
-            const outcome = log.outcome || log.result || 'unknown';
+            const actor = (log.actor_name || log.actor_email || 'System').substring(0, 28).padEnd(30);
+            const outcome = log.outcome || 'unknown';
             const outcomeType = outcome === 'success' ? 'success' : 'error';
             addOutput(outcomeType, `${timestamp}${action}${actor}${outcome}`);
           }

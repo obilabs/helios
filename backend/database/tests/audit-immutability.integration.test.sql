@@ -1,509 +1,206 @@
--- Integration test: security_audit_logs is append-only and tamper-evident
--- (migration 101).
+-- Integration test: Helios's audit trail is core's audit_logs, written
+-- through helios_audit_write(), append-only and hash-chained.
 --
--- Spec: openspec/changes/enforce-audit-log-append-only/proposal.md
--- Run via: scripts/test-db.sh audit-immutability
+-- Run: psql ... -v ON_ERROR_STOP=1 -f backend/database/tests/audit-immutability.integration.test.sql
+-- (CI "Seed Schema Contract" job). Everything runs in one transaction that is
+-- rolled back.
 --
--- These cases PROVE the guarantees rather than assert that the DDL exists:
--- every one performs the forbidden operation and checks what the database does
--- about it. T07, T08 and T12 tamper using the ELEVATED role (disabling a guard
--- trigger, which only the table's owner or a superuser can do), because a test
--- that only tries what the application role can do would prove nothing about
--- detection.
---
--- Self-sufficient: writes rows with organization_id NULL (legal since
--- migration 068, and it keeps the test off the single-organization invariant),
--- and scopes verification to the rows it wrote (p_from_seq) so it passes on a
--- database that already holds real history.
+-- Each case performs the operation and checks what the database does. T08
+-- tampers as the table's owner (disabling core's guard trigger, which only
+-- the owner or a superuser can do), because a test that only tries what the
+-- application can do would prove nothing about detection.
 
 \set ON_ERROR_STOP on
 \set VERBOSITY terse
 
 BEGIN;
 
+INSERT INTO organizations (id, name, domain)
+VALUES ('a0d10000-0000-4000-8000-000000000001', 'Audit test', 'audit-test.example');
+
+INSERT INTO people (id, organization_id, person_type, first_name, last_name, email) VALUES
+  ('a0d10000-0000-4000-8000-0000000000a1', 'a0d10000-0000-4000-8000-000000000001', 'staff', 'Ann', 'Owner', 'ann@audit-test.example'),
+  ('a0d10000-0000-4000-8000-0000000000b1', 'a0d10000-0000-4000-8000-000000000001', 'staff', 'Bo', 'Staff', 'bo@audit-test.example');
+
+INSERT INTO accounts (id, organization_id, person_id, email, status) VALUES
+  ('a0d10000-0000-4000-8000-0000000000a1', 'a0d10000-0000-4000-8000-000000000001', 'a0d10000-0000-4000-8000-0000000000a1', 'ann@audit-test.example', 'active'),
+  ('a0d10000-0000-4000-8000-0000000000b1', 'a0d10000-0000-4000-8000-000000000001', 'a0d10000-0000-4000-8000-0000000000b1', 'bo@audit-test.example', 'active');
+
+INSERT INTO account_roles (account_id, role_id)
+SELECT a, core_member_role('a0d10000-0000-4000-8000-000000000001')
+  FROM unnest(ARRAY['a0d10000-0000-4000-8000-0000000000a1', 'a0d10000-0000-4000-8000-0000000000b1']::uuid[]) a;
+INSERT INTO account_roles (account_id, role_id)
+SELECT 'a0d10000-0000-4000-8000-0000000000a1', id FROM roles
+ WHERE organization_id = 'a0d10000-0000-4000-8000-000000000001' AND name = 'owner';
+
+INSERT INTO api_keys (id, organization_id, name, key_type, key_prefix, key_hash) VALUES
+  ('a0d10000-0000-4000-8000-0000000000c1', 'a0d10000-0000-4000-8000-000000000001', 'Acme IT', 'vendor', 'helios_v', 'h-vendor'),
+  ('a0d10000-0000-4000-8000-0000000000c2', 'a0d10000-0000-4000-8000-000000000001', 'Backup job', 'service', 'helios_s', 'h-service');
+
 DO $$
 DECLARE
-  v_start_seq bigint;
-  v_id1       uuid;
-  v_id2       uuid;
-  v_id3       uuid;
-  v_seq1      bigint;
-  v_seq2      bigint;
-  v_seq3      bigint;
-  v_hash1     varchar(64);
-  v_hash2     varchar(64);
-  v_prev2     varchar(64);
-  v_hv        smallint;
-  v_caught    text;
-  v_ok        boolean;
-  v_break_id  uuid;
-  v_reason    text;
-  v_checked   bigint;
-  v_count     int;
+  org      constant uuid := 'a0d10000-0000-4000-8000-000000000001';
+  ann      constant uuid := 'a0d10000-0000-4000-8000-0000000000a1';
+  bo       constant uuid := 'a0d10000-0000-4000-8000-0000000000b1';
+  vendor   constant uuid := 'a0d10000-0000-4000-8000-0000000000c1';
+  service  constant uuid := 'a0d10000-0000-4000-8000-0000000000c2';
+  v_id     uuid;
+  v_by_bo  uuid;
+  v_about  uuid;
+  v_hash   text;
+  v_after  jsonb;
+  r        record;
+  v_caught text;
+  v_ok     boolean;
+  v_break  uuid;
 BEGIN
-  v_start_seq := COALESCE((SELECT MAX(chain_seq) FROM security_audit_logs), 0) + 1;
+  -- T01: a write through the one writer is a core row with the chain set,
+  --      and the fields core has no column for are in changes_after._audit.
+  v_id := helios_audit_write(org, 'account', ann, NULL, '203.0.113.9', 'person.update', 'admin',
+                             'person', bo::text, 'bo@audit-test.example', '{"title": "a"}', '{"title": "b"}',
+                             'success', '{"request_id": "req-1", "user_agent": "test", "empty": ""}');
+  SELECT * INTO r FROM audit_logs WHERE id = v_id;
+  ASSERT r.actor_type = 'account' AND r.actor_id = ann, 'T01: actor not the account';
+  ASSERT r.actor_email = 'ann@audit-test.example', 'T01: the account''s email was not filled in';
+  ASSERT host(r.actor_ip) = '203.0.113.9', 'T01: actor_ip';
+  ASSERT r.chain_seq IS NOT NULL AND length(r.record_hash) = 64, 'T01: chain framing not set';
+  ASSERT r.changes_after -> '_audit' = '{"request_id": "req-1", "user_agent": "test"}'::jsonb,
+    format('T01: _audit is %s', r.changes_after -> '_audit');
+  ASSERT r.changes_after ->> 'title' = 'b', 'T01: changes_after lost its fields';
+  RAISE NOTICE 'T01 passed (write through helios_audit_write)';
 
-  -- =========================================================================
-  -- T01: an ordinary append still works, and the database fills the chain
-  --      framing itself.
-  -- =========================================================================
-  INSERT INTO security_audit_logs (actor_type, action, action_category, outcome, target_type, target_identifier)
-    VALUES ('user', 'test.append.one', 'security', 'success', 'user', 'U-1')
-    RETURNING id, chain_seq, hash_version, record_hash INTO v_id1, v_seq1, v_hv, v_hash1;
-
-  ASSERT v_id1 IS NOT NULL,     'T01: insert returned no id';
-  ASSERT v_seq1 IS NOT NULL,    'T01: chain_seq was not assigned';
-  ASSERT v_hv = 3,              format('T01: expected hash_version 3, got %s', v_hv);
-  ASSERT v_hash1 IS NOT NULL,   'T01: record_hash was not computed';
-  ASSERT length(v_hash1) = 64,  format('T01: record_hash is not 64 hex chars: %s', v_hash1);
-
-  -- =========================================================================
-  -- T02: a second append links to the first, and the verifier walks it clean.
-  -- =========================================================================
-  INSERT INTO security_audit_logs (actor_type, action, action_category, outcome)
-    VALUES ('user', 'test.append.two', 'admin', 'failure')
-    RETURNING id, chain_seq, previous_hash, record_hash INTO v_id2, v_seq2, v_prev2, v_hash2;
-
-  ASSERT v_prev2 = v_hash1,
-    format('T02: previous_hash should be the first row''s record_hash. got=%s want=%s', v_prev2, v_hash1);
-  ASSERT v_seq2 > v_seq1, 'T02: chain_seq did not advance';
-
-  INSERT INTO security_audit_logs (actor_type, action, action_category, outcome)
-    VALUES ('system', 'test.append.three', 'sync', 'success')
-    RETURNING id, chain_seq INTO v_id3, v_seq3;
-
-  SELECT ok, checked_v2_rows, first_break_reason
-    INTO v_ok, v_checked, v_reason
-    FROM verify_security_audit_chain(v_start_seq);
-  ASSERT v_ok, format('T02: verifier reported a break on a clean chain: %s', v_reason);
-  ASSERT v_checked = 3, format('T02: expected 3 rows checked, got %s', v_checked);
-
-  -- =========================================================================
-  -- T03: UPDATE is refused, by the database, with a clear error. Migration
-  --      066's rule returned "UPDATE 0" instead, which a caller that does not
-  --      read row counts cannot tell from success.
-  -- =========================================================================
-  v_caught := 'no error';
+  -- T02/T03/T04: the log refuses UPDATE, DELETE and TRUNCATE.
   BEGIN
-    UPDATE security_audit_logs SET action = 'test.tampered' WHERE id = v_id1;
-    v_caught := 'UPDATE SUCCEEDED (BAD)';
-  EXCEPTION WHEN integrity_constraint_violation THEN
-    v_caught := SQLERRM;
+    UPDATE audit_logs SET action = 'person.tampered' WHERE id = v_id;
+    RAISE EXCEPTION 'T02: UPDATE was not refused';
+  EXCEPTION WHEN integrity_constraint_violation THEN NULL;
   END;
-  ASSERT v_caught LIKE '%append-only%' AND v_caught LIKE '%UPDATE rejected%',
-    format('T03: expected an append-only UPDATE refusal, got: %s', v_caught);
-
-  SELECT COUNT(*) INTO v_count
-    FROM security_audit_logs WHERE id = v_id1 AND action = 'test.append.one';
-  ASSERT v_count = 1, 'T03: the row changed despite the refusal';
-
-  -- =========================================================================
-  -- T04: DELETE is refused.
-  -- =========================================================================
-  v_caught := 'no error';
   BEGIN
-    DELETE FROM security_audit_logs WHERE id = v_id2;
-    v_caught := 'DELETE SUCCEEDED (BAD)';
-  EXCEPTION WHEN integrity_constraint_violation THEN
-    v_caught := SQLERRM;
+    DELETE FROM audit_logs WHERE id = v_id;
+    RAISE EXCEPTION 'T03: DELETE was not refused';
+  EXCEPTION WHEN integrity_constraint_violation THEN NULL;
   END;
-  ASSERT v_caught LIKE '%append-only%' AND v_caught LIKE '%DELETE rejected%',
-    format('T04: expected an append-only DELETE refusal, got: %s', v_caught);
-
-  SELECT COUNT(*) INTO v_count FROM security_audit_logs WHERE id = v_id2;
-  ASSERT v_count = 1, 'T04: the row was deleted despite the refusal';
-
-  -- =========================================================================
-  -- T05: TRUNCATE is refused — the one statement that would erase the whole
-  --      chain at once, and the one no rule ever covered.
-  -- =========================================================================
-  v_caught := 'no error';
   BEGIN
-    EXECUTE 'TRUNCATE TABLE security_audit_logs';
-    v_caught := 'TRUNCATE SUCCEEDED (BAD)';
-  EXCEPTION WHEN integrity_constraint_violation THEN
-    v_caught := SQLERRM;
+    EXECUTE 'TRUNCATE audit_logs CASCADE';
+    RAISE EXCEPTION 'T04: TRUNCATE was not refused';
+  EXCEPTION WHEN integrity_constraint_violation THEN NULL;
   END;
-  ASSERT v_caught LIKE '%TRUNCATE rejected%',
-    format('T05: expected an append-only TRUNCATE refusal, got: %s', v_caught);
+  ASSERT (SELECT action FROM audit_logs WHERE id = v_id) = 'person.update', 'T02-04: the row changed';
+  RAISE NOTICE 'T02-T04 passed (UPDATE, DELETE, TRUNCATE refused)';
 
-  -- =========================================================================
-  -- T06: the second layer — no role holds UPDATE/DELETE/TRUNCATE in the table
-  --      ACL. (A superuser bypasses ACLs, which is why T03-T05 exist too.)
-  -- =========================================================================
-  SELECT COUNT(*) INTO v_count
-    FROM pg_class c, aclexplode(c.relacl) a
-   WHERE c.oid = 'security_audit_logs'::regclass
-     AND a.privilege_type IN ('UPDATE', 'DELETE', 'TRUNCATE');
-  ASSERT v_count = 0,
-    format('T06: %s UPDATE/DELETE/TRUNCATE grant(s) still present on security_audit_logs', v_count);
-
-  -- The 066 rules must be GONE, or the BEFORE UPDATE trigger never fires and
-  -- the refusal above is a rule swallowing the statement rather than a raise.
-  SELECT COUNT(*) INTO v_count FROM pg_rules WHERE tablename = 'security_audit_logs';
-  ASSERT v_count = 0,
-    format('T06: %s DO INSTEAD rule(s) still on security_audit_logs', v_count);
-
-  -- =========================================================================
-  -- T07: ELEVATED-ROLE TAMPER. Disable the guard trigger, edit a row, and
-  --      prove the verifier names that row.
-  -- =========================================================================
-  EXECUTE 'ALTER TABLE security_audit_logs DISABLE TRIGGER trg_security_audit_no_update';
-  UPDATE security_audit_logs SET target_identifier = 'quietly-rewritten' WHERE id = v_id1;
-  EXECUTE 'ALTER TABLE security_audit_logs ENABLE TRIGGER trg_security_audit_no_update';
-
-  SELECT ok, first_break_id, first_break_reason
-    INTO v_ok, v_break_id, v_reason
-    FROM verify_security_audit_chain(v_start_seq);
-  ASSERT NOT v_ok, 'T07: verifier did not notice an edited row';
-  ASSERT v_break_id = v_id1,
-    format('T07: verifier blamed the wrong row. got=%s want=%s', v_break_id, v_id1);
-  ASSERT v_reason LIKE 'record_hash_mismatch%',
-    format('T07: expected record_hash_mismatch, got: %s', v_reason);
-
-  -- Put it back so T08 starts from a clean chain.
-  EXECUTE 'ALTER TABLE security_audit_logs DISABLE TRIGGER trg_security_audit_no_update';
-  UPDATE security_audit_logs SET target_identifier = 'U-1' WHERE id = v_id1;
-  EXECUTE 'ALTER TABLE security_audit_logs ENABLE TRIGGER trg_security_audit_no_update';
-  SELECT ok INTO v_ok FROM verify_security_audit_chain(v_start_seq);
-  ASSERT v_ok, 'T07: restoring the original value did not restore the chain';
-
-  -- =========================================================================
-  -- T08: ELEVATED-ROLE DELETE. A removed row is still detected, because its
-  --      successor points at a hash that is no longer in front of it.
-  -- =========================================================================
-  EXECUTE 'ALTER TABLE security_audit_logs DISABLE TRIGGER trg_security_audit_no_delete';
-  DELETE FROM security_audit_logs WHERE id = v_id2;
-  EXECUTE 'ALTER TABLE security_audit_logs ENABLE TRIGGER trg_security_audit_no_delete';
-
-  SELECT COUNT(*) INTO v_count FROM security_audit_logs WHERE id = v_id2;
-  ASSERT v_count = 0, 'T08: setup failed, the row was not actually removed';
-
-  SELECT ok, first_break_id, first_break_reason
-    INTO v_ok, v_break_id, v_reason
-    FROM verify_security_audit_chain(v_start_seq);
-  ASSERT NOT v_ok, 'T08: verifier did not notice a deleted row';
-  ASSERT v_break_id = v_id3,
-    format('T08: break should be reported at the successor row. got=%s want=%s', v_break_id, v_id3);
-  ASSERT v_reason LIKE 'chain_link_mismatch%',
-    format('T08: expected chain_link_mismatch, got: %s', v_reason);
-
-  RAISE NOTICE 'T01-T08 passed (append, chain, UPDATE/DELETE/TRUNCATE refused, ACL + no rules, tamper and delete detected)';
-END $$;
-
--- ===========================================================================
--- T09: the canonical payload is UNAMBIGUOUS. Two rows whose free-text fields
---      differ only in where a '|' sits must hash differently — the case
---      migration 066's bare pipe-joined payload cannot distinguish.
--- ===========================================================================
-DO $$
-DECLARE
-  v_a text;
-  v_b text;
-BEGIN
-  v_a := security_audit_hash_field('a|b') || security_audit_hash_field('c');
-  v_b := security_audit_hash_field('a')   || security_audit_hash_field('b|c');
-  ASSERT v_a <> v_b, format('T09: field encoding is ambiguous: %s == %s', v_a, v_b);
-
-  -- NULL and the empty string are distinct inputs and must stay distinct.
-  ASSERT security_audit_hash_field(NULL) = '-1:', 'T09: NULL encoding changed';
-  ASSERT security_audit_hash_field('')   = '0:',  'T09: empty-string encoding changed';
-
-  RAISE NOTICE 'T09 passed (length-prefixed payload is unambiguous)';
-END $$;
-
--- ===========================================================================
--- T10: only a hash version the verifier knows may be stored, even with the
---      insert trigger out of the way — so a row cannot be parked under a
---      version nothing checks.
--- ===========================================================================
-DO $$
-DECLARE
-  v_caught text := 'no error';
-BEGIN
-  EXECUTE 'ALTER TABLE security_audit_logs DISABLE TRIGGER trg_security_audit_chain';
+  -- T05: a vendor key is a provider: actor_id the key, the reported person kept.
+  v_id := helios_audit_write(org, 'provider', vendor, 'tech@acme.example', NULL, 'google_api.post', 'api',
+                             'google_api', 'admin/directory/v1/users', NULL, NULL, NULL, 'success',
+                             '{"key_type": "vendor", "ticket_reference": "T-42"}');
+  SELECT * INTO r FROM helios_audit_entries WHERE id = v_id;
+  ASSERT r.actor_type = 'provider' AND r.actor_id = vendor, 'T05: not a provider row';
+  ASSERT r.provider_name = 'Acme IT', format('T05: provider_name %s', r.provider_name);
+  ASSERT r.actor_name = 'tech@acme.example', format('T05: actor_name %s', r.actor_name);
+  -- A service key is not a provider (core's check).
   BEGIN
-    INSERT INTO security_audit_logs (actor_type, action, action_category, outcome,
-                                     chain_seq, hash_version, record_hash)
-      VALUES ('system', 'test.unknown.version', 'security', 'success',
-              nextval('security_audit_logs_chain_seq'), 4, repeat('a', 64));
-    v_caught := 'INSERT SUCCEEDED (BAD)';
-  EXCEPTION WHEN check_violation THEN
-    v_caught := 'check_violation';
+    PERFORM helios_audit_write(org, 'provider', service, NULL, NULL, 'google_api.get', 'api',
+                               NULL, NULL, NULL, NULL, NULL, 'success');
+    RAISE EXCEPTION 'T05: a service key was accepted as a provider';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
-  EXECUTE 'ALTER TABLE security_audit_logs ENABLE TRIGGER trg_security_audit_chain';
+  -- An api_key row stores no email; core names the key.
+  v_id := helios_audit_write(org, 'api_key', service, 'ignored@example.com', NULL, 'api_key.use', 'api',
+                             NULL, NULL, NULL, NULL, NULL, 'success');
+  SELECT * INTO r FROM helios_audit_entries WHERE id = v_id;
+  ASSERT r.actor_email IS NULL AND r.actor_name = 'Backup job', 'T05: api_key row';
+  RAISE NOTICE 'T05 passed (provider and api_key actors)';
 
-  ASSERT v_caught = 'check_violation',
-    format('T10: expected check_violation for hash_version 4, got: %s', v_caught);
+  -- T06: an unknown account with an address keeps the address (a failed
+  --      sign-in); with neither it is the system. An unknown type is refused.
+  v_id := helios_audit_write(NULL, 'account', NULL, 'nobody@example.com', NULL, 'auth.sign_in.failure', 'auth',
+                             'session', NULL, NULL, NULL, NULL, 'failure');
+  SELECT * INTO r FROM audit_logs WHERE id = v_id;
+  ASSERT r.actor_type = 'account' AND r.actor_id IS NULL AND r.actor_email = 'nobody@example.com', 'T06: unknown address';
+  v_id := helios_audit_write(org, 'account', NULL, NULL, NULL, 'sync.google.start', 'sync',
+                             NULL, NULL, NULL, NULL, NULL, 'success');
+  ASSERT (SELECT actor_type FROM audit_logs WHERE id = v_id) = 'system', 'T06: no account, no email';
+  BEGIN
+    PERFORM helios_audit_write(org, 'user', ann, NULL, NULL, 'person.read', 'admin',
+                               NULL, NULL, NULL, NULL, NULL, 'success');
+    RAISE EXCEPTION 'T06: the old actor type user was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  -- _audit is the writer's: one in a caller's details is dropped.
+  v_id := helios_audit_write(org, 'system', NULL, NULL, NULL, 'sync.google.start', 'sync', NULL, NULL, NULL,
+                             '{"_audit": {"request_id": "forged"}}', '{"a": 1, "_audit": {"request_id": "forged"}}', 'success');
+  SELECT * INTO r FROM audit_logs WHERE id = v_id;
+  ASSERT r.changes_after = '{"a": 1}'::jsonb AND r.changes_before = '{}'::jsonb,
+    format('T06: caller _audit kept: %s / %s', r.changes_before, r.changes_after);
+  RAISE NOTICE 'T06 passed (unknown accounts, system, old actor types refused, caller _audit dropped)';
 
-  RAISE NOTICE 'T10 passed (unknown hash_version refused)';
-END $$;
+  -- T07: a flag and a review add to the entry's review history (append-only);
+  --      the entry is unchanged; nobody reviews an entry about themselves.
+  v_id := helios_audit_write(org, 'account', bo, NULL, NULL, 'api_key.revoke', 'api', 'api_key', service::text,
+                             'Backup job', NULL, NULL, 'success', '{}', true);
+  SELECT record_hash, changes_after INTO v_hash, v_after FROM audit_logs WHERE id = v_id;
+  ASSERT (SELECT flagged AND reviewed_at IS NULL FROM helios_audit_review_state WHERE audit_log_id = v_id), 'T07: no open flag';
+  BEGIN
+    PERFORM helios_audit_review(v_id, org, bo, NULL, true, NULL);
+    RAISE EXCEPTION 'T07: the actor reviewed their own entry';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM helios_audit_review(v_id, org, ann, NULL, true, 'expected');
+  ASSERT (SELECT reviewed_by = ann AND note = 'expected' FROM helios_audit_review_state WHERE audit_log_id = v_id), 'T07: review not the state';
+  ASSERT (SELECT count(*) FROM helios_audit_reviews WHERE audit_log_id = v_id) = 2, 'T07: the flag row was overwritten';
+  BEGIN
+    UPDATE helios_audit_reviews SET note = 'rewritten' WHERE audit_log_id = v_id;
+    RAISE EXCEPTION 'T07: a review row was updated';
+  EXCEPTION WHEN integrity_constraint_violation THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM helios_audit_reviews WHERE audit_log_id = v_id;
+    RAISE EXCEPTION 'T07: a review row was deleted';
+  EXCEPTION WHEN integrity_constraint_violation THEN NULL;
+  END;
+  ASSERT (SELECT record_hash FROM audit_logs WHERE id = v_id) = v_hash, 'T07: the entry''s hash changed';
+  ASSERT (SELECT changes_after FROM audit_logs WHERE id = v_id) IS NOT DISTINCT FROM v_after, 'T07: the entry changed';
+  BEGIN
+    INSERT INTO helios_audit_reviews (audit_log_id, organization_id, flagged, reviewed_at)
+    VALUES (gen_random_uuid(), org, true, now());
+    RAISE EXCEPTION 'T07: a review of no entry was accepted';
+  EXCEPTION WHEN foreign_key_violation OR check_violation THEN NULL;
+  END;
+  RAISE NOTICE 'T07 passed (reviews never touch the entry)';
 
--- ===========================================================================
--- T11: the hash really does cover every column it claims to. For each of the
---      26 fields in the canonical payload, change ONLY that field and check the
---      recomputed hash changes. "All columns" is a claim; this is the check.
---
---      Done by round-tripping the row through jsonb rather than by UPDATEing
---      the table, so no guard trigger has to be disabled.
--- ===========================================================================
-DO $$
-DECLARE
-  v_id        uuid;
-  v_base      varchar(64);
-  v_new       varchar(64);
-  v_field     text;
-  v_value     jsonb;
-  v_uncovered text := '';
-  v_mutations jsonb;
-BEGIN
-  INSERT INTO security_audit_logs (
-    actor_id, actor_type, actor_email, actor_ip, actor_user_agent,
-    action, action_category,
-    target_type, target_id, target_identifier,
-    session_id, organization_id, request_id, ticket_reference,
-    outcome, error_code, error_message,
-    changes_before, changes_after,
-    risk_score, flagged
-  ) VALUES (
-    gen_random_uuid(), 'user', 'a@b.c', '10.0.0.1'::inet, 'curl/8',
-    'test.coverage.base', 'admin',
-    'user', gen_random_uuid(), 'U-cov',
-    gen_random_uuid(), NULL, 'req-1', 'TKT-1',
-    'success', 'E1', 'none',
-    '{"o":1}'::jsonb, '{"n":1}'::jsonb,
-    10, true
-  ) RETURNING id INTO v_id;
+  -- T08: an erased person reads "Deleted user", as actor and as target, and
+  --      the details of rows that mention them are hidden when read.
+  v_by_bo := helios_audit_write(org, 'account', bo, NULL, '198.51.100.7', 'person.update', 'admin',
+                                'person', ann::text, 'ann@audit-test.example', NULL, NULL, 'success');
+  v_about := helios_audit_write(org, 'account', ann, NULL, NULL, 'person.update', 'admin',
+                                'person', bo::text, 'bo@audit-test.example', NULL,
+                                '{"note": "asked by BO@audit-test.example"}', 'success');
+  ASSERT (SELECT actor_name FROM helios_audit_entries WHERE id = v_by_bo) <> 'Deleted user', 'T08: named before erase';
+  PERFORM helios_delete_person(bo, ann, 'left');
+  PERFORM helios_erase_person(bo, ann);
+  SELECT * INTO r FROM helios_audit_entries WHERE id = v_by_bo;
+  ASSERT r.actor_name = 'Deleted user', format('T08: actor_name %s', r.actor_name);
+  ASSERT r.actor_email IS NULL, 'T08: the erased actor''s email is still served';
+  ASSERT r.actor_ip IS NULL, 'T08: the erased actor''s address is still served';
+  SELECT * INTO r FROM helios_audit_entries WHERE id = v_about;
+  ASSERT r.target_name = 'Deleted user', 'T08: target still named';
+  ASSERT r.changes_after = '{"_redacted": "erased person"}'::jsonb, format('T08: details still served: %s', r.changes_after);
+  ASSERT (SELECT changes_after ->> 'note' FROM audit_logs WHERE id = v_about) LIKE 'asked by%', 'T08: the stored row changed';
+  ASSERT (SELECT email_hash IS NOT NULL FROM helios_erased_people WHERE person_id = bo), 'T08: erasure not recorded';
+  RAISE NOTICE 'T08 passed (erased person reads Deleted user)';
 
-  SELECT record_hash INTO v_base FROM security_audit_logs WHERE id = v_id;
+  -- T09: the whole chain verifies after the mixed writes above (and the
+  --      group functions' rows, and core's person.erase row).
+  SELECT ok INTO v_ok FROM verify_audit_logs_chain();
+  ASSERT v_ok, 'T09: the chain does not verify';
+  RAISE NOTICE 'T09 passed (chain verifies)';
 
-  -- field -> a different value of the right type
-  v_mutations := jsonb_build_object(
-    'id',                to_jsonb(gen_random_uuid()),
-    'timestamp',         to_jsonb((SELECT "timestamp" + interval '1 microsecond'
-                                     FROM security_audit_logs WHERE id = v_id)),
-    'actor_id',          to_jsonb(gen_random_uuid()),
-    'actor_type',        to_jsonb('service'::text),
-    'actor_email',       to_jsonb('x@y.z'::text),
-    'actor_ip',          to_jsonb('10.0.0.9'::text),
-    'actor_user_agent',  to_jsonb('wget/1'::text),
-    'action',            to_jsonb('test.coverage.other'::text),
-    'action_category',   to_jsonb('data'::text),
-    'target_type',       to_jsonb('group'::text),
-    'target_id',         to_jsonb(gen_random_uuid()),
-    'target_identifier', to_jsonb('renamed'::text),
-    'session_id',        to_jsonb(gen_random_uuid()),
-    'organization_id',   to_jsonb(gen_random_uuid()),
-    'request_id',        to_jsonb('req-2'::text),
-    'ticket_reference',  to_jsonb('TKT-2'::text),
-    'outcome',           to_jsonb('failure'::text),
-    'error_code',        to_jsonb('E2'::text),
-    'error_message',     to_jsonb('boom'::text),
-    'changes_before',    '{"o":2}'::jsonb,
-    'changes_after',     '{"n":2}'::jsonb,
-    'risk_score',        to_jsonb(11),
-    'flagged',           to_jsonb(false),
-    'reviewed_at',       to_jsonb(now()),
-    'reviewed_by',       to_jsonb(gen_random_uuid()),
-    'previous_hash',     to_jsonb(repeat('f', 64))
-  );
-
-  FOR v_field, v_value IN SELECT * FROM jsonb_each(v_mutations) LOOP
-    SELECT security_audit_record_hash_v3(
-             jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(v_field, v_value)))
-      INTO v_new
-      FROM security_audit_logs s
-     WHERE s.id = v_id;
-
-    IF v_new = v_base THEN
-      v_uncovered := v_uncovered || ' ' || v_field;
-    END IF;
-  END LOOP;
-
-  ASSERT v_uncovered = '',
-    format('T11: these columns are NOT covered by the hash:%s', v_uncovered);
-
-  ASSERT (SELECT COUNT(*) FROM jsonb_object_keys(v_mutations)) = 26,
-    'T11: the mutation set must cover all 26 fields of the canonical payload';
-
-  RAISE NOTICE 'T11 passed (all 26 payload fields change the hash)';
-END $$;
-
--- ===========================================================================
--- T12: a pre-101 (v1) row stays verifiable AS v1, and is reported in its own
---      columns rather than folded into ok. Written the way migration 066
---      wrote it — through calculate_audit_hash(), with the insert trigger out
---      of the way, which needs the elevated role.
--- ===========================================================================
-DO $$
-DECLARE
-  v_id        uuid;
-  v_stored    varchar(64);
-  v_v1        bigint;
-  v_v1_ok     bigint;
-  v_v1_other  bigint;
-  v_tz_before text;
-BEGIN
-  v_id := gen_random_uuid();
-
-  -- 066's trigger computed the hash from the values it was about to insert, so
-  -- do the same here: supply id and timestamp, hash them, insert once. No
-  -- UPDATE is needed, which keeps the immutability guard in place throughout.
-  EXECUTE 'ALTER TABLE security_audit_logs DISABLE TRIGGER trg_security_audit_chain';
-  INSERT INTO security_audit_logs (id, "timestamp", actor_type, action, action_category, outcome,
-                                   chain_seq, hash_version, previous_hash, record_hash)
-    VALUES (v_id, now(), 'user', 'test.legacy.v1', 'auth', 'success',
-            nextval('security_audit_logs_chain_seq'), 1, NULL,
-            calculate_audit_hash(v_id, now(), 'user', 'test.legacy.v1', 'success', NULL, NULL));
-  EXECUTE 'ALTER TABLE security_audit_logs ENABLE TRIGGER trg_security_audit_chain';
-
-  SELECT record_hash INTO v_stored FROM security_audit_logs WHERE id = v_id;
-
-  -- The v1 branch reproduces it, from the stored row alone.
-  ASSERT (SELECT security_audit_record_hash_v1(s) = v_stored
-            FROM security_audit_logs s WHERE s.id = v_id),
-    'T12: the v1 branch does not reproduce a v1 row''s stored hash';
-
-  -- And a v1 row is counted and reported, not silently treated as verified v2.
-  SELECT legacy_v1_rows, legacy_v1_verified
-    INTO v_v1, v_v1_ok
-    FROM verify_security_audit_chain();
-  ASSERT v_v1 >= 1, format('T12: v1 rows not reported (legacy_v1_rows=%s)', v_v1);
-  ASSERT v_v1_ok >= 1,
-    format('T12: the v1 row just written did not verify (legacy_v1_verified=%s)', v_v1_ok);
-
-  -- The reason the v1 result must stay out of `ok`: v1 hashed
-  -- timestamptz::text, so verifying from a session in another timezone turns
-  -- untouched rows into mismatches. Asking for a timezone the rows were NOT
-  -- written under must therefore stop them verifying — and must leave the
-  -- session's own TimeZone as it found it.
-  v_tz_before := current_setting('TimeZone');
-  SELECT legacy_v1_verified INTO v_v1_other
-    FROM verify_security_audit_chain(NULL,
-      CASE WHEN v_tz_before = 'America/Edmonton' THEN 'Asia/Tokyo' ELSE 'America/Edmonton' END);
-  ASSERT v_v1_other < v_v1_ok,
-    format('T12: v1 recomputation is not timezone-sensitive after all (%s verified under a different TimeZone vs %s)',
-           v_v1_other, v_v1_ok);
-  ASSERT current_setting('TimeZone') = v_tz_before,
-    format('T12: the verifier left TimeZone changed: %s (was %s)', current_setting('TimeZone'), v_tz_before);
-
-  RAISE NOTICE 'T12 passed (v1 rows recomputable as v1, timezone-sensitive, reported apart from ok)';
-END $$;
-
--- ===========================================================================
--- T13: a MULTI-ROW insert still chains in order. This is the escape hatch the
---      migration header offers for anything that ever needs many audit rows
---      (one lock acquisition for the whole statement), so it has to hold.
--- ===========================================================================
-DO $$
-DECLARE
-  v_from bigint;
-  v_ok   boolean;
-  v_n    bigint;
-  v_why  text;
-BEGIN
-  v_from := COALESCE((SELECT MAX(chain_seq) FROM security_audit_logs), 0) + 1;
-
-  INSERT INTO security_audit_logs (actor_type, action, action_category, outcome)
-  SELECT 'system', 'test.batch.' || g, 'sync', 'success'
-    FROM generate_series(1, 50) g;
-
-  SELECT ok, checked_v2_rows, first_break_reason INTO v_ok, v_n, v_why
-    FROM verify_security_audit_chain(v_from);
-  ASSERT v_ok,     format('T13: a 50-row batch did not chain cleanly: %s', v_why);
-  ASSERT v_n = 50, format('T13: expected 50 rows checked, got %s', v_n);
-
-  RAISE NOTICE 'T13 passed (multi-row INSERT chains in order)';
-END $$;
-
--- ===========================================================================
--- T14: any text can be audited. The payload is hashed over its UTF-8 bytes
---      (migration 105), so backslashes, quotes inside jsonb strings and
---      non-ASCII text all append and verify.
--- ===========================================================================
-DO $$
-DECLARE
-  v_from bigint;
-  v_ok   boolean;
-  v_n    bigint;
-  v_why  text;
-  v_a    varchar(64);
-  v_b    varchar(64);
-BEGIN
-  -- Plain string literals below: with standard_conforming_strings (the
-  -- default) a backslash in '...' is an ordinary character.
-  v_from := COALESCE((SELECT MAX(chain_seq) FROM security_audit_logs), 0) + 1;
-
-  INSERT INTO security_audit_logs (actor_type, action, action_category, outcome,
-                                   actor_user_agent, error_message, changes_after)
-  VALUES
-    ('user', 'test.text.quote',     'data', 'success', 'ua', NULL,
-       jsonb_build_object('request_body', jsonb_build_object('command', 'create user --name="Ada L"'))),
-    ('user', 'test.text.backslash', 'data', 'failure', 'agent\x', 'path C:\temp\new',
-       jsonb_build_object('note', 'a\b \q \777')),
-    ('user', 'test.text.unicode',   'data', 'success', 'ua', 'Zoë — 日本語 ✓',
-       jsonb_build_object('name', 'Zoë', 'newline', 'line1' || chr(10) || 'line2'));
-
-  SELECT ok, checked_v2_rows, first_break_reason INTO v_ok, v_n, v_why
-    FROM verify_security_audit_chain(v_from);
-  ASSERT v_ok,    format('T14: rows with quotes, backslashes or non-ASCII text did not verify: %s', v_why);
-  ASSERT v_n = 3, format('T14: expected 3 rows checked, got %s', v_n);
-
-  -- Two payloads that differ only in how a backslash is written must not
-  -- hash alike.
-  SELECT security_audit_record_hash_v3(jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object('error_message', 'a\\b'))),
-         security_audit_record_hash_v3(jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object('error_message', 'a\134b')))
-    INTO v_a, v_b
-    FROM security_audit_logs s WHERE s.chain_seq = v_from;
-  ASSERT v_a <> v_b, 'T14: two different backslash spellings produced the same hash';
-
-  RAISE NOTICE 'T14 passed (quotes, backslashes and non-ASCII text append and verify)';
-END $$;
-
--- ===========================================================================
--- T15: a row written under hash_version 2 stays verifiable as v2, and v2 and
---      v3 rows verify as one chain. Written the way migration 101 wrote it,
---      with the insert trigger out of the way (elevated role).
--- ===========================================================================
-DO $$
-DECLARE
-  v_from bigint;
-  v_prev varchar(64);
-  v_id   uuid := gen_random_uuid();
-  v_ok   boolean;
-  v_n    bigint;
-  v_why  text;
-  r      security_audit_logs;
-BEGIN
-  v_from := COALESCE((SELECT MAX(chain_seq) FROM security_audit_logs), 0) + 1;
-  SELECT record_hash INTO v_prev FROM security_audit_logs ORDER BY chain_seq DESC LIMIT 1;
-
-  EXECUTE 'ALTER TABLE security_audit_logs DISABLE TRIGGER trg_security_audit_chain';
-  INSERT INTO security_audit_logs (id, actor_type, action, action_category, outcome,
-                                   chain_seq, hash_version, previous_hash, record_hash)
-    VALUES (v_id, 'system', 'test.v2.row', 'security', 'success',
-            nextval('security_audit_logs_chain_seq'), 2, v_prev, repeat('0', 64));
-  EXECUTE 'ALTER TABLE security_audit_logs ENABLE TRIGGER trg_security_audit_chain';
-
-  -- Give it its real v2 hash (the placeholder above only satisfied NOT NULL).
-  SELECT * INTO r FROM security_audit_logs WHERE id = v_id;
-  EXECUTE 'ALTER TABLE security_audit_logs DISABLE TRIGGER trg_security_audit_no_update';
-  UPDATE security_audit_logs SET record_hash = security_audit_record_hash_v2(r) WHERE id = v_id;
-  EXECUTE 'ALTER TABLE security_audit_logs ENABLE TRIGGER trg_security_audit_no_update';
-
-  -- A normal append after it: v3, linked to the v2 row.
-  INSERT INTO security_audit_logs (actor_type, action, action_category, outcome)
-    VALUES ('system', 'test.v3.after.v2', 'security', 'success');
-
-  ASSERT (SELECT hash_version FROM security_audit_logs ORDER BY chain_seq DESC LIMIT 1) = 3,
-    'T15: the append after a v2 row was not written as v3';
-
-  SELECT ok, checked_v2_rows, first_break_reason INTO v_ok, v_n, v_why
-    FROM verify_security_audit_chain(v_from);
-  ASSERT v_ok,    format('T15: a v2 row followed by a v3 row did not verify as one chain: %s', v_why);
-  ASSERT v_n = 2, format('T15: expected 2 rows checked, got %s', v_n);
-
-  RAISE NOTICE 'T15 passed (v2 rows still verify; v2 and v3 are one chain)';
+  -- T10: tampering as the owner is caught by verify_audit_logs_chain().
+  EXECUTE 'ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_reject_update_delete';
+  UPDATE audit_logs SET target_name = 'quietly-rewritten' WHERE id = v_about;
+  EXECUTE 'ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_reject_update_delete';
+  SELECT ok, first_break_id INTO v_ok, v_break FROM verify_audit_logs_chain();
+  ASSERT NOT v_ok AND v_break = v_about, format('T10: break not found at the edited row (%s, %s)', v_ok, v_break);
+  RAISE NOTICE 'T10 passed (tampering detected)';
 END $$;
 
 ROLLBACK;

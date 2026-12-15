@@ -54,6 +54,8 @@ jest.unstable_mockModule('../services/dynamic-group.service.js', () => ({ dynami
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
     req.user = { userId: 'admin-1', email: 'admin@example.com', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] };
+    // What middleware/auth.ts records for a session.
+    req.auditActor = { actorType: 'account', actorId: req.user.userId, actorEmail: req.user.email };
     next();
   },
 }));

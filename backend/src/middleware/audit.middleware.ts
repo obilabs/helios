@@ -1,7 +1,8 @@
 /**
  * Audit Middleware - Automatic API Request Logging
  *
- * This middleware automatically logs all API requests to security_audit_logs.
+ * This middleware records every mutating API request in core's audit_logs,
+ * through the one audit writer (services/security-audit.service.ts).
  * It captures:
  * - WHO: The signed-in actor (user ID, email) or API key
  * - WHAT: Endpoint, method, action type
@@ -15,11 +16,61 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { db } from '../database/connection.js';
-import crypto from 'crypto';
-import { recordAuditWriteFailure } from '../lib/audit-write-failures.js';
+import { securityAudit, type ActionCategory } from '../services/security-audit.service.js';
+import { auditActorOf } from '../lib/audit-actor.js';
+import { auditRequestId } from '../lib/audited-change.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { auditEnrichment } from '../lib/audit-enrichment.js';
+import { logger } from '../utils/logger.js';
+
+// Requests about a person: their body is kept as field names only. The
+// person is the row's target; values (names, addresses, phone numbers) would
+// stay in a row that can never be changed.
+const PERSON_BODY_ROUTES = ['/users', '/people', '/person', '/me', '/profile'];
+
+const UUID_IN_PATH = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** The target of a request: the last id in its path. Never from the body, which the caller chooses. */
+export function pathTargetId(path: string): string | null {
+  const ids = path.match(UUID_IN_PATH);
+  return ids ? ids[ids.length - 1].toLowerCase() : null;
+}
+
+/**
+ * Rows for requests nobody signed in for are capped: per address and in all,
+ * per minute. Anyone can send those requests, and every row is kept for good.
+ * Skipped rows are counted and reported in the log once a minute.
+ */
+export const UNAUTHENTICATED_CAP = { perAddress: 30, total: 300, windowMs: 60_000 };
+const unauthenticated = { windowStart: 0, total: 0, skipped: 0, byAddress: new Map<string, number>() };
+
+export function allowUnauthenticatedRow(address: string, now = Date.now()): boolean {
+  if (now - unauthenticated.windowStart >= UNAUTHENTICATED_CAP.windowMs) {
+    if (unauthenticated.skipped > 0) {
+      logger.warn('Audit rows for unauthenticated requests were capped', { skipped: unauthenticated.skipped });
+    }
+    unauthenticated.windowStart = now;
+    unauthenticated.total = 0;
+    unauthenticated.skipped = 0;
+    unauthenticated.byAddress.clear();
+  }
+  const fromAddress = unauthenticated.byAddress.get(address) ?? 0;
+  if (fromAddress >= UNAUTHENTICATED_CAP.perAddress || unauthenticated.total >= UNAUTHENTICATED_CAP.total) {
+    unauthenticated.skipped++;
+    return false;
+  }
+  unauthenticated.byAddress.set(address, fromAddress + 1);
+  unauthenticated.total++;
+  return true;
+}
+
+/** For tests: start a fresh window. */
+export function resetUnauthenticatedCap(): void {
+  unauthenticated.windowStart = 0;
+  unauthenticated.total = 0;
+  unauthenticated.skipped = 0;
+  unauthenticated.byAddress.clear();
+}
 
 // Routes that should NOT be logged (health checks, static assets, etc.)
 const EXCLUDED_ROUTES = [
@@ -41,7 +92,7 @@ const SENSITIVE_BODY_ROUTES = [
 
 
 
-// security_audit_logs.action is varchar(100).
+// Kept short enough to read and filter on.
 const MAX_ACTION_LENGTH = 100;
 
 /** The verb for a method. Only a method that reads is ever named a read. */
@@ -126,7 +177,7 @@ export function getActionName(method: string, path: string): string {
 }
 
 // Determine action category
-function getActionCategory(action: string): string {
+function getActionCategory(action: string): ActionCategory {
   if (action.startsWith('auth.')) return 'auth';
   if (action.startsWith('person.') || action.startsWith('account.')) return 'admin';
   if (action.startsWith('organization.')) return 'admin';
@@ -176,7 +227,8 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
   (req as any)[RECORDED] = true;
 
   const startTime = Date.now();
-  const requestId = crypto.randomUUID();
+  // The same id as any row a route or the database writes for this request.
+  const requestId = auditRequestId(req);
 
   // Capture request details
   const action = getActionName(req.method, path);
@@ -194,14 +246,18 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
   //
   // The DB write happens in res.on('finish'), by which point the route's auth
   // middleware HAS populated req.user on this same request object. So the
-  // derivation belongs there. See resolveActor() below.
+  // derivation belongs there (auditActorOf in the 'finish' handler).
 
   // Prepare request metadata
   const isSensitiveRoute = SENSITIVE_BODY_ROUTES.some(route => path.includes(route));
-  const requestBody = isSensitiveRoute ? '[SENSITIVE]' : redactSensitiveData(req.body);
+  const isPersonRoute = PERSON_BODY_ROUTES.some(route => path.includes(route));
+  const requestBody = isSensitiveRoute ? '[SENSITIVE]'
+    : isPersonRoute ? (req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? { fields: Object.keys(req.body) } : undefined)
+    : redactSensitiveData(req.body);
 
-  // Extract target from URL params or body
-  const targetId = req.params.id || req.params.userId || req.body?.id || null;
+  // The target is the last id in the path.
+  const targetId = pathTargetId(path);
   const targetType = path.split('/').filter(Boolean)[2] || null; // e.g., /api/v1/users -> users
 
 
@@ -223,71 +279,56 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
 
   // Continue with request
   res.on('finish', async () => {
-    // Resolved HERE, not at middleware entry — req.user is populated by the
-    // route's auth middleware, which runs after this middleware is entered.
+    // Resolved HERE, not at middleware entry: req.user, req.apiKey and
+    // req.mtpPairing are set by the route's auth middleware, which runs after
+    // this middleware is entered.
     const user = (req as any).user;
-    const actorId = user?.id || user?.userId || null;
-    const actorType = actorId ? 'user' : (path.includes('/setup') ? 'system' : 'anonymous');
-    const actorIdentifier = user?.email || req.ip || 'unknown';
+    const actor = auditActorOf(req);
+    // Core has no anonymous actor. A request nobody signed in for (first-run
+    // setup, a refused call) is the system's, and _audit.caller says which.
+    const address = req.ip || req.socket.remoteAddress || 'unknown';
+    if (actor.actorType === 'system') {
+      if (!allowUnauthenticatedRow(address)) return;
+      actor.context = { caller: path.includes('/setup') ? 'setup' : 'unauthenticated' };
+    }
     const organizationId =
-      user?.organizationId || user?.organization_id || req.body?.organizationId || null;
+      (req as any).mtpPairing?.organizationId || (req as any).apiKey?.organizationId ||
+      user?.organizationId || user?.organization_id || null;
 
     const duration = Date.now() - startTime;
     const { outcome, errorMessage } = auditOutcome(res.statusCode, responseBody);
     // Set by a route through enrichAuditLog(): who the action was about, in
     // words a person searches for (an address), when the URL carries no id.
-    const targetIdentifier = auditEnrichment(req).targetIdentifier || null;
+    const targetIdentifier = auditEnrichment(req).targetIdentifier || undefined;
 
-    try {
-      // previous_hash and record_hash are NOT passed. The BEFORE INSERT
-      // trigger from migration 101 assigns chain_seq, hash_version,
-      // previous_hash and record_hash itself, under an advisory lock, from the
-      // row it is about to write. Anything sent from here was overwritten.
-      await db.query(`
-        INSERT INTO security_audit_logs (
-          actor_id, actor_type, actor_email,
-          action, action_category,
-          target_type, target_id, target_identifier,
-          organization_id,
-          outcome, error_message,
-          actor_ip, actor_user_agent, request_id,
-          changes_after
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::inet, $13, $14, $15)
-      `, [
-        actorId,
-        actorType,
-        actorIdentifier, // actor_email
-        action,
-        actionCategory,
-        targetType,
-        targetId,
-        targetIdentifier,
-        organizationId,
-        outcome,
-        errorMessage,
-        req.ip || req.socket.remoteAddress || null, // actor_ip (cast to inet)
-        req.get('User-Agent'),
-        requestId,
-        JSON.stringify({
-          http_method: req.method,
-          endpoint: path,
-          request_body: requestBody,
-          response_status: res.statusCode,
-          duration_ms: duration,
-          // Also here so the audit page's search finds the row by address.
-          ...(targetIdentifier ? { target: targetIdentifier } : {}),
-        }),
-      ]);
-    } catch (err) {
-      // Best-effort: the request has already been answered. The failure is
-      // logged with the action and the actor, and counted for /health.
-      recordAuditWriteFailure({
-        action,
-        actor: actorIdentifier,
-        source: 'audit.middleware',
-        error: err,
-      });
-    }
+    // Best-effort: the request has already been answered. A failed write is
+    // logged with the action and the actor, and counted for /health.
+    await securityAudit.log({
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      actorEmail: actor.actorEmail,
+      actorIp: address === 'unknown' ? undefined : address,
+      actorUserAgent: req.get('User-Agent') || undefined,
+      action,
+      actionCategory,
+      targetType: targetType || undefined,
+      targetId: targetId ? String(targetId) : undefined,
+      targetIdentifier,
+      organizationId,
+      requestId,
+      outcome,
+      errorMessage: errorMessage || undefined,
+      context: actor.context,
+      changesAfter: {
+        http_method: req.method,
+        endpoint: path,
+        request_body: requestBody,
+        response_status: res.statusCode,
+        duration_ms: duration,
+        // Also here so the audit page's search finds the row by address.
+        ...(targetIdentifier ? { target: targetIdentifier } : {}),
+      },
+    }, 'audit.middleware');
   });
 
   next();

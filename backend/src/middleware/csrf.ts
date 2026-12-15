@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { hasSessionCookie } from '../lib/audit-actor.js';
 import { Request, Response, NextFunction } from 'express';
 import { errorResponse } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
@@ -35,8 +36,6 @@ import { useSecureCookies } from '../config/public-address.js';
 export const CSRF_COOKIE = 'helios_csrf';
 export const CSRF_HEADER = 'X-CSRF-Token';
 
-/** better-auth session cookies (cookiePrefix 'helios'; `__Secure-` in production). */
-const SESSION_COOKIES = ['helios.session_token', '__Secure-helios.session_token'];
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -47,10 +46,6 @@ function isMachineRoute(path: string): boolean {
   return MACHINE_ROUTE_PREFIXES.some((prefix) => path.startsWith(prefix) || `${path}/` === prefix);
 }
 
-function hasSessionCookie(req: Request): boolean {
-  const cookies = req.cookies ?? {};
-  return SESSION_COOKIES.some((name) => typeof cookies[name] === 'string' && cookies[name] !== '');
-}
 
 function hasApiKey(req: Request): boolean {
   return Boolean(req.headers['x-api-key']);

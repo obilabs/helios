@@ -63,7 +63,7 @@ async function testProxy() {
 
       // Check if audit log was created
       console.log('\n🔍 Checking audit log...');
-      console.log('   (Check database: SELECT * FROM activity_logs ORDER BY created_at DESC LIMIT 1)');
+      console.log('   (Check database: SELECT * FROM audit_logs ORDER BY chain_seq DESC LIMIT 2)');
 
     } else {
       const errorData = await response.json();

@@ -1,5 +1,6 @@
 import { checkTarget } from '../lib/account-guard.js';
 import { db } from '../database/connection.js';
+import { securityAudit } from './security-audit.service.js';
 import { addGroupMember, removeGroupMember } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
@@ -84,7 +85,7 @@ export class BulkOperationsService {
       const operation = this.mapDatabaseRow(result.rows[0]);
 
       // Add audit log entry
-      await this.addAuditLog(operation.id, 'created', { itemCount: items.length }, createdBy);
+      await this.addAuditLog(organizationId, operation.id, 'create', { operation_type: operationType, item_count: items.length }, createdBy);
 
       logger.info('Bulk operation created', {
         id: operation.id,
@@ -157,7 +158,7 @@ export class BulkOperationsService {
         startedAt: new Date(),
       });
 
-      await this.addAuditLog(bulkOperationId, 'started', {}, operation.createdBy || null);
+      await this.addAuditLog(operation.organizationId, bulkOperationId, 'start', { operation_type: operation.operationType }, operation.createdBy || null);
 
       const items = operation.inputData?.items || [];
       const results: any[] = [];
@@ -184,6 +185,7 @@ export class BulkOperationsService {
               result,
             });
             successCount++;
+            await this.addItemAuditLog(operation, item, 'success');
           } catch (error: any) {
             results.push({
               item,
@@ -191,6 +193,7 @@ export class BulkOperationsService {
               error: error.message,
             });
             failureCount++;
+            await this.addItemAuditLog(operation, item, 'failure', error.message);
           }
 
           // Update progress
@@ -228,11 +231,14 @@ export class BulkOperationsService {
         results,
       });
 
+      // The closing row says how it went: every item, some, or none.
       await this.addAuditLog(
+        operation.organizationId,
         bulkOperationId,
-        'completed',
-        { successCount, failureCount },
-        operation.createdBy || null
+        'complete',
+        { operation_type: operation.operationType, item_count: items.length, success_count: successCount, failure_count: failureCount },
+        operation.createdBy || null,
+        failureCount === 0 ? 'success' : successCount === 0 ? 'failure' : 'partial'
       );
 
       // Emit WebSocket completion event
@@ -268,6 +274,21 @@ export class BulkOperationsService {
       // Emit WebSocket failure event
       const operation = await this.getBulkOperation(bulkOperationId);
       if (operation) {
+        // A bulk operation that stopped still gets its closing row.
+        await this.addAuditLog(
+          operation.organizationId,
+          bulkOperationId,
+          'fail',
+          {
+            operation_type: operation.operationType,
+            processed_count: operation.processedItems,
+            success_count: operation.successCount,
+            failure_count: operation.failureCount,
+          },
+          operation.createdBy || null,
+          'failure',
+          error.message
+        );
         this.emitFailureEvent({
           bulkOperationId,
           organizationId: operation.organizationId,
@@ -611,7 +632,7 @@ export class BulkOperationsService {
       actorId: actor,
       source: googleGroup ? 'synced' : 'assigned',
       role: googleGroup ? role : null,
-      context: { actorType: actor ? 'user' : 'system', reason: 'bulk operation' },
+      context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
     });
 
     logger.info('Group membership added', { userId: user.id, groupId: group.id });
@@ -653,7 +674,7 @@ export class BulkOperationsService {
       groupId: group.id,
       personId: user.id,
       actorId: actor,
-      context: { actorType: actor ? 'user' : 'system', reason: 'bulk operation' },
+      context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
     });
 
     logger.info('Group membership removed', { userId: user.id, groupId: group.id });
@@ -738,18 +759,64 @@ export class BulkOperationsService {
   }
 
   /**
-   * Add audit log entry
+   * Record a step of a bulk operation in the audit log ("bulk_operation.<verb>").
+   */
+  /**
+   * A bulk operation's own rows (create, start, and complete or fail). Its
+   * rows and its items' rows share the operation's id as their request id.
    */
   private async addAuditLog(
+    organizationId: string,
     bulkOperationId: string,
-    action: string,
-    details: any,
-    performedBy: string | null
+    verb: 'create' | 'start' | 'complete' | 'fail',
+    details: Record<string, unknown>,
+    performedBy: string | null,
+    outcome: 'success' | 'failure' | 'partial' = 'success',
+    errorMessage?: string
   ): Promise<void> {
-    await db.query(`
-      INSERT INTO bulk_operation_audit (bulk_operation_id, action, details, performed_by)
-      VALUES ($1, $2, $3, $4)
-    `, [bulkOperationId, action, JSON.stringify(details), performedBy]);
+    await securityAudit.log({
+      action: `bulk_operation.${verb}`,
+      actionCategory: 'data',
+      actorType: performedBy ? 'account' : 'system',
+      actorId: performedBy || undefined,
+      targetType: 'bulk_operation',
+      targetId: bulkOperationId,
+      organizationId,
+      requestId: bulkOperationId,
+      outcome,
+      ...(errorMessage ? { errorMessage } : {}),
+      changesAfter: details,
+    });
+  }
+
+  /**
+   * One row per item of a bulk operation: who it was about and how it went.
+   * The fields changed are named, their values are not kept.
+   */
+  private async addItemAuditLog(
+    operation: BulkOperation,
+    item: any,
+    outcome: 'success' | 'failure',
+    errorMessage?: string
+  ): Promise<void> {
+    const subject = typeof item?.email === 'string' ? item.email
+      : typeof item?.groupEmail === 'string' ? item.groupEmail : undefined;
+    await securityAudit.log({
+      action: `bulk_operation.${operation.operationType}`,
+      actionCategory: 'data',
+      actorType: operation.createdBy ? 'account' : 'system',
+      actorId: operation.createdBy || undefined,
+      targetType: operation.operationType.startsWith('group_') ? 'group' : 'person',
+      targetIdentifier: subject,
+      organizationId: operation.organizationId,
+      requestId: operation.id,
+      outcome,
+      ...(errorMessage ? { errorMessage } : {}),
+      changesAfter: {
+        bulk_operation_id: operation.id,
+        fields: item && typeof item === 'object' ? Object.keys(item).filter((k) => k !== 'email') : [],
+      },
+    });
   }
 
   /**

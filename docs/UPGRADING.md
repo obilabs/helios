@@ -143,6 +143,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The audit log moves onto `@obilabs/core`.** Every audit row is a row of
+  core's append-only, hash-chained `audit_logs`, written through one database
+  function (`helios_audit_write`). `activity_logs`, `security_audit_logs`, the
+  `audit_logs_unified` view and `bulk_operation_audit` are gone, with no copy
+  (the log starts empty, like people). The actor is core's: a person
+  (`account`), an API key (`api_key`), an outside firm through a vendor or MTP
+  pairing key (`provider`, with the person the firm reported), or `system`.
+  Names are read when the log is read, so an erased person reads "Deleted
+  user". Request id, browser, ticket and error are kept under
+  `changes_after._audit`. A proxied Google or Microsoft Graph call is two rows
+  (`<api>.<method>.requested` before it is sent, then the outcome) that share
+  one request id; the outcome keeps the answer's size, not the answer.
+  Flagging an entry or marking it reviewed
+  (`PATCH /api/v1/organization/audit-logs/{id}/review`, needs `audit:read` and
+  `security:write`) adds to the entry's review history in
+  `helios_audit_reviews` (append-only), never the entry, and writes an
+  `audit_review.update` row; nobody reviews an entry about themselves (403).
+  A request that sends both a session cookie and an API key is refused with
+  400. Rows that mention an erased person show their details redacted. The
+  export is recorded (`audit_log.export`) and capped at 50,000 rows
+  (`X-Export-Truncated` says when). A database made by an earlier build of
+  this change is refused at start-up; start from an empty one. The list
+  and export serve core's audit item fields; the filters are `actorType`
+  (`account` / `api_key` / `provider` / `system`), `outcome` (`success` /
+  `failure` / `partial` / `blocked`), `providerName`, `actorId` and `review`.
+  `/integrity` and `scripts/verify-audit-chain` use core's
+  `verify_audit_logs_chain()` and answer in core's shape (`ok`, `checked_rows`,
+  `first_break_*`); `fromSeq` and `legacyTimezone` are gone.
 - **Groups move onto `@obilabs/core`.** Groups, their members and their rules
   are core groups; Helios keeps its own details (group type, the Google URL,
   member roles, rule options) beside them. Groups start empty, like people.

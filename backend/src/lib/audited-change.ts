@@ -8,8 +8,9 @@
  * and app revokes write; it lives here so every route does it the same way.
  */
 import { randomUUID } from 'crypto';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { securityAudit, type AuditAction, type Outcome } from '../services/security-audit.service.js';
+import { auditActorOf } from './audit-actor.js';
 
 /** What the admin is told when the request row could not be written. */
 export const AUDIT_REFUSAL =
@@ -53,10 +54,13 @@ export function auditRequestId(req: Request): string {
 }
 
 export async function beginAudit(req: Request, change: AuditedChange): Promise<OpenAudit | null> {
+  const actor = auditActorOf(req);
   const entry = {
     organizationId: req.user?.organizationId as string,
-    actorId: req.user?.userId,
-    actorEmail: req.user?.email || 'unknown',
+    actorType: actor.actorType,
+    actorId: actor.actorId,
+    actorEmail: actor.actorEmail,
+    context: actor.context,
     actorIp: req.ip || undefined,
     actorUserAgent: req.get('User-Agent') || undefined,
     targetType: change.targetType,
@@ -77,8 +81,7 @@ export async function beginAudit(req: Request, change: AuditedChange): Promise<O
   return {
     async done(outcome, result = {}) {
       if (closed) return;
-      closed = true;
-      await securityAudit.log({
+      const id = await securityAudit.log({
         ...entry,
         action: change.action,
         outcome,
@@ -86,6 +89,21 @@ export async function beginAudit(req: Request, change: AuditedChange): Promise<O
         ...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
         ...(result.changesAfter ? { changesAfter: result.changesAfter } : {}),
       });
+      // Closed only once the outcome is on record, so a later call can still write it.
+      if (id) closed = true;
     },
   };
+}
+
+/**
+ * Close the audit when the answer goes out, if the route has not: an early
+ * refusal or an error answer is recorded as a failure, with its status, so a
+ * request row never stands without an outcome because a route returned early.
+ */
+export function closeAuditOnFinish(res: Response, audit: OpenAudit): void {
+  res.once('finish', () => {
+    const ok = res.statusCode < 400;
+    void audit.done(ok ? 'success' : 'failure', ok ? {} : { errorMessage: `Answered ${res.statusCode}` })
+      .catch((): undefined => undefined);
+  });
 }

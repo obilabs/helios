@@ -4,10 +4,10 @@
  * "partial" is its own result: some of what was asked for happened and some did
  * not (an offboarding where one step failed). It used to be folded into
  * "success", so a run with failed steps read Success beside its own error text.
- * An unknown or missing result still reads as Success, as before: older rows
- * from the activity log carry none.
+ * "blocked" is core's outcome for an act the server refused before doing it.
+ * An unknown or missing outcome reads as Success.
  */
-export type AuditResult = 'success' | 'failure' | 'denied' | 'partial';
+export type AuditResult = 'success' | 'failure' | 'blocked' | 'partial';
 
 export interface AuditResultBadge {
   kind: AuditResult;
@@ -19,8 +19,8 @@ export function auditResultBadge(result: string | null | undefined): AuditResult
   switch (result) {
     case 'failure':
       return { kind: 'failure', label: 'Failed', className: 'result-failure' };
-    case 'denied':
-      return { kind: 'denied', label: 'Denied', className: 'result-denied' };
+    case 'blocked':
+      return { kind: 'blocked', label: 'Blocked', className: 'result-denied' };
     case 'partial':
       return { kind: 'partial', label: 'Partial', className: 'result-partial' };
     default:

@@ -265,8 +265,11 @@ router.post(
       extra: { errorCode?: string; errorMessage?: string; changesAfter?: Record<string, any> } = {},
     ) =>
       securityAudit.log({
-        actorType: 'mtp',
+        // The MSP, through its pairing key; the person it reported.
+        actorType: 'provider',
+        actorId: pairing.id,
         actorEmail: actor.email,
+        context: { key_type: 'mtp_pairing' },
         actorIp,
         actorUserAgent,
         action: auditAction,
@@ -431,8 +434,11 @@ router.post(
       extra: { errorCode?: string; errorMessage?: string; changesAfter?: Record<string, any> } = {},
     ) =>
       securityAudit.log({
-        actorType: 'mtp',
+        // The MSP, through its pairing key; the person it reported.
+        actorType: 'provider',
+        actorId: pairing.id,
         actorEmail: actor.email,
+        context: { key_type: 'mtp_pairing' },
         actorIp,
         actorUserAgent,
         action: AuditActions.API_KEY_REVOKE,
