@@ -1,6 +1,6 @@
 /**
  * Bulk "Add to Groups" / "Remove from Groups" work on the groups shown on the
- * Groups page (access_groups / access_group_members). The CSV names a group by
+ * Groups page (core groups, members changed through lib/group-members.ts). The CSV names a group by
  * its address (groupEmail). A Google Workspace group is changed in Google
  * first; when Google refuses, the row fails and Helios is not changed.
  */
@@ -29,20 +29,21 @@ const run = (type: string, item: any) => (bulkOperationsService as any).processI
 const sqlCalls = () => query.mock.calls.map(([text]) => String(text));
 const wrote = (sql: string) => sqlCalls().some((text) => text.includes(sql));
 
-type Group = { id: string; name: string; external_id: string | null; platform: string };
+type Group = { id: string; name: string; external_id: string | null; external_source: string | null };
 
 function stack(group: Group | null, { member = false } = {}) {
   query.mockImplementation(async (text: string) => {
     const sql = String(text);
     if (sql.includes('FROM person_directory')) return { rows: [{ id: 'u1', email: 'a@corp.test' }] };
-    if (sql.includes('FROM access_groups')) return { rows: group ? [group] : [] };
-    if (sql.includes('SELECT id FROM access_group_members')) return { rows: member ? [{ id: 'm1' }] : [] };
+    if (sql.includes('FROM groups')) return { rows: group ? [group] : [] };
+    if (sql.includes('FROM group_members')) return { rows: member ? [{ membership_source: group?.external_source ? 'synced' : 'assigned' }] : [] };
     return { rows: [], rowCount: 1 };
   });
 }
 
-const helios: Group = { id: 'g1', name: 'Engineering', external_id: null, platform: 'manual' };
-const google: Group = { id: 'g2', name: 'Sales', external_id: 'gw-42', platform: 'google_workspace' };
+const helios: Group = { id: 'g1', name: 'Engineering', external_id: null, external_source: null };
+const google: Group = { id: 'g2', name: 'Sales', external_id: 'gw-42', external_source: 'google_workspace' };
+const microsoft: Group = { id: 'g3', name: 'Ops', external_id: 'ms-1', external_source: 'microsoft_365' };
 
 describe('bulk group membership', () => {
   beforeEach(() => {
@@ -55,8 +56,8 @@ describe('bulk group membership', () => {
     stack(helios);
     const out = await run('group_membership_add', { groupEmail: 'eng@corp.test', userEmail: 'a@corp.test' });
 
-    expect(sqlCalls().some((s) => s.includes('FROM access_groups') && s.includes('LOWER(email)'))).toBe(true);
-    expect(wrote('INSERT INTO access_group_members')).toBe(true);
+    expect(sqlCalls().some((s) => s.includes('FROM groups') && s.includes('LOWER(email)'))).toBe(true);
+    expect(wrote('helios_add_group_member')).toBe(true);
     expect(sqlCalls().some((s) => s.includes('user_group'))).toBe(false);
     expect(out).toMatchObject({ userId: 'u1', groupId: 'g1', action: 'added', googleWorkspace: 'not linked' });
     expect(addUserToGroup).not.toHaveBeenCalled();
@@ -68,7 +69,8 @@ describe('bulk group membership', () => {
     const out = await run('group_membership_add', { groupEmail: 'sales@corp.test', userEmail: 'a@corp.test' });
 
     expect(addUserToGroup).toHaveBeenCalledWith('org-1', 'a@corp.test', 'gw-42');
-    expect(wrote('INSERT INTO access_group_members')).toBe(true);
+    const add = query.mock.calls.find(([text]) => String(text).includes('helios_add_group_member'));
+    expect(add?.[1]?.slice(0, 4)).toEqual(['g2', 'u1', 'admin-1', 'synced']);
     expect(out.googleWorkspace).toBe('added');
   });
 
@@ -78,7 +80,14 @@ describe('bulk group membership', () => {
 
     await expect(run('group_membership_add', { groupEmail: 'sales@corp.test', userEmail: 'a@corp.test' }))
       .rejects.toThrow(/Google Workspace refused.*Not Authorized.*Nothing was changed/);
-    expect(wrote('INSERT INTO access_group_members')).toBe(false);
+    expect(wrote('helios_add_group_member')).toBe(false);
+  });
+
+  it('add: a Microsoft 365 group is refused and nothing is changed', async () => {
+    stack(microsoft);
+    await expect(run('group_membership_add', { groupEmail: 'ops@corp.test', userEmail: 'a@corp.test' }))
+      .rejects.toThrow(/Microsoft 365/);
+    expect(wrote('helios_add_group_member')).toBe(false);
   });
 
   it('add: an unknown group fails with the address in the message', async () => {
@@ -90,16 +99,17 @@ describe('bulk group membership', () => {
   it('add: a group id is only looked up inside the organization', async () => {
     stack(helios);
     await run('group_membership_add', { groupId: 'g1', userEmail: 'a@corp.test' });
-    const lookup = query.mock.calls.find(([text]) => String(text).includes('FROM access_groups'));
+    const lookup = query.mock.calls.find(([text]) => String(text).includes('FROM groups'));
     expect(String(lookup?.[0])).toMatch(/organization_id = \$2/);
     expect(lookup?.[1]).toEqual(['g1', 'org-1']);
   });
 
-  it('remove: marks the membership removed, like the Groups page', async () => {
+  it('remove: goes through the audited removal, like the Groups page', async () => {
     stack(helios, { member: true });
     const out = await run('group_membership_remove', { groupEmail: 'eng@corp.test', userEmail: 'a@corp.test' });
 
-    expect(sqlCalls().some((s) => s.includes('UPDATE access_group_members') && s.includes('removed_at = NOW()'))).toBe(true);
+    expect(wrote('helios_remove_group_member')).toBe(true);
+    expect(sqlCalls().some((s) => /DELETE\s+FROM\s+group_members/i.test(s))).toBe(false);
     expect(out).toMatchObject({ action: 'removed', googleWorkspace: 'not linked' });
   });
 
@@ -115,6 +125,6 @@ describe('bulk group membership', () => {
     removeUserFromGroup.mockResolvedValue({ success: false, error: 'Backend Error' });
     await expect(run('group_membership_remove', { groupEmail: 'sales@corp.test', userEmail: 'a@corp.test' }))
       .rejects.toThrow(/Google Workspace refused/);
-    expect(wrote('UPDATE access_group_members')).toBe(false);
+    expect(wrote('helios_remove_group_member')).toBe(false);
   });
 });

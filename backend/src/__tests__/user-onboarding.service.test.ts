@@ -450,7 +450,7 @@ describe('UserOnboardingService', () => {
         if (q.includes('JOIN sign_in_providers p ON p.id = a.sign_in_provider_id')) {
           return { rows: o.pinned ? [{ key: o.pinned }] : [] };
         }
-        if (q.includes('FROM access_groups')) {
+        if (q.includes('FROM groups WHERE id')) {
           const g = o.groups?.[values?.[0]];
           return { rows: g ? [g] : [] };
         }

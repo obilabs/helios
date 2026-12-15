@@ -1,55 +1,46 @@
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+/**
+ * The Groups routes on core groups. The database is a stand-in that answers
+ * by the SQL it is sent; member changes go through lib/group-members.ts,
+ * which calls the database functions (helios_add_group_member and the rest),
+ * so what is checked is which function is called with what, and that a
+ * Google group is changed in Google first. The functions themselves run
+ * against a real database in db/groups-on-core.db.test.ts.
+ */
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import request from 'supertest';
 import express, { Express } from 'express';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 
-// Mock database
 const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../database/connection.js', () => ({
-  db: {
-    query: mockQuery,
-  },
+  db: { query: mockQuery, inTransaction: (work: () => Promise<unknown>) => work() },
 }));
 
-// Mock Google Workspace service
-const mockGoogleWorkspaceService = {
-  syncGroupMembers: jest.fn<(...args: any[]) => Promise<any>>(),
-  getGroupMemberEmails: jest.fn<(...args: any[]) => Promise<any>>(),
+const google = {
+  updateGroup: jest.fn<(...args: any[]) => Promise<any>>(),
+  deleteGroup: jest.fn<(...args: any[]) => Promise<any>>(),
   addUserToGroup: jest.fn<(...args: any[]) => Promise<any>>(),
   removeUserFromGroup: jest.fn<(...args: any[]) => Promise<any>>(),
+  pullGroupMembers: jest.fn<(...args: any[]) => Promise<any>>(),
+  getGroupMemberEmails: jest.fn<(...args: any[]) => Promise<any>>(),
 };
-jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
-  googleWorkspaceService: mockGoogleWorkspaceService,
-}));
+jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: google }));
 
-// Mock activity tracker
-const mockActivityTracker = {
-  trackGroupChange: jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue(undefined),
-};
-jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({
-  activityTracker: mockActivityTracker,
-}));
+const trackGroupChange = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue(undefined);
+jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackGroupChange } }));
 
-// The audit rows these routes write are covered in
-// audited-access-changes.routes.test.ts. Here the audit service is a stand-in,
-// so the ordered database answers below are only the routes' own queries.
+// The audit rows the routes write themselves are in
+// audited-access-changes.routes.test.ts; here the service is a stand-in.
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: {
-    log: jest.fn(async () => 'audit-id'),
-    logRequired: jest.fn(async () => 'audit-id'),
-  },
+  securityAudit: { log: jest.fn(async () => 'audit-id'), logRequired: jest.fn(async () => 'audit-id') },
   AuditActions: {
-    GROUP_CREATE: 'group.create',
-    GROUP_UPDATE: 'group.update',
-    GROUP_DELETE: 'group.delete',
-    GROUP_MEMBER_ADD: 'group_member.add',
-    GROUP_MEMBER_REMOVE: 'group_member.remove',
+    GROUP_CREATE: 'group.create', GROUP_UPDATE: 'group.update', GROUP_DELETE: 'group.delete',
+    GROUP_MEMBER_ADD: 'group_member.add', GROUP_MEMBER_REMOVE: 'group_member.remove',
   },
 }));
 
-// Mock dynamic group service
-const mockDynamicGroupService = {
+const rules = {
   getRules: jest.fn<(...args: any[]) => Promise<any>>(),
   addRule: jest.fn<(...args: any[]) => Promise<any>>(),
   updateRule: jest.fn<(...args: any[]) => Promise<any>>(),
@@ -58,784 +49,287 @@ const mockDynamicGroupService = {
   applyRules: jest.fn<(...args: any[]) => Promise<any>>(),
   setMembershipType: jest.fn<(...args: any[]) => Promise<any>>(),
 };
-jest.unstable_mockModule('../services/dynamic-group.service.js', () => ({
-  dynamicGroupService: mockDynamicGroupService,
-  DynamicGroupField: {},
-  DynamicGroupOperator: {},
-  RuleLogic: {},
-}));
+jest.unstable_mockModule('../services/dynamic-group.service.js', () => ({ dynamicGroupService: rules }));
 
-// Mock authentication middleware
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = {
-      userId: 'test-user-id',
-      email: 'admin@example.com',
-      organizationId: 'test-org-id',
-      role: 'admin', permissions: ['admin:full'],
-    };
+    req.user = { userId: 'admin-1', email: 'admin@example.com', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] };
     next();
   },
 }));
 
-// Import routes after mocking
 const { default: accessGroupsRoutes } = await import('../routes/access-groups.routes.js');
 
-describe('Access Groups Routes', () => {
+const GROUP = '33333333-3333-4333-8333-333333333333';
+const PERSON = '44444444-4444-4444-8444-444444444444';
+const heliosGroup: Record<string, unknown> = { id: GROUP, name: 'Engineering', email: null, description: null, membership_type: 'assigned',
+  rule_logic: 'and', refresh_interval_minutes: null, external_source: null, external_id: null, group_type: 'helios', synced_at: null };
+const googleGroup = { ...heliosGroup, name: 'Sales', email: 'sales@example.com', external_source: 'google_workspace', external_id: 'gw-1', group_type: 'google_group' };
+const msGroup = { ...heliosGroup, name: 'Ops', external_source: 'microsoft_365', external_id: 'ms-1' };
+
+let group: any;
+let member: any;
+function answer(): void {
+  mockQuery.mockImplementation(async (text: string) => {
+    const sql = String(text);
+    if (sql.includes('FROM groups g LEFT JOIN helios_group_details d') && sql.includes('member_count')) {
+      return { rows: group ? [{ ...group, member_count: 2 }] : [] };
+    }
+    if (sql.includes('FROM groups g LEFT JOIN helios_group_details d')) return { rows: group ? [group] : [] };
+    if (sql.includes('FROM person_directory WHERE id = $1')) {
+      return { rows: [{ id: PERSON, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee' }] };
+    }
+    if (sql.includes('FROM group_members gm JOIN person_directory pd')) return { rows: member ? [member] : [] };
+    if (sql.includes('FROM group_members gm')) return { rows: [{ id: 'm1', user_id: PERSON, membership_source: 'assigned', role: 'member' }] };
+    if (sql.includes('INSERT INTO groups')) return { rows: [{ id: GROUP }] };
+    if (sql.includes('helios_add_group_member')) return { rows: [{ changed: true }] };
+    if (sql.includes('helios_remove_group_member')) return { rows: [{ changed: true }] };
+    if (sql.includes('helios_delete_group')) return { rows: [{ done: true }] };
+    if (sql.includes('count(*)::int AS count FROM group_members')) return { rows: [{ count: 3 }] };
+    return { rows: [], rowCount: 0 };
+  });
+}
+const sent = (fn: string) => mockQuery.mock.calls.filter(([t]) => String(t).includes(fn));
+
+describe('Groups routes on core groups', () => {
   let app: Express;
-
-  const testOrgId = 'test-org-id';
-  const testGroupId = '33333333-3333-3333-3333-333333333333';
-  const testUserId = 'test-user-id';
-
   beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery.mockReset();
+    group = heliosGroup;
+    member = { membership_source: 'assigned', email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee' };
+    answer();
     app = express();
     app.use(express.json());
-    app.use('/api/organization/access-groups', accessGroupsRoutes);
-    mockQuery.mockReset();
-    jest.clearAllMocks();
+    app.use('/g', accessGroupsRoutes);
   });
 
-  afterEach(() => {
-    jest.clearAllMocks();
-  });
-
-  describe('GET /api/organization/access-groups', () => {
-    it('should list all access groups for the organization', async () => {
-      mockQuery.mockResolvedValueOnce({
-        rows: [
-          {
-            id: testGroupId,
-            name: 'Engineering',
-            description: 'Engineering team',
-            email: 'engineering@example.com',
-            platform: 'google_workspace',
-            group_type: 'google_group',
-            member_count: '5',
-          },
-          {
-            id: '44444444-4444-4444-4444-444444444444',
-            name: 'Sales',
-            description: 'Sales team',
-            email: 'sales@example.com',
-            platform: 'google_workspace',
-            group_type: 'google_group',
-            member_count: '10',
-          },
-        ],
-      });
-
-      const response = await request(app)
-        .get('/api/organization/access-groups')
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.data).toHaveLength(2);
-      expect(response.body.data[0].name).toBe('Engineering');
-      expect(response.body.data[1].name).toBe('Sales');
-      // Removed members stay as inactive rows; the count must leave them out.
-      expect(String(mockQuery.mock.calls[0][0])).toMatch(/agm\.access_group_id AND agm\.is_active = true/);
+  describe('reading', () => {
+    it('lists the organization\'s groups, leaving out Microsoft 365 groups (they have their own page)', async () => {
+      const res = await request(app).get('/g').expect(200);
+      expect(res.body.data).toHaveLength(1);
+      const [sql, params] = mockQuery.mock.calls[0]!;
+      expect(String(sql)).toMatch(/external_source IS DISTINCT FROM 'microsoft_365'/);
+      expect(params).toEqual(['org-1']);
     });
 
-    it('should return empty array when no groups exist', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+    it('a group with its members, their role and how they joined', async () => {
+      const res = await request(app).get(`/g/${GROUP}`).expect(200);
+      expect(res.body.data.group.name).toBe('Engineering');
+      expect(res.body.data.members[0]).toMatchObject({ user_id: PERSON, membership_source: 'assigned', role: 'member' });
+    });
 
-      const response = await request(app)
-        .get('/api/organization/access-groups')
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.data).toHaveLength(0);
+    it('404 for a group of another organization or none', async () => {
+      group = null;
+      await request(app).get(`/g/${GROUP}`).expect(404);
     });
   });
 
-  describe('GET /api/organization/access-groups/:id', () => {
-    it('should return group details with members', async () => {
-      // Mock group query
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          id: testGroupId,
-          name: 'Engineering',
-          description: 'Engineering team',
-          email: 'engineering@example.com',
-          platform: 'google_workspace',
-        }],
-      });
-
-      // Mock members query
-      mockQuery.mockResolvedValueOnce({
-        rows: [
-          { id: 'member-1', user_id: 'user-1', email: 'alice@example.com', first_name: 'Alice', last_name: 'Smith' },
-          { id: 'member-2', user_id: 'user-2', email: 'bob@example.com', first_name: 'Bob', last_name: 'Jones' },
-        ],
-      });
-
-      const response = await request(app)
-        .get(`/api/organization/access-groups/${testGroupId}`)
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.group.name).toBe('Engineering');
-      expect(response.body.data.members).toHaveLength(2);
+  describe('create, change, delete', () => {
+    it('creates a Helios group with its details', async () => {
+      const res = await request(app).post('/g').send({ name: 'Finance' }).expect(201);
+      expect(res.body.success).toBe(true);
+      expect(sent('INSERT INTO groups')[0]![1]).toEqual(['org-1', 'Finance', null, null, 'admin-1']);
+      expect(sent('INSERT INTO helios_group_details')).toHaveLength(1);
     });
 
-    it('should return 404 if group not found', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      const response = await request(app)
-        .get('/api/organization/access-groups/nonexistent')
-        .expect(404);
-
-      expect(response.body.success).toBe(false);
-      // Handle both old string format and new standardized format
-      const errorMessage = typeof response.body.error === 'string'
-        ? response.body.error
-        : response.body.error?.message;
-      expect(errorMessage).toBe('Access group not found');
-    });
-  });
-
-  describe('PUT /api/organization/access-groups/:id', () => {
-    it('should update group name and description', async () => {
-      // Mock existing group
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          id: testGroupId,
-          name: 'Old Name',
-          description: 'Old description',
-          email: 'old@example.com',
-        }],
+    it('a name already taken is 409', async () => {
+      mockQuery.mockImplementation(async (text: string) => {
+        if (String(text).includes('INSERT INTO groups')) {
+          throw Object.assign(new Error('duplicate'), { code: '23505', constraint: 'groups_organization_name_key' });
+        }
+        return { rows: [] };
       });
-
-      // Mock update
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          id: testGroupId,
-          name: 'New Name',
-          description: 'New description',
-          email: 'old@example.com',
-        }],
-      });
-
-      const response = await request(app)
-        .put(`/api/organization/access-groups/${testGroupId}`)
-        .send({
-          name: 'New Name',
-          description: 'New description',
-        })
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.name).toBe('New Name');
-      expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
+      await request(app).post('/g').send({ name: 'Finance' }).expect(409);
     });
 
-    it('should return 404 if group not found', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+    it('a name is required', async () => {
+      await request(app).post('/g').send({}).expect(400);
+    });
 
-      const response = await request(app)
-        .put('/api/organization/access-groups/nonexistent')
-        .send({ name: 'New Name' })
-        .expect(404);
+    it('a Google group is changed in Google first; a refusal changes nothing', async () => {
+      group = googleGroup;
+      google.updateGroup.mockResolvedValue({ success: false, error: 'Not Authorized' });
+      await request(app).put(`/g/${GROUP}`).send({ name: 'Sales EMEA' }).expect(502);
+      expect(sent('UPDATE groups SET')).toHaveLength(0);
 
-      expect(response.body.success).toBe(false);
+      google.updateGroup.mockResolvedValue({ success: true });
+      await request(app).put(`/g/${GROUP}`).send({ name: 'Sales EMEA' }).expect(200);
+      expect(google.updateGroup).toHaveBeenCalledWith('org-1', 'gw-1', { name: 'Sales EMEA' });
+      expect(sent('UPDATE groups SET')).toHaveLength(1);
+    });
+
+    it('a Microsoft 365 group is changed from its own page: 409, nothing changed', async () => {
+      group = msGroup;
+      await request(app).put(`/g/${GROUP}`).send({ name: 'x' }).expect(409);
+      await request(app).delete(`/g/${GROUP}`).expect(409);
+      await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON }).expect(409);
+      expect(sent('UPDATE groups SET')).toHaveLength(0);
+      expect(sent('helios_add_group_member').length + sent('helios_delete_group').length).toBe(0);
+    });
+
+    it('delete goes through the audited delete; a Google group is deleted in Google first', async () => {
+      await request(app).delete(`/g/${GROUP}`).expect(200);
+      expect(sent('helios_delete_group')[0]![1]![0]).toBe(GROUP);
+      expect(google.deleteGroup).not.toHaveBeenCalled();
+
+      mockQuery.mockClear();
+      group = googleGroup;
+      google.deleteGroup.mockResolvedValue({ success: false, error: 'Backend Error' });
+      await request(app).delete(`/g/${GROUP}`).expect(502);
+      expect(sent('helios_delete_group')).toHaveLength(0);
     });
   });
 
-  describe('POST /api/organization/access-groups', () => {
-    it('should create a new group', async () => {
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          id: 'new-group-id',
-          name: 'New Group',
-          description: 'A new group',
-          email: 'newgroup@example.com',
-          platform: 'manual',
-          group_type: 'manual',
-        }],
-      });
-
-      const response = await request(app)
-        .post('/api/organization/access-groups')
-        .send({
-          name: 'New Group',
-          description: 'A new group',
-          email: 'newgroup@example.com',
-        })
-        .expect(201);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.name).toBe('New Group');
-      expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
+  describe('members', () => {
+    it('adds a person to a Helios group as assigned, through the audited function', async () => {
+      const res = await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON }).expect(200);
+      expect(res.body.data.added).toBe(true);
+      expect(sent('helios_add_group_member')[0]![1]!.slice(0, 5)).toEqual([GROUP, PERSON, 'admin-1', 'assigned', null]);
+      expect(google.addUserToGroup).not.toHaveBeenCalled();
+      expect(trackGroupChange).toHaveBeenCalledWith('org-1', GROUP, 'admin-1', 'admin@example.com', 'member_added', expect.anything());
     });
 
-    it('should return 400 if name is missing', async () => {
-      const response = await request(app)
-        .post('/api/organization/access-groups')
-        .send({ description: 'No name provided' })
-        .expect(400);
-
-      expect(response.body.success).toBe(false);
-      // Handle both old string format and new standardized format
-      const errorMessage = typeof response.body.error === 'string'
-        ? response.body.error
-        : response.body.error?.message;
-      // The error message may be "Group name is required" or generic "Validation failed"
-      expect(errorMessage).toMatch(/Group name is required|Validation failed/);
+    it('adds to a Google group in Google first, then records a synced member with the role', async () => {
+      group = googleGroup;
+      google.addUserToGroup.mockResolvedValue({ success: true });
+      await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON, role: 'manager' }).expect(200);
+      expect(google.addUserToGroup).toHaveBeenCalledWith('org-1', 'pat@example.com', 'gw-1');
+      expect(sent('helios_add_group_member')[0]![1]!.slice(0, 5)).toEqual([GROUP, PERSON, 'admin-1', 'synced', 'manager']);
     });
-  });
 
-  describe('DELETE /api/organization/access-groups/:id', () => {
-    it('should soft delete a group', async () => {
-      // Mock existing group
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ id: testGroupId, name: 'Group to Delete' }],
-      });
+    it('when Google refuses the add, nothing is changed in Helios', async () => {
+      group = googleGroup;
+      google.addUserToGroup.mockResolvedValue({ success: false, error: 'Not Authorized' });
+      const res = await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON }).expect(502);
+      expect(res.body.error).toMatch(/Nothing was changed/);
+      expect(sent('helios_add_group_member')).toHaveLength(0);
+    });
 
-      // Mock soft delete
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+    it('a userId is required', async () => {
+      await request(app).post(`/g/${GROUP}/members`).send({}).expect(400);
+    });
 
-      const response = await request(app)
-        .delete(`/api/organization/access-groups/${testGroupId}`)
-        .expect(200);
+    it('removes a member through the audited removal', async () => {
+      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(200);
+      expect(sent('helios_remove_group_member')[0]![1]!.slice(0, 3)).toEqual([GROUP, PERSON, 'admin-1']);
+      expect(sent('DELETE FROM group_members')).toHaveLength(0);
+    });
 
-      expect(response.body.success).toBe(true);
-      expect(mockActivityTracker.trackGroupChange).toHaveBeenCalledWith(
-        testOrgId,
-        testGroupId,
-        testUserId,
-        'admin@example.com',
-        'deleted',
-        expect.any(Object)
-      );
+    it('removing someone who is not a member is 404 and changes nothing', async () => {
+      member = null;
+      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(404);
+      expect(sent('helios_remove_group_member')).toHaveLength(0);
+    });
+
+    it('a synced member of a Google group is removed in Google first; an assigned one is not sent to Google', async () => {
+      group = googleGroup;
+      member = { ...member, membership_source: 'synced' };
+      google.removeUserFromGroup.mockResolvedValue({ success: false, error: 'Backend Error' });
+      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(502);
+      expect(sent('helios_remove_group_member')).toHaveLength(0);
+
+      member = { ...member, membership_source: 'assigned' };
+      google.removeUserFromGroup.mockClear();
+      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(200);
+      expect(google.removeUserFromGroup).not.toHaveBeenCalled();
+      expect(sent('helios_remove_group_member')).toHaveLength(1);
     });
   });
 
-  describe('POST /api/organization/access-groups/:id/members', () => {
-    it('should add a member to a group', async () => {
-      // Mock group check (also the group's name, address and platform)
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ id: testGroupId, name: 'Test Group', email: null, external_id: null, platform: 'manual' }],
-      });
-
-      // Mock user info
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ email: 'newuser@example.com', first_name: 'New', last_name: 'User' }],
-      });
-
-      // Mock member insert
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      const response = await request(app)
-        .post(`/api/organization/access-groups/${testGroupId}/members`)
-        .send({ userId: 'new-user-id' })
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      // successResponse wraps message in data object
-      expect(response.body.data.message).toBe('Member added to access group');
-      // Re-adding someone who was removed earlier clears the removal date.
-      const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO access_group_members'));
-      expect(String(insert?.[0])).toMatch(/removed_at = NULL/);
+  describe('rules', () => {
+    it('lists the rules with the group\'s settings', async () => {
+      rules.getRules.mockResolvedValue([{ id: 'r1' }]);
+      const res = await request(app).get(`/g/${GROUP}/rules`).expect(200);
+      expect(res.body.data.groupConfig).toEqual({ membershipType: 'assigned', ruleLogic: 'and', refreshIntervalMinutes: null });
     });
 
-    it('should sync to Google Workspace if group is from GW', async () => {
-      // Mock group check (Google Workspace group)
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          id: testGroupId,
-          name: 'GW Group',
-          email: 'gw-group@example.com',
-          external_id: 'gw-group-id',
-          platform: 'google_workspace',
-        }],
-      });
+    it('adds a rule on a listed field', async () => {
+      rules.addRule.mockResolvedValue({ id: 'r1' });
+      await request(app).post(`/g/${GROUP}/rules`).send({ field: 'department_id', operator: 'equals', value: 'd1' }).expect(201);
+      expect(rules.addRule).toHaveBeenCalledWith(GROUP, expect.objectContaining({ field: 'department_id' }), 'admin-1');
+    });
 
-      // Mock user info
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ email: 'user@example.com', first_name: 'Test', last_name: 'User' }],
-      });
+    it('refuses a field or operator not on the list, and missing fields', async () => {
+      await request(app).post(`/g/${GROUP}/rules`).send({ field: 'password_hash', operator: 'equals', value: 'x' }).expect(400);
+      await request(app).post(`/g/${GROUP}/rules`).send({ field: 'department' }).expect(400);
+      expect(rules.addRule).not.toHaveBeenCalled();
+    });
 
-      // Mock member insert
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+    it('a group from Google or Microsoft 365 cannot have rules', async () => {
+      group = googleGroup;
+      await request(app).post(`/g/${GROUP}/rules`).send({ field: 'department', operator: 'equals', value: 'x' }).expect(409);
+      await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic' }).expect(409);
+      expect(rules.addRule).not.toHaveBeenCalled();
+      expect(rules.setMembershipType).not.toHaveBeenCalled();
+    });
 
-      mockGoogleWorkspaceService.addUserToGroup.mockResolvedValueOnce({ success: true });
+    it('deletes a rule; an unknown rule is 404', async () => {
+      rules.deleteRule.mockResolvedValue(true);
+      await request(app).delete(`/g/${GROUP}/rules/r1`).expect(200);
+      rules.deleteRule.mockResolvedValue(false);
+      await request(app).delete(`/g/${GROUP}/rules/r2`).expect(404);
+    });
 
-      const response = await request(app)
-        .post(`/api/organization/access-groups/${testGroupId}/members`)
-        .send({ userId: 'user-id' })
-        .expect(200);
+    it('previews who matches', async () => {
+      rules.evaluateRules.mockResolvedValue({ matchingUserIds: [PERSON], matchingUserCount: 1 });
+      const res = await request(app).post(`/g/${GROUP}/evaluate`).send({}).expect(200);
+      expect(res.body.data.matchingUserCount).toBe(1);
+    });
 
-      expect(response.body.success).toBe(true);
-      expect(mockGoogleWorkspaceService.addUserToGroup).toHaveBeenCalledWith(
-        testOrgId,
-        'user@example.com',
-        'gw-group-id'
-      );
+    it('applies the rules of a dynamic group only', async () => {
+      await request(app).post(`/g/${GROUP}/apply-rules`).expect(400);
+      group = { ...heliosGroup, membership_type: 'dynamic' };
+      rules.applyRules.mockResolvedValue({ added: 1, removed: 0, unchanged: 2 });
+      const res = await request(app).post(`/g/${GROUP}/apply-rules`).expect(200);
+      expect(res.body.data).toMatchObject({ added: 1, removed: 0, unchanged: 2 });
+      expect(rules.applyRules).toHaveBeenCalledWith(GROUP, 'admin-1', expect.anything());
+    });
+
+    it('membership type: assigned or dynamic, and/or, minutes', async () => {
+      await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'static' }).expect(400);
+      await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic', ruleLogic: 'AND' }).expect(400);
+      await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic', refreshIntervalMinutes: -5 }).expect(400);
+      await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic', ruleLogic: 'or', refreshIntervalMinutes: 60 }).expect(200);
+      expect(rules.setMembershipType).toHaveBeenCalledWith(GROUP, 'dynamic', { ruleLogic: 'or', refreshIntervalMinutes: 60 });
     });
   });
 
-  describe('DELETE /api/organization/access-groups/:id/members/:userId', () => {
-    it('should remove a member from a group', async () => {
-      // Mock group check (also the group's name, address and platform)
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ id: testGroupId, name: 'Test Group', email: null, external_id: null, platform: 'manual' }],
-      });
+  describe('Google Workspace', () => {
+    it('reads a Google group\'s members from Google', async () => {
+      group = googleGroup;
+      google.pullGroupMembers.mockResolvedValue({ success: true, added: 2, removed: 1, unchanged: 3, notInHelios: 1 });
+      const res = await request(app).post(`/g/${GROUP}/sync/google`).expect(200);
+      expect(google.pullGroupMembers).toHaveBeenCalledWith('org-1', GROUP, 'gw-1');
+      expect(res.body.data.message).toMatch(/2 added, 1 removed, 1 member\(s\) not in Helios/);
+    });
 
-      // Mock user info
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ email: 'user@example.com', first_name: 'Test', last_name: 'User' }],
-      });
+    it('a Helios group has nothing to read from Google', async () => {
+      await request(app).post(`/g/${GROUP}/sync/google`).expect(400);
+      expect(google.pullGroupMembers).not.toHaveBeenCalled();
+    });
 
-      // Mock member soft delete
-      mockQuery.mockResolvedValueOnce({ rows: [] });
+    it('a failed read from Google is 502', async () => {
+      group = googleGroup;
+      google.pullGroupMembers.mockResolvedValue({ success: false, error: 'Backend Error' });
+      await request(app).post(`/g/${GROUP}/sync/google`).expect(502);
+    });
 
-      const response = await request(app)
-        .delete(`/api/organization/access-groups/${testGroupId}/members/user-to-remove`)
-        .expect(200);
+    it('sync status counts members in Helios and in Google', async () => {
+      group = googleGroup;
+      google.getGroupMemberEmails.mockResolvedValue({ success: true, members: ['a', 'b'] });
+      const res = await request(app).get(`/g/${GROUP}/sync/status`).expect(200);
+      expect(res.body.data).toMatchObject({ externalSource: 'google_workspace', heliosMemberCount: 3, googleMemberCount: 2, syncAvailable: true });
+    });
 
-      expect(response.body.success).toBe(true);
+    it('a Helios group has no sync', async () => {
+      const res = await request(app).get(`/g/${GROUP}/sync/status`).expect(200);
+      expect(res.body.data).toMatchObject({ syncAvailable: false, googleMemberCount: null });
     });
   });
 
-  describe('Dynamic Group Rules Endpoints', () => {
-    describe('GET /api/organization/access-groups/:id/rules', () => {
-      it('should return rules for a group', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            membership_type: 'dynamic',
-            rule_logic: 'AND',
-          }],
-        });
-
-        mockDynamicGroupService.getRules.mockResolvedValueOnce([
-          { id: 'rule-1', field: 'department', operator: 'equals', value: 'Engineering' },
-        ]);
-
-        const response = await request(app)
-          .get(`/api/organization/access-groups/${testGroupId}/rules`)
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.rules).toHaveLength(1);
-        expect(response.body.data.groupConfig.membershipType).toBe('dynamic');
-      });
-    });
-
-    describe('POST /api/organization/access-groups/:id/rules', () => {
-      it('should add a new rule', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ id: testGroupId, name: 'Test Group' }],
-        });
-
-        mockDynamicGroupService.addRule.mockResolvedValueOnce({
-          id: 'new-rule-id',
-          field: 'department',
-          operator: 'equals',
-          value: 'Sales',
-        });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/rules`)
-          .send({
-            field: 'department',
-            operator: 'equals',
-            value: 'Sales',
-          })
-          .expect(201);
-
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.field).toBe('department');
-        expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
-      });
-
-      it('should return 400 for a field or operator that is not on the list', async () => {
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/rules`)
-          .send({ field: 'password_hash', operator: 'is_not_empty', value: '' })
-          .expect(400);
-
-        expect(response.body.success).toBe(false);
-        expect(mockDynamicGroupService.addRule).not.toHaveBeenCalled();
-      });
-
-      it('should return 400 if required fields are missing', async () => {
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/rules`)
-          .send({ field: 'department' })
-          .expect(400);
-
-        expect(response.body.success).toBe(false);
-      });
-    });
-
-    describe('DELETE /api/organization/access-groups/:id/rules/:ruleId', () => {
-      it('should delete a rule', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ id: testGroupId, name: 'Test Group' }],
-        });
-
-        mockDynamicGroupService.deleteRule.mockResolvedValueOnce(true);
-
-        const response = await request(app)
-          .delete(`/api/organization/access-groups/${testGroupId}/rules/rule-to-delete`)
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
-      });
-    });
-
-    describe('POST /api/organization/access-groups/:id/evaluate', () => {
-      it('should evaluate rules and return matching users', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ id: testGroupId }],
-        });
-
-        mockDynamicGroupService.evaluateRules.mockResolvedValueOnce({
-          matchingUserIds: ['user-1', 'user-2', 'user-3'],
-          matchingUserCount: 3,
-          matchingUsers: [
-            { id: 'user-1', email: 'alice@example.com', firstName: 'Alice', lastName: 'Smith' },
-            { id: 'user-2', email: 'bob@example.com', firstName: 'Bob', lastName: 'Jones' },
-            { id: 'user-3', email: 'charlie@example.com', firstName: 'Charlie', lastName: 'Brown' },
-          ],
-          evaluatedAt: '2024-01-01T00:00:00Z',
-        });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/evaluate`)
-          .send({ returnUsers: true })
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.matchingUserCount).toBe(3);
-        expect(response.body.data.matchingUsers).toHaveLength(3);
-      });
-    });
-
-    describe('POST /api/organization/access-groups/:id/apply-rules', () => {
-      it('should apply rules and update membership', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'Dynamic Group',
-            membership_type: 'dynamic',
-          }],
-        });
-
-        mockDynamicGroupService.applyRules.mockResolvedValueOnce({
-          added: 5,
-          removed: 2,
-          unchanged: 10,
-        });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/apply-rules`)
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.added).toBe(5);
-        expect(response.body.data.removed).toBe(2);
-        expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
-      });
-
-      it('should return 400 if group is not dynamic', async () => {
-        // Mock group check (static group)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'Static Group',
-            membership_type: 'static',
-          }],
-        });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/apply-rules`)
-          .expect(400);
-
-        expect(response.body.success).toBe(false);
-        // Handle both old string format and new standardized format
-        const errorMessage = typeof response.body.error === 'string'
-          ? response.body.error
-          : response.body.error?.message;
-        expect(errorMessage).toContain('not a dynamic group');
-      });
-    });
-
-    describe('PUT /api/organization/access-groups/:id/membership-type', () => {
-      it('should change membership type to dynamic', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'Test Group',
-            membership_type: 'static',
-          }],
-        });
-
-        mockDynamicGroupService.setMembershipType.mockResolvedValueOnce(undefined);
-
-        const response = await request(app)
-          .put(`/api/organization/access-groups/${testGroupId}/membership-type`)
-          .send({
-            membershipType: 'dynamic',
-            ruleLogic: 'AND',
-            refreshInterval: 60,
-          })
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(mockDynamicGroupService.setMembershipType).toHaveBeenCalledWith(
-          testGroupId,
-          'dynamic',
-          { ruleLogic: 'AND', refreshInterval: 60 }
-        );
-      });
-
-      it('should return 400 for invalid membership type', async () => {
-        const response = await request(app)
-          .put(`/api/organization/access-groups/${testGroupId}/membership-type`)
-          .send({ membershipType: 'invalid' })
-          .expect(400);
-
-        expect(response.body.success).toBe(false);
-      });
-    });
-  });
-
-  describe('Group Sync Endpoints', () => {
-    describe('POST /api/organization/access-groups/:id/sync/google', () => {
-      it('should sync group members to Google Workspace', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'GW Group',
-            platform: 'google_workspace',
-            external_id: 'gw-external-id',
-            synced_at: null,
-          }],
-        });
-
-        // Mock get members
-        mockQuery.mockResolvedValueOnce({
-          rows: [
-            { email: 'user1@example.com' },
-            { email: 'user2@example.com' },
-          ],
-        });
-
-        mockGoogleWorkspaceService.syncGroupMembers.mockResolvedValueOnce({
-          success: true,
-          added: 1,
-          removed: 0,
-          errors: [],
-          details: { heliosMemberCount: 2, gwMemberCount: 1 },
-        });
-
-        // Mock update synced_at
-        mockQuery.mockResolvedValueOnce({ rows: [] });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/sync/google`)
-          .send({ direction: 'push' })
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.added).toBe(1);
-        expect(mockGoogleWorkspaceService.syncGroupMembers).toHaveBeenCalled();
-        expect(mockActivityTracker.trackGroupChange).toHaveBeenCalled();
-      });
-
-      it('should return 400 if group is not a Google Workspace group', async () => {
-        // Mock group check (manual group)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'Manual Group',
-            platform: 'manual',
-            external_id: null,
-          }],
-        });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/sync/google`)
-          .expect(400);
-
-        expect(response.body.success).toBe(false);
-        // Handle both old string format and new standardized format
-        const errorMessage = typeof response.body.error === 'string'
-          ? response.body.error
-          : response.body.error?.message;
-        expect(errorMessage).toContain('not a Google Workspace group');
-      });
-
-      it('should return 400 if group has no external_id', async () => {
-        // Mock group check (no external_id)
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'GW Group',
-            platform: 'google_workspace',
-            external_id: null,
-          }],
-        });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/sync/google`)
-          .expect(400);
-
-        expect(response.body.success).toBe(false);
-        // Handle both old string format and new standardized format
-        const errorMessage = typeof response.body.error === 'string'
-          ? response.body.error
-          : response.body.error?.message;
-        expect(errorMessage).toContain('does not have a Google Workspace ID');
-      });
-
-      it('should handle sync with errors', async () => {
-        // Mock group check
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'GW Group',
-            platform: 'google_workspace',
-            external_id: 'gw-external-id',
-          }],
-        });
-
-        // Mock get members
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ email: 'user1@example.com' }],
-        });
-
-        mockGoogleWorkspaceService.syncGroupMembers.mockResolvedValueOnce({
-          success: false,
-          added: 0,
-          removed: 0,
-          errors: ['Failed to add user1@example.com: Permission denied'],
-        });
-
-        // Mock update synced_at
-        mockQuery.mockResolvedValueOnce({ rows: [] });
-
-        const response = await request(app)
-          .post(`/api/organization/access-groups/${testGroupId}/sync/google`)
-          .expect(200);
-
-        // The endpoint returns success:true but includes errors in data
-        // (sync completed but with some failures)
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.errors).toHaveLength(1);
-      });
-    });
-
-    describe('GET /api/organization/access-groups/:id/sync/status', () => {
-      it('should return sync status for a Google Workspace group', async () => {
-        // Mock group query
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'GW Group',
-            platform: 'google_workspace',
-            external_id: 'gw-external-id',
-            synced_at: '2024-01-01T00:00:00Z',
-          }],
-        });
-
-        // Mock member count
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ count: '5' }],
-        });
-
-        mockGoogleWorkspaceService.getGroupMemberEmails.mockResolvedValueOnce({
-          success: true,
-          members: ['a@example.com', 'b@example.com', 'c@example.com'],
-        });
-
-        const response = await request(app)
-          .get(`/api/organization/access-groups/${testGroupId}/sync/status`)
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.heliosMemberCount).toBe(5);
-        expect(response.body.data.googleMemberCount).toBe(3);
-        expect(response.body.data.syncAvailable).toBe(true);
-      });
-
-      it('should indicate sync not available for manual groups', async () => {
-        // Mock group query
-        mockQuery.mockResolvedValueOnce({
-          rows: [{
-            id: testGroupId,
-            name: 'Manual Group',
-            platform: 'manual',
-            external_id: null,
-          }],
-        });
-
-        // Mock member count
-        mockQuery.mockResolvedValueOnce({
-          rows: [{ count: '3' }],
-        });
-
-        const response = await request(app)
-          .get(`/api/organization/access-groups/${testGroupId}/sync/status`)
-          .expect(200);
-
-        expect(response.body.success).toBe(true);
-        expect(response.body.data.syncAvailable).toBe(false);
-        expect(response.body.data.googleMemberCount).toBeNull();
-      });
-    });
-  });
-
-  describe('Error Handling', () => {
-    it('should handle database errors gracefully', async () => {
-      mockQuery.mockRejectedValueOnce(new Error('Database connection failed'));
-
-      const response = await request(app)
-        .get('/api/organization/access-groups')
-        .expect(500);
-
-      expect(response.body.success).toBe(false);
-      // Handle both old string format and new standardized format
-      const errorMessage = typeof response.body.error === 'string'
-        ? response.body.error
-        : response.body.error?.message;
-      expect(errorMessage).toBe('Failed to list access groups');
-    });
-
-    it('should handle Google Workspace sync errors', async () => {
-      // Mock group check
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          id: testGroupId,
-          name: 'GW Group',
-          platform: 'google_workspace',
-          external_id: 'gw-external-id',
-        }],
-      });
-
-      // Mock get members
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      mockGoogleWorkspaceService.syncGroupMembers.mockRejectedValueOnce(
-        new Error('Google API unavailable')
-      );
-
-      const response = await request(app)
-        .post(`/api/organization/access-groups/${testGroupId}/sync/google`)
-        .expect(500);
-
-      expect(response.body.success).toBe(false);
-    });
+  it('a database error is 500', async () => {
+    mockQuery.mockRejectedValue(new Error('connection lost'));
+    await request(app).get('/g').expect(500);
   });
 });

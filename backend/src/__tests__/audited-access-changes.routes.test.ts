@@ -43,7 +43,9 @@ let group: Record<string, any>;
 const mockQuery = jest.fn<(text: string, params?: any[]) => Promise<{ rows: any[] }>>();
 // The target rule is tested on its own (helpers/target-rule.ts).
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: { query: mockQuery, inTransaction: (work: () => Promise<unknown>) => work() },
+}));
 
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -123,7 +125,7 @@ beforeEach(() => {
     name: 'Finance',
     description: 'Finance team',
     email: 'finance@corp.test',
-    platform: 'manual',
+    external_source: null,
     external_id: null,
   };
   for (const call of Object.values(google)) call.mockClear();
@@ -150,31 +152,41 @@ beforeEach(() => {
       sequence.push(`audit:${row.action}`);
       return { rows: [{ id: `audit-${auditRows.length}` }] };
     }
-    if (text.includes('FROM access_groups WHERE id = $1 AND organization_id = $2')) {
+    if (text.includes('FROM groups g LEFT JOIN helios_group_details d')) {
       return { rows: [group] };
     }
     if (text.includes('FROM organization_users WHERE id = $1') || text.includes('FROM person_directory WHERE id = $1')) {
-      return { rows: [{ email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee' }] };
+      return { rows: [{ id: MEMBER_ID, email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee' }] };
     }
-    if (text.includes('INSERT INTO access_groups')) {
+    if (text.includes('FROM group_members gm JOIN person_directory pd')) {
+      return { rows: [{ membership_source: group.external_source ? 'synced' : 'assigned', email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee' }] };
+    }
+    if (text.includes('INSERT INTO groups')) {
       sequence.push('db:create group');
-      return { rows: [{ id: NEW_GROUP_ID, name: params[1], description: params[2], email: params[3] }] };
+      return { rows: [{ id: NEW_GROUP_ID }] };
     }
-    if (text.includes('UPDATE access_groups SET') && text.includes('is_active = false')) {
-      sequence.push('db:delete group');
-      return { rows: [] };
-    }
-    if (text.includes('UPDATE access_groups SET')) {
+    if (text.includes('UPDATE groups SET')) {
       sequence.push('db:update group');
-      return { rows: [{ ...group, name: params[0] ?? group.name }] };
-    }
-    if (text.includes('INSERT INTO access_group_members')) {
-      sequence.push('db:add member');
       return { rows: [] };
     }
-    if (text.includes('UPDATE access_group_members')) {
-      sequence.push('db:remove member');
-      return { rows: [] };
+    // The member functions write their own audit row (helios_group_audit),
+    // with the actor and request id the route passes; stood in for here.
+    const fn = [
+      ['helios_add_group_member', 'db:add member', 'group_member.add'],
+      ['helios_remove_group_member', 'db:remove member', 'group_member.remove'],
+      ['helios_delete_group', 'db:delete group', 'group.delete'],
+    ].find(([name]) => text.includes(name!));
+    if (fn) {
+      sequence.push(fn[1]!);
+      const actorId = fn[0] === 'helios_add_group_member' ? params[2] : params[fn[0] === 'helios_remove_group_member' ? 2 : 1];
+      const context = JSON.parse(params[params.length - 1]);
+      auditRows.push({
+        actorId, actorEmail: 'admin@corp.test', action: fn[2]!, targetType: 'group', targetId: params[0],
+        targetIdentifier: null, organizationId: ORG_ID, requestId: context.request_id ?? null,
+        outcome: 'success', errorMessage: null, changesBefore: null, changesAfter: null,
+      });
+      sequence.push(`audit:${fn[2]}`);
+      return { rows: [{ changed: true, done: true }] };
     }
     return { rows: [] };
   });
@@ -230,7 +242,7 @@ describe('group changes are written to the audit log by name', () => {
   });
 
   it('delete: names the group, and the request is recorded before Google is asked', async () => {
-    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
+    group = { ...group, external_source: 'google_workspace', external_id: 'g-123' };
 
     const res = await request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`);
 
@@ -251,7 +263,7 @@ describe('group changes are written to the audit log by name', () => {
   });
 
   it('delete refused by Google: the outcome is a failure with the reason, and nothing is deleted here', async () => {
-    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
+    group = { ...group, external_source: 'google_workspace', external_id: 'g-123' };
     google.deleteGroup.mockImplementationOnce(async () => ({ success: false, error: 'Not authorised' }));
 
     const res = await request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`);
@@ -280,18 +292,20 @@ describe('group changes are written to the audit log by name', () => {
     expect(outcome.outcome).toBe('success');
   });
 
-  it('add member that Google does not accept is recorded as partial, with why', async () => {
-    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
-    google.addUserToGroup.mockImplementationOnce(async () => ({ success: false, error: 'Member already exists' }));
+  it('add member that Google does not accept is a failure, with why, and nothing changes here', async () => {
+    group = { ...group, external_source: 'google_workspace', external_id: 'g-123' };
+    google.addUserToGroup.mockImplementationOnce(async () => ({ success: false, error: 'Not Authorized' }));
 
     const res = await request(buildApp())
       .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
       .send({ userId: MEMBER_ID });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(502);
+    expect(google.addUserToGroup).toHaveBeenCalledTimes(1);
+    expect(sequence).toEqual(['audit:group_member.add.requested', 'audit:group_member.add']);
     const { outcome } = pair('group_member.add');
-    expect(outcome.outcome).toBe('partial');
-    expect(outcome.errorMessage).toBe('Member already exists');
+    expect(outcome.outcome).toBe('failure');
+    expect(outcome.errorMessage).toBe('Not Authorized');
   });
 
   it('remove member: names the group address and the member', async () => {
@@ -320,7 +334,7 @@ describe('group changes are written to the audit log by name', () => {
     ['add member', 'group_member.add', () => request(buildApp()).post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: MEMBER_ID })],
     ['remove member', 'group_member.remove', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`)],
   ])('%s is refused, and nothing changes, when the request cannot be recorded', async (_name, action, send) => {
-    group = { ...group, platform: 'google_workspace', external_id: 'g-123' };
+    group = { ...group, external_source: 'google_workspace', external_id: 'g-123' };
     failAuditAction = `${action}.requested`;
 
     const res = await send();
@@ -334,7 +348,7 @@ describe('group changes are written to the audit log by name', () => {
   it('a database error after the request is recorded as a failure', async () => {
     const answer = mockQuery.getMockImplementation()!;
     mockQuery.mockImplementation(async (text: string, params?: any[]) => {
-      if (text.includes('INSERT INTO access_group_members')) throw new Error('connection lost');
+      if (text.includes('helios_add_group_member')) throw new Error('connection lost');
       return answer(text, params);
     });
 

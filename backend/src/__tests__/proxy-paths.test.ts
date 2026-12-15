@@ -67,3 +67,19 @@ describe('proxyPathTarget', () => {
     expect(proxyPathTarget('microsoft', 'PATCH', 'v1.0/me')).toBeNull();
   });
 });
+
+describe('proxyPathTarget: group members', () => {
+  it('a change to a Google group member names the member', () => {
+    expect(proxyPathTarget('google', 'DELETE', 'admin/directory/v1/groups/team%40example.com/members/ana%40example.com')).toBe('ana@example.com');
+    expect(proxyPathTarget('google', 'PATCH', 'admin/directory/v1/groups/team@example.com/members/ana@example.com')).toBe('ana@example.com');
+    expect(proxyPathTarget('google', 'POST', 'admin/directory/v1/groups/team@example.com/members', { email: 'ana@example.com', role: 'OWNER' })).toBe('ana@example.com');
+    expect(proxyPathTarget('google', 'GET', 'admin/directory/v1/groups/team@example.com/members/ana@example.com')).toBeNull();
+  });
+
+  it('a change to a Microsoft 365 group member names the member', () => {
+    expect(proxyPathTarget('microsoft', 'DELETE', 'v1.0/groups/g1/members/0f1e/$ref')).toBe('0f1e');
+    expect(proxyPathTarget('microsoft', 'POST', 'v1.0/groups/g1/members/$ref',
+      { '@odata.id': 'https://graph.microsoft.com/v1.0/directoryObjects/0f1e' })).toBe('0f1e');
+    expect(proxyPathTarget('microsoft', 'GET', 'v1.0/groups/g1/members')).toBeNull();
+  });
+});

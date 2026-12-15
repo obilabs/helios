@@ -289,14 +289,11 @@ run('The target rule through the routes (real database)', () => {
 
   describe('group membership, reports and initial passwords', () => {
     it('a technician cannot add the owner to a group, and can add a member', async () => {
-      const g = await db.query(
-        `INSERT INTO access_groups (organization_id, name, platform, group_type) VALUES ($1, 'Team', 'manual', 'static') RETURNING id`,
-        [org],
-      );
+      const g = await db.query(`INSERT INTO groups (organization_id, name) VALUES ($1, 'Team') RETURNING id`, [org]);
       const a = await app('access-groups.routes.js');
       const owner = await request(a).post(`/r/${g.rows[0].id}/members`).set(as(ids.tech)).send({ userId: ids.owner });
       expect([owner.status, owner.body.code]).toEqual([403, 'owner_only']);
-      const rows = await db.query('SELECT user_id FROM access_group_members WHERE access_group_id = $1', [g.rows[0].id]);
+      const rows = await db.query('SELECT person_id FROM group_members WHERE group_id = $1', [g.rows[0].id]);
       expect(rows.rows).toEqual([]);
       const member = await request(a).post(`/r/${g.rows[0].id}/members`).set(as(ids.tech)).send({ userId: ids.member });
       expect(member.status).not.toBe(403);

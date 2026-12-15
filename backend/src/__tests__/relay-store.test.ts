@@ -51,7 +51,7 @@ describe('createRelayRule', () => {
           subject_allow_privileged: false,
           subject_org_units: null,
           expires_at: null,
-          access_group_id: null,
+          group_id: null,
           created_by: 'admin-1',
           created_at: '2026-08-25T00:00:00.000Z',
         },
@@ -71,7 +71,7 @@ describe('createRelayRule', () => {
       subjectAllowPrivileged: false,
       subjectOrgUnits: null,
       expiresAt: null,
-      accessGroupId: null,
+      groupId: null,
       createdBy: 'admin-1',
       createdAt: '2026-08-25T00:00:00.000Z',
     });
@@ -124,7 +124,7 @@ describe('listRelayRules', () => {
           subject_allow_privileged: false,
           subject_org_units: ['/Sales'],
           expires_at: '2026-09-01T00:00:00.000Z',
-          access_group_id: 'g1',
+          group_id: 'g1',
           created_by: null,
           created_at: '2026-08-25T00:00:00.000Z',
         },
@@ -137,7 +137,7 @@ describe('listRelayRules', () => {
       matchPattern: '*',
       subjectOrgUnits: ['/Sales'],
       expiresAt: '2026-09-01T00:00:00.000Z',
-      accessGroupId: 'g1',
+      groupId: 'g1',
     });
     const [sql, params] = mockQuery.mock.calls[0]!;
     expect(sql).toContain('WHERE organization_id = $1');

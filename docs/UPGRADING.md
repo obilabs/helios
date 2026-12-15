@@ -143,6 +143,25 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Groups move onto `@obilabs/core`.** Groups, their members and their rules
+  are core groups; Helios keeps its own details (group type, the Google URL,
+  member roles, rule options) beside them. Groups start empty, like people.
+  Membership types are `assigned` and `dynamic` (was `static`), rule logic is
+  `and` / `or`, and the refresh interval is in minutes. A member is assigned,
+  dynamic (added by a rule) or synced (from Google Workspace or Microsoft
+  365). A change to a Google group's members in Helios is made in Google first
+  and recorded as synced; a group sync replaces the synced members only and
+  leaves members added by hand or by a rule alone. The "sync to Google"
+  action on a group now reads the group's members from Google. Microsoft 365
+  groups are kept as groups too and are still changed from their Microsoft
+  365 page; the Groups routes answer 409 for them. Every member added or
+  removed, by any route, sync or proxy call, is written to the audit log; a
+  removal keeps the removed row. Rules are refused on a Google or Microsoft
+  365 group. Group names are unique (any case); a group from Google or
+  Microsoft 365 whose name is taken gets its address added to the name.
+  My Groups and a person's Groups tab show `role` and `membershipSource` in
+  place of `memberType`, and `source` in place of `platform`. Relay rules name
+  a group as `groupId`.
 - **People, accounts and the directory move onto `@obilabs/core`.** Helios
   now keeps people, their Helios accounts, roles, sessions, locations and
   lists in the shared core schema (0.8.0), applied at start-up together with
