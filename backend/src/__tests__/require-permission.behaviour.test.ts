@@ -29,9 +29,13 @@ const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryRes
   const sql = String(text);
   // The per-request account check (lib/session-gate.ts): every caller is an
   // active person whose stored role is the one in the session.
-  if (sql.includes('must_change_password, role FROM organization_users')) {
+  if (sql.includes('AS account_status')) {
     const id = String(params?.[0] ?? '');
-    return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false, role: id.replace(/-id$/, '') }] };
+    const role = id.replace(/-id$/, '');
+    return { rows: [{
+      account_status: 'active', person_deleted_at: null, must_change_password: false, is_contact: false,
+      is_admin: role === 'admin' || role === 'super_admin',
+    }] };
   }
   return { rows: [], rowCount: 0 };
 });

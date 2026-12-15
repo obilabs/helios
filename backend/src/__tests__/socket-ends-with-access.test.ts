@@ -75,7 +75,17 @@ beforeEach(() => {
   clearPasswordChangeCacheForTests();
   mockQuery.mockReset();
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('FROM organization_users')) return { rows: [person] };
+    // The per-request gate (lib/session-gate.ts) reads the account, its
+    // person and whether it holds an administrator role.
+    if (text.includes('AS account_status')) {
+      return { rows: [{
+        account_status: person.status === 'active' && person.is_active ? 'active' : 'suspended',
+        person_deleted_at: person.deleted_at,
+        must_change_password: person.must_change_password,
+        is_admin: person.role === 'admin',
+        is_contact: false,
+      }] };
+    }
     return { rows: [], rowCount: 0 };
   });
   gateway?.close();

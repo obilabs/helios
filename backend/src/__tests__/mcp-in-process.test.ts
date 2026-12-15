@@ -16,9 +16,14 @@ import express, { Express, Request, Response } from 'express';
 import request from 'supertest';
 
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[] }>>(async (_text, params) => {
-  // The per-request account check: everyone is active, stored role = the session's.
+  // The per-request account check (lib/session-gate.ts): everyone is active;
+  // an administrator holds the admin role (the session's role, by id).
   const id = String(params?.[0] ?? '');
-  return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false, role: id.replace(/-id$/, '') }] };
+  const role = id.replace(/-id$/, '');
+  return { rows: [{
+    account_status: 'active', person_deleted_at: null, must_change_password: false, is_contact: false,
+    is_admin: role === 'admin',
+  }] };
 });
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({

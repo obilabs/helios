@@ -55,10 +55,11 @@ const PERSON = {
 
 function primeDb(): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('SELECT google_workspace_id FROM organization_users')) return { rows: [{ google_workspace_id: 'g-1' }] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory')) return { rows: [{ google_workspace_id: 'g-1' }] };
     if (text.includes('COUNT(*)')) return { rows: [{ count: '1', cnt: '1' }] };
-    if (text.includes('FROM organization_users WHERE id = $1')) return { rows: [PERSON] };
-    if (text.includes('UPDATE organization_users')) return { rows: [{ id: PERSON.id, email: PERSON.email }], rowCount: 1 };
+    if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [PERSON] };
+    if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };
+    if (/UPDATE (accounts|platform_accounts)/.test(text)) return { rows: [], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   });
 }
@@ -67,11 +68,14 @@ function primeDb(): void {
 function position(fragment: string): number {
   return mockQuery.mock.calls.findIndex(([text]) => String(text).includes(fragment));
 }
+/** Accounts signed out everywhere (endSessions: core keeps an ended session as history). */
 function sessionsEndedFor(): unknown[] {
   return mockQuery.mock.calls
-    .filter(([text]) => String(text) === 'DELETE FROM auth_sessions WHERE user_id = $1')
+    .filter(([text]) => String(text).includes('core_end_sessions(core_live_session_ids($1::uuid)'))
     .map(([, params]) => (params as unknown[])[0]);
 }
+const ENDED = 'core_end_sessions(core_live_session_ids($1::uuid)';
+const SUSPENDED = "UPDATE accounts SET status = 'suspended'";
 
 function app(): Express {
   const a = express();
@@ -97,7 +101,9 @@ describe('signing a person out when they lose access', () => {
     const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'suspended' });
     expect(res.status).toBe(200);
     expect(sessionsEndedFor()).toEqual(['u-1']);
-    expect(position('DELETE FROM auth_sessions')).toBeGreaterThan(position('SET status = $1, is_active = $2'));
+    expect(position(ENDED)).toBeGreaterThan(position(SUSPENDED));
+    // The Google account's new state is recorded on the person too.
+    expect(position("UPDATE platform_accounts SET platform_state")).toBeGreaterThan(-1);
   });
 
   it('moving a person to staged removes their sessions too (they are no longer active)', async () => {
@@ -123,7 +129,7 @@ describe('signing a person out when they lose access', () => {
     const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'keep' });
     expect(res.status).toBe(200);
     expect(sessionsEndedFor()).toEqual(['u-1']);
-    expect(position('DELETE FROM auth_sessions')).toBeGreaterThan(position("SET status = 'deleted'"));
+    expect(position(ENDED)).toBeGreaterThan(position('helios_delete_person'));
   });
 
   it('a delete that Google refuses changes nothing and removes nothing', async () => {
@@ -137,6 +143,6 @@ describe('signing a person out when they lose access', () => {
     const res = await request(app()).post('/api/v1/organization/users/u-1/block').send({ reason: 'test' });
     expect(res.status).toBe(200);
     expect(sessionsEndedFor()).toEqual(['u-1']);
-    expect(position('DELETE FROM auth_sessions')).toBeGreaterThan(position("status = 'blocked'"));
+    expect(position(ENDED)).toBeGreaterThan(position(SUSPENDED));
   });
 });

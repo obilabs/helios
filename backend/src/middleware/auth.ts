@@ -1,5 +1,5 @@
 import { allowedWhileChangeRequired, PASSWORD_CHANGE_HEADER, PASSWORD_CHANGE_CODE } from '../lib/password-change-required.js';
-import { requestAccess, roleForRequest } from '../lib/session-gate.js';
+import { requestAccess, type RequestAccess } from '../lib/session-gate.js';
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger.js';
 import { auth } from '../lib/auth.js';
@@ -7,15 +7,6 @@ import { auth } from '../lib/auth.js';
 import { isAdminRole } from '../utils/roles.js';
 
 export { isAdminRole };
-
-/**
- * Determine if user is an employee (can access user/employee UI)
- * External admins (MSPs, consultants) are NOT employees.
- */
-function isEmployeeUser(isExternalAdmin: boolean | undefined): boolean {
-  // External admins are not employees
-  return isExternalAdmin !== true;
-}
 
 // Express Request type extensions are defined in types/express.d.ts
 
@@ -67,13 +58,16 @@ async function getUserFromSession(req: Request): Promise<AuthenticatedUser | nul
 
     const user = session.user as any;
 
+    // The account's id is its person's id (lib/accounts.ts). The role and
+    // whether the person is an employee are read from the database on every
+    // request (applyAccess), never carried by the cookie.
     return {
       userId: user.id,
       email: user.email,
-      role: user.role || 'user',
+      role: 'user',
       organizationId: user.organizationId,
-      isAdmin: isAdminRole(user.role || 'user'),
-      isEmployee: isEmployeeUser(user.isExternalAdmin)
+      isAdmin: false,
+      isEmployee: false,
     };
   } catch (error) {
     logger.debug('Session auth failed', { error: (error as Error).message });
@@ -89,13 +83,11 @@ export function userFromSessionHeaders(headers: Request['headers']): Promise<Aut
   return getUserFromSession({ headers } as Request);
 }
 
-/** Lower the carried role to the database's when the person is no longer an administrator. */
-function applyCurrentRole(user: AuthenticatedUser, access: { role: string | null }): void {
-  const role = roleForRequest(user.role, access);
-  if (role !== user.role) {
-    user.role = role;
-    user.isAdmin = isAdminRole(role);
-  }
+/** The role and employee status the database gives the account now. */
+function applyAccess(user: AuthenticatedUser, access: RequestAccess): void {
+  user.role = access.role ?? 'user';
+  user.isAdmin = isAdminRole(user.role);
+  user.isEmployee = access.isEmployee;
 }
 
 /** The answer to a request that carries no valid sign-in. */
@@ -116,8 +108,7 @@ function refuseUnauthenticated(res: Response) {
  *    the same answer as a request that is not signed in: the cookie's cache
  *    outlives that change.
  * 2. D-084 (1): an admin-set password must be changed before anything else.
- * 3. A person who is no longer an administrator does not act as one: the
- *    cookie carries the role from sign-in (roleForRequest).
+ * 3. The role is the account's role in the database now (core account_roles).
  */
 async function passesAccountChecks(req: Request, res: Response, user: AuthenticatedUser): Promise<boolean> {
   const access = await requestAccess(user.userId);
@@ -126,7 +117,7 @@ async function passesAccountChecks(req: Request, res: Response, user: Authentica
     refuseUnauthenticated(res);
     return false;
   }
-  applyCurrentRole(user, access);
+  applyAccess(user, access);
   if (access.mustChangePassword && !allowedWhileChangeRequired(req.method, req.originalUrl)) {
     res.setHeader(PASSWORD_CHANGE_HEADER, '1');
     res.status(403).json({
@@ -273,7 +264,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
   // failed lookup means the same here: this middleware never refuses.
   const access = user ? await requestAccess(user.userId).catch((): null => null) : null;
   if (user && access?.allowed) {
-    applyCurrentRole(user, access);
+    applyAccess(user, access);
     req.user = user;
   }
 
