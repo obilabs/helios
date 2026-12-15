@@ -68,7 +68,7 @@ describe('resetAdminPassword', () => {
       'SELECT p.provider_key AS',
       'BEGIN',
       'UPDATE auth_accounts SET',
-      'SELECT helios_audit_write($1,',
+      'SELECT helios_audit_write($1, $2,',
       'COMMIT',
     ]);
     const write = calls[3];

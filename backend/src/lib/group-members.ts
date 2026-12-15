@@ -78,8 +78,10 @@ export function requestContext(req: Request): GroupChangeContext {
 
 /** The actor's account id (a session), or null: a key is never an account. */
 export function requestActor(req: Request): string | null {
-  const actor = auditActorOf(req);
-  return actor.actorType === 'account' ? actor.actorId ?? null : null;
+  // Same rule as auditActorOf: a key (which also sets req.user) is not an account.
+  const r = req as Request & { apiKey?: unknown; mtpPairing?: unknown; user?: { userId?: string; id?: string } };
+  if (r.apiKey || r.mtpPairing) return null;
+  return r.user?.userId || r.user?.id || null;
 }
 
 /** Add a person to a group. True when a membership was made. */
