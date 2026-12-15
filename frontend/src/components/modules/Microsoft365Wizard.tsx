@@ -20,7 +20,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testDetails, setTestDetails] = useState<{ displayName?: string; userCount?: number; groupCount?: number } | null>(null);
+  const [testDetails, setTestDetails] = useState<{ displayName?: string } | null>(null);
   const [existingConfig, setExistingConfig] = useState(false);
   const [showOverwriteDialog, setShowOverwriteDialog] = useState(false);
 

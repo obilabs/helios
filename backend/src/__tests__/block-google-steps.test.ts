@@ -146,6 +146,35 @@ describe('POST /organization/users/:id/block', () => {
     expect(res.body.failedSteps).toEqual(['dataTransferInitiated']);
   });
 
+  it('removes the user from every group the list returns', async () => {
+    gws.getUserGroups.mockResolvedValueOnce({ success: true, data: [{ id: 'grp-a', email: 'a@example.com' }, { id: 'grp-b', email: 'b@example.com' }] });
+    const res = await block();
+    expect(res.status).toBe(200);
+    expect(gws.removeUserFromGroup.mock.calls.map((c: any[]) => c[2])).toEqual(['grp-a', 'grp-b']);
+    expect(res.body.data.groupsRemoved).toBe(2);
+  });
+
+  it('a group list that could not be read is a failed step, not "no groups"', async () => {
+    gws.getUserGroups.mockResolvedValueOnce({ success: false, error: 'page 2 failed' });
+    const res = await block();
+    expect(res.status).toBe(502);
+    expect(res.body.success).toBe(false);
+    expect(res.body.failedSteps).toEqual(['groupsRemoved']);
+    expect(gws.removeUserFromGroup).not.toHaveBeenCalled();
+  });
+
+  it('a group the user could not be removed from fails the step and is named', async () => {
+    gws.getUserGroups.mockResolvedValueOnce({ success: true, data: [{ id: 'grp-a', email: 'a@example.com' }, { id: 'grp-b', email: 'b@example.com' }] });
+    gws.removeUserFromGroup
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false, error: 'Not Authorized' });
+    const res = await block();
+    expect(res.status).toBe(502);
+    expect(res.body.failedSteps).toEqual(['groupsRemoved']);
+    expect(res.body.data.groupsRemoved).toBe(1);
+    expect(res.body.data.groupsNotRemoved).toEqual(['b@example.com']);
+  });
+
   it('still blocks the account in Helios when Google fails', async () => {
     failing = [{ method: 'POST', endsWith: '/signOut', status: 500 }];
     await block();

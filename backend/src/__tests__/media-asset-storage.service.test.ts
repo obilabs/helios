@@ -28,7 +28,6 @@ const mockGoogleDriveService = {
   downloadFile: jest.fn<(...args: any[]) => Promise<any>>(),
   deleteFile: jest.fn<(...args: any[]) => Promise<any>>(),
   createFolder: jest.fn<(...args: any[]) => Promise<any>>(),
-  listFiles: jest.fn<(...args: any[]) => Promise<any>>(),
 };
 
 jest.unstable_mockModule('../services/google-drive.service.js', () => ({
@@ -358,34 +357,6 @@ describe('MediaAssetStorageService', () => {
       expect(result.success).toBe(true);
       expect(result.folderId).toContain('minio:');
       expect(result.folderId).toContain(folderName);
-    });
-  });
-
-  describe('listFiles', () => {
-    it('should list files from Google Drive', async () => {
-      // Mock settings
-      mockQuery.mockResolvedValueOnce({
-        rows: [{
-          organization_id: testOrgId,
-          storage_backend: 'google_drive',
-          drive_shared_drive_id: 'drive-123',
-        }],
-      });
-
-      const mockFiles = [
-        { id: 'file-1', name: 'image1.png', mimeType: 'image/png' },
-        { id: 'file-2', name: 'image2.jpg', mimeType: 'image/jpeg' },
-      ];
-
-      mockGoogleDriveService.listFiles.mockResolvedValueOnce({
-        success: true,
-        files: mockFiles,
-      });
-
-      const result = await service.listFiles(testOrgId);
-
-      expect(result.success).toBe(true);
-      expect(result.files).toHaveLength(2);
     });
   });
 

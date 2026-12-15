@@ -255,7 +255,8 @@ router.post('/sync', requirePermission('security:write'), async (req: Request, r
           fetched: result.fetched,
           stored: result.stored,
           geoEnriched: result.geoEnriched,
-          errors: result.errors
+          errors: result.errors,
+          unread: result.unread
         }
       });
     } else {
@@ -264,7 +265,8 @@ router.post('/sync', requirePermission('security:write'), async (req: Request, r
         data: {
           fetched: result.fetched,
           stored: result.stored,
-          errors: result.errors
+          errors: result.errors,
+          unread: result.unread
         }
       });
     }

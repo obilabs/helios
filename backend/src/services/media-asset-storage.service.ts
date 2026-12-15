@@ -5,7 +5,6 @@ import { s3Service } from './s3.service.js';
 import type {
   StorageBackend,
   StorageUploadResult,
-  StorageFile,
   MediaAssetSettings,
 } from '../types/media-assets.js';
 
@@ -361,72 +360,6 @@ export class MediaAssetStorageService {
       // MinIO doesn't have real folders, just object prefixes
       // Return a fake folder ID
       return { success: true, folderId: `minio:${organizationId}/${name}` };
-    } else {
-      return { success: false, error: `Unsupported storage backend: ${backend}` };
-    }
-  }
-
-  /**
-   * List files in a folder
-   */
-  async listFiles(
-    organizationId: string,
-    folderId?: string
-  ): Promise<{ success: boolean; files?: StorageFile[]; error?: string }> {
-    const settings = await this.getSettings(organizationId);
-    const backend = settings?.storageBackend || 'google_drive';
-
-    if (backend === 'google_drive') {
-      // Get Drive folder ID
-      let driveFolderId = folderId;
-
-      if (folderId) {
-        const folderResult = await db.query(
-          `SELECT drive_folder_id FROM media_asset_folders
-           WHERE organization_id = $1 AND id = $2`,
-          [organizationId, folderId]
-        );
-        if (folderResult.rows.length > 0 && folderResult.rows[0].drive_folder_id) {
-          driveFolderId = folderResult.rows[0].drive_folder_id;
-        }
-      }
-
-      return googleDriveService.listFiles(organizationId, driveFolderId, settings?.driveSharedDriveId || undefined);
-    } else if (backend === 'minio') {
-      try {
-        // MinIO uses object prefixes as "folders"
-        const prefix = folderId ? `${organizationId}/${folderId}/` : `${organizationId}/assets/`;
-        const keys = await s3Service.listFiles(prefix, true);
-
-        // Convert keys to StorageFile format
-        const now = new Date();
-        const files: StorageFile[] = keys.map((key) => {
-          const filename = key.split('/').pop() || key;
-          const extension = filename.split('.').pop()?.toLowerCase() || '';
-          const mimeTypes: Record<string, string> = {
-            'png': 'image/png',
-            'jpg': 'image/jpeg',
-            'jpeg': 'image/jpeg',
-            'gif': 'image/gif',
-            'webp': 'image/webp',
-            'svg': 'image/svg+xml',
-          };
-
-          return {
-            id: key,
-            name: filename,
-            mimeType: mimeTypes[extension] || 'application/octet-stream',
-            size: 0, // Size not available without head call
-            createdTime: now, // MinIO list doesn't return timestamps
-            modifiedTime: now,
-          };
-        });
-
-        return { success: true, files };
-      } catch (error: any) {
-        logger.error('Failed to list files from MinIO', { organizationId, folderId, error: error.message });
-        return { success: false, error: error.message };
-      }
     } else {
       return { success: false, error: `Unsupported storage backend: ${backend}` };
     }

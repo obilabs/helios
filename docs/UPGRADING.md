@@ -175,6 +175,21 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   sent to Google. The Microsoft Graph proxy does not pass on `$batch`,
   `members@odata.bind` / `owners@odata.bind` on a group, or a change
   addressed by key in parentheses; use the per-member calls.
+- **Google and Microsoft lists are read to the end.** Offboarding's "remove
+  from all groups" step and blocking a user read every page of the user's
+  groups, and the step fails, naming the groups, when the list cannot be read
+  or a removal fails (a block answers 502 with `groupsRemoved` in
+  `failedSteps` and the groups in `data.groupsNotRemoved`). User snapshots,
+  `GET /api/v1/google-workspace/users`, buildings, rooms and equipment and a
+  calendar's sharing list return every entry. The Google Workspace module
+  sync lists users across all of the account's domains, not only the primary
+  one, and stores each group's member count from Google. A login activity
+  pull that stops at its page limit records the part it did not read in the
+  new `login_activity_pull_state` table and reads it on the next pull; the
+  manual pull answers with that part as `unread`. `GET
+  /api/v1/external-sharing/risk/:level` says when its scan stopped short
+  (`truncated`, `accountsNotScanned`). The connection tests no longer report
+  a user, admin or group count (it came from a sample of one to five).
 - **People, accounts and the directory move onto `@obilabs/core`.** Helios
   now keeps people, their Helios accounts, roles, sessions, locations and
   lists in the shared core schema (0.8.0), applied at start-up together with

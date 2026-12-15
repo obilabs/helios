@@ -548,10 +548,75 @@ describe('UserOffboardingService', () => {
         const result = await userOffboardingService.executeOffboarding(testOrgId, config);
 
         expect(result.stepsCompleted).toContain('remove_from_groups');
-        expect(mockGroupsList).toHaveBeenCalledWith({
+        expect(mockGroupsList).toHaveBeenCalledWith(expect.objectContaining({
           userKey: config.userEmail,
-        });
+        }));
         expect(mockMembersDelete).toHaveBeenCalledTimes(2);
+      });
+
+      // The step reads every page of the user's groups before removing any, and
+      // is not reported done unless every removal worked.
+      const groupsStepSetup = () => {
+        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
+        mockQuery.mockResolvedValueOnce({
+          rows: [{
+            service_account_key: JSON.stringify({
+              type: 'service_account',
+              client_email: 'test@project.iam.gserviceaccount.com',
+              private_key: 'test-key',
+            }),
+          }],
+        });
+        mockQuery.mockResolvedValueOnce({ rows: [{ admin_email: 'admin@obilabs.dev' }] });
+        return { ...baseConfig, removeFromAllGroups: true } as OffboardingConfig;
+      };
+
+      it('removes the user from the groups on every page', async () => {
+        const config = groupsStepSetup();
+        mockGroupsList
+          .mockResolvedValueOnce({ data: { groups: [{ id: 'group-1', email: 'g1@obilabs.dev' }, { id: 'group-2', email: 'g2@obilabs.dev' }], nextPageToken: 'p2' } })
+          .mockResolvedValueOnce({ data: { groups: [{ id: 'group-3', email: 'g3@obilabs.dev' }] } });
+        mockMembersDelete.mockResolvedValue({});
+
+        const result = await userOffboardingService.executeOffboarding(testOrgId, config);
+
+        expect(mockGroupsList).toHaveBeenCalledTimes(2);
+        expect(mockGroupsList.mock.calls[1][0]).toMatchObject({ userKey: config.userEmail, pageToken: 'p2' });
+        expect(mockMembersDelete.mock.calls.map((c: any[]) => c[0].groupKey)).toEqual(['group-1', 'group-2', 'group-3']);
+        expect(result.stepsCompleted).toContain('remove_from_groups');
+      });
+
+      it('a failed page fails the step and removes nothing', async () => {
+        const config = groupsStepSetup();
+        mockGroupsList
+          .mockResolvedValueOnce({ data: { groups: [{ id: 'group-1', email: 'g1@obilabs.dev' }], nextPageToken: 'p2' } })
+          .mockRejectedValueOnce(new Error('Backend Error'));
+        mockMembersDelete.mockResolvedValue({});
+
+        const result = await userOffboardingService.executeOffboarding(testOrgId, config);
+
+        expect(mockMembersDelete).not.toHaveBeenCalled();
+        expect(result.stepsFailed).toContain('remove_from_groups');
+        expect(result.stepsCompleted).not.toContain('remove_from_groups');
+      });
+
+      it('a removal that fails fails the step and names the group', async () => {
+        const config = groupsStepSetup();
+        mockGroupsList.mockResolvedValueOnce({
+          data: { groups: [{ id: 'group-1', email: 'g1@obilabs.dev' }, { id: 'group-2', email: 'g2@obilabs.dev' }] },
+        });
+        mockMembersDelete
+          .mockResolvedValueOnce({})
+          .mockRejectedValueOnce(new Error('Not Authorized'));
+
+        const result = await userOffboardingService.executeOffboarding(testOrgId, config);
+
+        expect(mockMembersDelete).toHaveBeenCalledTimes(2);
+        expect(result.stepsFailed).toContain('remove_from_groups');
+        expect(result.stepsCompleted).not.toContain('remove_from_groups');
+        const message = result.errors.find((e) => e.includes('Failed to remove from groups'));
+        expect(message).toMatch(/g2@obilabs\.dev/);
+        expect(message).not.toMatch(/g1@obilabs\.dev/);
       });
 
       it('should skip group removal when disabled', async () => {
