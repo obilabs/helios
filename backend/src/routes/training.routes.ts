@@ -4,9 +4,10 @@
  * API endpoints for training content management and user progress tracking.
  */
 
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, type Request, type Response } from 'express';
-import { isAdminRole } from '../utils/roles.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { sessionHolds } from '../utils/roles.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { trainingService, type ContentType } from '../services/training.service.js';
 
 const router = Router();
@@ -83,7 +84,7 @@ router.get('/content/:id', async (req: Request, res: Response) => {
  * Create training content (Admin only)
  * POST /api/v1/training/content
  */
-router.post('/content', requireAdmin, async (req: Request, res: Response) => {
+router.post('/content', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -111,7 +112,7 @@ router.post('/content', requireAdmin, async (req: Request, res: Response) => {
  * Update training content (Admin only)
  * PUT /api/v1/training/content/:id
  */
-router.put('/content/:id', requireAdmin, async (req: Request, res: Response) => {
+router.put('/content/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -136,7 +137,7 @@ router.put('/content/:id', requireAdmin, async (req: Request, res: Response) => 
  * Delete training content (Admin only)
  * DELETE /api/v1/training/content/:id
  */
-router.delete('/content/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/content/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -160,7 +161,7 @@ router.delete('/content/:id', requireAdmin, async (req: Request, res: Response) 
  * Add quiz question
  * POST /api/v1/training/content/:id/questions
  */
-router.post('/content/:id/questions', requireAdmin, async (req: Request, res: Response) => {
+router.post('/content/:id/questions', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const question = await trainingService.addQuizQuestion(req.params.id, req.body);
     res.status(201).json({ success: true, data: question });
@@ -173,7 +174,7 @@ router.post('/content/:id/questions', requireAdmin, async (req: Request, res: Re
  * Get quiz questions
  * GET /api/v1/training/content/:id/questions
  */
-router.get('/content/:id/questions', async (req: Request, res: Response) => {
+router.get('/content/:id/questions', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const questions = await trainingService.getQuizQuestions(req.params.id);
     res.json({ success: true, data: questions });
@@ -186,7 +187,7 @@ router.get('/content/:id/questions', async (req: Request, res: Response) => {
  * Update quiz question
  * PUT /api/v1/training/questions/:id
  */
-router.put('/questions/:id', requireAdmin, async (req: Request, res: Response) => {
+router.put('/questions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const question = await trainingService.updateQuizQuestion(req.params.id, req.body);
     if (!question) {
@@ -202,7 +203,7 @@ router.put('/questions/:id', requireAdmin, async (req: Request, res: Response) =
  * Delete quiz question
  * DELETE /api/v1/training/questions/:id
  */
-router.delete('/questions/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/questions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const deleted = await trainingService.deleteQuizQuestion(req.params.id);
     if (!deleted) {
@@ -251,7 +252,7 @@ router.get('/my-progress', async (req: Request, res: Response) => {
  * Assign content to user (Admin only)
  * POST /api/v1/training/assign
  */
-router.post('/assign', requireAdmin, async (req: Request, res: Response) => {
+router.post('/assign', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const assignedBy = req.user?.userId;
@@ -410,7 +411,7 @@ router.post('/progress/:contentId/submit-quiz', async (req: Request, res: Respon
  * Get content statistics (Admin only)
  * GET /api/v1/training/content/:id/stats
  */
-router.get('/content/:id/stats', requireAdmin, async (req: Request, res: Response) => {
+router.get('/content/:id/stats', requirePermission('training:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -439,7 +440,8 @@ router.get('/users/:userId/summary', async (req: Request, res: Response) => {
     }
 
     // Users can only see their own summary, admins can see anyone's
-    if (targetUserId !== currentUserId && !isAdminRole(req.user?.role)) {
+    // Your own summary, or anyone's with training:read.
+    if (targetUserId !== currentUserId && !sessionHolds(req.user, 'training:read')) {
       return res.status(403).json({ success: false, error: 'Access denied' });
     }
 

@@ -1,6 +1,6 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
-import { requirePermission } from '../middleware/require-permission.js';
 import { featureFlagsService, FeatureFlag, FeatureFlagError } from '../services/feature-flags.service.js';
 import { successResponse, errorResponse, notFoundResponse, validationErrorResponse } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
@@ -214,7 +214,7 @@ router.get('/profile', requireAuth, async (_req: Request, res: Response) => {
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.put('/bulk', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/bulk', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const { flags } = req.body;
 
@@ -346,7 +346,7 @@ router.get('/:key', requireAuth, async (req: Request, res: Response) => {
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.put('/:key', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/:key', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const { key } = req.params;
     const { is_enabled } = req.body;
@@ -410,7 +410,7 @@ router.put('/:key', requireAuth, requirePermission('admin:full'), async (req: Re
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.delete('/:key', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.delete('/:key', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const { key } = req.params;
     const flag = await featureFlagsService.clearOverride(key);

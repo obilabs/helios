@@ -1,6 +1,6 @@
-import { Router, Request, Response } from 'express';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/require-permission.js';
+import { Router, Request, Response } from 'express';
+import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleWorkspaceSyncService } from '../services/google-workspace-sync.service.js';
@@ -573,7 +573,7 @@ router.post('/google-workspace/configure', requirePermission('admin:full'), asyn
  * POST /api/modules/google-workspace/sync
  * Trigger Google Workspace sync
  */
-router.post('/google-workspace/sync', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/google-workspace/sync', requirePermission('sync:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -657,7 +657,7 @@ router.post('/google-workspace/sync', requirePermission('admin:full'), async (re
  * GET /api/modules/google-workspace/users
  * Get synced Google Workspace users
  */
-router.get('/google-workspace/users', requireAdmin, requireAuth, async (req: Request, res: Response) => {
+router.get('/google-workspace/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { limit = 100, offset = 0, search } = req.query;

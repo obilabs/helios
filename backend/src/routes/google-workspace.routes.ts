@@ -1,10 +1,11 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { body, validationResult } from 'express-validator';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
 import { syncScheduler } from '../services/sync-scheduler.service.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
@@ -172,7 +173,7 @@ const validateRequest = (req: Request, res: Response, next: NextFunction) => {
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  */
-router.post('/setup', requireAdmin, [
+router.post('/setup', requirePermission('admin:full'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
   body('domain').notEmpty().withMessage('Domain is required'),
   body('organizationName').optional().notEmpty().withMessage('Organization name required if provided'),
@@ -328,7 +329,7 @@ router.post('/setup', requireAdmin, [
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  */
-router.post('/test-connection', requireAdmin, [
+router.post('/test-connection', requirePermission('admin:full'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
   body('domain').notEmpty().withMessage('Domain is required'),
   body('adminEmail').optional().isEmail().withMessage('Admin email must be valid if provided'),
@@ -367,7 +368,7 @@ router.post('/test-connection', requireAdmin, [
  * POST /api/google-workspace/test-credentials
  * Test Domain-Wide Delegation connection with inline credentials (for wizard)
  */
-router.post('/test-credentials', requireAdmin, [
+router.post('/test-credentials', requirePermission('admin:full'), [
   body('serviceAccount').isObject().withMessage('Service account credentials are required'),
   body('serviceAccount.client_email').isEmail().withMessage('Valid service account email is required'),
   body('serviceAccount.private_key').notEmpty().withMessage('Private key is required'),
@@ -399,7 +400,7 @@ router.post('/test-credentials', requireAdmin, [
  * GET /api/google-workspace/users
  * Get Google Workspace users via Domain-Wide Delegation
  */
-router.get('/users', requireAdmin, async (req: Request, res: Response) => {
+router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId, domain, adminEmail, maxResults } = req.query;
 
@@ -433,7 +434,7 @@ router.get('/users', requireAdmin, async (req: Request, res: Response) => {
  * GET /api/google-workspace/delegation-info
  * Get Domain-Wide Delegation setup information
  */
-router.get('/delegation-info', requireAdmin, async (req: Request, res: Response) => {
+router.get('/delegation-info', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     const info = googleWorkspaceService.getDomainWideDelegationInfo();
 
@@ -455,7 +456,7 @@ router.get('/delegation-info', requireAdmin, async (req: Request, res: Response)
  * Which features Google has granted Helios, from the last permission check.
  * Admin only.
  */
-router.get('/permissions', requireAdmin, async (req: Request, res: Response) => {
+router.get('/permissions', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
@@ -470,7 +471,7 @@ router.get('/permissions', requireAdmin, async (req: Request, res: Response) => 
  * POST /api/google-workspace/permissions/check
  * Ask Google now, one scope at a time, which scopes it granted. Admin only.
  */
-router.post('/permissions/check', requireAdmin, async (req: Request, res: Response) => {
+router.post('/permissions/check', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
@@ -487,7 +488,7 @@ router.post('/permissions/check', requireAdmin, async (req: Request, res: Respon
  * POST /api/google-workspace/sync-now
  * Trigger manual sync for an organization
  */
-router.post('/sync-now', requireAdmin, [
+router.post('/sync-now', requirePermission('sync:write'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
 ], validateRequest, async (req: Request, res: Response) => {
   try {
@@ -514,7 +515,7 @@ router.post('/sync-now', requireAdmin, [
  * GET /api/google-workspace/organization-stats/:organizationId
  * Get dashboard stats for an organization
  */
-router.get('/organization-stats/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/organization-stats/:organizationId', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -537,7 +538,7 @@ router.get('/organization-stats/:organizationId', requireAdmin, async (req: Requ
  * GET /api/google-workspace/cached-users/:organizationId
  * Get cached Google Workspace users for an organization
  */
-router.get('/cached-users/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/cached-users/:organizationId', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -563,7 +564,7 @@ router.get('/cached-users/:organizationId', requireAdmin, async (req: Request, r
  * GET /api/google-workspace/org-units/:organizationId
  * Get organizational units from Google Workspace
  */
-router.get('/org-units/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/org-units/:organizationId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -585,7 +586,7 @@ router.get('/org-units/:organizationId', requireAdmin, async (req: Request, res:
  * POST /api/google-workspace/sync-org-units
  * Sync organizational units from Google Workspace to database
  */
-router.post('/sync-org-units', requireAdmin, [
+router.post('/sync-org-units', requirePermission('sync:write'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
 ], validateRequest, async (req: Request, res: Response) => {
   try {
@@ -611,7 +612,7 @@ router.post('/sync-org-units', requireAdmin, [
  */
 // Admin only: the answer names the Google Cloud project, the service account and
 // the delegated admin. A signed-in employee could read it (2026-12-01).
-router.get('/module-status/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/module-status/:organizationId', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -695,7 +696,7 @@ router.get('/module-status/:organizationId', requireAdmin, async (req: Request, 
  * GET /api/google-workspace/groups/:organizationId
  * Get Google Workspace groups
  */
-router.get('/groups/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/groups/:organizationId', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -717,7 +718,7 @@ router.get('/groups/:organizationId', requireAdmin, async (req: Request, res: Re
  * POST /api/google-workspace/sync-groups
  * Sync groups from Google Workspace to database
  */
-router.post('/sync-groups', requireAdmin, [
+router.post('/sync-groups', requirePermission('sync:write'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
 ], validateRequest, async (req: Request, res: Response) => {
   try {
@@ -741,7 +742,7 @@ router.post('/sync-groups', requireAdmin, [
  * GET /api/google-workspace/groups/:groupId/members
  * Get members of a specific group
  */
-router.get('/groups/:groupId/members', requireAdmin, async (req: Request, res: Response) => {
+router.get('/groups/:groupId/members', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
     const { groupId } = req.params;
     const { organizationId } = req.query;
@@ -774,7 +775,7 @@ router.get('/groups/:groupId/members', requireAdmin, async (req: Request, res: R
  * POST /api/google-workspace/groups/:groupId/members
  * Add a member to a group
  */
-router.post('/groups/:groupId/members', requireAdmin, [
+router.post('/groups/:groupId/members', requirePermission('groups:write'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
   body('email').isEmail().withMessage('Valid email is required'),
   body('role').optional().isIn(['MEMBER', 'MANAGER', 'OWNER']).withMessage('Invalid role')
@@ -824,7 +825,7 @@ router.post('/groups/:groupId/members', requireAdmin, [
  * DELETE /api/google-workspace/groups/:groupId/members/:memberEmail
  * Remove a member from a group
  */
-router.delete('/groups/:groupId/members/:memberEmail', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups:write'), async (req: Request, res: Response) => {
   try {
     const { groupId, memberEmail } = req.params;
     const { organizationId } = req.query;
@@ -876,7 +877,7 @@ router.delete('/groups/:groupId/members/:memberEmail', requireAdmin, async (req:
  * POST /api/google-workspace/groups
  * Create a new group
  */
-router.post('/groups', requireAdmin, [
+router.post('/groups', requirePermission('groups:write'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
   body('email').isEmail().withMessage('Valid email is required'),
   body('name').notEmpty().withMessage('Group name is required'),
@@ -938,7 +939,7 @@ router.post('/groups', requireAdmin, [
  * PATCH /api/google-workspace/groups/:groupId
  * Update group settings
  */
-router.patch('/groups/:groupId', requireAdmin, [
+router.patch('/groups/:groupId', requirePermission('groups:write'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
   body('name').optional().isString(),
   body('description').optional().isString()
@@ -987,7 +988,7 @@ router.patch('/groups/:groupId', requireAdmin, [
  * POST /api/google-workspace/disable/:organizationId
  * Disable Google Workspace module for an organization
  */
-router.post('/disable/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.post('/disable/:organizationId', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -1046,7 +1047,7 @@ router.post('/disable/:organizationId', requireAdmin, async (req: Request, res: 
  * everything. Pass ?clearCredentials=true to also forget the stored SA/domain
  * (default keeps them so a re-bind to the SAME workspace can enable-in-place).
  */
-router.post('/disconnect/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.post('/disconnect/:organizationId', requirePermission('admin:full'), async (req: Request, res: Response) => {
   const { organizationId } = req.params;
   const clearCredentials =
     req.query.clearCredentials === 'true' || req.body?.clearCredentials === true;
@@ -1133,7 +1134,7 @@ router.post('/disconnect/:organizationId', requireAdmin, async (req: Request, re
  * key. Backs the Settings "Enable" action when credentials already exist, so
  * enabling a previously-configured module never re-opens the full setup wizard.
  */
-router.post('/enable', requireAdmin, [
+router.post('/enable', requirePermission('admin:full'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
 ], validateRequest, async (req: Request, res: Response) => {
   try {
@@ -1226,7 +1227,7 @@ router.post('/enable', requireAdmin, [
  *       500:
  *         description: Server error
  */
-router.post('/users', requireAdmin, async (req: Request, res: Response) => {
+router.post('/users', requirePermission(['people:write', 'passwords:write']), async (req: Request, res: Response) => {
   try {
     const organizationId = (req as any).user?.organizationId;
     if (!organizationId) {
@@ -1382,7 +1383,7 @@ router.post('/users', requireAdmin, async (req: Request, res: Response) => {
  *       200:
  *         description: List of buildings
  */
-router.get('/resources/buildings/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/resources/buildings/:organizationId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
 
@@ -1441,7 +1442,7 @@ router.get('/resources/buildings/:organizationId', requireAdmin, async (req: Req
  *       200:
  *         description: List of calendar resources
  */
-router.get('/resources/calendars/:organizationId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/resources/calendars/:organizationId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
     const { buildingId, resourceType } = req.query;
@@ -1499,7 +1500,7 @@ router.get('/resources/calendars/:organizationId', requireAdmin, async (req: Req
  *       200:
  *         description: List of ACL entries
  */
-router.get('/calendar/acl/:organizationId/:calendarId', requireAdmin, async (req: Request, res: Response) => {
+router.get('/calendar/acl/:organizationId/:calendarId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId, calendarId } = req.params;
 

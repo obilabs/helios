@@ -1,5 +1,6 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import {
   validateLlmEndpoint,
   LlmEndpointError,
@@ -80,7 +81,7 @@ router.use(authenticateToken);
  *                     tokensPerDayLimit:
  *                       type: integer
  */
-router.get('/config', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/config', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -178,7 +179,7 @@ router.get('/config', requireAdmin, async (req: Request, res: Response): Promise
  *       200:
  *         description: Configuration saved successfully
  */
-router.put('/config', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.put('/config', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -269,7 +270,7 @@ router.put('/config', requireAdmin, async (req: Request, res: Response): Promise
  * The built-in assistant prompt, for an administrator to read, start from, or
  * go back to. `{{commands}}` marks where the command list is filled in.
  */
-router.get('/default-prompt', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/default-prompt', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -343,7 +344,7 @@ router.get('/default-prompt', requireAdmin, async (req: Request, res: Response):
  *                     error:
  *                       type: string
  */
-router.post('/test-connection', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/test-connection', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { endpoint, apiKey, model } = req.body;
 
@@ -413,7 +414,7 @@ router.post('/test-connection', requireAdmin, async (req: Request, res: Response
  *                     endpoint:
  *                       type: string
  */
-router.get('/models', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/models', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -509,7 +510,7 @@ router.get('/models', requireAdmin, async (req: Request, res: Response): Promise
  *                     details:
  *                       type: string
  */
-router.post('/test-tools', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/test-tools', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { endpoint, apiKey, model } = req.body;
 
@@ -602,7 +603,7 @@ router.post('/test-tools', requireAdmin, async (req: Request, res: Response): Pr
  *                         totalTokens:
  *                           type: integer
  */
-router.post('/chat', async (req: Request, res: Response): Promise<void> => {
+router.post('/chat', requirePermission('ai:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -882,7 +883,7 @@ async function executeToolCall(toolCall: ToolCall, organizationId: string): Prom
  *                           tokens:
  *                             type: integer
  */
-router.get('/usage', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/usage', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -927,7 +928,7 @@ router.get('/usage', requireAdmin, async (req: Request, res: Response): Promise<
  *                       type: boolean
  *                       description: Whether AI Assistant is enabled and configured
  */
-router.get('/status', async (req: Request, res: Response): Promise<void> => {
+router.get('/status', requirePermission('ai:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 

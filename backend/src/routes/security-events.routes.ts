@@ -1,7 +1,8 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -72,7 +73,7 @@ router.use(authenticateToken);
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', requireAdmin, async (req: Request, res: Response) => {
+router.get('/', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { severity, acknowledged, limit = 100, offset = 0 } = req.query;
@@ -171,7 +172,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.patch('/:id/acknowledge', requireAdmin, async (req: Request, res: Response) => {
+router.patch('/:id/acknowledge', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { note } = req.body;

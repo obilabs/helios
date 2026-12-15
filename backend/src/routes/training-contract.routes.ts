@@ -9,10 +9,10 @@
  * Every route is inert until an admin enables the contract. See contract.ts for the
  * design and north-star/BUILD-WINDOW-2026.md for why this is our own contract.
  */
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
 import { authenticateApiKey } from '../middleware/api-key-auth.js';
-import { requirePermission } from '../middleware/require-permission.js';
 import { trainingContractService } from '../services/training-contract.service.js';
 import { parseCompletionStatement, StatementError } from '../lib/training/statement.js';
 import {

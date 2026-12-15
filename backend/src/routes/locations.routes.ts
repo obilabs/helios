@@ -1,8 +1,9 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -92,7 +93,7 @@ function isParentRefusal(error: any): boolean {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', authenticateToken, async (req: Request, res: Response) => {
+router.get('/', requirePermission('locations:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -155,7 +156,7 @@ ${LOCATION_FIELDS},
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/tree', authenticateToken, async (req: Request, res: Response) => {
+router.get('/tree', requirePermission('locations:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -259,7 +260,7 @@ router.get('/tree', authenticateToken, async (req: Request, res: Response) => {
  * GET /api/locations/:id
  * Get a specific location
  */
-router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:id', requirePermission('locations:read'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -344,10 +345,7 @@ ${LOCATION_FIELDS},
  *       409:
  *         description: Location name already exists
  */
-router.post('/',
-  authenticateToken,
-  requireAdmin,
-  [
+router.post('/', requirePermission('locations:write'), [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('code').optional().trim(),
     body('type').optional().isIn(['headquarters', 'office', 'remote', 'region', 'warehouse', 'datacenter']),
@@ -362,8 +360,7 @@ router.post('/',
     body('timezone').optional().trim(),
     body('latitude').optional().isDecimal(),
     body('longitude').optional().isDecimal(),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({
@@ -486,10 +483,7 @@ ${LOCATION_FIELDS},
  * PUT /api/locations/:id
  * Update a location
  */
-router.put('/:id',
-  authenticateToken,
-  requireAdmin,
-  [
+router.put('/:id', requirePermission('locations:write'), [
     body('name').optional().trim().notEmpty(),
     body('code').optional().trim(),
     body('type').optional().isIn(['headquarters', 'office', 'remote', 'region', 'warehouse', 'datacenter']),
@@ -505,8 +499,7 @@ router.put('/:id',
     body('latitude').optional().isDecimal(),
     body('longitude').optional().isDecimal(),
     body('isActive').optional().isBoolean(),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({
@@ -640,7 +633,7 @@ ${LOCATION_FIELDS},
  * DELETE /api/locations/:id
  * Delete a location (only if no users assigned)
  */
-router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/:id', requirePermission('locations:delete'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -719,7 +712,7 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
  * GET /api/locations/:id/users
  * Get users assigned to a location
  */
-router.get('/:id/users', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:id/users', requirePermission(['locations:read', 'people:read']), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;

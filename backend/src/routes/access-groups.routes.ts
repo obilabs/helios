@@ -1,6 +1,7 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
@@ -74,7 +75,7 @@ router.use(authenticateToken);
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -175,7 +176,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response): Promise<void>
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/:id', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -275,7 +276,7 @@ router.get('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.put('/:id', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
@@ -420,7 +421,7 @@ router.put('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/:id', requirePermission('groups:delete'), async (req: Request, res: Response): Promise<void> => {
   let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
@@ -545,7 +546,7 @@ router.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   let audit: OpenAudit | null = null;
   try {
     const organizationId = req.user?.organizationId;
@@ -615,7 +616,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response): Promise<void
  * POST /api/organization/access-groups/:id/members
  * Add a member to an access group
  */
-router.post('/:id/members', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/members', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
@@ -716,7 +717,7 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
  * DELETE /api/organization/access-groups/:id/members/:userId
  * Remove a member from an access group
  */
-router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/:id/members/:userId', requirePermission('groups:delete'), async (req: Request, res: Response): Promise<void> => {
   let audit: OpenAudit | null = null;
   try {
     const { id, userId } = req.params;
@@ -819,7 +820,7 @@ router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Re
  * GET /api/organization/access-groups/:id/rules
  * Get all rules for a dynamic group
  */
-router.get('/:id/rules', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/:id/rules', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -854,7 +855,7 @@ router.get('/:id/rules', requireAdmin, async (req: Request, res: Response): Prom
  * POST /api/organization/access-groups/:id/rules
  * Add a rule to a dynamic group
  */
-router.post('/:id/rules', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/rules', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -927,7 +928,7 @@ router.post('/:id/rules', requireAdmin, async (req: Request, res: Response): Pro
  * PUT /api/organization/access-groups/:id/rules/:ruleId
  * Update a rule
  */
-router.put('/:id/rules/:ruleId', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id, ruleId } = req.params;
     const organizationId = req.user?.organizationId;
@@ -982,7 +983,7 @@ router.put('/:id/rules/:ruleId', requireAdmin, async (req: Request, res: Respons
  * DELETE /api/organization/access-groups/:id/rules/:ruleId
  * Delete a rule
  */
-router.delete('/:id/rules/:ruleId', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id, ruleId } = req.params;
     const organizationId = req.user?.organizationId;
@@ -1030,7 +1031,7 @@ router.delete('/:id/rules/:ruleId', requireAdmin, async (req: Request, res: Resp
  * POST /api/organization/access-groups/:id/evaluate
  * Evaluate rules and return matching users (preview)
  */
-router.post('/:id/evaluate', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/evaluate', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -1063,7 +1064,7 @@ router.post('/:id/evaluate', requireAdmin, async (req: Request, res: Response): 
  * POST /api/organization/access-groups/:id/apply-rules
  * Apply rules and update group membership
  */
-router.post('/:id/apply-rules', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -1116,7 +1117,7 @@ router.post('/:id/apply-rules', requireAdmin, async (req: Request, res: Response
  * PUT /api/organization/access-groups/:id/membership-type
  * Update group membership type (static/dynamic)
  */
-router.put('/:id/membership-type', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.put('/:id/membership-type', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -1173,7 +1174,7 @@ router.put('/:id/membership-type', requireAdmin, async (req: Request, res: Respo
  * POST /api/organization/access-groups/:id/sync/google
  * Sync group members to Google Workspace
  */
-router.post('/:id/sync/google', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/sync/google', requirePermission('sync:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -1273,7 +1274,7 @@ router.post('/:id/sync/google', requireAdmin, async (req: Request, res: Response
  * GET /api/organization/access-groups/:id/sync/status
  * Get sync status for a group
  */
-router.get('/:id/sync/status', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/:id/sync/status', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;

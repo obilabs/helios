@@ -5,8 +5,9 @@
  *     description: Email engagement tracking analytics endpoints
  */
 
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router } from 'express';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { userAnalyticsService } from '../services/user-analytics.service.js';
 import { adminAnalyticsService } from '../services/admin-analytics.service.js';
 import { db } from '../database/connection.js';
@@ -339,7 +340,7 @@ router.get('/tracking/my-stats/summary', authenticateToken, async (req, res) => 
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.get('/admin/tracking/organization-stats', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/admin/tracking/organization-stats', requirePermission('signatures:read'), async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
     const days = Math.min(365, Math.max(1, parseInt(req.query.days as string, 10) || 30));
@@ -397,7 +398,7 @@ router.get('/admin/tracking/organization-stats', authenticateToken, requireAdmin
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/admin/tracking/user/:userId/stats', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/admin/tracking/user/:userId/stats', requirePermission('signatures:read'), async (req, res) => {
   try {
     const { userId } = req.params;
     const stats = await adminAnalyticsService.getUserStats(userId);
@@ -481,7 +482,7 @@ router.get('/admin/tracking/user/:userId/stats', authenticateToken, requireAdmin
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.get('/admin/tracking/trend', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/admin/tracking/trend', requirePermission('signatures:read'), async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(1, parseInt(req.query.days as string, 10) || 7));
@@ -547,7 +548,7 @@ router.get('/admin/tracking/trend', authenticateToken, requireAdmin, async (req,
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.get('/admin/tracking/peak-hours', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/admin/tracking/peak-hours', requirePermission('signatures:read'), async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(7, parseInt(req.query.days as string, 10) || 30));
@@ -610,7 +611,7 @@ router.get('/admin/tracking/peak-hours', authenticateToken, requireAdmin, async 
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.get('/admin/tracking/devices', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/admin/tracking/devices', requirePermission('signatures:read'), async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(1, parseInt(req.query.days as string, 10) || 30));
@@ -679,7 +680,7 @@ router.get('/admin/tracking/devices', authenticateToken, requireAdmin, async (re
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.get('/admin/tracking/inactive-users', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/admin/tracking/inactive-users', requirePermission('signatures:read'), async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(7, parseInt(req.query.days as string, 10) || 30));
@@ -771,7 +772,7 @@ const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.get('/settings/tracking', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/settings/tracking', requirePermission('settings:read'), async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
 
@@ -886,7 +887,7 @@ router.get('/settings/tracking', authenticateToken, requireAdmin, async (req, re
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.put('/settings/tracking', authenticateToken, requireAdmin, async (req, res) => {
+router.put('/settings/tracking', requirePermission('settings:write'), async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
     const {

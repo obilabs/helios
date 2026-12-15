@@ -1,8 +1,9 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -56,7 +57,7 @@ const NO_BUDGET_FIELDS = `NULL::uuid as "departmentId",
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', authenticateToken, async (req: Request, res: Response) => {
+router.get('/', requirePermission('cost_centers:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -101,7 +102,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
  * GET /api/cost-centers/:id
  * Get a specific cost center
  */
-router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:id', requirePermission('cost_centers:read'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -184,10 +185,7 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
  *       409:
  *         description: Cost center code already exists
  */
-router.post('/',
-  authenticateToken,
-  requireAdmin,
-  [
+router.post('/', requirePermission('cost_centers:write'), [
     body('code').trim().notEmpty().withMessage('Code is required'),
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
@@ -195,8 +193,7 @@ router.post('/',
     body('budgetAmount').optional().isDecimal(),
     body('budgetCurrency').optional().isLength({ min: 3, max: 3 }),
     body('fiscalYear').optional().isInt({ min: 2000, max: 2100 }),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({
@@ -278,10 +275,7 @@ router.post('/',
  * PUT /api/cost-centers/:id
  * Update a cost center
  */
-router.put('/:id',
-  authenticateToken,
-  requireAdmin,
-  [
+router.put('/:id', requirePermission('cost_centers:write'), [
     body('code').optional().trim().notEmpty(),
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
@@ -290,8 +284,7 @@ router.put('/:id',
     body('budgetCurrency').optional().isLength({ min: 3, max: 3 }),
     body('fiscalYear').optional().isInt({ min: 2000, max: 2100 }),
     body('isActive').optional().isBoolean(),
-  ],
-  async (req: Request, res: Response) => {
+  ], async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({
@@ -379,7 +372,7 @@ router.put('/:id',
  * DELETE /api/cost-centers/:id
  * Delete a cost center (only if no users assigned)
  */
-router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.delete('/:id', requirePermission('cost_centers:delete'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
@@ -438,7 +431,7 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
  * GET /api/cost-centers/:id/users
  * Get users assigned to a cost center
  */
-router.get('/:id/users', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:id/users', requirePermission(['cost_centers:read', 'people:read']), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;

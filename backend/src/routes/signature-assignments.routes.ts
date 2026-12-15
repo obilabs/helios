@@ -5,9 +5,9 @@
  * Uses the signature_assignments table (migration 044).
  */
 
-import { Router, Request, Response } from 'express';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/require-permission.js';
+import { Router, Request, Response } from 'express';
+import { requireAuth } from '../middleware/auth.js';
 import { signatureAssignmentService } from '../services/signature-assignment.service.js';
 import { AssignmentType } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
@@ -59,7 +59,7 @@ const router = Router();
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', requireAuth, async (req: Request, res: Response) => {
+router.get('/', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -116,7 +116,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
  *       404:
  *         description: Assignment not found
  */
-router.get('/:id', requireAuth, async (req: Request, res: Response) => {
+router.get('/:id', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 
@@ -187,7 +187,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
  *       400:
  *         description: Missing required fields
  */
-router.post('/', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -279,7 +279,7 @@ router.post('/', requireAuth, requirePermission('admin:full'), async (req: Reque
  *       404:
  *         description: Assignment not found
  */
-router.put('/:id', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/:id', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { priority, is_active } = req.body;
@@ -339,7 +339,7 @@ router.put('/:id', requireAuth, requirePermission('admin:full'), async (req: Req
  *       404:
  *         description: Assignment not found
  */
-router.delete('/:id', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.delete('/:id', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 
@@ -404,7 +404,7 @@ router.delete('/:id', requireAuth, requirePermission('admin:full'), async (req: 
  *       200:
  *         description: Effective signature
  */
-router.get('/user/:userId/effective', requireAuth, async (req: Request, res: Response) => {
+router.get('/user/:userId/effective', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { userId } = req.params;
@@ -457,7 +457,7 @@ router.get('/user/:userId/effective', requireAuth, async (req: Request, res: Res
  *       200:
  *         description: List of effective signatures
  */
-router.get('/effective/all', requireAuth, async (req: Request, res: Response) => {
+router.get('/effective/all', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -514,7 +514,7 @@ router.get('/effective/all', requireAuth, async (req: Request, res: Response) =>
  *       200:
  *         description: Affected users preview
  */
-router.post('/preview', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.post('/preview', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -580,7 +580,7 @@ router.post('/preview', requireAuth, requireAdmin, async (req: Request, res: Res
  *       400:
  *         description: Invalid target type
  */
-router.get('/targets/:type', requireAuth, async (req: Request, res: Response) => {
+router.get('/targets/:type', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { type } = req.params;
@@ -628,7 +628,7 @@ router.get('/targets/:type', requireAuth, async (req: Request, res: Response) =>
  *       200:
  *         description: Target types with counts
  */
-router.get('/targets', requireAuth, async (req: Request, res: Response) => {
+router.get('/targets', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 

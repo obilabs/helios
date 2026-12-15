@@ -20,8 +20,9 @@
  *     description: Model Context Protocol integration for AI assistants
  */
 
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { openApiToMcpTools, getToolDefinitions, OpenApiSpec } from '../mcp/openapi-converter.js';
 import { swaggerSpec } from '../config/swagger.js';
 import { logger } from '../utils/logger.js';
@@ -90,7 +91,7 @@ function getOpenApiSpec(): OpenApiSpec {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/info', authenticateToken, async (req: Request, res: Response) => {
+router.get('/info', requirePermission('ai:write'), async (req: Request, res: Response) => {
   try {
     const spec = getOpenApiSpec();
     const tools = getToolDefinitions(spec as Parameters<typeof getToolDefinitions>[0]);
@@ -188,7 +189,7 @@ router.get('/info', authenticateToken, async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/tools', authenticateToken, async (req: Request, res: Response) => {
+router.get('/tools', requirePermission('ai:write'), async (req: Request, res: Response) => {
   try {
     const { category, format = 'summary' } = req.query;
     const spec = getOpenApiSpec();
@@ -300,7 +301,7 @@ router.get('/tools', authenticateToken, async (req: Request, res: Response) => {
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/tools/:name', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+router.post('/tools/:name', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { name } = req.params;
     const args = req.body || {};
@@ -399,7 +400,7 @@ router.post('/tools/:name', authenticateToken, requireAdmin, async (req: Request
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/resources', authenticateToken, async (req: Request, res: Response) => {
+router.get('/resources', requirePermission('ai:write'), async (req: Request, res: Response) => {
   try {
     res.json({
       success: true,
@@ -502,7 +503,7 @@ router.get('/resources', authenticateToken, async (req: Request, res: Response) 
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.get('/resources/:uri(*)', authenticateToken, async (req: Request, res: Response) => {
+router.get('/resources/:uri(*)', requirePermission('ai:write'), async (req: Request, res: Response) => {
   try {
     const uri = decodeURIComponent(req.params.uri);
     const path = RESOURCE_PATHS[uri];

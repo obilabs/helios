@@ -1,7 +1,8 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import { verifyAuditChain } from '../lib/audit-chain.js';
 import { redactSecretsInText } from '../lib/audit-redaction.js';
 import { auditLogFilterSql } from '../lib/audit-log-filters.js';
@@ -132,7 +133,7 @@ router.use(authenticateToken);
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', requireAdmin, async (req: Request, res: Response) => {
+router.get('/', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { limit = 100, offset = 0 } = req.query;
@@ -247,7 +248,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/export', requireAdmin, async (req: Request, res: Response) => {
+router.get('/export', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     let query = `
@@ -374,7 +375,7 @@ router.get('/export', requireAdmin, async (req: Request, res: Response) => {
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/console', async (req: Request, res: Response) => {
+router.post('/console', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -492,7 +493,7 @@ router.post('/console', async (req: Request, res: Response) => {
 // Admin-only: the response says exactly where the trail stops being
 // trustworthy, which is also exactly what someone covering their tracks would
 // want to know.
-router.get('/integrity', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get('/integrity', requirePermission('audit:read'), async (req: Request, res: Response): Promise<void> => {
   const { fromSeq, legacyTimezone } = req.query;
 
   let parsedFromSeq: number | undefined;

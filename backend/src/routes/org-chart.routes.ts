@@ -1,6 +1,8 @@
+import { requirePermission } from '../middleware/require-permission.js';
+import { guardTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
-import { isAdminRole } from '../utils/roles.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+
+import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { updatePerson, PersonWriteError } from '../lib/person-store.js';
 
@@ -384,7 +386,7 @@ function managerIdIsSelf(req: Request): boolean {
   return Boolean(req.body?.managerId) && req.body.managerId === req.params.userId;
 }
 
-router.put('/users/:userId/manager', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+router.put('/users/:userId/manager', requirePermission('people:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const { managerId } = req.body;
@@ -397,14 +399,8 @@ router.put('/users/:userId/manager', requireAuth, requireAdmin, async (req: Requ
       });
     }
 
-    // Admin only (requireAdmin above): a reporting line is org-wide structure,
-    // and a manager could otherwise re-parent anyone in the organization.
-    if (!isAdminRole(req.user?.role)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Insufficient permissions'
-      });
-    }
+    // people:write and the target rule (the route's guards): a reporting line
+    // is org-wide structure.
 
     // Validate that both users belong to the same organization
     const validationQuery = `

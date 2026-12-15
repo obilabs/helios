@@ -1,3 +1,4 @@
+import { checkTarget } from '../lib/account-guard.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
@@ -169,6 +170,16 @@ export class BulkOperationsService {
 
         for (const item of batch) {
           try {
+            // The target rule, per row: whoever started the operation acts on
+            // each person it names (lib/account-guard.ts). A row naming nobody
+            // who exists yet (a new person) has no target.
+            const targetKey = item?.userId || item?.email || item?.userEmail;
+            if (operation.createdBy && targetKey) {
+              const d = await checkTarget(operation.createdBy, String(targetKey), {
+                removesAccess: /suspend/i.test(String(operation.operationType)),
+              });
+              if (!d.ok && d.status !== 404) throw new Error(`${targetKey}: ${d.error}`);
+            }
             const result = await this.processItem(
               operation.operationType,
               item,
@@ -457,8 +468,8 @@ export class BulkOperationsService {
         'Create the user as a regular account, then promote via the admin elevation route.'
       );
     }
-    if (!['manager', 'user'].includes(requestedRole)) {
-      throw new Error(`Invalid role '${requestedRole}' for '${item.email}'. Must be manager or user.`);
+    if (!['user', 'member'].includes(requestedRole)) {
+      throw new Error(`Invalid role '${requestedRole}' for '${item.email}'. A new person starts as a member.`);
     }
 
     const userType = item.userType || 'staff';

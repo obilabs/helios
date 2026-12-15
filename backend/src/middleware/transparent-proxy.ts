@@ -12,6 +12,7 @@
  *   Result: Google's response + audit log + DB sync
  */
 
+import { checkTarget } from '../lib/account-guard.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from '../database/connection.js';
@@ -345,6 +346,22 @@ transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, 
           error: 'Cross-domain impersonation is not allowed',
           reason: 'The impersonation target must belong to one of this organization\'s verified Workspace domains'
         });
+      }
+    }
+
+    // 4.6 TARGET RULE: a signed-in administrator acts as an owner only when
+    // they are an owner themselves, and as an administrator only when they are
+    // an owner or admin (lib/account-guard.ts).
+    if (impersonateSubject && !req.apiKey && req.user?.userId) {
+      const decision = await checkTarget(req.user.userId, impersonateSubject);
+      if (!decision.ok && decision.status !== 404) {
+        await updateAuditLogEntry(auditLogId, {
+          status: 'failure',
+          statusCode: 403,
+          error: `impersonation-denied: ${decision.code}`,
+          duration: Date.now() - startTime
+        });
+        return res.status(403).json({ success: false, code: decision.code, error: decision.error });
       }
     }
 

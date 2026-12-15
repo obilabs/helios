@@ -6,9 +6,9 @@
  * with promotional banners or special messaging.
  */
 
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
-import { requirePermission } from '../middleware/require-permission.js';
 import {
   signatureCampaignService,
   CreateCampaignDTO,
@@ -57,7 +57,7 @@ const router = Router();
  *       200:
  *         description: List of campaigns
  */
-router.get('/', requireAuth, async (req: Request, res: Response) => {
+router.get('/', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -109,7 +109,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
  *       404:
  *         description: Campaign not found
  */
-router.get('/:campaignId', requireAuth, async (req: Request, res: Response) => {
+router.get('/:campaignId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const { campaignId } = req.params;
     const { include_details } = req.query;
@@ -193,7 +193,7 @@ router.get('/:campaignId', requireAuth, async (req: Request, res: Response) => {
  *       400:
  *         description: Missing required fields
  */
-router.post('/', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -298,7 +298,7 @@ router.post('/', requireAuth, requirePermission('admin:full'), async (req: Reque
  *       404:
  *         description: Campaign not found
  */
-router.put('/:campaignId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/:campaignId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -387,7 +387,7 @@ router.put('/:campaignId', requireAuth, requirePermission('admin:full'), async (
  *       404:
  *         description: Campaign not found
  */
-router.delete('/:campaignId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.delete('/:campaignId', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -454,7 +454,7 @@ router.delete('/:campaignId', requireAuth, requirePermission('admin:full'), asyn
  *       404:
  *         description: Campaign not found
  */
-router.post('/:campaignId/launch', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/:campaignId/launch', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -519,7 +519,7 @@ router.post('/:campaignId/launch', requireAuth, requirePermission('admin:full'),
  *       404:
  *         description: Campaign not found
  */
-router.post('/:campaignId/pause', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/:campaignId/pause', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -569,7 +569,7 @@ router.post('/:campaignId/pause', requireAuth, requirePermission('admin:full'), 
  *       404:
  *         description: Campaign not found
  */
-router.post('/:campaignId/resume', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/:campaignId/resume', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -619,7 +619,7 @@ router.post('/:campaignId/resume', requireAuth, requirePermission('admin:full'),
  *       404:
  *         description: Campaign not found
  */
-router.post('/:campaignId/cancel', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/:campaignId/cancel', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -673,7 +673,7 @@ router.post('/:campaignId/cancel', requireAuth, requirePermission('admin:full'),
  *       404:
  *         description: Campaign not found
  */
-router.get('/:campaignId/assignments', requireAuth, async (req: Request, res: Response) => {
+router.get('/:campaignId/assignments', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -737,7 +737,7 @@ router.get('/:campaignId/assignments', requireAuth, async (req: Request, res: Re
  *       404:
  *         description: Campaign not found
  */
-router.post('/:campaignId/assignments', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/:campaignId/assignments', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -814,7 +814,7 @@ router.post('/:campaignId/assignments', requireAuth, requirePermission('admin:fu
  *       404:
  *         description: Not found
  */
-router.delete('/:campaignId/assignments/:assignmentId', requireAuth, requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId, assignmentId } = req.params;
@@ -871,7 +871,7 @@ router.delete('/:campaignId/assignments/:assignmentId', requireAuth, requirePerm
  *       404:
  *         description: Campaign not found
  */
-router.get('/:campaignId/affected-users', requireAuth, async (req: Request, res: Response) => {
+router.get('/:campaignId/affected-users', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -925,7 +925,7 @@ router.get('/:campaignId/affected-users', requireAuth, async (req: Request, res:
  *       404:
  *         description: Campaign not found
  */
-router.get('/:campaignId/stats', requireAuth, async (req: Request, res: Response) => {
+router.get('/:campaignId/stats', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -984,7 +984,7 @@ router.get('/:campaignId/stats', requireAuth, async (req: Request, res: Response
  *       404:
  *         description: Campaign not found
  */
-router.get('/:campaignId/opens-by-day', requireAuth, async (req: Request, res: Response) => {
+router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
@@ -1038,7 +1038,7 @@ router.get('/:campaignId/opens-by-day', requireAuth, async (req: Request, res: R
  *       404:
  *         description: Campaign not found
  */
-router.get('/:campaignId/geo-distribution', requireAuth, async (req: Request, res: Response) => {
+router.get('/:campaignId/geo-distribution', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;

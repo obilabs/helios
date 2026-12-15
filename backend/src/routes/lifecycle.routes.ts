@@ -8,6 +8,7 @@
  * - Lifecycle logs
  */
 
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { userOnboardingService } from '../services/user-onboarding.service.js';
 import { userOffboardingService } from '../services/user-offboarding.service.js';
@@ -16,7 +17,9 @@ import { lifecycleLogService } from '../services/lifecycle-log.service.js';
 import { lifecycleRequestService, RequestStatus, RequestType } from '../services/lifecycle-request.service.js';
 import { lifecycleTaskService, TaskStatus, AssigneeType } from '../services/lifecycle-task.service.js';
 import { timelineGeneratorService } from '../services/timeline-generator.service.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
+import { sessionHolds } from '../utils/roles.js';
+import { checkTarget } from '../lib/account-guard.js';
 import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
@@ -71,7 +74,7 @@ router.use(authenticateToken);
  *       200:
  *         description: Onboarding templates
  */
-router.get('/onboarding-templates', async (req: Request, res: Response) => {
+router.get('/onboarding-templates', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -112,7 +115,7 @@ router.get('/onboarding-templates', async (req: Request, res: Response) => {
  *       404:
  *         description: Template not found
  */
-router.get('/onboarding-templates/:id', async (req: Request, res: Response) => {
+router.get('/onboarding-templates/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const template = await userOnboardingService.getTemplate(req.params.id);
 
@@ -145,7 +148,7 @@ router.get('/onboarding-templates/:id', async (req: Request, res: Response) => {
  *       201:
  *         description: Template created
  */
-router.post('/onboarding-templates', requireAdmin, async (req: Request, res: Response) => {
+router.post('/onboarding-templates', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -185,7 +188,7 @@ router.post('/onboarding-templates', requireAdmin, async (req: Request, res: Res
  *       404:
  *         description: Template not found
  */
-router.put('/onboarding-templates/:id', requireAdmin, async (req: Request, res: Response) => {
+router.put('/onboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const template = await userOnboardingService.updateTemplate(req.params.id, req.body);
 
@@ -220,7 +223,7 @@ router.put('/onboarding-templates/:id', requireAdmin, async (req: Request, res: 
  *       404:
  *         description: Template not found
  */
-router.delete('/onboarding-templates/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/onboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const deleted = await userOnboardingService.deleteTemplate(req.params.id);
 
@@ -256,7 +259,7 @@ router.delete('/onboarding-templates/:id', requireAdmin, async (req: Request, re
  *       200:
  *         description: Offboarding templates
  */
-router.get('/offboarding-templates', async (req: Request, res: Response) => {
+router.get('/offboarding-templates', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -296,7 +299,7 @@ router.get('/offboarding-templates', async (req: Request, res: Response) => {
  *       404:
  *         description: Template not found
  */
-router.get('/offboarding-templates/:id', async (req: Request, res: Response) => {
+router.get('/offboarding-templates/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const template = await userOffboardingService.getTemplate(req.params.id);
 
@@ -323,7 +326,7 @@ router.get('/offboarding-templates/:id', async (req: Request, res: Response) => 
  *       201:
  *         description: Template created
  */
-router.post('/offboarding-templates', requireAdmin, async (req: Request, res: Response) => {
+router.post('/offboarding-templates', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -363,7 +366,7 @@ router.post('/offboarding-templates', requireAdmin, async (req: Request, res: Re
  *       404:
  *         description: Template not found
  */
-router.put('/offboarding-templates/:id', requireAdmin, async (req: Request, res: Response) => {
+router.put('/offboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const template = await userOffboardingService.updateTemplate(req.params.id, req.body);
 
@@ -398,7 +401,7 @@ router.put('/offboarding-templates/:id', requireAdmin, async (req: Request, res:
  *       404:
  *         description: Template not found
  */
-router.delete('/offboarding-templates/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/offboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const deleted = await userOffboardingService.deleteTemplate(req.params.id);
 
@@ -456,7 +459,7 @@ router.delete('/offboarding-templates/:id', requireAdmin, async (req: Request, r
  *       400:
  *         description: Missing required fields
  */
-router.post('/onboard', requireAdmin, async (req: Request, res: Response) => {
+router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'passwords:write']), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -616,7 +619,7 @@ router.post('/onboard', requireAdmin, async (req: Request, res: Response) => {
  *       207:
  *         description: Partial success
  */
-router.post('/offboard', requireAdmin, async (req: Request, res: Response) => {
+router.post('/offboard', requirePermission('people:offboard'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -631,6 +634,14 @@ router.post('/offboard', requireAdmin, async (req: Request, res: Response) => {
       configOverrides,
       config,
     } = req.body;
+
+    // The target rule: an owner is offboarded only by an owner, an
+    // administrator only by an owner or admin, and never the last of either.
+    const offboardTarget = userId || config?.userEmail || config?.email;
+    if (offboardTarget) {
+      const d = await checkTarget(req.user!.userId, String(offboardTarget), { removesAccess: true });
+      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+    }
 
     // Raw-config path (developer console `gw offboard`): a config assembled from
     // flags, run through the SAME audited + guarded orchestrator as the template
@@ -772,7 +783,7 @@ router.post('/offboard', requireAdmin, async (req: Request, res: Response) => {
  *       200:
  *         description: Scheduled actions
  */
-router.get('/scheduled-actions', requireAdmin, async (req: Request, res: Response) => {
+router.get('/scheduled-actions', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -810,7 +821,7 @@ router.get('/scheduled-actions', requireAdmin, async (req: Request, res: Respons
  *       200:
  *         description: Actions pending approval
  */
-router.get('/scheduled-actions/pending-approval', requireAdmin, async (req: Request, res: Response) => {
+router.get('/scheduled-actions/pending-approval', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -846,7 +857,7 @@ router.get('/scheduled-actions/pending-approval', requireAdmin, async (req: Requ
  *       404:
  *         description: Action not found
  */
-router.get('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Response) => {
+router.get('/scheduled-actions/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const action = await scheduledActionService.getAction(req.params.id, req.user?.organizationId);
 
@@ -881,7 +892,7 @@ router.get('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Res
  *       404:
  *         description: Action not found
  */
-router.put('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Response) => {
+router.put('/scheduled-actions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const action = await scheduledActionService.updateAction(req.params.id, req.body, req.user?.organizationId);
 
@@ -916,7 +927,7 @@ router.put('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Res
  *       404:
  *         description: Action not found
  */
-router.post('/scheduled-actions/:id/approve', requireAdmin, async (req: Request, res: Response) => {
+router.post('/scheduled-actions/:id/approve', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { notes } = req.body;
 
@@ -971,7 +982,7 @@ router.post('/scheduled-actions/:id/approve', requireAdmin, async (req: Request,
  *       404:
  *         description: Action not found
  */
-router.post('/scheduled-actions/:id/reject', requireAdmin, async (req: Request, res: Response) => {
+router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { reason } = req.body;
 
@@ -1017,7 +1028,7 @@ router.post('/scheduled-actions/:id/reject', requireAdmin, async (req: Request, 
  *       404:
  *         description: Action not found
  */
-router.delete('/scheduled-actions/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/scheduled-actions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { reason } = req.body;
 
@@ -1068,7 +1079,7 @@ router.delete('/scheduled-actions/:id', requireAdmin, async (req: Request, res: 
  *       200:
  *         description: Lifecycle logs
  */
-router.get('/logs', requireAdmin, async (req: Request, res: Response) => {
+router.get('/logs', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1124,7 +1135,7 @@ router.get('/logs', requireAdmin, async (req: Request, res: Response) => {
  *       200:
  *         description: Recent errors
  */
-router.get('/logs/errors', requireAdmin, async (req: Request, res: Response) => {
+router.get('/logs/errors', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1165,7 +1176,7 @@ router.get('/logs/errors', requireAdmin, async (req: Request, res: Response) => 
  *       404:
  *         description: Action not found
  */
-router.get('/actions/:id/summary', requireAdmin, async (req: Request, res: Response) => {
+router.get('/actions/:id/summary', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const summary = await lifecycleLogService.getActionSummary(req.params.id);
 
@@ -1209,7 +1220,7 @@ router.get('/actions/:id/summary', requireAdmin, async (req: Request, res: Respo
  *       200:
  *         description: Lifecycle requests
  */
-router.get('/requests', async (req: Request, res: Response) => {
+router.get('/requests', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1249,7 +1260,7 @@ router.get('/requests', async (req: Request, res: Response) => {
  *       200:
  *         description: Request counts
  */
-router.get('/requests/counts', async (req: Request, res: Response) => {
+router.get('/requests/counts', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1302,7 +1313,7 @@ router.get('/requests/counts', async (req: Request, res: Response) => {
  *       201:
  *         description: Request created
  */
-router.post('/requests', async (req: Request, res: Response) => {
+router.post('/requests', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1380,7 +1391,7 @@ router.post('/requests', async (req: Request, res: Response) => {
  *       404:
  *         description: Request not found
  */
-router.get('/requests/:id', async (req: Request, res: Response) => {
+router.get('/requests/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1426,7 +1437,7 @@ router.get('/requests/:id', async (req: Request, res: Response) => {
  *       404:
  *         description: Request not found
  */
-router.patch('/requests/:id', requireAdmin, async (req: Request, res: Response) => {
+router.patch('/requests/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1472,7 +1483,7 @@ router.patch('/requests/:id', requireAdmin, async (req: Request, res: Response) 
  *       404:
  *         description: Request not found
  */
-router.post('/requests/:id/approve', requireAdmin, async (req: Request, res: Response) => {
+router.post('/requests/:id/approve', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1532,7 +1543,7 @@ router.post('/requests/:id/approve', requireAdmin, async (req: Request, res: Res
  *       404:
  *         description: Request not found
  */
-router.post('/requests/:id/reject', requireAdmin, async (req: Request, res: Response) => {
+router.post('/requests/:id/reject', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1581,7 +1592,7 @@ router.post('/requests/:id/reject', requireAdmin, async (req: Request, res: Resp
  *       404:
  *         description: Request not found
  */
-router.delete('/requests/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/requests/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1638,7 +1649,7 @@ router.delete('/requests/:id', requireAdmin, async (req: Request, res: Response)
  *       200:
  *         description: Lifecycle tasks
  */
-router.get('/tasks', async (req: Request, res: Response) => {
+router.get('/tasks', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1727,7 +1738,7 @@ router.get('/tasks/my', async (req: Request, res: Response) => {
  *       200:
  *         description: Task counts
  */
-router.get('/tasks/counts', async (req: Request, res: Response) => {
+router.get('/tasks/counts', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1760,7 +1771,7 @@ router.get('/tasks/counts', async (req: Request, res: Response) => {
  *       200:
  *         description: Overdue tasks
  */
-router.get('/tasks/overdue', async (req: Request, res: Response) => {
+router.get('/tasks/overdue', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -1796,8 +1807,29 @@ router.get('/tasks/overdue', async (req: Request, res: Response) => {
  *       404:
  *         description: Task not found
  */
+/**
+ * A task is worked by the person it is assigned to, or by someone holding
+ * the lifecycle permission (read to see it, write to change it). Answers
+ * 404 for a task the caller may not see, so its existence is not revealed.
+ */
+async function taskForCaller(req: Request, res: Response, permission: 'lifecycle:read' | 'lifecycle:write'): Promise<boolean> {
+  const organizationId = req.user?.organizationId;
+  if (!organizationId) {
+    res.status(401).json({ success: false, error: 'Organization ID required' });
+    return false;
+  }
+  if (sessionHolds(req.user, permission)) return true;
+  const task = await lifecycleTaskService.getTask(req.params.id, organizationId);
+  if (!task || task.assignee_id !== req.user?.userId) {
+    res.status(404).json({ success: false, error: 'Task not found' });
+    return false;
+  }
+  return true;
+}
+
 router.get('/tasks/:id', async (req: Request, res: Response) => {
   try {
+    if (!(await taskForCaller(req, res, 'lifecycle:read'))) return;
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return res.status(401).json({ success: false, error: 'Organization ID required' });
@@ -1848,6 +1880,7 @@ router.get('/tasks/:id', async (req: Request, res: Response) => {
  */
 router.post('/tasks/:id/complete', async (req: Request, res: Response) => {
   try {
+    if (!(await taskForCaller(req, res, 'lifecycle:write'))) return;
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return res.status(401).json({ success: false, error: 'Organization ID required' });
@@ -1905,6 +1938,7 @@ router.post('/tasks/:id/complete', async (req: Request, res: Response) => {
  */
 router.post('/tasks/:id/skip', async (req: Request, res: Response) => {
   try {
+    if (!(await taskForCaller(req, res, 'lifecycle:write'))) return;
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return res.status(401).json({ success: false, error: 'Organization ID required' });
@@ -1952,6 +1986,7 @@ router.post('/tasks/:id/skip', async (req: Request, res: Response) => {
  */
 router.post('/tasks/:id/start', async (req: Request, res: Response) => {
   try {
+    if (!(await taskForCaller(req, res, 'lifecycle:write'))) return;
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return res.status(401).json({ success: false, error: 'Organization ID required' });
@@ -1986,7 +2021,7 @@ router.post('/tasks/:id/start', async (req: Request, res: Response) => {
  *       200:
  *         description: Dashboard metrics
  */
-router.get('/dashboard/metrics', requireAdmin, async (req: Request, res: Response) => {
+router.get('/dashboard/metrics', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -2043,7 +2078,7 @@ router.get('/dashboard/metrics', requireAdmin, async (req: Request, res: Respons
  *       200:
  *         description: Active onboardings with progress
  */
-router.get('/dashboard/active-onboardings', requireAdmin, async (req: Request, res: Response) => {
+router.get('/dashboard/active-onboardings', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -2107,7 +2142,7 @@ router.get('/dashboard/active-onboardings', requireAdmin, async (req: Request, r
  *       200:
  *         description: Attention items
  */
-router.get('/dashboard/attention', requireAdmin, async (req: Request, res: Response) => {
+router.get('/dashboard/attention', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -2366,7 +2401,7 @@ router.get('/dashboard/team-onboardings', async (req: Request, res: Response) =>
  *       200:
  *         description: Dashboard data
  */
-router.get('/dashboard', async (req: Request, res: Response) => {
+router.get('/dashboard', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -2424,7 +2459,7 @@ router.get('/dashboard', async (req: Request, res: Response) => {
  *       200:
  *         description: Task preview
  */
-router.get('/templates/:id/preview-tasks', async (req: Request, res: Response) => {
+router.get('/templates/:id/preview-tasks', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {

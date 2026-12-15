@@ -1,7 +1,8 @@
+import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { isAdminRole } from '../utils/roles.js';
+import { sessionHolds } from '../utils/roles.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken } from '../middleware/auth.js';
 import {
   getLabels,
   updateLabels,
@@ -176,11 +177,10 @@ router.get('/with-availability', async (req: Request, res: Response): Promise<vo
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.patch('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.patch('/', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const userRole = req.user?.role;
 
     if (!organizationId || !userId) {
       res.status(400).json({
@@ -191,7 +191,7 @@ router.patch('/', requireAdmin, async (req: Request, res: Response): Promise<voi
     }
 
     // Check admin role
-    if (!isAdminRole(userRole)) {
+    if (!sessionHolds(req.user, 'settings:write')) {
       res.status(403).json({
         success: false,
         error: 'Forbidden',
@@ -257,11 +257,10 @@ router.patch('/', requireAdmin, async (req: Request, res: Response): Promise<voi
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.post('/reset', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+router.post('/reset', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const userRole = req.user?.role;
 
     if (!organizationId || !userId) {
       res.status(400).json({
@@ -272,7 +271,7 @@ router.post('/reset', requireAdmin, async (req: Request, res: Response): Promise
     }
 
     // Check admin role
-    if (!isAdminRole(userRole)) {
+    if (!sessionHolds(req.user, 'settings:write')) {
       res.status(403).json({
         success: false,
         error: 'Forbidden',
