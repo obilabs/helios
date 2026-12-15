@@ -129,7 +129,8 @@ describe('Seed Data Verification', () => {
 
       // Verify orphan query was called with correct exclusions
       const orphanQueryCall = mockQuery.mock.calls[3][0];
-      expect(orphanQueryCall).toContain('reporting_manager_id IS NULL');
+      expect(orphanQueryCall).toContain('reports_to_id IS NULL');
+      expect(orphanQueryCall).toContain('FROM person_directory');
       expect(orphanQueryCall).toContain('Chief Executive');
       expect(orphanQueryCall).toContain('CEO');
 

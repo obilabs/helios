@@ -1,53 +1,51 @@
 /**
- * The newest definition of the audit view keeps "partial" as its own result.
+ * The audit view keeps "partial" as its own result.
  *
- * The view folded partial into success, so the Audit log page listed a run
- * with failed steps as Success. This reads the migration files: the last one
- * that defines the view must not map partial to success, and must keep the
- * column list the page's queries depend on.
+ * An earlier view folded partial into success, so the Audit log page listed
+ * a run with failed steps as Success. This reads the schema
+ * (database/init.sql): the view must not map partial to success, must map
+ * blocked to denied, and must keep the columns the page's queries read.
  */
 import { describe, it, expect } from '@jest/globals';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'database', 'migrations');
+const init = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'database', 'init.sql'),
+  'utf8',
+);
 
-function definitions(): { file: string; sql: string }[] {
-  return readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
-    .map((file) => ({ file, sql: readFileSync(join(dir, file), 'utf8') }))
-    .filter(({ sql }) => /CREATE OR REPLACE VIEW audit_logs_unified\b/.test(sql));
-}
+/** The CREATE VIEW statement itself, up to the next statement. */
+const view = (() => {
+  const start = init.search(/CREATE VIEW public\.audit_logs_unified\b/);
+  return start < 0 ? '' : init.slice(start, init.indexOf(';', start));
+})();
 
-/** The CREATE VIEW statement itself, without comments. */
-const statement = (sql: string): string =>
-  sql.slice(sql.search(/CREATE OR REPLACE VIEW audit_logs_unified\b/)).replace(/--.*$/gm, '');
-
-/** The view's column names: the first SELECT lists them bare. */
-const columns = (sql: string): string[] => {
-  const first = statement(sql).match(/SELECT([\s\S]*?)FROM activity_logs/i);
-  return first ? first[1].split(',').map((c) => c.trim()).filter(Boolean) : [];
+/** The view's column names, from the first SELECT. */
+const columns = (): string[] => {
+  const first = view.match(/SELECT([\s\S]*?)FROM public\.activity_logs/i);
+  return first
+    ? first[1].split(',').map((c) => c.trim().replace(/^activity_logs\./, '')).filter(Boolean)
+    : [];
 };
 
 describe('audit_logs_unified', () => {
-  it('has a newer definition than the one that folded partial into success', () => {
-    const defs = definitions();
-    expect(defs.length).toBeGreaterThanOrEqual(2);
-    expect(statement(defs[0].sql)).toMatch(/WHEN 'partial' THEN 'success'/);
+  it('is defined in the schema', () => {
+    expect(view).not.toBe('');
   });
 
-  it('the newest definition does not turn partial into success', () => {
-    const newest = definitions().at(-1)!;
-    expect(statement(newest.sql)).not.toMatch(/WHEN 'partial'/);
-    expect(statement(newest.sql)).toMatch(/WHEN 'blocked' THEN 'denied'/);
+  it('does not turn partial into success, and shows blocked as denied', () => {
+    expect(view).not.toMatch(/WHEN 'partial'/);
+    expect(view).toMatch(/WHEN 'blocked'::text THEN 'denied'/);
   });
 
-  it('the newest definition keeps the same columns in the same order', () => {
-    const defs = definitions();
-    const first = columns(defs[0].sql);
-    expect(first.length).toBeGreaterThan(5);
-    expect(columns(defs.at(-1)!.sql)).toEqual(first);
+  it('keeps the columns the Audit log page reads, in order', () => {
+    expect(columns()).toEqual([
+      'id', 'organization_id', 'user_id', 'actor_id', 'action', 'resource_type', 'resource_id',
+      'description', 'metadata', 'ip_address', 'user_agent', 'created_at', 'actor_type',
+      'api_key_id', 'api_key_name', 'vendor_name', 'vendor_technician_name',
+      'vendor_technician_email', 'ticket_reference', 'service_name', 'service_owner', 'result',
+    ]);
   });
 });

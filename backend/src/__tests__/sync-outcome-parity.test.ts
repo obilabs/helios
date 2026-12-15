@@ -24,11 +24,13 @@ const read = (p: string) => readFileSync(join(REPO, p), 'utf8');
 
 describe('sync failures are reported, not swallowed', () => {
   it('the Google credentials table records the outcome, like Microsoft does', () => {
-    const migration = read('backend/database/migrations/099_google_sync_outcome.sql');
+    const schema = read('backend/database/init.sql');
+    const table = schema.slice(schema.indexOf('CREATE TABLE public.gw_credentials ('));
+    const body = table.slice(0, table.indexOf(');'));
+    expect(body).not.toBe('');
     for (const column of ['last_sync_at', 'sync_status', 'sync_error']) {
-      expect(migration).toMatch(new RegExp(`ADD COLUMN IF NOT EXISTS ${column}`));
+      expect(body).toMatch(new RegExp(`\\n\\s+${column} `));
     }
-    expect(migration).toMatch(/ALTER TABLE gw_credentials/);
   });
 
   it('the scheduler writes both outcomes', () => {

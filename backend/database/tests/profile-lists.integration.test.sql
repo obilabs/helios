@@ -1,6 +1,6 @@
 -- Integration test: the three Add actions on My Profile > Fun Facts &
--- Interests run on an install with the seed and every migration applied
--- (migration 129).
+-- Interests run on an install with the @obilabs/core SQL and init.sql applied
+-- (migration 129, now part of init.sql).
 --
 -- Run via: scripts/test-db.sh profile-lists
 --
@@ -25,8 +25,8 @@ BEGIN;
 INSERT INTO organizations (id, name, domain)
 VALUES ('a0e00000-0000-4000-8000-000000000129', 'Profile lists test', 'profile-lists-test.invalid');
 
-INSERT INTO organization_users (id, organization_id, email, first_name, last_name, role, is_active)
-VALUES ('a0e00000-0000-4000-8000-0000000129a1', 'a0e00000-0000-4000-8000-000000000129', 'pat@profile-lists-test.invalid', 'Pat', 'Lee', 'user', true);
+INSERT INTO people (id, organization_id, person_type, email, first_name, last_name)
+VALUES ('a0e00000-0000-4000-8000-0000000129a1', 'a0e00000-0000-4000-8000-000000000129', 'staff', 'pat@profile-lists-test.invalid', 'Pat', 'Lee');
 
 -- ===========================================================================
 -- The statements the route sends.

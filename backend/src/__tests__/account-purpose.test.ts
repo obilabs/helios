@@ -16,19 +16,18 @@ import {
 } from '../lib/account-purpose.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = join(HERE, '..', '..', '..');
-const migration = readFileSync(join(REPO, 'backend/database/migrations/097_account_purpose.sql'), 'utf8');
+const schema = readFileSync(join(HERE, '..', '..', 'database', 'init.sql'), 'utf8');
 
 describe('account purpose', () => {
   it('the database CHECK allows exactly the values the code knows', () => {
-    const check = migration.match(/CHECK \(account_purpose IN \(([^)]*)\)\)/);
+    const check = schema.match(/CHECK \(\(account_purpose = ANY \(ARRAY\[([^\]]*)\]\)\)\)/);
     expect(check).not.toBeNull();
-    const values = check![1].split(',').map((v) => v.trim().replace(/'/g, ''));
+    const values = check![1].split(',').map((v) => v.trim().replace(/::text/, '').replace(/'/g, ''));
     expect(values.sort()).toEqual([...ACCOUNT_PURPOSES].sort());
   });
 
   it('the org chart view keeps people only', () => {
-    expect(migration).toMatch(/CREATE OR REPLACE VIEW org_chart_members[\s\S]*account_purpose = 'person'/);
+    expect(schema).toMatch(/CREATE VIEW public\.org_chart_members[\s\S]*?account_purpose = 'person'::text/);
   });
 
   it('validates values', () => {

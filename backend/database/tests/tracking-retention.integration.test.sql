@@ -32,11 +32,11 @@ VALUES
   ('b0e00000-0000-4000-8000-000000000001', 'Tracking retention test A', 'tracking-retention-a.invalid'),
   ('b0e00000-0000-4000-8000-000000000002', 'Tracking retention test B', 'tracking-retention-b.invalid');
 
-INSERT INTO organization_users (id, organization_id, email, first_name, last_name, role, deleted_at)
+INSERT INTO people (id, organization_id, person_type, email, first_name, last_name, deleted_at)
 VALUES
-  ('b0e00000-0000-4000-8000-0000000000a1', 'b0e00000-0000-4000-8000-000000000001', 'ann@tracking-retention-a.invalid', 'Ann', 'Archer', 'user', NULL),
-  ('b0e00000-0000-4000-8000-0000000000a2', 'b0e00000-0000-4000-8000-000000000001', 'abe@tracking-retention-a.invalid', 'Abe', 'Alder',  'user', NOW()),
-  ('b0e00000-0000-4000-8000-0000000000b1', 'b0e00000-0000-4000-8000-000000000002', 'bea@tracking-retention-b.invalid', 'Bea', 'Brook',  'user', NULL);
+  ('b0e00000-0000-4000-8000-0000000000a1', 'b0e00000-0000-4000-8000-000000000001', 'staff', 'ann@tracking-retention-a.invalid', 'Ann', 'Archer', NULL),
+  ('b0e00000-0000-4000-8000-0000000000a2', 'b0e00000-0000-4000-8000-000000000001', 'staff', 'abe@tracking-retention-a.invalid', 'Abe', 'Alder',  NOW()),
+  ('b0e00000-0000-4000-8000-0000000000b1', 'b0e00000-0000-4000-8000-000000000002', 'staff', 'bea@tracking-retention-b.invalid', 'Bea', 'Brook',  NULL);
 
 INSERT INTO signature_templates (id, organization_id, name, html_content)
 VALUES
@@ -90,7 +90,7 @@ PREPARE retention_purge AS
   WHERE id IN (
     SELECT ste.id
     FROM signature_tracking_events ste
-    JOIN organization_users ou ON ou.id = ste.user_id
+    JOIN people ou ON ou.id = ste.user_id
     WHERE ou.organization_id = $1
       AND ste.timestamp < $2
     LIMIT $3
@@ -101,7 +101,7 @@ PREPARE retention_purge AS
 PREPARE retention_pending AS
   SELECT COUNT(*)::integer AS count
   FROM signature_tracking_events ste
-  JOIN organization_users ou ON ou.id = ste.user_id
+  JOIN people ou ON ou.id = ste.user_id
   WHERE ou.organization_id = $1
     AND ste.timestamp < $2;
 

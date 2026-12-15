@@ -172,7 +172,7 @@ async function testProxy() {
   console.log('   4. Unknown endpoints work (future-proof)');
   console.log('\n📋 Next Steps:');
   console.log('   1. Check database for audit logs');
-  console.log('   2. Verify user data synced to organization_users table');
+  console.log('   2. Verify user data synced to the person directory');
   console.log('   3. Test with Service API key');
   console.log('   4. Test with Vendor API key (requires X-Actor headers)');
   console.log('\n' + '='.repeat(60));
