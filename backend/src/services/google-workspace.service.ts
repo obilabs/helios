@@ -1464,9 +1464,9 @@ export class GoogleWorkspaceService {
 
               // Insert group members
               for (const member of membersResult.data.members) {
-                // Look up user by email in organization_users
+                // Look up the person by email in the directory
                 const userResult = await db.query(
-                  'SELECT id FROM organization_users WHERE organization_id = $1 AND email = $2',
+                  'SELECT id FROM person_directory WHERE organization_id = $1 AND lower(email) = $2 AND deleted_at IS NULL',
                   [organizationId, member.email.toLowerCase()]
                 );
 

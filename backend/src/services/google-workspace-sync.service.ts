@@ -3,6 +3,7 @@ import { JWT } from 'google-auth-library';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { telemetryService } from './telemetry.service.js';
+import { forgetRequestAccess } from '../lib/session-gate.js';
 
 interface GoogleUser {
   id: string;
@@ -76,7 +77,7 @@ export class GoogleWorkspaceSyncService {
         // Sync users
         const userResult = await this.syncUsers(admin, organizationId, domain);
 
-        // Sync user statuses from gw_synced_users to organization_users
+        // Carry Google's suspended state onto the platform accounts
         await this.syncStatusesToOrganizationUsers(organizationId);
 
         // Sync groups
@@ -505,55 +506,37 @@ export class GoogleWorkspaceSyncService {
   }
 
   /**
-   * Sync user statuses from gw_synced_users to organization_users
-   * This ensures that suspended/active status from Google is reflected in the main users table
+   * Carries Google's suspended / active state onto each person's Google
+   * platform account. The database (platform_accounts_follow) suspends or
+   * reinstates the person's Helios account and ends their sessions; here the
+   * cached request answer is dropped so the change applies at once.
    */
   private async syncStatusesToOrganizationUsers(organizationId: string): Promise<{ updated: number }> {
-    let updated = 0;
-
     try {
-      // Update organization_users where Google shows user as suspended
-      const suspendResult = await db.query(`
-        UPDATE organization_users ou
-        SET
-          status = 'suspended',
-          updated_at = NOW()
+      const changed = await db.query(`
+        UPDATE platform_accounts pa
+        SET platform_state = CASE WHEN gw.is_suspended THEN 'suspended' ELSE 'active' END,
+            state_changed_at = NOW()
         FROM gw_synced_users gw
-        WHERE ou.google_workspace_id = gw.google_id
-          AND ou.organization_id = $1
+        WHERE pa.organization_id = $1
           AND gw.organization_id = $1
-          AND gw.is_suspended = true
-          AND ou.status != 'suspended'
+          AND pa.source = 'google_workspace'
+          AND pa.external_id = gw.google_id
+          AND pa.platform_state <> 'deleted'
+          AND pa.platform_state <> CASE WHEN gw.is_suspended THEN 'suspended' ELSE 'active' END
+        RETURNING pa.person_id
       `, [organizationId]);
 
-      updated += suspendResult.rowCount || 0;
-
-      // Update organization_users where Google shows user as active (unsuspended)
-      const activateResult = await db.query(`
-        UPDATE organization_users ou
-        SET
-          status = 'active',
-          updated_at = NOW()
-        FROM gw_synced_users gw
-        WHERE ou.google_workspace_id = gw.google_id
-          AND ou.organization_id = $1
-          AND gw.organization_id = $1
-          AND gw.is_suspended = false
-          AND ou.status = 'suspended'
-      `, [organizationId]);
-
-      updated += activateResult.rowCount || 0;
-
-      if (updated > 0) {
-        logger.info('Synced user statuses from Google Workspace to organization_users', {
-          organizationId,
-          updated
-        });
+      for (const row of changed.rows) {
+        if (row.person_id) forgetRequestAccess(row.person_id);
       }
-
+      const updated = changed.rowCount || 0;
+      if (updated > 0) {
+        logger.info('Synced Google Workspace account states', { organizationId, updated });
+      }
       return { updated };
     } catch (error: any) {
-      logger.error('Failed to sync user statuses to organization_users', {
+      logger.error('Failed to sync Google Workspace account states', {
         organizationId,
         error: error.message
       });

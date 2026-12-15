@@ -84,13 +84,19 @@ const {
 
 // ---- helpers ----
 
+let peopleMade = 0;
+
 function primeDb(): void {
+  peopleMade = 0;
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('INSERT INTO activity_logs')) return { rows: [{ id: 'audit-1' }] };
     if (text.includes('FROM gw_credentials')) {
       return { rows: [{ service_account_key: 'encrypted', admin_email: 'admin@corp.test' }] };
     }
-    // organization_users upserts, activity_logs UPDATE, relay tables, etc.
+    // The directory write-through (lib/directory-link.ts): a new person each.
+    if (text.includes('INSERT INTO people')) return { rows: [{ id: `person-${++peopleMade}` }] };
+    if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }] };
+    // activity_logs UPDATE, relay tables, etc.
     return { rows: [] };
   });
 }
@@ -133,19 +139,28 @@ describe('sample: replay admin.directory users.list through the proxy', () => {
     ]);
 
     // 2. The proxy actually PARSED the replayed response: intelligentSync
-    //    upserts each user into organization_users.
-    const userUpserts = mockQuery.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO organization_users'),
+    //    files each user into the directory as a person with a Google account.
+    const people = mockQuery.mock.calls.filter(
+      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO people'),
     );
-    expect(userUpserts).toHaveLength(3);
+    expect(people).toHaveLength(3);
+    const accounts = mockQuery.mock.calls.filter(
+      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO platform_accounts'),
+    );
+    expect(accounts).toHaveLength(3);
+    // A directory write never makes a Helios account.
+    expect(mockQuery.mock.calls.some((c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO accounts'))).toBe(false);
 
     // Spot-check that nested fields (name / orgUnitPath / suspended) parsed.
-    const turing = userUpserts.find((c) => (c[1] as unknown[])[1] === 'user2@example.com');
+    const turing = people.find((c) => (c[1] as unknown[]).includes('user2@example.com'));
     expect(turing).toBeDefined();
     const params = turing![1] as unknown[];
-    expect(params[2]).toBe('Alan'); // first_name  <- name.givenName
-    expect(params[3]).toBe('Turing'); // last_name  <- name.familyName
-    expect(params[7]).toBe('/Engineering'); // organizational_unit (the mirror writes the seed's real columns)
+    expect(params).toContain('Alan'); // first_name  <- name.givenName
+    expect(params).toContain('Turing'); // last_name  <- name.familyName
+    const details = mockQuery.mock.calls.filter(
+      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO helios_person_details'),
+    );
+    expect(details.some((c) => (c[1] as unknown[]).includes('/Engineering'))).toBe(true); // organizational_unit
   });
 
   it('a request with no matching fixture throws loudly instead of hitting Google', async () => {

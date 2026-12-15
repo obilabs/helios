@@ -1,6 +1,10 @@
 /**
  * The Google sync never marks a person deleted on absence alone (2026-12-05).
  *
+ * Marking deleted now means: the person's Google platform account is marked
+ * deleted (the database suspends their Helios account) and the person is
+ * deleted with ABSENT_FROM_GOOGLE, which a later sync undoes by Google id.
+ *
  * The recorded run on 2026-12-03 showed a person created two seconds earlier
  * marked deleted by the sync, with no way back: Google's list had not caught up,
  * the sync read one page of up to 500 and treated everyone missing from it as
@@ -51,18 +55,25 @@ beforeEach(() => {
   missingRows = [];
   mockQuery.mockImplementation(async (text: string, params?: unknown[]) => {
     if (text.includes('FROM organizations o')) return { rows: [{ domain: 'example.com', name: 'Org', admin_email: 'admin@example.com' }] };
-    if (text.includes('SELECT id, google_workspace_id, email, deleted_at, deleted_reason FROM organization_users')) {
-      const row = rowsByGoogleId[String(params?.[1])];
+    // The person a Google id is linked to (lib/directory-link.ts).
+    if (text.includes('FROM platform_accounts pa') && text.includes('LEFT JOIN person_directory pd')) {
+      const row = rowsByGoogleId[String(params?.[2])];
       return { rows: row ? [row] : [] };
     }
-    if (text.includes('NOT (google_workspace_id = ANY')) return { rows: missingRows };
-    if (text.includes('INSERT INTO organization_users')) return { rows: [{ id: 'new-row' }], rowCount: 1 };
+    if (text.includes('NOT (pa.external_id = ANY')) return { rows: missingRows };
+    if (text.includes('INSERT INTO people')) return { rows: [{ id: 'new-row' }], rowCount: 1 };
+    if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };
+    if (text.includes('SELECT * FROM people')) return { rows: [{ id: 'r1', organization_id: ORG }] };
+    if (text.includes('helios_restore_person') || text.includes('helios_delete_person')) return { rows: [{ done: true }] };
     return { rows: [], rowCount: 0 };
   });
 });
 
+/** Persons the sync deleted (helios_delete_person), with their arguments. */
 const markedDeleted = () =>
-  mockQuery.mock.calls.filter(([t]) => /SET status = 'deleted'/.test(String(t)));
+  mockQuery.mock.calls.filter(([t]) => /helios_delete_person/.test(String(t)));
+const platformMarkedDeleted = () =>
+  mockQuery.mock.calls.filter(([t]) => /UPDATE platform_accounts SET platform_state = 'deleted'/.test(String(t)));
 
 describe('sync reads the whole directory', () => {
   it('asks for every page, not the first 500', async () => {
@@ -112,27 +123,44 @@ describe('absence from the list is not enough to mark a person deleted', () => {
     await syncScheduler.syncOrganizationData(ORG);
     const calls = markedDeleted();
     expect(calls).toHaveLength(1);
-    expect(calls[0][1]).toEqual(['r1', ABSENT_FROM_GOOGLE]);
+    expect(calls[0][1]).toEqual(['r1', null, ABSENT_FROM_GOOGLE]);
+    // The Google account is marked deleted: the database suspends the Helios account.
+    expect(platformMarkedDeleted()).toHaveLength(1);
+    expect(platformMarkedDeleted()[0][1]).toEqual([ORG, 'google_workspace', 'g1']);
   });
 });
 
 describe('a person the sync marked deleted comes back when Google lists them again', () => {
-  const revived = () => mockQuery.mock.calls.filter(([t]) => /SET deleted_at = NULL, deleted_reason = NULL, status = \$2/.test(String(t)));
+  const revived = () => mockQuery.mock.calls.filter(([t]) => /helios_restore_person/.test(String(t)));
+  const platformWrites = () => mockQuery.mock.calls.filter(([t]) => /INSERT INTO platform_accounts/.test(String(t)));
 
-  it('brings back a row the sync marked, with Google\'s suspended state', async () => {
-    rowsByGoogleId.g1 = { id: 'r1', google_workspace_id: 'g1', email: 'back@example.com', deleted_at: ago(60_000), deleted_reason: ABSENT_FROM_GOOGLE };
+  it('brings back a person the sync marked, with Google\'s suspended state', async () => {
+    rowsByGoogleId.g1 = { person_id: 'r1', platform_state: 'deleted', id: 'r1', email: 'back@example.com', deleted_at: ago(60_000), deleted_reason: ABSENT_FROM_GOOGLE, has_google: false };
     getUsers.mockResolvedValueOnce({ success: true, users: [googleUser('g1', 'back@example.com', true)] });
     await syncScheduler.syncOrganizationData(ORG);
     expect(revived()).toHaveLength(1);
-    expect(revived()[0][1]).toEqual(['r1', 'suspended']);
+    expect(revived()[0][1]).toEqual(['r1', null]);
+    // The Google account records Google's state (suspended); the database applies it.
+    const write = platformWrites()[0][1] as unknown[];
+    expect(write.slice(0, 4)).toEqual([ORG, 'google_workspace', 'g1', 'r1']);
+    expect(write[6]).toBe('suspended');
   });
 
-  it('never brings back a person an admin deleted', async () => {
-    rowsByGoogleId.g1 = { id: 'r1', google_workspace_id: 'g1', email: 'kept@example.com', deleted_at: ago(60_000), deleted_reason: null };
+  it('never brings back a person an admin deleted, and leaves their Google state alone', async () => {
+    rowsByGoogleId.g1 = { person_id: 'r1', platform_state: 'deleted', id: 'r1', email: 'kept@example.com', deleted_at: ago(60_000), deleted_reason: 'Deleted in Helios', has_google: false };
     getUsers.mockResolvedValueOnce({ success: true, users: [googleUser('g1', 'kept@example.com')] });
     await syncScheduler.syncOrganizationData(ORG);
     expect(revived()).toHaveLength(0);
-    expect(mockQuery.mock.calls.some(([t]) => /deleted_at = NULL/.test(String(t)))).toBe(false);
+    expect((platformWrites()[0][1] as unknown[])[6]).toBeNull();
+  });
+
+  it('never brings back a person by email: only their Google id counts', async () => {
+    getUsers.mockResolvedValueOnce({ success: true, users: [googleUser('g-new', 'reused@example.com')] });
+    await syncScheduler.syncOrganizationData(ORG);
+    expect(revived()).toHaveLength(0);
+    // The email lookup only considers live people.
+    const byEmail = mockQuery.mock.calls.find(([t]) => /FROM person_directory pd/.test(String(t)) && /lower\(pd\.email\)/.test(String(t)));
+    expect(String(byEmail![0])).toMatch(/pd\.deleted_at IS NULL/);
   });
 });
 

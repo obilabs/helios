@@ -10,6 +10,8 @@ import { securityAudit, AuditActions } from '../services/security-audit.service.
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { serviceResultResponse } from '../utils/response.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
+import { upsertPlatformAccount } from '../lib/person-store.js';
+import { disconnectPlatform, GOOGLE_DISCONNECTED } from '../lib/directory-link.js';
 
 const router = Router();
 
@@ -1035,11 +1037,11 @@ router.post('/disable/:organizationId', requireAdmin, async (req: Request, res: 
  * users lingering / mixing in the Directory. Use this before rebinding.
  *
  * SAFE BY CONSTRUCTION — Microsoft 365 is never touched:
- *  - The organization_users DELETE requires `microsoft_365_id IS NULL`, so pure
- *    M365 rows can never match; dual-sourced rows only have their Google link
- *    nulled (the M365 side, and the row, are kept).
+ *  - Only Google platform accounts are removed. A person is deleted (soft) only
+ *    when they came from Google alone and have no Helios account, so a person
+ *    with a Microsoft 365 account, and anyone who signs in to Helios (the
+ *    requesting admin included), is kept.
  *  - ms_credentials / ms_synced_* and the stored M365 secret are not referenced.
- *  - The requesting admin's own account is always excluded from deletion.
  * RECOVERABLE: Google remains the source of truth; rebinding + a sync repopulates
  * everything. Pass ?clearCredentials=true to also forget the stored SA/domain
  * (default keeps them so a re-bind to the SAME workspace can enable-in-place).
@@ -1048,8 +1050,6 @@ router.post('/disconnect/:organizationId', requireAdmin, async (req: Request, re
   const { organizationId } = req.params;
   const clearCredentials =
     req.query.clearCredentials === 'true' || req.body?.clearCredentials === true;
-  const requesterEmail = (req.user?.email || '').toLowerCase();
-
   try {
     const counts: Record<string, number> = {};
 
@@ -1065,32 +1065,14 @@ router.post('/disconnect/:organizationId', requireAdmin, async (req: Request, re
       );
     }
 
-    // 2. Dual-sourced rows (Google + M365): drop the stale Google link, KEEP the
-    //    row so the M365 side survives.
-    const dual = await db.query(
-      `UPDATE organization_users
-          SET google_workspace_id = NULL,
-              google_workspace_sync_status = NULL,
-              google_workspace_last_sync = NULL,
-              updated_at = CURRENT_TIMESTAMP
-        WHERE organization_id = $1
-          AND google_workspace_id IS NOT NULL
-          AND microsoft_365_id IS NOT NULL`,
-      [organizationId]
-    );
-    counts.googleUnlinkedFromM365 = dual.rowCount || 0;
-
-    // 3. Pure Google directory-cache rows: remove. NEVER M365-linked, NEVER the
-    //    requesting admin's own login.
-    const removed = await db.query(
-      `DELETE FROM organization_users
-        WHERE organization_id = $1
-          AND google_workspace_id IS NOT NULL
-          AND microsoft_365_id IS NULL
-          AND LOWER(email) <> $2`,
-      [organizationId, requesterEmail]
-    );
-    counts.googleUsersRemoved = removed.rowCount || 0;
+    // 2. Remove every Google platform account (which also removes the Google
+    //    sign-in links to them). People who came only from Google and have no
+    //    Helios account are deleted; anyone with a Helios account (the
+    //    requesting admin included) or a Microsoft 365 account is kept. A
+    //    reconnect brings back exactly the people deleted here, by Google id.
+    const disconnected = await disconnectPlatform(organizationId, 'google_workspace', req.user?.userId ?? null, GOOGLE_DISCONNECTED);
+    counts.googleUnlinkedFromM365 = disconnected.accountsRemoved - disconnected.peopleDeleted;
+    counts.googleUsersRemoved = disconnected.peopleDeleted;
 
     // 4. Wipe the Google directory caches. Table names are a fixed literal list
     //    (not user input) — safe to interpolate.
@@ -1308,14 +1290,22 @@ router.post('/users', requireAdmin, async (req: Request, res: Response) => {
 
     // If a Helios user ID was provided, link the Google Workspace user
     if (heliosUserId && gwResult.userId) {
-      await db.query(
-        `UPDATE organization_users
-         SET google_workspace_id = $1,
-             google_workspace_sync_status = 'synced',
-             google_workspace_last_sync = NOW()
-         WHERE id = $2 AND organization_id = $3`,
-        [gwResult.userId, heliosUserId, organizationId]
+      const person = await db.query(
+        'SELECT id FROM person_directory WHERE id = $1 AND organization_id = $2',
+        [heliosUserId, organizationId]
       );
+      if (person.rows[0]) {
+        await upsertPlatformAccount({
+          organization_id: organizationId,
+          source: 'google_workspace',
+          external_id: gwResult.userId,
+          person_id: heliosUserId,
+          email: email.toLowerCase(),
+          platform_state: 'active',
+          sync_status: 'synced',
+          last_synced_at: new Date(),
+        });
+      }
 
       logger.info('Linked existing Helios user to Google Workspace', {
         heliosUserId,

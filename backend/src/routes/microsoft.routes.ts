@@ -5,6 +5,7 @@ import { microsoftSyncService } from '../services/microsoft-sync.service.js';
 import { migrationPlanService } from '../services/migration/migration-plan.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { db } from '../database/connection.js';
+import { disconnectPlatform, MICROSOFT_DISCONNECTED } from '../lib/directory-link.js';
 import { logger } from '../utils/logger.js';
 import {
   successResponse,
@@ -272,7 +273,7 @@ router.post('/sync', requireAdmin, async (req: Request, res: Response): Promise<
  * /microsoft/disconnect:
  *   delete:
  *     summary: Disconnect Microsoft 365
- *     description: Remove Microsoft 365 credentials and disable the integration.
+ *     description: Remove Microsoft 365 credentials and disable the integration. People who came only from Microsoft 365 and have no Helios account are deleted (restored on reconnect).
  *     tags: [Microsoft 365]
  *     security:
  *       - SessionCookie: []
@@ -292,6 +293,11 @@ router.delete('/disconnect', requireAdmin, async (req: Request, res: Response): 
     const result = await microsoftGraphService.removeCredentials(organizationId);
 
     if (result.success) {
+      // Every Microsoft 365 platform account is removed. People who came only
+      // from Microsoft 365 and have no Helios account are deleted; a reconnect
+      // brings them back by their Microsoft id.
+      const disconnected = await disconnectPlatform(organizationId, 'microsoft_365', req.user?.userId ?? null, MICROSOFT_DISCONNECTED);
+      logger.info('Microsoft 365 disconnected', { organizationId, ...disconnected });
       successResponse(res, { message: result.message });
     } else {
       errorResponse(res, ErrorCode.INTERNAL_ERROR, result.message);
