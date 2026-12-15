@@ -148,7 +148,7 @@ const routeFiles = readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.routes.ts'
  * thing against the routers as Express builds them, and the behaviour.
  */
 const MIDDLEWARE_DIR = join(HERE, '..', 'middleware');
-const INDEX_TS = join(HERE, '..', 'index.ts');
+const INDEX_TS = join(HERE, '..', 'api-mount.ts');
 const MIDDLEWARE_ROUTE_DEF = /^\s*\w+\.(all|get|post|put|patch|delete|use)\(\s*['"`]\//;
 const PROXY_ADMIN_GATE = /\brequireAdministrator\b/;
 const PROXY_ADMIN_GATE_DEFINITION = /const requireAdministrator = requireProxyAdmin\(/;

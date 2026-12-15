@@ -12,7 +12,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-const { auditMiddleware, requestPath } = await import('../middleware/audit.middleware.js');
+const { auditMiddleware, requestPath, auditedRequestBody, SENSITIVE_BODY_ROUTES } = await import('../middleware/audit.middleware.js');
 
 function request(originalUrl: string, mountRelativePath: string, method = 'POST') {
   return {
@@ -63,8 +63,40 @@ describe('audit middleware', () => {
 
   it('is mounted once in the application', () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
-    const index = fs.readFileSync(path.join(here, '..', 'index.ts'), 'utf8');
+    const index = fs.readFileSync(path.join(here, '..', 'api-mount.ts'), 'utf8');
     const mounts = index.match(/app\.use\([^)]*auditMiddleware\)/g) || [];
     expect(mounts).toEqual(["app.use('/api', auditMiddleware)"]);
+  });
+});
+
+describe('request bodies the audit log never stores', () => {
+  const secret = { name: 'CI key', permissions: ['admin:full'], clientSecret: 's3cr3t', serviceAccountKey: '{"client_email":"x@y"}' };
+
+  it.each([
+    '/api/v1/organization/api-keys',
+    '/api/v1/organization/api-keys/3f2a1c9e-8b7d-4e6f-9a1b-2c3d4e5f6a7b/renew',
+    '/api/v1/modules/google-workspace/configure',
+    '/api/v1/modules/google-workspace/test',
+    '/api/v1/google-workspace/setup',
+    '/api/v1/google-workspace/test-credentials',
+    '/api/v1/microsoft/connect',
+    '/api/v1/microsoft/test',
+    '/api/v1/settings/email',
+    '/api/v1/settings/email/test',
+    '/api/v1/auth/setup-password',
+    '/api/v1/organization/setup',
+    '/API/V1/Organization/Api-Keys',
+  ])('%s stores [SENSITIVE]', (path) => {
+    expect(auditedRequestBody(path, secret)).toBe('[SENSITIVE]');
+  });
+
+  it('every entry is a path under /api/v1', () => {
+    for (const route of SENSITIVE_BODY_ROUTES) expect(route.startsWith('/api/v1/')).toBe(true);
+  });
+
+  it('another route keeps its body, with secret-looking keys redacted', () => {
+    const stored = auditedRequestBody('/api/v1/organization/departments', { name: 'Ops', clientSecret: 'x' }) as Record<string, unknown>;
+    expect(stored.name).toBe('Ops');
+    expect(stored.clientSecret).not.toBe('x');
   });
 });

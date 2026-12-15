@@ -103,7 +103,7 @@ jest.unstable_mockModule('axios', () => ({
 }));
 
 const { default: googleProxyRouter } = await import('../middleware/transparent-proxy.js');
-const { default: microsoftProxyRouter } = await import(
+const { default: microsoftProxyRouter, GRAPH_KEY_REFUSED } = await import(
   '../middleware/microsoft-transparent-proxy.js'
 );
 const { isProxyAdminGate } = await import('../middleware/proxy-admin-gate.js');
@@ -417,14 +417,16 @@ describe.each([
 
   // Microsoft 365 is not connected in these cases, so a caller who gets past
   // the gate is told so (400) and nothing is sent to Microsoft.
-  const cases: Array<[string, string | null, KeyPermissions, 'past-gate' | 'refused']> = [
+  // The Graph proxy takes a signed-in session only: every API key is
+  // refused before the administrator gate, whatever it holds.
+  const cases: Array<[string, string | null, KeyPermissions, 'past-gate' | 'refused' | 'key-refused']> = [
     ['session, admin', 'admin', null, 'past-gate'],
     ['session, manager', 'manager', null, 'refused'],
     ['session, user', 'user', null, 'refused'],
-    ['key with admin:full', null, ['admin:full'], 'past-gate'],
-    ['key with a bare "admin", which is not a scope', null, ['admin'], 'refused'],
-    ['key without admin', null, ['admin.directory.users:GET'], 'refused'],
-    ['key issued users:read', null, ['users:read'], 'refused'],
+    ['key with admin:full', null, ['admin:full'], 'key-refused'],
+    ['key with a bare "admin", which is not a scope', null, ['admin'], 'key-refused'],
+    ['key without admin', null, ['admin.directory.users:GET'], 'key-refused'],
+    ['key issued users:read', null, ['users:read'], 'key-refused'],
   ];
 
   it.each(cases)('%s', async (_label, session, key, expected) => {
@@ -433,6 +435,13 @@ describe.each([
     if (expected === 'past-gate') {
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/Microsoft 365 not configured/);
+      return;
+    }
+    if (expected === 'key-refused') {
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: { code: 'forbidden', message: GRAPH_KEY_REFUSED } });
+      expect(auditOutcome()).toMatchObject({ status: 'failure', statusCode: 403, error: `access-denied: ${GRAPH_KEY_REFUSED}` });
+      expect(upstreamCalls()).toBe(0);
       return;
     }
     expectStandardRefusal(res);

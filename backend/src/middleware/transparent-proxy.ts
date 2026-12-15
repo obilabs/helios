@@ -134,9 +134,14 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
   authenticateToken(req, res, next);
 };
 
-/** /api/v1/google/admin/directory/v1/users → admin/directory/v1/users */
-function googleApiPathOf(req: Request): string {
-  return req.path.replace('/api/v1/google/', '');
+/**
+ * /api/v1/google/admin/directory/v1/users → admin/directory/v1/users. Express
+ * matches the route without regard to case, so the prefix is taken off the
+ * same way; the rest is kept exactly as sent (still percent-encoded, which
+ * proxy-paths.ts reads).
+ */
+export function googleApiPathOf(req: Request): string {
+  return req.path.replace(/^\/api\/v1\/google\//i, '');
 }
 
 /**

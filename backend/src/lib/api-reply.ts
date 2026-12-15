@@ -32,9 +32,36 @@ export function noContent(res: Response): Response {
   return res.status(204).end();
 }
 
+const MAX_DETAIL_DEPTH = 5;
+
+/**
+ * `details` as sent: plain JSON data only (strings, finite numbers, booleans,
+ * null, arrays and plain objects, five levels deep). Anything else, such as an
+ * Error, a database error or a class instance, is dropped, and so is a `stack`
+ * key, so a route cannot send internals by passing what it caught.
+ */
+export function plainDetails(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (depth >= MAX_DETAIL_DEPTH || typeof value !== 'object') return undefined;
+  if (Array.isArray(value)) {
+    return value.map((v) => plainDetails(v, depth + 1)).filter((v) => v !== undefined);
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'stack') continue;
+    const plain = plainDetails(v, depth + 1);
+    if (plain !== undefined) out[key] = plain;
+  }
+  return out;
+}
+
 /** The error body for `code`, `message` and optional `details`, checked against core. */
 export function errorBody(code: string, message: string, details?: unknown): ErrorReply {
-  const error = details === undefined ? { code, message } : { code, message, details };
+  const plain = details === undefined ? undefined : plainDetails(details);
+  const error = plain === undefined ? { code, message } : { code, message, details: plain };
   return errorReply.parse({ error });
 }
 
@@ -98,10 +125,16 @@ export function encodeCursor(offset: number): string {
   return Buffer.from(`o:${offset}`).toString('base64url');
 }
 
-/** The offset a cursor stands for, or null when this server did not issue it. */
+/**
+ * The offset a cursor stands for, or null when this server did not issue it:
+ * only a safe non-negative whole number, so a forged cursor never reaches
+ * SQL as Infinity or an imprecise offset.
+ */
 export function decodeCursor(cursor: string): number | null {
-  const m = /^o:(\d+)$/.exec(Buffer.from(cursor, 'base64url').toString('utf8'));
-  return m ? Number(m[1]) : null;
+  const m = /^o:(\d{1,15})$/.exec(Buffer.from(cursor, 'base64url').toString('utf8'));
+  if (!m) return null;
+  const offset = Number(m[1]);
+  return Number.isSafeInteger(offset) ? offset : null;
 }
 
 /** One query value as a string, or null when absent or repeated. */

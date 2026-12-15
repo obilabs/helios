@@ -150,7 +150,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   email keep working. The Google and Microsoft Graph proxies move to
   `/api/v1/google/*` and `/api/v1/microsoft/graph/*`, and the API docs to
   `/api/v1/docs` and `/api/v1/openapi.json`. Scripts or integrations that call
-  `/api/...` without `v1` must add it.
+  `/api/...` without `v1` must add it. The Microsoft Graph proxy still takes a
+  signed-in session only and refuses an API key, now with 403; whether keys
+  may use it is a later decision.
 - **The audit log moves onto `@obilabs/core`.** Every audit row is a row of
   core's append-only, hash-chained `audit_logs`, written through one database
   function (`helios_audit_write`). `activity_logs`, `security_audit_logs`, the

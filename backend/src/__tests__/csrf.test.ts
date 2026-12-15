@@ -117,6 +117,19 @@ describe('csrfProtection', () => {
     expect(bearer.status).toBe(403);
   });
 
+  it.each(['/api/auth/sign-out', '/api/auth/two-factor/disable', '/api/t/x', '/a/x', '/api/organization/settings'])(
+    'does not let an API key header skip the check outside /api/v1 (%s)',
+    async (path) => {
+      const res = await request(app).post(path).set('Cookie', SESSION).set('X-API-Key', 'helios_key');
+      expect(res.status).toBe(403);
+    }
+  );
+
+  it('the API key skip under /api/v1 does not depend on case', async () => {
+    const res = await request(app).post('/API/V1/organization/settings').set('Cookie', SESSION).set('X-API-Key', 'helios_key');
+    expect(res.status).toBe(200);
+  });
+
   it('lets requests with an API key through', async () => {
     const apiKey = await request(app)
       .post('/api/v1/users')
@@ -164,7 +177,7 @@ describe('index.ts wiring', () => {
   it('mounts csrfProtection after cookie-parser and before any API router', () => {
     const cookie = src.indexOf('app.use(cookieParser());');
     const csrf = src.indexOf('app.use(csrfProtection);');
-    const api = src.indexOf("app.use('/api/v1', apiRouter);");
+    const api = src.indexOf('mountApi(app);');
     expect(cookie).toBeGreaterThan(-1);
     expect(csrf).toBeGreaterThan(cookie);
     expect(api).toBeGreaterThan(csrf);

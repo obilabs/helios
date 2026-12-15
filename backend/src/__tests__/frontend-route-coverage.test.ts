@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BACKEND_SRC = join(HERE, '..');
 const FRONTEND_SRC = join(HERE, '..', '..', '..', 'frontend', 'src');
-const INDEX_TS = join(BACKEND_SRC, 'index.ts');
+const INDEX_TS = join(BACKEND_SRC, 'api-mount.ts');
 const ROUTES_DIR = join(BACKEND_SRC, 'routes');
 
 /**

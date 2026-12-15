@@ -9,7 +9,7 @@ import request from 'supertest';
 import { z } from 'zod';
 import { errorReply, itemReply, listReply as coreListReply } from '@obilabs/core';
 import {
-  ok, created, noContent, fail, refuse, badRequest, unauthorized, forbidden, notFound, conflict, serverError,
+  ok, created, noContent, fail, refuse, plainDetails, badRequest, unauthorized, forbidden, notFound, conflict, serverError,
   errorBody, readListQuery, listReply, pageOf, encodeCursor, decodeCursor, DEFAULT_LIMIT, MAX_LIMIT,
 } from '../lib/api-reply.js';
 
@@ -77,6 +77,31 @@ describe('error replies', () => {
     expect(Object.keys(without.body.error)).toEqual(['code', 'message']);
   });
 
+  it('sends plain details only: an Error, a class instance or a stack never leaves', async () => {
+    class Row { constructor(public secret = 'internal') {} }
+    const caught = Object.assign(new Error('relation "accounts" does not exist'), { code: '42P01' });
+    const res = await request(appWith((_q, r) => fail(r, 400, 'invalid_request', 'Check the fields.', {
+      fields: [{ path: 'name', message: 'Required.' }],
+      cause: caught,
+      row: new Row(),
+      stack: 'at db.query (connection.ts:12)',
+      when: new Date(0),
+      fn: () => 1,
+      count: 2,
+      big: Infinity,
+    }))).get('/t');
+    expect(res.body).toEqual({
+      error: { code: 'invalid_request', message: 'Check the fields.', details: { fields: [{ path: 'name', message: 'Required.' }], count: 2 } },
+    });
+    const bare = await request(appWith((_q, r) => refuse(r, 500, 'Something went wrong.', caught))).get('/t');
+    expect(bare.body).toEqual({ error: { code: 'internal_error', message: 'Something went wrong.' } });
+  });
+
+  it('plainDetails stops at five levels', () => {
+    const deep = { a: { b: { c: { d: { e: { f: 'too deep' } } } } } };
+    expect(plainDetails(deep)).toEqual({ a: { b: { c: { d: {} } } } });
+  });
+
   it('refuses a code that is not snake_case (core errorReply)', () => {
     expect(() => errorBody('NotFound', 'x')).toThrow();
     expect(() => errorBody('not-found', 'x')).toThrow();
@@ -95,6 +120,12 @@ describe('cursors', () => {
     expect(decodeCursor(Buffer.from('o:-1').toString('base64url'))).toBeNull();
     expect(decodeCursor(Buffer.from('x:5').toString('base64url'))).toBeNull();
     expect(decodeCursor('')).toBeNull();
+    // Only a safe non-negative whole number.
+    expect(decodeCursor(Buffer.from(`o:${'9'.repeat(300)}`).toString('base64url'))).toBeNull();
+    expect(decodeCursor(Buffer.from('o:99999999999999999').toString('base64url'))).toBeNull();
+    expect(decodeCursor(Buffer.from('o:1.5').toString('base64url'))).toBeNull();
+    expect(decodeCursor(Buffer.from('o:1e3').toString('base64url'))).toBeNull();
+    expect(decodeCursor(Buffer.from('o:999999999999999').toString('base64url'))).toBe(999999999999999);
   });
 });
 
@@ -118,7 +149,7 @@ describe('readListQuery', () => {
     expect((await query(`?limit=${MAX_LIMIT}`)).seen).toEqual({ limit: MAX_LIMIT, offset: 0 });
   });
 
-  it.each(['?limit=0', `?limit=${MAX_LIMIT + 1}`, '?limit=abc', '?limit=1.5', '?limit=1&limit=2', '?cursor=bogus', '?cursor=a&cursor=b'])(
+  it.each(['?limit=0', `?limit=${MAX_LIMIT + 1}`, `?cursor=${Buffer.from('o:' + '9'.repeat(40)).toString('base64url')}`, '?limit=abc', '?limit=1.5', '?limit=1&limit=2', '?cursor=bogus', '?cursor=a&cursor=b'])(
     'answers 400 in the error shape for %s',
     async (qs) => {
       const { res, seen } = await query(qs);

@@ -9,9 +9,11 @@
  * to serve every router twice, at /api and at /api/v1; one mount means one
  * place to guard, audit and document each route.
  *
- * Source analysis, like route-auth-coverage.test.ts: it reads index.ts and the
- * routers index.ts mounts without a path, and the files that call the API, so
- * it needs no database and no running app.
+ * Source analysis, like route-auth-coverage.test.ts: it reads index.ts,
+ * api-mount.ts (where index.ts mounts the API), the routers mounted without a
+ * path, and the files that call the API, so it needs no database and no
+ * running app. api-mount.test.ts calls the mounted app by request; this test
+ * keeps a new mount from being added in a shape it cannot read.
  */
 import { describe, it, expect } from '@jest/globals';
 import { readdirSync, readFileSync, statSync } from 'fs';
@@ -22,6 +24,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const BACKEND_SRC = join(HERE, '..');
 const REPO = join(BACKEND_SRC, '..', '..');
 const INDEX_TS = join(BACKEND_SRC, 'index.ts');
+const API_MOUNT_TS = join(BACKEND_SRC, 'api-mount.ts');
 
 /** API paths allowed outside /api/v1, with what they are. */
 const OUTSIDE_V1: Record<string, string> = {
@@ -89,20 +92,52 @@ function pathlessRouterCalls(src: string): Mount[] {
 }
 
 function appMounts(): Mount[] {
-  const src = readFileSync(INDEX_TS, 'utf8');
-  return [...pathCalls(src, 'app', 'index.ts'), ...pathlessRouterCalls(src)];
+  const index = readFileSync(INDEX_TS, 'utf8');
+  const mount = readFileSync(API_MOUNT_TS, 'utf8');
+  return [
+    ...pathCalls(index, 'app', 'index.ts'), ...pathlessRouterCalls(index),
+    ...pathCalls(mount, 'app', 'api-mount.ts'), ...pathlessRouterCalls(mount),
+  ];
+}
+
+/** The first argument of every `app.<method>(` call in api-mount.ts that is not a path this test reads. */
+function unreadableMounts(): string[] {
+  const src = readFileSync(API_MOUNT_TS, 'utf8');
+  const out: string[] = [];
+  for (const m of src.matchAll(new RegExp(`\\bapp\\.(?:${METHODS})\\(`, 'g'))) {
+    const body = callBody(src, m.index! + m[0].length - 1).trim();
+    if (/^'[^']+'/.test(body) || /^\[\s*'/.test(body)) continue;
+    const pathless = /^([A-Za-z0-9_]+)\s*$/.exec(body);
+    if (pathless && new RegExp(`import\\s+${pathless[1]}\\s+from\\s+'\\./`).test(src)) continue;
+    out.push(body.split('\n')[0]);
+  }
+  return out;
 }
 
 /**
- * `app.use('/api', ...)` serves no route of its own when it is the audit
- * middleware (it records and calls next) or the final not-found reply.
+ * `app.use('/api', ...)` serves no route of its own only when its one handler
+ * is the audit middleware (it records and calls next), or it is the final
+ * not-found reply and nothing else.
  */
 function isApiWideNonRoute(m: Mount): boolean {
-  return m.path === '/api' && (/^auditMiddleware\b/.test(m.rest) || /\bnotFound\(/.test(m.rest));
+  if (m.path !== '/api') return false;
+  if (m.rest === 'auditMiddleware') return true;
+  return /^\(\s*_req[^,()]*,\s*res[^,()]*\)\s*=>\s*\{\s*notFound\(res,[^;]*\);\s*\}$/.test(m.rest);
 }
 
 describe('route location: one API mount, /api/v1', () => {
   const mounts = appMounts();
+
+  it('every mount in api-mount.ts has a path this test can read, or is a router that declares its own', () => {
+    expect(unreadableMounts()).toEqual([]);
+  });
+
+  it('index.ts mounts the API in one call; its own /api paths are the API docs only', () => {
+    const src = readFileSync(INDEX_TS, 'utf8');
+    expect(src.match(/\bmountApi\(app\)/g)).toHaveLength(1);
+    const own = pathCalls(src, 'app', 'index.ts').filter((m) => m.path === '/a' || m.path.startsWith('/api')).map((m) => m.path);
+    expect(own.sort()).toEqual(['/api/v1/docs', '/api/v1/openapi.json']);
+  });
 
   it('finds the mounts to check', () => {
     expect(mounts.some((m) => m.path === '/api/v1')).toBe(true);
@@ -133,7 +168,7 @@ describe('route location: one API mount, /api/v1', () => {
   });
 
   it('a request to any other /api path answers not found, after every API mount', () => {
-    const src = readFileSync(INDEX_TS, 'utf8');
+    const src = readFileSync(API_MOUNT_TS, 'utf8');
     const notFoundAt = src.search(/app\.use\(\s*'\/api'\s*,\s*\([^)]*\)\s*=>\s*\{\s*notFound\(/);
     expect(notFoundAt).toBeGreaterThan(-1);
     const lastMount = Math.max(

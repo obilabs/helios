@@ -40,7 +40,7 @@ describe('audit action names', () => {
  */
 describe('audit action names for writes', () => {
   const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const index = fs.readFileSync(path.join(src, 'index.ts'), 'utf8');
+  const index = fs.readFileSync(path.join(src, 'api-mount.ts'), 'utf8');
 
   // A stand-in for each kind of path parameter, as a real request would carry it.
   function fill(routePath: string): string {
@@ -184,7 +184,7 @@ describe('audit action names have the core form', () => {
   });
 
   it('every name the request middleware derives, on every registered write route', () => {
-    const index = fs.readFileSync(path.join(src, 'index.ts'), 'utf8');
+    const index = fs.readFileSync(path.join(src, 'api-mount.ts'), 'utf8');
     const routeFiles = new Map<string, string>();
     for (const m of index.matchAll(/import\s+(\w+)\s+from\s+'\.\/routes\/([\w.-]+)\.js'/g)) routeFiles.set(m[1], `${m[2]}.ts`);
     const bad: string[] = [];

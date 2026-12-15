@@ -36,7 +36,7 @@ import { fileURLToPath } from 'url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROUTES_DIR = join(HERE, '..', 'routes');
-const INDEX_TS = join(HERE, '..', 'index.ts');
+const INDEX_TS = join(HERE, '..', 'api-mount.ts');
 
 /**
  * Route files that are deliberately NOT mounted, with the reason. Every one is

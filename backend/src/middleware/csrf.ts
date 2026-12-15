@@ -47,8 +47,14 @@ function isMachineRoute(path: string): boolean {
 }
 
 
+/**
+ * An API key request under /api/v1, where the key middleware runs (and
+ * refuses a key sent with a session cookie). Elsewhere the header buys
+ * nothing: /api/auth and the rest are checked as usual. Matched without
+ * regard to case, as Express routes.
+ */
 function hasApiKey(req: Request): boolean {
-  return Boolean(req.headers['x-api-key']);
+  return Boolean(req.headers['x-api-key']) && /^\/api\/v1\//i.test(req.path);
 }
 
 /** Constant-time comparison of the cookie token and the header token. */

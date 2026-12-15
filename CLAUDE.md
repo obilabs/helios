@@ -464,9 +464,9 @@ Helios has typed API key infrastructure that derived projects should replicate:
 ## 📝 API Conventions
 
 ### Paths
-Every API route is under `/api/v1` (one mount, `apiRouter` in
-`backend/src/index.ts`). Only these sit outside it, and
-`backend/src/__tests__/route-location.test.ts` fails on anything else:
+Every API route is under `/api/v1` (one mount, `mountApi()` in
+`backend/src/api-mount.ts`). Only these sit outside it, and
+`backend/src/__tests__/route-location.test.ts` and `api-mount.test.ts` fail on anything else:
 ```
 /api/auth/*   - the sign-in library (better-auth), e.g. POST /api/auth/sign-in/email
 /api/t/*      - the email tracking pixel (URLs live in sent mail)
