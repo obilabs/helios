@@ -115,7 +115,7 @@ jobs:
                 'organization_domains','public_assets','onboarding_requests','relay_config','relay_rules',
                 'group_scenarios','group_scenario_builtin_state','app_access_events','app_access_pull_state',
                 'app_access_policy_state','google_scope_grants','google_api_status','login_activity',
-                'security_audit_logs','training_requirements','training_completions',
+                'helios_audit_reviews','training_requirements','training_completions',
                 'training_webhook_endpoints','training_webhook_deliveries'
               ]) AS t
              WHERE NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
@@ -126,7 +126,8 @@ jobs:
             -- The tables the core replaced must not come back.
             SELECT string_agg(t, ', ') INTO missing
               FROM unnest(ARRAY['organization_users','contacts','access_groups','access_group_members',
-                                'dynamic_group_rules']) AS t
+                                'dynamic_group_rules','activity_logs','security_audit_logs',
+                                'bulk_operation_audit','audit_logs_unified','signature_permission_audit']) AS t
              WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema still has replaced table(s): %', missing;
@@ -134,7 +135,7 @@ jobs:
 
             SELECT string_agg(v, ', ') INTO missing
               FROM unnest(ARRAY['person_directory','org_chart_members','training_requirement_records',
-                                'user_effective_signatures','lifecycle_activity_feed']) AS v
+                                'user_effective_signatures','lifecycle_activity_feed','helios_audit_entries']) AS v
              WHERE NOT EXISTS (SELECT 1 FROM information_schema.views WHERE table_name = v);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema is missing view(s): %', missing;
@@ -142,7 +143,7 @@ jobs:
 
             SELECT string_agg(f, ', ') INTO missing
               FROM unnest(ARRAY['helios_delete_person','helios_restore_person','helios_erase_person',
-                                'helios_reports_to_loops','verify_security_audit_chain',
+                                'helios_reports_to_loops','helios_audit_write','helios_group_audit',
                                 'get_direct_reports_count','get_total_reports_count','get_org_hierarchy',
                                 'calculate_profile_completeness','helios_add_group_member',
                                 'helios_remove_group_member','helios_sync_group_members','helios_evaluate_group',
@@ -154,19 +155,10 @@ jobs:
             END IF;
 
             SELECT string_agg(t, ', ') INTO missing
-              FROM unnest(ARRAY['platform_accounts_follow','trg_training_completions_immutable',
-                                'trg_security_audit_chain','trg_security_audit_no_update',
-                                'trg_security_audit_no_delete','trg_security_audit_no_truncate']) AS t
+              FROM unnest(ARRAY['platform_accounts_follow','trg_training_completions_immutable']) AS t
              WHERE NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = t);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema is missing trigger(s): %', missing;
-            END IF;
-
-            -- Pre-setup events have no organization; NOT NULL would discard them.
-            PERFORM 1 FROM information_schema.columns
-              WHERE table_name = 'security_audit_logs' AND column_name = 'organization_id' AND is_nullable = 'YES';
-            IF NOT FOUND THEN
-              RAISE EXCEPTION 'security_audit_logs.organization_id must be NULLABLE';
             END IF;
 
             -- 'overdue' is derived, never stored.
@@ -196,9 +188,10 @@ jobs:
       - name: People and accounts
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/identity.integration.test.sql
 
-      # The audit trail's append-only guarantee: perform the forbidden
-      # operations and see what the database does.
-      - name: Audit-log immutability + hash chain
+      # The audit trail is core's audit_logs, written through
+      # helios_audit_write(): perform the forbidden operations, write as each
+      # kind of actor, review, erase, and verify the chain.
+      - name: Audit log on core (append-only, actors, reviews, chain)
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/audit-immutability.integration.test.sql
 
       # These hold the statements the services send, word for word (a Jest
