@@ -83,7 +83,7 @@ function app(): Express {
   const a = express();
   a.use(express.json());
   // The block route reaches Google through the Google proxy, in this process.
-  a.all('/api/google/*', (_req, res) => res.json({}));
+  a.all('/api/v1/google/*', (_req, res) => res.json({}));
   a.use('/api/v1/organization', organizationRouter);
   return a;
 }

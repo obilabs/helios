@@ -77,7 +77,7 @@ const TemplatePreview: React.FC<TemplatePreviewProps> = ({
     setError(null);
 
     try {
-      const response = await authFetch('/api/signatures/templates/preview', {
+      const response = await authFetch('/api/v1/signatures/templates/preview', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

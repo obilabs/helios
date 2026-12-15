@@ -109,7 +109,7 @@ describe('audit action names for writes', () => {
     ['DELETE', '/api/v1/organization/delegations', 'organization.delegations.delete'],
     ['POST', '/api/v1/organization/security/oauth-apps/sync', 'organization.security.oauth_apps.sync.create'],
     ['DELETE', '/api/v1/organization/feature-flags/nav.security_events', 'organization.feature_flags.delete'],
-    ['PUT', '/api/organization/settings', 'organization.settings.update'],
+    ['PUT', '/api/v1/organization/settings', 'organization.settings.update'],
     ['PATCH', '/api/v1/organization', 'organization.update'],
     ['DELETE', '/api/v1/settings/google-sign-in', 'settings.delete'],
     ['POST', '/api/v1/settings/email/test', 'settings.create'],

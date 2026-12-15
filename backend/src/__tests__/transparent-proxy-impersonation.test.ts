@@ -115,7 +115,7 @@ function vacationFixture(userId: string): GoogleFixture {
 }
 
 function vacationPath(userId: string): string {
-  return `/api/google/gmail/v1/users/${userId}/settings/vacation`;
+  return `/api/v1/google/gmail/v1/users/${userId}/settings/vacation`;
 }
 
 function primeDb(): void {
@@ -336,7 +336,7 @@ describe('audit never keeps a password sent through the proxy', () => {
     useGoogleReplay(createUserFixture() as any);
 
     await request(buildApp())
-      .post('/api/google/admin/directory/v1/users')
+      .post('/api/v1/google/admin/directory/v1/users')
       .send({ primaryEmail: TARGET_USER, name: { givenName: 'A', familyName: 'B' }, password: SECRET, changePasswordAtNextLogin: true })
       .expect(200);
 

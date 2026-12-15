@@ -545,7 +545,7 @@ router.put('/settings', requirePermission('organization:write'), async (req: Req
 });
 
 /**
- * GET /api/organization/field-drift
+ * GET /api/v1/organization/field-drift
  * Open differences between Helios and Google for owned profile fields.
  */
 router.get('/field-drift', requirePermission('people:read'), async (req: Request, res: Response) => {
@@ -560,7 +560,7 @@ router.get('/field-drift', requirePermission('people:read'), async (req: Request
 });
 
 /**
- * POST /api/organization/field-drift/:id/resolve  { keep: 'helios' | 'google' }
+ * POST /api/v1/organization/field-drift/:id/resolve  { keep: 'helios' | 'google' }
  * Keep one side. Keeping Helios writes Helios's value to Google (merged, nothing else
  * touched); keeping Google copies Google's value into Helios. A refusal is an error,
  * not a silent success.
@@ -592,7 +592,7 @@ router.post('/field-drift/:id/resolve', requirePermission('people:write'), async
 });
 
 /**
- * GET /api/organization/sync-settings
+ * GET /api/v1/organization/sync-settings
  * The saved directory sync settings, merged over defaults. There was no GET at all:
  * the Advanced page could only ever show its built-in defaults.
  */
@@ -609,7 +609,7 @@ router.get('/sync-settings', requirePermission('sync:read'), async (req: Request
 });
 
 /**
- * PUT /api/organization/sync-settings
+ * PUT /api/v1/organization/sync-settings
  * Admin only (it was open to any signed-in user). Validates, stores under the
  * key/value table's `sync_settings` key, and reschedules immediately so the change
  * takes effect now rather than at the next server restart.
@@ -983,7 +983,7 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
 });
 
 /**
- * GET /api/organization/users/count
+ * GET /api/v1/organization/users/count
  * Get count of users by user type
  */
 router.get('/users/count', requirePermission('people:read'), async (req: Request, res: Response) => {
@@ -1213,7 +1213,7 @@ function escapeCsvValue(value: any): string {
 }
 
 /**
- * GET /api/organization/users/stats
+ * GET /api/v1/organization/users/stats
  * Get user statistics by role, status, and type
  */
 router.get('/users/stats', requirePermission('people:read'), async (req: Request, res: Response) => {
@@ -1477,7 +1477,7 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
 });
 
 /**
- * GET /api/organization/users/:userId
+ * GET /api/v1/organization/users/:userId
  * Get a single organization user by ID
  */
 router.get('/users/:userId', requirePermission('people:read'), async (req: Request, res: Response) => {
@@ -1560,7 +1560,7 @@ router.get('/users/:userId', requirePermission('people:read'), async (req: Reque
 });
 
 /**
- * POST /api/organization/users
+ * POST /api/v1/organization/users
  * Create a new organization user (manual account creation)
  *
  * SECURITY: admin-gated, and account creation NEVER sets a privileged role
@@ -2251,7 +2251,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 });
 
 /**
- * PUT /api/organization/users/:userId
+ * PUT /api/v1/organization/users/:userId
  * Update an existing organization user
  *
  * SECURITY: admin-gated. This generic update route can never GRANT a
@@ -2728,7 +2728,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
 });
 
 /**
- * DELETE /api/organization/users/:userId
+ * DELETE /api/v1/organization/users/:userId
  * Soft delete an organization user (can be restored within 30 days)
  */
 /**
@@ -3052,7 +3052,7 @@ export async function applyStatusToPlatforms(
 }
 
 /**
- * PATCH /api/organization/users/:userId/status
+ * PATCH /api/v1/organization/users/:userId/status
  * Change user status (active, staged, suspended)
  */
 router.patch('/users/:userId/status', requirePermission('accounts:write'), guardTarget('userId'), async (req: Request, res: Response) => {
@@ -3255,7 +3255,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
 });
 
 /**
- * PATCH /api/organization/users/:userId/restore
+ * PATCH /api/v1/organization/users/:userId/restore
  * Restore a soft-deleted user
  */
 router.patch('/users/:userId/restore', requirePermission('people:delete'), guardTarget('userId'), async (req: Request, res: Response) => {
@@ -3492,7 +3492,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
 });
 
 /**
- * POST /api/organization/users/:userId/reset-password
+ * POST /api/v1/organization/users/:userId/reset-password
  * Send password reset email to user
  */
 router.post('/users/:userId/reset-password', requirePermission('passwords:write'), guardTarget('userId'), async (req: Request, res: Response) => {
@@ -3594,7 +3594,7 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
 });
 
 /**
- * GET /api/organization/users/:userId/activity
+ * GET /api/v1/organization/users/:userId/activity
  * Get activity log for a specific user
  */
 router.get('/users/:userId/activity', requirePermission('audit:read'), async (req: Request, res: Response) => {
@@ -3670,7 +3670,7 @@ router.get('/users/:userId/activity', requirePermission('audit:read'), async (re
 });
 
 /**
- * GET /api/organization/users/:userId/groups
+ * GET /api/v1/organization/users/:userId/groups
  * Get groups for a specific user (both access groups and GW groups)
  */
 router.get('/users/:userId/groups', requirePermission('groups:read'), async (req: Request, res: Response) => {
@@ -4092,7 +4092,7 @@ router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTar
 });
 
 /**
- * POST /api/organization/users/:userId/block
+ * POST /api/v1/organization/users/:userId/block
  * Block user account (security lockout while maintaining delegation capability)
  */
 router.post('/users/:userId/block', requirePermission('accounts:write'), guardTarget('userId', { removesAccess: true }), async (req: Request, res: Response) => {

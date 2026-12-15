@@ -7,7 +7,7 @@
  * - Intelligent sync to Helios database
  *
  * Usage:
- *   User calls: POST /api/microsoft/graph/v1.0/users
+ *   User calls: POST /api/v1/microsoft/graph/v1.0/users
  *   Helios proxies to: https://graph.microsoft.com/v1.0/users
  *   Result: Graph's response + audit log + DB sync
  */
@@ -95,9 +95,9 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
   authenticateToken(req, res, next);
 };
 
-/** /api/microsoft/graph/v1.0/users → v1.0/users */
+/** /api/v1/microsoft/graph/v1.0/users → v1.0/users */
 function graphApiPathOf(req: Request): string {
-  return req.path.replace('/api/microsoft/graph/', '');
+  return req.path.replace('/api/v1/microsoft/graph/', '');
 }
 
 /**
@@ -142,9 +142,9 @@ const requireAdministrator = requireProxyAdmin({
  *       All requests are logged to the audit trail.
  *
  *       Examples:
- *       - GET /api/microsoft/graph/v1.0/users
- *       - GET /api/microsoft/graph/v1.0/groups
- *       - GET /api/microsoft/graph/v1.0/users/{id}/memberOf
+ *       - GET /api/v1/microsoft/graph/v1.0/users
+ *       - GET /api/v1/microsoft/graph/v1.0/groups
+ *       - GET /api/v1/microsoft/graph/v1.0/users/{id}/memberOf
  *     tags: [Microsoft 365 Proxy]
  *     security:
  *       - SessionCookie: []
@@ -226,7 +226,7 @@ const requireAdministrator = requireProxyAdmin({
  *       200:
  *         description: Response from Microsoft Graph API
  */
-microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
+microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
   const startTime = Date.now();
   let audit: ProxyAudit | null = null;
 

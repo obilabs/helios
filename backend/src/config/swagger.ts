@@ -27,11 +27,8 @@ Any request to \`/api/v1/google/*\` is proxied to Google Workspace APIs:
 # Instead of calling Google directly:
 POST https://admin.googleapis.com/admin/directory/v1/users
 
-# Call through Helios (recommended - versioned):
+# Call through Helios:
 POST https://helios.company.com/api/v1/google/admin/directory/v1/users
-
-# Also works (deprecated - unversioned):
-POST https://helios.company.com/api/google/admin/directory/v1/users
 \`\`\`
 
 **Benefits:**
@@ -46,9 +43,9 @@ and its own permissions). Other callers receive 403.
 
 **Full API Reference:** [Google Workspace Admin SDK](https://developers.google.com/admin-sdk/directory/reference/rest)
 
-### Microsoft 365 Proxy (Coming Soon)
+### Microsoft 365 Proxy
 
-\`/api/microsoft/*\` → Microsoft Graph API
+\`/api/v1/microsoft/graph/*\` → Microsoft Graph API
 
 ---
 

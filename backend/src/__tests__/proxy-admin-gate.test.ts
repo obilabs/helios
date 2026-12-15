@@ -1,7 +1,7 @@
 /**
  * The API proxies are for administrators.
  *
- * `/api/google/*` and `/api/microsoft/graph/*` act with the organization's
+ * `/api/v1/google/*` and `/api/v1/microsoft/graph/*` act with the organization's
  * delegated authority, so who may call them is one rule
  * (utils/proxy-access.ts), applied by a gate on every proxy route
  * (middleware/proxy-admin-gate.ts):
@@ -234,9 +234,9 @@ describe('the rule: who may use a proxy', () => {
 // 2. Real requests through the Google proxy
 // ---------------------------------------------------------------------------
 
-const USERS = '/api/google/admin/directory/v1/users';
-const GROUPS = '/api/google/admin/directory/v1/groups';
-const VACATION = '/api/google/gmail/v1/users/someone.else@corp.test/settings/vacation';
+const USERS = '/api/v1/google/admin/directory/v1/users';
+const GROUPS = '/api/v1/google/admin/directory/v1/groups';
+const VACATION = '/api/v1/google/gmail/v1/users/someone.else@corp.test/settings/vacation';
 
 type Outcome =
   | 'forwarded'
@@ -329,7 +329,7 @@ describe.each([
     expectStandardRefusal(await request(app).put(`${USERS}/x@corp.test`).send({}));
     expectStandardRefusal(await request(app).patch(`${USERS}/x@corp.test`).send({ suspended: true }));
     expectStandardRefusal(await request(app).delete(`${USERS}/x@corp.test`));
-    expectStandardRefusal(await request(app).post('/api/google/batch/admin/directory_v1').send({}));
+    expectStandardRefusal(await request(app).post('/api/v1/google/batch/admin/directory_v1').send({}));
     expectStandardRefusal(
       await request(app).get(VACATION).set('X-Impersonate-User', 'someone.else@corp.test'),
     );
@@ -409,7 +409,7 @@ describe.each([
   ['off', false],
   ['on', true],
 ] as Array<[string, boolean]>)('Microsoft Graph proxy, relay enforcement %s', (_state, enforcing) => {
-  const GRAPH_USERS = '/api/microsoft/graph/v1.0/users';
+  const GRAPH_USERS = '/api/v1/microsoft/graph/v1.0/users';
 
   beforeEach(() => {
     mockIsEnabled.mockResolvedValue(enforcing);

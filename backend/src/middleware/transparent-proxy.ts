@@ -7,7 +7,7 @@
  * - Intelligent sync to Helios database
  *
  * Usage:
- *   User calls: POST /api/google/admin/directory/v1/users
+ *   User calls: POST /api/v1/google/admin/directory/v1/users
  *   Helios proxies to: https://admin.googleapis.com/admin/directory/v1/users
  *   Result: Google's response + audit log + DB sync
  */
@@ -134,9 +134,9 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
   authenticateToken(req, res, next);
 };
 
-/** /api/google/admin/directory/v1/users → admin/directory/v1/users */
+/** /api/v1/google/admin/directory/v1/users → admin/directory/v1/users */
 function googleApiPathOf(req: Request): string {
-  return req.path.replace('/api/google/', '');
+  return req.path.replace('/api/v1/google/', '');
 }
 
 /**
@@ -185,13 +185,13 @@ const requireAdministrator = requireProxyAdmin({
 /**
  * Catch-all route for Google Workspace API proxying
  *
- * Matches any route starting with /api/google/*
+ * Matches any route starting with /api/v1/google/*
  * Examples:
- *   POST /api/google/admin/directory/v1/users
- *   GET  /api/google/admin/directory/v1/groups
- *   POST /api/google/gmail/v1/users/:userId/settings/delegates
+ *   POST /api/v1/google/admin/directory/v1/users
+ *   GET  /api/v1/google/admin/directory/v1/groups
+ *   POST /api/v1/google/gmail/v1/users/:userId/settings/delegates
  */
-transparentProxyRouter.all('/api/google/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
+transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
   const startTime = Date.now();
   let audit: ProxyAudit | null = null;
 

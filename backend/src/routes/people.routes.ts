@@ -289,7 +289,7 @@ router.get('/new', async (req: express.Request, res: express.Response) => {
 });
 
 /**
- * GET /api/people/filters
+ * GET /api/v1/people/filters
  * Get available filter options (departments, locations)
  */
 router.get('/filters', async (req: express.Request, res: express.Response) => {
@@ -313,7 +313,7 @@ router.get('/filters', async (req: express.Request, res: express.Response) => {
 });
 
 /**
- * GET /api/people/by-skill/:topic
+ * GET /api/v1/people/by-skill/:topic
  * Find people with specific expertise
  */
 router.get('/by-skill/:topic', async (req: express.Request, res: express.Response) => {
@@ -351,7 +351,7 @@ router.get('/by-skill/:topic', async (req: express.Request, res: express.Respons
 });
 
 /**
- * GET /api/people/:id
+ * GET /api/v1/people/:id
  * Get a single person's profile
  */
 router.get('/:id', async (req: express.Request, res: express.Response) => {
@@ -388,7 +388,7 @@ router.get('/:id', async (req: express.Request, res: express.Response) => {
 });
 
 /**
- * GET /api/people/:id/media/:type
+ * GET /api/v1/people/:id/media/:type
  * Get a person's media (voice intro, video intro, name pronunciation)
  * Returns presigned URL for playback
  */

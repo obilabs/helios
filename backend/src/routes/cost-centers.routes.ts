@@ -99,7 +99,7 @@ router.get('/', requirePermission('cost_centers:read'), async (req: Request, res
 });
 
 /**
- * GET /api/cost-centers/:id
+ * GET /api/v1/cost-centers/:id
  * Get a specific cost center
  */
 router.get('/:id', requirePermission('cost_centers:read'), async (req: Request, res: Response) => {
@@ -272,7 +272,7 @@ router.post('/', requirePermission('cost_centers:write'), [
 );
 
 /**
- * PUT /api/cost-centers/:id
+ * PUT /api/v1/cost-centers/:id
  * Update a cost center
  */
 router.put('/:id', requirePermission('cost_centers:write'), [
@@ -369,7 +369,7 @@ router.put('/:id', requirePermission('cost_centers:write'), [
 );
 
 /**
- * DELETE /api/cost-centers/:id
+ * DELETE /api/v1/cost-centers/:id
  * Delete a cost center (only if no users assigned)
  */
 router.delete('/:id', requirePermission('cost_centers:delete'), async (req: Request, res: Response) => {
@@ -428,7 +428,7 @@ router.delete('/:id', requirePermission('cost_centers:delete'), async (req: Requ
 });
 
 /**
- * GET /api/cost-centers/:id/users
+ * GET /api/v1/cost-centers/:id/users
  * Get users assigned to a cost center
  */
 router.get('/:id/users', requirePermission(['cost_centers:read', 'people:read']), async (req: Request, res: Response) => {

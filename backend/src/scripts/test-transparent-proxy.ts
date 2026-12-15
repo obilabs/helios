@@ -35,10 +35,10 @@ async function testProxy() {
   console.log('-'.repeat(60));
 
   try {
-    console.log('📡 Calling: GET /api/google/admin/directory/v1/users?maxResults=5');
+    console.log('📡 Calling: GET /api/v1/google/admin/directory/v1/users?maxResults=5');
 
     const response = await fetch(
-      `${HELIOS_API_URL}/api/google/admin/directory/v1/users?maxResults=5`,
+      `${HELIOS_API_URL}/api/v1/google/admin/directory/v1/users?maxResults=5`,
       {
         method: 'GET',
         headers: {
@@ -84,7 +84,7 @@ async function testProxy() {
   try {
     // First get a user email
     const listResponse = await fetch(
-      `${HELIOS_API_URL}/api/google/admin/directory/v1/users?maxResults=1`,
+      `${HELIOS_API_URL}/api/v1/google/admin/directory/v1/users?maxResults=1`,
       {
         headers: { 'X-API-Key': HELIOS_API_KEY }
       }
@@ -95,10 +95,10 @@ async function testProxy() {
       if (listData.users && listData.users.length > 0) {
         const userEmail = listData.users[0].primaryEmail;
 
-        console.log(`📡 Calling: GET /api/google/admin/directory/v1/users/${userEmail}`);
+        console.log(`📡 Calling: GET /api/v1/google/admin/directory/v1/users/${userEmail}`);
 
         const userResponse = await fetch(
-          `${HELIOS_API_URL}/api/google/admin/directory/v1/users/${userEmail}`,
+          `${HELIOS_API_URL}/api/v1/google/admin/directory/v1/users/${userEmail}`,
           {
             headers: { 'X-API-Key': HELIOS_API_KEY }
           }
@@ -133,10 +133,10 @@ async function testProxy() {
   console.log('-'.repeat(60));
 
   try {
-    console.log('📡 Calling: GET /api/google/gmail/v1/users/me/settings/sendAs');
+    console.log('📡 Calling: GET /api/v1/google/gmail/v1/users/me/settings/sendAs');
 
     const response = await fetch(
-      `${HELIOS_API_URL}/api/google/gmail/v1/users/me/settings/sendAs`,
+      `${HELIOS_API_URL}/api/v1/google/gmail/v1/users/me/settings/sendAs`,
       {
         headers: { 'X-API-Key': HELIOS_API_KEY }
       }

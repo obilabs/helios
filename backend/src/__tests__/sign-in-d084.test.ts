@@ -105,9 +105,9 @@ describe('an admin-set password must be changed first', () => {
     expect(res.status).toBe(500);
   });
 
-  it('allows only the change and status paths, on either API prefix', () => {
+  it('allows only the change and status paths, under /api/v1', () => {
     expect(changeLib.allowedWhileChangeRequired('POST', '/api/v1/user/change-password')).toBe(true);
-    expect(changeLib.allowedWhileChangeRequired('POST', '/api/user/change-password')).toBe(true);
+    expect(changeLib.allowedWhileChangeRequired('POST', '/api/user/change-password')).toBe(false);
     expect(changeLib.allowedWhileChangeRequired('GET', '/api/v1/user/password-status?x=1')).toBe(true);
     expect(changeLib.allowedWhileChangeRequired('GET', '/api/v1/user/change-password')).toBe(false);
     expect(changeLib.allowedWhileChangeRequired('POST', '/api/v1/organization/users')).toBe(false);

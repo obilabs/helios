@@ -102,7 +102,7 @@ const UserSyncStatusTable: React.FC<UserSyncStatusTableProps> = ({
       if (search) params.set('search', search);
       if (statusFilter !== 'all') params.set('status', statusFilter);
 
-      const response = await authFetch(`/api/signatures/sync/users?${params}`);
+      const response = await authFetch(`/api/v1/signatures/sync/users?${params}`);
       const data = await response.json();
 
       if (data.success) {
@@ -136,7 +136,7 @@ const UserSyncStatusTable: React.FC<UserSyncStatusTableProps> = ({
     setError(null);
 
     try {
-      const response = await authFetch(`/api/signatures/sync/users/${userId}`, {
+      const response = await authFetch(`/api/v1/signatures/sync/users/${userId}`, {
         method: 'POST',
       });
       const data = await response.json();

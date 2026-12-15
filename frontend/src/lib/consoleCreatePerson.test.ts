@@ -51,7 +51,7 @@ describe('createPersonFromConsole', () => {
     });
     const { result } = run(api, { googleOnlyIfAlreadyInHelios: true });
     expect(await result).toEqual({ created: true, platforms: ['Google Workspace'] });
-    expect(api.mock.calls[1][1]).toBe('/api/google/admin/directory/v1/users');
+    expect(api.mock.calls[1][1]).toBe('/api/v1/google/admin/directory/v1/users');
   });
 
   it('other commands treat "already exists" as a failure', async () => {

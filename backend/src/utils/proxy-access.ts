@@ -1,5 +1,5 @@
 /**
- * Who may use the API proxies (`/api/google/*`, `/api/microsoft/graph/*`).
+ * Who may use the API proxies (`/api/v1/google/*`, `/api/v1/microsoft/graph/*`).
  *
  * The proxies act with the organization's delegated authority over its whole
  * workspace, so they are an administrator's tool. This is the one statement of

@@ -143,7 +143,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch(`/api/signatures/v2/assignments?template_id=${templateId}&include_details=true`);
+      const response = await authFetch(`/api/v1/signatures/v2/assignments?template_id=${templateId}&include_details=true`);
       const data = await response.json();
       if (data.success) {
         setAssignments(data.data || []);
@@ -166,7 +166,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     setLoadingTargets(true);
     setAvailableTargets([]);
     try {
-      const response = await authFetch(`/api/signatures/v2/assignments/targets/${type}`);
+      const response = await authFetch(`/api/v1/signatures/v2/assignments/targets/${type}`);
       const data = await response.json();
       if (data.success) {
         setAvailableTargets(data.data || []);
@@ -197,7 +197,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     setLoadingPreview(true);
     setShowPreview(true);
     try {
-      const response = await authFetch('/api/signatures/v2/assignments/preview', {
+      const response = await authFetch('/api/v1/signatures/v2/assignments/preview', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -246,7 +246,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     }
 
     try {
-      const response = await authFetch('/api/signatures/v2/assignments', {
+      const response = await authFetch('/api/v1/signatures/v2/assignments', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -280,7 +280,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     if (!assignmentToDelete) return;
 
     try {
-      const response = await authFetch(`/api/signatures/v2/assignments/${assignmentToDelete}`, {
+      const response = await authFetch(`/api/v1/signatures/v2/assignments/${assignmentToDelete}`, {
         method: 'DELETE',
       });
       const data = await response.json();
@@ -299,7 +299,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
 
   const handleToggleActive = async (assignment: Assignment) => {
     try {
-      const response = await authFetch(`/api/signatures/v2/assignments/${assignment.id}`, {
+      const response = await authFetch(`/api/v1/signatures/v2/assignments/${assignment.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

@@ -63,7 +63,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
 
   const fetchSummary = useCallback(async () => {
     try {
-      const response = await authFetch('/api/signatures/sync/status');
+      const response = await authFetch('/api/v1/signatures/sync/status');
       const data = await response.json();
 
       if (data.success) {
@@ -92,7 +92,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     setLastDeployResult(null);
 
     try {
-      const response = await authFetch('/api/signatures/sync/deploy', {
+      const response = await authFetch('/api/v1/signatures/sync/deploy', {
         method: 'POST',
       });
       const data = await response.json();
@@ -127,7 +127,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     setLastDeployResult(null);
 
     try {
-      const response = await authFetch('/api/signatures/sync/deploy/all', {
+      const response = await authFetch('/api/v1/signatures/sync/deploy/all', {
         method: 'POST',
       });
       const data = await response.json();
@@ -156,7 +156,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     setError(null);
 
     try {
-      const response = await authFetch('/api/signatures/sync/retry', {
+      const response = await authFetch('/api/v1/signatures/sync/retry', {
         method: 'POST',
       });
       const data = await response.json();

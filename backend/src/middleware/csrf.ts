@@ -40,7 +40,7 @@ export const CSRF_HEADER = 'X-CSRF-Token';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Machine-to-machine routers: bearer / API-key authentication only. */
-const MACHINE_ROUTE_PREFIXES = ['/api/v1/mtp/', '/api/mtp/', '/api/v1/training/v1/', '/api/training/v1/'];
+const MACHINE_ROUTE_PREFIXES = ['/api/v1/mtp/', '/api/v1/training/v1/'];
 
 function isMachineRoute(path: string): boolean {
   return MACHINE_ROUTE_PREFIXES.some((prefix) => path.startsWith(prefix) || `${path}/` === prefix);

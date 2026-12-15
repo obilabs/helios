@@ -99,7 +99,7 @@ export type RelayVerdict =
 
 export interface RelayEnforcementInput {
   organizationId: string | undefined;
-  /** Google API path with the /api/google/ prefix already stripped,
+  /** Google API path with the /api/v1/google/ prefix already stripped,
    *  e.g. 'admin/directory/v1/users/x@e.com'. */
   path: string;
   method: string;

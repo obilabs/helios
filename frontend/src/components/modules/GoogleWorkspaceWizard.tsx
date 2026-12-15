@@ -53,7 +53,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
   // Load the canonical scope list from the backend so the setup screen always
   // shows exactly what the code requests (see backend config/google-scopes.ts).
   useEffect(() => {
-    authFetch('/api/google-workspace/delegation-info')
+    authFetch('/api/v1/google-workspace/delegation-info')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.features) && d.features.length > 0) {

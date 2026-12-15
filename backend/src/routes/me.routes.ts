@@ -362,7 +362,7 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
 // =====================================================
 
 /**
- * POST /api/me/fun-facts - Add a new fun fact
+ * POST /api/v1/me/fun-facts - Add a new fun fact
  */
 router.post('/fun-facts', async (req: express.Request, res: express.Response) => {
   try {
@@ -411,7 +411,7 @@ router.post('/fun-facts', async (req: express.Request, res: express.Response) =>
 });
 
 /**
- * PUT /api/me/fun-facts/:id - Update a fun fact
+ * PUT /api/v1/me/fun-facts/:id - Update a fun fact
  */
 router.put('/fun-facts/:id', async (req: express.Request, res: express.Response) => {
   try {
@@ -451,7 +451,7 @@ router.put('/fun-facts/:id', async (req: express.Request, res: express.Response)
 });
 
 /**
- * DELETE /api/me/fun-facts/:id - Delete a fun fact
+ * DELETE /api/v1/me/fun-facts/:id - Delete a fun fact
  */
 router.delete('/fun-facts/:id', async (req: express.Request, res: express.Response) => {
   try {
@@ -482,7 +482,7 @@ router.delete('/fun-facts/:id', async (req: express.Request, res: express.Respon
 });
 
 /**
- * PUT /api/me/fun-facts/reorder - Reorder fun facts
+ * PUT /api/v1/me/fun-facts/reorder - Reorder fun facts
  */
 router.put('/fun-facts/reorder', async (req: express.Request, res: express.Response) => {
   try {
@@ -517,7 +517,7 @@ router.put('/fun-facts/reorder', async (req: express.Request, res: express.Respo
 // =====================================================
 
 /**
- * POST /api/me/interests - Add a new interest
+ * POST /api/v1/me/interests - Add a new interest
  */
 router.post('/interests', async (req: express.Request, res: express.Response) => {
   try {
@@ -564,7 +564,7 @@ router.post('/interests', async (req: express.Request, res: express.Response) =>
 });
 
 /**
- * DELETE /api/me/interests/:id - Delete an interest
+ * DELETE /api/v1/me/interests/:id - Delete an interest
  */
 router.delete('/interests/:id', async (req: express.Request, res: express.Response) => {
   try {
@@ -599,7 +599,7 @@ router.delete('/interests/:id', async (req: express.Request, res: express.Respon
 // =====================================================
 
 /**
- * POST /api/me/expertise - Add a new expertise topic
+ * POST /api/v1/me/expertise - Add a new expertise topic
  */
 router.post('/expertise', async (req: express.Request, res: express.Response) => {
   try {
@@ -646,7 +646,7 @@ router.post('/expertise', async (req: express.Request, res: express.Response) =>
 });
 
 /**
- * DELETE /api/me/expertise/:id - Delete an expertise topic
+ * DELETE /api/v1/me/expertise/:id - Delete an expertise topic
  */
 router.delete('/expertise/:id', async (req: express.Request, res: express.Response) => {
   try {
@@ -681,7 +681,7 @@ router.delete('/expertise/:id', async (req: express.Request, res: express.Respon
 // =====================================================
 
 /**
- * GET /api/me/privacy - Get privacy settings
+ * GET /api/v1/me/privacy - Get privacy settings
  */
 router.get('/privacy', async (req: express.Request, res: express.Response) => {
   try {
@@ -712,7 +712,7 @@ router.get('/privacy', async (req: express.Request, res: express.Response) => {
 });
 
 /**
- * PUT /api/me/privacy - Update privacy settings
+ * PUT /api/v1/me/privacy - Update privacy settings
  */
 router.put('/privacy', async (req: express.Request, res: express.Response) => {
   try {
@@ -888,7 +888,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
 // =====================================================
 
 /**
- * GET /api/me/media/constraints - Get media upload constraints for client validation
+ * GET /api/v1/me/media/constraints - Get media upload constraints for client validation
  */
 router.get('/media/constraints', async (_req: express.Request, res: express.Response) => {
   res.json({
@@ -898,7 +898,7 @@ router.get('/media/constraints', async (_req: express.Request, res: express.Resp
 });
 
 /**
- * GET /api/me/media - Get all media for current user
+ * GET /api/v1/me/media - Get all media for current user
  */
 router.get('/media', async (req: express.Request, res: express.Response) => {
   try {
@@ -918,7 +918,7 @@ router.get('/media', async (req: express.Request, res: express.Response) => {
 });
 
 /**
- * GET /api/me/media/:type - Get specific media type
+ * GET /api/v1/me/media/:type - Get specific media type
  */
 router.get('/media/:type', async (req: express.Request, res: express.Response) => {
   try {
@@ -948,7 +948,7 @@ router.get('/media/:type', async (req: express.Request, res: express.Response) =
 });
 
 /**
- * POST /api/me/media/:type - Upload media
+ * POST /api/v1/me/media/:type - Upload media
  */
 router.post('/media/:type', upload.single('file'), async (req: express.Request, res: express.Response) => {
   try {
@@ -1000,7 +1000,7 @@ router.post('/media/:type', upload.single('file'), async (req: express.Request, 
 });
 
 /**
- * DELETE /api/me/media/:type - Delete media
+ * DELETE /api/v1/me/media/:type - Delete media
  */
 router.delete('/media/:type', async (req: express.Request, res: express.Response) => {
   try {

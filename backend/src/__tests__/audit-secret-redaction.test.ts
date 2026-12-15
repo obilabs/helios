@@ -43,7 +43,7 @@ describe('redactSecretsInText', () => {
     [`m365 users reset-password a@corp.test --password '${SECRET}'`, `--password ${REDACTED}`],
     [`create user a@corp.test --pwd=${SECRET}`, `--pwd=${REDACTED}`],
     [`x --new-password=${SECRET} --client-secret=${SECRET} --api-key=${SECRET}`, `--client-secret=${REDACTED}`],
-    [`api POST /api/google/admin/directory/v1/users '{"primaryEmail":"a@corp.test","password":"${SECRET}"}'`, `:"${REDACTED}"`],
+    [`api POST /api/v1/google/admin/directory/v1/users '{"primaryEmail":"a@corp.test","password":"${SECRET}"}'`, `:"${REDACTED}"`],
   ])('hides the secret in %s', (input, expected) => {
     const out = redactSecretsInText(input);
     expect(out).not.toContain(SECRET);

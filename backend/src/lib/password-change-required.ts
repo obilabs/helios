@@ -17,8 +17,8 @@ export const PASSWORD_CHANGE_CODE = 'PASSWORD_CHANGE_REQUIRED';
  * itself, and reading who they are so the screen can show the form.
  */
 const ALLOWED: Array<{ method: string; path: RegExp }> = [
-  { method: 'POST', path: /^\/api\/(v1\/)?user\/change-password\/?$/ },
-  { method: 'GET', path: /^\/api\/(v1\/)?user\/password-status\/?$/ },
+  { method: 'POST', path: /^\/api\/v1\/user\/change-password\/?$/ },
+  { method: 'GET', path: /^\/api\/v1\/user\/password-status\/?$/ },
 ];
 
 export function allowedWhileChangeRequired(method: string, originalUrl: string): boolean {

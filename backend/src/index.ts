@@ -25,6 +25,7 @@ import { setupTokenStore } from './services/setup-token.service.js';
 import { db } from './database/connection.js';
 import { dbInitializer, prepareSchema } from './database/init.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { notFound } from './lib/api-reply.js';
 // import { platformRoutes } from './routes/platform.routes.js';
 import userRoutes from './routes/user.routes.js';
 import authRoutes from './routes/auth.routes.js';
@@ -470,14 +471,8 @@ const swaggerCustomCss = `
   }
 `;
 
-// API Documentation - available at both /api/docs and /api/v1/docs
+// API Documentation
 app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
-  customCss: swaggerCustomCss,
-  customSiteTitle: 'Helios API Documentation',
-  customfavIcon: '/favicon.ico'
-}));
-// Backwards compatibility alias
-app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
   customCss: swaggerCustomCss,
   customSiteTitle: 'Helios API Documentation',
   customfavIcon: '/favicon.ico'
@@ -485,11 +480,6 @@ app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
 
 // Serve OpenAPI spec as JSON
 app.get('/api/v1/openapi.json', (req, res) => {
-  res.setHeader('Content-Type', 'application/json');
-  res.send(swaggerSpec);
-});
-// Backwards compatibility alias
-app.get('/api/openapi.json', (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   res.send(swaggerSpec);
 });
@@ -506,16 +496,13 @@ app.use('/api/t', trackingRoutes);
 
 // API Key Authentication Middleware - runs before the session routes
 // This allows API key authentication to take priority
-// Apply to both versioned and unversioned routes for backwards compatibility
 app.use('/api/v1', authenticateApiKey);
-app.use('/api', authenticateApiKey);
 
 // Platform setup check middleware - this is the core routing logic
-// Helper function for setup check (reused for both /api and /api/v1)
+// Mounted on /api/v1, so req.path is the path below it.
 const setupCheckMiddleware = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
   try {
-    // Normalize path for v1 routes (remove /v1 prefix if present)
-    const normalizedPath = req.path.startsWith('/v1') ? req.path.slice(3) : req.path;
+    const normalizedPath = req.path;
 
     // Skip setup check for health, organization setup, auth, and other setup endpoints
     if (normalizedPath.startsWith('/health') ||
@@ -557,9 +544,7 @@ const setupCheckMiddleware = async (req: express.Request, res: express.Response,
   }
 };
 
-// Apply to both versioned and unversioned routes
 app.use('/api/v1', setupCheckMiddleware);
-app.use('/api', setupCheckMiddleware);
 
 // =============================================================================
 // Custom 2FA Status Endpoint
@@ -592,9 +577,11 @@ app.get('/api/v1/auth/two-factor/status', async (req, res) => {
 });
 
 // =============================================================================
-// API Routes - v1 (Primary) and unversioned (Backwards Compatibility)
+// API Routes
 // =============================================================================
-// All routes are registered under both /api/v1/ (recommended) and /api/ (deprecated)
+// Every API route is served under /api/v1. The only paths outside it are the
+// sign-in library (/api/auth), the tracking pixel (/api/t) and the signature
+// asset proxy (/a); __tests__/route-location.test.ts holds to that.
 // Order matters! More specific routes first
 
 // =============================================================================
@@ -650,21 +637,24 @@ app.all('/api/auth/*', (req, res) => runAuthHandler(req, res));
 // - Triggers: WHAT data changed in the database (with before/after values)
 const auditEnabled = process.env['AUDIT_LOGGING_ENABLED'] !== 'false';
 if (auditEnabled) {
-  // Mounted once: '/api' also covers '/api/v1'.
+  // Mounted once: '/api' covers '/api/v1' and the sign-in paths.
   app.use('/api', auditMiddleware);
   logger.info('🔍 Audit middleware enabled');
 }
 
-// Every API router is mounted on one `apiRouter`, which serves both the
-// versioned and the unversioned prefix:
-//   /api/v1/*  primary
-//   /api/*     deprecated
+// The Google and Microsoft Graph proxies (/api/v1/google/*,
+// /api/v1/microsoft/graph/*) carry their full paths. They come before the
+// API router so the Microsoft one answers before the /microsoft router's own
+// sign-in check, which would refuse an API key.
+app.use(transparentProxyRouter);
+app.use(microsoftTransparentProxyRouter);
+
+// Every API router is mounted on one `apiRouter`, served at /api/v1.
 // Mount routers with a direct `apiRouter.use('/path', router)` call (one line
 // per router) rather than through a helper function, so static analysis can
 // follow each router back to the app-level middleware (rate limiting) above.
 const apiRouter = express.Router();
 app.use('/api/v1', apiRouter);
-app.use('/api', apiRouter);
 
 // Dashboard
 apiRouter.use('/dashboard', dashboardRoutes);
@@ -764,23 +754,10 @@ apiRouter.use('/organization/relay', relayRoutes);
 apiRouter.use('/settings/email', emailSettingsRoutes);
 apiRouter.use('/settings/google-sign-in', googleSignInSettingsRoutes);
 
-// Transparent Proxy for Google Workspace APIs (must be before catch-all)
-app.use(transparentProxyRouter);
-
-// Transparent Proxy for Microsoft Graph APIs (must be before catch-all)
-app.use(microsoftTransparentProxyRouter);
-
-// Catch-all for undefined API routes (both versioned and unversioned)
-const notFoundHandler = (req: express.Request, res: express.Response) => {
-  res.status(404).json({
-    error: 'API endpoint not found',
-    path: req.path,
-    method: req.method,
-    requestId: req.requestId,
-  });
-};
-app.use('/api/v1/*', notFoundHandler);
-app.use('/api/*', notFoundHandler);
+// Any other /api path, including the old unversioned ones, is not found.
+app.use('/api', (_req: express.Request, res: express.Response) => {
+  notFound(res, 'No API endpoint at this path. API routes are under /api/v1.');
+});
 
 // Root route - redirect logic based on platform setup
 app.get('/', async (_req, res) => {

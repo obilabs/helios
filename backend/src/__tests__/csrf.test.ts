@@ -125,11 +125,19 @@ describe('csrfProtection', () => {
     expect(apiKey.status).toBe(200);
   });
 
-  it.each(['/api/v1/mtp/sync', '/api/mtp/sync', '/api/v1/training/v1/results', '/api/training/v1/results'])(
+  it.each(['/api/v1/mtp/sync', '/api/v1/training/v1/results'])(
     'exempts machine route %s',
     async (path) => {
       const res = await request(app).post(path).set('Cookie', SESSION);
       expect(res.status).toBe(200);
+    }
+  );
+
+  it.each(['/api/mtp/sync', '/api/training/v1/results'])(
+    'does not exempt the old unversioned path %s',
+    async (path) => {
+      const res = await request(app).post(path).set('Cookie', SESSION);
+      expect(res.status).toBe(403);
     }
   );
 

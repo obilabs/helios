@@ -140,7 +140,7 @@ function findUnguardedRoutes(source: string): { line: number; snippet: string }[
 const routeFiles = readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.routes.ts'));
 
 /**
- * The API proxies (`/api/google/*`, `/api/microsoft/graph/*`) register their
+ * The API proxies (`/api/v1/google/*`, `/api/v1/microsoft/graph/*`) register their
  * routes from middleware/, not routes/, so the analysis above never sees them.
  * They act with the organization's delegated authority and are for
  * administrators: every route they register must carry the administrator gate

@@ -203,7 +203,7 @@ export function effectiveStatus(
 // ---------------------------------------------------------------------------
 
 /**
- * The body of `POST /api/training/v1/completions`.
+ * The body of `POST /api/v1/training/v1/completions`.
  *
  * An xAPI statement subset, plus a `helios` block that carries the two things xAPI has
  * no place for: which requirement this answers, and which provider is speaking.

@@ -693,8 +693,8 @@ test.describe('Error Handling', () => {
 
   test('should handle API errors gracefully', async ({ page }) => {
     // Intercept and fail the people API
-    await page.route('**/api/people', route => {
-      if (route.request().url().includes('/api/people') && !route.request().url().includes('/api/people/')) {
+    await page.route('**/api/v1/people', route => {
+      if (route.request().url().includes('/api/v1/people') && !route.request().url().includes('/api/v1/people/')) {
         route.fulfill({
           status: 500,
           body: JSON.stringify({ success: false, error: 'Server error' }),

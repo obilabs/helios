@@ -74,7 +74,6 @@ export function resetUnauthenticatedCap(): void {
 
 // Routes that should NOT be logged (health checks, static assets, etc.)
 const EXCLUDED_ROUTES = [
-  '/api/health',
   '/api/v1/health',
   '/favicon.ico',
   '/api/v1/ai/suggestions', // Don't log AI suggestions (too noisy)
@@ -87,7 +86,7 @@ const SENSITIVE_BODY_ROUTES = [
   '/api/v1/users', // User creation includes passwords
   '/api/v1/modules/google-workspace/credentials',
   '/api/v1/api-keys',
-  '/settings/email', // Email provider credentials (both /api and /api/v1)
+  '/settings/email', // Email provider credentials
 ];
 
 
