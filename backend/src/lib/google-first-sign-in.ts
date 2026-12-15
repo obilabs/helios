@@ -1,5 +1,6 @@
 /**
- * Who may sign in to Helios with Google.
+ * Who may sign in to Helios with Google, and the account made at a person's
+ * first Google sign-in.
  *
  * A Google sign-in is matched to a person by the Google user id (the ID
  * token's `sub`) alone, never by email: the person's Google Workspace account
@@ -11,13 +12,16 @@
  *   - active in Google Workspace (not suspended or deleted), and
  *   - the account of a person who is not deleted in Helios.
  *
- * The person must already have a Helios account, made by an administrator
- * and pinned to Google (a password account stays on password).
+ * The first time, the person's Helios account is made here, pinned to
+ * Google, with the member role and nothing else; an administrator grants any
+ * other role. A person who already has an account signs in to it only when
+ * it is pinned to Google (a password account stays on password).
  */
 import { db } from '../database/connection.js';
-import { pinnedProviderKey } from './accounts.js';
+import { createAccount, pinnedProviderKey } from './accounts.js';
 import type { GoogleClaims } from './sign-in.js';
 import { googleProfileRefused } from './sign-in.js';
+import { logger } from '../utils/logger.js';
 
 export interface GoogleSignInAccount {
   accountId: string;
@@ -31,12 +35,12 @@ export type GoogleSignInRefusal =
   | 'not_a_person'     // a shared mailbox, service or resource account
   | 'platform_inactive' // suspended or deleted in Google Workspace
   | 'person_deleted'
-  | 'no_account'       // the person has no Helios account
   | 'account_inactive'
   | 'other_method';    // the Helios account signs in another way
 
 /**
- * The Helios account this Google sign-in reaches, or why it is refused.
+ * The Helios account this Google sign-in reaches, made if this is the
+ * person's first Google sign-in; or why it is refused.
  */
 export async function accountForGoogleSignIn(
   organizationId: string,
@@ -44,6 +48,7 @@ export async function accountForGoogleSignIn(
 ): Promise<{ account: GoogleSignInAccount } | { refused: GoogleSignInRefusal }> {
   if (googleProfileRefused(claims)) return { refused: 'profile' };
   const sub = String(claims.sub);
+  const email = String(claims.email).trim().toLowerCase();
 
   return db.inTransaction(async () => {
     const found = await db.query(
@@ -63,11 +68,27 @@ export async function accountForGoogleSignIn(
     if (row.platform_state !== 'active') return { refused: 'platform_inactive' as const };
     if (row.deleted_at) return { refused: 'person_deleted' as const };
 
-    const accountId: string | null = row.account_id;
-    if (!accountId) return { refused: 'no_account' as const };
-    if (row.account_status !== 'active') return { refused: 'account_inactive' as const };
-    if ((await pinnedProviderKey(accountId)) !== 'google') return { refused: 'other_method' as const };
-    const accountEmail: string = row.account_email;
+    let accountId: string = row.account_id;
+    let accountEmail: string = row.account_email;
+    if (accountId) {
+      if (row.account_status !== 'active') return { refused: 'account_inactive' as const };
+      if ((await pinnedProviderKey(accountId)) !== 'google') return { refused: 'other_method' as const };
+    } else {
+      accountEmail = email;
+      accountId = await createAccount({
+        personId: row.person_id,
+        organizationId,
+        email,
+        status: 'active',
+        emailVerified: true,
+      });
+      // Core pins a new account to its email domain's method: Google only
+      // when the domain has a Google rule (lib/sign-in.ts ensureGoogleProvider).
+      if ((await pinnedProviderKey(accountId)) !== 'google') {
+        throw new GoogleFirstSignInRollback();
+      }
+      logger.info('Helios account made at first Google sign-in', { accountId });
+    }
 
     await db.query(
       `INSERT INTO auth_accounts (account_id, provider_id, provider_account_id)
@@ -82,5 +103,11 @@ export async function accountForGoogleSignIn(
     if (link.rows[0]?.account_id !== accountId) return { refused: 'other_method' as const };
 
     return { account: { accountId, email: accountEmail, name: row.name ?? '' } };
+  }).catch((error) => {
+    if (error instanceof GoogleFirstSignInRollback) return { refused: 'other_method' as const };
+    throw error;
   });
 }
+
+/** Thrown to undo an account that core did not pin to Google. */
+class GoogleFirstSignInRollback extends Error {}

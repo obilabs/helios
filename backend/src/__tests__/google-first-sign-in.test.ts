@@ -1,8 +1,8 @@
 /**
  * Sign in with Google reaches a person only through their Google Workspace
  * account as the directory sync recorded it (the Google user id, never the
- * email), and only to an existing Helios account pinned to Google
- * (lib/google-first-sign-in.ts).
+ * email), and a first Google sign-in makes an account with the member role
+ * and nothing else (lib/google-first-sign-in.ts).
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 
@@ -116,10 +116,30 @@ describe('Sign in with Google', () => {
     expect(await accountForGoogleSignIn(ORG, claims())).toEqual({ refused: 'person_deleted' });
   });
 
-  it('refuses a person without a Helios account', async () => {
+  it('makes the account at the first sign-in, with the member role and nothing else', async () => {
     database({});
-    expect(await accountForGoogleSignIn(ORG, claims())).toEqual({ refused: 'no_account' });
-    expect(sqlCalls().some((s) => /INSERT INTO (accounts|auth_accounts)/.test(s))).toBe(false);
+    const result = await accountForGoogleSignIn(ORG, claims());
+    expect(result).toEqual({ account: { accountId: 'person-1', email: 'pat@example.com', name: 'Pat Lee' } });
+
+    const created = query.mock.calls.find((c) => /INSERT INTO accounts/.test(String(c[0]))) as [string, any[]];
+    expect(created).toBeDefined();
+    expect(created[1][0]).toBe('person-1'); // the account id is the person id
+    expect(created[1][4]).toBe('active');
+
+    const grants = sqlCalls().filter((s) => /INSERT INTO account_roles/.test(s));
+    expect(grants).toHaveLength(1);
+    expect(grants[0]).toMatch(/core_member_role\(\$2\), NULL/);
+    expect(sqlCalls().some((s) => /'owner'|'admin'/.test(s) && /account_roles/.test(s))).toBe(false);
+
+    const link = query.mock.calls.find((c) => /INSERT INTO auth_accounts/.test(String(c[0]))) as [string, any[]];
+    expect(link[1]).toEqual(['person-1', 'google-123']);
+  });
+
+  it('undoes the account when core does not pin it to Google (no Google rule for the domain)', async () => {
+    database({}, 'credential');
+    inTransaction.mockImplementationOnce(async (work: () => Promise<any>) => work());
+    expect(await accountForGoogleSignIn(ORG, claims())).toEqual({ refused: 'other_method' });
+    expect(sqlCalls().some((s) => /INSERT INTO auth_accounts/.test(s))).toBe(false);
   });
 
   it('signs an existing Google account in; refuses a password account and an inactive one', async () => {
