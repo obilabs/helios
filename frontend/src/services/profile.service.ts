@@ -92,13 +92,16 @@ export interface UserGroup {
   name: string;
   description: string | null;
   email: string | null;
-  platform: string;
+  /** Where the group lives: 'helios', 'google_workspace' or 'microsoft_365'. */
+  source: string;
   groupType: string;
   externalId: string | null;
   externalUrl: string | null;
-  isActive: boolean;
   createdAt: string;
-  memberType: string;
+  /** The person's role in a Google group: 'owner', 'manager' or 'member'. */
+  role: string;
+  /** How they are a member: 'assigned', 'dynamic' or 'synced'. */
+  membershipSource: string;
   joinedAt: string;
   memberCount: number;
 }

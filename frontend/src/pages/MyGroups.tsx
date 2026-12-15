@@ -21,7 +21,7 @@ interface MyGroupsProps {
 const PLATFORM_CONFIG: Record<string, { label: string; color: string }> = {
   google_workspace: { label: 'Google', color: '#4285f4' },
   microsoft_365: { label: 'Microsoft', color: '#00a4ef' },
-  manual: { label: 'Manual', color: '#8b5cf6' },
+  helios: { label: 'Helios', color: '#8b5cf6' },
 };
 
 export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGroupsProps) {
@@ -61,7 +61,7 @@ export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGro
   );
 
   const renderGroupCard = (group: UserGroup) => {
-    const platformConfig = PLATFORM_CONFIG[group.platform] || PLATFORM_CONFIG.manual;
+    const platformConfig = PLATFORM_CONFIG[group.source] || PLATFORM_CONFIG.helios;
 
     return (
       <div
@@ -75,7 +75,7 @@ export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGro
         <div className="group-info">
           <div className="group-header-row">
             <h3 className="group-name">{group.name}</h3>
-            {group.memberType === 'owner' && (
+            {group.role === 'owner' && (
               <span className="owner-badge">
                 <Shield size={12} />
                 Owner
@@ -96,7 +96,7 @@ export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGro
             >
               {platformConfig.label}
             </span>
-            {group.groupType === 'dynamic' && (
+            {group.membershipSource === 'dynamic' && (
               <span className="group-type dynamic">Dynamic</span>
             )}
           </div>
@@ -178,7 +178,7 @@ export function MyGroups({ organizationId: _organizationId, onViewGroup }: MyGro
           </div>
           <div className="stat-item">
             <span className="stat-value">
-              {groups.filter((g) => g.memberType === 'owner').length}
+              {groups.filter((g) => g.role === 'owner').length}
             </span>
             <span className="stat-label">Owner</span>
           </div>
