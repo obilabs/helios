@@ -88,6 +88,7 @@ beforeEach(() => {
   mockQuery.mockImplementation(async (text: string) => {
     if (text.includes('SELECT * FROM person_directory WHERE id = $1')) return { rows: [LEAVER] };
     if (text.includes('SELECT email FROM person_directory')) return { rows: [{ email: SUCCESSOR }] };
+    if (text.includes('helios_upsert_external_group')) return { rows: [{ id: 'forward-group' }] };
     return { rows: [], rowCount: 0 };
   });
 });

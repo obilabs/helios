@@ -49,24 +49,30 @@ export async function createHiddenForwardingGroup(
       if (added.status >= 400) refused.push(recipientEmail);
     }
 
-    // 3. Record it in Helios as a system group from Google.
-    const helioId = await upsertExternalGroup({
-      organizationId,
-      source: 'google_workspace',
-      externalId: groupData.id,
-      name: `Email Forwarding - ${user.first_name} ${user.last_name}`,
-      email: user.email,
-      groupType: 'system_email_forward',
-      metadata: {
-        originalUserId: user.id,
-        originalUserEmail: user.email,
-        forwardingTo: config.forwardTo,
-        purpose: 'email_forwarding',
-        autoReply: config.autoReply,
-        createdAt: new Date()
-      },
-    });
-    await db.query('UPDATE groups SET is_system = true WHERE id = $1 AND NOT is_system', [helioId]);
+    // 3. Record it in Helios as a system group from Google. The forwarding
+    // works without this record; if this fails, the next group sync records
+    // it as an ordinary Google group.
+    try {
+      const helioId = await upsertExternalGroup({
+        organizationId,
+        source: 'google_workspace',
+        externalId: groupData.id,
+        name: `Email Forwarding - ${user.first_name} ${user.last_name}`,
+        email: user.email,
+        groupType: 'system_email_forward',
+        metadata: {
+          originalUserId: user.id,
+          originalUserEmail: user.email,
+          forwardingTo: config.forwardTo,
+          purpose: 'email_forwarding',
+          autoReply: config.autoReply,
+          createdAt: new Date()
+        },
+      });
+      await db.query('UPDATE groups SET is_system = true WHERE id = $1 AND NOT is_system', [helioId]);
+    } catch (recordError: any) {
+      logger.warn('Forwarding group created in Google but not yet recorded in Helios', { error: recordError?.message });
+    }
 
     logger.info('Hidden forwarding group created', {
       groupEmail: user.email,
