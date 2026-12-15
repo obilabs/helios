@@ -1,6 +1,7 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { sessionHolds } from '../utils/roles.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleWorkspaceSyncService } from '../services/google-workspace-sync.service.js';
@@ -98,7 +99,8 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
         icon: module.icon,
         isAvailable: module.is_available,
         isEnabled: module.is_enabled,
-        config: module.config,
+        // The module's settings (domain, admin address) are settings:read.
+        config: sessionHolds(req.user, 'settings:read') ? module.config : undefined,
         enabledAt: module.enabled_at,
         stats
       };
@@ -182,7 +184,8 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
         icon: module.icon,
         isAvailable: module.is_available,
         isEnabled: module.is_enabled,
-        config: module.config,
+        // The module's settings (domain, admin address) are settings:read.
+        config: sessionHolds(req.user, 'settings:read') ? module.config : undefined,
         enabledAt: module.enabled_at,
         stats
       }

@@ -60,14 +60,53 @@ export interface TargetDecision {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * The target is found by person id, by the Helios address (person or
+ * account), or by any address or id Helios knows for the person's Google
+ * Workspace / Microsoft 365 account: the platform account's address and
+ * external id, and the synced copy's primary address, aliases, user
+ * principal name and proxy addresses (and its row id). An action that names
+ * an outside address is held to the same rule as one that names the person.
+ */
 const FACTS_SQL = `
-  WITH target AS (
+  WITH org AS (SELECT organization_id AS id FROM accounts WHERE id = $1),
+  platform_match AS (
+    SELECT pa.person_id, 1 AS rank
+      FROM platform_accounts pa
+     WHERE pa.organization_id = (SELECT id FROM org) AND pa.person_id IS NOT NULL
+       AND (pa.external_id = $2 OR lower(pa.email) = lower($2))
+    UNION ALL
+    SELECT pa.person_id, 2
+      FROM gw_synced_users g
+      JOIN platform_accounts pa ON pa.organization_id = g.organization_id
+           AND pa.source = 'google_workspace' AND pa.external_id = g.google_id
+     WHERE g.organization_id = (SELECT id FROM org) AND pa.person_id IS NOT NULL
+       AND (g.id::text = $2 OR lower(g.email) = lower($2)
+            OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+                 CASE WHEN jsonb_typeof(g.raw_data->'aliases') = 'array' THEN g.raw_data->'aliases' ELSE '[]'::jsonb END
+                 || CASE WHEN jsonb_typeof(g.raw_data->'nonEditableAliases') = 'array' THEN g.raw_data->'nonEditableAliases' ELSE '[]'::jsonb END
+               ) AS alias WHERE lower(alias) = lower($2)))
+    UNION ALL
+    SELECT pa.person_id, 2
+      FROM ms_synced_users m
+      JOIN platform_accounts pa ON pa.organization_id = m.organization_id
+           AND pa.source = 'microsoft_365' AND pa.external_id = m.ms_id
+     WHERE m.organization_id = (SELECT id FROM org) AND pa.person_id IS NOT NULL
+       AND (m.id::text = $2 OR lower(m.email) = lower($2) OR lower(m.upn) = lower($2)
+            OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+                 CASE WHEN jsonb_typeof(m.raw_data->'proxyAddresses') = 'array' THEN m.raw_data->'proxyAddresses' ELSE '[]'::jsonb END
+               ) AS address WHERE lower(regexp_replace(address, '^smtp:', '', 'i')) = lower($2)))),
+  target AS (
     SELECT p.id AS person_id, p.organization_id, a.id AS account_id
       FROM people p
       LEFT JOIN accounts a ON a.person_id = p.id
-     WHERE p.organization_id = (SELECT organization_id FROM accounts WHERE id = $1)
-       AND (p.id::text = $2 OR lower(p.email) = lower($2) OR lower(a.email) = lower($2))
-     ORDER BY (p.id::text = $2) DESC, p.deleted_at NULLS FIRST
+     WHERE p.organization_id = (SELECT id FROM org)
+       AND (p.id::text = $2 OR lower(p.email) = lower($2) OR lower(a.email) = lower($2)
+            OR p.id IN (SELECT person_id FROM platform_match))
+     ORDER BY (p.id::text = $2) DESC,
+              COALESCE(lower(p.email) = lower($2) OR lower(a.email) = lower($2), false) DESC,
+              (SELECT min(rank) FROM platform_match pm WHERE pm.person_id = p.id) NULLS LAST,
+              p.deleted_at NULLS FIRST
      LIMIT 1),
   live_admins AS (
     SELECT a.id, core_account_holds_owner(a.id) AS owner
@@ -187,6 +226,54 @@ export function guardTarget(param = 'userId', options: TargetOptions = {}): Requ
   };
 }
 
+/**
+ * The target rule for someone who may not be a person in Helios: a group
+ * member, a mailbox, a synced Google Workspace / Microsoft 365 user. A target
+ * Helios knows (person id, any address or id it holds for them, a synced
+ * row's id) is held to the rule; one it does not know passes on the
+ * permission alone.
+ */
+export async function checkKnownTarget(
+  actorAccountId: string, target: string, options: TargetOptions = {}, q: Queryable = db,
+): Promise<TargetDecision> {
+  const d = await checkTarget(actorAccountId, target, options, q);
+  return d.ok || d.status === 404 ? { ok: true } : d;
+}
+
+/**
+ * Route middleware for checkKnownTarget: `targetsOf` reads the target(s) from
+ * the request (a parameter or the body). Put it after requirePermission.
+ */
+export function guardKnownTarget(
+  targetsOf: (req: Request) => unknown, options: TargetOptions = {},
+): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const actor = req.user?.userId;
+    if (!actor) {
+      res.status(401).json({ success: false, error: 'Authentication required' });
+      return;
+    }
+    const raw = targetsOf(req);
+    const targets = (Array.isArray(raw) ? raw : [raw])
+      .map((t) => (typeof t === 'string' || typeof t === 'number' ? String(t).trim() : ''))
+      .filter(Boolean);
+    try {
+      for (const target of targets) {
+        const d = await checkKnownTarget(actor, target, options);
+        if (!d.ok) {
+          logger.warn('Action on another account refused', { actor, code: d.code, path: req.path });
+          res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+          return;
+        }
+      }
+      next();
+    } catch (error) {
+      logger.error('Could not check the target of an action', { error: (error as Error)?.message });
+      res.status(500).json({ success: false, error: 'Could not check access to this person' });
+    }
+  };
+}
+
 /** True when `value` reads as a person id (not an email). */
 export function isPersonId(value: string): boolean {
   return UUID.test(value);
@@ -209,6 +296,56 @@ export async function checkPlatformRelink(
   );
   const holder = r.rows[0]?.person_id as string | null | undefined;
   if (!holder || holder === personId) return { ok: true };
+  // The caller's own outside account stays the caller's: moving it to
+  // someone else would move the caller's sign-in with it.
+  if (holder === actorAccountId) {
+    return { ok: false, status: 403, code: 'own_account', error: 'Your own linked account cannot be moved to someone else.' };
+  }
   const d = await checkTarget(actorAccountId, holder, {}, q);
   return d.ok ? { ok: true } : { ...d, status: d.status === 404 ? 409 : d.status };
+}
+
+/**
+ * The account a proxied call is made for: the signed-in caller, or for an
+ * API key the account that made the key (null when nobody did).
+ */
+export async function proxyActor(
+  user: { userId?: string } | undefined, apiKeyId: string | undefined, q: Queryable = db,
+): Promise<string | null> {
+  if (!apiKeyId) return user?.userId ?? null;
+  const r = await q.query('SELECT created_by FROM api_keys WHERE id = $1', [apiKeyId]);
+  return (r.rows[0]?.created_by as string | null | undefined) ?? null;
+}
+
+/**
+ * The target rule for the people a proxied call acts on. A person Helios does
+ * not know is not protected here (a new or unsynced mailbox). A call made
+ * with an API key that no account made is held to the rule as nobody: it may
+ * act on no person Helios knows.
+ */
+export async function checkProxyTargets(
+  actor: string | null, organizationId: string | undefined, targets: Array<string | null | undefined>, q: Queryable = db,
+): Promise<TargetDecision> {
+  for (const raw of targets) {
+    const target = String(raw ?? '').trim();
+    if (!target) continue;
+    if (!actor) {
+      if (await knownPerson(organizationId, target, q)) {
+        return { ok: false, status: 403, code: 'target_refused', error: 'This API key cannot act on this person.' };
+      }
+      continue;
+    }
+    const d = await checkTarget(actor, target, {}, q);
+    if (!d.ok && d.status !== 404) return d;
+  }
+  return { ok: true };
+}
+
+/** True when `target` names a person of the organization (same lookup as the rule). */
+async function knownPerson(organizationId: string | undefined, target: string, q: Queryable): Promise<boolean> {
+  if (!organizationId) return false;
+  const anyAccount = await q.query('SELECT id FROM accounts WHERE organization_id = $1 LIMIT 1', [organizationId]);
+  const actor = anyAccount.rows[0]?.id as string | undefined;
+  if (!actor) return false;
+  return (await targetFacts(actor, target, q)).found;
 }

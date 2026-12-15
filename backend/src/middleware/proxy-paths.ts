@@ -39,3 +39,32 @@ export function directResourceKey(path: string, collection: 'users' | 'groups'):
 export function isDeletedListing(user: { deletionTime?: unknown } | null | undefined): boolean {
   return !!user && user.deletionTime !== undefined && user.deletionTime !== null && user.deletionTime !== '';
 }
+
+/**
+ * The person a proxied call acts on, read from its path, or null. The target
+ * rule (lib/account-guard.ts) is asked of it as of the X-Impersonate-User
+ * header.
+ *
+ *   Google:    a change under admin/directory/v1/users/{key}  (password,
+ *              suspension, aliases, admin status, deletion), and anything
+ *              under gmail/v1/users/{key} other than "me".
+ *   Microsoft: a change under {v1.0|beta}/users/{key}.
+ *
+ * Reads of the directory are not an action on the person.
+ */
+export function proxyPathTarget(provider: 'google' | 'microsoft', method: string, path: string): string | null {
+  const clean = path.split('?')[0].replace(/^\/+/, '');
+  const changes = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+  const key = (m: RegExpMatchArray | null): string | null => {
+    const k = m ? decode(m[1]).trim() : '';
+    return k && k.toLowerCase() !== 'me' ? k : null;
+  };
+  if (provider === 'google') {
+    if (changes) {
+      const k = key(clean.match(/^admin\/directory\/v1\/users\/([^/]+)/));
+      if (k) return k;
+    }
+    return key(clean.match(/^gmail\/v1\/users\/([^/]+)/));
+  }
+  return changes ? key(clean.match(/^(?:v1\.0|beta)\/users\/([^/]+)/)) : null;
+}

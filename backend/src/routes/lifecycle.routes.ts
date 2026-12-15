@@ -148,7 +148,7 @@ router.get('/onboarding-templates/:id', requirePermission('lifecycle:read'), asy
  *       201:
  *         description: Template created
  */
-router.post('/onboarding-templates', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
+router.post('/onboarding-templates', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -188,7 +188,7 @@ router.post('/onboarding-templates', requirePermission('lifecycle:write'), async
  *       404:
  *         description: Template not found
  */
-router.put('/onboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
+router.put('/onboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const template = await userOnboardingService.updateTemplate(req.params.id, req.body);
 
@@ -223,7 +223,7 @@ router.put('/onboarding-templates/:id', requirePermission('lifecycle:write'), as
  *       404:
  *         description: Template not found
  */
-router.delete('/onboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
+router.delete('/onboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const deleted = await userOnboardingService.deleteTemplate(req.params.id);
 
@@ -326,7 +326,7 @@ router.get('/offboarding-templates/:id', requirePermission('lifecycle:read'), as
  *       201:
  *         description: Template created
  */
-router.post('/offboarding-templates', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
+router.post('/offboarding-templates', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -366,7 +366,7 @@ router.post('/offboarding-templates', requirePermission('lifecycle:write'), asyn
  *       404:
  *         description: Template not found
  */
-router.put('/offboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
+router.put('/offboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const template = await userOffboardingService.updateTemplate(req.params.id, req.body);
 
@@ -401,7 +401,7 @@ router.put('/offboarding-templates/:id', requirePermission('lifecycle:write'), a
  *       404:
  *         description: Template not found
  */
-router.delete('/offboarding-templates/:id', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
+router.delete('/offboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const deleted = await userOffboardingService.deleteTemplate(req.params.id);
 
@@ -637,10 +637,24 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
 
     // The target rule: an owner is offboarded only by an owner, an
     // administrator only by an owner or admin, and never the last of either.
-    const offboardTarget = userId || config?.userEmail || config?.email;
-    if (offboardTarget) {
-      const d = await checkTarget(req.user!.userId, String(offboardTarget), { removesAccess: true });
+    // The rule is asked of every person the request names: the user id and,
+    // with a raw config, the address the offboarding actually runs on. When
+    // both are sent they must be the same person.
+    const configObject = config && typeof config === 'object' && !Array.isArray(config);
+    const named = [userId, configObject ? (config.userEmail || config.email) : undefined]
+      .filter((t) => t !== undefined && t !== null && String(t).trim() !== '')
+      .map((t) => String(t));
+    const people = new Set<string>();
+    for (const target of named) {
+      const d = await checkTarget(req.user!.userId, target, { removesAccess: true });
       if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      people.add(String(d.personId));
+    }
+    if (people.size > 1) {
+      return res.status(400).json({
+        success: false, code: 'target_mismatch',
+        error: 'userId and config.userEmail name different people. Send one of them.',
+      });
     }
 
     // Raw-config path (developer console `gw offboard`): a config assembled from

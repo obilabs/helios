@@ -1,4 +1,5 @@
 import { requirePermission } from '../middleware/require-permission.js';
+import { guardKnownTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
@@ -616,7 +617,7 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
  * POST /api/organization/access-groups/:id/members
  * Add a member to an access group
  */
-router.post('/:id/members', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.userId), async (req: Request, res: Response): Promise<void> => {
   let audit: OpenAudit | null = null;
   try {
     const { id } = req.params;
@@ -717,7 +718,7 @@ router.post('/:id/members', requirePermission('groups:write'), async (req: Reque
  * DELETE /api/organization/access-groups/:id/members/:userId
  * Remove a member from an access group
  */
-router.delete('/:id/members/:userId', requirePermission('groups:delete'), async (req: Request, res: Response): Promise<void> => {
+router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response): Promise<void> => {
   let audit: OpenAudit | null = null;
   try {
     const { id, userId } = req.params;

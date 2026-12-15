@@ -569,6 +569,15 @@ router.post('/field-drift/:id/resolve', requirePermission('people:write'), async
     if (keep !== 'helios' && keep !== 'google') {
       return res.status(400).json({ success: false, error: "keep must be 'helios' or 'google'" });
     }
+    // The target rule for the person the difference is about.
+    const drift = await db.query(
+      'SELECT user_id FROM user_field_drift WHERE id = $1 AND organization_id = $2',
+      [req.params.id, organizationId],
+    );
+    if (drift.rows[0]?.user_id) {
+      const d = await checkTarget(adminId, String(drift.rows[0].user_id));
+      if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+    }
     await fieldDriftService.resolve(organizationId, req.params.id, keep, adminId);
     return res.json({ success: true, message: keep === 'google' ? 'Kept the Google value' : 'Sent the Helios value to Google' });
   } catch (error: any) {
@@ -2296,6 +2305,26 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     }
 
     const currentRole = existingUser.rows[0].role;
+
+    // Some fields here are more than a profile edit, and ask more than
+    // people:write: whether the account is active is accounts:write; lifting
+    // a block, and which Google Workspace / Microsoft 365 account is this
+    // person's (it decides whose Helios account a sign-in lands in) or what
+    // the account is for, are admin:full.
+    const moreAsked: Array<[boolean, string]> = [
+      [isActive !== undefined && isActive !== null, 'accounts:write'],
+      [req.body?.unblock !== undefined, 'admin:full'],
+      [googleWorkspaceId !== undefined, 'admin:full'],
+      [microsoft365Id !== undefined, 'admin:full'],
+      [req.body?.accountPurpose !== undefined, 'admin:full'],
+    ];
+    const missing = moreAsked.find(([sent, perm]) => sent && !sessionHolds(req.user, perm));
+    if (missing) {
+      return res.status(403).json({
+        success: false, code: 'permission_denied', requiredPermission: missing[1],
+        error: 'You do not have permission to change this field.',
+      });
+    }
 
     // Account purpose (person, shared mailbox, service, resource).
     const accountPurpose = req.body.accountPurpose;
@@ -4549,6 +4578,19 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
         success: false,
         error: 'assignments array is required for individual mode'
       });
+    }
+
+    // The target rule for each person whose manager changes.
+    const reports = await db.query(
+      'SELECT id FROM people WHERE reports_to_id = $1 AND organization_id = $2 AND deleted_at IS NULL',
+      [userId, organizationId],
+    );
+    const moving: string[] = mode === 'all_to_one'
+      ? reports.rows.map((r: { id: string }) => r.id)
+      : (assignments as Array<{ reportId?: string }>).map((a) => String(a?.reportId ?? '')).filter(Boolean);
+    for (const reportId of moving) {
+      const d = await checkTarget(req.user!.userId, reportId);
+      if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
     }
 
     // Get current direct reports

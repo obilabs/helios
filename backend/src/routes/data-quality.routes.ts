@@ -310,7 +310,9 @@ router.get('/managers', requirePermission('people:read'), async (req: Request, r
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/resolve-orphan', requirePermission('people:write'), [
+// A bulk change: it rewrites the field on everyone holding the value,
+// administrators and owners included, so it is admin:full.
+router.post('/resolve-orphan', requirePermission('admin:full'), [
     body('entityType').isIn(['department', 'location', 'cost_center']).withMessage('Invalid entity type'),
     body('orphanedValue').trim().notEmpty().withMessage('Orphaned value is required'),
     body('resolution').isIn(['map', 'create', 'ignore']).withMessage('Invalid resolution type'),

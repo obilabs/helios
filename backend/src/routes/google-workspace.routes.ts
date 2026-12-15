@@ -1,4 +1,5 @@
 import { requirePermission } from '../middleware/require-permission.js';
+import { guardKnownTarget } from '../lib/account-guard.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { body, validationResult } from 'express-validator';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
@@ -775,7 +776,7 @@ router.get('/groups/:groupId/members', requirePermission('groups:read'), async (
  * POST /api/google-workspace/groups/:groupId/members
  * Add a member to a group
  */
-router.post('/groups/:groupId/members', requirePermission('groups:write'), [
+router.post('/groups/:groupId/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.email), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
   body('email').isEmail().withMessage('Valid email is required'),
   body('role').optional().isIn(['MEMBER', 'MANAGER', 'OWNER']).withMessage('Invalid role')
@@ -825,7 +826,7 @@ router.post('/groups/:groupId/members', requirePermission('groups:write'), [
  * DELETE /api/google-workspace/groups/:groupId/members/:memberEmail
  * Remove a member from a group
  */
-router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups:write'), async (req: Request, res: Response) => {
+router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups:write'), guardKnownTarget((r) => r.params.memberEmail), async (req: Request, res: Response) => {
   try {
     const { groupId, memberEmail } = req.params;
     const { organizationId } = req.query;

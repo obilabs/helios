@@ -4,6 +4,7 @@
  * Routes for deploying and syncing signatures to Google Workspace Gmail.
  */
 
+import { guardKnownTarget } from '../lib/account-guard.js';
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
@@ -273,7 +274,7 @@ router.post('/deploy/all', requirePermission('signatures:write'), async (req: Re
  *       400:
  *         description: Sync failed
  */
-router.post('/users/:userId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.post('/users/:userId', requirePermission('signatures:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
 

@@ -27,6 +27,8 @@ import { errorKind } from '../utils/log-safe.js';
 import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
+import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
+import { proxyPathTarget } from './proxy-paths.js';
 
 export const microsoftTransparentProxyRouter = Router();
 
@@ -272,6 +274,25 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
         success: false,
         error: 'Microsoft 365 not configured for this organization'
       });
+    }
+
+    // 4.5 TARGET RULE: a change to an owner's or administrator's Microsoft
+    // 365 account is held to the same rule as one made in Helios
+    // (lib/account-guard.ts). An API key is held to the rule of the account
+    // that made it.
+    const pathTarget = proxyPathTarget('microsoft', req.method, graphApiPath);
+    if (pathTarget) {
+      const actor = await proxyActor(req.user, req.apiKey?.id);
+      const decision = await checkProxyTargets(actor, req.user?.organizationId, [pathTarget]);
+      if (!decision.ok) {
+        await updateAuditLogEntry(auditLogId, {
+          status: 'failure',
+          statusCode: 403,
+          error: `target-denied: ${decision.code}`,
+          duration: Date.now() - startTime
+        });
+        return res.status(403).json({ success: false, code: decision.code, error: decision.error });
+      }
     }
 
     // 5. PROXY TO MICROSOFT GRAPH

@@ -1108,7 +1108,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                   <div className="info-grid">
                     <div className="info-item">
                       <label>Account purpose</label>
-                      {isEditing ? (
+                      {isEditing && can('admin:full') ? (
                         <select
                           aria-label="Account purpose"
                           value={editedUser.accountPurpose || 'person'}

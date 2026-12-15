@@ -1,5 +1,5 @@
 import { requirePermission } from '../middleware/require-permission.js';
-import { guardTarget } from '../lib/account-guard.js';
+import { guardKnownTarget } from '../lib/account-guard.js';
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import { microsoftGraphService } from '../services/microsoft-graph.service.js';
@@ -635,7 +635,7 @@ router.delete('/groups/:id', requirePermission('groups:delete'), async (req: Req
 });
 
 /** POST /microsoft/groups/:id/members { userId } — add a member. */
-router.post('/groups/:id/members', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
+router.post('/groups/:id/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.userId), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -666,7 +666,7 @@ router.post('/groups/:id/members', requirePermission('groups:write'), async (req
 });
 
 /** DELETE /microsoft/groups/:id/members/:userId — remove a member. */
-router.delete('/groups/:id/members/:userId', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
+router.delete('/groups/:id/members/:userId', requirePermission('groups:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id, userId } = req.params;
@@ -828,7 +828,7 @@ router.get('/users/:id/licenses', requirePermission('platform_licenses:read'), a
  *       200:
  *         description: Licenses assigned successfully
  */
-router.post('/users/:id/licenses', requirePermission('platform_licenses:write'), guardTarget('id'), async (req: Request, res: Response): Promise<void> => {
+router.post('/users/:id/licenses', requirePermission('platform_licenses:write'), guardKnownTarget((r) => r.params.id), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
@@ -896,7 +896,7 @@ router.post('/users/:id/licenses', requirePermission('platform_licenses:write'),
  *       200:
  *         description: License removed successfully
  */
-router.delete('/users/:id/licenses/:skuId', requirePermission('platform_licenses:write'), guardTarget('id'), async (req: Request, res: Response): Promise<void> => {
+router.delete('/users/:id/licenses/:skuId', requirePermission('platform_licenses:write'), guardKnownTarget((r) => r.params.id), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const { id, skuId } = req.params;

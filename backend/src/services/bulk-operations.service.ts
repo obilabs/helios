@@ -363,9 +363,9 @@ export class BulkOperationsService {
       case 'user_suspend':
         return await this.suspendUser(item, organizationId, true, actor);
       case 'group_membership_add':
-        return await this.addGroupMember(item, organizationId);
+        return await this.addGroupMember(item, organizationId, actor);
       case 'group_membership_remove':
-        return await this.removeGroupMember(item, organizationId);
+        return await this.removeGroupMember(item, organizationId, actor);
       default:
         throw new Error(`Unsupported operation type: ${operationType}`);
     }
@@ -581,8 +581,9 @@ export class BulkOperationsService {
    * Add a person to a group. A Google Workspace group is changed in Google
    * first; if Google refuses, the row fails and Helios is not changed.
    */
-  private async addGroupMember(item: any, organizationId: string): Promise<any> {
+  private async addGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
+    await this.assertRowTarget(actor, user.id, user.email, false);
     const memberType = item.memberType || item.role || 'member';
 
     let googleWorkspace = 'not linked';
@@ -609,8 +610,9 @@ export class BulkOperationsService {
    * Remove a person from a group. A Google Workspace group is changed in
    * Google first; if Google refuses, the row fails and Helios is not changed.
    */
-  private async removeGroupMember(item: any, organizationId: string): Promise<any> {
+  private async removeGroupMember(item: any, organizationId: string, actor: string | null = null): Promise<any> {
     const { user, group } = await this.resolveMembership(item, organizationId);
+    await this.assertRowTarget(actor, user.id, user.email, false);
 
     const member = await db.query(
       `SELECT id FROM access_group_members

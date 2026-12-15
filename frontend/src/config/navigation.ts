@@ -87,12 +87,12 @@ export const PAGES = {
 
   // Lifecycle
   'onboarding-templates': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'lifecycle:read', adminPath: '/admin/onboarding-templates' },
-  'new-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'lifecycle:write', adminPath: '/admin/onboarding-templates/new' },
-  'edit-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'lifecycle:write', adminPath: '/admin/onboarding-templates/edit' },
+  'new-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'admin:full', adminPath: '/admin/onboarding-templates/new' },
+  'edit-onboarding-template': { title: 'Onboarding templates', flag: 'lifecycle.onboarding', permission: 'admin:full', adminPath: '/admin/onboarding-templates/edit' },
   'new-user-onboarding': { title: 'Onboard a user', flag: 'lifecycle.onboarding', permission: ['lifecycle:write', 'people:write', 'passwords:write'], adminPath: '/admin/onboarding/new', aliases: ['/new-user-onboarding'] },
   'offboarding-templates': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'lifecycle:read', adminPath: '/admin/offboarding-templates' },
-  'new-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'lifecycle:write', adminPath: '/admin/offboarding-templates/new' },
-  'edit-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'lifecycle:write', adminPath: '/admin/offboarding-templates/edit' },
+  'new-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'admin:full', adminPath: '/admin/offboarding-templates/new' },
+  'edit-offboarding-template': { title: 'Offboarding templates', flag: 'lifecycle.offboarding', permission: 'admin:full', adminPath: '/admin/offboarding-templates/edit' },
   'user-offboarding': { title: 'Offboard a user', flag: 'lifecycle.offboarding', permission: 'people:offboard', adminPath: '/admin/offboarding/user', aliases: ['/user-offboarding'] },
   'scheduled-actions': { title: 'Scheduled Actions', flag: 'automation.scheduled_actions', permission: 'lifecycle:read', adminPath: '/admin/scheduled-actions' },
   'rules-engine': { title: 'Rules Engine', flag: 'automation.rules_engine', permission: 'admin:full', adminPath: '/admin/rules-engine' },

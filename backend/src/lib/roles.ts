@@ -15,10 +15,11 @@
  *   SENSITIVE_PERMISSIONS: someone else's password, mailbox, data, licences
  *   or identity, and offboarding), no account suspension, no bulk work, no
  *   settings, no proxies: those stay with admin:full.
- * - reader: the reads, except the audit log, API keys and settings.
+ * - reader: the reads named in READER_PERMISSIONS (not the audit log, API
+ *   keys, settings or anyone's mail).
  * - member: the self-service pages and the AI assistant.
  */
-import { permissionList, type HeliosPermission } from '@obilabs/core';
+import type { HeliosPermission } from '@obilabs/core';
 
 export type BuiltInRoleName = 'owner' | 'admin' | 'technician' | 'reader' | 'member';
 
@@ -28,16 +29,44 @@ export interface BuiltInRole {
   permissions: readonly HeliosPermission[];
 }
 
-/** Reads a reader does not get: the audit log, API keys and settings. */
-const READS_NOT_FOR_READERS: readonly HeliosPermission[] = ['audit:read', 'api_keys:read', 'settings:read'];
+/**
+ * The reads a reader (and a technician) holds, named one by one. A read that
+ * a later @obilabs/core adds is not granted by upgrading: it must be added
+ * here, or to READS_NOT_FOR_READERS, and a test fails until it is
+ * (roles-reader-list.test.ts).
+ */
+export const READER_PERMISSIONS: readonly HeliosPermission[] = [
+  'organization:read',
+  'people:read',
+  'accounts:read',
+  'companies:read',
+  'departments:read',
+  'job_titles:read',
+  'employment_types:read',
+  'cost_centers:read',
+  'locations:read',
+  'groups:read',
+  'roles:read',
+  'sync:read',
+  'training:read',
+  'signatures:read',
+  'lifecycle:read',
+  'security:read',
+  'platform_licenses:read',
+];
 
-/** Reads that are sensitive actions (another person's mail), never part of "the reads". */
-const SENSITIVE_READS: readonly HeliosPermission[] = ['mail_messages:read'];
-
-/** Every Helios `:read` name a reader holds. */
-export const READER_PERMISSIONS: readonly HeliosPermission[] = permissionList('helios').filter(
-  (name) => name.endsWith(':read') && !READS_NOT_FOR_READERS.includes(name) && !SENSITIVE_READS.includes(name),
-);
+/**
+ * Reads that are not part of "the reads": the audit log, API keys and
+ * settings (administrators), the MTP pairing's own read (an API key scope,
+ * never a person's), and another person's mail (a sensitive action).
+ */
+export const READS_NOT_FOR_READERS: readonly HeliosPermission[] = [
+  'audit:read',
+  'api_keys:read',
+  'settings:read',
+  'mtp:read',
+  'mail_messages:read',
+];
 
 export const BUILT_IN_ROLES: readonly BuiltInRole[] = [
   {
