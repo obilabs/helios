@@ -109,6 +109,8 @@ jobs:
                 'sign_in_providers','sign_in_domains','platform_accounts','helios_person_details',
                 'helios_account_preferences','helios_organization_details','helios_department_details',
                 'helios_location_details','helios_api_key_details',
+                'groups','group_members','group_rules','helios_group_details','helios_group_member_roles',
+                'helios_group_rule_options',
                 -- Tables the running code queries (each was once missing on a fresh install).
                 'organization_domains','public_assets','onboarding_requests','relay_config','relay_rules',
                 'group_scenarios','group_scenario_builtin_state','app_access_events','app_access_pull_state',
@@ -123,7 +125,8 @@ jobs:
 
             -- The tables the core replaced must not come back.
             SELECT string_agg(t, ', ') INTO missing
-              FROM unnest(ARRAY['organization_users','contacts']) AS t
+              FROM unnest(ARRAY['organization_users','contacts','access_groups','access_group_members',
+                                'dynamic_group_rules']) AS t
              WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema still has replaced table(s): %', missing;
@@ -141,7 +144,10 @@ jobs:
               FROM unnest(ARRAY['helios_delete_person','helios_restore_person','helios_erase_person',
                                 'helios_reports_to_loops','verify_security_audit_chain',
                                 'get_direct_reports_count','get_total_reports_count','get_org_hierarchy',
-                                'calculate_profile_completeness']) AS f
+                                'calculate_profile_completeness','helios_add_group_member',
+                                'helios_remove_group_member','helios_sync_group_members','helios_evaluate_group',
+                                'helios_delete_group','helios_upsert_external_group',
+                                'helios_group_rule_columns']) AS f
              WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = f);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema is missing function(s): %', missing;
