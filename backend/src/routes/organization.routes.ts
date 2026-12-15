@@ -20,6 +20,7 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
 import { microsoftGraphService, chooseUpnDomain } from '../services/microsoft-graph.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { auditRequestId } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
 import {
   successResponse,
@@ -399,8 +400,11 @@ router.post('/setup', async (req: Request, res: Response) => {
     await securityAudit.log({
       action: 'setup.complete',
       actionCategory: 'admin',
-      actorType: 'anonymous', // No user yet during setup
+      // The first owner, whose account setup has just made (setup token holder).
+      actorType: 'account',
+      actorId: admin.id,
       actorEmail: adminEmail,
+      context: { caller: 'setup' },
       actorIp: req.ip || undefined,
       actorUserAgent: req.get('User-Agent'),
       targetType: 'organization',
@@ -1898,7 +1902,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     );
 
     // AUDIT TRAIL: surface user creation in the compliance audit trail
-    // (`audit_logs_unified`). activityTracker above writes to security_events,
+    // (core's `audit_logs`). activityTracker above writes to security_events,
     // which is not in the unified view; this hash-chained row is.
     await securityAudit.log({
       action: AuditActions.PERSON_CREATE,
@@ -2661,7 +2665,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       }
     }
 
-    // AUDIT TRAIL: surface the profile/role/status edit in `audit_logs_unified`.
+    // AUDIT TRAIL: surface the profile/role/status edit in core's `audit_logs`.
     await securityAudit.log({
       action: AuditActions.PERSON_UPDATE,
       actionCategory: 'admin',
@@ -2961,27 +2965,20 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
     await endSessions(userId);
     await cancelUnusedSetupLinks(userId);
 
-    // Log the user deletion using the new activity_logs table
-    await db.query(
-      `SELECT log_activity(
-        $1::uuid,
-        $2::varchar,
-        $3::uuid,
-        $4::uuid,
-        $5::varchar,
-        $6::varchar,
-        $7::text
-      )`,
-      [
-        organizationId,
-        'user_deleted',
-        userId,
-        req.user?.userId,
-        'user',
-        userId,
-        `User ${userToDelete.email} was soft deleted${googleSyncMessage}`
-      ]
-    );
+    await securityAudit.log({
+      action: AuditActions.PERSON_DELETE,
+      actionCategory: 'admin',
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip || undefined,
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: userToDelete.email,
+      organizationId,
+      requestId: auditRequestId(req),
+      outcome: 'success',
+      changesAfter: { soft_deleted: true, google: googleWorkspaceId ? googleAction : null, reason: deleteReason },
+    });
     await activityTracker.trackUserChange(organizationId, userId, req.user?.userId || '', req.user?.email || '', 'deleted', { userEmail: userToDelete.email, googleAction: googleWorkspaceId ? googleAction : null });
 
     logger.info('User soft deleted successfully', {
@@ -3212,7 +3209,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
 
     // AUDIT TRAIL: activityTracker above writes to security_events (not in the
     // unified view). Also record the access-affecting status change in
-    // `audit_logs_unified` via the hash-chained security_audit_logs path.
+    // core's hash-chained `audit_logs`.
     await securityAudit.log({
       action: status === 'suspended' ? AuditActions.ACCOUNT_SUSPEND : AuditActions.ACCOUNT_UNSUSPEND,
       actionCategory: 'admin',
@@ -3440,27 +3437,20 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
     }
     forgetRequestAccess(userId);
 
-    // Log the user restoration
-    await db.query(
-      `SELECT log_activity(
-        $1::uuid,
-        $2::varchar,
-        $3::uuid,
-        $4::uuid,
-        $5::varchar,
-        $6::varchar,
-        $7::text
-      )`,
-      [
-        organizationId,
-        'user_restored',
-        userId,
-        req.user?.userId,
-        'user',
-        userId,
-        `User ${user.email} was restored after ${daysSinceDeleted} days`
-      ]
-    );
+    await securityAudit.log({
+      action: 'person.restore',
+      actionCategory: 'admin',
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip || undefined,
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: user.email,
+      organizationId,
+      requestId: auditRequestId(req),
+      outcome: 'success',
+      changesAfter: { days_since_deleted: daysSinceDeleted },
+    });
 
     logger.info('User restored successfully', {
       userId: user.id,
@@ -4467,28 +4457,24 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
     }
 
     // Log the action
-    await db.query(`
-      INSERT INTO activity_logs (
-        organization_id,
-        actor_id,
-        action,
-        resource_type,
-        resource_id,
-        description,
-        metadata
-      ) VALUES ($1, $2, 'data_transfer.create', 'user', $3, $4, $5)
-    `, [
+    await securityAudit.log({
+      action: 'data_transfer.create',
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip || undefined,
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: `Data transfer initiated from ${sourceUser.email} to ${targetEmail}`,
       organizationId,
-      req.user?.userId,
-      userId,
-      `Data transfer initiated from ${sourceUser.email} to ${targetEmail}`,
-      JSON.stringify({
+      requestId: auditRequestId(req),
+      outcome: 'success',
+      changesAfter: {
         sourceEmail: sourceUser.email,
         targetEmail,
         applications,
         transferId: transferResult.transferId
-      })
-    ]);
+      },
+    });
 
     res.json({
       success: true,
@@ -4621,29 +4607,25 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
     }
     const directReports = { length: totalReports };
 
-    await db.query(`
-      INSERT INTO activity_logs (
-        organization_id,
-        actor_id,
-        action,
-        resource_type,
-        resource_id,
-        description,
-        metadata
-      ) VALUES ($1, $2, 'person.direct_reports.reassign', 'user', $3, $4, $5)
-    `, [
+    await securityAudit.log({
+      action: 'person.direct_reports.reassign',
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip || undefined,
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: `Reassigned ${reassignedCount} direct reports`,
       organizationId,
-      req.user?.userId,
-      userId,
-      `Reassigned ${reassignedCount} direct reports`,
-      JSON.stringify({
+      requestId: auditRequestId(req),
+      outcome: 'success',
+      changesAfter: {
         mode,
         targetManagerId: mode === 'all_to_one' ? targetManagerId : null,
         totalReports: directReports.length,
         reassignedCount,
         results
-      })
-    ]);
+      },
+    });
 
     res.json({
       success: true,
@@ -4910,22 +4892,18 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
     }
 
     // Log the action
-    await db.query(`
-      INSERT INTO activity_logs (
-        organization_id,
-        actor_id,
-        action,
-        resource_type,
-        resource_id,
-        description,
-        metadata
-      ) VALUES ($1, $2, 'settings.email.update', 'user', $3, $4, $5)
-    `, [
+    await securityAudit.log({
+      action: 'settings.email.update',
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorIp: req.ip || undefined,
+      targetType: 'person',
+      targetId: userId,
+      targetIdentifier: `Updated email settings for ${user.email}`,
       organizationId,
-      req.user?.userId,
-      userId,
-      `Updated email settings for ${user.email}`,
-      JSON.stringify({
+      requestId: auditRequestId(req),
+      outcome: 'success',
+      changesAfter: {
         forwarding: forwarding ? {
           enabled: forwarding.enabled,
           forwardTo: forwarding.forwardTo
@@ -4937,8 +4915,8 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
         delegatesAdded: addDelegates?.length || 0,
         delegatesRemoved: removeDelegates?.length || 0,
         results
-      })
-    ]);
+      },
+    });
 
     res.json({
       success: true,

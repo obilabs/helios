@@ -10,6 +10,7 @@
 import { randomUUID } from 'crypto';
 import type { Request } from 'express';
 import { securityAudit, type AuditAction, type Outcome } from '../services/security-audit.service.js';
+import { auditActorOf } from './audit-actor.js';
 
 /** What the admin is told when the request row could not be written. */
 export const AUDIT_REFUSAL =
@@ -53,10 +54,13 @@ export function auditRequestId(req: Request): string {
 }
 
 export async function beginAudit(req: Request, change: AuditedChange): Promise<OpenAudit | null> {
+  const actor = auditActorOf(req);
   const entry = {
     organizationId: req.user?.organizationId as string,
-    actorId: req.user?.userId,
-    actorEmail: req.user?.email || 'unknown',
+    actorType: actor.actorType,
+    actorId: actor.actorId,
+    actorEmail: actor.actorEmail,
+    context: actor.context,
     actorIp: req.ip || undefined,
     actorUserAgent: req.get('User-Agent') || undefined,
     targetType: change.targetType,

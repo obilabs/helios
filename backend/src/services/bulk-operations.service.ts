@@ -1,5 +1,6 @@
 import { checkTarget } from '../lib/account-guard.js';
 import { db } from '../database/connection.js';
+import { securityAudit } from './security-audit.service.js';
 import { addGroupMember, removeGroupMember } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
@@ -84,7 +85,7 @@ export class BulkOperationsService {
       const operation = this.mapDatabaseRow(result.rows[0]);
 
       // Add audit log entry
-      await this.addAuditLog(operation.id, 'created', { itemCount: items.length }, createdBy);
+      await this.addAuditLog(organizationId, operation.id, 'create', { operation_type: operationType, item_count: items.length }, createdBy);
 
       logger.info('Bulk operation created', {
         id: operation.id,
@@ -157,7 +158,7 @@ export class BulkOperationsService {
         startedAt: new Date(),
       });
 
-      await this.addAuditLog(bulkOperationId, 'started', {}, operation.createdBy || null);
+      await this.addAuditLog(operation.organizationId, bulkOperationId, 'start', { operation_type: operation.operationType }, operation.createdBy || null);
 
       const items = operation.inputData?.items || [];
       const results: any[] = [];
@@ -229,9 +230,10 @@ export class BulkOperationsService {
       });
 
       await this.addAuditLog(
+        operation.organizationId,
         bulkOperationId,
-        'completed',
-        { successCount, failureCount },
+        'complete',
+        { operation_type: operation.operationType, success_count: successCount, failure_count: failureCount },
         operation.createdBy || null
       );
 
@@ -611,7 +613,7 @@ export class BulkOperationsService {
       actorId: actor,
       source: googleGroup ? 'synced' : 'assigned',
       role: googleGroup ? role : null,
-      context: { actorType: actor ? 'user' : 'system', reason: 'bulk operation' },
+      context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
     });
 
     logger.info('Group membership added', { userId: user.id, groupId: group.id });
@@ -653,7 +655,7 @@ export class BulkOperationsService {
       groupId: group.id,
       personId: user.id,
       actorId: actor,
-      context: { actorType: actor ? 'user' : 'system', reason: 'bulk operation' },
+      context: { actorType: actor ? 'account' : 'system', reason: 'bulk operation' },
     });
 
     logger.info('Group membership removed', { userId: user.id, groupId: group.id });
@@ -738,18 +740,26 @@ export class BulkOperationsService {
   }
 
   /**
-   * Add audit log entry
+   * Record a step of a bulk operation in the audit log ("bulk_operation.<verb>").
    */
   private async addAuditLog(
+    organizationId: string,
     bulkOperationId: string,
-    action: string,
-    details: any,
+    verb: 'create' | 'start' | 'complete',
+    details: Record<string, unknown>,
     performedBy: string | null
   ): Promise<void> {
-    await db.query(`
-      INSERT INTO bulk_operation_audit (bulk_operation_id, action, details, performed_by)
-      VALUES ($1, $2, $3, $4)
-    `, [bulkOperationId, action, JSON.stringify(details), performedBy]);
+    await securityAudit.log({
+      action: `bulk_operation.${verb}`,
+      actionCategory: 'data',
+      actorType: performedBy ? 'account' : 'system',
+      actorId: performedBy || undefined,
+      targetType: 'bulk_operation',
+      targetId: bulkOperationId,
+      organizationId,
+      outcome: 'success',
+      changesAfter: details,
+    });
   }
 
   /**

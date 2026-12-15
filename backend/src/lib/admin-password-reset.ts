@@ -9,6 +9,7 @@
  * same transaction when its password changes; endSessions afterwards also
  * closes any open socket of this process.
  */
+import { securityAudit } from '../services/security-audit.service.js';
 import bcrypt from 'bcryptjs';
 import type { PoolClient } from 'pg';
 import { pinnedProviderKey, setPasswordHash } from './accounts.js';
@@ -73,13 +74,18 @@ export async function resetAdminPassword(
   await client.query('BEGIN');
   try {
     await setPasswordHash(admin.id, hash, client);
-    await client.query(
-      `INSERT INTO security_audit_logs (
-         actor_type, action, action_category, target_type, target_id, target_identifier,
-         organization_id, outcome
-       ) VALUES ('system', 'auth.password.reset.operator', 'auth', 'user', $1, $2, $3, 'success')`,
-      [admin.id, admin.email, admin.organization_id]
-    );
+    // Written on the same client: the password and its audit row commit together.
+    await securityAudit.logOn(client, {
+      actorType: 'system',
+      action: 'auth.password.reset.operator',
+      actionCategory: 'auth',
+      targetType: 'account',
+      targetId: admin.id,
+      targetIdentifier: admin.email,
+      organizationId: admin.organization_id,
+      outcome: 'success',
+      context: { caller: 'operator' },
+    });
     await client.query('COMMIT');
   } catch (error: any) {
     await client.query('ROLLBACK');

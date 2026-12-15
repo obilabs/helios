@@ -12,6 +12,7 @@
  *   Result: Graph's response + audit log + DB sync
  */
 
+import { openProxyAudit, type ProxyAudit } from '../lib/proxy-audit.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../database/connection.js';
 import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, peopleByMicrosoftId, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
@@ -25,7 +26,6 @@ import { encryptionService } from '../services/encryption.service.js';
 // See testing/graph-replay.ts.
 import { graphHttp } from '../testing/graph-replay.js';
 import { errorKind } from '../utils/log-safe.js';
-import { redactSensitiveData } from '../lib/audit-redaction.js';
 import { hasPermission } from '../utils/apiKey.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
@@ -43,19 +43,6 @@ interface ProxyRequest {
   headers: any;
 }
 
-interface Actor {
-  type: 'user' | 'service' | 'vendor';
-  id: string;
-  name: string;
-  email: string;
-  vendorName?: string;
-  serviceName?: string;
-  serviceOwner?: string;
-  apiKeyId?: string;
-  technicianName?: string;
-  technicianEmail?: string;
-  ticketReference?: string;
-}
 
 interface MicrosoftCredentials {
   tenantId: string;
@@ -118,14 +105,10 @@ function graphApiPathOf(req: Request): string {
  * the handler and for one the administrator gate refuses, so both are recorded
  * with the same fields.
  */
-function openAuditEntry(req: Request): Promise<string> {
-  return createAuditLogEntry({
-    organizationId: req.user?.organizationId,
-    actor: extractActor(req),
-    method: req.method,
+function openAuditEntry(req: Request): Promise<ProxyAudit> {
+  return openProxyAudit(req, {
+    api: 'microsoft_graph',
     path: graphApiPathOf(req),
-    body: req.body,
-    query: req.query
   });
 }
 
@@ -139,8 +122,8 @@ function openAuditEntry(req: Request): Promise<string> {
 const requireAdministrator = requireProxyAdmin({
   source: 'microsoft-proxy',
   recordRefusal: async (req, reason) => {
-    const auditLogId = await openAuditEntry(req);
-    await updateAuditLogEntry(auditLogId, {
+    const audit = await openAuditEntry(req);
+    await audit.done({
       status: 'failure',
       statusCode: 403,
       error: `access-denied: ${reason}`,
@@ -245,7 +228,7 @@ const requireAdministrator = requireProxyAdmin({
  */
 microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
   const startTime = Date.now();
-  let auditLogId: string | null = null;
+  let audit: ProxyAudit | null = null;
 
   try {
     // 1. EXTRACT GRAPH API PATH
@@ -258,13 +241,13 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     });
 
     // 2-3. CREATE AUDIT LOG ENTRY (START), with the actor.
-    auditLogId = await openAuditEntry(req);
+    audit = await openAuditEntry(req);
 
     // 4. GET MICROSOFT CREDENTIALS
     const msCreds = await getMicrosoftCredentials(req.user?.organizationId);
 
     if (!msCreds) {
-      await updateAuditLogEntry(auditLogId, {
+      await audit.done({
         status: 'failure',
         statusCode: 400,
         error: 'Microsoft 365 not configured',
@@ -284,7 +267,7 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     // A system group (mail forwarding): its members are Helios's to change.
     const groupKey = proxiedGroupKey('microsoft', req.method, graphApiPath);
     if (groupKey && await isSystemProviderGroup(req.user?.organizationId, 'microsoft_365', groupKey)) {
-      await updateAuditLogEntry(auditLogId, {
+      await audit.done({
         status: 'failure',
         statusCode: 409,
         error: 'system-group',
@@ -295,7 +278,7 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     const rawQuery = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
     const refusedShape = proxyRefusedShape('microsoft', req.method, graphApiPath + rawQuery, req.body);
     if (refusedShape) {
-      await updateAuditLogEntry(auditLogId, {
+      await audit.done({
         status: 'failure',
         statusCode: 400,
         error: `refused-shape: ${refusedShape}`,
@@ -308,7 +291,7 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
       const actor = await proxyActor(req.user, req.apiKey?.id);
       const decision = await checkProxyTargets(actor, req.user?.organizationId, [pathTarget]);
       if (!decision.ok) {
-        await updateAuditLogEntry(auditLogId, {
+        await audit.done({
           status: 'failure',
           statusCode: 403,
           error: `target-denied: ${decision.code}`,
@@ -339,7 +322,7 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     });
 
     // 7. UPDATE AUDIT LOG (SUCCESS)
-    await updateAuditLogEntry(auditLogId, {
+    await audit.done({
       status: 'success',
       statusCode: graphResponse.status,
       responseBody: graphResponse.data,
@@ -357,8 +340,8 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
     });
 
     // Update audit log with error
-    if (auditLogId) {
-      await updateAuditLogEntry(auditLogId, {
+    if (audit) {
+      await audit.done({
         status: 'failure',
         statusCode: error.response?.status || 500,
         error: error.message,
@@ -382,43 +365,6 @@ microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requ
 
 // ===== HELPER FUNCTIONS =====
 
-/**
- * Extract actor information from request
- */
-function extractActor(req: Request): Actor {
-  const user = req.user as any;
-
-  // Service API Key
-  if (user?.keyType === 'service') {
-    return {
-      type: 'service',
-      id: user.apiKeyId || 'unknown',
-      name: user.apiKeyName || 'Unknown Service',
-      email: user.serviceEmail || 'service',
-      serviceName: user.serviceName,
-      serviceOwner: user.serviceOwner
-    };
-  }
-
-  // Vendor API Key
-  if (user?.keyType === 'vendor') {
-    return {
-      type: 'vendor',
-      id: user.apiKeyId || 'unknown',
-      name: req.headers['x-actor-name'] as string || 'Unknown',
-      email: req.headers['x-actor-email'] as string || 'unknown',
-      vendorName: user.vendorName
-    };
-  }
-
-  // Regular User
-  return {
-    type: 'user',
-    id: user?.userId || 'unknown',
-    name: `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || req.user?.email || 'Unknown User',
-    email: req.user?.email || 'unknown'
-  };
-}
 
 /**
  * Get Microsoft 365 credentials for organization
@@ -563,123 +509,6 @@ async function proxyToMicrosoftGraph(
       data: error.response?.data
     };
   }
-}
-
-/**
- * Create audit log entry for proxy request
- */
-async function createAuditLogEntry(params: {
-  organizationId?: string;
-  actor: Actor;
-  method: string;
-  path: string;
-  body: any;
-  query: any;
-}): Promise<string> {
-  let userId = null;
-  let actorId = null;
-  let actorType: 'internal' | 'service' | 'vendor' = 'internal';
-
-  if (params.actor.type === 'user') {
-    userId = params.actor.id;
-    actorId = params.actor.id;
-    actorType = 'internal';
-  } else if (params.actor.type === 'service') {
-    actorType = 'service';
-  } else if (params.actor.type === 'vendor') {
-    actorType = 'vendor';
-  }
-
-  const result = await db.query(`
-    INSERT INTO activity_logs (
-      organization_id,
-      user_id,
-      actor_id,
-      action,
-      resource_type,
-      resource_id,
-      description,
-      metadata,
-      ip_address,
-      user_agent,
-      actor_type,
-      api_key_id,
-      api_key_name,
-      vendor_name,
-      vendor_technician_name,
-      vendor_technician_email,
-      ticket_reference,
-      service_name,
-      service_owner,
-      result,
-      created_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
-    RETURNING id
-  `, [
-    params.organizationId,
-    userId,
-    actorId,
-    `microsoft_graph.${params.method.toLowerCase()}`,
-    'microsoft_graph',
-    params.path,
-    `${params.method} ${params.path} via ${params.actor.type} (${params.actor.name})`,
-    JSON.stringify({
-      method: params.method,
-      path: params.path,
-      // Stored copies pass through the shared redaction: a password sent to Google is never kept.
-      body: redactSensitiveData(params.body),
-      query: redactSensitiveData(params.query),
-      status: 'in_progress'
-    }),
-    null, // IP address
-    null, // User agent
-    actorType,
-    params.actor.apiKeyId || null,
-    params.actor.name || null,
-    params.actor.vendorName || null,
-    params.actor.technicianName || null,
-    params.actor.technicianEmail || null,
-    params.actor.ticketReference || null,
-    params.actor.serviceName || null,
-    params.actor.serviceOwner || null,
-    'success' // Default to success, will be updated on completion
-  ]);
-
-  return result.rows[0].id;
-}
-
-/**
- * Update audit log entry with results
- */
-async function updateAuditLogEntry(
-  auditLogId: string,
-  update: {
-    status: 'success' | 'failure';
-    statusCode: number;
-    responseBody?: any;
-    error?: string;
-    duration: number;
-  }
-): Promise<void> {
-  await db.query(`
-    UPDATE activity_logs
-    SET
-      metadata = metadata || $1::jsonb,
-      result = $3,
-      created_at = created_at
-    WHERE id = $2
-  `, [
-    JSON.stringify({
-      status: update.status,
-      statusCode: update.statusCode,
-      responseBody: update.responseBody ? JSON.stringify(redactSensitiveData(update.responseBody)).substring(0, 5000) : null,
-      error: redactSensitiveData(update.error),
-      durationMs: update.duration,
-      completedAt: new Date().toISOString()
-    }),
-    auditLogId,
-    update.status
-  ]);
 }
 
 /**

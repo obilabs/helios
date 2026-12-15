@@ -643,7 +643,7 @@ app.all('/api/auth/*', (req, res) => runAuthHandler(req, res));
 // =============================================================================
 // Audit Middleware - Automatic API Request Logging
 // =============================================================================
-// Logs all mutating API requests (POST, PUT, PATCH, DELETE) to security_audit_logs.
+// Logs all mutating API requests (POST, PUT, PATCH, DELETE) to core's audit_logs.
 // This provides API-level audit coverage with the signed-in actor.
 // Combined with database triggers, this gives comprehensive audit trail:
 // - Middleware: WHO did WHAT via API (with full request context)

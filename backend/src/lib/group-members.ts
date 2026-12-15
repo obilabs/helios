@@ -22,6 +22,7 @@
  */
 import type { Request } from 'express';
 import { auditRequestId } from './audited-change.js';
+import { auditActorOf } from './audit-actor.js';
 import { db } from '../database/connection.js';
 
 export type MembershipSource = 'assigned' | 'dynamic' | 'synced';
@@ -33,9 +34,15 @@ export interface GroupChangeContext {
   requestId?: string;
   actorIp?: string;
   actorUserAgent?: string;
-  /** 'user' for a session, 'system' for a sync or schedule, 'service' for an API key. */
-  actorType?: 'user' | 'system' | 'service';
-  /** Shown as the actor when there is no account (an API key's name). */
+  /**
+   * Core's actor type: 'account' for a session (the account is the function's
+   * actor argument), 'system' for a sync or schedule, 'api_key' or 'provider'
+   * for a key (actorId is the key).
+   */
+  actorType?: 'account' | 'system' | 'api_key' | 'provider';
+  /** The key, for an api_key or provider actor. */
+  actorId?: string;
+  /** A provider's reported person. */
   actorEmail?: string;
   category?: 'admin' | 'sync';
   reason?: string;
@@ -47,6 +54,7 @@ function contextJson(ctx: GroupChangeContext = {}): string {
   if (ctx.actorIp) out['actor_ip'] = ctx.actorIp;
   if (ctx.actorUserAgent) out['actor_user_agent'] = ctx.actorUserAgent;
   if (ctx.actorType) out['actor_type'] = ctx.actorType;
+  if (ctx.actorId) out['actor_id'] = ctx.actorId;
   if (ctx.actorEmail) out['actor_email'] = ctx.actorEmail;
   if (ctx.category) out['category'] = ctx.category;
   if (ctx.reason) out['reason'] = ctx.reason;
@@ -59,14 +67,19 @@ export function requestContext(req: Request): GroupChangeContext {
     requestId: auditRequestId(req),
     actorIp: req.ip || undefined,
     actorUserAgent: req.get?.('User-Agent') || undefined,
-    actorType: req.user ? 'user' : (req as any).apiKey ? 'service' : 'system',
-    actorEmail: req.user?.email || (req as any).apiKey?.name,
+    ...(() => {
+      const actor = auditActorOf(req);
+      return actor.actorType === 'account'
+        ? { actorType: 'account' as const, actorEmail: actor.actorEmail }
+        : { actorType: actor.actorType, actorId: actor.actorId, actorEmail: actor.actorEmail };
+    })(),
   };
 }
 
-/** The actor's account id for the audit row (a session), or null. */
+/** The actor's account id (a session), or null: a key is never an account. */
 export function requestActor(req: Request): string | null {
-  return (req.user?.userId as string | undefined) ?? null;
+  const actor = auditActorOf(req);
+  return actor.actorType === 'account' ? actor.actorId ?? null : null;
 }
 
 /** Add a person to a group. True when a membership was made. */

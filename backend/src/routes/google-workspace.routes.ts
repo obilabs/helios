@@ -22,13 +22,12 @@ const router = Router();
 /**
  * AUDIT TRAIL: every mutating directory operation in this router (create/update
  * user, group create/update, group membership changes, and credential setup)
- * must land in the compliance audit trail (`audit_logs_unified`, which UNIONs
- * `activity_logs` + `security_audit_logs`). Historically these Google-side
+ * must land in the compliance audit trail (core's `audit_logs`). Historically these Google-side
  * mutations wrote nothing of their own, so only the generic app-wide
  * auditMiddleware row (low-detail, wrong target_type) recorded them.
  *
  * `securityAudit.log()` writes a semantic, hash-chained row to
- * `security_audit_logs` and swallows its own errors, so a logging failure can
+ * `audit_logs` and swallows its own errors, so a logging failure can
  * never break the mutation it records. Derive the actor from the authenticated
  * session (this whole router is behind `authenticateToken`).
  */
