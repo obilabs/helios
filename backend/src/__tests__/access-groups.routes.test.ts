@@ -1,6 +1,8 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import request from 'supertest';
 import express, { Express } from 'express';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 
 // Mock database
 const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();

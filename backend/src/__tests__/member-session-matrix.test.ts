@@ -1,12 +1,19 @@
 /**
- * Every route, called as a member.
+ * Every route, called as a member, a reader and a technician.
  *
  * A member holds only what everyone holds (ai:write, lib/roles.ts). Every
  * route of every router mounted in index.ts is called with a member's
- * session and must answer 403 or 404, unless it is listed below with the
- * reason a member may use it (their own profile, preferences, tasks and so
- * on). The routes are found in the route files, not listed by hand, so a new
- * route is covered the day it is added.
+ * session and must answer 403, unless it is listed below with the reason a
+ * member may use it (their own profile, preferences, tasks and so on). A 404
+ * does not count as refused: feature flags are all on here, so a router
+ * behind a flag reaches its guard. The routes are found in the route files,
+ * not listed by hand, so a new route is covered the day it is added.
+ *
+ * A technician (lib/roles.ts) must be refused (403) every route asking a
+ * permission it does not hold, and every route that needs admin:full. The
+ * routes that change something and that a technician reaches are an
+ * explicit list (TECHNICIAN_CHANGES): a new one fails here until someone
+ * decides a technician may use it.
  *
  * A second session holds every Helios permission except admin:full. Every
  * route that needs admin:full must refuse it: a role made of permissions is
@@ -15,7 +22,7 @@
  * Services and the database are mocked; only the answer to the caller is
  * checked. The real routers, the real guard and the real session checks run.
  */
-import { jest, describe, it, expect } from '@jest/globals';
+import { jest, describe, it, expect, beforeAll } from '@jest/globals';
 import express, { Express, Router } from 'express';
 import request from 'supertest';
 import fs from 'fs';
@@ -31,6 +38,7 @@ const SESSIONS: Record<string, string[]> = {
   member: ['ai:write'],
   nearadmin: ALL_BUT_ADMIN,
   reader: [...builtInRole('reader')!.permissions, 'ai:write'],
+  technician: [...builtInRole('technician')!.permissions],
 };
 
 type QueryResult = { rows: any[]; rowCount?: number };
@@ -96,12 +104,12 @@ const MEMBER_ROUTERS: Record<string, string> = {
 
 /** Single routes a member may use, with the reason. Key: "<file> <METHOD> <path>". */
 const MEMBER_ROUTES: Record<string, string> = {
-  'ai.routes.ts POST /chat': 'The assistant is for everyone (ai:write).',
+  'ai.routes.ts POST /chat': 'The assistant is for everyone (ai:write); its data tools are offered and run only for the caller\'s own reads (DATA_TOOL_PERMISSIONS).',
   'ai.routes.ts GET /status': 'The assistant is for everyone (ai:write).',
-  'mcp.routes.ts GET /info': 'The assistant\'s tools; each tool checks the caller (ai:write).',
-  'mcp.routes.ts GET /tools': 'The assistant\'s tools; each tool checks the caller (ai:write).',
-  'mcp.routes.ts GET /resources': 'The assistant\'s tools; each tool checks the caller (ai:write).',
-  'mcp.routes.ts GET /resources/:uri(*)': 'The assistant\'s tools; each tool checks the caller (ai:write).',
+  'mcp.routes.ts GET /info': 'The assistant\'s tools; resources are read through the API as the caller (ai:write).',
+  'mcp.routes.ts GET /tools': 'The assistant\'s tools; resources are read through the API as the caller (ai:write).',
+  'mcp.routes.ts GET /resources': 'The assistant\'s tools; resources are read through the API as the caller (ai:write).',
+  'mcp.routes.ts GET /resources/:uri(*)': 'The assistant\'s tools; resources are read through the API as the caller (ai:write).',
   'custom-fields.routes.ts GET /definitions': 'Field definitions, so the profile page can show the fields.',
   'custom-fields.routes.ts GET /definitions/category/:category': 'Field definitions, so the profile page can show the fields.',
   'custom-fields.routes.ts GET /user/:userId': 'Own values; anyone else\'s needs people:read (checked in the handler).',
@@ -131,6 +139,46 @@ const MEMBER_ROUTES: Record<string, string> = {
   'training.routes.ts POST /progress/:contentId/acknowledge': 'The caller\'s own acknowledgement.',
   'training.routes.ts POST /progress/:contentId/submit-quiz': 'The caller\'s own quiz.',
   'training.routes.ts GET /users/:userId/summary': 'Own; anyone else\'s needs training:read (handler).',
+};
+
+/**
+ * The routes that change something and that a technician reaches, with what
+ * they change. Profile edits, group membership and lifecycle requests and
+ * tasks; each per-person route also applies the target rule
+ * (lib/account-guard.ts), so never on an administrator or owner.
+ */
+const TECHNICIAN_CHANGES: Record<string, string> = {
+  'access-groups.routes.ts POST /': 'Creates a group (groups:write).',
+  'access-groups.routes.ts PUT /:id': 'Changes a group\'s details (groups:write).',
+  'access-groups.routes.ts POST /:id/members': 'Adds a member; the target rule applies to the member.',
+  'access-groups.routes.ts POST /:id/rules': 'A dynamic group\'s rules (groups:write).',
+  'access-groups.routes.ts PUT /:id/rules/:ruleId': 'A dynamic group\'s rules (groups:write).',
+  'access-groups.routes.ts POST /:id/evaluate': 'Previews a dynamic group\'s rules (groups:write).',
+  'access-groups.routes.ts POST /:id/apply-rules': 'Applies a dynamic group\'s rules (groups:write).',
+  'access-groups.routes.ts PUT /:id/membership-type': 'Static or dynamic membership (groups:write).',
+  'ai.routes.ts POST /chat': 'The assistant; data tools only for the caller\'s own reads.',
+  'external-sharing.routes.ts POST /export': 'A download of a report the caller may read (security:read); changes nothing.',
+  'google-workspace.routes.ts POST /groups': 'Creates a Google Workspace group (groups:write).',
+  'google-workspace.routes.ts PATCH /groups/:groupId': 'Changes a Google Workspace group\'s details (groups:write).',
+  'google-workspace.routes.ts POST /groups/:groupId/members': 'Adds a member; the target rule applies to the member.',
+  'google-workspace.routes.ts DELETE /groups/:groupId/members/:memberEmail': 'Removes a member; the target rule applies to the member.',
+  'group-scenarios.routes.ts POST /': 'Group scenarios (groups:write).',
+  'group-scenarios.routes.ts PATCH /:key': 'Group scenarios (groups:write).',
+  'group-scenarios.routes.ts DELETE /:key': 'Group scenarios (groups:write).',
+  'group-scenarios.routes.ts POST /:key/groups': 'Group scenarios (groups:write).',
+  'lifecycle.routes.ts POST /requests': 'Raises an onboarding or offboarding request; an administrator approves it.',
+  'microsoft.routes.ts POST /groups': 'Creates a Microsoft 365 group (groups:write).',
+  'microsoft.routes.ts PATCH /groups/:id': 'Changes a Microsoft 365 group\'s details (groups:write).',
+  'microsoft.routes.ts POST /groups/:id/members': 'Adds a member; the target rule applies to the member.',
+  'microsoft.routes.ts DELETE /groups/:id/members/:userId': 'Removes a member; the target rule applies to the member.',
+  'org-chart.routes.ts PUT /users/:userId/manager': 'A person\'s manager; the target rule applies (guardTarget).',
+  'organization.routes.ts PUT /users/:userId': 'Profile fields; the target rule applies, and active status, unblocking, linked accounts and purpose need more (handler).',
+  'organization.routes.ts POST /users/:userId/reassign-reports': 'Moves reports to a new manager; the target rule applies to each report.',
+  'organization.routes.ts POST /field-drift/:id/resolve': 'Keeps Helios\'s or Google\'s value of a profile field; the target rule applies to the person.',
+  'signature-assignments.routes.ts POST /preview': 'Renders a preview (signatures:read); changes nothing.',
+  'signatures.routes.ts POST /templates/preview': 'Renders a preview (signatures:read); changes nothing.',
+  'workspaces.routes.ts POST /': 'Creates a workspace group (groups:write).',
+  'workspaces.routes.ts POST /:id/members': 'Adds a member; the target rule applies to the member.',
 };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -185,6 +233,25 @@ const app = (file: string) => {
 const call = (a: Express, c: RouteCase, session: string) =>
   (request(a) as any)[c.method](`/r${fill(c.path)}`).set('Cookie', `session=${session}`).send({});
 
+const { featureFlagsService } = await import('../services/feature-flags.service.js');
+jest.spyOn(featureFlagsService, 'isEnabled').mockResolvedValue(true);
+
+const TECHNICIAN = new Set(SESSIONS['technician']);
+const isChange = (c: RouteCase) => c.method !== 'get';
+const technicianRefused = all.filter((c) => {
+  const asked = permissionsAsked(c);
+  return asked.length > 0 && asked.some((p) => !TECHNICIAN.has(p));
+});
+const technicianChanges = all.filter((c) => {
+  const asked = permissionsAsked(c);
+  return isChange(c) && asked.length > 0 && asked.every((p) => TECHNICIAN.has(p));
+});
+
+// Load every router once before the first case, so no single case pays for the imports.
+beforeAll(async () => {
+  for (const file of new Set(all.map((c) => c.file))) await app(file);
+}, 300_000);
+
 describe('a member session', () => {
   it('finds the routers and routes', () => {
     expect(mounted.length).toBeGreaterThan(40);
@@ -199,9 +266,9 @@ describe('a member session', () => {
   });
 
   for (const c of checked) {
-    it(`${key(c)}: refused (403 or 404)`, async () => {
+    it(`${key(c)}: refused (403)`, async () => {
       const res = await call(await app(c.file), c, 'member');
-      expect([403, 404]).toContain(res.status);
+      expect(res.status).toBe(403);
     });
   }
 });
@@ -221,9 +288,9 @@ describe('a reader session (the reads, nothing else)', () => {
   });
 
   for (const c of beyondReader) {
-    it(`${key(c)}: refused without ${permissionsAsked(c).filter((p) => !READER.has(p)).join(', ')} (403, or 404 when the feature is off)`, async () => {
+    it(`${key(c)}: refused without ${permissionsAsked(c).filter((p) => !READER.has(p)).join(', ')} (403)`, async () => {
       const res = await call(await app(c.file), c, 'reader');
-      expect([403, 404]).toContain(res.status);
+      expect(res.status).toBe(403);
     });
   }
 
@@ -232,4 +299,29 @@ describe('a reader session (the reads, nothing else)', () => {
     const res = await call(await app(deploy.file), deploy, 'reader');
     expect(res.status).toBe(403);
   });
+});
+
+describe('a technician session', () => {
+  it('holds no admin:full, accounts:write, passwords:write or offboarding', () => {
+    for (const p of ['admin:full', 'accounts:write', 'passwords:write', 'people:offboard', 'roles:write', 'settings:write']) {
+      expect([p, TECHNICIAN.has(p)]).toEqual([p, false]);
+    }
+  });
+
+  it('changes only through the routes listed in TECHNICIAN_CHANGES', () => {
+    const reached = technicianChanges.map(key).sort();
+    expect(reached.filter((k) => !TECHNICIAN_CHANGES[k])).toEqual([]);
+    expect(Object.keys(TECHNICIAN_CHANGES).filter((k) => !reached.includes(k))).toEqual([]);
+  });
+
+  it('is refused every route that needs admin:full', () => {
+    expect(adminOnly.every((c) => technicianRefused.includes(c))).toBe(true);
+  });
+
+  for (const c of technicianRefused) {
+    it(`${key(c)}: refused without ${permissionsAsked(c).filter((p) => !TECHNICIAN.has(p)).join(', ')} (403)`, async () => {
+      const res = await call(await app(c.file), c, 'technician');
+      expect(res.status).toBe(403);
+    });
+  }
 });

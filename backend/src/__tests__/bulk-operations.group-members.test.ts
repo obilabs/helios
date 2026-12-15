@@ -25,7 +25,7 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
 }));
 
 const { bulkOperationsService } = await import('../services/bulk-operations.service.js');
-const run = (type: string, item: any) => (bulkOperationsService as any).processItem(type, item, 'org-1');
+const run = (type: string, item: any) => (bulkOperationsService as any).processItem(type, item, 'org-1', 'admin-1');
 const sqlCalls = () => query.mock.calls.map(([text]) => String(text));
 const wrote = (sql: string) => sqlCalls().some((text) => text.includes(sql));
 
