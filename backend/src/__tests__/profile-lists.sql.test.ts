@@ -24,7 +24,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
   requireAuth: (req: any, _res: any, next: any) => { req.user = { userId: 'u1', organizationId: 'org-1', role: 'user' }; next(); },
   requireEmployee: (_req: any, _res: any, next: any) => next(),
 }));
-jest.unstable_mockModule('../services/media-upload.service.js', () => ({ mediaUploadService: {}, MediaType: {} }));
+jest.unstable_mockModule('../services/media-upload.service.js', () => ({ mediaUploadService: {}, MediaType: {}, refreshProfileCompleteness: jest.fn() }));
 jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { track: jest.fn() } }));
 
 const { default: meRoutes } = await import('../routes/me.routes.js');
