@@ -8,6 +8,7 @@ import request from 'supertest';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 // ---- mocks for the route test (registered before dynamic imports) ----
 type QueryResult = { rows: any[]; rowCount?: number };
@@ -16,6 +17,8 @@ const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryRes
 let transactions = 0;
 let inTransaction = false;
 const statementsInTransaction: string[] = [];
+// The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({
   // The real inTransaction runs the work on one connection; here the work just runs.
   db: {
@@ -169,6 +172,8 @@ describe('POST /organization/setup requires the setup token', () => {
         return { rows: [{ id: 'org-1', name: 'Acme', domain: 'acme.test' }] };
       }
       if (text.includes('INSERT INTO people')) return { rows: [{ id: 'user-1' }], rowCount: 1 };
+      // Setup syncs the built-in roles (lib/role-store.ts) before the owner grant.
+      if (text.includes('SELECT id FROM roles WHERE organization_id')) return { rows: [{ id: 'role-1' }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     });
     app = express();

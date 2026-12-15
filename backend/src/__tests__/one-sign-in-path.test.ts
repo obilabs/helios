@@ -22,7 +22,7 @@ const getSession = jest.fn<(...args: any[]) => Promise<any>>();
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[] }>>(async (_text, params) => ({
   rows: [{
     account_status: 'active', person_deleted_at: null, must_change_password: false,
-    is_admin: params?.[0] === 'u-admin', is_contact: false,
+    permissions: (params?.[0] === 'u-admin') ? ['admin:full'] : ['ai:write'], is_owner: false, is_contact: false,
   }],
 }));
 
@@ -38,7 +38,7 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 const SECRET = 'one-sign-in-path-test-secret-0123456789abcdef';
 process.env['JWT_SECRET'] = SECRET;
 
-const { authenticateToken, requireAuth, requireAdmin, requireEmployee, optionalAuth } = await import('../middleware/auth.js');
+const { authenticateToken, requireAuth, requireEmployee, optionalAuth } = await import('../middleware/auth.js');
 const { requirePermission } = await import('../middleware/require-permission.js');
 const { authenticateSocketHandshake } = await import('../middleware/socket-auth.js');
 const { default: authRouter } = await import('../routes/auth.routes.js');
@@ -67,7 +67,6 @@ describe('a bearer access token opens nothing', () => {
   const guarded: Array<[string, express.RequestHandler[]]> = [
     ['authenticateToken', [authenticateToken]],
     ['requireAuth', [requireAuth]],
-    ['requireAdmin', [requireAdmin]],
     ['authenticateToken + requireEmployee', [authenticateToken, requireEmployee]],
     ["requirePermission('admin:full')", [requirePermission('admin:full')]],
   ];

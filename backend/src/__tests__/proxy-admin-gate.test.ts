@@ -51,6 +51,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
       role: sessionRole,
       organizationId: 'org-1',
       isAdmin: isAdminRole(sessionRole),
+      permissions: isAdminRole(sessionRole) ? ['admin:full'] : ['ai:write'],
       isEmployee: true,
     };
     next();

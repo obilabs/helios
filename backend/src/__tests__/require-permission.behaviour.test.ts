@@ -34,7 +34,7 @@ const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryRes
     const role = id.replace(/-id$/, '');
     return { rows: [{
       account_status: 'active', person_deleted_at: null, must_change_password: false, is_contact: false,
-      is_admin: role === 'admin' || role === 'super_admin',
+      permissions: (role === 'admin' || role === 'super_admin') ? ['admin:full'] : ['ai:write'], is_owner: false,
     }] };
   }
   return { rows: [], rowCount: 0 };

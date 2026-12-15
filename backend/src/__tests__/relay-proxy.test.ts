@@ -14,11 +14,14 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 // ---- mocks (must be registered before the dynamic import) ----
 
 type QueryResult = { rows: any[] };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
+// The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: { query: mockQuery },
 }));
@@ -32,7 +35,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
     req.user = {
       userId: 'user-1',
       email: 'admin@corp.test',
-      role: 'admin',
+      role: 'admin', permissions: ['admin:full'],
       organizationId: 'org-1',
       isAdmin: true,
       isEmployee: true,

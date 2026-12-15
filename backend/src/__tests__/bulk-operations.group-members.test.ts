@@ -5,11 +5,14 @@
  * first; when Google refuses, the row fails and Helios is not changed.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 const query = jest.fn<(...args: any[]) => Promise<any>>();
 const addUserToGroup = jest.fn<(...args: any[]) => Promise<any>>();
 const removeUserFromGroup = jest.fn<(...args: any[]) => Promise<any>>();
 
+// The target rule is tested on its own (helpers/target-rule.ts).
+jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },

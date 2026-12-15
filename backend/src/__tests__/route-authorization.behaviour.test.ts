@@ -20,7 +20,7 @@ const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryRes
   String(text).includes('AS account_status')
     ? { rows: [{
         account_status: 'active', person_deleted_at: null, must_change_password: false, is_contact: false,
-        is_admin: /^(admin|super_admin)-id$/.test(String(params?.[0] ?? '')),
+        permissions: (/^(admin|super_admin)-id$/.test(String(params?.[0] ?? ''))) ? ['admin:full'] : ['ai:write'], is_owner: false,
       }] }
     : { rows: [] },
 );

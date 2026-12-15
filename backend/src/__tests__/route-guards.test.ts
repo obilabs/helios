@@ -1,6 +1,6 @@
 /**
  * Route Guards Test Suite (TASK-AUS-T04)
- * Tests for admin and employee route guards
+ * Tests for the permission guard and the employee guard
  */
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import request from 'supertest';
@@ -21,7 +21,10 @@ jest.unstable_mockModule('../database/connection.js', () => ({
 jest.unstable_mockModule('../lib/auth.js', () => ({ auth: { api: { getSession: sessionFromHeaders } } }));
 
 // The actual middleware (not mocked for these tests)
-const { requireAuth, requireAdmin, requireEmployee } = await import('../middleware/auth.js');
+const { requireAuth, requireEmployee } = await import('../middleware/auth.js');
+const { requirePermission } = await import('../middleware/require-permission.js');
+// The admin console's own guard: admin:full (owners and administrators).
+const requireAdmin = requirePermission('admin:full');
 
 // Mock logger to suppress output
 jest.mock('../utils/logger', () => ({
@@ -158,7 +161,7 @@ describe('Route Guards', () => {
     });
   });
 
-  describe('requireAdmin middleware', () => {
+  describe('requirePermission(\'admin:full\')', () => {
     beforeEach(() => {
       // Set up a test route that requires admin access
       app.get('/api/test/admin', requireAuth, requireAdmin, (req: Request, res: Response) => {
@@ -202,8 +205,8 @@ describe('Route Guards', () => {
         .expect(403);
 
       expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Forbidden');
-      expect(response.body.message).toBe('Admin access required');
+      expect(response.body.error).toBe('Insufficient permissions');
+      expect(response.body.message).toBe("The 'admin:full' permission is required");
     });
 
     it('should deny unauthenticated access', async () => {

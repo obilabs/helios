@@ -16,10 +16,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
-    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', organizationId: 'org-1' };
+    req.user = { userId: 'admin-1', email: 'admin@example.com', role: 'admin', permissions: ['admin:full'], organizationId: 'org-1' };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 jest.unstable_mockModule('../middleware/require-permission.js', () => ({
   requirePermission: () => (_req: any, _res: any, next: any) => next(),

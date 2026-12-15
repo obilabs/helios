@@ -70,11 +70,10 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
       userId: 'test-user-id',
       email: 'admin@example.com',
       organizationId: 'test-org-id',
-      role: 'admin',
+      role: 'admin', permissions: ['admin:full'],
     };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 
 // Import routes after mocking

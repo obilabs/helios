@@ -32,12 +32,13 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
 jest.unstable_mockModule('../lib/last-login.js', () => ({ recordLastLogin: jest.fn(async () => undefined) }));
 
 const gate = await import('../lib/session-gate.js');
-const { authenticateToken, optionalAuth, requireAdmin } = await import('../middleware/auth.js');
+const { authenticateToken, optionalAuth } = await import('../middleware/auth.js');
 const { requirePermission } = await import('../middleware/require-permission.js');
+const requireAdmin = requirePermission('admin:full');
 
 const USER = '22222222-2222-4222-8222-222222222222';
 /** The gate's row (lib/session-gate.ts): the account, its person, and its roles. */
-const ACTIVE: Row = { account_status: 'active', person_deleted_at: null, must_change_password: false, is_admin: true, is_contact: false };
+const ACTIVE: Row = { account_status: 'active', person_deleted_at: null, must_change_password: false, permissions: ['admin:full'], is_owner: false, is_contact: false };
 const STATES: Array<[string, Row]> = [
   ['suspended', { ...ACTIVE, account_status: 'suspended' }],
   ['locked', { ...ACTIVE, account_status: 'locked' }],

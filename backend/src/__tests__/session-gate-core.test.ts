@@ -15,7 +15,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   account_status: 'active',
   person_deleted_at: null as string | null,
   must_change_password: false,
-  is_admin: false,
+  permissions: ['ai:write'], is_owner: false,
   is_contact: false,
   ...over,
 });
@@ -52,7 +52,7 @@ describe('every request', () => {
   });
 
   it('reads the account, its person and its roles', async () => {
-    query.mockResolvedValue({ rows: [row({ is_admin: true })] });
+    query.mockResolvedValue({ rows: [row({ permissions: ['admin:full'], is_owner: false })] });
     const access = await gate.requestAccess('acc-1');
     expect(access).toEqual({ allowed: true, mustChangePassword: false, role: 'admin', isEmployee: true });
     const sql = String(query.mock.calls[0][0]);

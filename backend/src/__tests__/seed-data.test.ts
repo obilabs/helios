@@ -17,11 +17,10 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
       userId: 'admin-user-id',
       email: 'admin@obilabs.dev',
       organizationId: 'test-org-id',
-      role: 'admin',
+      role: 'admin', permissions: ['admin:full'],
     };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
   optionalAuth: (_req: any, _res: any, next: any) => next(),
 }));
 
@@ -50,9 +49,10 @@ describe('Seed Data Verification', () => {
       // Mock role counts
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { role: 'admin', count: '2' },
-          { role: 'manager', count: '7' },
-          { role: 'user', count: '19' },
+          { role: 'owner', count: '1' },
+          { role: 'admin', count: '1' },
+          { role: 'technician', count: '7' },
+          { role: 'member', count: '28' },
         ],
       });
 
@@ -88,10 +88,14 @@ describe('Seed Data Verification', () => {
       expect(response.body.success).toBe(true);
       expect(response.body.data).toBeDefined();
       expect(response.body.data.total).toBe(28);
+      // One count per built-in role (an account holds member and may hold
+      // one higher role).
       expect(response.body.data.byRole).toEqual({
-        admin: 2,
-        manager: 7,
-        user: 19,
+        member: 28,
+        reader: 0,
+        technician: 7,
+        admin: 1,
+        owner: 1,
       });
       expect(response.body.data.orphans).toBe(3);
       expect(response.body.data.managers).toBe(14);
@@ -100,7 +104,7 @@ describe('Seed Data Verification', () => {
     it('should return correct orphan count excluding CEO', async () => {
       // Mock role counts
       mockQuery.mockResolvedValueOnce({
-        rows: [{ role: 'user', count: '10' }],
+        rows: [{ role: 'member', count: '10' }],
       });
 
       // Mock employee type counts

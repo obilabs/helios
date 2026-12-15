@@ -78,11 +78,12 @@ jest.unstable_mockModule('../services/group-scenarios/google-groups.gateway.js',
 }));
 
 let currentUser: Record<string, unknown> | null;
+// The session: requirePermission (real) authenticates through this, then
+// checks the user's permissions.
 jest.unstable_mockModule('../middleware/auth.js', () => ({
-  requireAdmin: (req: any, res: any, next: any) => {
+  authenticateToken: (req: any, res: any, next: any) => {
     if (!currentUser) return res.status(401).json({ success: false });
     req.user = currentUser;
-    if (currentUser.role !== 'admin') return res.status(403).json({ success: false, error: 'Forbidden' });
     next();
   },
 }));
@@ -93,7 +94,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/v1/group-scenarios', routes);
 
-const ADMIN = { userId: 'admin-1', email: 'admin@example.com', organizationId: 'org-1', role: 'admin' };
+const ADMIN = { userId: 'admin-1', email: 'admin@example.com', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] };
 
 beforeEach(() => {
   currentUser = ADMIN;
@@ -109,7 +110,7 @@ beforeEach(() => {
 
 describe('group scenarios routes', () => {
   it('non-admins are refused', async () => {
-    currentUser = { ...ADMIN, role: 'user' };
+    currentUser = { ...ADMIN, role: 'user', permissions: ['ai:write'] };
     await request(app).get('/api/v1/group-scenarios').expect(403);
     await request(app).post('/api/v1/group-scenarios/public-contact-inbox/groups').send({}).expect(403);
   });

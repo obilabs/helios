@@ -14,8 +14,7 @@ const scheduleAction = jest.fn<(...a: any[]) => Promise<any>>();
 
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
-  authenticateToken: (req: any, _res: any, next: any) => { req.user = { userId: 'admin-1', organizationId: 'org-1', role: 'admin' }; next(); },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
+  authenticateToken: (req: any, _res: any, next: any) => { req.user = { userId: 'admin-1', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] }; next(); },
 }));
 jest.unstable_mockModule('../services/user-onboarding.service.js', () => ({ userOnboardingService: {} }));
 jest.unstable_mockModule('../services/user-offboarding.service.js', () => ({

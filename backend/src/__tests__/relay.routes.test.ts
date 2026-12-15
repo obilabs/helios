@@ -15,7 +15,7 @@
  *      delete of a missing/foreign rule → 404.
  *
  * The REAL route handlers + validation run; only the database, feature-flag
- * service, logger, and auth middleware are mocked. requireAdmin is faithfully
+ * service, logger, and auth middleware are mocked. the real requirePermission is
  * reimplemented so the admin gate is genuinely exercised.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
@@ -40,8 +40,8 @@ jest.unstable_mockModule('../services/feature-flags.service.js', () => ({
   featureFlagsService: { isEnabled: mockIsEnabled, setFlag: mockSetFlag },
 }));
 
-// Test-controlled current user. requireAuth injects it; requireAdmin gates on it
-// exactly as the real middleware does (401 no user / 403 not admin).
+// Test-controlled current user. requireAuth injects it; the real requirePermission
+// gates on its permissions (403 without them).
 let currentUser: Record<string, unknown> | null;
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   requireAuth: (req: any, res: any, next: any) => {
@@ -49,9 +49,9 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
     req.user = currentUser;
     next();
   },
-  requireAdmin: (req: any, res: any, next: any) => {
-    if (!req.user) return res.status(401).json({ success: false, error: 'Authentication required' });
-    if (!req.user.isAdmin) return res.status(403).json({ success: false, error: 'Forbidden' });
+  authenticateToken: (req: any, res: any, next: any) => {
+    if (!currentUser) return res.status(401).json({ success: false, error: 'Authentication required' });
+    req.user = currentUser;
     next();
   },
 }));
@@ -59,7 +59,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
 const { default: relayRoutes } = await import('../routes/relay.routes.js');
 
 const ORG = 'org-1';
-const ADMIN = { userId: 'admin-1', email: 'admin@e.com', organizationId: ORG, role: 'admin', isAdmin: true };
+const ADMIN = { userId: 'admin-1', email: 'admin@e.com', organizationId: ORG, role: 'admin', isAdmin: true, permissions: ['admin:full'] };
 const NON_ADMIN = { userId: 'user-1', email: 'user@e.com', organizationId: ORG, role: 'user', isAdmin: false };
 
 /** Per-test knobs read by the db mock. */

@@ -23,10 +23,9 @@ jest.unstable_mockModule('../utils/logger.js', () => ({
 }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({
   authenticateToken: (req: any, _res: any, next: any) => {
-    req.user = { userId: '11111111-1111-4111-8111-111111111111', email: 'admin@corp.test', organizationId: 'org-1', role: 'admin' };
+    req.user = { userId: '11111111-1111-4111-8111-111111111111', email: 'admin@corp.test', organizationId: 'org-1', role: 'admin', permissions: ['admin:full'] };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => next(),
 }));
 jest.unstable_mockModule('../services/oauth-token-sync.service.js', () => ({
   oauthTokenSyncService: { revokeAppFromAll, revokeToken },
