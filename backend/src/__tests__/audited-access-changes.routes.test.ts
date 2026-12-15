@@ -135,20 +135,24 @@ beforeEach(() => {
 
   mockQuery.mockReset();
   mockQuery.mockImplementation(async (text: string, params: any[] = []) => {
-    if (text.includes('INSERT INTO security_audit_logs')) {
+    if (text.includes('helios_audit_write(')) {
+      // AUDIT_WRITE_SQL: org, actor type, actor id, actor email, actor ip,
+      // action, category, target type, target id, target name, changes
+      // before, changes after, outcome, context (_audit), flagged.
+      const context = parse(params[13]) ?? {};
       const row: AuditRow = {
-        actorId: params[0],
-        actorEmail: params[2],
+        actorId: params[2],
+        actorEmail: params[3],
         action: params[5],
         targetType: params[7],
         targetId: params[8],
         targetIdentifier: params[9],
-        organizationId: params[11],
-        requestId: params[12],
-        outcome: params[14],
-        errorMessage: params[16],
-        changesBefore: parse(params[17]),
-        changesAfter: parse(params[18]),
+        organizationId: params[0],
+        requestId: context.request_id ?? null,
+        outcome: params[12],
+        errorMessage: context.error ?? null,
+        changesBefore: parse(params[10]),
+        changesAfter: parse(params[11]),
       };
       if (row.action === failAuditAction) throw new Error('audit table is not writable');
       auditRows.push(row);

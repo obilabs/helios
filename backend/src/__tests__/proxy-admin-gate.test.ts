@@ -23,6 +23,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { auditWritesFor, isAuditWrite, type AuditWrite } from './helpers/audit-writes.js';
 
 // ---- mocks (registered before the dynamic imports) ----
 
@@ -114,7 +115,7 @@ type KeyPermissions = string[] | null;
 /** Relay switched on for the org, with one rule: directory users may be read. */
 function primeDb(): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('INSERT INTO activity_logs')) return { rows: [{ id: 'audit-1' }] };
+    if (isAuditWrite(text)) return { rows: [{ id: 'audit-1' }] };
     if (text.includes('FROM gw_credentials')) {
       return {
         rows: [{ service_account_key: 'encrypted', admin_email: 'admin@corp.test', domain: 'corp.test' }],
@@ -170,18 +171,17 @@ function upstreamCalls(): number {
   return mockSign.mock.calls.length + mockAxiosPost.mock.calls.length + mockAxiosForward.mock.calls.length;
 }
 
-/** The metadata written by the audit UPDATE that closes the request's row. */
+/** The outcome row that closes the request (lib/proxy-audit.ts), in the old shape. */
 function auditOutcome(): Record<string, any> | null {
-  const update = mockQuery.mock.calls.find(
-    (c) => typeof c[0] === 'string' && c[0].includes('UPDATE activity_logs'),
-  );
-  return update ? JSON.parse((update[1] as unknown[])[0] as string) : null;
+  const row = auditWritesFor(mockQuery.mock.calls, /^(google_api|microsoft_graph)\.\w+$/)[0];
+  return row
+    ? { status: row.outcome, statusCode: row.after?.status_code, error: row.context.error, relayDecision: row.after?.relay_decision }
+    : null;
 }
 
-function auditInserts(): unknown[][] {
-  return mockQuery.mock.calls
-    .filter((c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO activity_logs'))
-    .map((c) => c[1] as unknown[]);
+/** The rows written before the call is sent. */
+function auditInserts(): AuditWrite[] {
+  return auditWritesFor(mockQuery.mock.calls, /\.requested$/);
 }
 
 function expectStandardRefusal(res: request.Response): void {
@@ -338,13 +338,13 @@ describe.each([
     sessionRole = 'manager';
     await request(buildApp(null)).get(VACATION).set('X-Impersonate-User', 'someone.else@corp.test');
     const [insert] = auditInserts();
-    // Columns as createAuditLogEntry writes them: org, user, actor, action,
-    // resource type, resource id (the Google path), description, metadata.
-    expect(insert[0]).toBe('org-1');
-    expect(insert[1]).toBe('user-1');
-    expect(insert[3]).toBe('google_api.get');
-    expect(insert[5]).toBe('gmail/v1/users/someone.else@corp.test/settings/vacation');
-    expect(JSON.parse(insert[7] as string).impersonatedSubject).toBe('someone.else@corp.test');
+    // The session's account (its test ids are not uuids, so only the email
+    // reaches the row), the Google path and the person asked for.
+    expect(insert.actorType).toBe('account');
+    expect(insert.actorEmail).toBe('manager@corp.test');
+    expect(insert.action).toBe('google_api.get.requested');
+    expect(insert.targetId).toBe('gmail/v1/users/someone.else@corp.test/settings/vacation');
+    expect(insert.after!.impersonated_subject).toBe('someone.else@corp.test');
   });
 
   it(`a signed-out caller is asked to sign in, not refused as a non-administrator (${state})`, async () => {
@@ -440,7 +440,7 @@ describe.each([
       error: `access-denied: ${PROXY_ADMIN_REQUIRED}`,
     });
     const [insert] = auditInserts();
-    expect(insert[3]).toBe('microsoft_graph.get');
+    expect(insert.action).toBe('microsoft_graph.get.requested');
     expect(upstreamCalls()).toBe(0);
   });
 

@@ -212,7 +212,7 @@ beforeEach(() => {
       });
       return { rows: [] };
     }
-    if (text.includes('INSERT INTO security_audit_logs')) return { rows: [{ id: 'audit-row' }] };
+    if (text.includes('helios_audit_write(')) return { rows: [{ id: 'audit-row' }] };
 
     if (text.includes('service_account_key')) return { rows: googleConnected ? [{ service_account_key: 'x' }] : [] };
     if (text.includes('admin_email')) return { rows: googleConnected ? [{ admin_email: ADMIN_EMAIL }] : [] };

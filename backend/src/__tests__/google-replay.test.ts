@@ -92,14 +92,14 @@ let peopleMade = 0;
 function primeDb(): void {
   peopleMade = 0;
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('INSERT INTO activity_logs')) return { rows: [{ id: 'audit-1' }] };
+    if (text.includes('helios_audit_write(')) return { rows: [{ id: 'audit-1' }] };
     if (text.includes('FROM gw_credentials')) {
       return { rows: [{ service_account_key: 'encrypted', admin_email: 'admin@corp.test' }] };
     }
     // The directory write-through (lib/directory-link.ts): a new person each.
     if (text.includes('INSERT INTO people')) return { rows: [{ id: `person-${++peopleMade}` }] };
     if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }] };
-    // activity_logs UPDATE, relay tables, etc.
+    // relay tables, etc.
     return { rows: [] };
   });
 }

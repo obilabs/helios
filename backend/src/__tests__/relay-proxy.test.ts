@@ -15,6 +15,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
+import { auditWritesFor, isAuditWrite } from './helpers/audit-writes.js';
 
 // ---- mocks (must be registered before the dynamic import) ----
 
@@ -121,7 +122,7 @@ function primeDb(opts: {
   rules?: RuleRow[];
 }): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('INSERT INTO activity_logs')) return { rows: [{ id: 'audit-1' }] };
+    if (isAuditWrite(text)) return { rows: [{ id: 'audit-1' }] };
     if (text.includes('FROM gw_credentials')) {
       return { rows: [{ service_account_key: 'encrypted', admin_email: 'admin@corp.test' }] };
     }
@@ -221,13 +222,11 @@ describe('feature flag ON — deny paths never reach Google', () => {
   it('records the denial to the audit trail', async () => {
     primeDb({ config: { relay_enabled: true, writes_enabled: false }, rules: [] });
     await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(403);
-    const auditUpdate = mockQuery.mock.calls.find(
-      (c) => typeof c[0] === 'string' && c[0].includes('UPDATE activity_logs'),
-    );
-    expect(auditUpdate).toBeDefined();
-    const metadata = JSON.parse((auditUpdate![1] as unknown[])[0] as string);
+    const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
+    expect(outcomeRow).toBeDefined();
+    const metadata = { ...outcomeRow!.after, error: outcomeRow!.context.error };
     expect(metadata.error).toBe('relay-denied: default-deny');
-    expect(metadata.relayDecision).toMatchObject({
+    expect(metadata.relay_decision).toMatchObject({
       enforced: true,
       allowed: false,
       reason: 'default-deny',
@@ -293,12 +292,10 @@ describe('feature flag ON — a valid allow forwards with minimal scopes', () =>
       rules: [{ id: 'a1', effect: 'allow', match_pattern: 'admin.directory.users:GET' }],
     });
     await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(200);
-    const auditUpdate = mockQuery.mock.calls.find(
-      (c) => typeof c[0] === 'string' && c[0].includes('UPDATE activity_logs'),
-    );
-    expect(auditUpdate).toBeDefined();
-    const metadata = JSON.parse((auditUpdate![1] as unknown[])[0] as string);
-    expect(metadata.relayDecision).toMatchObject({
+    const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
+    expect(outcomeRow).toBeDefined();
+    const metadata = { ...outcomeRow!.after, error: outcomeRow!.context.error };
+    expect(metadata.relay_decision).toMatchObject({
       enforced: true,
       allowed: true,
       reason: 'allow',
@@ -350,11 +347,10 @@ describe('feature flag ON — the org unit and domain presets pass their request
     await request(buildApp())
       .get('/api/google/admin/directory/v1/customer/my_customer/orgunits')
       .expect(200);
-    const auditUpdate = mockQuery.mock.calls.find(
-      (c) => typeof c[0] === 'string' && c[0].includes('UPDATE activity_logs'),
-    );
-    const metadata = JSON.parse((auditUpdate![1] as unknown[])[0] as string);
-    expect(metadata.relayDecision).toMatchObject({
+    const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
+    expect(outcomeRow).toBeDefined();
+    const metadata = { ...outcomeRow!.after, error: outcomeRow!.context.error };
+    expect(metadata.relay_decision).toMatchObject({
       allowed: true,
       resource: 'admin.directory.orgunits',
       matchedRuleId: 'ou',

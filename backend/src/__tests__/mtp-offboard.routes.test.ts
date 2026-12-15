@@ -19,7 +19,7 @@
  *   5. Google Workspace rejection → 502 workspace_error, audited as
  *      'failure'.
  *   6. Every outcome writes the security audit with the asserted MSP
- *      technician as the actor (actorType 'mtp').
+ *      technician as the actor (a provider row: the pairing key, with the technician's email).
  *
  * The REAL middleware chain is exercised end-to-end: authenticateMtpPairing
  * runs against the mocked db (a real bearer key in valid helios_{env}_{random}
@@ -283,7 +283,7 @@ describe('successful offboard', () => {
     expect(mockDeleteUser).not.toHaveBeenCalled();
     expect(mockAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
-        actorType: 'mtp',
+        actorType: 'provider',
         actorEmail: ACTOR_EMAIL,
         action: 'account.suspend',
         targetIdentifier: TARGET_EMAIL,

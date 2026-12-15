@@ -31,12 +31,12 @@ function app(): Express {
 
 /** The SQL and parameters of the one query that reads the audit rows. */
 function auditQuery(): [string, unknown[]] {
-  const call = query.mock.calls.find(([text]) => /FROM audit_logs_unified al/.test(text));
+  const call = query.mock.calls.find(([text]) => /FROM helios_audit_entries al/.test(text));
   expect(call).toBeDefined();
   return [call![0], call![1] ?? []];
 }
 
-const FILTERS = 'search=nia&technician=sam&ticketReference=T-42&result=failure';
+const FILTERS = 'search=nia&technician=sam&ticketReference=T-42&outcome=failure';
 
 beforeEach(() => {
   query.mockReset().mockResolvedValue({ rows: [] });
@@ -48,9 +48,9 @@ describe('audit log export', () => {
     expect(res.status).toBe(200);
 
     const [sql, params] = auditQuery();
-    expect(sql).toMatch(/al\.description ILIKE \$\d+ OR al\.metadata::text ILIKE/);
-    expect(sql).toMatch(/al\.vendor_technician_name ILIKE/);
-    expect(sql).toMatch(/al\.ticket_reference ILIKE/);
+    expect(sql).toMatch(/al\.target_name ILIKE \$\d+ OR al\.actor_name ILIKE/);
+    expect(sql).toMatch(/_audit'->>'reported_name' ILIKE/);
+    expect(sql).toMatch(/_audit'->>'ticket_reference' ILIKE/);
     expect(params).toEqual(['org-1', '%nia%', '%sam%', '%T-42%', 'failure']);
   });
 
@@ -76,9 +76,22 @@ describe('auditLogFilterSql', () => {
 
   it('numbers parameters after the ones already there', () => {
     const params: unknown[] = ['org-1'];
-    expect(auditLogFilterSql({ action: 'user.%', result: 'success' }, params)).toBe(
-      ' AND al.action LIKE $2 AND al.result = $3',
+    expect(auditLogFilterSql({ action: 'person.update', outcome: 'success' }, params)).toBe(
+      ' AND al.action = $2 AND al.outcome = $3',
     );
-    expect(params).toEqual(['org-1', 'user.%', 'success']);
+    expect(params).toEqual(['org-1', 'person.update', 'success']);
+  });
+
+  it('a value outside core\'s lists, or an actor id that is not a uuid, matches nothing', () => {
+    const params: unknown[] = ['org-1'];
+    expect(auditLogFilterSql({ outcome: 'denied', actorType: 'vendor' }, params)).toBe(' AND false AND false');
+    expect(auditLogFilterSql({ actorId: 'not-a-uuid' }, params)).toBe(' AND false');
+    expect(params).toEqual(['org-1']);
+  });
+
+  it('escapes LIKE wildcards in the search box', () => {
+    const params: unknown[] = ['org-1'];
+    auditLogFilterSql({ search: '50%_off' }, params);
+    expect(params[1]).toBe('%50\\%\\_off%');
   });
 });

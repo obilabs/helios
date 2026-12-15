@@ -94,7 +94,7 @@ describe('the recorded row', () => {
     res.statusCode = status;
     res.end(JSON.stringify(body));
     await handlers.finish();
-    const insert = query.mock.calls.find((c) => String(c[0]).includes('INSERT INTO security_audit_logs'));
+    const insert = query.mock.calls.find((c) => String(c[0]).includes('helios_audit_write('));
     expect(insert).toBeDefined();
     return insert![1] as any[];
   }
@@ -106,19 +106,19 @@ describe('the recorded row', () => {
       { success: false, data: { stepsCompleted: [], stepsFailed: [], stepsSkipped: [] }, errors: [reason] },
       (req) => enrichAuditLog(req, { targetIdentifier: 'pat@example.com' })
     );
-    // $8 target_identifier, $10 outcome, $11 error_message, $15 changes_after
-    expect(values[7]).toBe('pat@example.com');
-    expect(values[9]).toBe('failure');
-    expect(values[10]).toBe(reason);
-    expect(JSON.parse(values[14]).target).toBe('pat@example.com');
-    expect(JSON.parse(values[14]).response_status).toBe(207);
+    // helios_audit_write: $10 target_name, $12 changes_after, $13 outcome, $14 context (_audit)
+    expect(values[9]).toBe('pat@example.com');
+    expect(values[12]).toBe('failure');
+    expect(JSON.parse(values[13]).error).toBe(reason);
+    expect(JSON.parse(values[11]).target).toBe('pat@example.com');
+    expect(JSON.parse(values[11]).response_status).toBe(207);
   });
 
   it('records a clean run as a success and leaves the identifier empty when the route gave none', async () => {
     const values = await record(200, { success: true, data: { stepsCompleted: ['suspend_account'], stepsFailed: [], stepsSkipped: [] } });
-    expect(values[7]).toBeNull();
-    expect(values[9]).toBe('success');
-    expect(values[10]).toBeNull();
-    expect(JSON.parse(values[14])).not.toHaveProperty('target');
+    expect(values[9]).toBeNull();
+    expect(values[12]).toBe('success');
+    expect(JSON.parse(values[13])).not.toHaveProperty('error');
+    expect(JSON.parse(values[11])).not.toHaveProperty('target');
   });
 });

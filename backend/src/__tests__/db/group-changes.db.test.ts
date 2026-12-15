@@ -129,7 +129,7 @@ run('Group changes (real database)', () => {
     (await db.query('SELECT count(*)::int AS n FROM groups WHERE id = $1', [groupId])).rows[0].n === 1;
   const auditRows = async (action: string, where: string, args: unknown[]) =>
     (await db.query(
-      `SELECT action, outcome, target_id, changes_before, changes_after FROM security_audit_logs
+      `SELECT action, outcome, target_id, changes_before, changes_after FROM audit_logs
         WHERE organization_id = $1 AND action = $2 AND ${where} ORDER BY chain_seq`,
       [org, action, ...args],
     )).rows;

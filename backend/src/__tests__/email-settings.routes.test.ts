@@ -32,7 +32,7 @@ const mockQuery = jest.fn(async (text: string, params: any[] = []): Promise<Quer
     if (rate !== null) settings.queue_rate_per_minute = rate;
     return { rows: [{ organization_id: settings.organization_id }] };
   }
-  if (text.includes('INSERT INTO security_audit_logs')) {
+  if (text.includes('helios_audit_write(')) {
     auditRows.push(params);
     return { rows: [] };
   }

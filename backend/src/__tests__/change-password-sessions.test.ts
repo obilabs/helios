@@ -8,9 +8,9 @@
  *    (auth_accounts, provider 'credential').
  * 5. An account that signs in with Google has no Helios password to change.
  * 3. Refused attempts are limited per signed-in person.
- * 4. The change is recorded in the audit log (security_audit_logs), not in
- *    the old audit_logs table, in the same transaction: if the row cannot be
- *    written, the password is not changed.
+ * 4. The change is recorded in the audit log (core's audit_logs, through
+ *    helios_audit_write, the one writer) in the same transaction: if the row
+ *    cannot be written, the password is not changed.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import request from 'supertest';
@@ -77,25 +77,25 @@ async function base(sql: string): Promise<any> {
   if (/sign_in_providers/.test(text)) return { rows: [{ key: provider }] };
   if (/SELECT password FROM auth_accounts/.test(text)) return { rows: [{ password: hash }] };
   if (/SELECT id FROM auth_sessions WHERE token/.test(text)) return { rows: [{ id: 'session-current' }] };
-  if (/INSERT INTO security_audit_logs/.test(text)) return { rows: [{ id: 'audit-row-1' }] };
+  if (/helios_audit_write\(/.test(text)) return { rows: [{ id: 'audit-row-1' }] };
   return { rows: [], rowCount: 1 };
 }
 const ended = () => calls(/core_end_sessions/);
 
 describe('after a password change', () => {
-  it('records the change in the audit log, and nothing in the old audit_logs table', async () => {
+  it('records the change in the audit log through the one writer', async () => {
     expect((await change('u-audit', CURRENT)).status).toBe(200);
 
-    const rows = calls(/INSERT INTO security_audit_logs/);
+    const rows = calls(/helios_audit_write\(/);
     expect(rows).toHaveLength(1);
     const params = rows[0][1] as unknown[];
-    expect(params).toEqual(expect.arrayContaining(['u-audit', 'auth.password.change', 'org-1', 'success']));
+    expect(params).toEqual(expect.arrayContaining(['account', 'auth.password.change', 'success']));
     expect(calls(/INSERT INTO audit_logs\b/)).toEqual([]);
   });
 
   it('fails, and keeps the old password and sessions, when the audit row cannot be written', async () => {
     query.mockImplementation(async (sql: string) => {
-      if (/INSERT INTO security_audit_logs/.test(String(sql))) throw new Error('audit insert failed');
+      if (/helios_audit_write\(/.test(String(sql))) throw new Error('audit insert failed');
       return base(sql);
     });
 
@@ -108,7 +108,7 @@ describe('after a password change', () => {
   it('logs a failure as its code and a fixed word, never the database message', async () => {
     const quoted = [CURRENT, 'a-new-password-2', hash].join(', ');
     query.mockImplementation(async (sql: string) => {
-      if (/INSERT INTO security_audit_logs/.test(String(sql))) {
+      if (/helios_audit_write\(/.test(String(sql))) {
         throw Object.assign(new Error(`refused: ${quoted}`), { code: '23514', detail: `Failing row contains (${quoted})` });
       }
       return base(sql);

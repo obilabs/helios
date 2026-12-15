@@ -2,12 +2,10 @@
  * Audit-trail coverage for direct organization user REST mutations.
  *
  * Regression guard for the coverage hole where the UI Add/Edit/Suspend/Promote
- * paths recorded their action only in `security_events` (activityTracker) and
- * the legacy `audit_logs` table — NEITHER of which is surfaced by the
- * compliance audit view `audit_logs_unified` (it UNIONs `activity_logs` and
- * `security_audit_logs`). These tests pin that each of those mutations now also
- * emits a semantic `securityAudit.log()` row (→ security_audit_logs → in the
- * unified view).
+ * paths recorded their action only in `security_events` (activityTracker),
+ * which the Audit log page does not show. These tests pin that each of those
+ * mutations also emits a semantic `securityAudit.log()` row (core's
+ * audit_logs, the log the page reads).
  *
  * The real router runs through supertest with the database and all services
  * mocked; auth middleware injects an admin actor.
