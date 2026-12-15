@@ -399,14 +399,54 @@ BEGIN
   IF NOT FOUND THEN
     RETURN false;
   END IF;
-  UPDATE accounts
-     SET status = 'suspended', suspended_at = now(), suspended_by = v_by, suspended_reason = 'Person deleted'
-   WHERE person_id = p_person_id AND status IN ('active', 'invited');
+  PERFORM helios_suspend_account(a.id, 'person_deleted', 'Person deleted', v_by)
+     FROM accounts a WHERE a.person_id = p_person_id;
   DELETE FROM auth_accounts l
    USING accounts a
    WHERE a.id = l.account_id AND a.person_id = p_person_id AND l.provider_id = 'google';
   RETURN true;
 END $$;
+
+--
+-- Name: helios_end_google_sessions(uuid[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_end_google_sessions(p_account_ids uuid[]) RETURNS integer
+    LANGUAGE sql
+    AS $$
+  SELECT core_end_sessions(ARRAY(
+    SELECT id FROM auth_sessions
+     WHERE account_id = ANY (p_account_ids) AND ended_at IS NULL AND sign_in_method = 'google'),
+    NULL, 'provider_unlinked');
+$$;
+
+--
+-- Name: helios_ensure_google_provider(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_ensure_google_provider(p_organization_id uuid) RETURNS void
+    LANGUAGE plpgsql
+    AS $_$
+DECLARE
+  v_seed text := current_setting('obilabs.core_seed', true);
+BEGIN
+  -- core_seed: core's own writes, without an administrator as updated_by.
+  PERFORM set_config('obilabs.core_seed', 'on', true);
+  INSERT INTO sign_in_providers (organization_id, kind, name)
+  VALUES (p_organization_id, 'social_google', 'Google')
+  ON CONFLICT (organization_id, provider_key) DO NOTHING;
+  INSERT INTO sign_in_domains (organization_id, domain, audience, provider_id, default_role_id)
+  SELECT DISTINCT p_organization_id, d.domain, 'internal', p.id, core_member_role(p_organization_id)
+    FROM (SELECT lower(domain) AS domain FROM organizations WHERE id = p_organization_id AND domain IS NOT NULL
+          UNION
+          SELECT lower(domain) FROM organization_domains WHERE organization_id = p_organization_id) d
+    JOIN sign_in_providers p ON p.organization_id = p_organization_id AND p.provider_key = 'google'
+   WHERE core_member_role(p_organization_id) IS NOT NULL
+     AND NOT core_is_personal_email_domain(d.domain)
+     AND d.domain ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$'
+  ON CONFLICT (organization_id, domain) DO NOTHING;
+  PERFORM set_config('obilabs.core_seed', COALESCE(v_seed, 'off'), true);
+END $_$;
 
 --
 -- Name: helios_erase_person(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -431,8 +471,13 @@ BEGIN
   DELETE FROM user_google_snapshots WHERE user_id = p_person_id;
   DELETE FROM user_dashboard_widgets WHERE user_id = p_person_id;
   DELETE FROM helios_account_preferences WHERE account_id IN (SELECT id FROM accounts WHERE person_id = p_person_id);
+  DELETE FROM helios_account_suspensions WHERE account_id IN (SELECT id FROM accounts WHERE person_id = p_person_id);
   DELETE FROM helios_person_details WHERE person_id = p_person_id;
   UPDATE platform_accounts SET person_id = NULL, email = NULL WHERE person_id = p_person_id;
+  -- Requests about the person keep their history, not who it was.
+  UPDATE user_requests
+     SET email = 'erased-' || id::text || '@erased.invalid', first_name = '', last_name = '', personal_email = NULL
+   WHERE user_id = p_person_id OR (v_email IS NOT NULL AND lower(email) = v_email);
   IF v_email IS NOT NULL THEN
     DELETE FROM login_activity WHERE lower(user_email) = v_email;
     DELETE FROM user_initial_passwords WHERE lower(user_email) = v_email;
@@ -447,6 +492,64 @@ BEGIN
 END $$;
 
 --
+-- Name: helios_google_domain_rule(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_google_domain_rule() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  -- A domain added while Google is a sign-in provider gets its rule too.
+  IF EXISTS (SELECT 1 FROM sign_in_providers WHERE organization_id = NEW.organization_id AND provider_key = 'google') THEN
+    PERFORM helios_ensure_google_provider(NEW.organization_id);
+  END IF;
+  RETURN NULL;
+END $$;
+
+--
+-- Name: helios_lift_suspension(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_lift_suspension(p_account_id uuid, p_cause text) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_account accounts;
+  v_lifted  text;
+  v_before  text;
+  v_top     helios_account_suspensions;
+BEGIN
+  SELECT * INTO v_account FROM accounts WHERE id = p_account_id FOR UPDATE;
+  DELETE FROM helios_account_suspensions WHERE account_id = p_account_id AND cause = p_cause
+  RETURNING reason, status_before INTO v_lifted, v_before;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  IF v_account.status IS DISTINCT FROM 'suspended' THEN
+    RETURN true;
+  END IF;
+  -- A suspension Helios did not make (its reason is none of the causes) stays.
+  IF v_account.suspended_reason IS DISTINCT FROM v_lifted
+     AND NOT EXISTS (SELECT 1 FROM helios_account_suspensions
+                      WHERE account_id = p_account_id AND reason = v_account.suspended_reason) THEN
+    RETURN true;
+  END IF;
+  SELECT * INTO v_top FROM helios_account_suspensions WHERE account_id = p_account_id
+   ORDER BY helios_suspension_rank(cause), created_at DESC LIMIT 1;
+  IF FOUND THEN
+    UPDATE accounts SET suspended_reason = v_top.reason, suspended_by = v_top.suspended_by
+     WHERE id = p_account_id;
+  ELSIF NOT v_account.is_archived THEN
+    -- No cause remains: back to what it was (an invited account stays invited).
+    UPDATE accounts
+       SET status = v_before,
+           suspended_at = NULL, suspended_by = NULL, suspended_reason = NULL, suspended_until = NULL
+     WHERE id = p_account_id;
+  END IF;
+  RETURN true;
+END $$;
+
+--
 -- Name: helios_platform_suspension_reason(text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -456,6 +559,30 @@ CREATE FUNCTION public.helios_platform_suspension_reason(p_source text, p_state 
   SELECT CASE p_state WHEN 'suspended' THEN 'Suspended in ' WHEN 'deleted' THEN 'Deleted in ' END
       || CASE p_source WHEN 'google_workspace' THEN 'Google Workspace' ELSE 'Microsoft 365' END;
 $$;
+
+--
+-- Name: helios_reinstate_account(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_reinstate_account(p_account_id uuid, p_unblock boolean) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  -- An administrator's "set active": lifts the administrator's deactivation,
+  -- the block only when asked, and a platform cause whose platform account is
+  -- no longer suspended or deleted (unlinked or disconnected).
+  PERFORM helios_lift_suspension(p_account_id, 'deactivated');
+  IF p_unblock THEN
+    PERFORM helios_lift_suspension(p_account_id, 'blocked');
+  END IF;
+  PERFORM helios_lift_suspension(p_account_id, s.cause)
+     FROM helios_account_suspensions s JOIN accounts a ON a.id = s.account_id
+    WHERE s.account_id = p_account_id AND s.cause IN ('google_workspace', 'microsoft_365')
+      AND NOT EXISTS (SELECT 1 FROM platform_accounts pa
+                       WHERE pa.person_id = a.person_id AND pa.source = s.cause
+                         AND pa.platform_state IN ('suspended', 'deleted'));
+  RETURN EXISTS (SELECT 1 FROM accounts WHERE id = p_account_id AND status IN ('active', 'invited'));
+END $$;
 
 --
 -- Name: helios_reports_to_loops(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -501,11 +628,63 @@ BEGIN
   IF NOT FOUND THEN
     RETURN false;
   END IF;
-  UPDATE accounts
-     SET status = 'active', suspended_at = NULL, suspended_by = NULL, suspended_reason = NULL, suspended_until = NULL
-   WHERE person_id = p_person_id AND status = 'suspended' AND suspended_reason = 'Person deleted' AND NOT is_archived;
+  -- Lifts the deletion's cause only: a platform's or an administrator's stays.
+  PERFORM helios_lift_suspension(a.id, 'person_deleted')
+     FROM accounts a WHERE a.person_id = p_person_id;
   RETURN true;
 END $$;
+
+--
+-- Name: helios_suspend_account(uuid, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_suspend_account(p_account_id uuid, p_cause text, p_reason text, p_by uuid) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_account accounts;
+  v_by      uuid;
+  v_ours    boolean;
+  v_top     helios_account_suspensions;
+BEGIN
+  SELECT * INTO v_account FROM accounts WHERE id = p_account_id FOR UPDATE;
+  IF NOT FOUND OR v_account.status NOT IN ('active', 'invited', 'suspended') THEN
+    RETURN false;
+  END IF;
+  v_by := (SELECT id FROM accounts WHERE id = p_by);
+  -- The account's suspension is Helios's when its reason is one of its causes.
+  v_ours := v_account.status = 'suspended' AND EXISTS (
+    SELECT 1 FROM helios_account_suspensions WHERE account_id = p_account_id AND reason = v_account.suspended_reason);
+  -- The status the account goes back to when no cause remains (invited stays invited).
+  INSERT INTO helios_account_suspensions (account_id, cause, reason, suspended_by, status_before)
+  VALUES (p_account_id, p_cause, p_reason, v_by,
+          CASE WHEN v_account.status IN ('active', 'invited') THEN v_account.status
+               ELSE COALESCE((SELECT status_before FROM helios_account_suspensions
+                               WHERE account_id = p_account_id LIMIT 1), 'active') END)
+  ON CONFLICT (account_id, cause) DO UPDATE
+    SET reason = EXCLUDED.reason, suspended_by = EXCLUDED.suspended_by, created_at = now();
+  IF v_account.status IN ('active', 'invited') THEN
+    UPDATE accounts SET status = 'suspended', suspended_at = now(), suspended_by = v_by, suspended_reason = p_reason
+     WHERE id = p_account_id;
+  ELSIF v_ours THEN
+    -- The reason shown is the weightiest cause: an administrator's before a platform's.
+    SELECT * INTO v_top FROM helios_account_suspensions WHERE account_id = p_account_id
+     ORDER BY helios_suspension_rank(cause), created_at DESC LIMIT 1;
+    UPDATE accounts SET suspended_reason = v_top.reason, suspended_by = v_top.suspended_by
+     WHERE id = p_account_id AND suspended_reason IS DISTINCT FROM v_top.reason;
+  END IF;
+  RETURN true;
+END $$;
+
+--
+-- Name: helios_suspension_rank(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_suspension_rank(p_cause text) RETURNS integer
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT CASE p_cause WHEN 'blocked' THEN 1 WHEN 'deactivated' THEN 2 WHEN 'person_deleted' THEN 3 ELSE 4 END;
+$$;
 
 --
 -- Name: initialize_default_custom_fields(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -596,15 +775,20 @@ CREATE FUNCTION public.platform_accounts_follow() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
-  v_reason text;
+  v_unlinked uuid[];
 BEGIN
+  -- A Google sign-in link that goes takes the sessions it made with it.
   IF TG_OP IN ('UPDATE', 'DELETE') AND OLD.source = 'google_workspace' THEN
     IF TG_OP = 'DELETE'
        OR NEW.external_id IS DISTINCT FROM OLD.external_id
        OR NEW.person_id IS DISTINCT FROM OLD.person_id
        OR NEW.platform_state = 'deleted' THEN
-      DELETE FROM auth_accounts
-       WHERE provider_id = 'google' AND provider_account_id = OLD.external_id;
+      WITH gone AS (
+        DELETE FROM auth_accounts
+         WHERE provider_id = 'google' AND provider_account_id = OLD.external_id
+        RETURNING account_id)
+      SELECT array_agg(account_id) INTO v_unlinked FROM gone;
+      PERFORM helios_end_google_sessions(v_unlinked);
     END IF;
   END IF;
   IF TG_OP = 'DELETE' THEN
@@ -613,10 +797,14 @@ BEGIN
 
   IF NEW.source = 'google_workspace' THEN
     -- A link to this Google account belongs to this person's account only.
-    DELETE FROM auth_accounts l
-     WHERE l.provider_id = 'google' AND l.provider_account_id = NEW.external_id
-       AND (NEW.person_id IS NULL OR NEW.platform_state = 'deleted'
-            OR NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = l.account_id AND a.person_id = NEW.person_id));
+    WITH gone AS (
+      DELETE FROM auth_accounts l
+       WHERE l.provider_id = 'google' AND l.provider_account_id = NEW.external_id
+         AND (NEW.person_id IS NULL OR NEW.platform_state = 'deleted'
+              OR NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = l.account_id AND a.person_id = NEW.person_id))
+      RETURNING account_id)
+    SELECT array_agg(account_id) INTO v_unlinked FROM gone;
+    PERFORM helios_end_google_sessions(v_unlinked);
   END IF;
 
   IF NEW.person_id IS NULL THEN
@@ -626,23 +814,14 @@ BEGIN
   IF NEW.platform_state IN ('suspended', 'deleted')
      AND (TG_OP = 'INSERT' OR NEW.platform_state IS DISTINCT FROM OLD.platform_state
           OR NEW.person_id IS DISTINCT FROM OLD.person_id) THEN
-    v_reason := helios_platform_suspension_reason(NEW.source, NEW.platform_state);
-    UPDATE accounts
-       SET status = 'suspended', suspended_at = now(), suspended_by = NULL, suspended_reason = v_reason
-     WHERE person_id = NEW.person_id AND status IN ('active', 'invited');
-    -- Deleted after suspended: the reason follows the latest state.
-    UPDATE accounts
-       SET suspended_reason = v_reason
-     WHERE person_id = NEW.person_id AND status = 'suspended'
-       AND suspended_reason = helios_platform_suspension_reason(NEW.source, 'suspended')
-       AND NEW.platform_state = 'deleted';
+    -- The platform is one cause of the suspension; others are kept beside it.
+    PERFORM helios_suspend_account(a.id, NEW.source,
+                                   helios_platform_suspension_reason(NEW.source, NEW.platform_state), NULL)
+       FROM accounts a WHERE a.person_id = NEW.person_id;
   ELSIF TG_OP = 'UPDATE' AND NEW.platform_state = 'active' AND OLD.platform_state IN ('suspended', 'deleted') THEN
-    UPDATE accounts
-       SET status = 'active', suspended_at = NULL, suspended_by = NULL, suspended_reason = NULL,
-           suspended_until = NULL
-     WHERE person_id = NEW.person_id AND status = 'suspended' AND NOT is_archived
-       AND suspended_reason IN (helios_platform_suspension_reason(NEW.source, 'suspended'),
-                                helios_platform_suspension_reason(NEW.source, 'deleted'));
+    -- Lifts this platform's cause only: the account comes back when no cause remains.
+    PERFORM helios_lift_suspension(a.id, NEW.source)
+       FROM accounts a WHERE a.person_id = NEW.person_id;
   END IF;
   RETURN NEW;
 END $$;
@@ -2453,6 +2632,21 @@ CREATE TABLE public.gw_org_units (
     last_sync_at timestamp with time zone DEFAULT now(),
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
+);
+
+--
+-- Name: helios_account_suspensions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.helios_account_suspensions (
+    account_id uuid NOT NULL,
+    cause text NOT NULL,
+    reason text NOT NULL,
+    suspended_by uuid,
+    status_before text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT helios_account_suspensions_cause_check CHECK ((cause = ANY (ARRAY['blocked'::text, 'deactivated'::text, 'person_deleted'::text, 'google_workspace'::text, 'microsoft_365'::text]))),
+    CONSTRAINT helios_account_suspensions_status_before_check CHECK ((status_before = ANY (ARRAY['active'::text, 'invited'::text])))
 );
 
 --
@@ -4841,6 +5035,13 @@ ALTER TABLE ONLY public.helios_account_preferences
     ADD CONSTRAINT helios_account_preferences_pkey PRIMARY KEY (account_id);
 
 --
+-- Name: helios_account_suspensions helios_account_suspensions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_account_suspensions
+    ADD CONSTRAINT helios_account_suspensions_pkey PRIMARY KEY (account_id, cause);
+
+--
 -- Name: helios_api_key_details helios_api_key_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6982,6 +7183,12 @@ CREATE TRIGGER onboarding_requests_updated_at BEFORE UPDATE ON public.onboarding
 CREATE TRIGGER onboarding_templates_updated_at BEFORE UPDATE ON public.onboarding_templates FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 --
+-- Name: organization_domains organization_domains_google_rule; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER organization_domains_google_rule AFTER INSERT OR UPDATE OF domain ON public.organization_domains FOR EACH ROW EXECUTE FUNCTION public.helios_google_domain_rule();
+
+--
 -- Name: platform_accounts platform_accounts_follow; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7490,6 +7697,20 @@ ALTER TABLE ONLY public.gw_synced_users
 
 ALTER TABLE ONLY public.helios_account_preferences
     ADD CONSTRAINT helios_account_preferences_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_account_suspensions helios_account_suspensions_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_account_suspensions
+    ADD CONSTRAINT helios_account_suspensions_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: helios_account_suspensions helios_account_suspensions_suspended_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.helios_account_suspensions
+    ADD CONSTRAINT helios_account_suspensions_suspended_by_fkey FOREIGN KEY (suspended_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: helios_api_key_details helios_api_key_details_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
