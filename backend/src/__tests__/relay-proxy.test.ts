@@ -224,7 +224,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
     await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(403);
     const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
     expect(outcomeRow).toBeDefined();
-    const metadata = { ...outcomeRow!.after, error: outcomeRow!.context.error };
+    const metadata: Record<string, any> = { ...(outcomeRow!.after ?? {}), error: outcomeRow!.context.error };
     expect(metadata.error).toBe('relay-denied: default-deny');
     expect(metadata.relay_decision).toMatchObject({
       enforced: true,
@@ -294,7 +294,7 @@ describe('feature flag ON — a valid allow forwards with minimal scopes', () =>
     await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(200);
     const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
     expect(outcomeRow).toBeDefined();
-    const metadata = { ...outcomeRow!.after, error: outcomeRow!.context.error };
+    const metadata: Record<string, any> = { ...(outcomeRow!.after ?? {}), error: outcomeRow!.context.error };
     expect(metadata.relay_decision).toMatchObject({
       enforced: true,
       allowed: true,
@@ -349,7 +349,7 @@ describe('feature flag ON — the org unit and domain presets pass their request
       .expect(200);
     const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
     expect(outcomeRow).toBeDefined();
-    const metadata = { ...outcomeRow!.after, error: outcomeRow!.context.error };
+    const metadata: Record<string, any> = { ...(outcomeRow!.after ?? {}), error: outcomeRow!.context.error };
     expect(metadata.relay_decision).toMatchObject({
       allowed: true,
       resource: 'admin.directory.orgunits',

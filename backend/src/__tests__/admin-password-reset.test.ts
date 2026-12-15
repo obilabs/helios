@@ -15,6 +15,7 @@ function fakeClient(admins: Row[], opts: { provider?: string; failWrite?: boolea
   const query = jest.fn(async (sql: string, params?: any[]) => {
     calls.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
     if (sql.includes('FROM person_directory')) return { rows: admins, rowCount: admins.length };
+    if (sql.includes('helios_audit_write(')) return { rows: [{ id: 'audit-1' }], rowCount: 1 };
     if (sql.includes('sign_in_providers')) return { rows: [{ key: opts.provider ?? 'credential' }], rowCount: 1 };
     if (sql.includes('UPDATE auth_accounts')) {
       if (opts.failWrite) throw new Error('write refused');
