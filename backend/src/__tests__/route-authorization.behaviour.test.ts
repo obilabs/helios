@@ -14,10 +14,14 @@ import jwt from 'jsonwebtoken';
 import { sessionCookie, sessionFromHeaders } from './helpers/session-cookie.js';
 
 type QueryResult = { rows: any[]; rowCount?: number };
-const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async (text) =>
-  // The auth middleware's per-request check: every caller is an active person.
-  String(text).includes('must_change_password, role FROM organization_users')
-    ? { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }] }
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>(async (text, params) =>
+  // The auth middleware's per-request check (lib/session-gate.ts): every
+  // caller is an active person; the role is read from core's account roles.
+  String(text).includes('AS account_status')
+    ? { rows: [{
+        account_status: 'active', person_deleted_at: null, must_change_password: false, is_contact: false,
+        is_admin: /^(admin|super_admin)-id$/.test(String(params?.[0] ?? '')),
+      }] }
     : { rows: [] },
 );
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));

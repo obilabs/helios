@@ -14,7 +14,19 @@ import request from 'supertest';
 const ORG_ID = 'org-1';
 type QueryResult = { rows: any[]; rowCount?: number };
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: { query: mockQuery, inTransaction: async (work: () => Promise<unknown>) => work() },
+}));
+// People are written through the core library (lib/person-store.ts).
+class PersonWriteError extends Error {
+  constructor(public readonly code: string, message: string) { super(message); }
+}
+const updatePerson = jest.fn<any>(async () => true);
+jest.unstable_mockModule('../lib/person-store.js', () => ({
+  updatePerson, PersonWriteError,
+  createPerson: jest.fn(), deletePerson: jest.fn(), restorePerson: jest.fn(),
+  upsertPlatformAccount: jest.fn(), unlinkPlatformAccount: jest.fn(), setPlatformState: jest.fn(),
+}));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -58,29 +70,31 @@ const MANAGER = 'm-1';
 /** The person is linked to Google and, when asked, to Microsoft 365. */
 function primeDb(opts: { microsoft?: boolean } = {}): void {
   mockQuery.mockImplementation(async (text: string, params?: unknown[]) => {
-    if (text.includes('SELECT id, role FROM organization_users WHERE id = $1')) return { rows: [{ id: PERSON, role: 'user' }] };
-    if (text.includes('SELECT account_purpose FROM organization_users')) return { rows: [{ account_purpose: 'person' }] };
-    if (text.includes('UPDATE organization_users SET') && text.includes('RETURNING id, email, first_name')) {
+    if (text.includes('SELECT id, role, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1')) {
+      return { rows: [{ id: PERSON, role: 'user', google_workspace_id: 'g-1', microsoft_365_id: opts.microsoft ? 'ms-1' : null }] };
+    }
+    if (text.includes('SELECT account_purpose FROM person_directory')) return { rows: [{ account_purpose: 'person' }] };
+    if (text.includes('is_external_admin, updated_at') && text.includes('FROM person_directory')) {
       return { rows: [{ id: PERSON, email: 'person@example.com', first_name: 'Pat', last_name: 'Lee', role: 'user', is_active: true }] };
     }
-    if (text.includes('SELECT google_workspace_id, microsoft_365_id, email FROM organization_users')) {
+    if (text.includes('SELECT google_workspace_id, microsoft_365_id, email FROM person_directory')) {
       return { rows: [{ google_workspace_id: 'g-1', microsoft_365_id: opts.microsoft ? 'ms-1' : null, email: 'person@example.com' }] };
     }
-    if (text.includes('SELECT email FROM organization_users WHERE id = $1')) {
+    if (text.includes('SELECT email FROM person_directory WHERE id = $1')) {
       return { rows: params?.[0] === MANAGER ? [{ email: 'boss@example.com' }] : [] };
     }
-    if (text.includes('SELECT microsoft_365_id FROM organization_users WHERE id = $1')) {
+    if (text.includes('SELECT microsoft_365_id FROM person_directory WHERE id = $1')) {
       return { rows: params?.[0] === MANAGER ? [{ microsoft_365_id: 'ms-boss' }] : [] };
     }
     return { rows: [], rowCount: 0 };
   });
 }
 
-/** The manager value and the "manager was provided" flag bound to the UPDATE. */
+/** The manager written to the person (reports_to_id), and whether it was written at all. */
 function storedManager(): { value: unknown; provided: unknown } {
-  const update = mockQuery.mock.calls.find(([t]) => String(t).includes('reporting_manager_id = CASE WHEN $32'));
-  const params = (update?.[1] ?? []) as unknown[];
-  return { value: params[9], provided: params[31] };
+  const fields = ((updatePerson.mock.calls[0] ?? [])[1] ?? {}) as Record<string, unknown>;
+  expect((updatePerson.mock.calls[0] ?? [])[0]).toBe(PERSON);
+  return { value: fields.reports_to_id ?? null, provided: 'reports_to_id' in fields };
 }
 
 function app(): Express {
@@ -134,6 +148,16 @@ describe('PUT /users/:id without a manager in the request', () => {
     expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: undefined }));
     expect(graph.setUserManager).not.toHaveBeenCalled();
     expect(graph.removeUserManager).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /users/:id with a manager that would make a loop', () => {
+  it('answers 400 with the reason, and tells no platform', async () => {
+    updatePerson.mockRejectedValueOnce(new PersonWriteError('reports_to_loop', 'That manager reports to this person: the reporting line would loop'));
+    const res = await put({ reportingManagerId: MANAGER });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/would loop/);
+    expect(gws.updateUser).not.toHaveBeenCalled();
   });
 });
 

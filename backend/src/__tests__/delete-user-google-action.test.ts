@@ -54,8 +54,9 @@ const PERSON = { id: 'u-1', email: 'leaver@example.com', role: 'user', status: '
 /** storedDefault: the saved Settings > Advanced deletion default, or none saved. */
 function primeDb(storedDefault: 'keep' | 'suspend' | 'delete' | null): void {
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('SELECT id, email, role, status FROM organization_users WHERE id = $1')) return { rows: [PERSON] };
-    if (text.includes('SELECT google_workspace_id FROM organization_users WHERE id = $1')) return { rows: [{ google_workspace_id: 'g-1' }] };
+    if (text.includes('SELECT id, email, role, status FROM person_directory WHERE id = $1')) return { rows: [PERSON] };
+    if (text.includes('SELECT google_workspace_id FROM person_directory WHERE id = $1')) return { rows: [{ google_workspace_id: 'g-1' }] };
+    if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };
     if (text.includes('SELECT value FROM organization_settings')) {
       return { rows: storedDefault ? [{ value: JSON.stringify({ deletionDefault: storedDefault }) }] : [] };
     }
@@ -63,8 +64,9 @@ function primeDb(storedDefault: 'keep' | 'suspend' | 'delete' | null): void {
   });
 }
 
+/** The person was deleted through core (helios_delete_person: never a DELETE of the row). */
 function markedDeleted(): boolean {
-  return mockQuery.mock.calls.some((c) => String(c[0]).includes("SET status = 'deleted'"));
+  return mockQuery.mock.calls.some((c) => String(c[0]).includes('helios_delete_person'));
 }
 
 function app(): Express {
@@ -100,6 +102,9 @@ describe('DELETE /users/:id', () => {
     expect(gws.deleteUser).toHaveBeenCalledWith(ORG_ID, 'g-1');
     expect(res.body.data.google).toEqual({ action: 'delete', ok: true });
     expect(markedDeleted()).toBe(true);
+    const del = mockQuery.mock.calls.find((c) => String(c[0]).includes('helios_delete_person'));
+    expect(del?.[1]).toEqual(['u-1', 'admin-1', null]);
+    expect(mockQuery.mock.calls.some((c) => /DELETE FROM (people|accounts)\b/.test(String(c[0])))).toBe(false);
   });
 
   it('cancels the password setup links the person has not used', async () => {
@@ -108,7 +113,7 @@ describe('DELETE /users/:id', () => {
     expect(res.status).toBe(200);
     const cancelled = mockQuery.mock.calls.filter(([text]) => String(text).includes('DELETE FROM password_setup_tokens'));
     expect(cancelled).toHaveLength(1);
-    expect(String(cancelled[0][0])).toMatch(/WHERE user_id = \$1 AND used IS NOT TRUE/);
+    expect(String(cancelled[0][0])).toMatch(/WHERE (user_id|account_id) = \$1 AND used IS NOT TRUE/);
     expect(cancelled[0][1]).toEqual(['u-1', null]);
   });
 

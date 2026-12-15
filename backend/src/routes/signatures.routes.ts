@@ -522,7 +522,7 @@ router.get('/templates', requireAuth, async (req: Request, res: Response) => {
         (SELECT COUNT(*) FROM signature_assignments sa WHERE sa.template_id = st.id AND sa.is_active = true) as assignment_count,
         (SELECT COUNT(*) FROM user_signature_status us WHERE us.current_template_id = st.id) as usage_count
       FROM signature_templates st
-      LEFT JOIN organization_users u ON u.id = st.created_by
+      LEFT JOIN person_directory u ON u.id = st.created_by
       LEFT JOIN public_assets pa ON pa.id = st.thumbnail_asset_id
       WHERE st.organization_id = $1
     `;
@@ -641,7 +641,7 @@ router.get('/templates/:templateId', requireAuth, async (req: Request, res: Resp
         (SELECT COUNT(*) FROM signature_assignments sa WHERE sa.template_id = st.id AND sa.is_active = true) as assignment_count,
         (SELECT COUNT(*) FROM user_signature_status us WHERE us.current_template_id = st.id) as usage_count
       FROM signature_templates st
-      LEFT JOIN organization_users u ON u.id = st.created_by
+      LEFT JOIN person_directory u ON u.id = st.created_by
       LEFT JOIN public_assets pa ON pa.id = st.thumbnail_asset_id
       WHERE st.id = $1 AND st.organization_id = $2`,
       [templateId, organizationId]
@@ -1230,9 +1230,9 @@ router.get('/assignments', requireAuth, async (req: Request, res: Response) => {
       SELECT
         ta.*,
         st.name as template_name,
-        st.template_category,
+        st.category AS template_category,
         CASE
-          WHEN ta.target_type = 'user' THEN (SELECT first_name || ' ' || last_name FROM organization_users WHERE id = ta.target_user_id)
+          WHEN ta.target_type = 'user' THEN (SELECT first_name || ' ' || last_name FROM person_directory WHERE id = ta.target_user_id)
           WHEN ta.target_type = 'department' THEN (SELECT name FROM departments WHERE id = ta.target_department_id)
           WHEN ta.target_type = 'google_group' THEN ta.target_group_email
           WHEN ta.target_type = 'microsoft_group' THEN ta.target_group_email
@@ -1421,7 +1421,7 @@ router.get('/users/:userId', requireAuth, async (req: Request, res: Response) =>
         ou.first_name || ' ' || ou.last_name as user_name
       FROM user_signature_status us
       LEFT JOIN signature_templates st ON st.id = us.current_template_id
-      LEFT JOIN organization_users ou ON ou.id = us.user_id
+      LEFT JOIN person_directory ou ON ou.id = us.user_id
       WHERE us.user_id = $1 AND us.organization_id = $2`,
       [userId, organizationId]
     );

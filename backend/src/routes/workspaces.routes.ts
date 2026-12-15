@@ -127,7 +127,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
         ou.first_name,
         ou.last_name
       FROM workspace_members wm
-      JOIN organization_users ou ON ou.id = wm.user_id
+      JOIN person_directory ou ON ou.id = wm.user_id
       WHERE wm.workspace_id = $1 AND wm.is_active = true
       ORDER BY ou.first_name, ou.last_name`,
       [id]

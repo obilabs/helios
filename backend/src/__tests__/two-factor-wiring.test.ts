@@ -2,7 +2,7 @@
  * Two-factor sign-in, the parts no unit test of a route reaches:
  *
  * 1. better-auth records that a person has two-factor on in
- *    organization_users.two_factor_enabled (mapped in lib/auth.ts). The
+ *    accounts.two_factor_enabled (mapped in lib/auth.ts). The
  *    two_factor row's own `enabled` column is never set by it, so anything
  *    reading that column reports everyone as not enrolled.
  * 2. Turning two-factor on, and signing in with a code, answer with several
@@ -24,7 +24,7 @@ describe('two-factor status is read where better-auth writes it', () => {
   it.each([
     ['index.ts'],
     ['services/oauth-token-sync.service.ts'],
-  ])('%s reads organization_users.two_factor_enabled, not two_factor.enabled', (file) => {
+  ])('%s reads accounts.two_factor_enabled, not two_factor.enabled', (file) => {
     const code = read(SRC, file);
     expect(code).toMatch(/two_factor_enabled/);
     expect(code).not.toMatch(/tf\.enabled/);

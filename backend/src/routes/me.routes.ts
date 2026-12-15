@@ -3,8 +3,9 @@ import multer from 'multer';
 import { requireAuth, requireEmployee } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { mediaUploadService, MediaType } from '../services/media-upload.service.js';
+import { mediaUploadService, MediaType, refreshProfileCompleteness } from '../services/media-upload.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
+import { updatePerson, PersonWriteError, type PersonFields } from '../lib/person-store.js';
 
 const router = express.Router();
 
@@ -99,11 +100,11 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
     const userResult = await db.query(
       `SELECT
         id, email, first_name, last_name, job_title, department,
-        bio, pronouns, professional_designation, current_status, avatar_url, photo_data,
+        bio, pronouns, professional_designation, current_status, photo_url AS avatar_url,
         mobile_phone, work_phone, timezone, preferred_language,
         location, organizational_unit, employee_type, start_date,
         profile_completeness, profile_updated_at, created_at
-       FROM organization_users
+       FROM person_directory
        WHERE id = $1 AND is_active = true`,
       [userId]
     );
@@ -304,27 +305,11 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
       preferredLanguage
     } = req.body;
 
-    // Build update query dynamically
-    const updates: string[] = [];
-    const values: any[] = [];
-    let paramIndex = 1;
-
-    if (firstName !== undefined) {
-      updates.push(`first_name = $${paramIndex++}`);
-      values.push(firstName);
-    }
-    if (lastName !== undefined) {
-      updates.push(`last_name = $${paramIndex++}`);
-      values.push(lastName);
-    }
-    if (bio !== undefined) {
-      updates.push(`bio = $${paramIndex++}`);
-      values.push(bio);
-    }
-    if (pronouns !== undefined) {
-      updates.push(`pronouns = $${paramIndex++}`);
-      values.push(pronouns);
-    }
+    const fields: PersonFields = {};
+    if (firstName !== undefined) fields.first_name = firstName;
+    if (lastName !== undefined) fields.last_name = lastName;
+    if (bio !== undefined) fields.bio = bio;
+    if (pronouns !== undefined) fields.pronouns = pronouns;
     // Letters after the name ("PhD", "CPA"), used by email signatures as
     // {{professional_designation}} and {{full_name_with_designation}}. Until
     // 2026-12-01 no screen could set it, so the merge field was always empty.
@@ -333,57 +318,32 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
       if (value.length > 50) {
         return res.status(400).json({ success: false, error: 'Professional designation must be 50 characters or fewer' });
       }
-      updates.push(`professional_designation = $${paramIndex++}`);
-      values.push(value || null);
+      fields.professional_designation = value || null;
     }
-    if (currentStatus !== undefined) {
-      updates.push(`current_status = $${paramIndex++}`);
-      values.push(currentStatus);
-    }
-    if (mobilePhone !== undefined) {
-      updates.push(`mobile_phone = $${paramIndex++}`);
-      values.push(mobilePhone);
-    }
-    if (workPhone !== undefined) {
-      updates.push(`work_phone = $${paramIndex++}`);
-      values.push(workPhone);
-    }
-    if (timezone !== undefined) {
-      updates.push(`timezone = $${paramIndex++}`);
-      values.push(timezone);
-    }
-    if (preferredLanguage !== undefined) {
-      updates.push(`preferred_language = $${paramIndex++}`);
-      values.push(preferredLanguage);
-    }
+    if (currentStatus !== undefined) fields.current_status = currentStatus;
+    if (mobilePhone !== undefined) fields.mobile_phone = mobilePhone;
+    if (workPhone !== undefined) fields.work_phone = workPhone;
+    if (timezone !== undefined) fields.timezone = timezone;
+    if (preferredLanguage !== undefined) fields.preferred_language = preferredLanguage;
 
-    if (updates.length === 0) {
+    if (Object.keys(fields).length === 0) {
       return res.status(400).json({ success: false, error: 'No fields to update' });
     }
 
-    // Always update profile_updated_at
-    updates.push(`profile_updated_at = NOW()`);
-    updates.push(`updated_at = NOW()`);
-
-    // Add userId at the end
-    values.push(userId);
-
-    const query = `
-      UPDATE organization_users
-      SET ${updates.join(', ')}
-      WHERE id = $${paramIndex}
-      RETURNING id
-    `;
-
-    await db.query(query, values);
+    // Always update profile_updated_at. A change to a field a signature
+    // shows queues the person's signature again (person-store).
+    fields.profile_updated_at = new Date();
+    try {
+      await updatePerson(userId, fields);
+    } catch (error) {
+      if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
+        return res.status(400).json({ success: false, error: error.message });
+      }
+      throw error;
+    }
 
     // Recalculate profile completeness
-    await db.query(
-      `UPDATE organization_users
-       SET profile_completeness = calculate_profile_completeness($1)
-       WHERE id = $1`,
-      [userId]
-    );
+    await refreshProfileCompleteness(userId, false);
 
     logger.info('Profile updated', { userId });
 
@@ -433,13 +393,7 @@ router.post('/fun-facts', async (req: express.Request, res: express.Response) =>
     );
 
     // Update profile completeness
-    await db.query(
-      `UPDATE organization_users
-       SET profile_completeness = calculate_profile_completeness($1),
-           profile_updated_at = NOW()
-       WHERE id = $1`,
-      [userId]
-    );
+    await refreshProfileCompleteness(userId);
 
     res.status(201).json({
       success: true,
@@ -518,13 +472,7 @@ router.delete('/fun-facts/:id', async (req: express.Request, res: express.Respon
     }
 
     // Update profile completeness
-    await db.query(
-      `UPDATE organization_users
-       SET profile_completeness = calculate_profile_completeness($1),
-           profile_updated_at = NOW()
-       WHERE id = $1`,
-      [userId]
-    );
+    await refreshProfileCompleteness(userId);
 
     res.json({ success: true, message: 'Fun fact deleted' });
   } catch (error: any) {
@@ -599,13 +547,7 @@ router.post('/interests', async (req: express.Request, res: express.Response) =>
     }
 
     // Update profile completeness
-    await db.query(
-      `UPDATE organization_users
-       SET profile_completeness = calculate_profile_completeness($1),
-           profile_updated_at = NOW()
-       WHERE id = $1`,
-      [userId]
-    );
+    await refreshProfileCompleteness(userId);
 
     res.status(201).json({
       success: true,
@@ -643,13 +585,7 @@ router.delete('/interests/:id', async (req: express.Request, res: express.Respon
     }
 
     // Update profile completeness
-    await db.query(
-      `UPDATE organization_users
-       SET profile_completeness = calculate_profile_completeness($1),
-           profile_updated_at = NOW()
-       WHERE id = $1`,
-      [userId]
-    );
+    await refreshProfileCompleteness(userId);
 
     res.json({ success: true, message: 'Interest deleted' });
   } catch (error: any) {
@@ -693,13 +629,7 @@ router.post('/expertise', async (req: express.Request, res: express.Response) =>
     }
 
     // Update profile completeness
-    await db.query(
-      `UPDATE organization_users
-       SET profile_completeness = calculate_profile_completeness($1),
-           profile_updated_at = NOW()
-       WHERE id = $1`,
-      [userId]
-    );
+    await refreshProfileCompleteness(userId);
 
     res.status(201).json({
       success: true,
@@ -737,13 +667,7 @@ router.delete('/expertise/:id', async (req: express.Request, res: express.Respon
     }
 
     // Update profile completeness
-    await db.query(
-      `UPDATE organization_users
-       SET profile_completeness = calculate_profile_completeness($1),
-           profile_updated_at = NOW()
-       WHERE id = $1`,
-      [userId]
-    );
+    await refreshProfileCompleteness(userId);
 
     res.json({ success: true, message: 'Expertise topic deleted' });
   } catch (error: any) {
@@ -878,7 +802,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
 
     // Get current user's manager
     const userResult = await db.query(
-      `SELECT reporting_manager_id FROM organization_users WHERE id = $1`,
+      `SELECT reports_to_id AS reporting_manager_id FROM person_directory WHERE id = $1`,
       [userId]
     );
 
@@ -888,8 +812,8 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     let manager = null;
     if (managerId) {
       const managerResult = await db.query(
-        `SELECT id, first_name, last_name, email, job_title, department, avatar_url
-         FROM organization_users WHERE id = $1 AND is_active = true`,
+        `SELECT id, first_name, last_name, email, job_title, department, photo_url AS avatar_url
+         FROM person_directory WHERE id = $1 AND is_active = true`,
         [managerId]
       );
       if (managerResult.rows.length > 0) {
@@ -910,9 +834,9 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     let peers: any[] = [];
     if (managerId) {
       const peersResult = await db.query(
-        `SELECT id, first_name, last_name, email, job_title, department, avatar_url
-         FROM organization_users
-         WHERE reporting_manager_id = $1 AND id != $2 AND is_active = true
+        `SELECT id, first_name, last_name, email, job_title, department, photo_url AS avatar_url
+         FROM person_directory
+         WHERE reports_to_id = $1 AND id != $2 AND is_active = true
          ORDER BY first_name, last_name`,
         [managerId, userId]
       );
@@ -929,9 +853,9 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
 
     // Get direct reports
     const reportsResult = await db.query(
-      `SELECT id, first_name, last_name, email, job_title, department, avatar_url
-       FROM organization_users
-       WHERE reporting_manager_id = $1 AND is_active = true
+      `SELECT id, first_name, last_name, email, job_title, department, photo_url AS avatar_url
+       FROM person_directory
+       WHERE reports_to_id = $1 AND is_active = true
        ORDER BY first_name, last_name`,
       [userId]
     );
@@ -1146,7 +1070,7 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
     }
 
     const result = await db.query(
-      `SELECT user_preferences FROM organization_users WHERE id = $1`,
+      `SELECT user_preferences FROM person_directory WHERE id = $1`,
       [userId]
     );
 
@@ -1235,20 +1159,14 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
 
     // Get current preference to detect changes
     const currentResult = await db.query(
-      `SELECT user_preferences FROM organization_users WHERE id = $1`,
+      `SELECT user_preferences FROM person_directory WHERE id = $1`,
       [userId]
     );
     const currentPreferences = currentResult.rows[0]?.user_preferences || {};
     const previousView = fromView || currentPreferences.viewPreference || 'admin';
 
     // Update user preferences JSONB with view preference
-    await db.query(
-      `UPDATE organization_users
-       SET user_preferences = COALESCE(user_preferences, '{}'::jsonb) || $1::jsonb,
-           updated_at = NOW()
-       WHERE id = $2`,
-      [JSON.stringify({ viewPreference }), userId]
-    );
+    await updatePerson(userId, { user_preferences: { ...currentPreferences, viewPreference } });
 
     // Track view switch in audit log if view actually changed
     if (previousView !== viewPreference && userEmail) {

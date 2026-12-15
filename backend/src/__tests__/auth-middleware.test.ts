@@ -11,11 +11,19 @@ const getSession = jest.fn<(...args: any[]) => Promise<any>>();
 
 // Every signed-in request asks whether the person may still have a session
 // (account-state-gate.test.ts pins that); here everyone is an active person.
+// The role comes from the database, never the session: an id with "admin" in
+// it holds the admin role, an id starting "ext" is an outside administrator.
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
-    query: jest.fn(async () => ({
-      rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }],
-    })),
+    query: jest.fn(async (_sql: string, params?: unknown[]) => {
+      const id = String(params?.[0] ?? '');
+      return {
+        rows: [{
+          account_status: 'active', person_deleted_at: null, must_change_password: false,
+          is_admin: /admin|^ext/.test(id), is_contact: id.startsWith('ext'),
+        }],
+      };
+    }),
   },
 }));
 

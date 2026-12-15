@@ -31,14 +31,27 @@ BEGIN;
 INSERT INTO organizations (id, name, domain)
 VALUES ('a0e00000-0000-4000-8000-000000000001', 'Signature permission test', 'signature-permissions-test.invalid');
 
-INSERT INTO organization_users (id, organization_id, email, first_name, last_name, role, is_active, deleted_at)
+-- A person and their Helios account share one id. Ada holds the owner role
+-- (an administrator); Di's account is suspended (not active); Ed is deleted.
+INSERT INTO people (id, organization_id, person_type, email, first_name, last_name, deleted_at)
 VALUES
-  ('a0e00000-0000-4000-8000-0000000000a1', 'a0e00000-0000-4000-8000-000000000001', 'ada@signature-permissions-test.invalid', 'Ada', 'Admin',   'admin', true,  NULL),
-  ('a0e00000-0000-4000-8000-0000000000b2', 'a0e00000-0000-4000-8000-000000000001', 'ben@signature-permissions-test.invalid', 'Ben', 'Baker',   'user',  true,  NULL),
-  ('a0e00000-0000-4000-8000-0000000000c3', 'a0e00000-0000-4000-8000-000000000001', 'cy@signature-permissions-test.invalid',  'Cy',  'Carter',  'user',  true,  NULL),
-  ('a0e00000-0000-4000-8000-0000000000d4', 'a0e00000-0000-4000-8000-000000000001', 'di@signature-permissions-test.invalid',  'Di',  'Dormant', 'user',  false, NULL),
-  ('a0e00000-0000-4000-8000-0000000000e5', 'a0e00000-0000-4000-8000-000000000001', 'ed@signature-permissions-test.invalid',  'Ed',  'Erased',  'user',  true,  NOW()),
-  ('a0e00000-0000-4000-8000-0000000000f6', 'a0e00000-0000-4000-8000-000000000001', 'flo@signature-permissions-test.invalid', 'Flo', 'Fisher',  'user',  true,  NULL);
+  ('a0e00000-0000-4000-8000-0000000000a1', 'a0e00000-0000-4000-8000-000000000001', 'staff', 'ada@signature-permissions-test.invalid', 'Ada', 'Admin',   NULL),
+  ('a0e00000-0000-4000-8000-0000000000b2', 'a0e00000-0000-4000-8000-000000000001', 'staff', 'ben@signature-permissions-test.invalid', 'Ben', 'Baker',   NULL),
+  ('a0e00000-0000-4000-8000-0000000000c3', 'a0e00000-0000-4000-8000-000000000001', 'staff', 'cy@signature-permissions-test.invalid',  'Cy',  'Carter',  NULL),
+  ('a0e00000-0000-4000-8000-0000000000d4', 'a0e00000-0000-4000-8000-000000000001', 'staff', 'di@signature-permissions-test.invalid',  'Di',  'Dormant', NULL),
+  ('a0e00000-0000-4000-8000-0000000000e5', 'a0e00000-0000-4000-8000-000000000001', 'staff', 'ed@signature-permissions-test.invalid',  'Ed',  'Erased',  NOW()),
+  ('a0e00000-0000-4000-8000-0000000000f6', 'a0e00000-0000-4000-8000-000000000001', 'staff', 'flo@signature-permissions-test.invalid', 'Flo', 'Fisher',  NULL);
+
+INSERT INTO accounts (id, organization_id, person_id, email, status, suspended_at, suspended_reason)
+SELECT id, organization_id, id, email,
+       CASE WHEN last_name = 'Dormant' THEN 'suspended' ELSE 'active' END,
+       CASE WHEN last_name = 'Dormant' THEN NOW() END,
+       CASE WHEN last_name = 'Dormant' THEN 'signature permissions test' END
+  FROM people WHERE organization_id = 'a0e00000-0000-4000-8000-000000000001';
+
+INSERT INTO account_roles (account_id, role_id, granted_by)
+SELECT 'a0e00000-0000-4000-8000-0000000000a1', r.id, NULL FROM roles r
+ WHERE r.organization_id = 'a0e00000-0000-4000-8000-000000000001' AND r.is_built_in AND r.name = 'owner';
 
 -- ===========================================================================
 -- The statements the service sends.
@@ -62,12 +75,12 @@ PREPARE sigperm_list AS
     sp.notes,
     usp.is_org_admin
   FROM user_signature_permissions usp
-  JOIN organization_users ou ON ou.id = usp.user_id
+  JOIN person_directory ou ON ou.id = usp.user_id
   LEFT JOIN signature_permissions sp
     ON sp.organization_id = usp.organization_id
    AND sp.user_id = usp.user_id
    AND usp.explicit_permission IS NOT NULL
-  LEFT JOIN organization_users gb ON gb.id = usp.granted_by
+  LEFT JOIN person_directory gb ON gb.id = usp.granted_by
   WHERE usp.organization_id = $1
     AND ou.deleted_at IS NULL
     AND ($2::boolean OR ou.is_active = true)
@@ -100,12 +113,12 @@ PREPARE sigperm_user AS
     sp.notes,
     usp.is_org_admin
   FROM user_signature_permissions usp
-  JOIN organization_users ou ON ou.id = usp.user_id
+  JOIN person_directory ou ON ou.id = usp.user_id
   LEFT JOIN signature_permissions sp
     ON sp.organization_id = usp.organization_id
    AND sp.user_id = usp.user_id
    AND usp.explicit_permission IS NOT NULL
-  LEFT JOIN organization_users gb ON gb.id = usp.granted_by
+  LEFT JOIN person_directory gb ON gb.id = usp.granted_by
   WHERE usp.organization_id = $1
     AND ou.deleted_at IS NULL
     AND usp.user_id = $2;
@@ -122,7 +135,7 @@ PREPARE sigperm_stats AS
     COUNT(*) FILTER (WHERE usp.effective_permission = 'helpdesk') AS level_helpdesk,
     COUNT(*) FILTER (WHERE usp.effective_permission = 'viewer') AS level_viewer
   FROM user_signature_permissions usp
-  JOIN organization_users ou ON ou.id = usp.user_id
+  JOIN person_directory ou ON ou.id = usp.user_id
   WHERE usp.organization_id = $1
     AND ou.is_active = true
     AND ou.deleted_at IS NULL;
@@ -137,7 +150,7 @@ PREPARE sigperm_has AS
 
 -- grantPermission: the person exists in this organisation
 PREPARE sigperm_grant_check AS
-  SELECT id, role FROM organization_users
+  SELECT id, role FROM person_directory
   WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL;
 
 -- grantPermission
@@ -176,7 +189,7 @@ PREPARE sigperm_audit AS
     pb.first_name || ' ' || pb.last_name AS performer_name,
     pb.email AS performer_email
   FROM signature_permission_audit spa
-  LEFT JOIN organization_users pb ON pb.id = spa.performed_by
+  LEFT JOIN person_directory pb ON pb.id = spa.performed_by
   WHERE spa.organization_id = $1
   ORDER BY spa.created_at DESC LIMIT $2 OFFSET $3;
 
@@ -193,7 +206,7 @@ PREPARE sigperm_audit_user AS
     pb.first_name || ' ' || pb.last_name AS performer_name,
     pb.email AS performer_email
   FROM signature_permission_audit spa
-  LEFT JOIN organization_users pb ON pb.id = spa.performed_by
+  LEFT JOIN person_directory pb ON pb.id = spa.performed_by
   WHERE spa.organization_id = $1
   AND spa.target_user_id = $2
   ORDER BY spa.created_at DESC LIMIT $3 OFFSET $4;

@@ -14,6 +14,12 @@ import { ErrorCode } from '../types/error-codes.js';
 
 const router = Router();
 
+/*
+ * Core `job_titles`: name, description, is_active. A job title no longer
+ * belongs to a department, so departmentId / departmentName answer null and a
+ * departmentId in a request is ignored.
+ */
+
 /**
  * @openapi
  * /organization/job-titles:
@@ -86,18 +92,17 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
     const result = await db.query(`
       SELECT
         jt.id,
-        jt.title AS name,
+        jt.name,
         jt.description,
-        jt.department_id as "departmentId",
+        NULL::uuid as "departmentId",
         jt.is_active as "isActive",
         jt.created_at as "createdAt",
         jt.updated_at as "updatedAt",
-        d.name as "departmentName",
-        (SELECT COUNT(*) FROM organization_users WHERE LOWER(job_title) = LOWER(jt.title) AND organization_id = $1) as "userCount"
+        NULL::text as "departmentName",
+        (SELECT COUNT(*) FROM people p WHERE p.job_title_id = jt.id AND p.deleted_at IS NULL) as "userCount"
       FROM job_titles jt
-      LEFT JOIN departments d ON jt.department_id = d.id
       WHERE jt.organization_id = $1
-      ORDER BY jt.title
+      ORDER BY jt.name
     `, [organizationId]);
 
     successResponse(res, result.rows);
@@ -142,16 +147,15 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
     const result = await db.query(`
       SELECT
         jt.id,
-        jt.title AS name,
+        jt.name,
         jt.description,
-        jt.department_id as "departmentId",
+        NULL::uuid as "departmentId",
         jt.is_active as "isActive",
         jt.created_at as "createdAt",
         jt.updated_at as "updatedAt",
-        d.name as "departmentName",
-        (SELECT COUNT(*) FROM organization_users WHERE LOWER(job_title) = LOWER(jt.title) AND organization_id = $2) as "userCount"
+        NULL::text as "departmentName",
+        (SELECT COUNT(*) FROM people p WHERE p.job_title_id = jt.id AND p.deleted_at IS NULL) as "userCount"
       FROM job_titles jt
-      LEFT JOIN departments d ON jt.department_id = d.id
       WHERE jt.id = $1 AND jt.organization_id = $2
     `, [id, organizationId]);
 
@@ -222,11 +226,11 @@ router.post('/',
     try {
       const organizationId = req.user?.organizationId;
       const userId = req.user?.userId;
-      const { name, description, departmentId } = req.body;
+      const { name, description } = req.body;
 
       // Check if job title name already exists
       const existing = await db.query(
-        'SELECT id FROM job_titles WHERE organization_id = $1 AND LOWER(title) = LOWER($2)',
+        'SELECT id FROM job_titles WHERE organization_id = $1 AND LOWER(name) = LOWER($2)',
         [organizationId, name]
       );
 
@@ -235,26 +239,19 @@ router.post('/',
       }
 
       const result = await db.query(`
-        INSERT INTO job_titles (
-          organization_id,
-          title,
-          description,
-          department_id,
-          created_by
-        )
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO job_titles (organization_id, name, description, created_by)
+        VALUES ($1, $2, $3, $4)
         RETURNING
           id,
-          title AS name,
+          name,
           description,
-          department_id as "departmentId",
+          NULL::uuid as "departmentId",
           is_active as "isActive",
           created_at as "createdAt"
       `, [
         organizationId,
         name,
         description || null,
-        departmentId || null,
         userId
       ]);
 
@@ -266,6 +263,9 @@ router.post('/',
 
       createdResponse(res, result.rows[0]);
     } catch (error: any) {
+      if (error?.code === '23505') {
+        return errorResponse(res, ErrorCode.CONFLICT, 'Job title with this name already exists');
+      }
       logger.error('Failed to create job title', { error: error.message });
       errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to create job title');
     }
@@ -334,7 +334,7 @@ router.put('/:id',
     try {
       const { id } = req.params;
       const organizationId = req.user?.organizationId;
-      const { name, description, departmentId, isActive } = req.body;
+      const { name, description, isActive } = req.body;
 
       // Check if job title exists
       const existing = await db.query(
@@ -348,23 +348,21 @@ router.put('/:id',
 
       const result = await db.query(`
         UPDATE job_titles SET
-          title = COALESCE($1, title),
+          name = COALESCE($1, name),
           description = COALESCE($2, description),
-          department_id = COALESCE($3, department_id),
-          is_active = COALESCE($4, is_active),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE id = $5 AND organization_id = $6
+          is_active = COALESCE($3, is_active),
+          updated_at = now()
+        WHERE id = $4 AND organization_id = $5
         RETURNING
           id,
-          title AS name,
+          name,
           description,
-          department_id as "departmentId",
+          NULL::uuid as "departmentId",
           is_active as "isActive",
           updated_at as "updatedAt"
       `, [
         name,
         description,
-        departmentId,
         isActive,
         id,
         organizationId
@@ -377,6 +375,9 @@ router.put('/:id',
 
       successResponse(res, result.rows[0]);
     } catch (error: any) {
+      if (error?.code === '23505') {
+        return errorResponse(res, ErrorCode.CONFLICT, 'Job title with this name already exists');
+      }
       logger.error('Failed to update job title', { error: error.message });
       errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update job title');
     }
@@ -425,6 +426,15 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
 
     if (jtResult.rows.length === 0) {
       return notFoundResponse(res, 'Job Title');
+    }
+
+    // People hold the job title by reference: deleting it would clear theirs.
+    const inUse = await db.query(
+      'SELECT COUNT(*) as count FROM people WHERE job_title_id = $1',
+      [id]
+    );
+    if (parseInt(inUse.rows[0].count) > 0) {
+      return errorResponse(res, ErrorCode.CONFLICT, 'Cannot delete a job title that people hold. Deactivate it or reassign them first.');
     }
 
     await db.query(

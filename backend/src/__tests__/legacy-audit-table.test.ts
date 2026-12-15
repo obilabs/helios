@@ -2,10 +2,9 @@
  * The old `audit_logs` table (user_id, action, resource, ...) is gone.
  *
  * Every audit write goes through services/security-audit.service.ts into
- * security_audit_logs, the log the Audit log page reads. Nothing writes or
- * reads the old table, a fresh install does not create it, and migration 132
- * removes it from an existing database. The name is kept free for the shared
- * audit log from @obilabs/core.
+ * security_audit_logs, the log the Audit log page reads. Nothing in Helios
+ * writes or reads a table of that name, and Helios's schema does not create
+ * one: the name belongs to the shared audit log from @obilabs/core.
  */
 import { describe, it, expect } from '@jest/globals';
 import fs from 'fs';
@@ -14,7 +13,6 @@ import { fileURLToPath } from 'url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const backendSrc = path.join(here, '..');
-const repo = path.join(here, '..', '..', '..');
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -39,25 +37,8 @@ describe('the old audit_logs table', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('a fresh install does not create it', () => {
-    const seed = fs.readFileSync(path.join(repo, 'database', 'schema_organization.sql'), 'utf8');
-    expect(seed).not.toMatch(/CREATE TABLE public\.audit_logs\s*\(/);
-  });
-
-  it('a migration removes it from an existing database, and only the old shape', () => {
-    const dir = path.join(repo, 'backend', 'database', 'migrations');
-    const drop = fs.readdirSync(dir).find((f) => /^\d+_drop_legacy_audit_logs\.sql$/.test(f));
-    expect(drop).toBeDefined();
-    const sql = fs.readFileSync(path.join(dir, drop!), 'utf8');
-    expect(sql).toMatch(/DROP TABLE public\.audit_logs/);
-    expect(sql).toMatch(/column_name = 'user_id'/);
-  });
-
-  it('the start-up health check no longer asks for it', () => {
-    const init = fs.readFileSync(path.join(backendSrc, 'database', 'init.ts'), 'utf8');
-    const required = /requiredTables = \[([^\]]*)\]/.exec(init);
-    expect(required).not.toBeNull();
-    expect(required![1]).not.toMatch(/'audit_logs'/);
-    expect(required![1]).toMatch(/'security_audit_logs'/);
+  it('the Helios schema does not create it (core does)', () => {
+    const schema = fs.readFileSync(path.join(here, '..', '..', 'database', 'init.sql'), 'utf8');
+    expect(schema).not.toMatch(/CREATE TABLE (public\.)?audit_logs\s*\(/);
   });
 });

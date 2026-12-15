@@ -46,7 +46,7 @@ class MicrosoftSyncService {
       ]);
 
       // Surface the synced M365 users in the unified directory by reconciling
-      // them into organization_users (link-by-email = dual source; unmatched =
+      // them into the directory (link-by-email = dual source; unmatched =
       // migration candidate). Non-fatal: the primary sync already succeeded, so
       // a reconcile failure logs loudly but does not fail the sync.
       let reconcile = { linked: 0, created: 0 };

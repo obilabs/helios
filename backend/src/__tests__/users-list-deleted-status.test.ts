@@ -43,9 +43,9 @@ const CACHE = [
 
 mockQuery.mockImplementation(async (text: string) => {
   if (text.includes('FROM organization_modules')) return { rows: [{ is_enabled: true }] };
-  if (text.includes('FROM organization_users ou')) return { rows: ROWS };
+  if (text.includes('FROM person_directory ou')) return { rows: ROWS };
   if (text.includes('FROM gw_synced_users')) return { rows: CACHE };
-  if (text.includes('SELECT id, LOWER(email) AS email, google_workspace_id FROM organization_users')) {
+  if (text.includes('SELECT id, LOWER(email) AS email, google_workspace_id FROM person_directory')) {
     return { rows: ROWS.map((r) => ({ id: r.id, email: r.email, google_workspace_id: r.googleWorkspaceId })) };
   }
   return { rows: [] };

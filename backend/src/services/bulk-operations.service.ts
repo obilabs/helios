@@ -5,6 +5,8 @@ import { bulkOperationEvents } from '../websocket/bulk-operations.gateway.js';
 import { googleWorkspaceBatchService, BulkUserUpdate } from './google-workspace-batch.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { endSessions } from '../lib/session-gate.js';
+import { createPerson, updatePerson, setPlatformState, type PersonFields } from '../lib/person-store.js';
+import { suspendAccount } from '../lib/accounts.js';
 
 export interface BulkOperation {
   id: string;
@@ -370,38 +372,22 @@ export class BulkOperationsService {
    * Update a user
    */
   private async updateUser(item: any, organizationId: string, pushToGoogle = true): Promise<any> {
-    const updates: string[] = [];
-    const values: any[] = [organizationId, item.email];
-    let paramIndex = 3;
+    const fields: PersonFields = {};
+    if (item.firstName) fields.first_name = item.firstName;
+    if (item.lastName) fields.last_name = item.lastName;
+    if (item.department) fields.department = item.department;
+    if (item.jobTitle) fields.job_title = item.jobTitle;
+    if (item.organizationalUnit) fields.organizational_unit = item.organizationalUnit;
 
-    if (item.firstName) {
-      updates.push(`first_name = $${paramIndex++}`);
-      values.push(item.firstName);
-    }
-    if (item.lastName) {
-      updates.push(`last_name = $${paramIndex++}`);
-      values.push(item.lastName);
-    }
-    if (item.department) {
-      updates.push(`department = $${paramIndex++}`);
-      values.push(item.department);
-    }
-    if (item.jobTitle) {
-      updates.push(`job_title = $${paramIndex++}`);
-      values.push(item.jobTitle);
-    }
-    if (item.organizationalUnit) {
-      updates.push(`organizational_unit = $${paramIndex++}`);
-      values.push(item.organizationalUnit);
-    }
-
-    if (updates.length === 0) {
+    if (Object.keys(fields).length === 0) {
       throw new Error('No fields to update');
     }
 
+    const person = await this.findPerson(organizationId, item.email);
+
     // A linked account is changed in Google Workspace first. If Google refuses,
     // nothing is changed in Helios either, so the two never disagree silently.
-    const googleWorkspaceId = pushToGoogle ? await this.linkedGoogleId(organizationId, item.email) : null;
+    const googleWorkspaceId = pushToGoogle ? person.google_workspace_id || null : null;
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.updateUser(organizationId, googleWorkspaceId, {
         firstName: item.firstName || undefined,
@@ -417,38 +403,33 @@ export class BulkOperationsService {
       }
     }
 
-    updates.push(`updated_at = NOW()`);
-
-    const result = await db.query(`
-      UPDATE organization_users
-      SET ${updates.join(', ')}
-      WHERE organization_id = $1 AND email = $2
-      RETURNING id, email
-    `, values);
-
-    if (result.rows.length === 0) {
-      throw new Error(`User not found: ${item.email}`);
-    }
+    // The person store requeues the signature when a field it shows changed.
+    await updatePerson(person.id, fields);
+    const row = { id: person.id, email: person.email };
 
     return pushToGoogle
-      ? { ...result.rows[0], googleWorkspace: googleWorkspaceId ? 'updated' : 'not linked' }
-      : result.rows[0];
+      ? { ...row, googleWorkspace: googleWorkspaceId ? 'updated' : 'not linked' }
+      : row;
   }
 
   /**
-   * The Google Workspace id of a user, or null when the user is unknown or is
-   * not linked to a Google account. Throws when the user does not exist, so a
-   * bulk row for an unknown address fails before anything is sent to Google.
+   * The person with this address (a live one before a deleted one). Throws
+   * when there is none, so a bulk row for an unknown address fails before
+   * anything is sent to Google.
    */
-  private async linkedGoogleId(organizationId: string, email: string): Promise<string | null> {
+  private async findPerson(organizationId: string, email: string): Promise<{
+    id: string; email: string; role: string | null; google_workspace_id: string | null; account_id: string | null;
+  }> {
     const found = await db.query(
-      'SELECT google_workspace_id FROM organization_users WHERE organization_id = $1 AND email = $2',
+      `SELECT id, email, role, google_workspace_id, account_id FROM person_directory
+        WHERE organization_id = $1 AND email = $2
+        ORDER BY deleted_at NULLS FIRST LIMIT 1`,
       [organizationId, email]
     );
     if (found.rows.length === 0) {
       throw new Error(`User not found: ${email}`);
     }
-    return found.rows[0].google_workspace_id || null;
+    return found.rows[0];
   }
 
   /**
@@ -457,6 +438,9 @@ export class BulkOperationsService {
    * SECURITY: account creation NEVER sets a privileged role from import data.
    * Admin is conferred only via the admin-gated, audited elevation route
    * (POST /organization/admins/promote/:userId).
+   *
+   * A bulk row carries no password, so it makes the person only (no Helios
+   * sign-in account); an administrator invites them separately.
    */
   private async createUser(item: any, organizationId: string): Promise<any> {
     const email = typeof item.email === 'string' ? item.email.trim() : '';
@@ -477,62 +461,38 @@ export class BulkOperationsService {
       throw new Error(`Invalid role '${requestedRole}' for '${item.email}'. Must be manager or user.`);
     }
 
-    const result = await db.query(`
-      INSERT INTO organization_users (
-        organization_id,
-        email,
-        first_name,
-        last_name,
-        department,
-        job_title,
-        organizational_unit,
-        role,
-        is_active,
-        status,
-        user_type
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-      RETURNING id, email
-    `, [
-      organizationId,
-      item.email,
-      item.firstName,
-      item.lastName,
-      item.department || null,
-      item.jobTitle || null,
-      item.organizationalUnit || null,
-      requestedRole,
-      true,
-      'active',
-      item.userType || 'staff',
-    ]);
+    const userType = item.userType || 'staff';
+    const id = await createPerson({
+      organization_id: organizationId,
+      person_type: userType === 'guest' || userType === 'contact' ? 'contact' : 'staff',
+      is_guest: userType === 'guest' ? true : undefined,
+      email: item.email,
+      first_name: item.firstName,
+      last_name: item.lastName,
+      department: item.department || undefined,
+      job_title: item.jobTitle || undefined,
+      organizational_unit: item.organizationalUnit || undefined,
+    });
 
-    return result.rows[0];
+    return { id, email: item.email };
   }
 
   /**
    * Suspend a user
    */
   private async suspendUser(item: any, organizationId: string, pushToGoogle = true): Promise<any> {
+    const target = await this.findPerson(organizationId, item.email);
+
     // LAST-ADMIN GUARD: refuse to suspend the final remaining active admin —
     // the system must never lock out administration.
-    const targetResult = await db.query(
-      'SELECT id, role FROM organization_users WHERE organization_id = $1 AND email = $2',
-      [organizationId, item.email]
-    );
-
-    if (targetResult.rows.length === 0) {
-      throw new Error(`User not found: ${item.email}`);
-    }
-
-    const target = targetResult.rows[0];
-    if (['admin', 'super_admin', 'platform_owner'].includes(target.role)) {
+    if (target.role === 'admin') {
       const otherAdmins = await db.query(
         `SELECT COUNT(*) as count
-         FROM organization_users
+         FROM person_directory
          WHERE organization_id = $1
            AND role = 'admin'
            AND is_active = true
-           AND status IS DISTINCT FROM 'deleted'
+           AND status <> 'deleted'
            AND id != $2`,
         [organizationId, target.id]
       );
@@ -543,7 +503,7 @@ export class BulkOperationsService {
 
     // Google Workspace first for a linked account: a user shown as suspended in
     // Helios must not still be able to sign in to Google.
-    const googleWorkspaceId = pushToGoogle ? await this.linkedGoogleId(organizationId, item.email) : null;
+    const googleWorkspaceId = pushToGoogle ? target.google_workspace_id || null : null;
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.suspendUser(organizationId, googleWorkspaceId);
       if (!pushed.success) {
@@ -553,21 +513,16 @@ export class BulkOperationsService {
       }
     }
 
-    const result = await db.query(`
-      UPDATE organization_users
-      SET is_active = false, status = 'suspended', updated_at = NOW()
-      WHERE organization_id = $1 AND email = $2
-      RETURNING id, email
-    `, [organizationId, item.email]);
-
-    if (result.rows.length === 0) {
-      throw new Error(`User not found: ${item.email}`);
+    await suspendAccount(target.id, null, 'bulk_suspension');
+    if (googleWorkspaceId) {
+      await setPlatformState(target.id, 'google_workspace', 'suspended');
     }
-    await endSessions(result.rows[0].id);
+    await endSessions(target.id);
 
+    const row = { id: target.id, email: target.email };
     return pushToGoogle
-      ? { ...result.rows[0], googleWorkspace: googleWorkspaceId ? 'suspended' : 'not linked' }
-      : result.rows[0];
+      ? { ...row, googleWorkspace: googleWorkspaceId ? 'suspended' : 'not linked' }
+      : row;
   }
 
   /**
@@ -586,11 +541,11 @@ export class BulkOperationsService {
     }
     const userResult = userId
       ? await db.query(
-          'SELECT id, email FROM organization_users WHERE id = $1 AND organization_id = $2',
+          'SELECT id, email FROM person_directory WHERE id = $1 AND organization_id = $2',
           [userId, organizationId]
         )
       : await db.query(
-          'SELECT id, email FROM organization_users WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
+          'SELECT id, email FROM person_directory WHERE LOWER(email) = LOWER($1) AND organization_id = $2',
           [userEmail, organizationId]
         );
     if (userResult.rows.length === 0) {
@@ -1129,18 +1084,10 @@ export class BulkOperationsService {
 
     for (let i = 0; i < userEmails.length; i++) {
       try {
-        const result = await db.query(`
-          UPDATE organization_users
-          SET organizational_unit = $3, updated_at = NOW()
-          WHERE organization_id = $1 AND email = $2
-          RETURNING id, email
-        `, [organizationId, userEmails[i], targetOU]);
+        const person = await this.findPerson(organizationId, userEmails[i]);
+        await updatePerson(person.id, { organizational_unit: targetOU });
 
-        if (result.rows.length === 0) {
-          throw new Error(`User not found: ${userEmails[i]}`);
-        }
-
-        localResults.push({ email: userEmails[i], success: true, result: result.rows[0] });
+        localResults.push({ email: userEmails[i], success: true, result: { id: person.id, email: person.email } });
         successCount++;
       } catch (error: any) {
         localResults.push({ email: userEmails[i], success: false, error: error.message });

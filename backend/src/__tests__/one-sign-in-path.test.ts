@@ -18,8 +18,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const getSession = jest.fn<(...args: any[]) => Promise<any>>();
-const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[] }>>(async () => ({
-  rows: [{ id: 'u-admin', email: 'admin@corp.test', organization_id: 'org-1', role: 'admin', is_active: true, status: 'active', deleted_at: null, must_change_password: false }],
+// The access lookup: every account is active; only u-admin holds the admin role.
+const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[] }>>(async (_text, params) => ({
+  rows: [{
+    account_status: 'active', person_deleted_at: null, must_change_password: false,
+    is_admin: params?.[0] === 'u-admin', is_contact: false,
+  }],
 }));
 
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));

@@ -33,7 +33,7 @@ export async function mustChangePassword(userId: string | undefined, now = Date.
 
 /** Set or clear the flag; the next request reads it again. */
 export async function setMustChangePassword(userId: string, value: boolean): Promise<void> {
-  await db.query('UPDATE organization_users SET must_change_password = $2 WHERE id = $1', [userId, value]);
+  await db.query('UPDATE accounts SET must_change_password = $2 WHERE id = $1', [userId, value]);
   forgetRequestAccess(userId);
 }
 

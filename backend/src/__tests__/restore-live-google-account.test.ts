@@ -60,26 +60,35 @@ const NOTHING_TO_UNDELETE = { success: false, error: 'No deleted user to undelet
 function primeDb(opts: { otherHolder?: boolean; heliosOrgUnit?: string | null } = {}): void {
   const heliosOrgUnit = 'heliosOrgUnit' in opts ? opts.heliosOrgUnit : '/Staff';
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('SELECT id, email, status, google_workspace_id, organizational_unit, deleted_at')) {
+    if (text.includes('SELECT pd.id, pd.email, pd.status, pd.organizational_unit, pd.deleted_at')) {
       return { rows: [{ id: PERSON, email: EMAIL, status: 'deleted', google_workspace_id: 'g-1', organizational_unit: heliosOrgUnit, deleted_at: new Date(Date.now() - 3 * 86400000).toISOString() }] };
     }
     if (text.includes('google_workspace_id = $2 AND id <> $3')) return { rows: opts.otherHolder ? [{ id: 'u-2' }] : [] };
+    if (text.includes('helios_restore_person')) return { rows: [{ done: true }], rowCount: 1 };
+    if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };
     return { rows: [], rowCount: 1 };
   });
 }
 
-/** The parameters of the UPDATE that clears the deleted state, if it ran. */
+/**
+ * How the person was restored, if they were: core's restore ran
+ * (helios_restore_person), then the Google account's state was recorded on
+ * the person's platform account (a suspended one keeps them suspended).
+ */
 function restoredAs(): { status: unknown; isActive: unknown } | null {
-  const call = mockQuery.mock.calls.find(([t]) => String(t).includes('SET status = $3, is_active = $4, deleted_at = NULL, deleted_reason = NULL'));
-  if (!call) return null;
-  const params = call[1] as unknown[];
-  return { status: params[2], isActive: params[3] };
+  const restored = mockQuery.mock.calls.find(([t]) => String(t).includes('helios_restore_person'));
+  if (!restored) return null;
+  expect(restored[1]).toEqual([PERSON, 'admin-1']);
+  const state = mockQuery.mock.calls.filter(([t]) => String(t).includes('INSERT INTO platform_accounts'))
+    .map(([, p]) => (p as unknown[])[6]).filter((v) => v !== null).pop();
+  return { status: state, isActive: state === 'active' };
 }
 
 /** The Google id the person was relinked to, if the link was changed. */
 function relinkedTo(): unknown {
-  const call = mockQuery.mock.calls.find(([t]) => String(t).includes('UPDATE organization_users SET google_workspace_id = $3'));
-  return call ? (call[1] as unknown[])[2] : null;
+  const unlinked = mockQuery.mock.calls.some(([t]) => String(t).includes('UPDATE platform_accounts SET person_id = NULL'));
+  const call = mockQuery.mock.calls.find(([t, p]) => String(t).includes('INSERT INTO platform_accounts') && (p as unknown[])[2] !== 'g-1');
+  return unlinked && call ? (call[1] as unknown[])[2] : null;
 }
 
 function app(): Express {

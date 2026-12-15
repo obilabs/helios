@@ -51,7 +51,7 @@ const DEFAULT_RETENTION_DAYS = 90;
 // events the same way. $1 is the organisation, $2 the cut-off.
 const EXPIRED_EVENTS_SQL = `
   FROM signature_tracking_events ste
-  JOIN organization_users ou ON ou.id = ste.user_id
+  JOIN people ou ON ou.id = ste.user_id
   WHERE ou.organization_id = $1
     AND ste.timestamp < $2`;
 

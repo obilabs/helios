@@ -112,7 +112,7 @@ beforeEach(() => {
   mockTrackUserChange.mockClear();
   mockAuditLog.mockClear();
 
-  mockQuery.mockImplementation(async (text: string) => {
+  mockQuery.mockImplementation(async (text: string, params?: unknown[]) => {
     // last-admin guard count
     if (text.includes("role = 'admin'") && text.includes('id != $2')) {
       return { rows: [{ count: '1' }] };
@@ -121,37 +121,39 @@ beforeEach(() => {
       return { rows: [{ id: ORG_ID }] };
     }
     // create: "already exists" pre-check → not taken
-    if (text.includes('SELECT id FROM organization_users WHERE email')) {
+    if (text.includes('SELECT id FROM person_directory WHERE lower(email)')) {
       return { rows: [] };
     }
-    if (text.includes('INSERT INTO organization_users')) {
-      return {
-        rows: [{
-          id: 'new-user-1',
-          email: 'new@corp.test',
-          first_name: 'New',
-          last_name: 'User',
-          role: 'user',
-          is_active: true,
-          is_external_admin: false,
-          created_at: new Date().toISOString(),
-        }],
-      };
+    // core writes (lib/person-store.ts, lib/accounts.ts)
+    if (text.includes('INSERT INTO people')) return { rows: [{ id: 'new-user-1' }], rowCount: 1 };
+    if (text.includes('SELECT * FROM people WHERE id = $1')) {
+      return { rows: [{ id: params?.[0], organization_id: ORG_ID, first_name: 'U', last_name: 'Two' }] };
     }
-    // promote
-    if (text.includes('UPDATE organization_users') && text.includes("role = 'admin'")) {
-      return { rows: [{ ...UPDATED_ROW, id: 'user-2', email: 'user-2@corp.test', role: 'admin' }] };
+    // the person read back after a write
+    if (text.includes('FROM person_directory WHERE id = $1') && text.includes('created_at')) {
+      return { rows: [{
+        id: 'new-user-1', email: 'new@corp.test', first_name: 'New', last_name: 'User', role: 'user',
+        is_active: true, is_external_admin: false, created_at: new Date().toISOString(),
+      }] };
     }
-    // demote
-    if (text.includes('UPDATE organization_users') && text.includes("role = 'user'")) {
-      return { rows: [{ ...UPDATED_ROW, id: 'admin-2', email: 'admin-2@corp.test', role: 'user' }] };
+    if (text.includes('SELECT id, email, first_name, last_name, role FROM person_directory WHERE id = $1')) {
+      return params?.[0] === 'user-2'
+        ? { rows: [{ ...UPDATED_ROW, id: 'user-2', email: 'user-2@corp.test', role: 'admin' }] }
+        : { rows: [{ ...UPDATED_ROW, id: 'admin-2', email: 'admin-2@corp.test', role: 'user' }] };
     }
-    // generic update (PUT profile edit + PATCH status)
-    if (text.includes('UPDATE organization_users')) {
+    if (text.includes('is_external_admin, updated_at') && text.includes('FROM person_directory')) {
       return { rows: [UPDATED_ROW] };
     }
-    if (text.includes('SELECT google_workspace_id, email FROM organization_users')) {
-      return { rows: [{ google_workspace_id: null, email: 'user-2@corp.test' }] };
+    // promote: the target has a Helios account
+    if (text.includes('SELECT account_id FROM person_directory')) {
+      return { rows: [{ account_id: params?.[0] }] };
+    }
+    // demote: the target exists
+    if (text.includes('SELECT id FROM person_directory WHERE id = $1 AND organization_id = $2')) {
+      return { rows: [{ id: params?.[0] }] };
+    }
+    if (text.includes('SELECT google_workspace_id, microsoft_365_id, email FROM person_directory')) {
+      return { rows: [{ google_workspace_id: null, microsoft_365_id: null, email: 'user-2@corp.test' }] };
     }
     // PATCH status target lookup
     if (text.includes('SELECT id, email, status, role, google_workspace_id, microsoft_365_id')) {
@@ -159,11 +161,11 @@ beforeEach(() => {
       return { rows: [{ id: 'user-2', email: 'user-2@corp.test', status: 'active', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
     }
     // PUT target lookup
-    if (text.includes('SELECT id, role FROM organization_users')) {
-      return { rows: [{ id: 'user-2', role: 'user' }] };
+    if (text.includes('SELECT id, role, google_workspace_id, microsoft_365_id FROM person_directory')) {
+      return { rows: [{ id: 'user-2', role: 'user', google_workspace_id: null, microsoft_365_id: null }] };
     }
-    // audit_logs inserts, log_activity, security_events, etc.
-    return { rows: [] };
+    // role grants, account changes, audit rows, log_activity, security_events, etc.
+    return { rows: [], rowCount: 1 };
   });
 });
 

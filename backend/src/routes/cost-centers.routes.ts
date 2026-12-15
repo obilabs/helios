@@ -6,6 +6,16 @@ import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
 
+/*
+ * Core `cost_centers`: code, name, description, is_active. The department link,
+ * budget and fiscal year are not kept any more: they answer null and are
+ * ignored in a request.
+ */
+const NO_BUDGET_FIELDS = `NULL::uuid as "departmentId",
+        NULL::numeric as "budgetAmount",
+        NULL::text as "budgetCurrency",
+        NULL::int as "fiscalYear"`;
+
 /**
  * @openapi
  * /api/v1/organization/cost-centers:
@@ -63,17 +73,13 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
         cc.code,
         cc.name,
         cc.description,
-        cc.department_id as "departmentId",
-        cc.budget_amount as "budgetAmount",
-        cc.budget_currency as "budgetCurrency",
-        cc.fiscal_year as "fiscalYear",
+        ${NO_BUDGET_FIELDS},
         cc.is_active as "isActive",
         cc.created_at as "createdAt",
         cc.updated_at as "updatedAt",
-        d.name as "departmentName",
-        (SELECT COUNT(*) FROM organization_users WHERE cost_center_id = cc.id) as "userCount"
+        NULL::text as "departmentName",
+        (SELECT COUNT(*) FROM people p WHERE p.cost_center_id = cc.id AND p.deleted_at IS NULL) as "userCount"
       FROM cost_centers cc
-      LEFT JOIN departments d ON cc.department_id = d.id
       WHERE cc.organization_id = $1
       ORDER BY cc.code
     `, [organizationId]);
@@ -106,17 +112,13 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
         cc.code,
         cc.name,
         cc.description,
-        cc.department_id as "departmentId",
-        cc.budget_amount as "budgetAmount",
-        cc.budget_currency as "budgetCurrency",
-        cc.fiscal_year as "fiscalYear",
+        ${NO_BUDGET_FIELDS},
         cc.is_active as "isActive",
         cc.created_at as "createdAt",
         cc.updated_at as "updatedAt",
-        d.name as "departmentName",
-        (SELECT COUNT(*) FROM organization_users WHERE cost_center_id = cc.id) as "userCount"
+        NULL::text as "departmentName",
+        (SELECT COUNT(*) FROM people p WHERE p.cost_center_id = cc.id AND p.deleted_at IS NULL) as "userCount"
       FROM cost_centers cc
-      LEFT JOIN departments d ON cc.department_id = d.id
       WHERE cc.id = $1 AND cc.organization_id = $2
     `, [id, organizationId]);
 
@@ -210,11 +212,7 @@ router.post('/',
       const {
         code,
         name,
-        description,
-        departmentId,
-        budgetAmount,
-        budgetCurrency,
-        fiscalYear
+        description
       } = req.body;
 
       // Check if cost center code already exists
@@ -231,27 +229,14 @@ router.post('/',
       }
 
       const result = await db.query(`
-        INSERT INTO cost_centers (
-          organization_id,
-          code,
-          name,
-          description,
-          department_id,
-          budget_amount,
-          budget_currency,
-          fiscal_year,
-          created_by
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        INSERT INTO cost_centers (organization_id, code, name, description, created_by)
+        VALUES ($1, $2, $3, $4, $5)
         RETURNING
           id,
           code,
           name,
           description,
-          department_id as "departmentId",
-          budget_amount as "budgetAmount",
-          budget_currency as "budgetCurrency",
-          fiscal_year as "fiscalYear",
+          ${NO_BUDGET_FIELDS},
           is_active as "isActive",
           created_at as "createdAt"
       `, [
@@ -259,10 +244,6 @@ router.post('/',
         code,
         name,
         description || null,
-        departmentId || null,
-        budgetAmount || null,
-        budgetCurrency || 'USD',
-        fiscalYear || null,
         userId
       ]);
 
@@ -278,6 +259,12 @@ router.post('/',
         data: result.rows[0]
       });
     } catch (error: any) {
+      if (error?.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          error: 'Cost center with this name already exists'
+        });
+      }
       logger.error('Failed to create cost center', { error: error.message });
       res.status(500).json({
         success: false,
@@ -321,10 +308,6 @@ router.put('/:id',
         code,
         name,
         description,
-        departmentId,
-        budgetAmount,
-        budgetCurrency,
-        fiscalYear,
         isActive
       } = req.body;
 
@@ -346,32 +329,21 @@ router.put('/:id',
           code = COALESCE($1, code),
           name = COALESCE($2, name),
           description = COALESCE($3, description),
-          department_id = COALESCE($4, department_id),
-          budget_amount = COALESCE($5, budget_amount),
-          budget_currency = COALESCE($6, budget_currency),
-          fiscal_year = COALESCE($7, fiscal_year),
-          is_active = COALESCE($8, is_active),
-          updated_at = NOW()
-        WHERE id = $9 AND organization_id = $10
+          is_active = COALESCE($4, is_active),
+          updated_at = now()
+        WHERE id = $5 AND organization_id = $6
         RETURNING
           id,
           code,
           name,
           description,
-          department_id as "departmentId",
-          budget_amount as "budgetAmount",
-          budget_currency as "budgetCurrency",
-          fiscal_year as "fiscalYear",
+          ${NO_BUDGET_FIELDS},
           is_active as "isActive",
           updated_at as "updatedAt"
       `, [
         code,
         name,
         description,
-        departmentId,
-        budgetAmount,
-        budgetCurrency,
-        fiscalYear,
         isActive,
         id,
         organizationId
@@ -388,6 +360,12 @@ router.put('/:id',
         data: result.rows[0]
       });
     } catch (error: any) {
+      if (error?.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          error: 'Cost center with this name already exists'
+        });
+      }
       logger.error('Failed to update cost center', { error: error.message });
       res.status(500).json({
         success: false,
@@ -421,7 +399,7 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
 
     // Check if any users are assigned
     const userCount = await db.query(
-      'SELECT COUNT(*) as count FROM organization_users WHERE cost_center_id = $1',
+      'SELECT COUNT(*) as count FROM people WHERE cost_center_id = $1',
       [id]
     );
 
@@ -474,7 +452,7 @@ router.get('/:id/users', authenticateToken, async (req: Request, res: Response) 
         u.job_title as "jobTitle",
         u.department,
         u.status
-      FROM organization_users u
+      FROM person_directory u
       WHERE u.cost_center_id = $1 AND u.organization_id = $2
       ORDER BY u.last_name, u.first_name
     `, [id, organizationId]);

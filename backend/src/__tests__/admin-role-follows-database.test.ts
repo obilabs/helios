@@ -2,11 +2,9 @@
  * A person who is no longer an administrator does not act as one on a session
  * that was already open.
  *
- * A session cookie is trusted from its own cache for five minutes and carries
- * the role the person had at sign-in.
- * The auth middleware already reads the person's row on every request; it now
- * takes the role from that row when the carried role is an administrator's and
- * the row's is not.
+ * A session cookie is trusted from its own cache for five minutes. The role is
+ * never taken from it: the auth middleware reads the account's roles in the
+ * database (core account_roles, lib/session-gate.ts) on every request.
  */
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import express, { Express } from 'express';
@@ -29,18 +27,19 @@ const { authenticateToken, optionalAuth, requireAdmin } = await import('../middl
 const { requirePermission } = await import('../middleware/require-permission.js');
 
 const USER = '33333333-3333-4333-8333-333333333333';
-const ACTIVE: Row = { is_active: true, status: 'active', deleted_at: null, must_change_password: false };
 
-/** The person's row as the database holds it now. */
-let person: Row;
+/** Whether the account holds the owner or admin role in the database now. */
+let isAdmin: boolean;
 
 beforeEach(() => {
   jest.clearAllMocks();
   gate.clearRequestAccessCacheForTests();
-  person = { ...ACTIVE, role: 'admin' };
+  isAdmin = true;
   getSession.mockResolvedValue(null);
   mockQuery.mockImplementation(async (text: string) =>
-    text.includes('FROM organization_users WHERE id = $1') ? { rows: [person] } : { rows: [], rowCount: 0 });
+    text.includes('FROM accounts a JOIN people p')
+      ? { rows: [{ account_status: 'active', person_deleted_at: null, must_change_password: false, is_admin: isAdmin, is_contact: false }] }
+      : { rows: [], rowCount: 0 });
 });
 
 /** A session cookie better-auth still accepts (its cache has not run out). */
@@ -62,32 +61,17 @@ function app(): Express {
   return a;
 }
 
-describe('roleForRequest', () => {
-  it('lowers an administrator role the database no longer has', () => {
-    expect(gate.roleForRequest('admin', { role: 'user' })).toBe('user');
-    expect(gate.roleForRequest('super_admin', { role: 'manager' })).toBe('manager');
-  });
-
-  it('keeps the carried role in every other case', () => {
-    expect(gate.roleForRequest('admin', { role: 'admin' })).toBe('admin');
-    expect(gate.roleForRequest('admin', { role: 'super_admin' })).toBe('admin');
-    expect(gate.roleForRequest('admin', { role: null })).toBe('admin');
-    expect(gate.roleForRequest('user', { role: 'admin' })).toBe('user');
-    expect(gate.roleForRequest('user', { role: 'manager' })).toBe('user');
-  });
-});
-
-describe('a session opened as an administrator', () => {
-  it('keeps admin routes while the person is still an administrator', async () => {
+describe('a session of an administrator', () => {
+  it('keeps admin routes while the account holds the role', async () => {
     cookieSession('admin');
     expect((await request(app()).get('/admin')).status).toBe(200);
     expect((await request(app()).get('/permission')).body).toEqual({ role: 'admin', isAdmin: true });
   });
 
-  it('is refused admin routes once the person is no longer one', async () => {
+  it('is refused admin routes once the role is revoked', async () => {
     cookieSession('admin');
     const call = (path: string) => request(app()).get(path);
-    person = { ...ACTIVE, role: 'user' };
+    isAdmin = false;
 
     expect((await call('/admin')).status).toBe(403);
     expect((await call('/permission')).status).toBe(403);
@@ -102,18 +86,24 @@ describe('a session opened as an administrator', () => {
     cookieSession('admin');
     expect((await request(app()).get('/admin')).status).toBe(200);
 
-    person = { ...ACTIVE, role: 'user' };
+    isAdmin = false;
     // Without this the answer kept for up to 30 seconds would still say admin.
     gate.forgetRequestAccess(USER);
     expect((await request(app()).get('/admin')).status).toBe(403);
   });
 });
 
-describe('a session opened as a regular person', () => {
-  it('does not gain admin routes from this check when the database says admin', async () => {
-    cookieSession('user');
-    person = { ...ACTIVE, role: 'admin' };
+describe('the role a cookie carries is never used', () => {
+  it('a cookie that says admin gets nothing the database does not give', async () => {
+    cookieSession('admin');
+    isAdmin = false;
     expect((await request(app()).get('/admin')).status).toBe(403);
-    expect((await request(app()).get('/plain')).body).toEqual({ role: 'user', isAdmin: false });
+  });
+
+  it('a role granted in the database applies to a session opened before the grant', async () => {
+    cookieSession('user');
+    isAdmin = true;
+    expect((await request(app()).get('/admin')).status).toBe(200);
+    expect((await request(app()).get('/plain')).body).toEqual({ role: 'admin', isAdmin: true });
   });
 });

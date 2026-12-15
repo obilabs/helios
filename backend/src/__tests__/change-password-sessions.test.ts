@@ -1,10 +1,12 @@
 /**
  * POST /api/v1/user/change-password (routes/user.routes.ts):
  *
- * 1. After a change, the person's other sessions are ended; the one they are
- *    using stays.
+ * 1. After a change, every session of the person is ended, the current one
+ *    too (core ends them all when a password changes), and the answer says
+ *    so, so the page signs in again.
  * 2. The new password is stored where the web sign-in reads it
- *    (auth_accounts, provider 'credential') as well as organization_users.
+ *    (auth_accounts, provider 'credential').
+ * 5. An account that signs in with Google has no Helios password to change.
  * 3. Refused attempts are limited per signed-in person.
  * 4. The change is recorded in the audit log (security_audit_logs), not in
  *    the old audit_logs table, in the same transaction: if the row cannot be
@@ -16,7 +18,6 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 
 const query = jest.fn<(...args: any[]) => Promise<any>>();
-const currentSessionToken = jest.fn<(...args: any[]) => Promise<string | null>>();
 
 // A transaction that fails rolls back: its statements are noted as undone.
 const rolledBack = new Set<number>();
@@ -40,7 +41,6 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
     req.user = { userId: req.get('X-Test-User'), email: 'person@corp.test', role: 'user', organizationId: 'org-1' };
     next();
   },
-  currentSessionToken,
 }));
 
 const { PASSWORD_CHANGE_ATTEMPTS } = await import('../middleware/rate-limits.js');
@@ -68,17 +68,22 @@ const committed = (re: RegExp) => query.mock.calls.filter((c, i) => re.test(Stri
 beforeEach(() => {
   query.mockReset();
   rolledBack.clear();
-  currentSessionToken.mockReset();
-  query.mockImplementation(async (sql: string) => {
-    if (/SELECT password_hash FROM organization_users/.test(String(sql))) return { rows: [{ password_hash: hash }] };
-    if (/INSERT INTO security_audit_logs/.test(String(sql))) return { rows: [{ id: 'audit-row-1' }] };
-    return { rows: [], rowCount: 2 };
-  });
+  query.mockImplementation(base);
 });
+
+let provider = 'credential';
+async function base(sql: string): Promise<any> {
+  const text = String(sql);
+  if (/sign_in_providers/.test(text)) return { rows: [{ key: provider }] };
+  if (/SELECT password FROM auth_accounts/.test(text)) return { rows: [{ password: hash }] };
+  if (/SELECT id FROM auth_sessions WHERE token/.test(text)) return { rows: [{ id: 'session-current' }] };
+  if (/INSERT INTO security_audit_logs/.test(text)) return { rows: [{ id: 'audit-row-1' }] };
+  return { rows: [], rowCount: 1 };
+}
+const ended = () => calls(/core_end_sessions/);
 
 describe('after a password change', () => {
   it('records the change in the audit log, and nothing in the old audit_logs table', async () => {
-    currentSessionToken.mockResolvedValue('tok');
     expect((await change('u-audit', CURRENT)).status).toBe(200);
 
     const rows = calls(/INSERT INTO security_audit_logs/);
@@ -89,31 +94,24 @@ describe('after a password change', () => {
   });
 
   it('fails, and keeps the old password and sessions, when the audit row cannot be written', async () => {
-    currentSessionToken.mockResolvedValue('tok');
     query.mockImplementation(async (sql: string) => {
       if (/INSERT INTO security_audit_logs/.test(String(sql))) throw new Error('audit insert failed');
-      return /SELECT password_hash FROM organization_users/.test(String(sql))
-        ? { rows: [{ password_hash: hash }] }
-        : { rows: [], rowCount: 2 };
+      return base(sql);
     });
 
     expect((await change('u-audit-fails', CURRENT)).status).toBe(500);
-    expect(calls(/UPDATE organization_users SET password_hash/)).toHaveLength(1);
-    expect(committed(/UPDATE organization_users SET password_hash/)).toEqual([]);
+    expect(calls(/UPDATE auth_accounts SET password/)).toHaveLength(1);
     expect(committed(/UPDATE auth_accounts SET password/)).toEqual([]);
-    expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);
+    expect(ended()).toEqual([]);
   });
 
   it('logs a failure as its code and a fixed word, never the database message', async () => {
     const quoted = [CURRENT, 'a-new-password-2', hash].join(', ');
-    currentSessionToken.mockResolvedValue('tok');
     query.mockImplementation(async (sql: string) => {
       if (/INSERT INTO security_audit_logs/.test(String(sql))) {
         throw Object.assign(new Error(`refused: ${quoted}`), { code: '23514', detail: `Failing row contains (${quoted})` });
       }
-      return /SELECT password_hash FROM organization_users/.test(String(sql))
-        ? { rows: [{ password_hash: hash }] }
-        : { rows: [], rowCount: 2 };
+      return base(sql);
     });
     logError.mockClear();
 
@@ -125,38 +123,44 @@ describe('after a password change', () => {
     for (const secret of [CURRENT, 'a-new-password-2', hash]) expect(serialized).not.toContain(secret);
   });
 
-  it('ends the other sessions and keeps the current one', async () => {
-    currentSessionToken.mockResolvedValue('tok-current');
+  it('ends every session, the current one too, and says the person is signed out', async () => {
     const res = await change('u-1', CURRENT);
 
     expect(res.status).toBe(200);
-    expect(calls(/DELETE FROM auth_sessions/)).toEqual([
-      [expect.stringMatching(/WHERE user_id = \$1 AND token <> \$2/), ['u-1', 'tok-current']],
-    ]);
+    expect(res.body.signedOut).toBe(true);
+    expect(calls(/SELECT id FROM auth_sessions WHERE token/)).toEqual([]);
+    expect(ended()).toEqual([[expect.stringContaining('core_live_session_ids($1::uuid, $2)'), ['u-1', null]]]);
+    expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);
   });
 
-  it('ends every session when the request carried no session (bearer token)', async () => {
-    currentSessionToken.mockResolvedValue(null);
-    expect((await change('u-2', CURRENT)).status).toBe(200);
-    expect(calls(/DELETE FROM auth_sessions/)).toEqual([[expect.not.stringContaining('token'), ['u-2']]]);
-  });
-
-  it('stores the new password for the web sign-in as well', async () => {
-    currentSessionToken.mockResolvedValue('tok');
+  it('stores the new password for the web sign-in, and clears the change-required flag', async () => {
     expect((await change('u-3', CURRENT, 'brand-new-password')).status).toBe(200);
 
-    const [[, accountParams]] = calls(/UPDATE auth_accounts SET password/);
-    const [[, userParams]] = calls(/UPDATE organization_users SET password_hash/);
-    expect(accountParams[1]).toBe('u-3');
-    expect(accountParams[0]).toBe(userParams[0]);
-    expect(await bcrypt.compare('brand-new-password', accountParams[0])).toBe(true);
+    const [[sql, accountParams]] = calls(/UPDATE auth_accounts SET password/);
+    expect(String(sql)).toContain("provider_id = 'credential'");
+    expect(accountParams[0]).toBe('u-3');
+    expect(await bcrypt.compare('brand-new-password', accountParams[1])).toBe(true);
+    expect(calls(/UPDATE accounts SET must_change_password/)).toEqual([[expect.any(String), ['u-3', false]]]);
+    expect(calls(/organization_users/)).toEqual([]);
   });
 
   it('ends no session when the current password is wrong', async () => {
     const res = await change('u-4', 'wrong-password');
     expect(res.status).toBe(401);
-    expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);
+    expect(ended()).toEqual([]);
     expect(calls(/UPDATE auth_accounts/)).toEqual([]);
+  });
+
+  it('refuses an account that signs in with Google', async () => {
+    provider = 'google';
+    try {
+      const res = await change('u-5', CURRENT);
+      expect(res.status).toBe(409);
+      expect(calls(/UPDATE auth_accounts/)).toEqual([]);
+      expect(ended()).toEqual([]);
+    } finally {
+      provider = 'credential';
+    }
   });
 });
 
@@ -169,7 +173,6 @@ describe('limit on refused attempts', () => {
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
 
-    currentSessionToken.mockResolvedValue('tok');
     expect((await change('u-other', CURRENT)).status).toBe(200);
   });
 });

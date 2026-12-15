@@ -23,8 +23,7 @@ import { logger } from './utils/logger.js';
 import { getAuditWriteFailures } from './lib/audit-write-failures.js';
 import { setupTokenStore } from './services/setup-token.service.js';
 import { db } from './database/connection.js';
-import { dbInitializer } from './database/init.js';
-import { migrationRunner } from './database/migrate.js';
+import { dbInitializer, prepareSchema } from './database/init.js';
 import { errorHandler } from './middleware/errorHandler.js';
 // import { platformRoutes } from './routes/platform.routes.js';
 import userRoutes from './routes/user.routes.js';
@@ -567,7 +566,7 @@ app.use('/api', setupCheckMiddleware);
 // Custom 2FA Status Endpoint
 // =============================================================================
 // Whether the current user has 2FA on. better-auth records that on the user
-// (organization_users.two_factor_enabled, mapped in lib/auth.ts); the
+// (accounts.two_factor_enabled, mapped in lib/auth.ts); the
 // two_factor row's own `enabled` column is never set by it.
 app.get('/api/v1/auth/two-factor/status', async (req, res) => {
   try {
@@ -580,7 +579,7 @@ app.get('/api/v1/auth/two-factor/status', async (req, res) => {
 
     // Check if user has 2FA enabled
     const result = await db.query(
-      'SELECT two_factor_enabled FROM organization_users WHERE id = $1',
+      'SELECT two_factor_enabled FROM accounts WHERE id = $1',
       [session.user.id]
     );
 
@@ -840,20 +839,10 @@ async function startServer(): Promise<void> {
       throw new Error('Database connection failed');
     }
 
-    // Check and initialize database schema if needed
-    const schemaHealthy = await dbInitializer.checkDatabaseHealth();
-    if (!schemaHealthy) {
-      logger.info('Database schema not found, initializing...');
-      await dbInitializer.initializeDatabase();
-    }
-
-    // Apply incremental migrations on top of the base schema. The seed dump
-    // (schema_organization.sql) lags the code, so this is what actually creates
-    // post-dump objects — e.g. the typed api_keys columns (type/permissions/
-    // pairing) that MTP pairing needs, and the security_audit_logs table.
-    // Idempotent + tracked in schema_migrations; a failure aborts boot rather
-    // than let the app serve traffic on a drifted schema.
-    await migrationRunner.runMigrations();
+    // The schema: the @obilabs/core SQL, then Helios's own tables
+    // (backend/database/init.sql) on a fresh database, then any newer
+    // migration. A failure aborts start-up rather than serve a drifted schema.
+    await prepareSchema();
 
     // Sign in with Google: pick up a client saved in Settings (D-084).
     try {
@@ -864,34 +853,19 @@ async function startServer(): Promise<void> {
       logger.warn('Sign in with Google settings could not be loaded; it stays as the environment sets it', { error: error?.message });
     }
 
-    // Seed default admin if configured via environment variables
-    // This only runs ONCE if no organization exists yet
-    await dbInitializer.seedDefaultAdmin();
-
     // First-run setup token: while no organization exists, POST
     // /organization/setup requires a one-time token that is only available in
     // this log and the data directory (services/setup-token.service.ts).
     const orgCountResult = await db.query('SELECT COUNT(*)::int AS count FROM organizations');
     setupTokenStore.initialize(Number(orgCountResult.rows[0]?.count ?? 0) === 0);
 
-    // CRITICAL: Verify single-tenant integrity
-    // This ensures only ONE organization exists in the system
-    try {
-      const integrityCheck = await db.query('SELECT verify_single_tenant_integrity()');
-      if (!integrityCheck.rows[0]?.verify_single_tenant_integrity) {
-        logger.warn('⚠️ No organization found. Setup required.');
-      } else {
-        logger.info('✅ Single-tenant integrity verified');
-      }
-    } catch (error: any) {
-      if (error.message?.includes('Single-tenant violation')) {
-        logger.error('🚨 CRITICAL: Multiple organizations detected in single-tenant system!');
-        logger.error('This application supports EXACTLY ONE organization.');
-        logger.error('For multi-tenant needs, use the MTP platform.');
-        process.exit(1);
-      }
-      throw error;
+    // One organization per installation.
+    const orgCount = Number(orgCountResult.rows[0]?.count ?? 0);
+    if (orgCount > 1) {
+      logger.error('This installation holds more than one organization; Helios serves exactly one.');
+      process.exit(1);
     }
+    if (orgCount === 0) logger.warn('No organization found. Setup required.');
 
     // One-time import of SMTP_* environment settings into Settings > Email
     // (migration 115). Does nothing once an email_settings row exists.

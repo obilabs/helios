@@ -143,10 +143,14 @@ function primeDb(opts: {
   otherActiveAdmins?: number;
   emailTaken?: boolean;
 }): void {
-  mockQuery.mockImplementation(async (text: string) => {
-    // The auth middleware's per-request check: the caller is an active person.
-    if (text.includes('must_change_password, role FROM organization_users')) {
-      return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }] };
+  mockQuery.mockImplementation(async (text: string, params?: unknown[]) => {
+    // The auth middleware's per-request check (lib/session-gate.ts): an active
+    // account; the role comes from the database (admin-* ids hold admin).
+    if (text.includes('FROM accounts a JOIN people p')) {
+      return { rows: [{
+        account_status: 'active', person_deleted_at: null, must_change_password: false,
+        is_admin: String(params?.[0]).startsWith('admin'), is_contact: false,
+      }] };
     }
     if (text.includes("role = 'admin'") && text.includes('id != $2')) {
       return { rows: [{ count: String(opts.otherActiveAdmins ?? 1) }] };
@@ -154,36 +158,31 @@ function primeDb(opts: {
     if (text.includes('SELECT id FROM organizations LIMIT 1')) {
       return { rows: opts.orgExists === false ? [] : [{ id: ORG_ID }] };
     }
-    if (text.includes('INSERT INTO organization_users')) {
-      return {
-        rows: [{
-          id: 'new-user-1',
-          email: 'new@corp.test',
-          first_name: 'New',
-          last_name: 'User',
-          role: 'user',
-          is_active: true,
-          is_external_admin: false,
-          created_at: new Date().toISOString(),
-        }],
-      };
+    // Core writes (lib/person-store.ts, lib/accounts.ts).
+    if (text.includes('INSERT INTO people')) return { rows: [{ id: 'new-user-1' }], rowCount: 1 };
+    if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };
+    if (/^\s*(INSERT INTO accounts|INSERT INTO account_roles|DELETE FROM account_roles|UPDATE accounts)/.test(text)) {
+      return { rows: [], rowCount: 1 };
     }
-    if (text.includes('UPDATE organization_users')) {
-      return {
-        rows: opts.targetUser ? [{ ...opts.targetUser }] : [],
-        rowCount: opts.targetUser ? 1 : 0,
-      };
+    if (text.includes('FROM person_directory WHERE id = $1') && params?.[0] === 'new-user-1') {
+      return { rows: [{
+        id: 'new-user-1', email: 'new@corp.test', first_name: 'New', last_name: 'User', role: 'user',
+        is_active: true, is_external_admin: false, created_at: new Date().toISOString(),
+      }] };
     }
-    if (text.includes('SELECT id FROM organization_users WHERE email')) {
+    if (text.includes('SELECT id FROM person_directory WHERE lower(email)')) {
       return { rows: opts.emailTaken ? [{ id: 'existing-1' }] : [] };
     }
-    if (text.includes('reporting_manager_id = $2')) {
+    if (text.includes('reporting_manager_id = $2') || text.includes('reports_to_id = $2')) {
       return { rows: [] }; // no-orphans policy: nobody reports to the target in these cases
     }
-    if (text.includes('FROM organization_users')) {
+    if (text.includes('SELECT account_id FROM person_directory')) {
+      return { rows: opts.targetUser ? [{ account_id: opts.targetUser.id, ...opts.targetUser }] : [] };
+    }
+    if (text.includes('FROM person_directory')) {
       return { rows: opts.targetUser ? [{ ...opts.targetUser }] : [] };
     }
-    // audit_logs inserts, log_activity, security_events, BEGIN/COMMIT, etc.
+    // audit rows, log_activity, security_events, sessions, etc.
     return { rows: [] };
   });
 }
@@ -231,7 +230,9 @@ describe('bootstrap: POST /organization/setup', () => {
 
     expect(res.status).toBe(409);
     // and no admin was created
-    expect(queriesMatching('INSERT INTO organization_users')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO accounts')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
   });
 });
 
@@ -256,7 +257,7 @@ describe('creation: POST /organization/users', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/Roles & Admins/);
-    expect(queriesMatching('INSERT INTO organization_users')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
   });
 
   it('rejects role=super_admin and role=platform_owner too', async () => {
@@ -267,7 +268,7 @@ describe('creation: POST /organization/users', () => {
         .set('Cookie', ADMIN_TOKEN)
         .send({ ...validBody, role });
       expect(res.status).toBe(400);
-      expect(queriesMatching('INSERT INTO organization_users')).toHaveLength(0);
+      expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
     }
   });
 
@@ -279,7 +280,7 @@ describe('creation: POST /organization/users', () => {
       .send({ ...validBody, role: 'admin', isExternalAdmin: true });
 
     expect(res.status).toBe(400);
-    expect(queriesMatching('INSERT INTO organization_users')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
   });
 
   it('is admin-gated: a non-admin cannot create accounts at all (403)', async () => {
@@ -290,7 +291,7 @@ describe('creation: POST /organization/users', () => {
       .send({ ...validBody, role: 'user' });
 
     expect(res.status).toBe(403);
-    expect(queriesMatching('INSERT INTO organization_users')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
   });
 
   it('creates a non-privileged account when role=user (the allowed path)', async () => {
@@ -301,12 +302,12 @@ describe('creation: POST /organization/users', () => {
       .send({ ...validBody, role: 'user' });
 
     expect(res.status).toBe(201);
-    const inserts = queriesMatching('INSERT INTO organization_users');
-    expect(inserts).toHaveLength(1);
-    // the INSERT received the non-privileged role
-    const insertCall = mockQuery.mock.calls.find((c) => c[0].includes('INSERT INTO organization_users'));
-    expect(insertCall?.[1]).toContain('user');
-    expect(insertCall?.[1]).not.toContain('admin');
+    expect(queriesMatching('INSERT INTO people')).toHaveLength(1);
+    expect(queriesMatching('INSERT INTO accounts')).toHaveLength(1);
+    // the only role granted is core's member role, never owner or admin
+    const grants = queriesMatching('INSERT INTO account_roles');
+    expect(grants).toHaveLength(1);
+    expect(grants[0]).toContain('core_member_role');
   });
 });
 
@@ -317,7 +318,7 @@ describe('creation: bulk import (BulkOperationsService.createUser)', () => {
     await expect(
       service.createUser({ email: 'evil@corp.test', firstName: 'E', lastName: 'V', role: 'admin' }, ORG_ID)
     ).rejects.toThrow(/privileged role/i);
-    expect(queriesMatching('INSERT INTO organization_users')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
   });
 
   it('creates non-privileged users normally', async () => {
@@ -328,8 +329,9 @@ describe('creation: bulk import (BulkOperationsService.createUser)', () => {
       ORG_ID
     );
     expect(row).toBeTruthy();
-    const insertCall = mockQuery.mock.calls.find((c) => c[0].includes('INSERT INTO organization_users'));
-    expect(insertCall?.[1]).toContain('user');
+    // a person is made, and no role is ever granted from import data
+    expect(queriesMatching('INSERT INTO people')).toHaveLength(1);
+    expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
   });
 });
 
@@ -346,14 +348,14 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
       .send({});
 
     expect(res.status).toBe(403);
-    expect(queriesMatching("SET role = 'admin'")).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
   });
 
   it('rejects an unauthenticated caller (401)', async () => {
     primeDb({});
     const res = await request(buildApp()).post('/organization/admins/promote/user-2').send({});
     expect(res.status).toBe(401);
-    expect(queriesMatching("SET role = 'admin'")).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
   });
 
   it('allows an admin caller and writes an audit record', async () => {
@@ -366,7 +368,10 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    expect(committedMatching("SET role = 'admin'")).toHaveLength(1);
+    // granted (core account_roles), by the admin who asked
+    expect(committedMatching('INSERT INTO account_roles')).toHaveLength(1);
+    const grant = mockQuery.mock.calls.find((c) => c[0].includes('INSERT INTO account_roles'));
+    expect(grant?.[1]).toEqual(['user-2', 'admin', 'admin-1']);
     // AUDITED elevation: one required row in the audit log, nothing in the old table
     expect(roleChanges('user-2')).toHaveLength(1);
     expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
@@ -384,8 +389,8 @@ describe('elevation: POST /organization/admins/promote/:userId', () => {
 
     expect(res.status).toBe(500);
     expect(roleChanges('user-2')).toHaveLength(1);
-    expect(queriesMatching("SET role = 'admin'")).toHaveLength(1);
-    expect(committedMatching("SET role = 'admin'")).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(1);
+    expect(committedMatching('INSERT INTO account_roles')).toHaveLength(0);
   });
 });
 
@@ -399,7 +404,8 @@ describe('elevation cannot happen through the generic update route', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/Roles & Admins/);
-    expect(queriesMatching('UPDATE organization_users SET')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
+    expect(queriesMatching('UPDATE people')).toHaveLength(0);
   });
 
   it('PUT /organization/users/:id is admin-gated (403 for non-admin)', async () => {
@@ -410,7 +416,8 @@ describe('elevation cannot happen through the generic update route', () => {
       .send({ role: 'admin' });
 
     expect(res.status).toBe(403);
-    expect(queriesMatching('UPDATE organization_users SET')).toHaveLength(0);
+    expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
+    expect(queriesMatching('UPDATE people')).toHaveLength(0);
   });
 });
 
@@ -430,7 +437,7 @@ describe('last-admin guard', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/last administrator/i);
-    expect(queriesMatching("SET status = 'deleted'")).toHaveLength(0);
+    expect(queriesMatching('helios_delete_person')).toHaveLength(0);
   });
 
   it('DELETE succeeds when another active admin remains', async () => {
@@ -443,7 +450,7 @@ describe('last-admin guard', () => {
       .set('Cookie', ADMIN_TOKEN);
 
     expect(res.status).toBe(200);
-    expect(queriesMatching("SET status = 'deleted'")).toHaveLength(1);
+    expect(queriesMatching('helios_delete_person')).toHaveLength(1);
   });
 
   it('POST /organization/admins/demote/:id refuses to demote the last admin', async () => {
@@ -458,7 +465,7 @@ describe('last-admin guard', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/last administrator/i);
-    expect(queriesMatching("SET role = 'user'")).toHaveLength(0);
+    expect(queriesMatching('DELETE FROM account_roles')).toHaveLength(0);
   });
 
   it('demote succeeds (and is audited) when another active admin remains', async () => {
@@ -472,7 +479,7 @@ describe('last-admin guard', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    expect(committedMatching("SET role = 'user'")).toHaveLength(1);
+    expect(committedMatching('DELETE FROM account_roles')).toHaveLength(1);
     expect(roleChanges('admin-2')).toHaveLength(1);
     expect(queriesMatching('INSERT INTO audit_logs')).toHaveLength(0);
   });
@@ -490,8 +497,8 @@ describe('last-admin guard', () => {
 
     expect(res.status).toBe(500);
     expect(roleChanges('admin-2')).toHaveLength(1);
-    expect(queriesMatching("SET role = 'user'")).toHaveLength(1);
-    expect(committedMatching("SET role = 'user'")).toHaveLength(0);
+    expect(queriesMatching('DELETE FROM account_roles')).toHaveLength(1);
+    expect(committedMatching('DELETE FROM account_roles')).toHaveLength(0);
   });
 
   it('PATCH /organization/users/:id/status refuses to suspend the last admin', async () => {
@@ -506,7 +513,7 @@ describe('last-admin guard', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/last administrator/i);
-    expect(queriesMatching('SET status = $1')).toHaveLength(0);
+    expect(queriesMatching('UPDATE accounts SET status')).toHaveLength(0);
   });
 
   it('PUT /organization/users/:id refuses to demote the last admin via role change', async () => {
@@ -556,7 +563,7 @@ describe('last-admin guard', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/last administrator/i);
-    expect(queriesMatching("'blocked'")).toHaveLength(0);
+    expect(queriesMatching('UPDATE accounts SET status')).toHaveLength(0);
   });
 
   it('bulk suspend refuses to suspend the last admin', async () => {
@@ -588,9 +595,13 @@ describe('self-signup posture: better-auth configuration', () => {
   });
 
   it('privileged fields are not client-inputtable (input: false)', () => {
-    for (const field of ['role', 'organizationId', 'isExternalAdmin', 'isActive']) {
+    // The role is core's account_roles, never a field of the library's user.
+    expect(authSource).not.toMatch(/\brole:\s*\{/);
+    for (const field of ['organizationId', 'personId', 'status']) {
       const block = authSource.match(new RegExp(`${field}:\\s*\\{[^}]*\\}`, 's'));
       expect(block?.[0] ?? '').toMatch(/input:\s*false/);
     }
+    // No additional field anywhere accepts client input.
+    expect(authSource).not.toMatch(/input:\s*true/);
   });
 });

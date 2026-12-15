@@ -9,6 +9,7 @@
  */
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { updatePerson, PersonWriteError } from '../lib/person-store.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 
 export interface DirectReport {
@@ -39,7 +40,7 @@ export class OrgPolicyService {
   /** Resolve a Helios user row from an id or an email (offboarding configs carry either). */
   async resolveLocalUser(organizationId: string, idOrEmail: string, email?: string): Promise<{ id: string; email: string; google_workspace_id: string | null } | null> {
     const r = await db.query(
-      'SELECT id, email, google_workspace_id FROM organization_users WHERE organization_id = $1 AND (id::text = $2 OR email = $3) LIMIT 1',
+      'SELECT id, email, google_workspace_id FROM person_directory WHERE organization_id = $1 AND (id::text = $2 OR email = $3) LIMIT 1',
       [organizationId, idOrEmail, email || idOrEmail],
     );
     return (r.rows[0] as any) || null;
@@ -49,9 +50,9 @@ export class OrgPolicyService {
   async listActiveDirectReports(organizationId: string, userId: string): Promise<DirectReport[]> {
     const r = await db.query(
       `SELECT id, email, first_name, last_name
-         FROM organization_users
-        WHERE organization_id = $1 AND reporting_manager_id = $2
-          AND is_active = true AND COALESCE(status, 'active') <> 'deleted'
+         FROM person_directory
+        WHERE organization_id = $1 AND reports_to_id = $2
+          AND is_active = true AND status <> 'deleted'
         ORDER BY email`,
       [organizationId, userId],
     );
@@ -81,7 +82,7 @@ export class OrgPolicyService {
    */
   async reassignDirectReports(organizationId: string, userId: string, input: ReassignInput): Promise<{ totalReports: number; reassignedCount: number; results: ReassignResultRow[] }> {
     const directReports = await db.query(
-      'SELECT id, email, first_name, last_name FROM organization_users WHERE reporting_manager_id = $1 AND organization_id = $2',
+      'SELECT id, email, first_name, last_name FROM person_directory WHERE reports_to_id = $1 AND organization_id = $2',
       [userId, organizationId],
     );
     const results: ReassignResultRow[] = [];
@@ -92,12 +93,18 @@ export class OrgPolicyService {
       // The new manager may themselves be one of the reports (a deputy taking
       // over). They cannot report to themselves, so they are left out here and
       // reported back; the caller assigns them individually (or to nobody).
-      const upd = await db.query(
-        'UPDATE organization_users SET reporting_manager_id = $1, updated_at = NOW() WHERE reporting_manager_id = $2 AND organization_id = $3 AND id <> $1 RETURNING id, email',
-        [input.targetManagerId, userId, organizationId],
-      );
-      reassignedCount = upd.rowCount || 0;
-      for (const row of upd.rows) results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: true });
+      // Each report is moved through the person store, which refuses a
+      // reporting line that would loop.
+      for (const row of directReports.rows) {
+        if (row.id === input.targetManagerId) continue;
+        try {
+          await updatePerson(row.id, { reports_to_id: input.targetManagerId });
+          reassignedCount++;
+          results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: true });
+        } catch (e: any) {
+          results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: false, error: e instanceof PersonWriteError ? e.message : (e?.message || String(e)) });
+        }
+      }
       const self = directReports.rows.find((r: any) => r.id === input.targetManagerId);
       if (self) {
         results.push({ reportId: self.id, email: self.email, newManagerId: input.targetManagerId, success: false, error: 'This is the new manager; they cannot report to themselves. Assign their manager individually.' });
@@ -106,13 +113,11 @@ export class OrgPolicyService {
       for (const a of input.assignments) {
         try {
           if (a.newManagerId === userId) throw new Error('cannot reassign to the departing manager');
-          const upd = await db.query(
-            'UPDATE organization_users SET reporting_manager_id = $1, updated_at = NOW() WHERE id = $2 AND organization_id = $3 AND reporting_manager_id = $4 RETURNING id, email',
-            [a.newManagerId, a.reportId, organizationId, userId],
-          );
-          if (upd.rowCount && upd.rowCount > 0) {
+          const report = directReports.rows.find((r: any) => r.id === a.reportId);
+          if (report) {
+            await updatePerson(a.reportId, { reports_to_id: a.newManagerId });
             reassignedCount++;
-            results.push({ reportId: a.reportId, email: upd.rows[0].email, newManagerId: a.newManagerId, success: true });
+            results.push({ reportId: a.reportId, email: report.email, newManagerId: a.newManagerId, success: true });
           } else {
             results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: 'Report not found under this manager' });
           }
@@ -125,10 +130,10 @@ export class OrgPolicyService {
     for (const r of results) {
       if (!r.success) continue;
       try {
-        const rep = await db.query('SELECT google_workspace_id FROM organization_users WHERE id = $1 AND organization_id = $2', [r.reportId, organizationId]);
+        const rep = await db.query('SELECT google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2', [r.reportId, organizationId]);
         const gwId = rep.rows[0]?.google_workspace_id;
         if (!gwId) continue;
-        const mgr = await db.query('SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2', [r.newManagerId, organizationId]);
+        const mgr = await db.query('SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2', [r.newManagerId, organizationId]);
         const managerEmail = mgr.rows[0]?.email;
         if (!managerEmail) continue;
         const gw = await googleWorkspaceService.updateUser(organizationId, gwId, { managerEmail });
@@ -156,10 +161,7 @@ export class OrgPolicyService {
    */
   private async revertLocalManager(organizationId: string, reportId: string, previousManagerId: string): Promise<void> {
     try {
-      await db.query(
-        'UPDATE organization_users SET reporting_manager_id = $1, updated_at = NOW() WHERE id = $2 AND organization_id = $3',
-        [previousManagerId, reportId, organizationId],
-      );
+      await updatePerson(reportId, { reports_to_id: previousManagerId });
     } catch (e: any) {
       logger.error('Could not revert local manager after Google rejection', { organizationId, reportId, error: e?.message });
     }

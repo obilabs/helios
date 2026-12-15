@@ -12,7 +12,9 @@ import { randomUUID } from 'node:crypto';
 import { sessionCookie, sessionFromHeaders } from './helpers/session-cookie.js';
 
 const mockQuery = jest.fn<(text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number }>>();
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: { query: mockQuery, inTransaction: async <T>(work: () => Promise<T>) => work() },
+}));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -51,8 +53,8 @@ beforeEach(() => {
   changeLib.clearPasswordChangeCacheForTests();
   flag = false;
   mockQuery.mockImplementation(async (text: string, params: unknown[] = []) => {
-    if (text.includes('must_change_password, role FROM organization_users')) {
-      return { rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: flag }] };
+    if (text.includes('AS account_status') && text.includes('a.must_change_password')) {
+      return { rows: [{ account_status: 'active', person_deleted_at: null, must_change_password: flag, is_admin: false, is_contact: false }] };
     }
     if (text.includes('SET must_change_password')) { flag = params[1] as boolean; return { rows: [] }; }
     return { rows: [] };
@@ -126,6 +128,8 @@ describe('the setup link sets the Google password too', () => {
         return { rows: [{ organization_id: 'org-1', email: 'New.Hire@example.com', google_workspace_id: googleId }] };
       }
       if (text.includes('SET must_change_password')) { flag = params[1] as boolean; return { rows: [] }; }
+      if (text.includes('JOIN sign_in_providers')) return { rows: [{ key: 'credential' }] };
+      if (text.includes('UPDATE auth_accounts SET password')) return { rows: [], rowCount: 1 };
       if (text.includes('SELECT id, email, first_name')) {
         return { rows: [{ id: USER, email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', organization_id: 'org-1' }] };
       }
@@ -148,7 +152,8 @@ describe('the setup link sets the Google password too', () => {
     expect(setUserPassword).toHaveBeenCalledWith('org-1', 'g-123', CHOSEN);
     const cleared = mockQuery.mock.calls.find(([t]) => String(t).includes('UPDATE user_initial_passwords'));
     expect(cleared?.[1]).toEqual(['org-1', 'new.hire@example.com', USER]);
-    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('SET password_hash'))).toBe(true);
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('UPDATE auth_accounts SET password'))).toBe(true);
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes("UPDATE accounts SET status = 'active'"))).toBe(true);
     expect(flag).toBe(false);
     expect(markTokenAsUsed).toHaveBeenCalledWith('tok');
   });
@@ -159,7 +164,7 @@ describe('the setup link sets the Google password too', () => {
     const res = await request(app()).post('/api/v1/auth/setup-password').send({ token: 'tok', password: CHOSEN });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(res.body)).toMatch(/Google did not accept/);
-    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('SET password_hash'))).toBe(false);
+    expect(mockQuery.mock.calls.some(([t]) => String(t).includes('UPDATE auth_accounts SET password'))).toBe(false);
     expect(markTokenAsUsed).not.toHaveBeenCalled();
   });
 
@@ -205,12 +210,12 @@ describe('Sign in with Google', () => {
 
 describe('no session for a person who must not have one', () => {
   it('refuses deactivated, suspended and deleted people, and unknown ids', () => {
-    expect(mayHaveSession({ is_active: true, status: 'active', deleted_at: null })).toBe(true);
-    expect(mayHaveSession({ is_active: null, status: null, deleted_at: null })).toBe(true);
-    expect(mayHaveSession({ is_active: false, status: 'active', deleted_at: null })).toBe(false);
-    expect(mayHaveSession({ is_active: true, status: 'suspended', deleted_at: null })).toBe(false);
-    expect(mayHaveSession({ is_active: true, status: 'Deleted', deleted_at: null })).toBe(false);
-    expect(mayHaveSession({ is_active: true, status: 'active', deleted_at: '2026-12-01' })).toBe(false);
+    expect(mayHaveSession({ account_status: 'active', person_deleted_at: null })).toBe(true);
+    expect(mayHaveSession({ account_status: null, person_deleted_at: null })).toBe(false);
+    expect(mayHaveSession({ account_status: 'invited', person_deleted_at: null })).toBe(false);
+    expect(mayHaveSession({ account_status: 'suspended', person_deleted_at: null })).toBe(false);
+    expect(mayHaveSession({ account_status: 'deleted', person_deleted_at: null })).toBe(false);
+    expect(mayHaveSession({ account_status: 'active', person_deleted_at: '2026-12-01' })).toBe(false);
     expect(mayHaveSession(undefined)).toBe(false);
   });
 });

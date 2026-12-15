@@ -4,6 +4,7 @@ import {
   generateApiKey,
   MTP_PAIRING_KEY_TYPE,
   MTP_PAIRING_WINDOW_MINUTES,
+  toStoredKeyType,
 } from '../utils/apiKey.js';
 
 /**
@@ -85,23 +86,23 @@ class MtpPairingService {
         organization_id,
         name,
         description,
-        type,
+        key_type,
         key_hash,
         key_prefix,
-        permissions,
+        scopes,
         created_by,
         pairing_window_expires_at
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + ($9::int * INTERVAL '1 minute'))
-      RETURNING id, name, key_prefix, permissions, pairing_window_expires_at`,
+      RETURNING id, name, key_prefix, scopes, pairing_window_expires_at`,
       [
         organizationId,
         opts.name,
         opts.description ??
           'MTP pairing key (single-use; binds on first handshake)',
-        MTP_PAIRING_KEY_TYPE,
+        toStoredKeyType(MTP_PAIRING_KEY_TYPE),
         hash,
         prefix,
-        JSON.stringify(scopes),
+        scopes,
         opts.createdBy ?? null,
         MTP_PAIRING_WINDOW_MINUTES,
       ]
@@ -150,12 +151,11 @@ class MtpPairingService {
               paired_user_agent = $3,
               last_used_at = NOW()
         WHERE key_hash = $1
-          AND type = 'helios-mtp-pairing'
-          AND is_active = true
+          AND key_type = 'mtp_pairing'
           AND revoked_at IS NULL
           AND paired_at IS NULL
           AND pairing_window_expires_at > NOW()
-      RETURNING id, organization_id, name, permissions, paired_at`,
+      RETURNING id, organization_id, name, scopes, paired_at`,
       [keyHash, ctx.ip, ctx.userAgent]
     );
 
@@ -187,7 +187,7 @@ class MtpPairingService {
           id: row.id,
           organizationId: row.organization_id,
           name: row.name,
-          scopes: Array.isArray(row.permissions) ? row.permissions : [],
+          scopes: Array.isArray(row.scopes) ? row.scopes : [],
           pairedAt: new Date(row.paired_at),
         },
       };
@@ -195,10 +195,10 @@ class MtpPairingService {
 
     // Atomic claim matched nothing — classify why (read-only diagnosis).
     const probe = await db.query(
-      `SELECT paired_at, pairing_window_expires_at, revoked_at, is_active
+      `SELECT paired_at, pairing_window_expires_at, revoked_at, (revoked_at IS NULL) AS is_active
          FROM api_keys
         WHERE key_hash = $1
-          AND type = 'helios-mtp-pairing'`,
+          AND key_type = 'mtp_pairing'`,
       [keyHash]
     );
 
@@ -237,15 +237,15 @@ class MtpPairingService {
   ): Promise<{ id: string; name: string; revokedAt: Date } | null> {
     const result = await db.query(
       `UPDATE api_keys
-          SET is_active = false,
-              revoked_at = NOW(),
-              revoked_by = $3
+          SET revoked_at = NOW(),
+              revoked_by = $3,
+              revoked_reason = $4
         WHERE id = $1
           AND organization_id = $2
-          AND type = 'helios-mtp-pairing'
+          AND key_type = 'mtp_pairing'
           AND revoked_at IS NULL
       RETURNING id, name, revoked_at`,
-      [keyId, organizationId, opts.revokedBy ?? null]
+      [keyId, organizationId, opts.revokedBy ?? null, opts.reason ?? 'MSP access revoked']
     );
 
     if (result.rows.length === 0) {

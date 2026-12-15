@@ -162,7 +162,7 @@ class PeopleService {
       // Get total count
       const countQuery = `
         SELECT COUNT(*) as total
-        FROM organization_users ou
+        FROM person_directory ou
         WHERE ${whereClause}
       `;
       const countResult = await db.query(countQuery, params);
@@ -178,14 +178,14 @@ class PeopleService {
           ou.job_title,
           ou.department,
           ou.location,
-          ou.avatar_url,
+          ou.photo_url AS avatar_url,
           ou.start_date,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
           (SELECT COUNT(*) FROM user_interests ui WHERE ui.user_id = ou.id) as interest_count,
           (SELECT COUNT(*) FROM user_expertise_topics uet WHERE uet.user_id = ou.id) as expertise_count,
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
-        FROM organization_users ou
+        FROM person_directory ou
         WHERE ${whereClause}
         ${hasMedia ? 'AND EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id)' : ''}
         ORDER BY ${orderBy}
@@ -234,12 +234,12 @@ class PeopleService {
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
           ou.job_title, ou.department, ou.location,
-          ou.avatar_url, ou.pronouns, ou.bio, ou.current_status,
+          ou.photo_url AS avatar_url, ou.pronouns, ou.bio, ou.current_status,
           ou.start_date, ou.mobile_phone, ou.work_phone,
           ou.timezone, ou.organizational_unit, ou.employee_type,
-          ou.reporting_manager_id, ou.profile_completeness,
+          ou.reports_to_id AS reporting_manager_id, ou.profile_completeness,
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
-        FROM organization_users ou
+        FROM person_directory ou
         WHERE ou.id = $1 AND ou.organization_id = $2 AND ou.is_active = true`,
         [personId, organizationId]
       );
@@ -268,7 +268,7 @@ class PeopleService {
       if (user.reporting_manager_id) {
         const managerResult = await db.query(
           `SELECT id, first_name, last_name, email, job_title
-           FROM organization_users WHERE id = $1 AND is_active = true`,
+           FROM person_directory WHERE id = $1 AND is_active = true`,
           [user.reporting_manager_id]
         );
         if (managerResult.rows.length > 0) {
@@ -426,14 +426,14 @@ class PeopleService {
       const result = await db.query(
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
-          ou.job_title, ou.department, ou.location, ou.avatar_url,
+          ou.job_title, ou.department, ou.location, ou.photo_url AS avatar_url,
           ou.start_date,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
           (SELECT COUNT(*) FROM user_interests ui WHERE ui.user_id = ou.id) as interest_count,
           (SELECT COUNT(*) FROM user_expertise_topics uet WHERE uet.user_id = ou.id) as expertise_count,
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
-        FROM organization_users ou
+        FROM person_directory ou
         WHERE ${whereClause}
         ORDER BY ou.first_name, ou.last_name
         LIMIT $3`,
@@ -486,13 +486,13 @@ class PeopleService {
     try {
       const [deptResult, locResult] = await Promise.all([
         db.query(
-          `SELECT DISTINCT department FROM organization_users
+          `SELECT DISTINCT department FROM person_directory
            WHERE organization_id = $1 AND is_active = true AND user_type IN ('staff','local') AND department IS NOT NULL
            ORDER BY department`,
           [organizationId]
         ),
         db.query(
-          `SELECT DISTINCT location FROM organization_users
+          `SELECT DISTINCT location FROM person_directory
            WHERE organization_id = $1 AND is_active = true AND user_type IN ('staff','local') AND location IS NOT NULL
            ORDER BY location`,
           [organizationId]
@@ -521,14 +521,14 @@ class PeopleService {
       const result = await db.query(
         `SELECT DISTINCT
           ou.id, ou.email, ou.first_name, ou.last_name,
-          ou.job_title, ou.department, ou.location, ou.avatar_url,
+          ou.job_title, ou.department, ou.location, ou.photo_url AS avatar_url,
           ou.start_date, uet.skill_level,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
           (SELECT COUNT(*) FROM user_interests ui WHERE ui.user_id = ou.id) as interest_count,
           (SELECT COUNT(*) FROM user_expertise_topics uet2 WHERE uet2.user_id = ou.id) as expertise_count,
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
-        FROM organization_users ou
+        FROM person_directory ou
         JOIN user_expertise_topics uet ON uet.user_id = ou.id
         WHERE ou.organization_id = $1 AND ou.is_active = true AND ou.user_type IN ('staff','local')
           AND LOWER(uet.topic) LIKE LOWER($2)
@@ -582,7 +582,7 @@ class PeopleService {
     try {
       // Check if viewer is the target's manager
       const managerCheck = await db.query(
-        `SELECT 1 FROM organization_users WHERE id = $1 AND reporting_manager_id = $2`,
+        `SELECT 1 FROM person_directory WHERE id = $1 AND reports_to_id = $2`,
         [targetId, viewerId]
       );
       if (managerCheck.rows.length > 0) {
@@ -591,8 +591,8 @@ class PeopleService {
 
       // Check if they share the same manager (team members)
       const teamCheck = await db.query(
-        `SELECT 1 FROM organization_users ou1
-         JOIN organization_users ou2 ON ou1.reporting_manager_id = ou2.reporting_manager_id
+        `SELECT 1 FROM person_directory ou1
+         JOIN person_directory ou2 ON ou1.reports_to_id = ou2.reports_to_id
          WHERE ou1.id = $1 AND ou2.id = $2`,
         [viewerId, targetId]
       );

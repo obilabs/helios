@@ -85,7 +85,7 @@ class SignatureAssignmentService {
           st.name AS template_name,
           st.status AS template_status,
           CASE sa.assignment_type
-            WHEN 'user' THEN (SELECT CONCAT(first_name, ' ', last_name) FROM organization_users WHERE id = sa.target_id)
+            WHEN 'user' THEN (SELECT CONCAT(first_name, ' ', last_name) FROM person_directory WHERE id = sa.target_id)
             WHEN 'group' THEN (SELECT name FROM access_groups WHERE id = sa.target_id)
             WHEN 'dynamic_group' THEN (SELECT name FROM access_groups WHERE id = sa.target_id)
             WHEN 'department' THEN (SELECT name FROM departments WHERE id = sa.target_id)
@@ -383,7 +383,7 @@ class SignatureAssignmentService {
         if (!targetId) return [];
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name, d.name AS department
-          FROM organization_users ou
+          FROM person_directory ou
           LEFT JOIN departments d ON d.id = ou.department_id
           WHERE ou.id = $2 AND ou.organization_id = $1 AND ou.is_active = true
         `;
@@ -395,7 +395,7 @@ class SignatureAssignmentService {
         if (!targetId) return [];
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name, d.name AS department
-          FROM organization_users ou
+          FROM person_directory ou
           JOIN access_group_members agm ON agm.user_id = ou.id AND agm.is_active = true
           LEFT JOIN departments d ON d.id = ou.department_id
           WHERE agm.access_group_id = $2 AND ou.organization_id = $1 AND ou.is_active = true
@@ -407,7 +407,7 @@ class SignatureAssignmentService {
         if (!targetId) return [];
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name, d.name AS department
-          FROM organization_users ou
+          FROM person_directory ou
           LEFT JOIN departments d ON d.id = ou.department_id
           WHERE ou.department_id = $2 AND ou.organization_id = $1 AND ou.is_active = true
         `;
@@ -420,7 +420,7 @@ class SignatureAssignmentService {
         if (!targetValue) return [];
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name, d.name AS department
-          FROM organization_users ou
+          FROM person_directory ou
           LEFT JOIN departments d ON d.id = ou.department_id
           LEFT JOIN gw_synced_users gsu ON gsu.email = ou.email AND gsu.organization_id = ou.organization_id
           WHERE gsu.org_unit_path = $2 AND ou.organization_id = $1 AND ou.is_active = true
@@ -432,7 +432,7 @@ class SignatureAssignmentService {
         // All active users in the organization
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name, d.name AS department
-          FROM organization_users ou
+          FROM person_directory ou
           LEFT JOIN departments d ON d.id = ou.department_id
           WHERE ou.organization_id = $1 AND ou.is_active = true
         `;
@@ -472,7 +472,7 @@ class SignatureAssignmentService {
       case 'user':
         query = `
           SELECT id, CONCAT(first_name, ' ', last_name) AS name
-          FROM organization_users
+          FROM person_directory
           WHERE organization_id = $1 AND is_active = true
           ORDER BY last_name, first_name
         `;
@@ -504,7 +504,7 @@ class SignatureAssignmentService {
         query = `
           SELECT d.id, d.name, COUNT(ou.id)::integer AS count
           FROM departments d
-          LEFT JOIN organization_users ou ON ou.department_id = d.id AND ou.is_active = true
+          LEFT JOIN person_directory ou ON ou.department_id = d.id AND ou.is_active = true
           WHERE d.organization_id = $1 AND d.is_active = true
           GROUP BY d.id, d.name
           ORDER BY d.name
@@ -604,7 +604,7 @@ class SignatureAssignmentService {
     switch (assignmentType) {
       case 'user':
         const userResult = await db.query(
-          'SELECT id FROM organization_users WHERE id = $1 AND organization_id = $2',
+          'SELECT id FROM person_directory WHERE id = $1 AND organization_id = $2',
           [targetId, organizationId]
         );
         exists = userResult.rows.length > 0;
@@ -726,7 +726,7 @@ class SignatureAssignmentService {
 
   private async getOrganizationUserCount(organizationId: string): Promise<number> {
     const result = await db.query(
-      'SELECT COUNT(*)::integer AS count FROM organization_users WHERE organization_id = $1 AND is_active = true',
+      'SELECT COUNT(*)::integer AS count FROM person_directory WHERE organization_id = $1 AND is_active = true',
       [organizationId]
     );
     return result.rows[0]?.count || 0;

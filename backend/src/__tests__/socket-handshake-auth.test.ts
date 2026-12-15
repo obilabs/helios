@@ -54,10 +54,12 @@ beforeEach(() => {
   clearPasswordChangeCacheForTests();
   clearRequestAccessCacheForTests();
   mockQuery.mockReset();
-  mockQuery.mockImplementation(async (text: string) => {
+  mockQuery.mockImplementation(async (text: string, params: unknown[] = []) => {
     if (text.includes('must_change_password')) {
       if (lookupFails) throw new Error('database unavailable');
-      return { rows: [{ must_change_password: mustChange, ...personState }] };
+      // The role is core's: only the staff member in these tests is not an administrator.
+      const isAdmin = params[0] !== 'u-staff';
+      return { rows: [{ account_status: 'active', person_deleted_at: null, is_admin: isAdmin, is_contact: false, must_change_password: mustChange, ...personState }] };
     }
     if (text.includes('FROM organization_users')) {
       return { rows: [{ id: 'u-token', email: 'token@corp.test', organization_id: ORG, role: 'admin' }] };
@@ -109,9 +111,9 @@ describe('authenticateSocketHandshake', () => {
   });
 
   it.each([
-    ['suspended', { is_active: false, status: 'suspended', deleted_at: null }],
-    ['deleted', { is_active: false, status: 'deleted', deleted_at: new Date() }],
-    ['blocked', { is_active: true, status: 'blocked', deleted_at: null }],
+    ['suspended', { account_status: 'suspended' }],
+    ['deleted', { person_deleted_at: new Date() }],
+    ['locked', { account_status: 'locked' }],
   ])('refuses a %s person who still holds a valid cookie and CSRF token', async (_label, state) => {
     personState = state;
     const user = await authenticateSocketHandshake({ auth: { csrfToken: CSRF }, headers: { cookie: cookies() } });

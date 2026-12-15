@@ -6,6 +6,49 @@ import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
 
+/*
+ * A Helios location is a core `locations` row of type 'site' (core keeps
+ * addresses on sites only). The Helios kind (headquarters, office, ...), the
+ * description, city, state/province, country and coordinates live in
+ * helios_location_details. The API answers `type` = the Helios kind.
+ */
+const LOCATION_FIELDS = `
+        l.id,
+        l.name,
+        l.code,
+        COALESCE(d.location_kind, 'office') as type,
+        d.description,
+        l.parent_id as "parentId",
+        l.address_line1 as "addressLine1",
+        l.address_line2 as "addressLine2",
+        d.city,
+        d.state_province as "stateProvince",
+        l.postal_code as "postalCode",
+        d.country,
+        l.timezone,
+        d.latitude,
+        d.longitude,
+        l.is_active as "isActive"`;
+
+/** People (not deleted) at a location. */
+const USER_COUNT = `(SELECT COUNT(*) FROM people p WHERE p.location_id = l.id AND p.deleted_at IS NULL)`;
+
+/** Columns of helios_location_details, by request field. */
+const DETAIL_FIELDS: Array<[string, string]> = [
+  ['type', 'location_kind'],
+  ['description', 'description'],
+  ['city', 'city'],
+  ['stateProvince', 'state_province'],
+  ['country', 'country'],
+  ['latitude', 'latitude'],
+  ['longitude', 'longitude'],
+];
+
+/** Postgres refused the parent (core: a site cannot sit under a site; same organization). */
+function isParentRefusal(error: any): boolean {
+  return error?.code === '23514' && /parent|cannot sit under/.test(String(error?.message ?? ''));
+}
+
 /**
  * @openapi
  * /api/v1/organization/locations:
@@ -62,30 +105,16 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
 
     const result = await db.query(`
       SELECT
-        l.id,
-        l.name,
-        l.code,
-        l.type,
-        l.description,
-        l.parent_id as "parentId",
-        l.address_line1 as "addressLine1",
-        l.address_line2 as "addressLine2",
-        l.city,
-        l.state_province as "stateProvince",
-        l.postal_code as "postalCode",
-        l.country,
-        l.timezone,
-        l.latitude,
-        l.longitude,
-        l.is_active as "isActive",
+${LOCATION_FIELDS},
         l.created_at as "createdAt",
         l.updated_at as "updatedAt",
         parent.name as "parentName",
-        (SELECT COUNT(*) FROM organization_users WHERE location_id = l.id) as "userCount"
+        ${USER_COUNT} as "userCount"
       FROM locations l
+      LEFT JOIN helios_location_details d ON d.location_id = l.id
       LEFT JOIN locations parent ON l.parent_id = parent.id
       WHERE l.organization_id = $1
-      ORDER BY l.type = 'region' DESC, l.name
+      ORDER BY d.location_kind = 'region' DESC, l.name
     `, [organizationId]);
 
     res.json({
@@ -144,13 +173,14 @@ router.get('/tree', authenticateToken, async (req: Request, res: Response) => {
           l.id,
           l.name,
           l.code,
-          l.type,
-          l.description,
+          COALESCE(d.location_kind, 'office') as type,
+          d.description,
           l.parent_id,
           l.is_active,
           0 as depth,
           ARRAY[l.id] as path
         FROM locations l
+        LEFT JOIN helios_location_details d ON d.location_id = l.id
         WHERE l.organization_id = $1 AND l.parent_id IS NULL
 
         UNION ALL
@@ -160,19 +190,20 @@ router.get('/tree', authenticateToken, async (req: Request, res: Response) => {
           l.id,
           l.name,
           l.code,
-          l.type,
-          l.description,
+          COALESCE(d.location_kind, 'office') as type,
+          d.description,
           l.parent_id,
           l.is_active,
           lt.depth + 1,
           lt.path || l.id
         FROM locations l
+        LEFT JOIN helios_location_details d ON d.location_id = l.id
         JOIN location_tree lt ON l.parent_id = lt.id
         WHERE l.organization_id = $1
       )
       SELECT
         lt.*,
-        (SELECT COUNT(*) FROM organization_users WHERE location_id = lt.id) as "userCount"
+        (SELECT COUNT(*) FROM people p WHERE p.location_id = lt.id AND p.deleted_at IS NULL) as "userCount"
       FROM location_tree lt
       ORDER BY path
     `, [organizationId]);
@@ -235,27 +266,13 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
 
     const result = await db.query(`
       SELECT
-        l.id,
-        l.name,
-        l.code,
-        l.type,
-        l.description,
-        l.parent_id as "parentId",
-        l.address_line1 as "addressLine1",
-        l.address_line2 as "addressLine2",
-        l.city,
-        l.state_province as "stateProvince",
-        l.postal_code as "postalCode",
-        l.country,
-        l.timezone,
-        l.latitude,
-        l.longitude,
-        l.is_active as "isActive",
+${LOCATION_FIELDS},
         l.created_at as "createdAt",
         l.updated_at as "updatedAt",
         parent.name as "parentName",
-        (SELECT COUNT(*) FROM organization_users WHERE location_id = l.id) as "userCount"
+        ${USER_COUNT} as "userCount"
       FROM locations l
+      LEFT JOIN helios_location_details d ON d.location_id = l.id
       LEFT JOIN locations parent ON l.parent_id = parent.id
       WHERE l.id = $1 AND l.organization_id = $2
     `, [id, organizationId]);
@@ -392,62 +409,51 @@ router.post('/',
         });
       }
 
-      const result = await db.query(`
-        INSERT INTO locations (
-          organization_id,
+      const created = await db.inTransaction(async () => {
+        const inserted = await db.query(`
+          INSERT INTO locations (
+            organization_id, name, code, type, parent_id,
+            address_line1, address_line2, postal_code, timezone, created_by
+          )
+          VALUES ($1, $2, $3, 'site', $4, $5, $6, $7, $8, $9)
+          RETURNING id
+        `, [
+          organizationId,
           name,
-          code,
-          type,
-          description,
-          parent_id,
-          address_line1,
-          address_line2,
-          city,
-          state_province,
-          postal_code,
-          country,
-          timezone,
-          latitude,
-          longitude,
-          created_by
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-        RETURNING
-          id,
-          name,
-          code,
-          type,
-          description,
-          parent_id as "parentId",
-          address_line1 as "addressLine1",
-          address_line2 as "addressLine2",
-          city,
-          state_province as "stateProvince",
-          postal_code as "postalCode",
-          country,
-          timezone,
-          latitude,
-          longitude,
-          is_active as "isActive",
-          created_at as "createdAt"
-      `, [
-        organizationId,
-        name,
-        code || null,
-        type || 'office',
-        description || null,
-        parentId || null,
-        addressLine1 || null,
-        addressLine2 || null,
-        city || null,
-        stateProvince || null,
-        postalCode || null,
-        country || null,
-        timezone || null,
-        latitude || null,
-        longitude || null,
-        userId
-      ]);
+          code || null,
+          parentId || null,
+          addressLine1 || null,
+          addressLine2 || null,
+          postalCode || null,
+          timezone || null,
+          userId
+        ]);
+        const locationId = inserted.rows[0].id;
+        await db.query(`
+          INSERT INTO helios_location_details (
+            location_id, location_kind, description, city, state_province, country, latitude, longitude
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `, [
+          locationId,
+          type || 'office',
+          description || null,
+          city || null,
+          stateProvince || null,
+          country || null,
+          latitude || null,
+          longitude || null
+        ]);
+        return db.query(`
+          SELECT
+${LOCATION_FIELDS},
+            l.created_at as "createdAt"
+          FROM locations l
+          LEFT JOIN helios_location_details d ON d.location_id = l.id
+          WHERE l.id = $1
+        `, [locationId]);
+      });
+      const result = created;
 
       logger.info('Location created', {
         locationId: result.rows[0].id,
@@ -461,6 +467,12 @@ router.post('/',
         data: result.rows[0]
       });
     } catch (error: any) {
+      if (isParentRefusal(error)) {
+        return res.status(400).json({
+          success: false,
+          error: 'That parent cannot hold this location (a site cannot sit under another site)'
+        });
+      }
       logger.error('Failed to create location', { error: error.message });
       res.status(500).json({
         success: false,
@@ -546,62 +558,57 @@ router.put('/:id',
         });
       }
 
-      const result = await db.query(`
-        UPDATE locations SET
-          name = COALESCE($1, name),
-          code = COALESCE($2, code),
-          type = COALESCE($3, type),
-          description = COALESCE($4, description),
-          parent_id = COALESCE($5, parent_id),
-          address_line1 = COALESCE($6, address_line1),
-          address_line2 = COALESCE($7, address_line2),
-          city = COALESCE($8, city),
-          state_province = COALESCE($9, state_province),
-          postal_code = COALESCE($10, postal_code),
-          country = COALESCE($11, country),
-          timezone = COALESCE($12, timezone),
-          latitude = COALESCE($13, latitude),
-          longitude = COALESCE($14, longitude),
-          is_active = COALESCE($15, is_active),
-          updated_at = NOW()
-        WHERE id = $16 AND organization_id = $17
-        RETURNING
-          id,
+      const result = await db.inTransaction(async () => {
+        await db.query(`
+          UPDATE locations SET
+            name = COALESCE($1, name),
+            code = COALESCE($2, code),
+            parent_id = COALESCE($3, parent_id),
+            address_line1 = COALESCE($4, address_line1),
+            address_line2 = COALESCE($5, address_line2),
+            postal_code = COALESCE($6, postal_code),
+            timezone = COALESCE($7, timezone),
+            is_active = COALESCE($8, is_active),
+            updated_at = NOW()
+          WHERE id = $9 AND organization_id = $10
+        `, [
           name,
           code,
-          type,
-          description,
-          parent_id as "parentId",
-          address_line1 as "addressLine1",
-          address_line2 as "addressLine2",
-          city,
-          state_province as "stateProvince",
-          postal_code as "postalCode",
-          country,
+          parentId,
+          addressLine1,
+          addressLine2,
+          postalCode,
           timezone,
-          latitude,
-          longitude,
-          is_active as "isActive",
-          updated_at as "updatedAt"
-      `, [
-        name,
-        code,
-        type,
-        description,
-        parentId,
-        addressLine1,
-        addressLine2,
-        city,
-        stateProvince,
-        postalCode,
-        country,
-        timezone,
-        latitude,
-        longitude,
-        isActive,
-        id,
-        organizationId
-      ]);
+          isActive,
+          id,
+          organizationId
+        ]);
+
+        const detailValues = DETAIL_FIELDS.map(([field]) => req.body[field] ?? null);
+        await db.query(`
+          INSERT INTO helios_location_details (
+            location_id, location_kind, description, city, state_province, country, latitude, longitude
+          )
+          VALUES ($1, COALESCE($2, 'office'), $3, $4, $5, $6, $7, $8)
+          ON CONFLICT (location_id) DO UPDATE SET
+            location_kind = COALESCE($2, helios_location_details.location_kind),
+            description = COALESCE($3, helios_location_details.description),
+            city = COALESCE($4, helios_location_details.city),
+            state_province = COALESCE($5, helios_location_details.state_province),
+            country = COALESCE($6, helios_location_details.country),
+            latitude = COALESCE($7, helios_location_details.latitude),
+            longitude = COALESCE($8, helios_location_details.longitude)
+        `, [id, ...detailValues]);
+
+        return db.query(`
+          SELECT
+${LOCATION_FIELDS},
+            l.updated_at as "updatedAt"
+          FROM locations l
+          LEFT JOIN helios_location_details d ON d.location_id = l.id
+          WHERE l.id = $1
+        `, [id]);
+      });
 
       logger.info('Location updated', {
         locationId: id,
@@ -614,6 +621,12 @@ router.put('/:id',
         data: result.rows[0]
       });
     } catch (error: any) {
+      if (isParentRefusal(error)) {
+        return res.status(400).json({
+          success: false,
+          error: 'That parent cannot hold this location (a site cannot sit under another site)'
+        });
+      }
       logger.error('Failed to update location', { error: error.message });
       res.status(500).json({
         success: false,
@@ -645,9 +658,9 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
       });
     }
 
-    // Check if any users are assigned
+    // Check if any people are assigned (deleted people included: they keep it)
     const userCount = await db.query(
-      'SELECT COUNT(*) as count FROM organization_users WHERE location_id = $1',
+      'SELECT COUNT(*) as count FROM people WHERE location_id = $1',
       [id]
     );
 
@@ -687,6 +700,13 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
       message: 'Location deleted successfully'
     });
   } catch (error: any) {
+    if (error?.code === '23503') {
+      // Core refuses deleting a location something still references (child locations).
+      return res.status(409).json({
+        success: false,
+        error: 'Cannot delete this location while other records still reference it. Reassign them first.'
+      });
+    }
     logger.error('Failed to delete location', { error: error.message });
     res.status(500).json({
       success: false,
@@ -713,7 +733,7 @@ router.get('/:id/users', authenticateToken, async (req: Request, res: Response) 
         u.job_title as "jobTitle",
         u.department,
         u.status
-      FROM organization_users u
+      FROM person_directory u
       WHERE u.location_id = $1 AND u.organization_id = $2
       ORDER BY u.last_name, u.first_name
     `, [id, organizationId]);

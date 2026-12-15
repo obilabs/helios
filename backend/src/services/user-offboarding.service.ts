@@ -22,6 +22,8 @@ import { microsoftGraphService } from './microsoft-graph.service.js';
 import { DATA_TRANSFER_APPLICATION_IDS } from '../config/google-application-ids.js';
 import { googleScopesForPaths } from '../config/google-scopes.js';
 import { endSessions } from '../lib/session-gate.js';
+import { deletePerson, setPlatformState, updatePerson, upsertPlatformAccount } from '../lib/person-store.js';
+import { suspendAccount } from '../lib/accounts.js';
 import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 
 /** Google's "already there" answers: HTTP 409, or the message says so. */
@@ -1036,7 +1038,7 @@ class UserOffboardingService {
           result.stepsCompleted.push('suspend_account');
 
           // Update Helios user status
-          await this.updateHeliosUserStatus(config.userId, 'suspended');
+          await this.updateHeliosUserStatus(config.userId, 'suspended', options.triggeredByUserId || null);
         } catch (error: any) {
           result.errors.push(`Failed to suspend account: ${error.message}`);
           await lifecycleLogService.logFailure(
@@ -1064,7 +1066,7 @@ class UserOffboardingService {
         const msStart = Date.now();
         try {
           const msRow = await db.query(
-            'SELECT microsoft_365_id FROM organization_users WHERE (id = $1 OR email = $2) AND organization_id = $3 LIMIT 1',
+            'SELECT microsoft_365_id FROM person_directory WHERE (id = $1 OR email = $2) AND organization_id = $3 LIMIT 1',
             [config.userId, config.userEmail, organizationId]
           );
           const msId = msRow.rows[0]?.microsoft_365_id;
@@ -1206,7 +1208,7 @@ class UserOffboardingService {
             if (!deleteResult.success) {
               throw new Error(deleteResult.error || 'Failed to delete account');
             }
-            await this.updateHeliosUserStatus(config.userId, 'deleted');
+            await this.updateHeliosUserStatus(config.userId, 'deleted', options.triggeredByUserId || null);
             await lifecycleLogService.logSuccess(
               organizationId,
               'offboard',
@@ -1323,7 +1325,7 @@ class UserOffboardingService {
   async emailOfUser(organizationId: string, userId: string): Promise<string | null> {
     try {
       const r = await db.query(
-        'SELECT email FROM organization_users WHERE id = $1 AND organization_id = $2',
+        'SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2',
         [userId, organizationId]
       );
       return r.rows[0]?.email || null;
@@ -1362,7 +1364,7 @@ class UserOffboardingService {
 
     // Get user details
     const userResult = await db.query(
-      `SELECT email, reporting_manager_id, google_workspace_id, microsoft_365_id FROM organization_users WHERE id = $1`,
+      `SELECT email, reports_to_id AS reporting_manager_id, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1`,
       [userId]
     );
 
@@ -1382,7 +1384,7 @@ class UserOffboardingService {
     let managerEmail: string | undefined;
     if (user.reporting_manager_id) {
       const managerResult = await db.query(
-        'SELECT email FROM organization_users WHERE id = $1',
+        'SELECT email FROM person_directory WHERE id = $1',
         [user.reporting_manager_id]
       );
       managerEmail = managerResult.rows[0]?.email;
@@ -1473,7 +1475,7 @@ class UserOffboardingService {
    * uses instead of running its own ad-hoc Google sequence.
    *
    * Only `userEmail` is required on the input:
-   *   - `userId` is resolved from the email against organization_users when the
+   *   - `userId` is resolved from the email against person_directory when the
    *     caller omits it (the console works with Google emails). A missing Helios
    *     row is non-fatal — the Google-side steps only need the email, and the
    *     Helios status update simply matches nothing.
@@ -1507,7 +1509,7 @@ class UserOffboardingService {
     if (!userId || !platformHint) {
       try {
         const r = await db.query(
-          'SELECT id, google_workspace_id, microsoft_365_id FROM organization_users WHERE email = $1 AND organization_id = $2',
+          'SELECT id, google_workspace_id, microsoft_365_id FROM person_directory WHERE email = $1 AND organization_id = $2',
           [input.userEmail, organizationId]
         );
         const row = r.rows[0];
@@ -1993,7 +1995,8 @@ class UserOffboardingService {
     // On 2026-12-01 a failure further down returned before this was recorded,
     // the suspend looked up the old address, got "not found", and left the
     // leaver's account active.
-    await db.query('UPDATE organization_users SET email = $3, updated_at = NOW() WHERE id = $1 AND organization_id = $2', [localUser!.id, organizationId, newEmail]);
+    await updatePerson(localUser!.id, { email: newEmail });
+    await upsertPlatformAccount({ organization_id: organizationId, source: 'google_workspace', external_id: googleId, person_id: localUser!.id, email: newEmail });
     await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
 
     // Google turns the old address into an alias as part of the rename, so the
@@ -2157,7 +2160,7 @@ class UserOffboardingService {
     const vars: Record<string, string> = { manager_email: config.managerEmail || '' };
     try {
       const u = await db.query(
-        'SELECT first_name, last_name FROM organization_users WHERE organization_id = $1 AND (id = $2 OR lower(email) = lower($3)) LIMIT 1',
+        'SELECT first_name, last_name FROM person_directory WHERE organization_id = $1 AND (id = $2 OR lower(email) = lower($3)) LIMIT 1',
         [organizationId, config.userId || null, config.userEmail]
       );
       vars.first_name = u.rows[0]?.first_name || '';
@@ -2166,7 +2169,7 @@ class UserOffboardingService {
       vars.company_name = o.rows[0]?.name || '';
       if (config.managerEmail) {
         const m = await db.query(
-          'SELECT first_name, last_name FROM organization_users WHERE organization_id = $1 AND lower(email) = lower($2) LIMIT 1',
+          'SELECT first_name, last_name FROM person_directory WHERE organization_id = $1 AND lower(email) = lower($2) LIMIT 1',
           [organizationId, config.managerEmail]
         );
         vars.manager_name = [m.rows[0]?.first_name, m.rows[0]?.last_name].filter(Boolean).join(' ');
@@ -2361,15 +2364,21 @@ class UserOffboardingService {
 
   private async updateHeliosUserStatus(
     userId: string,
-    status: string
+    status: 'suspended' | 'deleted',
+    by: string | null = null
   ): Promise<void> {
-    // The column is `status` (the seed never had user_status). Until
-    // 2026-09-08 this threw, the suspend step was reported failed, and Helios
-    // kept showing the user Active after Google had suspended them.
-    await db.query(
-      `UPDATE organization_users SET status = $1, is_active = false, updated_at = NOW() WHERE id = $2`,
-      [status, userId]
-    );
+    // Helios shows the person suspended (or deleted) as soon as Google has
+    // done it, without waiting for the next directory sync. Until 2026-09-08
+    // this threw, the suspend step was reported failed, and Helios kept
+    // showing the user Active after Google had suspended them.
+    if (status === 'deleted') {
+      // Marks the person deleted, suspends their Helios account and removes
+      // their Google sign-in link.
+      await deletePerson(userId, by, 'offboarding');
+    } else {
+      await suspendAccount(userId, by, 'offboarding');
+      await setPlatformState(userId, 'google_workspace', 'suspended');
+    }
     await endSessions(userId);
     if (status === 'deleted') await cancelUnusedSetupLinks(userId);
   }
@@ -2393,7 +2402,7 @@ class UserOffboardingService {
 
   private async getUserEmail(userId: string): Promise<string | null> {
     const result = await db.query(
-      'SELECT email FROM organization_users WHERE id = $1',
+      'SELECT email FROM person_directory WHERE id = $1',
       [userId]
     );
     return result.rows[0]?.email || null;

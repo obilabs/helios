@@ -39,8 +39,8 @@ const flat = (sql: string) => sql.replace(/\s+/g, ' ').trim();
 
 /** The export's SELECT and its parameters. */
 function exportCall(): [string, unknown[] | undefined] {
-  const call = mockQuery.mock.calls.find(([text]) => /FROM organization_users\s+WHERE organization_id = \$1/.test(text));
-  if (!call) throw new Error('the export did not query organization_users');
+  const call = mockQuery.mock.calls.find(([text]) => /FROM person_directory\s+WHERE organization_id = \$1/.test(text));
+  if (!call) throw new Error('the export did not query person_directory');
   return [flat(call[0]), call[1]];
 }
 

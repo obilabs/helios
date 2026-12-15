@@ -94,12 +94,12 @@ const PERMISSION_SUMMARY_SQL = `
     sp.notes,
     usp.is_org_admin
   FROM user_signature_permissions usp
-  JOIN organization_users ou ON ou.id = usp.user_id
+  JOIN person_directory ou ON ou.id = usp.user_id
   LEFT JOIN signature_permissions sp
     ON sp.organization_id = usp.organization_id
    AND sp.user_id = usp.user_id
    AND usp.explicit_permission IS NOT NULL
-  LEFT JOIN organization_users gb ON gb.id = usp.granted_by
+  LEFT JOIN person_directory gb ON gb.id = usp.granted_by
   WHERE usp.organization_id = $1
     AND ou.deleted_at IS NULL`;
 
@@ -134,7 +134,7 @@ const PERMISSION_STATS_SQL = `
     COUNT(*) FILTER (WHERE usp.effective_permission = 'helpdesk') AS level_helpdesk,
     COUNT(*) FILTER (WHERE usp.effective_permission = 'viewer') AS level_viewer
   FROM user_signature_permissions usp
-  JOIN organization_users ou ON ou.id = usp.user_id
+  JOIN person_directory ou ON ou.id = usp.user_id
   WHERE usp.organization_id = $1
     AND ou.is_active = true
     AND ou.deleted_at IS NULL`;
@@ -255,7 +255,7 @@ class SignaturePermissionsService {
 
     // Verify user exists and belongs to organization
     const userCheck = await db.query(
-      `SELECT id, role FROM organization_users
+      `SELECT id, role FROM person_directory
        WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
       [userId, organizationId]
     );
@@ -388,7 +388,7 @@ class SignaturePermissionsService {
         pb.first_name || ' ' || pb.last_name AS performer_name,
         pb.email AS performer_email
       FROM signature_permission_audit spa
-      LEFT JOIN organization_users pb ON pb.id = spa.performed_by
+      LEFT JOIN person_directory pb ON pb.id = spa.performed_by
       WHERE spa.organization_id = $1
     `;
 

@@ -71,7 +71,7 @@ export async function recordSignInAttempt(attempt: SignInAttempt): Promise<void>
   let organizationId: string | null = null;
   if (email) {
     const found = await db.query(
-      'SELECT id, organization_id FROM organization_users WHERE LOWER(email) = $1 LIMIT 1',
+      "SELECT id, organization_id FROM accounts WHERE lower(email) = $1 AND status <> 'deleted' LIMIT 1",
       [email]
     );
     userId = found.rows[0]?.id;

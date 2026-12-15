@@ -40,7 +40,9 @@ let person: Record<string, any>;
 let googleConnected = false;
 
 const mockQuery = jest.fn<(text: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number }>>();
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: mockQuery } }));
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: { query: mockQuery, inTransaction: async (work: () => Promise<unknown>) => work() },
+}));
 
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -223,6 +225,14 @@ beforeEach(() => {
 
     // People
     if (text.includes("role = 'admin'") && text.includes('id != $2')) return { rows: [{ count: '1' }] };
+    // People on core (organization.routes.ts reads person_directory, writes through the libraries)
+    if (text.includes('SELECT id FROM person_directory WHERE lower(email)')) return { rows: [] };
+    if (text.includes('INSERT INTO people')) return { rows: [{ id: NEW_PERSON_ID }], rowCount: 1 };
+    if (text.includes('FROM person_directory WHERE id = $1') && params[0] === NEW_PERSON_ID) {
+      return { rows: [{ ...person, id: NEW_PERSON_ID, email: 'new@corp.test', created_at: new Date().toISOString() }] };
+    }
+    if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [person] };
+    if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };
     if (text.includes('SELECT id FROM organization_users WHERE email')) return { rows: [] };
     if (text.includes('SELECT id FROM organization_users WHERE LOWER(email)')) return { rows: [] };
     if (text.includes('INSERT INTO organization_users')) {

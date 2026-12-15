@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { isAdminRole } from '../utils/roles.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
+import { updatePerson, PersonWriteError } from '../lib/person-store.js';
 
 const router = Router();
 
@@ -52,7 +53,7 @@ const router = Router();
  * Who appears on the org chart is defined ONCE, by the org_chart_members view
  * (migration 094): active, not deleted, staff or local. Guests and contacts are
  * outside the organization and must never be drawn as part of its structure.
- * Read from the view; do not re-state the rule against organization_users. The
+ * Read from the view; do not re-state the rule against person_directory. The
  * leftover is_active filters below are redundant with the view and harmless.
  */
 /** How many levels a chart has, from the deepest 0-based level. */
@@ -83,7 +84,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     // If no users or just 1 user (admin), return empty state
     if (userCount <= 1) {
       const singleUserQuery = `
-        SELECT id, email, first_name, last_name, job_title, department, photo_data
+        SELECT id, email, first_name, last_name, job_title, department, photo_url AS photo_data
         FROM org_chart_members
         WHERE organization_id = $1 AND is_active = true
         LIMIT 1
@@ -144,9 +145,11 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     if (functionExists) {
       // Get the hierarchy using the PostgreSQL function
       const hierarchyQuery = `
-        SELECT * FROM get_org_hierarchy(NULL)
+        SELECT user_id, email, first_name, last_name, job_title, department,
+               photo_url AS photo_data, reports_to_id AS reporting_manager_id, level, path
+        FROM get_org_hierarchy(NULL)
         WHERE user_id IN (
-          SELECT id FROM organization_users
+          SELECT id FROM person_directory
           WHERE organization_id = $1
         )
         ORDER BY level, last_name, first_name
@@ -163,14 +166,14 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             last_name,
             job_title,
             department,
-            photo_data,
-            reporting_manager_id,
+            photo_url AS photo_data,
+            reports_to_id AS reporting_manager_id,
             0 AS level,
             ARRAY[id] AS path
           FROM org_chart_members
           WHERE organization_id = $1
             AND is_active = true
-            AND reporting_manager_id IS NULL
+            AND reports_to_id IS NULL
 
           UNION ALL
 
@@ -181,12 +184,12 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             ou.last_name,
             ou.job_title,
             ou.department,
-            ou.photo_data,
-            ou.reporting_manager_id,
+            ou.photo_url AS photo_data,
+            ou.reports_to_id AS reporting_manager_id,
             ot.level + 1 AS level,
             ot.path || ou.id AS path
           FROM org_chart_members ou
-          INNER JOIN org_tree ot ON ou.reporting_manager_id = ot.user_id
+          INNER JOIN org_tree ot ON ou.reports_to_id = ot.user_id
           WHERE ou.organization_id = $1
             AND ou.is_active = true
             AND NOT (ou.id = ANY(ot.path))
@@ -206,13 +209,13 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         ou.last_name,
         ou.job_title,
         ou.department,
-        ou.photo_data,
-        ou.reporting_manager_id
+        ou.photo_url AS photo_data,
+        ou.reports_to_id AS reporting_manager_id
       FROM org_chart_members ou
       WHERE ou.organization_id = $1
         AND ou.is_active = true
-        AND ou.reporting_manager_id IS NOT NULL
-        AND ou.reporting_manager_id NOT IN (
+        AND ou.reports_to_id IS NOT NULL
+        AND ou.reports_to_id NOT IN (
           SELECT id FROM org_chart_members
           WHERE organization_id = $1 AND is_active = true
         )
@@ -228,7 +231,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           MAX(level) as max_depth
         FROM get_org_hierarchy(NULL)
         WHERE user_id IN (
-          SELECT id FROM organization_users
+          SELECT id FROM person_directory
           WHERE organization_id = $1
         )
       ),
@@ -237,13 +240,13 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           AVG(report_count) as avg_span
         FROM (
           SELECT
-            reporting_manager_id,
+            reports_to_id AS reporting_manager_id,
             COUNT(*) as report_count
           FROM org_chart_members
           WHERE organization_id = $1
             AND is_active = true
-            AND reporting_manager_id IS NOT NULL
-          GROUP BY reporting_manager_id
+            AND reports_to_id IS NOT NULL
+          GROUP BY reports_to_id
         ) as reports
       )
       SELECT
@@ -377,6 +380,10 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
+function managerIdIsSelf(req: Request): boolean {
+  return Boolean(req.body?.managerId) && req.body.managerId === req.params.userId;
+}
+
 router.put('/users/:userId/manager', requireAuth, requireAdmin, async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
@@ -424,19 +431,16 @@ router.put('/users/:userId/manager', requireAuth, requireAdmin, async (req: Requ
       });
     }
 
-    // Update the manager relationship
-    const updateQuery = `
-      UPDATE organization_users
-      SET reporting_manager_id = $1, updated_at = CURRENT_TIMESTAMP
-      WHERE id = $2 AND organization_id = $3
-      RETURNING id, email, first_name, last_name, reporting_manager_id
-    `;
-
-    const updateResult = await db.query(updateQuery, [
-      managerId || null,
-      userId,
-      organizationId
-    ]);
+    // Update the manager relationship (the person store refuses a loop)
+    const updated = await updatePerson(userId, { reports_to_id: managerId || null });
+    const updateResult = updated
+      ? await db.query(
+          `SELECT id, email, first_name, last_name, reports_to_id AS reporting_manager_id
+             FROM person_directory
+            WHERE id = $1 AND organization_id = $2`,
+          [userId, organizationId]
+        )
+      : { rows: [] as any[] };
 
     if (updateResult.rows.length === 0) {
       return res.status(404).json({
@@ -452,7 +456,16 @@ router.put('/users/:userId/manager', requireAuth, requireAdmin, async (req: Requ
   } catch (error: any) {
     console.error('Error updating manager:', error);
 
-    // Check for circular reference error from trigger
+    if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
+      return res.status(400).json({
+        success: false,
+        error: managerIdIsSelf(req)
+          ? 'A user cannot be their own manager'
+          : 'Cannot set manager: this would create a circular reporting structure'
+      });
+    }
+
+    // Check for circular reference error from the database
     if (error.message?.includes('Circular manager reference')) {
       return res.status(400).json({
         success: false,
@@ -538,11 +551,11 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
         last_name,
         job_title,
         department,
-        photo_data,
+        photo_url AS photo_data,
         get_direct_reports_count(id) as direct_reports_count
       FROM org_chart_members
       WHERE organization_id = $1
-        AND reporting_manager_id = $2
+        AND reports_to_id = $2
         AND is_active = true
       ORDER BY last_name, first_name
     `;

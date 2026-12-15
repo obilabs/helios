@@ -94,11 +94,11 @@ describe('listing people with their level', () => {
 });
 
 describe('counting people by level', () => {
-  it('takes is_active and deleted_at from organization_users, which has them', async () => {
+  it('takes is_active and deleted_at from the person directory, which has them', async () => {
     await service.getPermissionStats(ORG);
     const [sql] = sent();
 
-    expect(sql).toContain('FROM user_signature_permissions usp JOIN organization_users ou ON ou.id = usp.user_id');
+    expect(sql).toContain('FROM user_signature_permissions usp JOIN person_directory ou ON ou.id = usp.user_id');
     expect(sql).toContain('ou.is_active = true');
     expect(sql).toContain('ou.deleted_at IS NULL');
   });

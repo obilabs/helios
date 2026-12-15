@@ -5,6 +5,7 @@ const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
     query: mockQuery,
+    inTransaction: (work: () => Promise<any>) => work(),
   },
 }));
 
@@ -433,16 +434,21 @@ describe('UserOnboardingService', () => {
       insertError?: Error;
       managerEmail?: string;
       groups?: Record<string, { email: string; external_id: string }>;
+      pinned?: string;
     } = {}) => {
       mockQuery.mockImplementation(async (sql: any, values?: any) => {
         const q = String(sql);
         if (q.includes('service_account_key')) return { rows: o.google ? [{ service_account_key: FAKE_KEY }] : [] };
         if (q.includes('admin_email')) return { rows: o.google ? [{ admin_email: 'admin@obilabs.dev' }] : [] };
-        if (q.includes('SELECT id FROM organization_users WHERE LOWER(email)')) return { rows: o.existing ? [{ id: 'old-user-id' }] : [] };
-        if (q.includes('SELECT email FROM organization_users WHERE id')) return { rows: o.managerEmail ? [{ email: o.managerEmail }] : [] };
-        if (q.includes('INSERT INTO organization_users')) {
+        if (q.includes('SELECT id FROM person_directory WHERE LOWER(email)')) return { rows: o.existing ? [{ id: 'old-user-id' }] : [] };
+        if (q.includes('SELECT email FROM person_directory WHERE id')) return { rows: o.managerEmail ? [{ email: o.managerEmail }] : [] };
+        if (q.includes('INSERT INTO people')) {
           if (o.insertError) throw o.insertError;
           return { rows: [{ id: 'new-user-id' }] };
+        }
+        if (q.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'platform-account-id' }] };
+        if (q.includes('JOIN sign_in_providers p ON p.id = a.sign_in_provider_id')) {
+          return { rows: o.pinned ? [{ key: o.pinned }] : [] };
         }
         if (q.includes('FROM access_groups')) {
           const g = o.groups?.[values?.[0]];
@@ -451,7 +457,7 @@ describe('UserOnboardingService', () => {
         return { rows: [], rowCount: 1 };
       });
     };
-    const heliosInserts = () => mockQuery.mock.calls.filter((c) => String(c[0]).includes('INSERT INTO organization_users'));
+    const heliosInserts = () => mockQuery.mock.calls.filter((c) => String(c[0]).includes('INSERT INTO people'));
 
     describe('createHeliosUser', () => {
       it('should create a Helios user successfully', async () => {
@@ -491,7 +497,7 @@ describe('UserOnboardingService', () => {
 
         expect(result.googleUserId).toBe('google-user-id');
         expect(result.stepsCompleted).toContain('create_google_account');
-        expect(mockQuery.mock.calls.some((c) => String(c[0]).includes('SET google_workspace_id'))).toBe(true);
+        expect(mockQuery.mock.calls.some((c) => String(c[0]).includes('INSERT INTO platform_accounts') && (c[1] as unknown[]).includes('google-user-id'))).toBe(true);
       });
 
       it('should skip Google account creation if credentials not configured', async () => {
@@ -567,19 +573,46 @@ describe('UserOnboardingService', () => {
 
         await userOnboardingService.executeOnboarding(testOrgId, validConfig);
 
-        const insertIndex = mockQuery.mock.calls.findIndex((c) => String(c[0]).includes('INSERT INTO organization_users'));
+        const insertIndex = mockQuery.mock.calls.findIndex((c) => String(c[0]).includes('INSERT INTO people'));
         expect(mockUsersInsert.mock.invocationCallOrder[0]).toBeLessThan(mockQuery.mock.invocationCallOrder[insertIndex]);
       });
 
-      it('writes the Google id in the same insert as the person, so a suspend straight away reaches Google', async () => {
+      it('records the Google account with the person, so a suspend straight away reaches Google', async () => {
         answerQueries({ google: true });
         mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
 
         await userOnboardingService.executeOnboarding(testOrgId, validConfig);
 
-        const [insertSql, insertValues] = heliosInserts()[0] as [string, unknown[]];
-        expect(insertSql).toContain('google_workspace_id');
-        expect(insertValues).toContain('google-user-id');
+        const calls = mockQuery.mock.calls.map((c) => String(c[0]));
+        const personAt = calls.findIndex((q) => q.includes('INSERT INTO people'));
+        const linkAt = calls.findIndex((q) => q.includes('INSERT INTO platform_accounts'));
+        expect(personAt).toBeGreaterThanOrEqual(0);
+        expect(linkAt).toBeGreaterThan(personAt);
+        expect(mockQuery.mock.calls[linkAt][1]).toEqual(expect.arrayContaining(['google_workspace', 'google-user-id', 'new-user-id']));
+      });
+
+      it('gives the person a Helios account that must change its first password', async () => {
+        answerQueries({ google: true });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+
+        await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+
+        const account = mockQuery.mock.calls.find((c) => String(c[0]).includes('INSERT INTO accounts'));
+        expect(account).toBeDefined();
+        // id, organization, email, name, status, email_verified, must_change_password
+        expect((account![1] as unknown[]).slice(4, 7)).toEqual(['active', false, true]);
+        expect(mockQuery.mock.calls.some((c) => String(c[0]).includes('auth_accounts'))).toBe(true);
+      });
+
+      it('an organization address pinned to Google gets no Helios password and nothing to change', async () => {
+        answerQueries({ google: true, pinned: 'google' });
+        mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, validConfig);
+
+        expect(result.stepsCompleted).toContain('create_helios_user');
+        expect(mockQuery.mock.calls.some((c) => String(c[0]).includes('auth_accounts'))).toBe(false);
+        expect(mockQuery.mock.calls.some((c) => /UPDATE accounts SET must_change_password = false/.test(String(c[0])))).toBe(true);
       });
     });
 
@@ -915,7 +948,7 @@ describe('UserOnboardingService', () => {
 
     it('should log all step failures', async () => {
       mockQuery.mockImplementation(async (sql: any) => {
-        if (String(sql).includes('INSERT INTO organization_users')) throw new Error('Insert failed');
+        if (String(sql).includes('INSERT INTO people')) throw new Error('Insert failed');
         return { rows: [], rowCount: 0 };
       });
 
@@ -928,7 +961,7 @@ describe('UserOnboardingService', () => {
   describe('Temporary Password Generation', () => {
     it('should generate password with special characters', async () => {
       mockQuery.mockImplementation(async (sql: any) =>
-        String(sql).includes('INSERT INTO organization_users') ? { rows: [{ id: 'new-user-id' }] } : { rows: [] }
+        String(sql).includes('INSERT INTO people') ? { rows: [{ id: 'new-user-id' }] } : { rows: [] }
       );
 
       const config: OnboardingConfig = {
@@ -963,7 +996,7 @@ describe('UserOnboardingService', () => {
       });
 
       mockQuery.mockImplementation(async (sql: any) =>
-        String(sql).includes('INSERT INTO organization_users') ? { rows: [{ id: 'new-user-id' }] } : { rows: [] }
+        String(sql).includes('INSERT INTO people') ? { rows: [{ id: 'new-user-id' }] } : { rows: [] }
       );
 
       const config: OnboardingConfig = {

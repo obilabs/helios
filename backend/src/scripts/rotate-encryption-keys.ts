@@ -86,7 +86,7 @@ const SLOTS: Slot[] = [
   { table: 'ms_credentials', column: 'access_token_encrypted', cipher: 'main' },
   { table: 'ai_config', column: 'primary_api_key_encrypted', cipher: 'main' },
   { table: 'ai_config', column: 'fallback_api_key_encrypted', cipher: 'main' },
-  { table: 'email_settings', column: 'config_envelope', cipher: 'email' },
+  { table: 'email_settings', column: 'config_envelope', cipher: 'email', key: 'organization_id' },
   { table: 'google_sign_in_settings', column: 'secret_envelope', cipher: 'email', key: 'organization_id' },
   { table: 'user_initial_passwords', column: 'encrypted_password', cipher: 'initial' },
 ];

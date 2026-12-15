@@ -12,6 +12,7 @@ import { loginActivitySync } from './login-activity-sync.service.js';
 import { appAccessActivitySync } from './app-access-activity-sync.service.js';
 import { googleScopeGrants } from './google-scope-grants.service.js';
 import { ABSENT_FROM_GOOGLE, shouldMarkDeleted, withinAbsenceGrace } from '../lib/sync-absence.js';
+import { linkDirectoryAccount, markPlatformAccountGone } from '../lib/directory-link.js';
 
 interface SyncConfig {
   minInterval: number; // Platform minimum in seconds
@@ -293,7 +294,7 @@ export class SyncSchedulerService {
       // Clear existing synced users for this organization
       await db.query('DELETE FROM gw_synced_users WHERE organization_id = $1', [organizationId]);
 
-      // Insert all users into gw_synced_users table AND create/update organization_users
+      // Cache every user in gw_synced_users, and file each one into the directory
       for (const user of users) {
         // Insert into gw_synced_users (cache table)
         await db.query(`
@@ -324,122 +325,38 @@ export class SyncSchedulerService {
           (user as any).isEnforcedIn2Sv || false
         ]);
 
-        // Match on the Google id first, email second.
-        //
-        // Matching on email alone made a rename in Google look like a new person:
-        // the old row kept the old address and a second row was created (the
-        // release-address test left three rows for one person). Email is only a
-        // fallback, for a row with no Google id yet, or a deleted row whose address a
-        // re-created account now uses. A live row that belongs to a DIFFERENT Google
-        // account is never taken over.
-        const existingUser = await db.query(
-          `SELECT id, google_workspace_id, email, deleted_at, deleted_reason FROM organization_users
-            WHERE organization_id = $1
-              AND (google_workspace_id = $2
-                   OR (lower(email) = lower($3)
-                       AND (google_workspace_id IS NULL OR google_workspace_id = $2 OR deleted_at IS NOT NULL)))
-            ORDER BY (google_workspace_id = $2) DESC NULLS LAST
-            LIMIT 1`,
-          [organizationId, user.id, user.primaryEmail]
-        );
-
-        // Renamed in Google: carry the new address, unless another row already holds it.
-        if (existingUser.rows.length > 0 && existingUser.rows[0].email.toLowerCase() !== String(user.primaryEmail).toLowerCase()) {
-          const taken = await db.query('SELECT id FROM organization_users WHERE lower(email) = lower($1) AND id <> $2', [user.primaryEmail, existingUser.rows[0].id]);
-          if (taken.rows.length === 0) {
-            await db.query('UPDATE organization_users SET email = $1, updated_at = NOW() WHERE id = $2', [user.primaryEmail, existingUser.rows[0].id]);
-            logger.info('User renamed in Google; email updated in Helios', { from: existingUser.rows[0].email, to: user.primaryEmail });
-          } else {
-            logger.warn('User renamed in Google but the new address is held by another Helios row; left unchanged', {
-              googleId: user.id, from: existingUser.rows[0].email, to: user.primaryEmail, conflictingRow: taken.rows[0].id,
-            });
-          }
-        }
-        // A deleted row whose address a new Google account now uses: bring it back.
-        if (existingUser.rows.length > 0 && existingUser.rows[0].deleted_at && existingUser.rows[0].google_workspace_id !== user.id) {
-          await db.query(`UPDATE organization_users SET deleted_at = NULL, deleted_reason = NULL, status = 'active', updated_at = NOW() WHERE id = $1`, [existingUser.rows[0].id]);
-        }
-        // Marked deleted by an earlier sync because Google did not list the
-        // account, and Google lists it again: bring the person back. A person an
-        // admin deleted has no reason recorded and stays deleted.
-        if (existingUser.rows.length > 0 && existingUser.rows[0].deleted_at
-            && existingUser.rows[0].google_workspace_id === user.id
-            && existingUser.rows[0].deleted_reason === ABSENT_FROM_GOOGLE) {
-          await db.query(
-            `UPDATE organization_users SET deleted_at = NULL, deleted_reason = NULL, status = $2, updated_at = NOW() WHERE id = $1`,
-            [existingUser.rows[0].id, user.suspended ? 'suspended' : 'active'],
-          );
+        // The person and their Google account (lib/directory-link.ts): matched on
+        // the Google id first, email second, so a rename in Google never makes a
+        // second person and a person linked to a different Google account is never
+        // taken over. A person this sync (or a disconnect) deleted comes back when
+        // Google lists the same account again; one an admin deleted stays deleted.
+        // Suspended in Google: the platform account says so and the person's
+        // Helios account follows (database trigger). No Helios account is made.
+        // Account purpose set in Google (Helios.AccountPurpose) reaches Helios; an
+        // absent attribute changes nothing.
+        const link = await linkDirectoryAccount({
+          organizationId,
+          source: 'google_workspace',
+          externalId: user.id,
+          email: user.primaryEmail,
+          fields: {
+            first_name: user.name?.givenName || '',
+            last_name: user.name?.familyName || '',
+          },
+          platformState: user.suspended ? 'suspended' : 'active',
+          accountPurpose: purposeFromGoogle(user.customSchemas),
+        });
+        if (link.restored) {
           logger.warn('Person the sync had marked deleted is listed by Google again; restored in Helios', { email: user.primaryEmail, googleId: user.id });
         }
-
-        let heliosUserId: string | null = existingUser.rows[0]?.id ?? null;
-        if (existingUser.rows.length > 0) {
-          // Update existing user with Google Workspace ID
-          await db.query(`
-            UPDATE organization_users
-            SET google_workspace_id = $1,
-                first_name = $2,
-                last_name = $3,
-                -- A deleted row stays inactive even while Google still lists
-                -- the account.
-                is_active = CASE WHEN deleted_at IS NOT NULL THEN false ELSE $4 END,
-                updated_at = NOW()
-            WHERE id = $5
-          `, [
-            user.id,
-            user.name?.givenName || '',
-            user.name?.familyName || '',
-            !user.suspended,
-            existingUser.rows[0].id
-          ]);
-          logger.info('Updated existing user with Google Workspace ID', {
-            email: user.primaryEmail,
-            googleId: user.id
-          });
-        } else {
-          // Create new user from Google Workspace
-          // Google Workspace users authenticate via Google, so they don't need a password
-          // We set a placeholder hash that cannot be used for login
-          const placeholderHash = 'GOOGLE_WORKSPACE_AUTH';
-
-          const inserted = await db.query(`
-            INSERT INTO organization_users (
-              organization_id, email, first_name, last_name,
-              google_workspace_id, is_active, role, password_hash, user_type, created_at, updated_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'staff', NOW(), NOW())
-            RETURNING id
-          `, [
-            organizationId,
-            user.primaryEmail,
-            user.name?.givenName || '',
-            user.name?.familyName || '',
-            user.id,
-            !user.suspended,
-            'user', // Default role for synced users
-            placeholderHash
-          ]);
-          heliosUserId = inserted.rows[0]?.id ?? null;
-          logger.info('Created new user from Google Workspace', {
-            email: user.primaryEmail,
-            googleId: user.id
-          });
+        if (link.created) {
+          logger.info('Person added from Google Workspace', { email: user.primaryEmail, googleId: user.id });
         }
+        const heliosUserId: string | null = link.personId;
 
         // Profile fields: pull what Google owns, record what differs. Before this the
         // sync copied back only names and suspended status, so edits made in Google to
         // title, department, manager, phones or location never reached Helios.
-        // Account purpose set in Google (Helios.AccountPurpose) reaches Helios. An
-        // absent attribute changes nothing: it is not a request to reset to person.
-        const googlePurpose = purposeFromGoogle(user.customSchemas);
-        if (heliosUserId && googlePurpose) {
-          const changed = await db.query(
-            `UPDATE organization_users SET account_purpose = $1, updated_at = NOW()
-              WHERE id = $2 AND account_purpose IS DISTINCT FROM $1 RETURNING id`,
-            [googlePurpose, heliosUserId],
-          );
-          if (changed.rows.length) logger.info('Account purpose taken from Google', { email: user.primaryEmail, purpose: googlePurpose });
-        }
-
         if (heliosUserId) {
           try {
             const r = await fieldDriftService.reconcileUser(organizationId, heliosUserId, user, fieldOwnership);
@@ -460,13 +377,15 @@ export class SyncSchedulerService {
       // answers "not found" for their account.
       const presentIds = users.map((u) => u.id).filter(Boolean);
       const missing = await db.query(
-        `SELECT id, email, google_workspace_id,
-                GREATEST(created_at, COALESCE(google_workspace_last_sync, created_at)) AS linked_at
-           FROM organization_users
-          WHERE organization_id = $1
-            AND google_workspace_id IS NOT NULL
-            AND NOT (google_workspace_id = ANY($2::text[]))
-            AND COALESCE(status, 'active') <> 'deleted'`,
+        `SELECT pa.person_id AS id, pd.email, pa.external_id AS google_workspace_id,
+                GREATEST(pd.created_at, COALESCE(pa.last_synced_at, pa.created_at)) AS linked_at
+           FROM platform_accounts pa
+           JOIN person_directory pd ON pd.id = pa.person_id
+          WHERE pa.organization_id = $1
+            AND pa.source = 'google_workspace'
+            AND pa.platform_state <> 'deleted'
+            AND NOT (pa.external_id = ANY($2::text[]))
+            AND pd.deleted_at IS NULL`,
         [organizationId, presentIds]
       );
       const goneEmails: string[] = [];
@@ -481,13 +400,7 @@ export class SyncSchedulerService {
           keptEmails.push({ email: row.email, why: answer === 'present' ? 'Google still has the account' : 'Google could not confirm it is gone' });
           continue;
         }
-        await db.query(
-          `UPDATE organization_users
-              SET status = 'deleted', is_active = false, deleted_at = COALESCE(deleted_at, NOW()),
-                  deleted_reason = $2, updated_at = NOW()
-            WHERE id = $1`,
-          [row.id, ABSENT_FROM_GOOGLE]
-        );
+        await markPlatformAccountGone(organizationId, 'google_workspace', row.google_workspace_id, row.id, ABSENT_FROM_GOOGLE);
         goneEmails.push(row.email);
       }
       const markedDeleted = goneEmails.length;
@@ -708,21 +621,21 @@ export class SyncSchedulerService {
       };
     }
 
-    // Get stats from organization_users for Google Workspace users
+    // Google Workspace people in the directory
     const result = await db.query(
       `SELECT COUNT(*) as total_users,
               COUNT(CASE WHEN status = 'suspended' AND deleted_at IS NULL THEN 1 END) as suspended_users
-       FROM organization_users
+       FROM person_directory
        WHERE organization_id = $1
          AND google_workspace_id IS NOT NULL
          AND deleted_at IS NULL`,
       [organizationId]
     );
 
-    // Get admin count from organization_users for Google Workspace users
+    // Helios administrators among them
     const adminResult = await db.query(
       `SELECT COUNT(*) as admin_count
-       FROM organization_users
+       FROM person_directory
        WHERE organization_id = $1
          AND google_workspace_id IS NOT NULL
          AND role = 'admin'
@@ -788,12 +701,12 @@ export class SyncSchedulerService {
       };
     }
 
-    // Get stats from organization_users for Microsoft 365 users
+    // Microsoft 365 people in the directory
     const result = await db.query(
       `SELECT COUNT(*) as total_users,
               COUNT(CASE WHEN is_active = false AND deleted_at IS NULL THEN 1 END) as disabled_users,
               COUNT(CASE WHEN role = 'admin' AND deleted_at IS NULL THEN 1 END) as admin_users
-       FROM organization_users
+       FROM person_directory
        WHERE organization_id = $1
          AND microsoft_365_id IS NOT NULL
          AND deleted_at IS NULL`,
@@ -803,7 +716,7 @@ export class SyncSchedulerService {
     // Get last sync time
     const syncResult = await db.query(
       `SELECT MAX(microsoft_365_last_sync) as last_sync
-       FROM organization_users
+       FROM person_directory
        WHERE organization_id = $1 AND microsoft_365_id IS NOT NULL`,
       [organizationId]
     );
@@ -828,7 +741,7 @@ export class SyncSchedulerService {
       `SELECT COUNT(*) as total_users,
               COUNT(CASE WHEN is_guest = true THEN 1 END) as guest_users,
               COUNT(CASE WHEN is_active = true THEN 1 END) as active_users
-       FROM organization_users
+       FROM person_directory
        WHERE organization_id = $1
          AND google_workspace_id IS NULL
          AND microsoft_365_id IS NULL

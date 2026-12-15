@@ -765,7 +765,7 @@ export class OAuthTokenSyncService {
       if (row.updatedAt) existing.updatedAt = row.updatedAt;
     };
 
-    // Helios 2FA: better-auth records it on the user (two_factor_enabled);
+    // Helios 2FA (people with a Helios account): recorded on the account (two_factor_enabled);
     // two_factor.enabled is never set by it.
     if (source === 'all' || source === 'helios') {
       let heliosQuery = `
@@ -775,14 +775,14 @@ export class OAuthTokenSyncService {
           ou.last_name,
           COALESCE(ou.two_factor_enabled, false) as is_enrolled,
           tf.updated_at
-        FROM organization_users ou
-        LEFT JOIN two_factor tf ON ou.id = tf.user_id
-        WHERE ou.organization_id = $1 AND ou.is_active = true
+        FROM person_directory ou
+        LEFT JOIN two_factor tf ON tf.account_id = ou.account_id
+        WHERE ou.organization_id = $1 AND ou.is_active = true AND ou.account_id IS NOT NULL
       `;
       const heliosParams: any[] = [organizationId];
 
       if (email) {
-        heliosQuery += ` AND ou.email = $2`;
+        heliosQuery += ` AND lower(ou.email) = $2`;
         heliosParams.push(email.toLowerCase());
       }
 
@@ -918,9 +918,10 @@ export class OAuthTokenSyncService {
       SELECT
         COALESCE(ou.two_factor_enabled, false) as is_enrolled,
         tf.updated_at
-      FROM organization_users ou
-      LEFT JOIN two_factor tf ON ou.id = tf.user_id
-      WHERE ou.organization_id = $1 AND ou.email = $2 AND ou.is_active = true
+      FROM person_directory ou
+      LEFT JOIN two_factor tf ON tf.account_id = ou.account_id
+      WHERE ou.organization_id = $1 AND lower(ou.email) = $2 AND ou.is_active = true
+        AND ou.account_id IS NOT NULL
     `, [organizationId, userEmail.toLowerCase()]);
 
     if (heliosResult.rows.length > 0) {
@@ -1007,8 +1008,9 @@ export class OAuthTokenSyncService {
     try {
       // First find the user by email
       const userResult = await db.query(`
-        SELECT id FROM organization_users
-        WHERE organization_id = $1 AND email = $2 AND is_active = true
+        SELECT account_id AS id FROM person_directory
+        WHERE organization_id = $1 AND lower(email) = $2 AND is_active = true
+          AND account_id IS NOT NULL
       `, [organizationId, userEmail.toLowerCase()]);
 
       if (userResult.rows.length === 0) {
@@ -1021,7 +1023,7 @@ export class OAuthTokenSyncService {
       const passkeysResult = await db.query(`
         SELECT id, name, created_at
         FROM passkeys
-        WHERE user_id = $1
+        WHERE account_id = $1
         ORDER BY created_at DESC
       `, [userId]);
 

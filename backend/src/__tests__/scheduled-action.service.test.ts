@@ -815,8 +815,9 @@ describe('ScheduledActionService', () => {
           rows: [{ email: 'user@obilabs.dev' }],
         });
 
-        // Mock user status update
-        mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+        // Mock the account suspension, then ending its sessions
+        mockQuery.mockResolvedValueOnce({ rows: [{ done: true }], rowCount: 1 });
+        mockQuery.mockResolvedValueOnce({ rows: [] });
 
         // Mock updateStatus (completed)
         mockQuery.mockResolvedValueOnce({ rowCount: 1 });
@@ -824,6 +825,11 @@ describe('ScheduledActionService', () => {
         const result = await scheduledActionService.processPendingActions();
 
         expect(result.succeeded).toBe(1);
+        expect(mockQuery).toHaveBeenCalledWith(
+          expect.stringContaining('helios_suspend_account'),
+          ['user-to-suspend', 'deactivated', 'scheduled_suspension', null]
+        );
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions'), ['user-to-suspend']);
         expect(mockLogSuccess).toHaveBeenCalledWith(
           testOrgId,
           'suspend',
@@ -868,8 +874,9 @@ describe('ScheduledActionService', () => {
         rows: [{ email: 'user@obilabs.dev' }],
       });
 
-      // Mock user status update
-      mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+      // Mock the account suspension, then ending its sessions
+      mockQuery.mockResolvedValueOnce({ rows: [{ done: true }], rowCount: 1 });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
 
       // Mock updateStatus (completed)
       mockQuery.mockResolvedValueOnce({ rowCount: 1 });

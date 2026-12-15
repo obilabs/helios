@@ -7,6 +7,9 @@ import {
   outdatedKeyPermissions,
   outdatedPairingScopes,
   MTP_PAIRING_KEY_TYPE,
+  API_KEY_ROWS,
+  splitKeyPermissions,
+  toStoredKeyType,
 } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
@@ -35,6 +38,63 @@ function permissionsAcceptable(res: Response, permissions: unknown): boolean {
 }
 
 const router = Router();
+
+/*
+ * Storage (core api_keys + helios_api_key_details):
+ *   type -> key_type ('helios-mtp-pairing' is stored as 'mtp_pairing'),
+ *   permissions -> scopes (permission names) + relay_patterns (details),
+ *   ip_whitelist -> allowed_ips (cidr[]), is_active -> revoked_at IS NULL,
+ *   service/vendor/rate-limit config -> helios_api_key_details.
+ * Reads go through API_KEY_ROWS, which answers the old column names.
+ */
+
+/** Writes a key's Helios details (configs and relay patterns). */
+async function writeKeyDetails(
+  apiKeyId: string,
+  details: { serviceConfig?: unknown; vendorConfig?: unknown; rateLimitConfig?: unknown; relayPatterns?: string[] }
+): Promise<void> {
+  const json = (v: unknown) => (v === undefined || v === null ? null : typeof v === 'string' ? v : JSON.stringify(v));
+  await db.query(
+    `INSERT INTO helios_api_key_details (api_key_id, service_config, vendor_config, rate_limit_config, relay_patterns)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (api_key_id) DO UPDATE SET
+       service_config = EXCLUDED.service_config,
+       vendor_config = EXCLUDED.vendor_config,
+       rate_limit_config = EXCLUDED.rate_limit_config,
+       relay_patterns = EXCLUDED.relay_patterns`,
+    [apiKeyId, json(details.serviceConfig), json(details.vendorConfig), json(details.rateLimitConfig), details.relayPatterns ?? []]
+  );
+}
+
+/** A list of addresses / CIDR ranges for allowed_ips, or null for none. */
+function allowedIpsParam(ipWhitelist: unknown): string[] | null {
+  if (ipWhitelist === undefined || ipWhitelist === null) return null;
+  const list = Array.isArray(ipWhitelist) ? ipWhitelist : [ipWhitelist];
+  const entries = list.map((ip) => String(ip).trim()).filter((ip) => ip.length > 0);
+  return entries.length > 0 ? entries : null;
+}
+
+/** Answers a Postgres refusal of a key write; false when it is not one. */
+function answeredKeyWriteRefusal(res: Response, error: any): boolean {
+  if (error?.code === '22P02' && /inet|cidr/i.test(String(error?.message ?? ''))) {
+    res.status(400).json({
+      success: false,
+      error: 'Validation error',
+      message: 'ipWhitelist must hold IP addresses or CIDR ranges',
+    });
+    return true;
+  }
+  if (error?.code === '42501') {
+    // Core: admin:full is only set by an admin on a new key; a revoked key never changes.
+    res.status(409).json({
+      success: false,
+      error: 'API key cannot be changed',
+      message: String(error.message ?? 'Refused'),
+    });
+    return true;
+  }
+  return false;
+}
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -188,6 +248,15 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
         return;
       }
 
+      if (Array.isArray(permissions) && splitKeyPermissions(permissions).relayPatterns.length > 0) {
+        res.status(400).json({
+          success: false,
+          error: 'Validation error',
+          message: 'An MTP pairing holds permission names only; relay patterns do not apply to it',
+        });
+        return;
+      }
+
       const issued = await mtpPairingService.issuePairing(organizationIdForPairing, {
         name,
         description,
@@ -256,40 +325,39 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       expiresAt.setDate(expiresAt.getDate() + expiresInDays);
     }
 
-    // Insert into database
-    const result = await db.query(
-      `INSERT INTO api_keys (
-        organization_id,
-        name,
-        description,
-        type,
-        key_hash,
-        key_prefix,
-        permissions,
-        expires_at,
-        created_by,
-        service_config,
-        vendor_config,
-        ip_whitelist,
-        rate_limit_config
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-      RETURNING id, name, type, key_prefix, created_at, expires_at`,
-      [
-        organizationId,
-        name,
-        description,
-        type,
-        hash,
-        prefix,
-        JSON.stringify(permissions),
-        expiresAt,
-        createdBy,
-        serviceConfig ? JSON.stringify(serviceConfig) : null,
-        vendorConfig ? JSON.stringify(vendorConfig) : null,
-        ipWhitelist ? JSON.stringify(ipWhitelist) : null,
-        rateLimitConfig ? JSON.stringify(rateLimitConfig) : null,
-      ]
-    );
+    // Insert into database (the key, then its Helios details)
+    const { scopes, relayPatterns } = splitKeyPermissions(permissions);
+    const result = await db.inTransaction(async () => {
+      const inserted = await db.query(
+        `INSERT INTO api_keys (
+          organization_id,
+          name,
+          description,
+          key_type,
+          key_hash,
+          key_prefix,
+          scopes,
+          expires_at,
+          created_by,
+          allowed_ips
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::inet[]::cidr[])
+        RETURNING id, name, key_prefix, created_at, expires_at`,
+        [
+          organizationId,
+          name,
+          description,
+          toStoredKeyType(type),
+          hash,
+          prefix,
+          scopes,
+          expiresAt,
+          createdBy,
+          allowedIpsParam(ipWhitelist),
+        ]
+      );
+      await writeKeyDetails(inserted.rows[0].id, { serviceConfig, vendorConfig, rateLimitConfig, relayPatterns });
+      return { rows: [{ ...inserted.rows[0], type }] };
+    });
 
     const createdKey = result.rows[0];
 
@@ -318,6 +386,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       message: 'API key created successfully. Save it securely - it will not be shown again.',
     });
   } catch (error: any) {
+    if (answeredKeyWriteRefusal(res, error)) return;
     logger.error('Failed to create API key', { error: error.message, stack: error.stack });
     res.status(500).json({
       success: false,
@@ -396,7 +465,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         last_used_at,
         vendor_config,
         service_config
-      FROM api_keys
+      FROM ${API_KEY_ROWS} ak
       WHERE organization_id = $1
     `;
 
@@ -526,7 +595,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
         service_config,
         ip_whitelist,
         rate_limit_config
-      FROM api_keys
+      FROM ${API_KEY_ROWS} ak
       WHERE id = $1 AND organization_id = $2`,
       [id, organizationId]
     );
@@ -645,33 +714,9 @@ router.patch('/:id', async (req: Request, res: Response): Promise<void> => {
     const organizationId = req.user?.organizationId;
     const { permissions, expiresAt, ipWhitelist, rateLimitConfig } = req.body;
 
-    // Build update query dynamically
-    const updates: string[] = [];
-    const values: any[] = [];
-    let paramIndex = 1;
+    if (permissions !== undefined && !permissionsAcceptable(res, permissions)) return;
 
-    if (permissions !== undefined) {
-      if (!permissionsAcceptable(res, permissions)) return;
-      updates.push(`permissions = $${paramIndex++}`);
-      values.push(JSON.stringify(permissions));
-    }
-
-    if (expiresAt !== undefined) {
-      updates.push(`expires_at = $${paramIndex++}`);
-      values.push(expiresAt);
-    }
-
-    if (ipWhitelist !== undefined) {
-      updates.push(`ip_whitelist = $${paramIndex++}`);
-      values.push(JSON.stringify(ipWhitelist));
-    }
-
-    if (rateLimitConfig !== undefined) {
-      updates.push(`rate_limit_config = $${paramIndex++}`);
-      values.push(JSON.stringify(rateLimitConfig));
-    }
-
-    if (updates.length === 0) {
+    if (permissions === undefined && expiresAt === undefined && ipWhitelist === undefined && rateLimitConfig === undefined) {
       res.status(400).json({
         success: false,
         error: 'No updates provided',
@@ -679,17 +724,67 @@ router.patch('/:id', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Add WHERE clause parameters
-    values.push(id, organizationId);
+    const existing = await db.query(
+      `SELECT id, type, service_config, vendor_config, rate_limit_config, relay_patterns
+         FROM ${API_KEY_ROWS} ak
+        WHERE id = $1 AND organization_id = $2`,
+      [id, organizationId]
+    );
+    if (existing.rows.length === 0) {
+      res.status(404).json({
+        success: false,
+        error: 'API key not found',
+      });
+      return;
+    }
+    const current = existing.rows[0];
 
-    const query = `
-      UPDATE api_keys
-      SET ${updates.join(', ')}
-      WHERE id = $${paramIndex++} AND organization_id = $${paramIndex++}
-      RETURNING id, name, type, key_prefix
-    `;
+    const result = await db.inTransaction(async () => {
+      // Build update query dynamically
+      const updates: string[] = [];
+      const values: any[] = [];
+      let paramIndex = 1;
+      const split = permissions !== undefined ? splitKeyPermissions(permissions) : null;
 
-    const result = await db.query(query, values);
+      if (split) {
+        updates.push(`scopes = $${paramIndex++}`);
+        values.push(split.scopes);
+      }
+
+      if (expiresAt !== undefined) {
+        updates.push(`expires_at = $${paramIndex++}`);
+        values.push(expiresAt);
+      }
+
+      if (ipWhitelist !== undefined) {
+        updates.push(`allowed_ips = $${paramIndex++}::inet[]::cidr[]`);
+        values.push(allowedIpsParam(ipWhitelist));
+      }
+
+      if (updates.length > 0) {
+        values.push(id, organizationId);
+        await db.query(
+          `UPDATE api_keys
+           SET ${updates.join(', ')}
+           WHERE id = $${paramIndex++} AND organization_id = $${paramIndex++}`,
+          values
+        );
+      }
+
+      if (split || rateLimitConfig !== undefined) {
+        await writeKeyDetails(id!, {
+          serviceConfig: current.service_config,
+          vendorConfig: current.vendor_config,
+          rateLimitConfig: rateLimitConfig !== undefined ? rateLimitConfig : current.rate_limit_config,
+          relayPatterns: split ? split.relayPatterns : current.relay_patterns ?? [],
+        });
+      }
+
+      return db.query(
+        `SELECT id, name, type, key_prefix FROM ${API_KEY_ROWS} ak WHERE id = $1 AND organization_id = $2`,
+        [id, organizationId]
+      );
+    });
 
     if (result.rows.length === 0) {
       res.status(404).json({
@@ -710,6 +805,7 @@ router.patch('/:id', async (req: Request, res: Response): Promise<void> => {
       message: 'API key updated successfully',
     });
   } catch (error: any) {
+    if (answeredKeyWriteRefusal(res, error)) return;
     logger.error('Failed to update API key', { error: error.message });
     res.status(500).json({
       success: false,
@@ -763,7 +859,7 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
     // learns of a real revocation rather than inferring it from a poll 401.
     // (OpenSpec: mtp-integration, design D6)
     const typeCheck = await db.query(
-      'SELECT type FROM api_keys WHERE id = $1 AND organization_id = $2',
+      `SELECT type, name FROM ${API_KEY_ROWS} ak WHERE id = $1 AND organization_id = $2`,
       [id, organizationId]
     );
 
@@ -801,21 +897,14 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const result = await db.query(
+    // Revoking sets revoked_at once; a key already revoked stays as it was.
+    await db.query(
       `UPDATE api_keys
-       SET is_active = false
-       WHERE id = $1 AND organization_id = $2
-       RETURNING id, name, type`,
-      [id, organizationId]
+       SET revoked_at = now(), revoked_by = $3, revoked_reason = 'Revoked by an administrator'
+       WHERE id = $1 AND organization_id = $2 AND revoked_at IS NULL`,
+      [id, organizationId, req.user?.userId ?? null]
     );
-
-    if (result.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'API key not found',
-      });
-      return;
-    }
+    const result = { rows: [{ id, name: typeCheck.rows[0].name }] };
 
     logger.info('API key revoked', {
       keyId: id,
@@ -898,7 +987,7 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
 
     // Get existing key
     const existing = await db.query(
-      `SELECT * FROM api_keys WHERE id = $1 AND organization_id = $2`,
+      `SELECT * FROM ${API_KEY_ROWS} ak WHERE id = $1 AND organization_id = $2`,
       [id, organizationId]
     );
 
@@ -938,10 +1027,17 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
       expiresAt.setDate(expiresAt.getDate() + expiresInDays);
     }
 
+    const renewed = splitKeyPermissions(oldKey.permissions);
+
     // Start transaction
     const result = await db.inTransaction(async () => {
       // Revoke old key
-      await db.query('UPDATE api_keys SET is_active = false WHERE id = $1', [id]);
+      await db.query(
+        `UPDATE api_keys
+            SET revoked_at = now(), revoked_by = $2, revoked_reason = 'Renewed'
+          WHERE id = $1 AND revoked_at IS NULL`,
+        [id, req.user?.userId ?? null]
+      );
 
       // Create new key with same config
       const inserted = await db.query(
@@ -949,36 +1045,38 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
           organization_id,
           name,
           description,
-          type,
+          key_type,
           key_hash,
           key_prefix,
-          permissions,
+          scopes,
           expires_at,
           created_by,
-          service_config,
-          vendor_config,
-          ip_whitelist,
-          rate_limit_config
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-        RETURNING id, name, type, key_prefix, created_at, expires_at`,
+          allowed_ips,
+          rate_limit_per_minute
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::inet[]::cidr[], $11)
+        RETURNING id, name, key_prefix, created_at, expires_at`,
         [
           organizationId,
           oldKey.name,
           oldKey.description,
-          oldKey.type,
+          toStoredKeyType(oldKey.type),
           hash,
           prefix,
-          oldKey.permissions,
+          renewed.scopes,
           expiresAt,
           req.user?.userId,
-          oldKey.service_config,
-          oldKey.vendor_config,
-          oldKey.ip_whitelist,
-          oldKey.rate_limit_config,
+          allowedIpsParam(oldKey.ip_whitelist),
+          oldKey.rate_limit_per_minute ?? null,
         ]
       );
+      await writeKeyDetails(inserted.rows[0].id, {
+        serviceConfig: oldKey.service_config,
+        vendorConfig: oldKey.vendor_config,
+        rateLimitConfig: oldKey.rate_limit_config,
+        relayPatterns: renewed.relayPatterns,
+      });
 
-      return inserted;
+      return { rows: [{ ...inserted.rows[0], type: oldKey.type }] };
     });
 
     const newKey = result.rows[0];
@@ -1004,6 +1102,7 @@ router.post('/:id/renew', async (req: Request, res: Response): Promise<void> => 
       message: 'API key renewed successfully. Save it securely - it will not be shown again.',
     });
   } catch (error: any) {
+    if (answeredKeyWriteRefusal(res, error)) return;
     logger.error('Failed to renew API key', { error: error.message });
     res.status(500).json({
       success: false,
@@ -1099,25 +1198,25 @@ router.get('/:id/usage', async (req: Request, res: Response): Promise<void> => {
     const result = await db.query(
       `SELECT
         id,
-        timestamp,
-        action,
-        resource_type,
-        resource_id,
-        result,
-        actor_type,
-        actor_name,
-        actor_email,
-        client_reference,
+        created_at AS timestamp,
+        NULL::text AS action,
+        NULL::text AS resource_type,
+        NULL::text AS resource_id,
+        NULL::text AS result,
+        NULL::text AS actor_type,
+        NULL::text AS actor_name,
+        NULL::text AS actor_email,
+        NULL::text AS client_reference,
         ip_address,
         user_agent,
-        request_duration,
-        http_method,
-        http_path,
-        http_status,
-        error_message
+        response_time_ms AS request_duration,
+        method AS http_method,
+        endpoint AS http_path,
+        status_code AS http_status,
+        NULL::text AS error_message
       FROM api_key_usage_logs
       WHERE api_key_id = $1
-      ORDER BY timestamp DESC
+      ORDER BY created_at DESC
       LIMIT $2 OFFSET $3`,
       [id, limit, offset]
     );

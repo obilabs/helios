@@ -1,5 +1,5 @@
 /**
- * The one place a successful sign-in records organization_users.last_login.
+ * The one place a successful sign-in records accounts.last_sign_in_at.
  *
  * Every sign-in goes through the session endpoints served by better-auth
  * (/api/auth/sign-in/email, two-factor, passkey, Google, and the first-run
@@ -14,7 +14,7 @@ import { logger } from '../utils/logger.js';
 export async function recordLastLogin(userId: string | undefined | null): Promise<void> {
   if (!userId) return;
   try {
-    await db.query('UPDATE organization_users SET last_login = NOW() WHERE id = $1', [userId]);
+    await db.query('UPDATE accounts SET last_sign_in_at = NOW() WHERE id = $1', [userId]);
   } catch (error: any) {
     logger.warn('Could not record last login time', { userId, error: error?.message });
   }

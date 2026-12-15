@@ -36,12 +36,13 @@ const { authenticateToken, optionalAuth, requireAdmin } = await import('../middl
 const { requirePermission } = await import('../middleware/require-permission.js');
 
 const USER = '22222222-2222-4222-8222-222222222222';
-const ACTIVE: Row = { is_active: true, status: 'active', deleted_at: null, must_change_password: false };
+/** The gate's row (lib/session-gate.ts): the account, its person, and its roles. */
+const ACTIVE: Row = { account_status: 'active', person_deleted_at: null, must_change_password: false, is_admin: true, is_contact: false };
 const STATES: Array<[string, Row]> = [
-  ['suspended', { ...ACTIVE, is_active: false, status: 'suspended' }],
-  ['suspended by a Google sync (still marked active)', { ...ACTIVE, status: 'suspended' }],
-  ['deleted', { ...ACTIVE, is_active: false, status: 'deleted', deleted_at: new Date() }],
-  ['deactivated', { ...ACTIVE, is_active: false }],
+  ['suspended', { ...ACTIVE, account_status: 'suspended' }],
+  ['locked', { ...ACTIVE, account_status: 'locked' }],
+  ['deleted', { ...ACTIVE, person_deleted_at: new Date() }],
+  ['an account that was deleted', { ...ACTIVE, account_status: 'deleted' }],
   ['no longer in the database', undefined as unknown as Row],
 ];
 
@@ -56,7 +57,7 @@ beforeEach(() => {
   lookups = 0;
   getSession.mockResolvedValue(null);
   mockQuery.mockImplementation(async (text: string) => {
-    if (text.includes('FROM organization_users WHERE id = $1') && text.includes('must_change_password')) {
+    if (text.includes('AS account_status') && text.includes('must_change_password')) {
       lookups += 1;
       return { rows: person ? [person] : [] };
     }
@@ -117,7 +118,7 @@ describe.each(SIGN_INS)('a request signed in with %s', (_label, signIn) => {
   it('is refused on the very next request once the person is signed out everywhere', async () => {
     expect((await signIn(request(app()).get('/plain'))).status).toBe(200);
     // Suspended a moment later: the kept answer must not let them through.
-    person = { ...ACTIVE, is_active: false, status: 'suspended' };
+    person = { ...ACTIVE, account_status: 'suspended' };
     await gate.endSessions(USER);
     expect((await signIn(request(app()).get('/plain'))).status).toBe(401);
   });
@@ -139,23 +140,21 @@ describe('the per-request lookup', () => {
     await request(app()).get('/plain');
     await request(app()).get('/permission');
     expect(lookups).toBe(1);
-    const queries = mockQuery.mock.calls.filter(([t]) => String(t).includes('FROM organization_users'));
+    const queries = mockQuery.mock.calls.filter(([t]) => String(t).includes('AS account_status'));
     expect(queries).toHaveLength(1);
-    expect(String(queries[0][0])).toBe(
-      'SELECT is_active, status, deleted_at, must_change_password, role FROM organization_users WHERE id = $1',
-    );
+    expect(String(queries[0][0])).toMatch(/FROM accounts a JOIN people p ON p\.id = a\.person_id\s+WHERE a\.id = \$1/);
   });
 
   it('reads again after 30 seconds, so a change made elsewhere is picked up', async () => {
     const t0 = 1_000_000;
     expect((await gate.requestAccess(USER, t0)).allowed).toBe(true);
-    person = { ...ACTIVE, status: 'suspended' };
+    person = { ...ACTIVE, account_status: 'suspended' };
     expect((await gate.requestAccess(USER, t0 + 29_000)).allowed).toBe(true);
     expect((await gate.requestAccess(USER, t0 + 30_000)).allowed).toBe(false);
   });
 
   it('never keeps a refusal: a restored person gets in at once', async () => {
-    person = { ...ACTIVE, is_active: false, status: 'suspended' };
+    person = { ...ACTIVE, account_status: 'suspended' };
     expect((await (cookieSession(), request(app()).get('/plain'))).status).toBe(401);
     person = { ...ACTIVE };
     expect((await (cookieSession(), request(app()).get('/plain'))).status).toBe(200);
@@ -169,15 +168,15 @@ describe('the per-request lookup', () => {
   });
 
   it('refuses a suspended person before the password-change answer', async () => {
-    person = { ...ACTIVE, status: 'suspended', must_change_password: true };
+    person = { ...ACTIVE, account_status: 'suspended', must_change_password: true };
     const res = await (cookieSession(), request(app()).get('/plain'));
     expect(res.status).toBe(401);
   });
 });
 
 describe('endSessions', () => {
-  it("removes the person's sessions", async () => {
+  it("ends the account's live sessions (core keeps them as history)", async () => {
     await gate.endSessions(USER);
-    expect(mockQuery).toHaveBeenCalledWith('DELETE FROM auth_sessions WHERE user_id = $1', [USER]);
+    expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('core_end_sessions(core_live_session_ids($1::uuid)'), [USER]);
   });
 });

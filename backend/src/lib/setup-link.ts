@@ -31,7 +31,7 @@ export function setupLinkFor(baseUrl: string, token: string): string {
 export async function cancelUnusedSetupLinks(userId: string, keepTokenHash?: string): Promise<number> {
   const r = await db.query(
     `DELETE FROM password_setup_tokens
-      WHERE user_id = $1 AND used IS NOT TRUE
+      WHERE account_id = $1 AND used IS NOT TRUE
         AND ($2::text IS NULL OR token_hash IS DISTINCT FROM $2)`,
     [userId, keepTokenHash ?? null],
   );

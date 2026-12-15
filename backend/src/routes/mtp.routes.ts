@@ -400,7 +400,7 @@ router.post(
  *
  * The MSP severs its OWN access to this Helios install (mtp-revoke-cascade,
  * g12). The presenting pairing key selects which pairing is revoked (self-
- * revoke); `revokePairing()` flips `api_keys.is_active=false` + `revoked_at`
+ * revoke); `revokePairing()` sets `api_keys.revoked_at` (and revoked_by)
  * and records an `msp_access_revoked` security event — it touches ONLY the
  * pairing key + audit trail.
  *

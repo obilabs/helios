@@ -203,7 +203,7 @@ router.get('/:id', requireAdmin, async (req: Request, res: Response): Promise<vo
         ou.first_name,
         ou.last_name
       FROM access_group_members agm
-      JOIN organization_users ou ON ou.id = agm.user_id
+      JOIN person_directory ou ON ou.id = agm.user_id
       WHERE agm.access_group_id = $1 AND agm.is_active = true
       ORDER BY ou.first_name, ou.last_name`,
       [id]
@@ -635,7 +635,7 @@ router.post('/:id/members', requireAdmin, async (req: Request, res: Response): P
     }
 
     const userResult = await db.query(
-      'SELECT email, first_name, last_name FROM organization_users WHERE id = $1',
+      'SELECT email, first_name, last_name FROM person_directory WHERE id = $1',
       [userId]
     );
     const memberEmail = userResult.rows[0]?.email || null;
@@ -735,7 +735,7 @@ router.delete('/:id/members/:userId', requireAdmin, async (req: Request, res: Re
     }
 
     const userResult = await db.query(
-      'SELECT email, first_name, last_name FROM organization_users WHERE id = $1',
+      'SELECT email, first_name, last_name FROM person_directory WHERE id = $1',
       [userId]
     );
     const memberEmail = userResult.rows[0]?.email || null;
@@ -1216,7 +1216,7 @@ router.post('/:id/sync/google', requireAdmin, async (req: Request, res: Response
     const membersResult = await db.query(
       `SELECT ou.email
        FROM access_group_members agm
-       JOIN organization_users ou ON agm.user_id = ou.id
+       JOIN person_directory ou ON agm.user_id = ou.id
        WHERE agm.access_group_id = $1 AND agm.is_active = true`,
       [id]
     );

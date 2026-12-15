@@ -1,6 +1,5 @@
 import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
-import bcrypt from 'bcryptjs';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
@@ -16,6 +15,7 @@ import { setMustChangePassword } from '../lib/password-change-required.js';
 import { appUrl } from '../config/public-address.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { googleSignInActive } from '../lib/auth.js';
+import { activateAccount, pinnedProviderKey, setPassword } from '../lib/accounts.js';
 
 const router = Router();
 
@@ -85,7 +85,7 @@ router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Respon
 
   // Get user info for display (without sensitive data)
   const userResult = await db.query(
-    'SELECT email, first_name, last_name FROM organization_users WHERE id = $1',
+    'SELECT email, first_name, last_name FROM person_directory WHERE id = $1',
     [verification.userId]
   );
 
@@ -178,12 +178,22 @@ router.post('/setup-password',
 
     const userId = verification.userId!;
 
+    // An account that signs in with Google never gets a Helios password.
+    const provider = await pinnedProviderKey(userId);
+    if (provider && provider !== 'credential') {
+      return errorResponse(
+        res,
+        ErrorCode.CONFLICT,
+        'This account signs in with Google, so it has no Helios password to set.'
+      );
+    }
+
     // D-084 (2): someone with a Google account gets the same password on
     // Google, with no forced change: they chose it and nobody else saw it.
     // Google first; if Google refuses (its own password rules), nothing changes
     // in Helios and the link still works.
     const account = (await db.query(
-      'SELECT organization_id, email, google_workspace_id FROM organization_users WHERE id = $1',
+      'SELECT organization_id, email, google_workspace_id FROM person_directory WHERE id = $1',
       [userId]
     )).rows[0];
     let googlePasswordSet = false;
@@ -206,22 +216,14 @@ router.post('/setup-password',
       );
     }
 
-    // Hash the new password
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    // Update user password and activate account
-    await db.query(
-      `UPDATE organization_users
-       SET password_hash = $1, status = 'active', is_active = true
-       WHERE id = $2`,
-      [passwordHash, userId]
-    );
-
-    // The person chose this password themselves.
-    await setMustChangePassword(userId, false);
-
-    // Mark token as used
-    await PasswordSetupService.markTokenAsUsed(token);
+    // Set the password and activate an invited account; the person chose
+    // this password themselves. The link is used up in the same transaction.
+    await db.inTransaction(async () => {
+      await setPassword(userId, password);
+      await activateAccount(userId);
+      await setMustChangePassword(userId, false);
+      await PasswordSetupService.markTokenAsUsed(token);
+    });
 
     logger.info('Password setup completed', { userId });
 

@@ -43,14 +43,14 @@ export async function recordAccountSecurityEvent(attempt: AccountSecurityAttempt
   let userId = typeof attempt.userId === 'string' && attempt.userId ? attempt.userId : undefined;
   if (!userId && typeof attempt.credentialId === 'string' && attempt.credentialId
       && attempt.credentialId.length <= MAX_CREDENTIAL_ID_LENGTH) {
-    const found = await db.query('SELECT user_id FROM passkeys WHERE credential_id = $1 LIMIT 1', [attempt.credentialId]);
-    userId = found.rows[0]?.user_id ?? undefined;
+    const found = await db.query('SELECT account_id FROM passkeys WHERE credential_id = $1 LIMIT 1', [attempt.credentialId]);
+    userId = found.rows[0]?.account_id ?? undefined;
   }
 
   let email: string | undefined;
   let organizationId: string | null = null;
   if (userId) {
-    const found = await db.query('SELECT email, organization_id FROM organization_users WHERE id = $1 LIMIT 1', [userId]);
+    const found = await db.query('SELECT email, organization_id FROM accounts WHERE id = $1 LIMIT 1', [userId]);
     email = found.rows[0]?.email ?? undefined;
     organizationId = found.rows[0]?.organization_id ?? null;
   }

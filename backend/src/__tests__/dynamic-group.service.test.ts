@@ -777,7 +777,7 @@ describe('DynamicGroupService', () => {
 
       expect(result).toBe(true);
       expect(mockQuery).toHaveBeenCalledWith(
-        expect.stringContaining('reporting_manager_id = $3'),
+        expect.stringContaining('reports_to_id = $3'),
         ['user-1', testOrganizationId, 'manager-1']
       );
     });

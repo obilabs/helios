@@ -1153,21 +1153,21 @@ class RulesEngineService {
         ou.status AS user_status,
         ou.cost_center,
         ou.organizational_unit,
-        ou.reporting_manager_id,
-        ou.hire_date,
-        ou.termination_date,
+        ou.reports_to_id AS reporting_manager_id,
+        ou.start_date AS hire_date,
+        ou.end_date AS termination_date,
         ou.custom_fields,
         d.name as department_name,
-        d.parent_department_id,
+        d.parent_id AS parent_department_id,
         l.name as location_name,
         l.parent_id as location_parent_id,
         mgr.email as manager_email,
         mgr.first_name as manager_first_name,
         mgr.last_name as manager_last_name
-      FROM organization_users ou
+      FROM person_directory ou
       LEFT JOIN departments d ON ou.department_id = d.id
       LEFT JOIN locations l ON ou.location_id = l.id
-      LEFT JOIN organization_users mgr ON ou.reporting_manager_id = mgr.id
+      LEFT JOIN person_directory mgr ON ou.reports_to_id = mgr.id
       WHERE ou.organization_id = $1 AND ou.id = $2`,
       [organizationId, userId]
     );
@@ -1235,15 +1235,15 @@ class RulesEngineService {
 
     const result = await db.query(
       `WITH RECURSIVE ancestry AS (
-        SELECT id, parent_department_id, 0 as depth
+        SELECT id, parent_id, 0 as depth
         FROM departments
         WHERE id = $1
 
         UNION ALL
 
-        SELECT d.id, d.parent_department_id, a.depth + 1
+        SELECT d.id, d.parent_id, a.depth + 1
         FROM departments d
-        JOIN ancestry a ON d.id = a.parent_department_id
+        JOIN ancestry a ON d.id = a.parent_id
         WHERE a.depth < 10
       )
       SELECT id FROM ancestry WHERE id != $1 ORDER BY depth`,
@@ -1259,14 +1259,14 @@ class RulesEngineService {
   private async getManagerChain(organizationId: string, userId: string): Promise<string[]> {
     const result = await db.query(
       `WITH RECURSIVE manager_chain AS (
-        SELECT reporting_manager_id as manager_id, 1 as depth
-        FROM organization_users
+        SELECT reports_to_id as manager_id, 1 as depth
+        FROM person_directory
         WHERE id = $1 AND organization_id = $2
 
         UNION ALL
 
-        SELECT ou.reporting_manager_id, mc.depth + 1
-        FROM organization_users ou
+        SELECT ou.reports_to_id, mc.depth + 1
+        FROM person_directory ou
         JOIN manager_chain mc ON ou.id = mc.manager_id
         WHERE ou.organization_id = $2 AND mc.depth < 20 AND mc.manager_id IS NOT NULL
       )

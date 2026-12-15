@@ -106,7 +106,7 @@ class AdminAnalyticsService {
          COUNT(*) FILTER (WHERE ste.is_unique) as unique_opens,
          COUNT(DISTINCT ste.user_id) as active_users
        FROM signature_tracking_events ste
-       JOIN organization_users ou ON ste.user_id = ou.id
+       JOIN person_directory ou ON ste.user_id = ou.id
        WHERE ou.organization_id = $1
        AND ste.tracking_type = 'user'
        AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2`,
@@ -137,7 +137,7 @@ class AdminAnalyticsService {
          COUNT(*) as opens,
          COUNT(*) FILTER (WHERE ste.is_unique) as unique_opens
        FROM signature_tracking_events ste
-       JOIN organization_users ou ON ste.user_id = ou.id
+       JOIN person_directory ou ON ste.user_id = ou.id
        LEFT JOIN departments d ON ou.department_id = d.id
        WHERE ou.organization_id = $1
        AND ste.tracking_type = 'user'
@@ -172,7 +172,7 @@ class AdminAnalyticsService {
          COUNT(*) FILTER (WHERE ste.is_unique) as unique_opens,
          COUNT(DISTINCT ou.id) as users
        FROM signature_tracking_events ste
-       JOIN organization_users ou ON ste.user_id = ou.id
+       JOIN person_directory ou ON ste.user_id = ou.id
        LEFT JOIN departments d ON ou.department_id = d.id
        WHERE ou.organization_id = $1
        AND ste.tracking_type = 'user'
@@ -209,7 +209,7 @@ class AdminAnalyticsService {
          COUNT(*) FILTER (WHERE ste.is_unique) as unique_opens,
          COUNT(DISTINCT ste.user_id) as active_users
        FROM signature_tracking_events ste
-       JOIN organization_users ou ON ste.user_id = ou.id
+       JOIN person_directory ou ON ste.user_id = ou.id
        WHERE ou.organization_id = $1
        AND ste.tracking_type = 'user'
        AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2
@@ -259,7 +259,7 @@ class AdminAnalyticsService {
            COUNT(*) FILTER (WHERE ste.is_unique) as unique_opens,
            COUNT(DISTINCT ste.user_id) as active_users
          FROM signature_tracking_events ste
-         JOIN organization_users ou ON ste.user_id = ou.id
+         JOIN person_directory ou ON ste.user_id = ou.id
          WHERE ou.organization_id = $1
          AND ste.tracking_type = 'user'
          AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2`,
@@ -272,7 +272,7 @@ class AdminAnalyticsService {
            COUNT(*) FILTER (WHERE ste.is_unique) as unique_opens,
            COUNT(DISTINCT ste.user_id) as active_users
          FROM signature_tracking_events ste
-         JOIN organization_users ou ON ste.user_id = ou.id
+         JOIN person_directory ou ON ste.user_id = ou.id
          WHERE ou.organization_id = $1
          AND ste.tracking_type = 'user'
          AND ste.timestamp >= NOW() - INTERVAL '1 day' * ($2 * 2)
@@ -330,7 +330,7 @@ class AdminAnalyticsService {
            EXTRACT(HOUR FROM ste.timestamp) as hour,
            COUNT(*) as open_count
          FROM signature_tracking_events ste
-         JOIN organization_users ou ON ste.user_id = ou.id
+         JOIN person_directory ou ON ste.user_id = ou.id
          WHERE ou.organization_id = $1
          AND ste.tracking_type = 'user'
          AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2
@@ -368,7 +368,7 @@ class AdminAnalyticsService {
            COUNT(*) FILTER (WHERE ste.device_type = 'tablet') as tablet,
            COUNT(*) as total
          FROM signature_tracking_events ste
-         JOIN organization_users ou ON ste.user_id = ou.id
+         JOIN person_directory ou ON ste.user_id = ou.id
          WHERE ou.organization_id = $1
          AND ste.tracking_type = 'user'
          AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2`,
@@ -405,7 +405,7 @@ class AdminAnalyticsService {
              FROM signature_tracking_events ste
              WHERE ste.user_id = ou.id AND ste.tracking_type = 'user'
            ) as last_activity
-         FROM organization_users ou
+         FROM person_directory ou
          JOIN signature_user_tracking sut ON ou.id = sut.user_id
          WHERE ou.organization_id = $1
          AND sut.is_active = true

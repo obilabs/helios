@@ -45,7 +45,6 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/schema_organization.sql:/docker-entrypoint-initdb.d/01-schema.sql
     networks:
       - helios_network
     healthcheck:
@@ -210,13 +209,6 @@ services:
       # because the code default had been raised but this line still said 100.
       RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-2000}
 
-      # Default admin (optional - if not set, setup wizard is shown)
-      # Set these to skip the setup wizard and create admin on first startup
-      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
-      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
-      DEFAULT_ORG_NAME: ${DEFAULT_ORG_NAME:-}
-      DEFAULT_ORG_DOMAIN: ${DEFAULT_ORG_DOMAIN:-}
-
       # First-run setup token (optional preset). When unset, a random one-time
       # token is generated at boot and printed to the log while no organization
       # exists: docker compose logs backend | grep 'setup token'
@@ -257,8 +249,6 @@ services:
       GEOIP_DATABASE_AUTO_DOWNLOAD: ${GEOIP_DATABASE_AUTO_DOWNLOAD:-true}
 
     volumes:
-      # Mount schema file for database initialization
-      - ./database/schema_organization.sql:/app/database/schema_organization.sql:ro
       # Backend state. Holds the one-time first-run setup token file
       # (/app/data/setup-token) until setup completes.
       - backend_data:/app/data

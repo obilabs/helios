@@ -5,14 +5,14 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import request from 'supertest';
 import express, { Express, Request, Response, NextFunction } from 'express';
-import { sessionCookie, sessionFromHeaders } from './helpers/session-cookie.js';
+import { sessionCookie, sessionFromHeaders, gateRowFor } from './helpers/session-cookie.js';
 
 // Every signed-in request asks whether the person may still have a session
 // (account-state-gate.test.ts pins that); here everyone is an active person.
 jest.unstable_mockModule('../database/connection.js', () => ({
   db: {
-    query: jest.fn(async () => ({
-      rows: [{ is_active: true, status: 'active', deleted_at: null, must_change_password: false }],
+    query: jest.fn(async (_sql: string, params?: unknown[]) => ({
+      rows: [gateRowFor(String(params?.[0]))],
     })),
   },
 }));

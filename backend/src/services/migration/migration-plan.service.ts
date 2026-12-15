@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger.js';
 import { googleWorkspaceService } from '../google-workspace.service.js';
 import { microsoftGraphService } from '../microsoft-graph.service.js';
 import { purposeFromMicrosoft, type AccountPurpose } from '../../lib/account-purpose.js';
+import { linkDirectoryAccount } from '../../lib/directory-link.js';
 
 /**
  * Cross-cloud migration destination mapping (M365 -> Google Workspace).
@@ -142,7 +143,7 @@ export class MigrationPlanService {
   }
 
   /**
-   * Build a default plan from the reconciled directory (organization_users):
+   * Build a default plan from the reconciled directory (person_directory):
    * every M365 user is a source; the default destination is a SAME-IDENTITY
    * proposal (same email) when a Google account already exists at it OR the
    * source's domain is a verified workspace domain (provisionable). Sources whose
@@ -150,7 +151,7 @@ export class MigrationPlanService {
    */
   async generateDefaultPlan(organizationId: string): Promise<MigrationPlan> {
     const gw = await db.query(
-      `SELECT LOWER(email) AS email FROM organization_users
+      `SELECT LOWER(email) AS email FROM person_directory
         WHERE organization_id = $1 AND google_workspace_id IS NOT NULL`,
       [organizationId],
     );
@@ -164,7 +165,7 @@ export class MigrationPlanService {
               account_purpose,
               LOWER(email) AS email,
               COALESCE(NULLIF(TRIM(CONCAT(first_name, ' ', last_name)), ''), email) AS name
-         FROM organization_users
+         FROM person_directory
         WHERE organization_id = $1 AND microsoft_365_id IS NOT NULL
         ORDER BY email`,
       [organizationId],
@@ -227,7 +228,7 @@ export class MigrationPlanService {
     let exists = false;
     if (email) {
       const r = await db.query(
-        `SELECT 1 FROM organization_users
+        `SELECT 1 FROM person_directory
           WHERE organization_id = $1 AND LOWER(email) = $2 AND google_workspace_id IS NOT NULL
           LIMIT 1`,
         [plan.organizationId, email],
@@ -257,7 +258,7 @@ export class MigrationPlanService {
    */
   async reconcileExistence(plan: MigrationPlan): Promise<MigrationPlan> {
     const gw = await db.query(
-      `SELECT LOWER(email) AS email FROM organization_users
+      `SELECT LOWER(email) AS email FROM person_directory
         WHERE organization_id = $1 AND google_workspace_id IS NOT NULL`,
       [plan.organizationId],
     );
@@ -391,12 +392,12 @@ export class MigrationPlanService {
 
   /**
    * Write-through: reflect a freshly provisioned Google account in the Helios
-   * directory (organization_users) IMMEDIATELY, so a provisioned user appears
-   * without waiting for the next sync. Mirrors the sync/Add-User upsert. If a row
-   * already exists at this email (the common same-identity case: the M365 source
-   * row) it is linked in place (becomes dual-sourced); otherwise a new Google-
-   * sourced row is inserted. Best-effort — a failure never fails provisioning,
-   * since the next sync reconciles it anyway.
+   * directory IMMEDIATELY, so a provisioned user appears without waiting for the
+   * next sync (lib/directory-link.ts, the same rule the sync uses). A person
+   * already at this email with no Google account (the common same-identity
+   * case: the M365 source person) is linked in place (becomes dual-sourced);
+   * otherwise a new person is made. No Helios account is made. Best-effort: a
+   * failure never fails provisioning, since the next sync reconciles it anyway.
    */
   private async writeThroughProvisionedUser(
     organizationId: string,
@@ -407,37 +408,24 @@ export class MigrationPlanService {
   ): Promise<void> {
     const lower = email.toLowerCase();
     try {
-      const existing = await db.query(
-        'SELECT id FROM organization_users WHERE organization_id = $1 AND LOWER(email) = $2',
-        [organizationId, lower],
-      );
-      if (existing.rows.length > 0) {
-        await db.query(
-          `UPDATE organization_users
-              SET google_workspace_id = $1,
-                  google_workspace_sync_status = 'synced',
-                  google_workspace_last_sync = NOW(),
-                  updated_at = NOW()
-            WHERE id = $2`,
-          [googleUserId, existing.rows[0].id],
-        );
-      } else {
-        const parts = (sourceName || '').trim().split(/\s+/).filter(Boolean);
-        const firstName = parts[0] || lower.split('@')[0];
-        const lastName = parts.slice(1).join(' ') || '';
-        // A shared-mailbox destination stays a 'contact'; a regular mailbox is 'staff'.
-        const userType = destinationType === 'mailbox' ? 'staff' : 'contact';
-        await db.query(
-          `INSERT INTO organization_users (
-             organization_id, email, first_name, last_name,
-             google_workspace_id, google_workspace_sync_status, google_workspace_last_sync,
-             is_active, role, password_hash, user_type, created_at, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, 'synced', NOW(), true, 'user', 'GOOGLE_WORKSPACE_AUTH', $6, NOW(), NOW())`,
-          [organizationId, lower, firstName, lastName, googleUserId, userType],
-        );
-      }
+      const parts = (sourceName || '').trim().split(/\s+/).filter(Boolean);
+      const firstName = parts[0] || lower.split('@')[0];
+      const lastName = parts.slice(1).join(' ') || '';
+      await linkDirectoryAccount({
+        organizationId,
+        source: 'google_workspace',
+        externalId: googleUserId,
+        email: lower,
+        // A shared-mailbox destination stays a contact; a regular mailbox is staff.
+        createFields: {
+          first_name: firstName,
+          last_name: lastName,
+          person_type: destinationType === 'mailbox' ? 'staff' : 'contact',
+        },
+        platformState: 'active',
+      });
     } catch (e: any) {
-      logger.warn('Provisioning write-through to organization_users failed (sync will reconcile)', {
+      logger.warn('Provisioning write-through to the directory failed (sync will reconcile)', {
         organizationId,
         email: lower,
         error: e?.message,

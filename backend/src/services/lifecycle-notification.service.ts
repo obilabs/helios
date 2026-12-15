@@ -9,6 +9,7 @@
  */
 
 import { db } from '../database/connection.js';
+import { updatePerson } from '../lib/person-store.js';
 import { logger } from '../utils/logger.js';
 import { sendEmail } from './email-delivery.service.js';
 import { enqueueEmail, registerEmailIntent } from './email-queue.service.js';
@@ -147,7 +148,7 @@ export class LifecycleNotificationService {
     try {
       const result = await db.query(
         `SELECT user_preferences->'notifications' as notifications
-         FROM organization_users
+         FROM person_directory
          WHERE id = $1`,
         [userId]
       );
@@ -171,17 +172,14 @@ export class LifecycleNotificationService {
    */
   async updateUserPreferences(userId: string, preferences: Partial<NotificationPreferences>): Promise<boolean> {
     try {
-      await db.query(
-        `UPDATE organization_users
-         SET user_preferences = jsonb_set(
-           COALESCE(user_preferences, '{}'::jsonb),
-           '{notifications}',
-           $2::jsonb
-         ),
-         updated_at = NOW()
-         WHERE id = $1`,
-        [userId, JSON.stringify({ ...DEFAULT_PREFERENCES, ...preferences })]
+      const current = await db.query(
+        `SELECT user_preferences FROM person_directory WHERE id = $1`,
+        [userId]
       );
+      const userPreferences = current.rows[0]?.user_preferences || {};
+      await updatePerson(userId, {
+        user_preferences: { ...userPreferences, notifications: { ...DEFAULT_PREFERENCES, ...preferences } },
+      });
 
       return true;
     } catch (error: any) {
@@ -198,7 +196,7 @@ export class LifecycleNotificationService {
       // Get assignee user ID and preferences
       const userResult = await db.query(
         `SELECT id, first_name, last_name, user_preferences->'notifications' as prefs
-         FROM organization_users
+         FROM person_directory
          WHERE email = $1 AND organization_id = $2`,
         [data.assigneeEmail, this.organizationId]
       );
@@ -238,7 +236,7 @@ export class LifecycleNotificationService {
     try {
       const userResult = await db.query(
         `SELECT id, first_name, user_preferences->'notifications' as prefs
-         FROM organization_users
+         FROM person_directory
          WHERE email = $1 AND organization_id = $2`,
         [data.assigneeEmail, this.organizationId]
       );
@@ -271,7 +269,7 @@ export class LifecycleNotificationService {
     try {
       const userResult = await db.query(
         `SELECT id, first_name, user_preferences->'notifications' as prefs
-         FROM organization_users
+         FROM person_directory
          WHERE email = $1 AND organization_id = $2`,
         [data.assigneeEmail, this.organizationId]
       );
@@ -309,7 +307,7 @@ export class LifecycleNotificationService {
     try {
       const userResult = await db.query(
         `SELECT id, first_name, user_preferences->'notifications' as prefs
-         FROM organization_users
+         FROM person_directory
          WHERE email = $1 AND organization_id = $2`,
         [data.requesterEmail, this.organizationId]
       );
@@ -342,7 +340,7 @@ export class LifecycleNotificationService {
     try {
       const userResult = await db.query(
         `SELECT id, first_name, user_preferences->'notifications' as prefs
-         FROM organization_users
+         FROM person_directory
          WHERE email = $1 AND organization_id = $2`,
         [data.requesterEmail, this.organizationId]
       );
@@ -383,7 +381,7 @@ export class LifecycleNotificationService {
            t.title,
            t.description,
            t.due_date,
-           t.assignee_user_id,
+           t.assignee_id AS assignee_user_id,
            t.category,
            r.request_type,
            r.user_email as request_email,
@@ -392,7 +390,7 @@ export class LifecycleNotificationService {
            ou.first_name || ' ' || ou.last_name as assignee_name
          FROM lifecycle_tasks t
          JOIN user_requests r ON t.request_id = r.id
-         LEFT JOIN organization_users ou ON t.assignee_user_id = ou.id
+         LEFT JOIN person_directory ou ON t.assignee_id = ou.id
          WHERE t.organization_id = $1
            AND t.status IN ('pending', 'in_progress')
            AND t.due_date IS NOT NULL
@@ -451,7 +449,7 @@ export class LifecycleNotificationService {
            t.title,
            t.description,
            t.due_date,
-           t.assignee_user_id,
+           t.assignee_id AS assignee_user_id,
            t.category,
            r.request_type,
            r.user_email as request_email,
@@ -460,7 +458,7 @@ export class LifecycleNotificationService {
            ou.first_name || ' ' || ou.last_name as assignee_name
          FROM lifecycle_tasks t
          JOIN user_requests r ON t.request_id = r.id
-         LEFT JOIN organization_users ou ON t.assignee_user_id = ou.id
+         LEFT JOIN person_directory ou ON t.assignee_id = ou.id
          WHERE t.organization_id = $1
            AND t.status IN ('pending', 'in_progress')
            AND t.due_date IS NOT NULL

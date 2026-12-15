@@ -8,8 +8,8 @@ bypass:
 - **Login form** — email/password sign-in via better-auth
   (`frontend/src/pages/LoginPage.tsx`).
 
-Autonomous runs seed the admin from `DEFAULT_ADMIN_*` (backend `seedDefaultAdmin`)
-and authenticate over the API, so neither screen is otherwise exercised.
+Other runs authenticate over the API, so neither screen is otherwise exercised.
+The first owner is only ever made by the setup wizard.
 
 ## Files
 

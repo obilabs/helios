@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import net from 'net';
 import {
   PERMISSIONS,
   hasPermission as coreHasPermission,
@@ -194,6 +195,107 @@ export const MTP_PAIRING_WINDOW_MINUTES = 15;
 
 export function isValidKeyType(type: string): type is ApiKeyType {
   return (API_KEY_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * Storage: core `api_keys.key_type` is 'personal' | 'service' | 'vendor' |
+ * 'mtp_pairing'. Helios issues service, vendor and MTP pairing keys and keeps
+ * its own names in the API ('helios-mtp-pairing'), so the names are mapped at
+ * the database boundary only. Helios has never issued personal keys.
+ */
+export type StoredKeyType = 'service' | 'vendor' | 'mtp_pairing';
+
+export function toStoredKeyType(type: ApiKeyType): StoredKeyType {
+  if (type === MTP_PAIRING_KEY_TYPE) return 'mtp_pairing';
+  return type === 'vendor' ? 'vendor' : 'service';
+}
+
+/**
+ * One API key as Helios reads it: core `api_keys` with its
+ * helios_api_key_details, under the column names Helios used before core
+ * (type, permissions, is_active, ip_whitelist, *_config). Use as a table:
+ * `SELECT ... FROM ${API_KEY_ROWS} ak WHERE ...`. Never write through it.
+ *
+ * - permissions = core scopes followed by the relay match patterns
+ * - is_active   = not revoked
+ * - ip_whitelist = allowed_ips, a single address shown without its /32 or /128
+ */
+export const API_KEY_ROWS = `(
+  SELECT k.id,
+         k.organization_id,
+         k.name,
+         k.description,
+         CASE k.key_type WHEN 'mtp_pairing' THEN '${MTP_PAIRING_KEY_TYPE}' ELSE k.key_type END AS type,
+         k.key_type,
+         k.key_hash,
+         k.key_prefix,
+         k.scopes || COALESCE(hd.relay_patterns, '{}'::text[]) AS permissions,
+         k.scopes,
+         COALESCE(hd.relay_patterns, '{}'::text[]) AS relay_patterns,
+         (k.revoked_at IS NULL) AS is_active,
+         CASE WHEN k.allowed_ips IS NULL THEN NULL ELSE ARRAY(
+           SELECT CASE WHEN masklen(c) = CASE family(c) WHEN 4 THEN 32 ELSE 128 END
+                       THEN host(c) ELSE c::text END
+             FROM unnest(k.allowed_ips) AS c
+         ) END AS ip_whitelist,
+         k.rate_limit_per_minute,
+         k.expires_at,
+         k.last_used_at,
+         k.pairing_window_expires_at,
+         k.paired_at,
+         k.created_at,
+         k.created_by,
+         k.revoked_at,
+         k.revoked_by,
+         k.revoked_reason,
+         hd.service_config,
+         hd.vendor_config,
+         hd.rate_limit_config
+    FROM api_keys k
+    LEFT JOIN helios_api_key_details hd ON hd.api_key_id = k.id
+)`;
+
+/**
+ * Splits a key's requested permissions into core scopes (permission names)
+ * and relay match patterns (kept in helios_api_key_details). Entries that are
+ * neither are dropped: callers validate with invalidKeyPermissions first.
+ */
+export function splitKeyPermissions(permissions: unknown): { scopes: string[]; relayPatterns: string[] } {
+  const list = Array.isArray(permissions) ? permissions.filter((p): p is string => typeof p === 'string') : [];
+  return {
+    scopes: [...new Set(list.filter((p) => isValidScope(p)))],
+    relayPatterns: [...new Set(list.filter((p) => isRelayPattern(p)))],
+  };
+}
+
+/** An IPv4 address written as IPv4-mapped IPv6 (::ffff:1.2.3.4) as plain IPv4. */
+function plainIp(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  return mapped ? mapped[1] : ip;
+}
+
+/**
+ * True when `clientIp` is inside one of the allowed addresses or CIDR ranges.
+ * An empty or missing list allows every address; an unreadable client
+ * address or list entry never matches.
+ */
+export function ipAllowed(clientIp: string | undefined | null, allowed: readonly string[] | null | undefined): boolean {
+  if (!allowed || allowed.length === 0) return true;
+  const ip = plainIp(String(clientIp ?? '').trim());
+  const family = net.isIPv4(ip) ? 'ipv4' : net.isIPv6(ip) ? 'ipv6' : null;
+  if (!family) return false;
+  const list = new net.BlockList();
+  for (const entry of allowed) {
+    const [rawAddress, rawPrefix] = String(entry).trim().split('/');
+    const address = plainIp(rawAddress);
+    const type = net.isIPv4(address) ? 'ipv4' : net.isIPv6(address) ? 'ipv6' : null;
+    if (!type) continue;
+    const max = type === 'ipv4' ? 32 : 128;
+    const prefix = rawPrefix === undefined ? max : Number(rawPrefix);
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > max) continue;
+    list.addSubnet(address, prefix, type);
+  }
+  return list.check(ip, family);
 }
 
 // API key scopes

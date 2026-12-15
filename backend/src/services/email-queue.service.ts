@@ -24,7 +24,7 @@
  *     per key (purpose and person), enforced by pg-boss with a unique index;
  *     a repeat enqueue reports "duplicate" and adds nothing;
  *   - a sending limit per minute (email_settings.queue_rate_per_minute);
- *   - one switch (email_settings.queue_paused) that holds every waiting email.
+ *   - one switch (email_settings.queue_paused_at: set = paused) that holds every waiting email.
  * Helios is one organization per installation, so the switch and the limit
  * are read across the email_settings rows (any paused pauses; the lowest
  * limit applies).
@@ -344,7 +344,7 @@ interface Gate {
 
 async function sendingGate(): Promise<Gate> {
   const r = await db.query(
-    `SELECT COALESCE(bool_or(s.queue_paused), false) AS paused,
+    `SELECT COALESCE(bool_or(s.queue_paused_at IS NOT NULL), false) AS paused,
             MIN(s.queue_rate_per_minute) AS rate,
             (SELECT COUNT(*) FROM email_attempts a
               WHERE a.attempted_at > NOW() - INTERVAL '1 minute'
@@ -578,7 +578,7 @@ export async function getQueueOverview(organizationId: string, limit = 100): Pro
   const e = await getEngine();
   const [settings, jobs] = await Promise.all([
     db.query(
-      'SELECT queue_paused, queue_paused_at, queue_rate_per_minute FROM email_settings WHERE organization_id = $1',
+      'SELECT (queue_paused_at IS NOT NULL) AS queue_paused, queue_paused_at, queue_rate_per_minute FROM email_settings WHERE organization_id = $1',
       [organizationId],
     ),
     e.find({ data: { organizationId } }),
@@ -627,13 +627,12 @@ export async function setQueueControls(
 ): Promise<boolean> {
   const r = await db.query(
     `UPDATE email_settings
-        SET queue_paused = COALESCE($2::boolean, queue_paused),
-            queue_paused_at = CASE WHEN $2::boolean IS NULL THEN queue_paused_at
+        SET queue_paused_at = CASE WHEN $2::boolean IS NULL THEN queue_paused_at
                                    WHEN $2::boolean THEN NOW() ELSE NULL END,
             queue_paused_by = CASE WHEN $2::boolean IS NULL THEN queue_paused_by
                                    WHEN $2::boolean THEN $4::uuid ELSE NULL END,
             queue_rate_per_minute = COALESCE($3::int, queue_rate_per_minute),
-            updated_at = NOW()
+            updated_by = COALESCE($4::uuid, updated_by)
       WHERE organization_id = $1
       RETURNING organization_id`,
     [

@@ -6,6 +6,7 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
+import { updatePerson, type PersonFields } from '../lib/person-store.js';
 import {
   HELIOS_COLUMN,
   decideAll,
@@ -32,8 +33,8 @@ class FieldDriftService {
     const row = (
       await db.query(
         `SELECT u.job_title, u.department, u.mobile_phone, u.work_phone, u.location, m.email AS manager_email
-           FROM organization_users u
-           LEFT JOIN organization_users m ON m.id = u.reporting_manager_id
+           FROM person_directory u
+           LEFT JOIN person_directory m ON m.id = u.reports_to_id
           WHERE u.id = $1 AND u.organization_id = $2`,
         [userId, organizationId],
       )
@@ -92,17 +93,19 @@ class FieldDriftService {
       let managerId: string | null = null;
       if (value) {
         const m = await db.query(
-          'SELECT id FROM organization_users WHERE organization_id = $1 AND lower(email) = lower($2) AND deleted_at IS NULL',
+          'SELECT id FROM person_directory WHERE organization_id = $1 AND lower(email) = lower($2) AND deleted_at IS NULL',
           [organizationId, value],
         );
         if (m.rows.length === 0) return false;
         managerId = m.rows[0].id;
       }
-      await db.query('UPDATE organization_users SET reporting_manager_id = $1, updated_at = now() WHERE id = $2', [managerId, userId]);
+      // A manager that would make the reporting line loop is refused (PersonWriteError).
+      await updatePerson(userId, { reports_to_id: managerId });
       return true;
     }
-    const column = HELIOS_COLUMN[field];
-    await db.query(`UPDATE organization_users SET ${column} = $1, updated_at = now() WHERE id = $2`, [value || null, userId]);
+    // Department, job title and location are written by name (made if missing).
+    const column = HELIOS_COLUMN[field] as keyof PersonFields;
+    await updatePerson(userId, { [column]: value || null });
     return true;
   }
 
@@ -112,7 +115,7 @@ class FieldDriftService {
               d.platform, d.field, d.helios_value AS "heliosValue", d.platform_value AS "platformValue",
               d.owner, d.detected_at AS "detectedAt", d.last_seen_at AS "lastSeenAt"
          FROM user_field_drift d
-         JOIN organization_users u ON u.id = d.user_id
+         JOIN person_directory u ON u.id = d.user_id
         WHERE d.organization_id = $1 AND d.resolved_at IS NULL AND u.deleted_at IS NULL
         ORDER BY u.email, d.field`,
       [organizationId],
@@ -127,7 +130,7 @@ class FieldDriftService {
   async resolve(organizationId: string, driftId: string, keep: 'helios' | 'google', adminUserId: string): Promise<void> {
     const d = (
       await db.query(
-        `SELECT d.*, u.google_workspace_id FROM user_field_drift d JOIN organization_users u ON u.id = d.user_id
+        `SELECT d.*, u.google_workspace_id FROM user_field_drift d JOIN person_directory u ON u.id = d.user_id
           WHERE d.id = $1 AND d.organization_id = $2 AND d.resolved_at IS NULL`,
         [driftId, organizationId],
       )

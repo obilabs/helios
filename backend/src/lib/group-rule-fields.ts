@@ -1,5 +1,5 @@
 // The fields and operators a rule-based group rule may use. A rule field names
-// a column of organization_users and that column name goes into the query
+// a column of the person_directory view and that column name goes into the query
 // text, so the service and the routes accept only the fields listed here.
 // The database checks the same lists (migration 121).
 
@@ -11,8 +11,8 @@ export const RULE_FIELD_COLUMNS: Readonly<Record<string, string>> = Object.freez
   location: 'location',
   location_id: 'location_id',
   job_title: 'job_title',
-  reports_to: 'reporting_manager_id',
-  manager_id: 'reporting_manager_id',
+  reports_to: 'reports_to_id',
+  manager_id: 'reports_to_id',
   org_unit_path: 'organizational_unit',
   employee_type: 'employee_type',
   user_type: 'user_type',

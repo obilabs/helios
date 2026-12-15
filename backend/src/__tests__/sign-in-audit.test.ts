@@ -17,13 +17,13 @@ const { recordSignInAttempt, codeStillNeeded } = await import('../lib/sign-in-au
 
 const knownUser = () =>
   query.mockImplementation(async (sql: string) =>
-    String(sql).includes('FROM organization_users')
+    String(sql).includes('FROM accounts')
       ? { rows: [{ id: 'u1', organization_id: 'org-1' }] }
       : { rows: [{ id: 'org-1' }] }
   );
 const unknownUser = () =>
   query.mockImplementation(async (sql: string) =>
-    String(sql).includes('FROM organization_users') ? { rows: [] } : { rows: [{ id: 'org-1' }] }
+    String(sql).includes('FROM accounts') ? { rows: [] } : { rows: [{ id: 'org-1' }] }
   );
 
 describe('recordSignInAttempt', () => {

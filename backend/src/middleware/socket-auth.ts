@@ -1,7 +1,7 @@
 import type { IncomingHttpHeaders } from 'http';
 import { userFromSessionHeaders } from './auth.js';
 import { CSRF_COOKIE, verifyCsrfToken } from './csrf.js';
-import { requestAccess, roleForRequest } from '../lib/session-gate.js';
+import { requestAccess } from '../lib/session-gate.js';
 
 export interface SocketUser {
   id: string;
@@ -56,8 +56,8 @@ export async function authenticateSocketHandshake(handshake: SocketHandshake): P
   try {
     const access = await requestAccess(session.userId);
     if (!access.allowed || access.mustChangePassword) return null;
-    // A person who is no longer an administrator does not connect as one.
-    role = roleForRequest(session.role, access);
+    // The role in the database now (core account_roles).
+    role = access.role ?? 'user';
   } catch {
     return null;
   }

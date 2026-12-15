@@ -222,7 +222,7 @@ class CampaignAnalyticsService {
          COUNT(*) as opens,
          MAX(e.timestamp) as last_open_at
        FROM signature_tracking_events e
-       JOIN organization_users u ON e.user_id = u.id
+       JOIN person_directory u ON e.user_id = u.id
        WHERE e.campaign_id = $1
        GROUP BY e.user_id, u.email, u.first_name, u.last_name
        ORDER BY opens DESC

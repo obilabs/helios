@@ -165,7 +165,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
         u.first_name as actor_first_name,
         u.last_name as actor_last_name
       FROM audit_logs_unified al
-      LEFT JOIN organization_users u ON al.actor_id = u.id
+      LEFT JOIN person_directory u ON al.actor_id = u.id
       WHERE al.organization_id = $1
     `;
 
@@ -268,7 +268,7 @@ router.get('/export', requireAdmin, async (req: Request, res: Response) => {
         al.service_name,
         al.result
       FROM audit_logs_unified al
-      LEFT JOIN organization_users u ON al.actor_id = u.id
+      LEFT JOIN person_directory u ON al.actor_id = u.id
       WHERE al.organization_id = $1
     `;
 

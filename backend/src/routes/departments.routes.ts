@@ -14,6 +14,24 @@ import { ErrorCode } from '../types/error-codes.js';
 
 const router = Router();
 
+/*
+ * Core `departments` holds name, description, parent_id and is_active; the
+ * Google org-unit link (org_unit_id, org_unit_path, auto_sync_to_ou) lives in
+ * helios_department_details. The API keeps its field names.
+ */
+const DEPARTMENT_FIELDS = `
+        d.id,
+        d.name,
+        d.description,
+        d.parent_id as "parentDepartmentId",
+        hd.org_unit_id as "orgUnitId",
+        hd.org_unit_path as "orgUnitPath",
+        COALESCE(hd.auto_sync_to_ou, false) as "autoSyncToOu",
+        d.is_active as "isActive"`;
+
+/** People (not deleted) in a department. */
+const USER_COUNT = `(SELECT COUNT(*) FROM people p WHERE p.department_id = d.id AND p.deleted_at IS NULL)`;
+
 /**
  * @openapi
  * /departments:
@@ -53,20 +71,14 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
 
     const result = await db.query(`
       SELECT
-        d.id,
-        d.name,
-        d.description,
-        d.parent_department_id as "parentDepartmentId",
-        d.org_unit_id as "orgUnitId",
-        d.org_unit_path as "orgUnitPath",
-        d.auto_sync_to_ou as "autoSyncToOu",
-        d.is_active as "isActive",
+${DEPARTMENT_FIELDS},
         d.created_at as "createdAt",
         d.updated_at as "updatedAt",
         parent.name as "parentDepartmentName",
-        (SELECT COUNT(*) FROM organization_users WHERE department_id = d.id) as "userCount"
+        ${USER_COUNT} as "userCount"
       FROM departments d
-      LEFT JOIN departments parent ON d.parent_department_id = parent.id
+      LEFT JOIN helios_department_details hd ON hd.department_id = d.id
+      LEFT JOIN departments parent ON d.parent_id = parent.id
       WHERE d.organization_id = $1
       ORDER BY d.name
     `, [organizationId]);
@@ -122,20 +134,14 @@ router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
 
     const result = await db.query(`
       SELECT
-        d.id,
-        d.name,
-        d.description,
-        d.parent_department_id as "parentDepartmentId",
-        d.org_unit_id as "orgUnitId",
-        d.org_unit_path as "orgUnitPath",
-        d.auto_sync_to_ou as "autoSyncToOu",
-        d.is_active as "isActive",
+${DEPARTMENT_FIELDS},
         d.created_at as "createdAt",
         d.updated_at as "updatedAt",
         parent.name as "parentDepartmentName",
-        (SELECT COUNT(*) FROM organization_users WHERE department_id = d.id) as "userCount"
+        ${USER_COUNT} as "userCount"
       FROM departments d
-      LEFT JOIN departments parent ON d.parent_department_id = parent.id
+      LEFT JOIN helios_department_details hd ON hd.department_id = d.id
+      LEFT JOIN departments parent ON d.parent_id = parent.id
       WHERE d.id = $1 AND d.organization_id = $2
     `, [id, organizationId]);
 
@@ -249,38 +255,32 @@ router.post('/',
         return errorResponse(res, ErrorCode.CONFLICT, 'Department with this name already exists');
       }
 
-      const result = await db.query(`
-        INSERT INTO departments (
-          organization_id,
+      const result = await db.inTransaction(async () => {
+        const inserted = await db.query(`
+          INSERT INTO departments (organization_id, name, description, parent_id, created_by)
+          VALUES ($1, $2, $3, $4, $5)
+          RETURNING id
+        `, [
+          organizationId,
           name,
-          description,
-          parent_department_id,
-          org_unit_id,
-          org_unit_path,
-          auto_sync_to_ou,
-          created_by
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        RETURNING
-          id,
-          name,
-          description,
-          parent_department_id as "parentDepartmentId",
-          org_unit_id as "orgUnitId",
-          org_unit_path as "orgUnitPath",
-          auto_sync_to_ou as "autoSyncToOu",
-          is_active as "isActive",
-          created_at as "createdAt"
-      `, [
-        organizationId,
-        name,
-        description || null,
-        parentDepartmentId || null,
-        orgUnitId || null,
-        orgUnitPath || null,
-        autoSyncToOu || false,
-        userId
-      ]);
+          description || null,
+          parentDepartmentId || null,
+          userId
+        ]);
+        const departmentId = inserted.rows[0].id;
+        await db.query(`
+          INSERT INTO helios_department_details (department_id, org_unit_id, org_unit_path, auto_sync_to_ou)
+          VALUES ($1, $2, $3, $4)
+        `, [departmentId, orgUnitId || null, orgUnitPath || null, autoSyncToOu || false]);
+        return db.query(`
+          SELECT
+${DEPARTMENT_FIELDS},
+            d.created_at as "createdAt"
+          FROM departments d
+          LEFT JOIN helios_department_details hd ON hd.department_id = d.id
+          WHERE d.id = $1
+        `, [departmentId]);
+      });
 
       logger.info('Department created', {
         departmentId: result.rows[0].id,
@@ -290,6 +290,9 @@ router.post('/',
 
       createdResponse(res, result.rows[0]);
     } catch (error: any) {
+      if (error?.code === '23505') {
+        return errorResponse(res, ErrorCode.CONFLICT, 'Department with this name already exists');
+      }
       logger.error('Failed to create department', { error: error.message });
       errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to create department');
     }
@@ -399,38 +402,33 @@ router.put('/:id',
         return notFoundResponse(res, 'Department');
       }
 
-      const result = await db.query(`
-        UPDATE departments SET
-          name = COALESCE($1, name),
-          description = COALESCE($2, description),
-          parent_department_id = COALESCE($3, parent_department_id),
-          org_unit_id = COALESCE($4, org_unit_id),
-          org_unit_path = COALESCE($5, org_unit_path),
-          auto_sync_to_ou = COALESCE($6, auto_sync_to_ou),
-          is_active = COALESCE($7, is_active),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE id = $8 AND organization_id = $9
-        RETURNING
-          id,
-          name,
-          description,
-          parent_department_id as "parentDepartmentId",
-          org_unit_id as "orgUnitId",
-          org_unit_path as "orgUnitPath",
-          auto_sync_to_ou as "autoSyncToOu",
-          is_active as "isActive",
-          updated_at as "updatedAt"
-      `, [
-        name,
-        description,
-        parentDepartmentId,
-        orgUnitId,
-        orgUnitPath,
-        autoSyncToOu,
-        isActive,
-        id,
-        organizationId
-      ]);
+      const result = await db.inTransaction(async () => {
+        await db.query(`
+          UPDATE departments SET
+            name = COALESCE($1, name),
+            description = COALESCE($2, description),
+            parent_id = COALESCE($3, parent_id),
+            is_active = COALESCE($4, is_active),
+            updated_at = now()
+          WHERE id = $5 AND organization_id = $6
+        `, [name, description, parentDepartmentId, isActive, id, organizationId]);
+        await db.query(`
+          INSERT INTO helios_department_details (department_id, org_unit_id, org_unit_path, auto_sync_to_ou)
+          VALUES ($1, $2, $3, COALESCE($4, false))
+          ON CONFLICT (department_id) DO UPDATE SET
+            org_unit_id = COALESCE($2, helios_department_details.org_unit_id),
+            org_unit_path = COALESCE($3, helios_department_details.org_unit_path),
+            auto_sync_to_ou = COALESCE($4, helios_department_details.auto_sync_to_ou)
+        `, [id, orgUnitId ?? null, orgUnitPath ?? null, autoSyncToOu ?? null]);
+        return db.query(`
+          SELECT
+${DEPARTMENT_FIELDS},
+            d.updated_at as "updatedAt"
+          FROM departments d
+          LEFT JOIN helios_department_details hd ON hd.department_id = d.id
+          WHERE d.id = $1
+        `, [id]);
+      });
 
       logger.info('Department updated', {
         departmentId: id,
@@ -439,6 +437,12 @@ router.put('/:id',
 
       successResponse(res, result.rows[0]);
     } catch (error: any) {
+      if (error?.code === '23505') {
+        return errorResponse(res, ErrorCode.CONFLICT, 'Department with this name already exists');
+      }
+      if (error?.code === '23514') {
+        return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'A department cannot be its own parent');
+      }
       logger.error('Failed to update department', { error: error.message });
       errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update department');
     }
@@ -503,7 +507,7 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
 
     // Check if any users are assigned
     const userCount = await db.query(
-      'SELECT COUNT(*) as count FROM organization_users WHERE department_id = $1',
+      'SELECT COUNT(*) as count FROM people WHERE department_id = $1',
       [id]
     );
 
@@ -524,6 +528,10 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req: Request, res:
 
     successResponse(res, { message: 'Department deleted successfully' });
   } catch (error: any) {
+    if (error?.code === '23503') {
+      // Core refuses deleting a department that sub-departments still sit under.
+      return errorResponse(res, ErrorCode.CONFLICT, 'Cannot delete a department that has sub-departments. Move or delete them first.');
+    }
     logger.error('Failed to delete department', { error: error.message });
     errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to delete department');
   }

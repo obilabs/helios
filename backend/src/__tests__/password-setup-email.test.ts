@@ -10,7 +10,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 type QueryResult = { rows: any[]; rowCount?: number };
 let templateRows: any[];
 const mockQuery = jest.fn(async (text: string): Promise<QueryResult> => {
-  if (text.includes('FROM organization_users')) return { rows: [{ email: 'ava@example.com', first_name: 'Ava <b>' }] };
+  if (text.includes('FROM person_directory')) return { rows: [{ email: 'ava@example.com', first_name: 'Ava <b>', account_status: 'active', person_deleted_at: null }] };
   if (text.includes('FROM organizations')) return { rows: [{ name: 'Example Co' }] };
   if (text.includes('FROM email_templates')) return { rows: templateRows };
   return { rows: [] };

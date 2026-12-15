@@ -120,14 +120,14 @@ const engine = {
 
 let gate: { paused: boolean; rate: number; recent: number };
 let people: Record<string, { email: string; first_name: string; status: string; deleted_at: Date | null }>;
-let tokens: Array<{ user_id: string; token_hash: string }>;
+let tokens: Array<{ account_id: string; token_hash: string }>;
 let sql: Array<{ text: string; params: unknown[] }>;
 
 const mockQuery = jest.fn(async (text: string, params: unknown[] = []): Promise<{ rows: any[]; rowCount?: number }> => {
   sql.push({ text, params });
   const s = text.replace(/\s+/g, ' ').trim();
-  if (s.includes('bool_or(s.queue_paused)')) return { rows: [{ paused: gate.paused, rate: gate.rate, recent: gate.recent }] };
-  if (s.startsWith('SELECT queue_paused, queue_paused_at')) {
+  if (s.includes('bool_or(s.queue_paused_at IS NOT NULL)')) return { rows: [{ paused: gate.paused, rate: gate.rate, recent: gate.recent }] };
+  if (s.startsWith('SELECT (queue_paused_at IS NOT NULL) AS queue_paused, queue_paused_at')) {
     return { rows: [{ queue_paused: gate.paused, queue_paused_at: null, queue_rate_per_minute: gate.rate }] };
   }
   if (s.startsWith('UPDATE email_settings')) {
@@ -135,20 +135,20 @@ const mockQuery = jest.fn(async (text: string, params: unknown[] = []): Promise<
     if (typeof params[2] === 'number') gate.rate = params[2];
     return { rows: [{ organization_id: params[0] }], rowCount: 1 };
   }
-  if (s.includes('FROM organization_users WHERE id = $1')) {
+  if (s.includes('FROM person_directory WHERE id = $1')) {
     const p = people[params[0] as string];
-    return { rows: p ? [p] : [] };
+    return { rows: p ? [{ ...p, account_status: p.status, person_deleted_at: p.deleted_at }] : [] };
   }
   if (s.startsWith('INSERT INTO password_setup_tokens')) {
-    tokens.push({ user_id: params[0] as string, token_hash: params[1] as string });
+    tokens.push({ account_id: params[0] as string, token_hash: params[1] as string });
     return { rows: [], rowCount: 1 };
   }
   if (s.startsWith('DELETE FROM password_setup_tokens WHERE token_hash = $1')) {
     tokens = tokens.filter((t) => t.token_hash !== params[0]);
     return { rows: [], rowCount: 1 };
   }
-  if (s.startsWith('DELETE FROM password_setup_tokens WHERE user_id = $1')) {
-    tokens = tokens.filter((t) => !(t.user_id === params[0] && t.token_hash !== params[1]));
+  if (s.startsWith('DELETE FROM password_setup_tokens WHERE account_id = $1')) {
+    tokens = tokens.filter((t) => !(t.account_id === params[0] && t.token_hash !== params[1]));
     return { rows: [], rowCount: 1 };
   }
   if (s.includes('FROM organizations')) return { rows: [{ name: 'Example Co' }] };
@@ -385,7 +385,7 @@ describe('intent, not message', () => {
     const sent = mockSendEmail.mock.calls[0][0];
     expect(sent).toMatchObject({ to: 'ava.home@example.org', purpose: 'password_setup' });
     const token = String(sent.text).match(/#token=([0-9a-f]{64})/)![1];
-    expect(tokens[0]).toEqual({ user_id: USER, token_hash: sha256(token) });
+    expect(tokens[0]).toEqual({ account_id: USER, token_hash: sha256(token) });
     // The job still holds no part of it.
     expect(JSON.stringify([...jobs.values()])).not.toContain(token);
   });

@@ -31,7 +31,7 @@ type Group = { id: string; name: string; external_id: string | null; platform: s
 function stack(group: Group | null, { member = false } = {}) {
   query.mockImplementation(async (text: string) => {
     const sql = String(text);
-    if (sql.includes('FROM organization_users')) return { rows: [{ id: 'u1', email: 'a@corp.test' }] };
+    if (sql.includes('FROM person_directory')) return { rows: [{ id: 'u1', email: 'a@corp.test' }] };
     if (sql.includes('FROM access_groups')) return { rows: group ? [group] : [] };
     if (sql.includes('SELECT id FROM access_group_members')) return { rows: member ? [{ id: 'm1' }] : [] };
     return { rows: [], rowCount: 1 };

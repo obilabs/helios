@@ -51,7 +51,7 @@ export class RequestService {
       SELECT r.*, 
              u1.first_name as requester_first, u1.last_name as requester_last, u1.email as requester_email
       FROM onboarding_requests r
-      LEFT JOIN organization_users u1 ON r.requester_id = u1.id
+      LEFT JOIN person_directory u1 ON r.requester_id = u1.id
       WHERE r.organization_id = $1
     `;
         const params: any[] = [organizationId];

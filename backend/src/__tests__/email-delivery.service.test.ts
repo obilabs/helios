@@ -99,7 +99,7 @@ describe('sendEmail', () => {
     expect(attempts[0]).toEqual([
       ORG, 'smtp', 'password_setup', 'new.person@example.org', 'Set up your account', 'failed', 'send-failed', 'Invalid login', null, null,
     ]);
-    expect(calls('SET last_send_at')[0]).toEqual([ORG, 'failed', 'Invalid login']);
+    expect(calls('SET last_send_at')[0]).toEqual([ORG, 'failure', 'Invalid login']);
   });
 
   it('records a failure when the provider throws, and does not throw itself', async () => {
@@ -176,6 +176,6 @@ describe('sendTestEmail', () => {
     const result = await sendTestEmail(ORG, 'admin@example.com');
     expect(result.success).toBe(false);
     expect(calls('INSERT INTO email_attempts')[0][5]).toBe('failed');
-    expect(calls('SET last_test_at')[0]).toEqual([ORG, 'failed', 'refused']);
+    expect(calls('SET last_test_at')[0]).toEqual([ORG, 'failure', 'refused']);
   });
 });

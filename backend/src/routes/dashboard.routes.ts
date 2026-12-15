@@ -104,7 +104,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<
         // three users and none suspended: local users, guests and already-deleted
         // rows were all counted as Google suspensions.
         db.query(
-          `SELECT COUNT(*) as count FROM organization_users
+          `SELECT COUNT(*) as count FROM person_directory
             WHERE organization_id = $1 AND is_active = false
               AND google_workspace_id IS NOT NULL AND deleted_at IS NULL
               -- An invited person is suspended in Google BY DESIGN until they accept
@@ -115,12 +115,14 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<
               AND COALESCE(status, '') <> 'invited'`,
           [organizationId],
         ),
-        db.query('SELECT COUNT(*) as count FROM organization_users WHERE organization_id = $1 AND google_workspace_id IS NOT NULL AND deleted_at IS NULL', [organizationId]),
-        db.query('SELECT COUNT(*) as count FROM organization_users WHERE organization_id = $1 AND google_workspace_id IS NULL AND deleted_at IS NULL', [organizationId]),
+        db.query('SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND google_workspace_id IS NOT NULL AND deleted_at IS NULL', [organizationId]),
+        // Local = not in Google. Contacts (shared mailboxes, external people) were
+        // never part of this count.
+        db.query("SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND google_workspace_id IS NULL AND deleted_at IS NULL AND user_type <> 'contact'", [organizationId]),
         // Guest users are classified by user_type ('guest'); the legacy is_guest
         // boolean is not maintained by the sync path, so count on user_type.
-        db.query("SELECT COUNT(*) as count FROM organization_users WHERE organization_id = $1 AND user_type = 'guest' AND deleted_at IS NULL", [organizationId]),
-        db.query('SELECT COUNT(*) as count FROM organization_users WHERE organization_id = $1 AND role = \'admin\' AND deleted_at IS NULL', [organizationId]),
+        db.query("SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND user_type = 'guest' AND deleted_at IS NULL", [organizationId]),
+        db.query('SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND role = \'admin\' AND deleted_at IS NULL', [organizationId]),
         // Orphaned users: no manager assigned, not CEO. Counted from the org chart's own
         // definition of who belongs on it, so guests, contacts, shared mailboxes and
         // service accounts (who have no manager by design) are not reported as orphans.
@@ -129,7 +131,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<
           WHERE organization_id = $1
             AND is_active = true
             AND status != 'deleted'
-            AND reporting_manager_id IS NULL
+            AND reports_to_id IS NULL
             AND job_title NOT LIKE '%Chief Executive%'
             AND COALESCE(job_title, '') NOT IN ('CEO', '')
         `, [organizationId])
@@ -144,7 +146,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<
       const isGoogleConfigured = gwConfig.rows[0].count > 0;
 
       // Check if Microsoft 365 is configured, and count its synced users.
-      // Mirrors the Google branch: the M365 population lives in organization_users
+      // Mirrors the Google branch: the M365 population is the directory (person_directory)
       // keyed by microsoft_365_id (written by the M365 reconcile). The creds live
       // in ms_credentials (NOT microsoft365_credentials — that helper is stale).
       let isMicrosoftConfigured = false;
@@ -161,7 +163,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<
                     COUNT(*) FILTER (WHERE is_active = false) as suspended,
                     COUNT(*) FILTER (WHERE role = 'admin') as admins,
                     MAX(microsoft_365_last_sync) as last_sync
-             FROM organization_users
+             FROM person_directory
              WHERE organization_id = $1 AND microsoft_365_id IS NOT NULL`,
             [organizationId]
           );
@@ -324,7 +326,7 @@ router.get('/stats', requireAdmin, async (req: Request, res: Response): Promise<
       // Google keeps a deleted account restorable for 20 days.
       const googleRecentlyDeleted = isGoogleConfigured
         ? await countOrNull('recently deleted users', `
-            SELECT COUNT(*) as count FROM organization_users
+            SELECT COUNT(*) as count FROM person_directory
              WHERE organization_id = $1 AND google_workspace_id IS NOT NULL
                AND deleted_at > NOW() - INTERVAL '20 days'`, [organizationId])
         : null;
@@ -531,7 +533,7 @@ router.get('/alerts', requireAdmin, async (req: Request, res: Response): Promise
 
     // Check for suspended users
     const suspendedResult = await db.query(
-`SELECT COUNT(*) as count FROM organization_users
+`SELECT COUNT(*) as count FROM person_directory
         WHERE organization_id = $1 AND is_active = false
           AND google_workspace_id IS NOT NULL AND deleted_at IS NULL
           AND COALESCE(status, '') <> 'invited'`,
@@ -572,7 +574,7 @@ router.get('/alerts', requireAdmin, async (req: Request, res: Response): Promise
     // Check if Google Workspace needs initial sync
     const gwCheck = await db.query(`
       SELECT gc.created_at,
-             (SELECT COUNT(*) FROM organization_users WHERE organization_id = $1 AND google_workspace_id IS NOT NULL) as synced_users
+             (SELECT COUNT(*) FROM person_directory WHERE organization_id = $1 AND google_workspace_id IS NOT NULL) as synced_users
       FROM gw_credentials gc
       WHERE gc.organization_id = $1
     `, [organizationId]);

@@ -44,7 +44,7 @@ function lastUpsert(): Record<string, unknown> {
 
 beforeEach(() => {
   query.mockReset().mockImplementation(async (text: string) => {
-    if (text.includes('FROM organization_users ou')) return { rows: [{ id: PERSON, email: EMAIL, organization_id: ORG, first_name: 'Pat', last_name: 'Lee' }] };
+    if (text.includes('FROM person_directory ou')) return { rows: [{ id: PERSON, email: EMAIL, organization_id: ORG, first_name: 'Pat', last_name: 'Lee' }] };
     if (text.includes('SELECT * FROM user_signature_status')) return { rows: statusRow ? [statusRow] : [] };
     return { rows: [] };
   });

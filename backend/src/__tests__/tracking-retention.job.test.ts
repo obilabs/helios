@@ -79,7 +79,7 @@ describe('which events the job removes', () => {
     const [[purge]] = callsStarting('DELETE FROM signature_tracking_events');
     const sql = flat(purge);
 
-    expect(sql).toContain('JOIN organization_users ou ON ou.id = ste.user_id');
+    expect(sql).toContain('JOIN people ou ON ou.id = ste.user_id');
     expect(sql).toContain('WHERE ou.organization_id = $1');
     // signature_tracking_events has no organization_id.
     expect(sql).not.toMatch(/(?<![.\w])organization_id\b/);
@@ -92,7 +92,7 @@ describe('which events the job removes', () => {
     const [[count, params]] = callsStarting('SELECT COUNT(*)');
     const sql = flat(count);
 
-    expect(sql).toContain('JOIN organization_users ou ON ou.id = ste.user_id');
+    expect(sql).toContain('JOIN people ou ON ou.id = ste.user_id');
     expect(sql).not.toMatch(/(?<![.\w])organization_id\b/);
     expect(params).toEqual([ORG, daysAgo(90)]);
     expect(status.organizations).toEqual([{ id: ORG, name: 'Example Org', retentionDays: 90, pendingPurge: 7 }]);

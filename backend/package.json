@@ -11,12 +11,10 @@
     "test": "NODE_OPTIONS='--experimental-vm-modules --max-old-space-size=4096' jest",
     "test:watch": "NODE_OPTIONS='--experimental-vm-modules' jest --watch",
     "test:coverage": "NODE_OPTIONS='--experimental-vm-modules' jest --coverage",
-    "db:migrate": "tsx src/database/migrate.ts",
-    "db:migrate:gw": "tsx src/scripts/run-gw-migration.ts",
-    "db:seed": "node scripts/seed.js",
     "lint": "eslint src/**/*.ts",
     "lint:fix": "eslint src/**/*.ts --fix",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "db:schema": "tsx src/scripts/apply-schema.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1179.0",
@@ -24,7 +22,7 @@
     "@azure/identity": "^4.13.0",
     "@better-auth/passkey": "~1.7.29",
     "@microsoft/microsoft-graph-client": "^3.0.7",
-    "@obilabs/core": "^0.6.0",
+    "@obilabs/core": "^0.8.0",
     "@obilabs/email": "^0.3.0",
     "@obilabs/licensing": "^0.2.0",
     "@types/cron": "^2.4.3",

@@ -175,7 +175,7 @@ class SignatureCampaignService {
           (SELECT COUNT(*) FROM signature_tracking_pixels stp WHERE stp.campaign_id = sc.id)::integer AS enrolled_user_count
         FROM signature_campaigns sc
         JOIN signature_templates st ON st.id = sc.template_id
-        LEFT JOIN organization_users u ON u.id = sc.created_by
+        LEFT JOIN person_directory u ON u.id = sc.created_by
         WHERE sc.organization_id = $1
       `;
     } else {
@@ -239,7 +239,7 @@ class SignatureCampaignService {
           (SELECT COUNT(*) FROM signature_tracking_pixels stp WHERE stp.campaign_id = sc.id)::integer AS enrolled_user_count
         FROM signature_campaigns sc
         JOIN signature_templates st ON st.id = sc.template_id
-        LEFT JOIN organization_users u ON u.id = sc.created_by
+        LEFT JOIN person_directory u ON u.id = sc.created_by
         WHERE sc.id = $1
       `;
     } else {
@@ -754,7 +754,7 @@ class SignatureCampaignService {
         if (!targetId) return [];
         query = `
           SELECT id AS user_id, email, first_name, last_name
-          FROM organization_users
+          FROM person_directory
           WHERE id = $2 AND organization_id = $1 AND is_active = true
         `;
         values.push(targetId);
@@ -765,7 +765,7 @@ class SignatureCampaignService {
         if (!targetId) return [];
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name
-          FROM organization_users ou
+          FROM person_directory ou
           JOIN access_group_members agm ON agm.user_id = ou.id AND agm.is_active = true
           WHERE agm.access_group_id = $2 AND ou.organization_id = $1 AND ou.is_active = true
         `;
@@ -776,7 +776,7 @@ class SignatureCampaignService {
         if (!targetId) return [];
         query = `
           SELECT id AS user_id, email, first_name, last_name
-          FROM organization_users
+          FROM person_directory
           WHERE department_id = $2 AND organization_id = $1 AND is_active = true
         `;
         values.push(targetId);
@@ -786,7 +786,7 @@ class SignatureCampaignService {
         if (!targetValue) return [];
         query = `
           SELECT ou.id AS user_id, ou.email, ou.first_name, ou.last_name
-          FROM organization_users ou
+          FROM person_directory ou
           JOIN gw_synced_users gsu ON gsu.email = ou.email AND gsu.organization_id = ou.organization_id
           WHERE gsu.org_unit_path = $2 AND ou.organization_id = $1 AND ou.is_active = true
         `;
@@ -796,7 +796,7 @@ class SignatureCampaignService {
       case 'organization':
         query = `
           SELECT id AS user_id, email, first_name, last_name
-          FROM organization_users
+          FROM person_directory
           WHERE organization_id = $1 AND is_active = true
         `;
         break;
@@ -970,7 +970,7 @@ class SignatureCampaignService {
       case 'department':
         if (!assignment.targetId) return false;
         const deptResult = await db.query(
-          `SELECT 1 FROM organization_users
+          `SELECT 1 FROM person_directory
            WHERE id = $1 AND department_id = $2`,
           [userId, assignment.targetId]
         );
@@ -979,7 +979,7 @@ class SignatureCampaignService {
       case 'ou':
         if (!assignment.targetValue) return false;
         const ouResult = await db.query(
-          `SELECT 1 FROM organization_users ou
+          `SELECT 1 FROM person_directory ou
            JOIN gw_synced_users gsu ON gsu.email = ou.email AND gsu.organization_id = ou.organization_id
            WHERE ou.id = $1 AND gsu.org_unit_path = $2`,
           [userId, assignment.targetValue]

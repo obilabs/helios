@@ -604,16 +604,26 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setStatusChangeConfirm(null);
 
     try {
-      const response = await authFetch(
+      const send = (unblock: boolean) => authFetch(
         `/api/v1/organization/users/${user.id}/status`,
         {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ status: newStatus })
+          body: JSON.stringify(unblock ? { status: newStatus, unblock: true } : { status: newStatus })
         }
       );
+
+      let response = await send(false);
+      // A blocked account is made active only by an explicit unblock.
+      if (response.status === 409) {
+        const refusal = await response.clone().json().catch(() => ({}));
+        if (refusal?.code === 'account_blocked'
+            && window.confirm('This account is blocked. Unblock it and make it active?')) {
+          response = await send(true);
+        }
+      }
 
       if (response.ok) {
         showSuccess('User status updated successfully');
