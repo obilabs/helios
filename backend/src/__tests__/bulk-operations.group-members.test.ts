@@ -68,7 +68,7 @@ describe('bulk group membership', () => {
     addUserToGroup.mockResolvedValue({ success: true });
     const out = await run('group_membership_add', { groupEmail: 'sales@corp.test', userEmail: 'a@corp.test' });
 
-    expect(addUserToGroup).toHaveBeenCalledWith('org-1', 'a@corp.test', 'gw-42');
+    expect(addUserToGroup).toHaveBeenCalledWith('org-1', 'a@corp.test', 'gw-42', 'MEMBER');
     const add = query.mock.calls.find(([text]) => String(text).includes('helios_add_group_member'));
     expect(add?.[1]?.slice(0, 4)).toEqual(['g2', 'u1', 'admin-1', 'synced']);
     expect(out.googleWorkspace).toBe('added');

@@ -164,6 +164,12 @@ describe('Groups routes on core groups', () => {
       await request(app).put(`/g/${GROUP}`).send({ name: 'x' }).expect(409);
       await request(app).delete(`/g/${GROUP}`).expect(409);
       await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON }).expect(409);
+      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(409);
+      await request(app).post(`/g/${GROUP}/rules`).send({ field: 'department', operator: 'equals', value: 'x' }).expect(409);
+      await request(app).put(`/g/${GROUP}/rules/r1`).send({ value: 'y' }).expect(409);
+      await request(app).delete(`/g/${GROUP}/rules/r1`).expect(409);
+      await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'assigned' }).expect(409);
+      await request(app).post(`/g/${GROUP}/apply-rules`).expect(409);
       expect(sent('UPDATE groups SET')).toHaveLength(0);
       expect(sent('helios_add_group_member').length + sent('helios_delete_group').length).toBe(0);
     });
@@ -194,7 +200,7 @@ describe('Groups routes on core groups', () => {
       group = googleGroup;
       google.addUserToGroup.mockResolvedValue({ success: true });
       await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON, role: 'manager' }).expect(200);
-      expect(google.addUserToGroup).toHaveBeenCalledWith('org-1', 'pat@example.com', 'gw-1');
+      expect(google.addUserToGroup).toHaveBeenCalledWith('org-1', 'pat@example.com', 'gw-1', 'MANAGER');
       expect(sent('helios_add_group_member')[0]![1]!.slice(0, 5)).toEqual([GROUP, PERSON, 'admin-1', 'synced', 'manager']);
     });
 

@@ -158,7 +158,12 @@ run('Groups on core (real database)', () => {
     expect(await match('email', 'starts_with', 'cl')).toEqual(['cleo']);
     expect(await match('email', 'ends_with', `@${domain}`)).toEqual(['ana', 'ben', 'cleo']);
     expect(await match('email', 'regex', '^(ana|ben)@')).toEqual(['ana', 'ben']);
-    expect(await match('email', 'regex', '([')).toEqual([]);
+    // An invalid pattern is an error, not "matches nobody" (which would
+    // remove every member when applied); % and _ match themselves.
+    await expect(match('email', 'regex', '([')).rejects.toThrow();
+    expect(await match('email', 'contains', '%')).toEqual([]);
+    expect(await match('email', 'starts_with', '_')).toEqual([]);
+    await expect(match('email', 'contains', '')).rejects.toThrow(/needs a value/);
     expect(await match('email', 'in_list', `${ana}, ${email('cleo')}`)).toEqual(['ana', 'cleo']);
     expect(await match('department', 'equals', 'sales')).toEqual(['ana', 'cleo']);
     expect(await match('department', 'not_equals', 'Sales')).toEqual(['ben']);
@@ -225,19 +230,38 @@ run('Groups on core (real database)', () => {
   });
 
   describe('the target rule on membership routes', () => {
-    it('a technician cannot add or remove the owner or an admin; an admin adds and removes a member', async () => {
+    it('a technician cannot add the owner or an admin, an admin cannot remove the owner; an admin adds and removes a member', async () => {
       const g = await group('Guarded');
       await gm.addGroupMember({ groupId: g, personId: ids.owner, actorId: ids.owner });
       for (const target of [ids.owner, ids.admin]) {
         const add = await request(routes).post(`/r/${g}/members`).set(as(ids.tech)).send({ userId: target });
         expect(add.status).toBe(403);
       }
-      const remove = await request(routes).delete(`/r/${g}/members/${ids.owner}`).set(as(ids.tech));
+      // The admin holds groups:delete, so this refusal is the target rule.
+      const remove = await request(routes).delete(`/r/${g}/members/${ids.owner}`).set(as(ids.admin));
       expect(remove.status).toBe(403);
+      expect(remove.body.code).toBe('owner_only');
       expect((await members(g)).map((m) => m.person_id)).toEqual([ids.owner]);
 
-      const added = await request(routes).post(`/r/${g}/members`).set(as(ids.admin)).send({ userId: ids.ana });
+      const clientId = randomUUID();
+      const added = await request(routes).post(`/r/${g}/members`).set(as(ids.admin)).set('X-Request-ID', clientId)
+        .send({ userId: ids.ana });
       expect(added.status).toBeLessThan(300);
+      // The route's request row and the database's outcome row share one
+      // request id, made by the server (not the caller's X-Request-ID).
+      const rows = (await db.query(
+        `SELECT action, request_id, actor_id FROM security_audit_logs
+          WHERE organization_id = $1 AND target_id = $2 AND action IN ('group_member.add.requested', 'group_member.add')
+          ORDER BY chain_seq`,
+        [org, g],
+      )).rows;
+      const requested = rows.filter((r: { action: string }) => r.action === 'group_member.add.requested');
+      const outcome = rows.filter((r: { action: string }) => r.action === 'group_member.add').slice(-1);
+      expect(requested).toHaveLength(1);
+      expect(outcome).toHaveLength(1);
+      expect(outcome[0].request_id).toBe(requested[0].request_id);
+      expect(requested[0].request_id).not.toBe(clientId);
+      expect(outcome[0].actor_id).toBe(ids.admin);
       expect((await members(g)).map((m) => m.person_id).sort()).toEqual([ids.owner, ids.ana].sort());
       const removed = await request(routes).delete(`/r/${g}/members/${ids.ana}`).set(as(ids.admin));
       expect(removed.status).toBeLessThan(300);

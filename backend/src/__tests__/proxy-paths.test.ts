@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
-import { directResourceKey, isDeletedListing, proxyPathTarget } from '../middleware/proxy-paths.js';
+import { directResourceKey, isDeletedListing, proxyPathTarget, proxyRefusedShape } from '../middleware/proxy-paths.js';
 
 describe('directResourceKey', () => {
   it('decodes an address that arrives URL-encoded', () => {
@@ -81,5 +81,31 @@ describe('proxyPathTarget: group members', () => {
     expect(proxyPathTarget('microsoft', 'POST', 'v1.0/groups/g1/members/$ref',
       { '@odata.id': 'https://graph.microsoft.com/v1.0/directoryObjects/0f1e' })).toBe('0f1e');
     expect(proxyPathTarget('microsoft', 'GET', 'v1.0/groups/g1/members')).toBeNull();
+  });
+});
+
+describe('proxyRefusedShape: calls Helios does not pass on', () => {
+  it('Microsoft Graph $batch and member binds on a group are refused', () => {
+    expect(proxyRefusedShape('microsoft', 'POST', 'v1.0/$batch', { requests: [] })).toMatch(/\$batch/);
+    expect(proxyRefusedShape('microsoft', 'POST', 'v1.0/groups',
+      { displayName: 'X', 'members@odata.bind': ['https://graph.microsoft.com/v1.0/users/0f1e'] })).toMatch(/members@odata\.bind/);
+    expect(proxyRefusedShape('microsoft', 'PATCH', 'v1.0/groups/g1',
+      { 'Owners@odata.bind': ['https://graph.microsoft.com/v1.0/users/0f1e'] })).toMatch(/odata\.bind/i);
+    expect(proxyRefusedShape('microsoft', 'DELETE', "v1.0/groups('g1')/members/0f1e/$ref")).toMatch(/parentheses/);
+    expect(proxyRefusedShape('microsoft', 'DELETE', 'v1.0/groups/g1/members/$ref?$id=https://graph.microsoft.com/v1.0/directoryObjects/0f1e')).toBeTruthy();
+  });
+
+  it('ordinary calls pass', () => {
+    expect(proxyRefusedShape('microsoft', 'POST', 'v1.0/groups', { displayName: 'X' })).toBeNull();
+    expect(proxyRefusedShape('microsoft', 'PATCH', 'v1.0/groups/g1', { description: 'x' })).toBeNull();
+    expect(proxyRefusedShape('microsoft', 'DELETE', 'v1.0/groups/g1/members/0f1e/$ref')).toBeNull();
+    expect(proxyRefusedShape('microsoft', 'GET', "v1.0/groups('g1')")).toBeNull();
+    expect(proxyRefusedShape('google', 'POST', 'admin/directory/v1/groups/team%40example.com/members', { email: 'a@example.com' })).toBeNull();
+  });
+
+  it('dot segments and encoded slashes are refused on either provider', () => {
+    expect(proxyRefusedShape('google', 'DELETE', 'admin/directory/v1/groups/x/../users/a%40example.com')).toBeTruthy();
+    expect(proxyRefusedShape('google', 'DELETE', 'admin/directory/v1/groups/x%2Fmembers/a')).toBeTruthy();
+    expect(proxyRefusedShape('microsoft', 'PATCH', 'v1.0/users/./0f1e')).toBeTruthy();
   });
 });

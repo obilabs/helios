@@ -36,6 +36,8 @@ type AuditRow = {
 /** Everything that happened, in order: audit rows, database changes, Google calls. */
 let sequence: string[] = [];
 let auditRows: AuditRow[] = [];
+/** Calls to the database member functions, with the actor and request id the route handed them. */
+let dbCalls: Array<{ fn: string; actorId: string | null; requestId: string | null }> = [];
 /** Refuse to store an audit row with this action. */
 let failAuditAction: string | null = null;
 let group: Record<string, any>;
@@ -119,6 +121,7 @@ function parse(value: unknown): any {
 beforeEach(() => {
   sequence = [];
   auditRows = [];
+  dbCalls = [];
   failAuditAction = null;
   group = {
     id: GROUP_ID,
@@ -169,8 +172,10 @@ beforeEach(() => {
       sequence.push('db:update group');
       return { rows: [] };
     }
-    // The member functions write their own audit row (helios_group_audit),
-    // with the actor and request id the route passes; stood in for here.
+    // The member functions write their own outcome row (helios_group_audit) in
+    // the database; that row is proven against a real database in
+    // db/groups-on-core.db.test.ts. Here only what the route hands them is
+    // recorded: no audit row is made up.
     const fn = [
       ['helios_add_group_member', 'db:add member', 'group_member.add'],
       ['helios_remove_group_member', 'db:remove member', 'group_member.remove'],
@@ -180,17 +185,27 @@ beforeEach(() => {
       sequence.push(fn[1]!);
       const actorId = fn[0] === 'helios_add_group_member' ? params[2] : params[fn[0] === 'helios_remove_group_member' ? 2 : 1];
       const context = JSON.parse(params[params.length - 1]);
-      auditRows.push({
-        actorId, actorEmail: 'admin@corp.test', action: fn[2]!, targetType: 'group', targetId: params[0],
-        targetIdentifier: null, organizationId: ORG_ID, requestId: context.request_id ?? null,
-        outcome: 'success', errorMessage: null, changesBefore: null, changesAfter: null,
-      });
-      sequence.push(`audit:${fn[2]}`);
+      dbCalls.push({ fn: fn[0]!, actorId: actorId ?? null, requestId: context.request_id ?? null });
       return { rows: [{ changed: true, done: true }] };
     }
     return { rows: [] };
   });
 });
+
+/**
+ * A change whose outcome row the database writes: the request row is there,
+ * and the database function was handed the same actor and request id.
+ */
+function handedOver(action: string, fn: string): AuditRow {
+  const requested = auditRows.find((r) => r.action === `${action}.requested`);
+  expect(requested).toBeDefined();
+  expect(requested!.requestId).toBeTruthy();
+  expect(requested!.actorId).toBe(ADMIN_ID);
+  expect(auditRows.find((r) => r.action === action)).toBeUndefined();
+  const call = dbCalls.find((c) => c.fn === fn);
+  expect(call).toEqual({ fn, actorId: ADMIN_ID, requestId: requested!.requestId });
+  return requested!;
+}
 
 /** The request row and the outcome row of one change, and that they belong together. */
 function pair(action: string): { requested: AuditRow; outcome: AuditRow } {
@@ -251,15 +266,13 @@ describe('group changes are written to the audit log by name', () => {
       'audit:group.delete.requested',
       'google:deleteGroup',
       'db:delete group',
-      'audit:group.delete',
     ]);
-    const { requested, outcome } = pair('group.delete');
+    const requested = handedOver('group.delete', 'helios_delete_group');
     expect(requested).toMatchObject({
       targetType: 'group',
       targetId: GROUP_ID,
       targetIdentifier: 'Finance (finance@corp.test)',
     });
-    expect(outcome.outcome).toBe('success');
   });
 
   it('delete refused by Google: the outcome is a failure with the reason, and nothing is deleted here', async () => {
@@ -281,15 +294,14 @@ describe('group changes are written to the audit log by name', () => {
       .send({ userId: MEMBER_ID });
 
     expect(res.status).toBe(200);
-    expect(sequence).toEqual(['audit:group_member.add.requested', 'db:add member', 'audit:group_member.add']);
-    const { requested, outcome } = pair('group_member.add');
+    expect(sequence).toEqual(['audit:group_member.add.requested', 'db:add member']);
+    const requested = handedOver('group_member.add', 'helios_add_group_member');
     expect(requested).toMatchObject({
       targetType: 'group',
       targetId: GROUP_ID,
       targetIdentifier: 'Finance (finance@corp.test), member pat@corp.test',
     });
     expect(requested.changesBefore).toMatchObject({ memberId: MEMBER_ID, memberEmail: 'pat@corp.test' });
-    expect(outcome.outcome).toBe('success');
   });
 
   it('add member that Google does not accept is a failure, with why, and nothing changes here', async () => {
@@ -316,15 +328,13 @@ describe('group changes are written to the audit log by name', () => {
     expect(sequence).toEqual([
       'audit:group_member.remove.requested',
       'db:remove member',
-      'audit:group_member.remove',
     ]);
-    const { requested, outcome } = pair('group_member.remove');
+    const requested = handedOver('group_member.remove', 'helios_remove_group_member');
     expect(requested).toMatchObject({
       targetType: 'group',
       targetId: GROUP_ID,
       targetIdentifier: 'Finance (finance@corp.test), member pat@corp.test',
     });
-    expect(outcome.outcome).toBe('success');
   });
 
   it.each([
