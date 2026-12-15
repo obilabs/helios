@@ -30,10 +30,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # Copy built application from builder
 COPY --from=builder /app/dist ./dist
-
-# Ship the incremental SQL migrations into the image so the boot-time runner
-# (dist/database/migrate.js) can find them at /app/database/migrations. The base
-# schema_organization.sql is still bind-mounted here at runtime by docker-compose.
+# The schema the backend applies at start-up (database/init.ts): init.sql and
+# any newer migration, after the @obilabs/core SQL from node_modules.
 COPY database ./database
 
 # Create logs directory — owned by the non-root `node` user that runs the process

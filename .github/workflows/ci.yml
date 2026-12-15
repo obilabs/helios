@@ -33,19 +33,12 @@ jobs:
       - name: Test (includes route-auth-coverage + route-mount-coverage + relay engine)
         run: npm test
 
-  # Prove a FRESH install comes up complete from the seed alone.
+  # Prove a FRESH install comes up complete, built the way the backend builds
+  # it at start-up: the @obilabs/core SQL, then backend/database/init.sql, then
+  # any newer migration (backend/src/database/init.ts prepareSchema).
   #
-  # This job exists because it didn't. database/schema_organization.sql shipped a
-  # pre-typed `api_keys` (no `type`, no `permissions`, key_prefix VARCHAR(20))
-  # while the code required all of them, and backend/database/migrations/ was
-  # never applied at boot. Nothing failed at build time — it failed at RUNTIME,
-  # the first time anyone tried to pair Helios into MTP, and was unblocked by
-  # patching the running container by hand. That patch lived nowhere in the repo
-  # and died on the next `down -v`.
-  #
-  # So: apply the seed to a throwaway Postgres and assert the contract the code
-  # actually depends on. A column dropped from the seed now fails the PR instead
-  # of a customer's fresh install.
+  # Unit tests replace the database with a mock, and a mock accepts any SQL.
+  # Every check below runs against a real Postgres with that schema.
   schema:
     name: Seed Schema Contract
     runs-on: ubuntu-latest
@@ -60,122 +53,118 @@ jobs:
           --health-timeout 5s --health-retries 10
         ports:
           - 5432:5432
+    env:
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_NAME: seedcheck
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
 
-      - name: Apply seed schema
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -q -f database/schema_organization.sql
+      - name: Apply the schema (core SQL, init.sql, migrations)
+        working-directory: backend
+        run: npm run db:schema
 
-      - name: Assert typed-key + audit contract
-        env:
-          PGPASSWORD: postgres
+      # A second start on the same database changes nothing.
+      - name: Apply the schema again (idempotent start-up)
+        working-directory: backend
+        run: npm run db:schema
+
+      # init.sql is generated, never edited by hand: the committed file is
+      # exactly what scripts/build-init-sql.mjs makes from this schema.
+      - name: init.sql is the regenerated schema
+        run: |
+          set -euo pipefail
+          docker exec ${{ job.services.postgres.id }} \
+            pg_dump -U postgres --schema-only --no-owner --no-privileges --exclude-schema=pgboss seedcheck \
+            | node scripts/build-init-sql.mjs --check
+
+      # Helios leaves the core tables, functions and triggers as published, and
+      # the installed @obilabs/core is the newest release.
+      - name: check-core
+        working-directory: backend
+        run: npx check-core --database-url postgres://postgres:postgres@localhost:5432/postgres --product-sql database/init.sql --product-sql database/migrations
+
+      - name: Assert the schema contract
         run: |
           set -euo pipefail
           psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 <<'SQL'
           DO $$
           DECLARE missing text;
           BEGIN
-            -- Columns the API-key create/renew/pairing paths write. Absent =
-            -- runtime failure on a fresh install, which is how this broke before.
-            SELECT string_agg(c, ', ') INTO missing
-              FROM unnest(ARRAY[
-                'type','permissions','pairing_window_expires_at','paired_at',
-                'paired_from_ip','paired_user_agent','revoked_at','revoked_by',
-                'service_config','vendor_config','ip_whitelist','rate_limit_config'
-              ]) AS c
-             WHERE NOT EXISTS (
-               SELECT 1 FROM information_schema.columns
-                WHERE table_name = 'api_keys' AND column_name = c);
-            IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'seed schema is missing api_keys column(s): %', missing;
-            END IF;
-
-            -- generateApiKey() emits a 23-char prefix; VARCHAR(20) truncates and
-            -- the pairing INSERT dies with "value too long".
-            PERFORM 1 FROM information_schema.columns
-              WHERE table_name='api_keys' AND column_name='key_prefix'
-                AND character_maximum_length >= 23;
-            IF NOT FOUND THEN
-              RAISE EXCEPTION 'api_keys.key_prefix is too narrow for a 23-char key prefix';
-            END IF;
-
-            IF NOT EXISTS (SELECT 1 FROM information_schema.tables
-                            WHERE table_name = 'security_audit_logs') THEN
-              RAISE EXCEPTION 'seed schema is missing security_audit_logs';
-            END IF;
-
-            RAISE NOTICE 'Seed schema contract OK';
-          END $$;
-          SQL
-
-      # The check above validates the SEED ONLY, which is exactly how the
-      # 2026-08-18 breakage survived: every object below lives in a migration,
-      # the migrations were never shipped into the image (the Dockerfile did not
-      # COPY database/), and nothing here ever applied them. Result: login 500d,
-      # no user could be created, and the audit log wrote zero rows -- while this
-      # job stayed green.
-      #
-      # So: apply seed + migrations, then assert what the code actually needs.
-      - name: Apply incremental migrations on top of the seed
-        env:
-          PGPASSWORD: postgres
-        run: |
-          set -euo pipefail
-          for f in $(ls backend/database/migrations/*.sql | sort); do
-            echo "applying $(basename "$f")"
-            psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -q -f "$f"
-          done
-
-      - name: Assert post-migration contract
-        env:
-          PGPASSWORD: postgres
-        run: |
-          set -euo pipefail
-          psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 <<'SQL'
-          DO $$
-          DECLARE missing text;
-          BEGIN
-            -- Tables the running code queries. Each was absent on 2026-08-18 and
-            -- produced 42P01 at runtime; two_factor 500d the security page on
-            -- every load.
+            -- The identity tables come from @obilabs/core; Helios's own rows
+            -- about them live in helios_* side tables and platform_accounts.
             SELECT string_agg(t, ', ') INTO missing
               FROM unnest(ARRAY[
-                'two_factor','organization_domains','contacts','public_assets',
-                'onboarding_requests','relay_config','relay_rules',
-                'group_scenarios','group_scenario_builtin_state',
-                'app_access_events','app_access_pull_state',
-                'app_access_policy_state','google_scope_grants','google_api_status'
-              ]) AS t
-             WHERE NOT EXISTS (
-               SELECT 1 FROM information_schema.tables WHERE table_name = t);
-            IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'post-migration schema is missing table(s): %', missing;
-            END IF;
-
-            -- Training contract v1 (migration 092). These are a published wire
-            -- contract: a customer's vendor posts to them. A missing object here
-            -- is a broken integration on someone else's schedule, not ours.
-            SELECT string_agg(t, ', ') INTO missing
-              FROM unnest(ARRAY[
-                'training_requirements','training_completions',
+                'organizations','people','accounts','roles','account_roles','auth_accounts',
+                'auth_sessions','two_factor','passkeys','api_keys','email_settings','feature_flags',
+                'sign_in_providers','sign_in_domains','platform_accounts','helios_person_details',
+                'helios_account_preferences','helios_organization_details','helios_department_details',
+                'helios_location_details','helios_api_key_details',
+                -- Tables the running code queries (each was once missing on a fresh install).
+                'organization_domains','public_assets','onboarding_requests','relay_config','relay_rules',
+                'group_scenarios','group_scenario_builtin_state','app_access_events','app_access_pull_state',
+                'app_access_policy_state','google_scope_grants','google_api_status','login_activity',
+                'security_audit_logs','training_requirements','training_completions',
                 'training_webhook_endpoints','training_webhook_deliveries'
               ]) AS t
-             WHERE NOT EXISTS (
-               SELECT 1 FROM information_schema.tables WHERE table_name = t);
+             WHERE NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
             IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'training contract is missing table(s): %', missing;
+              RAISE EXCEPTION 'schema is missing table(s): %', missing;
             END IF;
 
-            IF NOT EXISTS (SELECT 1 FROM information_schema.views
-                            WHERE table_name = 'training_requirement_records') THEN
-              RAISE EXCEPTION 'training contract is missing the read projection view';
+            -- The tables the core replaced must not come back.
+            SELECT string_agg(t, ', ') INTO missing
+              FROM unnest(ARRAY['organization_users','contacts']) AS t
+             WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
+            IF missing IS NOT NULL THEN
+              RAISE EXCEPTION 'schema still has replaced table(s): %', missing;
             END IF;
 
-            -- 'overdue' must stay underivable-from-storage: if someone widens the
-            -- CHECK to allow storing it, the two definitions can drift and a
-            -- record becomes wrong until a job runs.
+            SELECT string_agg(v, ', ') INTO missing
+              FROM unnest(ARRAY['person_directory','org_chart_members','training_requirement_records',
+                                'user_effective_signatures','lifecycle_activity_feed']) AS v
+             WHERE NOT EXISTS (SELECT 1 FROM information_schema.views WHERE table_name = v);
+            IF missing IS NOT NULL THEN
+              RAISE EXCEPTION 'schema is missing view(s): %', missing;
+            END IF;
+
+            SELECT string_agg(f, ', ') INTO missing
+              FROM unnest(ARRAY['helios_delete_person','helios_restore_person','helios_erase_person',
+                                'helios_reports_to_loops','verify_security_audit_chain',
+                                'get_user_signature_permission_level','user_has_signature_permission',
+                                'get_direct_reports_count','get_total_reports_count','get_org_hierarchy',
+                                'calculate_profile_completeness']) AS f
+             WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = f);
+            IF missing IS NOT NULL THEN
+              RAISE EXCEPTION 'schema is missing function(s): %', missing;
+            END IF;
+
+            SELECT string_agg(t, ', ') INTO missing
+              FROM unnest(ARRAY['platform_accounts_follow','trg_training_completions_immutable',
+                                'trg_security_audit_chain','trg_security_audit_no_update',
+                                'trg_security_audit_no_delete','trg_security_audit_no_truncate']) AS t
+             WHERE NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = t);
+            IF missing IS NOT NULL THEN
+              RAISE EXCEPTION 'schema is missing trigger(s): %', missing;
+            END IF;
+
+            -- Pre-setup events have no organization; NOT NULL would discard them.
+            PERFORM 1 FROM information_schema.columns
+              WHERE table_name = 'security_audit_logs' AND column_name = 'organization_id' AND is_nullable = 'YES';
+            IF NOT FOUND THEN
+              RAISE EXCEPTION 'security_audit_logs.organization_id must be NULLABLE';
+            END IF;
+
+            -- 'overdue' is derived, never stored.
             PERFORM 1 FROM pg_constraint
               WHERE conname = 'training_requirements_status_check'
                 AND pg_get_constraintdef(oid) NOT LIKE '%overdue%';
@@ -183,274 +172,47 @@ jobs:
               RAISE EXCEPTION 'training_requirements must not accept a stored overdue status';
             END IF;
 
-            -- The append-only guarantee is the evidence guarantee.
-            IF NOT EXISTS (SELECT 1 FROM pg_trigger
-                            WHERE tgname = 'trg_training_completions_immutable') THEN
-              RAISE EXCEPTION 'training_completions is missing its immutability trigger';
+            -- The seed rows.
+            IF NOT EXISTS (SELECT 1 FROM modules WHERE slug = 'google_workspace') THEN
+              RAISE EXCEPTION 'the google_workspace module row is missing';
+            END IF;
+            IF (SELECT count(*) FROM default_custom_fields) < 7 THEN
+              RAISE EXCEPTION 'the default custom fields are missing';
             END IF;
 
-            -- security_audit_logs is append-only, enforced (migration 101).
-            -- The guard triggers and the verifier are the evidence guarantee;
-            -- the SQL test file run after this job proves they bite, this just
-            -- makes a dropped object fail the PR rather than the test.
-            SELECT string_agg(t, ', ') INTO missing
-              FROM unnest(ARRAY[
-                'trg_security_audit_chain','trg_security_audit_no_update',
-                'trg_security_audit_no_delete','trg_security_audit_no_truncate'
-              ]) AS t
-             WHERE NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = t);
-            IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'security_audit_logs is missing guard trigger(s): %', missing;
-            END IF;
-
-            -- 066's DO INSTEAD NOTHING rules must stay gone: a rule rewrites
-            -- the statement away, so a BEFORE UPDATE trigger behind one never
-            -- fires and the refusal goes back to being silent.
-            PERFORM 1 FROM pg_rules WHERE tablename = 'security_audit_logs';
-            IF FOUND THEN
-              RAISE EXCEPTION 'security_audit_logs still carries a DO INSTEAD rule; the immutability triggers would not fire';
-            END IF;
-
-            IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'verify_security_audit_chain') THEN
-              RAISE EXCEPTION 'post-migration schema is missing verify_security_audit_chain()';
-            END IF;
-
-            -- The Login Locations widget reads and the Google sync writes this table.
-            -- It existed only in an archived migration until 095, and the widget
-            -- failed for every admin without anyone noticing.
-            IF NOT EXISTS (SELECT 1 FROM information_schema.tables
-                            WHERE table_name = 'login_activity') THEN
-              RAISE EXCEPTION 'post-migration schema is missing login_activity';
-            END IF;
-
-            -- The org chart reads this view as its single definition of who is in
-            -- the organization (migration 094). Missing it 500s the org chart.
-            IF NOT EXISTS (SELECT 1 FROM information_schema.views
-                            WHERE table_name = 'org_chart_members') THEN
-              RAISE EXCEPTION 'post-migration schema is missing the org_chart_members view';
-            END IF;
-
-            -- Signature permission levels (migration 120): the service calls these
-            -- functions on every signatures request.
-            IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'get_user_signature_permission_level')
-               OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'user_has_signature_permission') THEN
-              RAISE EXCEPTION 'post-migration schema is missing the signature permission level functions';
-            END IF;
-
-            -- Columns on organization_users. Without the first two, LOGIN itself
-            -- 500s (42703). Without the rest, creating any user 500s.
-            SELECT string_agg(c, ', ') INTO missing
-              FROM unnest(ARRAY[
-                'is_external_admin','default_view',
-                'alternate_email','password_setup_method',
-                'scheduled_creation_date','sync_to_google','sync_to_microsoft365'
-              ]) AS c
-             WHERE NOT EXISTS (
-               SELECT 1 FROM information_schema.columns
-                WHERE table_name = 'organization_users' AND column_name = c);
-            IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'organization_users is missing column(s): %', missing;
-            END IF;
-
-            -- organization_id MUST stay nullable. Pre-setup events and failed
-            -- logins for unknown addresses genuinely have no organization; with
-            -- NOT NULL those writes died 23502, were swallowed, and the audit log
-            -- showed nothing. Restoring NOT NULL silently discards exactly the
-            -- security events most worth keeping.
-            PERFORM 1 FROM information_schema.columns
-              WHERE table_name = 'security_audit_logs'
-                AND column_name = 'organization_id'
-                AND is_nullable = 'YES';
-            IF NOT FOUND THEN
-              RAISE EXCEPTION 'security_audit_logs.organization_id must be NULLABLE';
-            END IF;
-
-            -- Added 2026-08-21. The contract above asserted the objects known
-            -- when it was written, and a UI survey then found `column
-            -- st.thumbnail_asset_id does not exist` rendered raw in the
-            -- signatures admin — an object this check did not know to look for.
-            -- Sweeping every deprecated root/archived migration against the live
-            -- schema found 30+ missing columns across 7 tables, which between
-            -- them broke the profile page, signatures, audit logs, security
-            -- events and the view-preference call that fires on every page load.
-            --
-            -- A check is only as good as its list. These are the columns whose
-            -- absence produced a user-visible 500.
-            SELECT string_agg(t || '.' || c, ', ') INTO missing
-              FROM (VALUES
-                ('signature_templates','thumbnail_asset_id'),
-                ('signature_templates','template_type'),
-                ('signature_templates','is_active'),
-                ('activity_logs','actor_type'),
-                ('activity_logs','vendor_technician_email'),
-                ('activity_logs','result'),
-                ('organization_users','email_domain'),
-                ('organization_users','pronouns'),
-                ('organization_users','current_status'),
-                ('organization_users','profile_completeness'),
-                ('organization_users','user_preferences'),
-                ('security_events','user_email'),
-                ('security_events','acknowledged'),
-                ('user_fun_facts','emoji'),
-                ('user_fun_facts','content'),
-                ('user_fun_facts','display_order'),
-                ('user_expertise_topics','skill_level'),
-                ('user_media','organization_id'),
-                ('user_media','transcription_status'),
-                -- 2026-09-07: the seed carried an older user_lifecycle_logs shape;
-                -- lifecycle-log.service.ts inserts these, so every onboarding /
-                -- offboarding orchestrator run failed before its first step on a
-                -- fresh install. Migration 076 reconciles.
-                ('user_lifecycle_logs','user_email'),
-                ('user_lifecycle_logs','action_type'),
-                ('user_lifecycle_logs','action_step'),
-                ('user_lifecycle_logs','step_order'),
-                ('user_lifecycle_logs','api_request'),
-                ('user_lifecycle_logs','triggered_by'),
-                ('user_lifecycle_logs','triggered_by_user_id'),
-                ('user_lifecycle_logs','executed_at'),
-                -- 2026-09-07 (Google UI run): three more page-load 500s from the
-                -- seed predating archived 036/057/058. Migration 077 reconciles.
-                ('user_dashboard_widgets','widget_id'),
-                ('ai_config','mcp_tools'),
-                ('ai_config','use_custom_prompt'),
-                ('ai_config','custom_system_prompt'),
-                ('ai_config','ai_role'),
-                -- 2026-09-08: Create Template 500'd on a fresh install (migration 078).
-                ('signature_templates','mobile_html_content'),
-                -- 2026-09-08: both group-member sync paths SET this in ON CONFLICT (migration 080).
-                ('access_group_members','updated_at'),
-                -- 2026-09-08: auto-reply + delegation flags on templates (migration 081).
-                ('offboarding_templates','email_auto_reply_enabled'),
-                ('offboarding_templates','email_delegate_enabled'),
-                -- 2026-09-08: restore + proxy mirror stamp/read deleted_at (migration 082).
-                ('organization_users','deleted_at'),
-                -- 2026-09-08: pre-change Google snapshot; restore re-creates from it (migration 084).
-                ('user_google_snapshots','snapshot'),
-                ('user_google_snapshots','restored_google_workspace_id'),
-                -- 2026-09-10: signature scheduler wrote to tables the seed never had (migration 085).
-                ('signature_sync_logs','users_processed'),
-                ('user_signature_assignments','apply_status'),
-                -- 2026-09-10: offboarding "release the address" (migration 086).
-                ('offboarding_templates','email_release_address'),
-                ('offboarding_templates','email_release_group_enabled'),
-                -- 2026-09-10: signature sync read tables/columns the seed never had (migration 087).
-                ('template_assignments','target_type'),
-                ('signature_user_tracking','pixel_token'),
-                -- 2026-09-10: signature merge fields with no backing column (migration 089).
-                ('organization_users','professional_designation'),
-                ('organization_users','preferred_name'),
-                ('organization_users','linkedin_url'),
-                -- 2026-09-10: company details signatures read (migration 090).
-                ('organizations','website_url'),
-                ('organizations','phone'),
-                -- 2026-09-13: flag defaults moved to the code registry; the table holds overrides only (migration 100).
-                ('feature_flags','is_override'),
-                -- 2026-12-07: the outgoing email queue's pause switch and limit (migration 127).
-                ('email_settings','queue_paused'),
-                ('email_settings','queue_rate_per_minute')
-              ) AS v(t,c)
-             WHERE NOT EXISTS (
-               SELECT 1 FROM information_schema.columns
-                WHERE table_name = v.t AND column_name = v.c);
-            IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'post-migration schema is missing column(s): %', missing;
-            END IF;
-
-            -- The writer never sets the legacy step_name / step_type; they must be nullable.
-            PERFORM 1 FROM information_schema.columns
-              WHERE table_name='user_lifecycle_logs' AND column_name IN ('step_name','step_type')
-                AND is_nullable='NO';
-            IF FOUND THEN
-              RAISE EXCEPTION 'user_lifecycle_logs.step_name/step_type must be NULLABLE (migration 076)';
-            END IF;
-
-            -- Tables removed as unused (migration 131) must not come back.
-            SELECT string_agg(t, ', ') INTO missing
-              FROM unnest(ARRAY['user_groups','user_group_memberships','assets','user_assets',
-                                'helpdesk_tickets','smtp_settings','user_signatures','user_sessions',
-                                'sso_providers','user_addresses','user_secondary_emails',
-                                'custom_field_values','master_data_settings','available_modules',
-                                'module_entity_providers','workflows']) AS t
-             WHERE EXISTS (SELECT 1 FROM information_schema.tables
-                            WHERE table_schema = 'public' AND table_name = t);
-            IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'schema still has unused table(s): %', missing;
-            END IF;
-
-            -- 2026-09-10: same-priority signature assignments must resolve by
-            -- newest (migration 091), or a new assignment silently loses.
-            IF NOT EXISTS (
-              SELECT 1 FROM pg_views WHERE viewname = 'user_effective_signatures'
-                AND definition LIKE '%created_at DESC%'
-            ) THEN
-              RAISE EXCEPTION 'user_effective_signatures has no created_at tie-break (migration 091)';
-            END IF;
-
-            -- GET /lifecycle/logs reads these views (migration 080).
-            IF NOT EXISTS (SELECT 1 FROM information_schema.views WHERE table_name = 'lifecycle_activity_feed') THEN
-              RAISE EXCEPTION 'post-migration schema is missing view lifecycle_activity_feed';
-            END IF;
-
-            -- Offboarding wizard step 2 + org chart (migration 083).
-            SELECT string_agg(f, ', ') INTO missing
-              FROM unnest(ARRAY['get_direct_reports_count','get_total_reports_count','get_org_hierarchy','check_manager_hierarchy',
-                                -- My Profile save + privacy tab (migration 088).
-                                'calculate_profile_completeness','initialize_user_visibility_settings']) AS f
-             WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = f);
-            IF missing IS NOT NULL THEN
-              RAISE EXCEPTION 'post-migration schema is missing function(s): %', missing;
-            END IF;
-
-            RAISE NOTICE 'Post-migration contract OK';
+            RAISE NOTICE 'Schema contract OK';
           END $$;
           SQL
 
-      # The checks above assert that objects EXIST. The audit trail's
-      # append-only guarantee is different in kind: it is a set of triggers, a
-      # table ACL and a hash chain, and the only way to know they hold is to
-      # perform the forbidden operations and see what the database does. No
-      # typecheck and no Jest test can reach any of that — which is why the
-      # guarantee went untested from migration 066 until now. This runs the
-      # same file scripts/test-db.sh runs locally, on the seed + every
-      # migration already built above.
-      - name: Audit-log immutability + hash chain (migrations 101, 105)
-        env:
-          PGPASSWORD: postgres
+      # People, accounts and platform accounts: references never orphan,
+      # suspensions follow the person's Google Workspace / Microsoft 365 account
+      # and their deletion, sign-in links follow platform accounts, erasure
+      # clears Helios's rows.
+      - name: People and accounts
+        run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/identity.integration.test.sql
+
+      # The audit trail's append-only guarantee: perform the forbidden
+      # operations and see what the database does.
+      - name: Audit-log immutability + hash chain
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/audit-immutability.integration.test.sql
 
-      # The backend's unit tests replace the database with a mock, and a mock
-      # accepts any SQL. This file holds the statements the signature
-      # permissions service sends, word for word (a Jest test fails when the
-      # two differ), and runs each one here with real rows: list, counts,
-      # grant, change, expiry, removal and the history.
-      - name: Signature permission queries (migration 120)
-        env:
-          PGPASSWORD: postgres
+      # These hold the statements the services send, word for word (a Jest
+      # test fails when the two differ), and run each one with real rows.
+      - name: Signature permission queries
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/signature-permissions.integration.test.sql
 
-      # The same for the signature tracking retention job: its statements, word
-      # for word, against events of different ages in two organisations.
       - name: Signature tracking retention queries
-        env:
-          PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/tracking-retention.integration.test.sql
 
-      # The same for the three Add actions on My Profile (migration 129): the
-      # route's inserts, word for word, and a repeat that must not add a row.
-      - name: My Profile list inserts (migration 129)
-        env:
-          PGPASSWORD: postgres
+      - name: My Profile list inserts
         run: psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -f backend/database/tests/profile-lists.integration.test.sql
 
       # The contract above only knows the objects someone listed. This reads the
       # SQL in backend/src and compares the tables it names, and the columns it
-      # writes, with the seed + migrations schema built above. Known gaps are in
+      # writes, with the schema built above. Known gaps are in
       # schema-gap-baseline.txt; a new one fails here, and so does a baseline
       # entry that is no longer a gap, so the list can only shrink.
       - name: Backend SQL matches the fresh-install schema
-        env:
-          PGPASSWORD: postgres
         run: |
           set -euo pipefail
           psql -h localhost -U postgres -d seedcheck -v ON_ERROR_STOP=1 -At \

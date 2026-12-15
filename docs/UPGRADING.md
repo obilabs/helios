@@ -102,8 +102,13 @@ These apply to every pull request, including ones written by a coding agent.
 
 **Database**
 
-- Every schema change is a new numbered file in `backend/database/migrations/`.
-  Never edit a migration that has merged.
+- Helios's schema is `backend/database/init.sql`, applied once after the
+  `@obilabs/core` schema. Before 1.0.0 a change is made to that file
+  (regenerate it with `scripts/build-init-sql.mjs`; CI checks it is current).
+  From 1.0.0 every schema change is a new numbered file in
+  `backend/database/migrations/`. Never edit a migration that has merged.
+- Helios never changes a table from `@obilabs/core`; it adds its own tables
+  and side tables beside them.
 - Migrations are additive and safe to run twice (`IF NOT EXISTS`,
   `ADD COLUMN IF NOT EXISTS`). No renames, drops or type narrowing inside a
   major.
@@ -137,6 +142,34 @@ pull request.
 Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
+
+- **People, accounts and the directory move onto `@obilabs/core`.** Helios
+  now keeps people, their Helios accounts, roles, sessions, locations and
+  lists in the shared core schema (0.8.0), applied at start-up together with
+  Helios's own schema (`backend/database/init.sql`). There is no upgrade path
+  from an earlier database: start with an empty one. A backend pointed at an
+  older Helios database refuses to start and says so. Before 1.0.0 nothing is
+  carried over (see "Where Helios is today").
+- **A person and a Helios account are separate.** Directory sync (Google
+  Workspace, Microsoft 365) creates people and their platform accounts, never
+  a Helios account. A Helios account is made by an administrator (Add user, or
+  first-run setup for the owner), or at a person's first Sign in with Google
+  when their Google account is in the synced directory, is a person's own
+  account, is active, and the person is not deleted. Such an account holds the
+  member role only; an administrator grants any other role. Google sign-in
+  matches the Google user id recorded by the sync, never the email.
+- **Access follows the directory.** Suspending or deleting a person's Google
+  Workspace or Microsoft 365 account, or deleting the person in Helios,
+  suspends their Helios account and ends their sessions at once. Restoring
+  the person or reactivating the account does not lift a suspension an
+  administrator made.
+- **Changing your password signs you out everywhere**, this browser too; sign
+  in again with the new password.
+- **Locations are one level.** A location can no longer sit under another
+  location.
+- **`DEFAULT_ADMIN_EMAIL`, `DEFAULT_ADMIN_PASSWORD` and `DEFAULT_ORG_NAME` are
+  no longer read.** The first owner is made by the first-run setup page.
+  `npm run db:migrate` is replaced by `npm run db:schema`.
 
 - **One way to sign in: the session cookie.** `POST /api/v1/auth/login` and
   `GET /api/v1/auth/verify` are gone (they answer 404), and an

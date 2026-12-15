@@ -13,29 +13,40 @@ import { execFileSync } from 'node:child_process';
  * Safety:
  *   The default container name is the ISOLATED e2e stack's postgres
  *   (`helios_e2e_postgres`, created by e2e/docker-compose.e2e.yml), never the
- *   dev stack's `helios_postgres`. This helper TRUNCATEs organization data, so
+ *   dev stack's `helios_postgres`. This helper drops the schema, so
  *   defaulting to the throwaway container keeps a developer's real dev/live DB
  *   safe. Override with HELIOS_E2E_PG_CONTAINER only if you know what you are
- *   truncating.
+ *   dropping.
  */
 
 const CONTAINER = process.env.HELIOS_E2E_PG_CONTAINER || 'helios_e2e_postgres';
 const DB_NAME = process.env.HELIOS_E2E_DB_NAME || 'helios';
 const DB_USER = process.env.HELIOS_E2E_DB_USER || 'postgres';
 
-// auth_accounts / auth_sessions both FK to organization_users(id) ON DELETE
-// CASCADE, and every per-org table FKs to organizations/organization_users, so
-// truncating these five with CASCADE clears the whole account graph and returns
-// the schema to the state a fresh `docker compose up` would produce. The
-// `modules` catalog is global (no FK into orgs) and is intentionally left intact
-// — the setup route re-inserts it with ON CONFLICT DO NOTHING anyway.
-const RESET_SQL = `TRUNCATE TABLE
-  organizations,
-  organization_users,
-  auth_accounts,
-  auth_sessions,
-  auth_verifications
-RESTART IDENTITY CASCADE;`;
+const BACKEND = process.env.HELIOS_E2E_BACKEND_CONTAINER || 'helios_e2e_backend';
+
+// The schema comes from @obilabs/core plus Helios's init.sql, applied by the
+// backend at start-up. Core keeps an append-only audit log and never lets a
+// person be hard-deleted, so the data cannot be truncated away: a reset drops
+// the schema and restarts the backend, which builds it again, exactly as on a
+// fresh `docker compose up`.
+const RESET_SQL = 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;';
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function restartBackend(): void {
+  execFileSync('docker', ['restart', BACKEND], { stdio: 'ignore' });
+  for (let i = 0; i < 120; i++) {
+    const status = execFileSync('docker', ['inspect', '--format', '{{.State.Health.Status}}', BACKEND], {
+      encoding: 'utf-8',
+    }).trim();
+    if (status === 'healthy') return;
+    sleep(1000);
+  }
+  throw new Error(`The backend (${BACKEND}) did not become healthy after the reset.`);
+}
 
 function runPsql(sql: string, tuplesOnly = false): string {
   const args = ['exec', '-i', CONTAINER, 'psql', '-U', DB_USER, '-d', DB_NAME, '-v', 'ON_ERROR_STOP=1'];
@@ -60,7 +71,11 @@ function runPsql(sql: string, tuplesOnly = false): string {
  * rather than letting the first-run tests flake against a populated DB.
  */
 export function resetHeliosDatabase(): void {
-  runPsql(RESET_SQL);
+  // A freshly started stack is already in that state.
+  if (runPsql('SELECT COUNT(*) FROM organizations;', true).trim() !== '0') {
+    runPsql(RESET_SQL);
+    restartBackend();
+  }
 
   const orgCount = runPsql('SELECT COUNT(*) FROM organizations;', true).trim();
   if (orgCount !== '0') {

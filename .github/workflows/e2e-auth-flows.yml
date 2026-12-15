@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: 22
 
-      # Brings up a fresh, isolated, disposable stack (no DEFAULT_ADMIN -> setup
+      # Brings up a fresh, isolated, disposable stack (no organization -> setup
       # wizard is served), waits for health, runs the Playwright auth-flows
       # config, then tears the stack down with `down -v`. Same script as local.
       - name: Run auth-flows E2E

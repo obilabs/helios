@@ -7,9 +7,8 @@ import { createHmac } from 'crypto';
  * First-run UI coverage: the setup wizard and the login form.
  *
  * These two screens are the ONLY parts of the auth surface our headless/autonomous
- * runs never exercise, because those runs seed the admin via DEFAULT_ADMIN_* env
- * vars (backend seedDefaultAdmin) and authenticate over the API, skipping both
- * screens. This spec drives them for real, in a browser.
+ * runs never exercise, because those runs authenticate over the API, skipping
+ * both screens. This spec drives them for real, in a browser.
  *
  * Preconditions (handled by global-setup.auth-flows.ts):
  *   - The DB has been reset to a fresh-install state (no organization), so the

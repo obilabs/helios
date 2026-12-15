@@ -4,7 +4,7 @@
 # fresh, isolated, disposable Helios stack.
 #
 #   1. Bring up an isolated stack (helios_e2e_* containers, own volumes) with a
-#      clean DB and NO DEFAULT_ADMIN_* -> the setup wizard is served.
+#      clean DB (no organization) -> the setup wizard is served.
 #   2. Wait for nginx/backend health.
 #   3. Run the Playwright auth-flows config (global-setup resets the DB and
 #      confirms a fresh install, then the specs drive the two screens).
