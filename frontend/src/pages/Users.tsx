@@ -13,6 +13,7 @@ import { useTabPersistence } from '../hooks/useTabPersistence';
 import { useEntityLabels } from '../contexts/LabelsContext';
 import { ENTITIES } from '../config/entities';
 import { authFetch } from '../config/api';
+import { loadUserCount } from '../lib/userActions';
 import './Users.css';
 import { useToast } from '../contexts/ToastContext';
 import { usePermissions } from '../contexts/PermissionsContext';
@@ -109,38 +110,13 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
 
   const fetchCounts = async () => {
     try {
-      // Fetch counts for each user type
-      const [staffResponse, guestsResponse, contactsResponse] = await Promise.all([
-        authFetch(`/api/v1/organization/users/count?userType=staff`),
-        authFetch(`/api/v1/organization/users/count?userType=guest`),
-        authFetch(`/api/v1/organization/users/count?userType=contact`)
+      // Fetch counts for each user type (a refused count is 0)
+      const [staff, guests, contacts] = await Promise.all([
+        loadUserCount('staff'),
+        loadUserCount('guest'),
+        loadUserCount('contact'),
       ]);
-
-      // Helper to safely parse JSON response
-      const safeParseJson = async (response: Response) => {
-        if (!response.ok) {
-          console.warn(`API returned ${response.status} for user count`);
-          return { success: false, data: { count: 0 } };
-        }
-        const contentType = response.headers.get('content-type');
-        if (!contentType || !contentType.includes('application/json')) {
-          console.warn('Response is not JSON');
-          return { success: false, data: { count: 0 } };
-        }
-        return response.json();
-      };
-
-      const [staffData, guestsData, contactsData] = await Promise.all([
-        safeParseJson(staffResponse),
-        safeParseJson(guestsResponse),
-        safeParseJson(contactsResponse)
-      ]);
-
-      setCounts({
-        staff: staffData.success ? staffData.data.count : 0,
-        guests: guestsData.success ? guestsData.data.count : 0,
-        contacts: contactsData.success ? contactsData.data.count : 0
-      });
+      setCounts({ staff, guests, contacts });
     } catch (error) {
       console.error('Error fetching user counts:', error);
       // Set default counts on error

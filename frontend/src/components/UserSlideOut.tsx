@@ -5,7 +5,11 @@ import { useTabPersistence } from '../hooks/useTabPersistence';
 import { ClipboardList, Users, BarChart3, Settings, Trash2, CheckCircle, AlertTriangle, FileText, PenTool, Link2, Lock, Mail, Forward, UserPlus, X, Loader2, ShieldCheck, AppWindow, Fingerprint, Info } from 'lucide-react';
 import { UserSignatureStatus } from './signatures';
 import { useToast } from '../contexts/ToastContext';
-import { authFetch } from '../config/api';
+import { ApiError, authFetch, messageOf } from '../config/api';
+import {
+  assignGoogleLicense, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
+  loadUserActivity, loadUserGroups, removeGoogleLicense as removeUserGoogleLicense, saveEmailSettings, sendPasswordReset,
+} from '../lib/userActions';
 import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { GoogleDeleteChoice } from './GoogleDeleteChoice';
@@ -114,17 +118,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     if (role === currentRole) return;
     setRoleSaving(true);
     try {
-      const response = await authFetch(`/api/v1/organization/users/${user.id}/role`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) throw new Error(errorText(data.error, 'The role was not changed'));
+      await changeUserRole(user.id, role);
       showSuccess('Role changed');
       onUserUpdated?.();
-    } catch (e: any) {
-      showError(e.message);
+    } catch (e: unknown) {
+      showError(messageOf(e, 'The role was not changed'));
     } finally {
       setRoleSaving(false);
     }
@@ -167,16 +165,14 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setGLicenseError(null);
     try {
       const [mine, inv] = await Promise.all([
-        authFetch(`/api/v1/organization/users/${user.id}/google-license`),
+        loadGoogleLicenses(user.id).then(
+          (licenses) => ({ licenses, error: null as string | null }),
+          (e: unknown) => ({ licenses: [], error: messageOf(e, 'Could not read the licence from Google') }),
+        ),
         authFetch(`/api/v1/organization/licenses`),
       ]);
-      const mineData = await mine.json().catch(() => ({}));
-      if (!mine.ok || !mineData.success) {
-        setGLicenseError(errorText(mineData.error, 'Could not read the licence from Google'));
-        setGLicenses([]);
-      } else {
-        setGLicenses(mineData.data?.licenses || []);
-      }
+      if (mine.error) setGLicenseError(mine.error);
+      setGLicenses(mine.licenses);
       const invData = await inv.json().catch(() => ({}));
       const inventory = invData?.data?.licenses || invData?.licenses || (Array.isArray(invData?.data) ? invData.data : []);
       const google = inventory.filter((l: any) => l.provider === 'google');
@@ -190,19 +186,13 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     if (!gSkuChoice) return;
     setGBusy(true);
     try {
-      const response = await authFetch(`/api/v1/organization/users/${user.id}/google-license`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ skuId: gSkuChoice }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) throw new Error(errorText(data.error, 'Failed to change the licence'));
-      showSuccess(data.data?.action === 'unchanged' ? 'Licence already assigned' : 'Google licence updated');
+      const result = await assignGoogleLicense(user.id, gSkuChoice);
+      showSuccess(result?.action === 'unchanged' ? 'Licence already assigned' : 'Google licence updated');
       setGSkuChoice('');
       fetchGoogleLicense();
       onUserUpdated?.();
-    } catch (e: any) {
-      showError(e.message);
+    } catch (e: unknown) {
+      showError(messageOf(e, 'Failed to change the licence'));
     } finally {
       setGBusy(false);
     }
@@ -211,17 +201,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const removeGoogleLicense = async (lic: { productId: string; skuId: string }) => {
     setGBusy(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/users/${user.id}/google-license?skuId=${encodeURIComponent(lic.skuId)}&productId=${encodeURIComponent(lic.productId)}`,
-        { method: 'DELETE' }
-      );
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) throw new Error(errorText(data.error, 'Failed to remove the licence'));
+      await removeUserGoogleLicense(user.id, lic);
       showSuccess('Google licence removed');
       fetchGoogleLicense();
       onUserUpdated?.();
-    } catch (e: any) {
-      showError(e.message);
+    } catch (e: unknown) {
+      showError(messageOf(e, 'Failed to remove the licence'));
     } finally {
       setGBusy(false);
     }
@@ -368,11 +353,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const fetchUserGroups = async () => {
     setLoading(true);
     try {
-      const response = await authFetch(`/api/v1/organization/users/${user.id}/groups`);
-      if (response.ok) {
-        const data = await response.json();
-        setGroups(data.data || []);
-      }
+      setGroups(await loadUserGroups(user.id));
     } catch (error) {
       console.error('Error fetching groups:', error);
     } finally {
@@ -383,11 +364,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const fetchActivityLog = async () => {
     setLoading(true);
     try {
-      const response = await authFetch(`/api/v1/organization/users/${user.id}/activity`);
-      if (response.ok) {
-        const data = await response.json();
-        setActivityLog(data.data || []);
-      }
+      setActivityLog(await loadUserActivity(user.id));
     } catch (error) {
       console.error('Error fetching activity:', error);
     } finally {
@@ -404,21 +381,17 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       // Typed backend route (organization.routes: GET users/:id/email-settings).
       // Until 2026-09-07 this tab called a `/google-workspace/relay?path=` URL
       // that never existed, so every action here 404'd.
-      const response = await authFetch(`/api/v1/organization/users/${user.id}/email-settings`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          setEmailDelegates(
-            (data.data.delegates || []).map((d: any) => ({
-              delegateEmail: d.email || d.delegateEmail,
-              verificationStatus: d.verificationStatus,
-            }))
-          );
-          setForwardingSettings(data.data.forwarding || null);
-        }
-      } else {
-        const err = await response.json().catch(() => ({}));
-        showError(errorText(err.error, 'Failed to load email settings'));
+      try {
+        const settings = await loadEmailSettings(user.id);
+        setEmailDelegates(
+          (settings.delegates || []).map((d: any) => ({
+            delegateEmail: d.email || d.delegateEmail,
+            verificationStatus: d.verificationStatus,
+          }))
+        );
+        setForwardingSettings((settings.forwarding as ForwardingSettings) || null);
+      } catch (e: unknown) {
+        showError(messageOf(e, 'Failed to load email settings'));
       }
 
       // Staff list for the delegate picker (delegates must be in the same
@@ -481,23 +454,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   };
 
   /** POST the typed email-settings payload and surface per-item failures. */
-  const postEmailSettings = async (payload: Record<string, unknown>) => {
-    const response = await authFetch(`/api/v1/organization/users/${user.id}/email-settings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.success) {
-      throw new Error(errorText(data.error, 'Request failed'));
-    }
-    return (data.data?.results || {}) as {
-      forwarding?: { success: boolean; error?: string };
-      vacation?: { success: boolean; error?: string };
-      delegatesAdded?: Array<{ email: string; success: boolean; error?: string }>;
-      delegatesRemoved?: Array<{ email: string; success: boolean; error?: string }>;
-    };
-  };
+  const postEmailSettings = (payload: Record<string, unknown>) => saveEmailSettings(user.id, payload);
 
   const handleAddDelegate = async () => {
     const delegate = newDelegateEmail.trim();
@@ -630,60 +587,35 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setStatusChangeConfirm(null);
 
     try {
-      const send = (unblock: boolean) => authFetch(
-        `/api/v1/organization/users/${user.id}/status`,
-        {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(unblock ? { status: newStatus, unblock: true } : { status: newStatus })
+      try {
+        await changeUserStatus(user.id, newStatus);
+      } catch (e: unknown) {
+        // A blocked account is made active only by an explicit unblock.
+        if (!(e instanceof ApiError && e.code === 'account_blocked')
+            || !window.confirm('This account is blocked. Unblock it and make it active?')) {
+          throw e;
         }
-      );
-
-      let response = await send(false);
-      // A blocked account is made active only by an explicit unblock.
-      if (response.status === 409) {
-        const refusal = await response.clone().json().catch(() => ({}));
-        if (refusal?.code === 'account_blocked'
-            && window.confirm('This account is blocked. Unblock it and make it active?')) {
-          response = await send(true);
-        }
+        await changeUserStatus(user.id, newStatus, { unblock: true });
       }
-
-      if (response.ok) {
-        showSuccess('User status updated successfully');
-        onUserUpdated?.();
-      } else {
-        const data = await response.json();
-        showError(errorText(data.error, 'Failed to update status'));
-      }
-    } catch (error: any) {
-      showError(error.message || 'Failed to update status');
+      showSuccess('User status updated successfully');
+      onUserUpdated?.();
+    } catch (error: unknown) {
+      showError(messageOf(error, 'Failed to update status'));
     }
   };
 
   const handleResetPassword = async () => {
     setResetLoading(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/users/${user.id}/reset-password`,
-        {
-          method: 'POST'
-        }
-      );
-
-      const data = await response.json().catch(() => ({}));
-      if (response.ok && data.success && data.data?.emailState === 'queued') {
+      const outcome = await sendPasswordReset(user.id);
+      if (outcome?.emailState === 'queued') {
         // Not sent yet: the outgoing queue keeps trying (Settings > Email).
-        showWarning(data.message || 'The reset link has not been sent yet.');
-      } else if (response.ok && data.success) {
-        showSuccess(data.message || 'Reset link sent');
+        showWarning(outcome.message || 'The reset link has not been sent yet.');
       } else {
-        showError(errorText(data.error, 'The reset link could not be sent'));
+        showSuccess(outcome?.message || 'Reset link sent');
       }
-    } catch (error: any) {
-      showError(error.message || 'Network error');
+    } catch (error: unknown) {
+      showError(messageOf(error, 'The reset link could not be sent'));
     } finally {
       setResetLoading(false);
     }

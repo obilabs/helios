@@ -251,7 +251,7 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
     try {
       const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
       expect(res.status).toBe(409);
-      expect(res.body.code).toBe('account_blocked');
+      expect(res.body.error.code).toBe('account_blocked');
       expect(restoreUser).not.toHaveBeenCalled();
       expect(reinstateAccount).not.toHaveBeenCalled();
 
@@ -274,8 +274,8 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
     restoreUser.mockResolvedValueOnce({ success: false, error: 'User creation is not complete.' });
     const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
     expect(res.status).toBe(502);
-    expect(res.body.error).toMatch(/User creation is not complete/);
-    expect(res.body.error).toMatch(/still setting up this new account\. Nothing was changed; try again in a minute\./);
+    expect(res.body.error.message).toMatch(/User creation is not complete/);
+    expect(res.body.error.message).toMatch(/still setting up this new account\. Nothing was changed; try again in a minute\./);
     expect(reinstateAccount).not.toHaveBeenCalled();
     expect(setPlatformState).not.toHaveBeenCalled();
   });
@@ -284,7 +284,7 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
     restoreUser.mockResolvedValueOnce({ success: false, error: 'Not Authorized to access this resource/api' });
     const res = await request(app()).patch('/api/v1/organization/users/u-1/status').send({ status: 'active' });
     expect(res.status).toBe(502);
-    expect(res.body.error).not.toMatch(/try again in a minute/);
+    expect(res.body.error.message).not.toMatch(/try again in a minute/);
   });
 });
 

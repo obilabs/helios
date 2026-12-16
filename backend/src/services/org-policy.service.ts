@@ -36,6 +36,14 @@ export interface OrphanCheck {
   reports: DirectReport[];
 }
 
+/** A reassignment the caller asked for that cannot be done; its message is for the caller. */
+export class ReassignInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ReassignInputError';
+  }
+}
+
 export class OrgPolicyService {
   /** Resolve a Helios user row from an id or an email (offboarding configs carry either). */
   async resolveLocalUser(organizationId: string, idOrEmail: string, email?: string): Promise<{ id: string; email: string; google_workspace_id: string | null } | null> {
@@ -89,7 +97,7 @@ export class OrgPolicyService {
     let reassignedCount = 0;
 
     if (input.mode === 'all_to_one') {
-      if (input.targetManagerId === userId) throw new Error('A user cannot be their own manager');
+      if (input.targetManagerId === userId) throw new ReassignInputError('A user cannot be their own manager');
       // The new manager may themselves be one of the reports (a deputy taking
       // over). They cannot report to themselves, so they are left out here and
       // reported back; the caller assigns them individually (or to nobody).
@@ -102,7 +110,7 @@ export class OrgPolicyService {
           reassignedCount++;
           results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: true });
         } catch (e: any) {
-          results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: false, error: e instanceof PersonWriteError ? e.message : (e?.message || String(e)) });
+          results.push({ reportId: row.id, email: row.email, newManagerId: input.targetManagerId, success: false, error: changeRefusal(e) });
         }
       }
       const self = directReports.rows.find((r: any) => r.id === input.targetManagerId);
@@ -111,8 +119,11 @@ export class OrgPolicyService {
       }
     } else {
       for (const a of input.assignments) {
+        if (a.newManagerId === userId) {
+          results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: 'cannot reassign to the departing manager' });
+          continue;
+        }
         try {
-          if (a.newManagerId === userId) throw new Error('cannot reassign to the departing manager');
           const report = directReports.rows.find((r: any) => r.id === a.reportId);
           if (report) {
             await updatePerson(a.reportId, { reports_to_id: a.newManagerId });
@@ -122,7 +133,7 @@ export class OrgPolicyService {
             results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: 'Report not found under this manager' });
           }
         } catch (e: any) {
-          results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: e?.message || String(e) });
+          results.push({ reportId: a.reportId, email: 'unknown', newManagerId: a.newManagerId, success: false, error: changeRefusal(e) });
         }
       }
     }
@@ -144,9 +155,10 @@ export class OrgPolicyService {
           reassignedCount = Math.max(0, reassignedCount - 1);
         }
       } catch (e: any) {
+        logger.warn('Google manager change failed during reassignment', { organizationId, reportId: r.reportId, error: e?.message });
         await this.revertLocalManager(organizationId, r.reportId, userId);
         r.success = false;
-        r.error = e?.message || 'Google Workspace update failed';
+        r.error = 'Google Workspace update failed';
         reassignedCount = Math.max(0, reassignedCount - 1);
       }
     }
@@ -180,8 +192,19 @@ export class OrgPolicyService {
     if (v.mode === 'individual' && Array.isArray(v.assignments) && v.assignments.length > 0) {
       return { mode: 'individual', assignments: v.assignments };
     }
-    throw new Error('reassignReports must be { mode: "all_to_one", targetManagerId } or { mode: "individual", assignments: [{ reportId, newManagerId }] }');
+    throw new ReassignInputError('reassignReports must be { mode: "all_to_one", targetManagerId } or { mode: "individual", assignments: [{ reportId, newManagerId }] }');
   }
+}
+
+/**
+ * The words for a report whose manager could not be changed: the person
+ * store's own refusal (a reporting line that would loop), otherwise a fixed
+ * message. Raw error text never reaches a reply.
+ */
+function changeRefusal(e: unknown): string {
+  if (e instanceof PersonWriteError) return e.message;
+  logger.warn('Manager change failed during reassignment', { error: (e as Error)?.message });
+  return 'The manager could not be changed.';
 }
 
 export const orgPolicyService = new OrgPolicyService();

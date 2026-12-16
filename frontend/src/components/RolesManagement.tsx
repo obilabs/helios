@@ -1,11 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Users, Loader2 } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { loadUserStats } from '../lib/userActions';
 import { BUILT_IN_ROLES } from '../lib/userRoles';
 import './RolesManagement.css';
-
-// Use versioned API paths
-const API_BASE = '/api/v1';
 
 interface UserStats {
   total: number;
@@ -26,13 +23,7 @@ export function RolesManagement() {
     const fetchUserStats = async () => {
       try {
         setLoading(true);
-        const response = await authFetch(`${API_BASE}/organization/users/stats`);
-        const data = await response.json();
-        if (data.success) {
-          setUserStats(data.data);
-        } else {
-          setFailed(true);
-        }
+        setUserStats(await loadUserStats<UserStats>());
       } catch (error) {
         console.error('Failed to fetch user stats:', error);
         setFailed(true);
