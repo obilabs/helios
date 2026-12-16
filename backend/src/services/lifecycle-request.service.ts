@@ -10,6 +10,11 @@ import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { LifecycleNotificationService } from './lifecycle-notification.service.js';
 import { logSafe } from '../utils/log-safe.js';
+import {
+  UPDATABLE_REQUEST_FIELDS,
+  UnknownRequestFieldError,
+  unknownRequestFields,
+} from '../lib/lifecycle-request-fields.js';
 
 // Types
 export type RequestType = 'onboard' | 'offboard' | 'transfer';
@@ -300,11 +305,16 @@ class LifecycleRequestService {
     organizationId: string,
     dto: UpdateRequestDTO
   ): Promise<UserRequest | null> {
+    const unknown = unknownRequestFields(dto);
+    if (unknown.length > 0) throw new UnknownRequestFieldError(unknown);
+
     const fields: string[] = [];
     const values: (string | null)[] = [];
     let paramIndex = 1;
 
-    for (const [key, value] of Object.entries(dto)) {
+    // Column names come from the allow-list, never from the body's keys.
+    for (const key of UPDATABLE_REQUEST_FIELDS) {
+      const value = (dto as Record<string, any>)[key];
       if (value !== undefined) {
         fields.push(`${key} = $${paramIndex}`);
         values.push(key === 'metadata' ? JSON.stringify(value) : value);

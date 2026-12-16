@@ -143,6 +143,13 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Updating a lifecycle request takes only its updatable fields**
+  (`PATCH /api/v1/lifecycle/requests/{id}`): `email`, `first_name`,
+  `last_name`, `personal_email`, `start_date`, `end_date`, `template_id`,
+  `job_title`, `department_id`, `manager_id`, `location` and `metadata`. Any
+  other key is refused with 400 `invalid_field` (`details.fields`,
+  `details.allowed`) and nothing is changed. A request's status changes only
+  through approve, reject and cancel.
 - **Refusals that every route shares answer in the `@obilabs/core` error
   shape**, `{ "error": { "code", "message", "details"? } }`, on every route,
   including routes whose other replies have not moved yet. Statuses do not

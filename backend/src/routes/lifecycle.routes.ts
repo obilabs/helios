@@ -23,6 +23,8 @@ import { checkTarget } from '../lib/account-guard.js';
 import { refuseTarget } from '../lib/refusals.js';
 import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
+import { fail } from '../lib/api-reply.js';
+import { UPDATABLE_REQUEST_FIELDS, unknownRequestFields } from '../lib/lifecycle-request-fields.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
 import { isBeforeToday } from '../lib/date-only.js';
 
@@ -1457,6 +1459,14 @@ router.patch('/requests/:id', requirePermission('admin:full'), async (req: Reque
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return res.status(401).json({ success: false, error: 'Organization ID required' });
+    }
+
+    const unknown = unknownRequestFields(req.body);
+    if (unknown.length > 0) {
+      return fail(res, 400, 'invalid_field', `Not an updatable field: ${unknown.join(', ')}.`, {
+        fields: unknown,
+        allowed: UPDATABLE_REQUEST_FIELDS,
+      });
     }
 
     const request = await lifecycleRequestService.updateRequest(
