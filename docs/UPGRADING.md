@@ -143,6 +143,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Refusals that every route shares answer in the `@obilabs/core` error
+  shape**, `{ "error": { "code", "message", "details"? } }`, on every route,
+  including routes whose other replies have not moved yet. Statuses do not
+  change, and nobody is refused who was let through before. The codes are
+  stable:
+  - no session, or an account that may no longer sign in: 401 `unauthorized`;
+  - a missing permission (a session or an API key): 403 `forbidden`, with the
+    permission in `details.permission` (it was `requiredPermission`);
+  - the target rule: `owner_only`, `admin_only`, `target_refused`,
+    `own_account` (403), `not_found` (404), `last_owner`, `last_admin` (409);
+  - a password that must be changed: 403 `password_change_required` (it was
+    `PASSWORD_CHANGE_REQUIRED`; the `X-Helios-Password-Change-Required` header
+    is unchanged);
+  - CSRF: 403 `csrf_failed`;
+  - API keys: 400 `two_credentials`, 401 `api_key_invalid`,
+    `api_key_revoked`, `api_key_expired` (`details.expires_at`), 403
+    `wrong_key_type`, `outdated_permissions` (`details.outdated_permissions`,
+    it was `outdatedPermissions`), `address_not_allowed`, `actor_not_allowed`,
+    400 `actor_required` (`details.required_headers`);
+  - the organization router's role checks: 403 `forbidden`, 400 `own_role`,
+    `self_delete`, `role_not_allowed`;
+  - the API proxies' administrator gate and the employee-only routes: 403
+    `forbidden`.
+
+  The old `success`, top-level `error` string, `code`, `kind` and
+  `requiredPermission` fields are gone from these bodies. Scripts that read
+  them should read `error.code` and `error.message`. The MTP routes
+  (`/api/v1/mtp/*`) keep their published bodies.
 - **One API path: `/api/v1`.** Every route was served twice, at `/api/...` and
   at `/api/v1/...`; the unversioned copy is gone and answers 404. Only the
   sign-in library (`/api/auth/*`), the tracking pixel (`/api/t/*`) and the
