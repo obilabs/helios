@@ -41,8 +41,13 @@ export const scheduledActionPath = (id: string, step?: 'approve' | 'reject'): st
 export const LIFECYCLE_LOGS_PATH = '/api/v1/lifecycle/logs';
 export const LIFECYCLE_TASKS_PATH = '/api/v1/lifecycle/tasks';
 export const LIFECYCLE_MY_TASKS_PATH = '/api/v1/lifecycle/tasks/my';
-export const lifecycleTaskPath = (id: string, step: 'complete' | 'skip' | 'start'): string =>
-  `/api/v1/lifecycle/tasks/${encodeURIComponent(id)}/${step}`;
+export const lifecycleTaskPath = (id: string, step: 'complete' | 'skip' | 'start'): string => {
+  const task = encodeURIComponent(id);
+  // Each step spelled out, so frontend-route-coverage can check it.
+  if (step === 'complete') return `/api/v1/lifecycle/tasks/${task}/complete`;
+  if (step === 'skip') return `/api/v1/lifecycle/tasks/${task}/skip`;
+  return `/api/v1/lifecycle/tasks/${task}/start`;
+};
 export const LIFECYCLE_DASHBOARD_PATH = '/api/v1/lifecycle/dashboard';
 export const LIFECYCLE_DASHBOARD_METRICS_PATH = '/api/v1/lifecycle/dashboard/metrics';
 export const LIFECYCLE_ACTIVE_ONBOARDINGS_PATH = '/api/v1/lifecycle/dashboard/active-onboardings';
