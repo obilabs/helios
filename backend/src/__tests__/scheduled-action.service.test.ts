@@ -187,7 +187,7 @@ describe('ScheduledActionService', () => {
 
         mockQuery.mockResolvedValueOnce({ rows: [mockAction] });
 
-        const action = await scheduledActionService.getAction('action-1');
+        const action = await scheduledActionService.getAction('action-1', testOrgId);
 
         expect(action).not.toBeNull();
         expect(action?.id).toBe('action-1');
@@ -197,7 +197,7 @@ describe('ScheduledActionService', () => {
       it('should return null if action not found', async () => {
         mockQuery.mockResolvedValueOnce({ rows: [] });
 
-        const action = await scheduledActionService.getAction('nonexistent');
+        const action = await scheduledActionService.getAction('nonexistent', testOrgId);
 
         expect(action).toBeNull();
       });
@@ -422,7 +422,8 @@ describe('ScheduledActionService', () => {
         const action = await scheduledActionService.cancelAction(
           'action-1',
           'admin-user',
-          'No longer needed'
+          'No longer needed',
+          testOrgId
         );
 
         expect(action?.status).toBe('cancelled');
@@ -451,7 +452,7 @@ describe('ScheduledActionService', () => {
         mockQuery.mockResolvedValueOnce({ rows: [mockAction] });
 
         await expect(
-          scheduledActionService.cancelAction('action-1', 'admin-user')
+          scheduledActionService.cancelAction('action-1', 'admin-user', undefined, testOrgId)
         ).rejects.toThrow('Can only cancel pending actions');
       });
     });
@@ -493,7 +494,8 @@ describe('ScheduledActionService', () => {
         const action = await scheduledActionService.approveAction(
           'action-1',
           'manager-user',
-          'Approved for offboarding'
+          'Approved for offboarding',
+          testOrgId
         );
 
         expect(action?.approvedBy).toBe('manager-user');
@@ -522,7 +524,7 @@ describe('ScheduledActionService', () => {
         mockQuery.mockResolvedValueOnce({ rows: [mockAction] });
 
         await expect(
-          scheduledActionService.approveAction('action-1', 'manager-user')
+          scheduledActionService.approveAction('action-1', 'manager-user', undefined, testOrgId)
         ).rejects.toThrow('This action does not require approval');
       });
 
@@ -550,7 +552,7 @@ describe('ScheduledActionService', () => {
         mockQuery.mockResolvedValueOnce({ rows: [mockAction] });
 
         await expect(
-          scheduledActionService.approveAction('action-1', 'manager-user')
+          scheduledActionService.approveAction('action-1', 'manager-user', undefined, testOrgId)
         ).rejects.toThrow('Action has already been approved');
       });
     });
@@ -590,7 +592,8 @@ describe('ScheduledActionService', () => {
         const action = await scheduledActionService.rejectAction(
           'action-1',
           'manager-user',
-          'User decided to stay'
+          'User decided to stay',
+          testOrgId
         );
 
         expect(action?.status).toBe('cancelled');
@@ -1018,7 +1021,7 @@ describe('ScheduledActionService', () => {
 
       const action = await scheduledActionService.updateAction('action-1', {
         scheduledFor: new Date('2025-01-20'),
-      });
+      }, testOrgId);
 
       expect(action?.scheduledFor.toISOString()).toBe(new Date('2025-01-20').toISOString());
     });
@@ -1047,7 +1050,7 @@ describe('ScheduledActionService', () => {
       await expect(
         scheduledActionService.updateAction('action-1', {
           scheduledFor: new Date('2025-01-20'),
-        })
+        }, testOrgId)
       ).rejects.toThrow('Can only update pending actions');
     });
   });

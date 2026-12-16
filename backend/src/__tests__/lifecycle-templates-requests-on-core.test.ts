@@ -229,7 +229,7 @@ describe('lifecycle templates and requests: core reply shapes', () => {
   it('the request list pages in the database: asks for one row more than the limit', async () => {
     reqs.listRequests.mockResolvedValue({ requests: [REQUEST, { ...REQUEST, id: 'r2' }], total: 9 });
     const res = await http().get(`${L}/requests?limit=1&status=pending`).set('x-as', 'reader');
-    expect(reqs.listRequests).toHaveBeenCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 0, status: 'pending' }));
+    expect(reqs.listRequests).toHaveBeenCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 0, status: ['pending'] }));
     expect(res.body.data).toEqual([REQUEST]);
     expect(typeof res.body.next_cursor).toBe('string');
     expect(res.body).not.toHaveProperty('total');
@@ -244,9 +244,18 @@ describe('lifecycle templates and requests: core reply shapes', () => {
     await http().get(`${L}/requests?status=completed&status=cancelled`).set('x-as', 'reader');
     expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: ['completed', 'cancelled'] }));
     await http().get(`${L}/requests?status=pending`).set('x-as', 'reader');
-    expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: 'pending' }));
+    expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: ['pending'] }));
     await http().get(`${L}/requests`).set('x-as', 'reader');
     expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: undefined }));
+  });
+
+  it('a status that is not a request status is 400 invalid_status, before the database is asked', async () => {
+    reqs.listRequests.mockClear();
+    for (const q of ['status=bogus', 'status=approved,bogus', 'status[a]=b']) {
+      const res = await http().get(`${L}/requests?${q}`).set('x-as', 'reader');
+      expect([q, res.status, res.body.error?.code]).toEqual([q, 400, 'invalid_status']);
+    }
+    expect(reqs.listRequests).not.toHaveBeenCalled();
   });
 
   it('a single item, a write and a step answer { data } alone', async () => {

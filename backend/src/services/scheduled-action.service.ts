@@ -119,20 +119,14 @@ class ScheduledActionService {
   /**
    * Get a single scheduled action by ID.
    *
-   * Pass `organizationId` from every request-driven caller so an action from
-   * another organization resolves as not found. Only internal processors that
-   * already hold a trusted row may omit it.
+   * Always within one organization: an action from another organization
+   * resolves as not found.
    */
-  async getAction(id: string, organizationId?: string): Promise<ScheduledUserAction | null> {
-    const result = organizationId
-      ? await db.query(
-          'SELECT * FROM scheduled_user_actions WHERE id = $1 AND organization_id = $2',
-          [id, organizationId]
-        )
-      : await db.query(
-          'SELECT * FROM scheduled_user_actions WHERE id = $1',
-          [id]
-        );
+  async getAction(id: string, organizationId: string): Promise<ScheduledUserAction | null> {
+    const result = await db.query(
+      'SELECT * FROM scheduled_user_actions WHERE id = $1 AND organization_id = $2',
+      [id, organizationId]
+    );
 
     if (result.rows.length === 0) return null;
     return this.mapRowToAction(result.rows[0]);
@@ -309,7 +303,7 @@ class ScheduledActionService {
   async updateAction(
     id: string,
     dto: UpdateScheduledActionDTO,
-    organizationId?: string
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;
@@ -380,8 +374,8 @@ class ScheduledActionService {
   async approveAction(
     id: string,
     approvedBy: string,
-    notes?: string,
-    organizationId?: string
+    notes: string | undefined,
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;
@@ -416,7 +410,7 @@ class ScheduledActionService {
     id: string,
     rejectedBy: string,
     reason: string,
-    organizationId?: string
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;
@@ -445,8 +439,8 @@ class ScheduledActionService {
   async cancelAction(
     id: string,
     cancelledBy: string,
-    reason?: string,
-    organizationId?: string
+    reason: string | undefined,
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;

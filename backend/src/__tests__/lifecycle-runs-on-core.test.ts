@@ -380,8 +380,55 @@ describe('lifecycle runs, scheduled actions, logs, tasks and dashboards: core re
     expect(res.body.error).toEqual({ code: 'invalid_state', message: 'Can only approve pending actions', details: { status: 'cancelled' } });
   });
 
-  it('my tasks take a comma list of statuses', async () => {
+  it('my tasks take a comma list of statuses, and one status is a list too (the service compares with = ANY)', async () => {
     await send('get', `${L}/tasks/my?status=pending,in_progress`, 'member');
     expect(tasks.getMyTasks).toHaveBeenLastCalledWith('org-1', 'u-member', expect.objectContaining({ status: ['pending', 'in_progress'] }));
+    await send('get', `${L}/tasks/my?status=completed`, 'member');
+    expect(tasks.getMyTasks).toHaveBeenLastCalledWith('org-1', 'u-member', expect.objectContaining({ status: ['completed'] }));
+    await send('get', `${L}/tasks/my`, 'member');
+    expect(tasks.getMyTasks).toHaveBeenLastCalledWith('org-1', 'u-member', expect.objectContaining({ status: undefined }));
+  });
+
+  it('a status that is not a task status is 400 invalid_status, before the database is asked', async () => {
+    tasks.getMyTasks.mockClear();
+    for (const q of ['status=finished', 'status=pending,%7Bpending,completed%7D', 'status[a]=b']) {
+      const res = await send('get', `${L}/tasks/my?${q}`, 'member');
+      expect([q, res.status, res.body.error?.code]).toEqual([q, 400, 'invalid_status']);
+    }
+    expect(tasks.getMyTasks).not.toHaveBeenCalled();
+  });
+
+  it('by-id reads of scheduled actions, logs and summaries are asked within the session organization', async () => {
+    await send('get', `${L}/scheduled-actions/a1`, 'reader');
+    expect(sched.getAction).toHaveBeenLastCalledWith('a1', 'org-1');
+    await send('put', `${L}/scheduled-actions/a1`, 'admin', {});
+    expect(sched.updateAction).toHaveBeenLastCalledWith('a1', {}, 'org-1');
+    await send('post', `${L}/scheduled-actions/a1/approve`, 'admin', { notes: 'ok' });
+    expect(sched.approveAction).toHaveBeenLastCalledWith('a1', 'u-admin', 'ok', 'org-1');
+    await send('post', `${L}/scheduled-actions/a1/reject`, 'admin', { reason: 'No.' });
+    expect(sched.rejectAction).toHaveBeenLastCalledWith('a1', 'u-admin', 'No.', 'org-1');
+    await send('delete', `${L}/scheduled-actions/a1`, 'admin', {});
+    expect(sched.cancelAction).toHaveBeenLastCalledWith('a1', 'u-admin', undefined, 'org-1');
+    await send('get', `${L}/logs?actionId=a1`, 'reader');
+    expect(logs.getLogsForAction).toHaveBeenLastCalledWith('a1', 'org-1');
+    await send('get', `${L}/actions/a1/summary`, 'reader');
+    expect(logs.getActionSummary).toHaveBeenLastCalledWith('a1', 'org-1');
+  });
+
+  it('a session with no organization is refused 401 on the by-id scheduled-action routes and the summary (they read without one)', async () => {
+    for (const [verb, path, body] of [
+      ['get', `${L}/scheduled-actions/a1`],
+      ['put', `${L}/scheduled-actions/a1`, {}],
+      ['post', `${L}/scheduled-actions/a1/approve`, {}],
+      ['post', `${L}/scheduled-actions/a1/reject`, { reason: 'No.' }],
+      ['delete', `${L}/scheduled-actions/a1`, {}],
+      ['get', `${L}/actions/a1/summary`],
+    ] as const) {
+      const res = await send(verb, path, 'noorg', body as object | undefined);
+      expect([verb, path, res.status, res.body.error?.code]).toEqual([verb, path, 401, 'unauthorized']);
+    }
+    for (const f of [sched.getAction, sched.updateAction, sched.approveAction, sched.rejectAction, sched.cancelAction, logs.getActionSummary]) {
+      expect(f).not.toHaveBeenCalled();
+    }
   });
 });

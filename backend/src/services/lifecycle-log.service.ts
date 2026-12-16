@@ -206,14 +206,14 @@ class LifecycleLogService {
   /**
    * Get logs for a specific action
    */
-  async getLogsForAction(actionId: string): Promise<UserLifecycleLog[]> {
+  async getLogsForAction(actionId: string, organizationId: string): Promise<UserLifecycleLog[]> {
     const query = `
       SELECT * FROM user_lifecycle_logs
-      WHERE action_id = $1
-      ORDER BY step_order ASC, executed_at ASC
+      WHERE action_id = $1 AND organization_id = $2
+      ORDER BY step_order ASC, executed_at ASC, id
     `;
 
-    const result = await db.query(query, [actionId]);
+    const result = await db.query(query, [actionId, organizationId]);
     return result.rows.map((row: any) => this.mapRowToLog(row));
   }
 
@@ -347,12 +347,12 @@ class LifecycleLogService {
   /**
    * Get action summary
    */
-  async getActionSummary(actionId: string): Promise<ActionSummary | null> {
+  async getActionSummary(actionId: string, organizationId: string): Promise<ActionSummary | null> {
     const query = `
-      SELECT * FROM lifecycle_action_summary WHERE action_id = $1
+      SELECT * FROM lifecycle_action_summary WHERE action_id = $1 AND organization_id = $2
     `;
 
-    const result = await db.query(query, [actionId]);
+    const result = await db.query(query, [actionId, organizationId]);
     if (result.rows.length === 0) return null;
 
     const row = result.rows[0];

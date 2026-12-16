@@ -146,7 +146,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **The rest of the lifecycle API answers in the `@obilabs/core` shapes**:
   `POST /api/v1/lifecycle/onboard` and `/offboard`, `/scheduled-actions`,
   `/logs`, `/actions/{id}/summary`, `/tasks` and `/dashboard...`. Statuses and
-  who is refused do not change, except for list paging (below).
+  who is refused do not change, except for list paging and the status filter
+  (below), and one refusal: a session with no organization is now refused 401
+  on `GET`, `PUT`, `DELETE /scheduled-actions/{id}`, its `/approve` and
+  `/reject`, and `GET /actions/{id}/summary`, like every other lifecycle
+  route. The logs and the summary of an action are read within the session's
+  organization only.
   - A run answers `{ "data": { "succeeded", "stepsCompleted", "stepsFailed",
     "stepsSkipped", "errors", ... } }`: 200 (offboard) or 201 (onboard) when
     every step went, 207 when any did not or the run was refused before its
@@ -168,7 +173,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - A server error no longer echoes the database's text; it is logged.
 - **The lifecycle request list takes several statuses**, as a comma list
   (`status=approved,in_progress`) or repeated. The Active and Completed tabs
-  of the Requests page sent a comma list, which matched no request.
+  of the Requests page sent a comma list, which matched no request. The
+  request list and `GET /lifecycle/tasks/my` refuse a status that is not one
+  of theirs with 400 `invalid_status` (it matched nothing, and on the request
+  list a comma list was one unknown value).
 - **Lifecycle templates and requests answer in the `@obilabs/core` shapes**
   (`/api/v1/lifecycle/onboarding-templates`, `/offboarding-templates`,
   `/requests` and `/templates/{id}/preview-tasks`): `{ "data": ... }` for one

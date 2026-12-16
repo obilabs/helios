@@ -107,19 +107,28 @@ function runReply(
   }, result.success ? cleanStatus : 207);
 }
 
+const REQUEST_STATUSES: readonly string[] = ['pending', 'approved', 'rejected', 'in_progress', 'completed', 'cancelled'];
+const TASK_STATUSES: readonly string[] = ['pending', 'in_progress', 'completed', 'skipped', 'blocked'];
+
 /**
- * A filter that takes several values: `status=a,b`, `status=a&status=b` or
- * both. Undefined when none is given; one value stays a string.
+ * The `status` filter: `status=a,b`, `status=a&status=b` or both, always a
+ * list (the services compare with `= ANY`). Undefined when none is given.
+ * A value that is not one of `allowed` answers 400 `invalid_status` and
+ * returns null, so the handler only has to return.
  */
-function commaList(value: unknown): string | string[] | undefined {
+function readStatuses(req: Request, res: Response, allowed: readonly string[]): string[] | undefined | null {
+  const value = req.query['status'];
   const raw = Array.isArray(value) ? value : value === undefined ? [] : [value];
-  const parts = raw
+  const parts = [...new Set(raw
     .filter((v): v is string => typeof v === 'string')
     .flatMap((v) => v.split(','))
     .map((v) => v.trim())
-    .filter((v) => v !== '');
-  if (parts.length === 0) return undefined;
-  return parts.length === 1 ? parts[0] : parts;
+    .filter((v) => v !== ''))];
+  if (raw.some((v) => typeof v !== 'string') || parts.length > allowed.length || parts.some((v) => !allowed.includes(v))) {
+    fail(res, 400, 'invalid_status', `status must be one or more of: ${allowed.join(', ')}.`);
+    return null;
+  }
+  return parts.length === 0 ? undefined : parts;
 }
 
 /** Task counts and progress for one request: one calculation for every dashboard. */
@@ -873,7 +882,9 @@ router.get('/scheduled-actions/pending-approval', requirePermission('lifecycle:r
  */
 router.get('/scheduled-actions/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
-    const action = await scheduledActionService.getAction(req.params.id, req.user?.organizationId);
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
+    const action = await scheduledActionService.getAction(req.params.id, organizationId);
     if (!action) return notFound(res, 'Action not found.');
     return ok(res, action);
   } catch (error: any) {
@@ -904,7 +915,9 @@ router.get('/scheduled-actions/:id', requirePermission('lifecycle:read'), async 
  */
 router.put('/scheduled-actions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
-    const action = await scheduledActionService.updateAction(req.params.id, req.body, req.user?.organizationId);
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
+    const action = await scheduledActionService.updateAction(req.params.id, req.body, organizationId);
     if (!action) return notFound(res, 'Action not found.');
     return ok(res, action);
   } catch (error: any) {
@@ -936,13 +949,15 @@ router.put('/scheduled-actions/:id', requirePermission('admin:full'), async (req
  */
 router.post('/scheduled-actions/:id/approve', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
     const { notes } = req.body;
 
     const action = await scheduledActionService.approveAction(
       req.params.id,
       req.user?.userId!,
       notes,
-      req.user?.organizationId
+      organizationId
     );
     if (!action) return notFound(res, 'Action not found.');
     return ok(res, action);
@@ -986,6 +1001,8 @@ router.post('/scheduled-actions/:id/approve', requirePermission('admin:full'), a
  */
 router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
     const { reason } = req.body;
     if (!reason) return badRequest(res, 'Rejection reason is required.');
 
@@ -993,7 +1010,7 @@ router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), as
       req.params.id,
       req.user?.userId!,
       reason,
-      req.user?.organizationId
+      organizationId
     );
     if (!action) return notFound(res, 'Action not found.');
     return ok(res, action);
@@ -1024,13 +1041,15 @@ router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), as
  */
 router.delete('/scheduled-actions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
     const { reason } = req.body ?? {};
 
     const action = await scheduledActionService.cancelAction(
       req.params.id,
       req.user?.userId!,
       reason,
-      req.user?.organizationId
+      organizationId
     );
     if (!action) return notFound(res, 'Action not found.');
     return ok(res, action);
@@ -1079,7 +1098,7 @@ router.get('/logs', requirePermission('lifecycle:read'), async (req: Request, re
 
     // If actionId provided, get logs for that action
     if (actionId) {
-      const logs = await lifecycleLogService.getLogsForAction(actionId as string);
+      const logs = await lifecycleLogService.getLogsForAction(actionId as string, organizationId);
       return pageOf(res, logs, q);
     }
 
@@ -1161,7 +1180,9 @@ router.get('/logs/errors', requirePermission('lifecycle:read'), async (req: Requ
  */
 router.get('/actions/:id/summary', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
-    const summary = await lifecycleLogService.getActionSummary(req.params.id);
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
+    const summary = await lifecycleLogService.getActionSummary(req.params.id, organizationId);
     if (!summary) return notFound(res, 'Action not found.');
     return ok(res, summary);
   } catch (error: any) {
@@ -1205,12 +1226,14 @@ router.get('/requests', requirePermission('lifecycle:read'), async (req: Request
     if (!organizationId) return noOrganization(res);
     const q = readListQuery(req, res, 50);
     if (!q) return;
+    // The Active and Completed tabs send two statuses, `approved,in_progress`.
+    const statuses = readStatuses(req, res, REQUEST_STATUSES);
+    if (statuses === null) return;
 
-    const { status, request_type, search, requested_by, manager_id, from_date, to_date } = req.query;
+    const { request_type, search, requested_by, manager_id, from_date, to_date } = req.query;
 
     const result = await lifecycleRequestService.listRequests(organizationId, {
-      // The Active and Completed tabs send two statuses, `approved,in_progress`.
-      status: commaList(status) as RequestStatus | RequestStatus[] | undefined,
+      status: statuses as RequestStatus[] | undefined,
       request_type: request_type as RequestType,
       requested_by: requested_by as string,
       manager_id: manager_id as string,
@@ -1653,7 +1676,8 @@ router.get('/tasks/my', async (req: Request, res: Response) => {
     const q = readListQuery(req, res, 50);
     if (!q) return;
 
-    const statuses = commaList(req.query.status);
+    const statuses = readStatuses(req, res, TASK_STATUSES);
+    if (statuses === null) return;
 
     const result = await lifecycleTaskService.getMyTasks(organizationId, userId, {
       status: statuses as TaskStatus[] | undefined,
