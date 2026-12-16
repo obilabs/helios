@@ -1,16 +1,16 @@
 /**
  * The organization router keeps every route's guards while its replies move to
- * core's shapes (PR 7b-3: the organization and settings section; the /users
- * section follows).
+ * core's shapes (7b-3: the organization and settings section; 7b-4: the
+ * /users section).
  *
  * 1. The guard chain of all 42 routes (requirePermission and guardTarget, in
  *    order) is pinned as written: a change to any of them fails here.
- * 2. Through the real router, each guarded route of the organization and
- *    settings section refuses a session without its permission with 403
- *    naming it, before the database is read, and a session holding only that
- *    permission gets past the guard.
- * 3. The inline target-rule refusals (field difference, delegations) and the
- *    admin:full and own-role refusals on promote and demote keep their body.
+ * 2. Through the real router, each guarded route refuses a session missing
+ *    exactly its permission (holding every other permission the section
+ *    names) with 403 naming it, before the database is read, and a session
+ *    holding only that permission gets past the guard.
+ * 3. The inline target-rule refusals, the field-permission refusal and the
+ *    admin:full and own-role refusals keep their body.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -125,6 +125,40 @@ const SECTION: Case[] = [
   ['put', '/o/license-limits', 'settings:write'],
 ];
 
+/** The /users section's routes (7b-4), every permission each one names. */
+const USERS: Case[] = [
+  ['get', '/o/users', 'people:read'],
+  ['get', '/o/users/count', 'people:read'],
+  ['get', '/o/users/export', 'people:read'],
+  ['get', '/o/users/stats', 'people:read'],
+  ['get', '/o/users/validate-delegate', 'mail_delegates:write'],
+  ['get', `/o/users/${ID}`, 'people:read'],
+  ['post', '/o/users', 'people:write'],
+  ['post', '/o/users', 'passwords:write'],
+  ['put', `/o/users/${ID}`, 'people:write'],
+  ['get', `/o/users/${ID}/snapshots`, 'people:read'],
+  ['delete', `/o/users/${ID}`, 'people:delete'],
+  ['patch', `/o/users/${ID}/status`, 'accounts:write'],
+  ['patch', `/o/users/${ID}/restore`, 'people:delete'],
+  ['post', `/o/users/${ID}/reset-password`, 'passwords:write'],
+  ['get', `/o/users/${ID}/activity`, 'audit:read'],
+  ['get', `/o/users/${ID}/groups`, 'groups:read'],
+  ['put', `/o/users/${ID}/role`, 'roles:write'],
+  ['post', `/o/users/${ID}/block`, 'accounts:write'],
+  ['post', `/o/users/${ID}/transfer`, 'data_transfers:write'],
+  ['post', `/o/users/${ID}/reassign-reports`, 'people:write'],
+  ['get', `/o/users/${ID}/email-settings`, 'mail_forwarding:write'],
+  ['post', `/o/users/${ID}/email-settings`, 'mail_forwarding:write'],
+  ['get', `/o/users/${ID}/google-license`, 'platform_licenses:read'],
+  ['put', `/o/users/${ID}/google-license`, 'platform_licenses:write'],
+  ['delete', `/o/users/${ID}/google-license`, 'platform_licenses:write'],
+];
+
+/** What a session holding only `permission` needs to pass a route's guard. */
+function onlyFor(path: string, method: string, permission: string): string[] {
+  return method === 'post' && path === '/o/users' ? ['people:write', 'passwords:write'] : [permission];
+}
+
 beforeEach(() => {
   mockQuery.mockClear();
 });
@@ -148,6 +182,43 @@ describe('organization router guards', () => {
     currentUser = { userId: '10000000-0000-4000-8000-000000000009', organizationId: ORG, permissions: [permission] };
     const res = await request(app())[method](path).send({});
     expect(res.body?.requiredPermission).toBeUndefined();
+  });
+
+  it('every /users route is in the section list', () => {
+    const declared = GUARDS.filter((g) => g.includes("('/users")).length;
+    expect(new Set(USERS.map(([m, p]) => `${m} ${p}`)).size).toBe(declared);
+  });
+
+  it.each(USERS)('%s %s is refused without %s (every other permission held), before the database is read', async (method, path, permission) => {
+    const others = [...new Set(USERS.map((r) => r[2]))].filter((p) => p !== permission);
+    currentUser = { userId: ID, organizationId: ORG, permissions: others };
+    const res = await request(app())[method](path).send({});
+    expect(res.status).toBe(403);
+    expect(res.body.requiredPermission).toBe(permission);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it.each(USERS)('%s %s gets past the guard with %s', async (method, path, permission) => {
+    currentUser = { userId: '10000000-0000-4000-8000-000000000009', organizationId: ORG, permissions: onlyFor(path, method, permission) };
+    const res = await request(app())[method](path).send({});
+    expect(res.body?.requiredPermission).toBeUndefined();
+  });
+
+  it('the /users section keeps its inline target-rule, field-permission and role refusals', () => {
+    const kept = [
+      "return res.status(403).json({ success: false, error: 'Only an administrator can unblock an account' });",
+      "return res.status(403).json({ success: false, error: 'Only an owner or administrator can grant roles' });",
+      "return res.status(403).json({ success: false, error: 'This role change is not allowed for you.' });",
+      "success: false, code: 'permission_denied', requiredPermission: missing[1],",
+      "error: 'You do not have permission to change this field.',",
+      "const callerIsAdmin = sessionHolds(req.user, 'admin:full');",
+    ];
+    for (const line of kept) expect([line, source.includes(line)]).toEqual([line, true]);
+    // checkTarget / checkPlatformRelink refusals: field difference, create,
+    // update (twice), status, role and reassign-reports.
+    expect(source.split('.json({ success: false, code: d.code, error: d.error })').length - 1).toBe(7);
+    // The own-role refusal is on promote and on PUT /users/:userId/role.
+    expect(source.split("return res.status(400).json({ success: false, error: 'You cannot change your own role' });").length - 1).toBe(2);
   });
 
   it('the inline target-rule, admin:full and own-role refusals keep their body', () => {

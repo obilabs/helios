@@ -85,8 +85,7 @@ describe('Seed Data Verification', () => {
         .get('/api/organization/users/stats')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
-      expect(response.body.data).toBeDefined();
+      expect(Object.keys(response.body)).toEqual(['data']);
       expect(response.body.data.total).toBe(28);
       // One count per built-in role (an account holds member and may hold
       // one higher role).

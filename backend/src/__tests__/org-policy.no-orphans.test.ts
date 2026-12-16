@@ -143,7 +143,8 @@ describe('PATCH /users/:id/status suspend', () => {
     primeDb(REPORTS);
     const res = await request(app()).patch('/api/v1/organization/users/mgr-1/status').send({ status: 'suspended' });
     expect(res.status).toBe(409);
-    expect(res.body.data.orphans.map((o: any) => o.email)).toEqual(['rep1@example.com', 'rep2@example.com']);
+    expect(res.body.error.code).toBe('has_direct_reports');
+    expect(res.body.error.details.orphans.map((o: any) => o.email)).toEqual(['rep1@example.com', 'rep2@example.com']);
     expect(gws.suspendUser).not.toHaveBeenCalled();
   });
 

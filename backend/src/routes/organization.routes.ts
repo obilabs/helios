@@ -14,7 +14,7 @@ import { setupTokenStore, presentedSetupToken } from '../services/setup-token.se
 import { PasswordSetupService } from '../services/password-setup.service.js';
 import { queuedReasonText, type EmailOutcome } from '../services/email-queue.service.js';
 import { syncScheduler } from '../services/sync-scheduler.service.js';
-import { orgPolicyService } from '../services/org-policy.service.js';
+import { orgPolicyService, ReassignInputError } from '../services/org-policy.service.js';
 import { userSnapshotService } from '../services/user-snapshot.service.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { microsoftGraphService, chooseUpnDomain } from '../services/microsoft-graph.service.js';
@@ -30,7 +30,7 @@ import {
 } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
 import {
-  badRequest, conflict, fail, notFound, ok, serverError, unauthorized,
+  badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
 import { ORGANIZATION_ITEM_COLUMNS, organizationItem } from '../lib/core-items.js';
 
@@ -1002,7 +1002,7 @@ router.get('/users/count', requirePermission('people:read'), async (req: Request
       if (orgResult.rows.length > 0) {
         organizationId = orgResult.rows[0].id;
       } else {
-        return notFoundResponse(res, 'Organization');
+        return notFound(res, 'Organization not found');
       }
     }
 
@@ -1025,16 +1025,16 @@ router.get('/users/count', requirePermission('people:read'), async (req: Request
 
     const count = parseInt(result.rows[0].count) || 0;
 
-    successResponse(res, { count });
+    return ok(res, { count });
   } catch (error: any) {
     logger.error('Failed to count users', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to count users');
+    return serverError(res, 'Failed to count users');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/users/export:
+ * /organization/users/export:
  *   get:
  *     summary: Export users as CSV or JSON
  *     description: Export organization users in CSV or JSON format
@@ -1086,7 +1086,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
       if (orgResult.rows.length > 0) {
         organizationId = orgResult.rows[0].id;
       } else {
-        return notFoundResponse(res, 'Organization');
+        return notFound(res, 'Organization not found');
       }
     }
 
@@ -1200,7 +1200,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
     }
   } catch (error: any) {
     logger.error('Failed to export users', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to export users');
+    return serverError(res, 'Failed to export users');
   }
 });
 
@@ -1227,7 +1227,7 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
       if (orgResult.rows.length > 0) {
         organizationId = orgResult.rows[0].id;
       } else {
-        return notFoundResponse(res, 'Organization');
+        return notFound(res, 'Organization not found');
       }
     }
 
@@ -1291,7 +1291,7 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
       employeeTypeCounts[row.employee_type] = parseInt(row.count);
     });
 
-    successResponse(res, {
+    return ok(res, {
       total: parseInt(totalResult.rows[0].count),
       byRole: Object.fromEntries(
         GRANTABLE_BUILT_IN_ROLES.map((name) => [name, roleCounts[name] || 0]),
@@ -1303,14 +1303,14 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
 
   } catch (error: any) {
     logger.error('Failed to get user stats', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get user stats');
+    return serverError(res, 'Failed to get user stats');
   }
 });
 
 // Registered before GET /users/:userId, which would otherwise take this path.
 /**
  * @openapi
- * /api/v1/organization/users/validate-delegate:
+ * /organization/users/validate-delegate:
  *   get:
  *     summary: Validate a potential delegate user
  *     description: Checks if a user is valid for delegation (not suspended, archived, or pending deletion)
@@ -1332,8 +1332,6 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -1374,14 +1372,11 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+      return unauthorized(res, 'Organization ID not found');
     }
 
     if (!email || typeof email !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: 'Email parameter is required'
-      });
+      return badRequest(res, 'Email parameter is required');
     }
 
     const result: {
@@ -1411,11 +1406,11 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
         result.valid = false;
         result.status = 'invalid';
         result.errors.push('User not found in Google Workspace');
-        return res.json({ success: true, data: result });
+        return ok(res, result);
       }
       if (gwResponse.status >= 400) {
         // Not an answer about the person: Google (or the proxy) refused the lookup.
-        return res.status(502).json({ success: false, error: 'Could not check the user in Google Workspace' });
+        return fail(res, 502, 'upstream_error', 'Could not check the user in Google Workspace');
       }
 
       const gwUser: any = gwResponse.body;
@@ -1425,7 +1420,7 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
         result.valid = false;
         result.status = 'invalid';
         result.errors.push('Cannot delegate to a suspended user');
-        return res.json({ success: true, data: result });
+        return ok(res, result);
       }
 
       // Check if archived
@@ -1433,7 +1428,7 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
         result.valid = false;
         result.status = 'invalid';
         result.errors.push('Cannot delegate to an archived user');
-        return res.json({ success: true, data: result });
+        return ok(res, result);
       }
 
       // Check if pending deletion
@@ -1441,7 +1436,7 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
         result.valid = false;
         result.status = 'invalid';
         result.errors.push('Cannot delegate to a user pending deletion');
-        return res.json({ success: true, data: result });
+        return ok(res, result);
       }
 
       // Check if exists in Helios
@@ -1471,10 +1466,10 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
       result.errors.push('Failed to validate user in Google Workspace');
     }
 
-    res.json({ success: true, data: result });
+    return ok(res, result);
   } catch (error: any) {
     logger.error('Error validating delegate', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to validate delegate' });
+    return serverError(res, 'Failed to validate delegate');
   }
 });
 
@@ -2740,12 +2735,15 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
 router.get('/users/:userId/snapshots', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
+    if (!organizationId) return unauthorized(res, 'Organization ID not found');
+    const q = readListQuery(req, res);
+    if (!q) return;
+    // One person's snapshots (a handful), read for this organization only.
     const rows = await userSnapshotService.list(organizationId, req.params.userId);
-    return res.json({ success: true, data: rows });
+    return pageOf(res, rows, q);
   } catch (error: any) {
     logger.error('Failed to list user snapshots', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to list snapshots' });
+    return serverError(res, 'Failed to list snapshots');
   }
 });
 
@@ -3024,12 +3022,17 @@ export async function applyStatusToPlatforms(
   if (user.microsoft_365_id) {
     try {
       const initialized = await microsoftGraphService.initialize(organizationId);
-      if (!initialized) throw new Error('Microsoft 365 is not configured');
-      if (status === 'suspended') await microsoftGraphService.disableUser(user.microsoft_365_id);
-      else await microsoftGraphService.enableUser(user.microsoft_365_id);
-      platforms.push({ platform: 'microsoft', action, success: true });
+      if (!initialized) {
+        platforms.push({ platform: 'microsoft', action, success: false, error: 'Microsoft 365 is not configured' });
+      } else {
+        if (status === 'suspended') await microsoftGraphService.disableUser(user.microsoft_365_id);
+        else await microsoftGraphService.enableUser(user.microsoft_365_id);
+        platforms.push({ platform: 'microsoft', action, success: true });
+      }
     } catch (e: any) {
-      platforms.push({ platform: 'microsoft', action, success: false, error: e?.message || String(e) });
+      // The caught text stays in the log; the reply gets a fixed message.
+      logger.warn('Microsoft 365 refused a status change', { action, error: e?.message });
+      platforms.push({ platform: 'microsoft', action, success: false, error: 'Microsoft 365 refused the change' });
     }
   }
 
@@ -3062,19 +3065,13 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
     // Validate status
     const validStatuses = ['active', 'staged', 'suspended'];
     if (!status || !validStatuses.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid status. Must be active, staged, or suspended'
-      });
+      return badRequest(res, 'Invalid status. Must be active, staged, or suspended');
     }
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return unauthorized(res, 'Organization ID not found');
     }
 
     // accounts:write and the target rule are checked by the route's guards.
@@ -3089,10 +3086,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
     );
 
     if (userResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
+      return notFound(res, 'User not found');
     }
 
     const oldStatus = userResult.rows[0].status;
@@ -3102,7 +3096,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
     const unblock = req.body?.unblock === true;
     if (status === 'active' && (await isBlocked(userId))) {
       if (!unblock) {
-        return res.status(409).json({ success: false, code: 'account_blocked', error: BLOCKED_MESSAGE });
+        return fail(res, 409, 'account_blocked', BLOCKED_MESSAGE);
       }
       if (!callerIsAdmin) {
         return res.status(403).json({ success: false, error: 'Only an administrator can unblock an account' });
@@ -3128,26 +3122,24 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
       try {
         reassignInput = orgPolicyService.parseReassignInput(req.body?.reassignReports);
       } catch (e: any) {
-        return res.status(400).json({ success: false, error: e.message });
+        if (e instanceof ReassignInputError) return badRequest(res, e.message);
+        throw e;
       }
       let orphans = await orgPolicyService.checkNoOrphans(organizationId, userId);
       if (!orphans.ok && reassignInput) {
         try {
           reassigned = await orgPolicyService.reassignDirectReports(organizationId, userId, reassignInput);
         } catch (e: any) {
-          return res.status(400).json({ success: false, error: e.message });
+          if (e instanceof ReassignInputError) return badRequest(res, e.message);
+          throw e;
         }
         orphans = await orgPolicyService.checkNoOrphans(organizationId, userId);
       }
       if (!orphans.ok) {
-        return res.status(409).json({
-          success: false,
-          error: orgPolicyService.describeOrphans('suspend', orphans.reports),
-          data: {
-            orphans: orphans.reports.map((r) => ({ id: r.id, email: r.email, name: [r.first_name, r.last_name].filter(Boolean).join(' ') })),
-            reassigned,
-            hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassignReports with this request.'
-          }
+        return fail(res, 409, 'has_direct_reports', orgPolicyService.describeOrphans('suspend', orphans.reports), {
+          orphans: orphans.reports.map((r) => ({ id: r.id, email: r.email, name: [r.first_name, r.last_name].filter(Boolean).join(' ') })),
+          reassigned,
+          hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassignReports with this request.'
         });
       }
     }
@@ -3159,11 +3151,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
     if (status === 'suspended' || status === 'active') {
       const platformResult = await applyStatusToPlatforms(organizationId, userResult.rows[0], status);
       if (!platformResult.ok) {
-        return res.status(502).json({
-          success: false,
-          error: platformResult.error,
-          data: { platforms: platformResult.platforms }
-        });
+        return fail(res, 502, 'upstream_error', platformResult.error ?? 'A connected platform refused the change.', { platforms: platformResult.platforms });
       }
       res.locals.platforms = platformResult.platforms;
     }
@@ -3233,23 +3221,16 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
       changedBy: req.user?.userId
     });
 
-    res.json({
-      success: true,
-      message: 'User status updated successfully',
-      data: {
-        userId,
-        status,
-        isActive,
-        reassigned,
-        platforms: res.locals.platforms ?? []
-      }
+    return ok(res, {
+      userId,
+      status,
+      isActive,
+      reassigned,
+      platforms: res.locals.platforms ?? []
     });
   } catch (error: any) {
     logger.error('Failed to update user status', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update user status'
-    });
+    return serverError(res, 'Failed to update user status');
   }
 });
 
@@ -3501,10 +3482,7 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return unauthorized(res, 'Organization ID not found');
     }
 
 
@@ -3516,19 +3494,13 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
     );
 
     if (userResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
+      return notFound(res, 'User not found');
     }
 
     const user = userResult.rows[0];
 
     if (user.status === 'deleted') {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot reset password for a deleted user'
-      });
+      return badRequest(res, 'Cannot reset password for a deleted user');
     }
 
     // D-084: a reset sends the person a setup link, so they choose the new
@@ -3536,10 +3508,7 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
     // someone who cannot sign in cannot read their work mailbox. Someone with a
     // Google account gets the chosen password on Google too (setup link).
     if (!user.alternate_email) {
-      return res.status(400).json({
-        success: false,
-        error: 'Add a personal email address to this person first. The reset link goes there, because someone who cannot sign in cannot read their work mailbox.',
-      });
+      return badRequest(res, 'Add a personal email address to this person first. The reset link goes there, because someone who cannot sign in cannot read their work mailbox.');
     }
     const hours = 24;
     const email = await PasswordSetupService.sendPasswordSetupEmail(user.id, organizationId, user.alternate_email, hours, req.user?.userId);
@@ -3563,32 +3532,25 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
       },
     });
     if (!accepted) {
-      return res.status(502).json({
-        success: false,
-        error: 'The reset link could not be sent. Check Settings > Email; nothing was changed.',
-      });
+      return fail(res, 502, 'upstream_error', 'The reset link could not be sent. Check Settings > Email; nothing was changed.');
     }
     if (!sent) {
       // Not sent yet. The link is made when the email goes out, so nothing has
       // changed for the person until then.
       const why = email.state === 'queued' ? queuedReasonText(email) : 'an earlier reset link to them is already waiting';
-      return res.status(202).json({
-        success: true,
-        data: { emailState: 'queued' },
+      return ok(res, {
+        emailState: 'queued',
         message: `The reset link to ${user.alternate_email} has not been sent yet: ${why}. Settings > Email shows its progress.`,
-      });
+      }, 202);
     }
-    return res.json({
-      success: true,
+    return ok(res, {
+      emailState: 'sent',
       message: `A reset link was sent to ${user.alternate_email}. It works for ${hours} hours.${user.google_workspace_id ? ' The password they choose becomes their Google password too.' : ''}`,
     });
 
   } catch (error: any) {
     logger.error('Failed to initiate password reset', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to send password reset email'
-    });
+    return serverError(res, 'Failed to send password reset email');
   }
 });
 
@@ -3599,17 +3561,14 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
 router.get('/users/:userId/activity', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
-    const limit = parseInt(req.query.limit as string) || 50;
-    const offset = parseInt(req.query.offset as string) || 0;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return unauthorized(res, 'Organization ID not found');
     }
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
     // Fetch activity logs from security_events table
     // Query where user_id matches (user was target) OR actor_id matches (user was actor)
@@ -3630,41 +3589,16 @@ router.get('/users/:userId/activity', requirePermission('audit:read'), async (re
       FROM security_events se
       LEFT JOIN person_directory actor ON se.actor_id = actor.id
       WHERE se.organization_id = $1 AND (se.user_id = $2 OR se.actor_id = $2)
-      ORDER BY se.created_at DESC
+      ORDER BY se.created_at DESC, se.id
       LIMIT $3 OFFSET $4
-    `, [organizationId, userId, limit, offset]);
+    `, [organizationId, userId, q.limit + 1, q.offset]);
 
-    // Get total count
-    const countResult = await db.query(`
-      SELECT COUNT(*) as total
-      FROM security_events
-      WHERE organization_id = $1 AND (user_id = $2 OR actor_id = $2)
-    `, [organizationId, userId]);
+    logger.info('Activity logs fetched', { userId, count: result.rows.length });
 
-    const total = parseInt(countResult.rows[0].total);
-
-    logger.info('Activity logs fetched', {
-      userId,
-      count: result.rows.length,
-      total
-    });
-
-    res.json({
-      success: true,
-      data: result.rows,
-      meta: {
-        total,
-        limit,
-        offset,
-        hasMore: offset + result.rows.length < total
-      }
-    });
+    return listReply(res, result.rows, q);
   } catch (error: any) {
     logger.error('Failed to fetch activity logs', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch activity logs'
-    });
+    return serverError(res, 'Failed to fetch activity logs');
   }
 });
 
@@ -3679,11 +3613,10 @@ router.get('/users/:userId/groups', requirePermission('groups:read'), async (req
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return unauthorized(res, 'Organization ID not found');
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     // The person's groups, with each group's member count.
     const accessGroupsResult = await db.query(`
@@ -3704,29 +3637,16 @@ router.get('/users/:userId/groups', requirePermission('groups:read'), async (req
       LEFT JOIN helios_group_details d ON d.group_id = g.id
       WHERE g.organization_id = $1
         AND gm.person_id = $2
-      ORDER BY g.name
-    `, [organizationId, userId]);
+      ORDER BY g.name, g.id
+      LIMIT $3 OFFSET $4
+    `, [organizationId, userId, q.limit + 1, q.offset]);
 
-    logger.info('User groups fetched', {
-      userId,
-      accessGroupsCount: accessGroupsResult.rows.length
-    });
+    logger.info('User groups fetched', { userId, count: accessGroupsResult.rows.length });
 
-    const allGroups = accessGroupsResult.rows;
-
-    res.json({
-      success: true,
-      data: allGroups,
-      meta: {
-        total: allGroups.length
-      }
-    });
+    return listReply(res, accessGroupsResult.rows, q);
   } catch (error: any) {
     logger.error('Failed to fetch user groups', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch user groups'
-    });
+    return serverError(res, 'Failed to fetch user groups');
   }
 });
 
@@ -3904,7 +3824,7 @@ router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget(
   const { userId } = req.params;
   const role = String(req.body?.role ?? '');
   if (!GRANTABLE_BUILT_IN_ROLES.includes(role as BuiltInRoleName)) {
-    return res.status(400).json({ success: false, error: `role must be one of: ${GRANTABLE_BUILT_IN_ROLES.join(', ')}` });
+    return badRequest(res, `role must be one of: ${GRANTABLE_BUILT_IN_ROLES.join(', ')}`);
   }
   if (userId === req.user?.userId) {
     return res.status(400).json({ success: false, error: 'You cannot change your own role' });
@@ -3920,9 +3840,9 @@ router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget(
       [userId, req.user!.organizationId]
     );
     const row = target.rows[0];
-    if (!row) return res.status(404).json({ success: false, error: 'User not found' });
+    if (!row) return notFound(res, 'User not found');
     if (!row.account_id) {
-      return res.status(400).json({ success: false, error: 'This person has no Helios account, so cannot hold a role.' });
+      return badRequest(res, 'This person has no Helios account, so cannot hold a role.');
     }
     const before: string[] = Array.isArray(row.role_names) ? row.role_names : [];
     // Taking owner or administrator away is refused for the last of either.
@@ -3952,14 +3872,14 @@ router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget(
     });
     forgetRequestAccess(userId);
     const after = await db.query('SELECT id, email, first_name, last_name, role, role_names FROM person_directory WHERE id = $1', [userId]);
-    return res.json({ success: true, data: after.rows[0] });
+    return ok(res, after.rows[0]);
   } catch (error: any) {
     // Core's grant rules (only an owner grants owner, the last owner stays).
     if (error?.code === '42501') {
       return res.status(403).json({ success: false, error: 'This role change is not allowed for you.' });
     }
     logger.error('Failed to change a role', safeErrorFields(error));
-    return res.status(500).json({ success: false, error: 'Failed to change the role' });
+    return serverError(res, 'Failed to change the role');
   }
 });
 
@@ -4060,7 +3980,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
 
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+      return unauthorized(res, 'Organization ID not found');
     }
 
 
@@ -4071,7 +3991,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
     );
 
     if (userResult.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+      return notFound(res, 'User not found');
     }
 
     const user = userResult.rows[0];
@@ -4080,10 +4000,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
     // (lib/account-guard.ts) on this route.
 
     if (!user.google_workspace_id) {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot block local-only user. Use suspend instead.'
-      });
+      return badRequest(res, 'Cannot block local-only user. Use suspend instead.');
     }
 
     // Google steps run in this process through the Google proxy, as the
@@ -4252,27 +4169,17 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
     // usable in Google behind a success message.
     if (failedSteps.length > 0) {
       logger.warn('User blocked in Helios; Google Workspace steps failed', { userId, userEmail: user.email, failedSteps });
-      return res.status(502).json({
-        success: false,
-        error: 'Blocked in Helios, but some Google Workspace steps failed',
+      return fail(res, 502, 'upstream_error', 'Blocked in Helios, but some Google Workspace steps failed', {
         failedSteps,
-        data: blockResult
+        result: blockResult
       });
     }
 
-    res.json({
-      success: true,
-      message: 'User account blocked successfully',
-      data: blockResult
-    });
+    return ok(res, blockResult);
 
   } catch (error: any) {
     logger.error('Failed to block user', { error: error.message, stack: error.stack });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to block user',
-      message: error.message
-    });
+    return serverError(res, 'Failed to block user');
   }
 });
 
@@ -4283,7 +4190,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
 
 /**
  * @openapi
- * /api/v1/organization/users/{userId}/transfer:
+ * /organization/users/{userId}/transfer:
  *   post:
  *     summary: Initiate data transfer from one user to another
  *     description: Transfer Drive and/or Calendar data to another user
@@ -4335,15 +4242,12 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+      return unauthorized(res, 'Organization ID not found');
     }
 
 
     if (!toUserId || !applications || !Array.isArray(applications) || applications.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'toUserId and applications array are required'
-      });
+      return badRequest(res, 'toUserId and applications array are required');
     }
 
     // Get source user
@@ -4353,7 +4257,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
     );
 
     if (sourceResult.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Source user not found' });
+      return notFound(res, 'Source user not found');
     }
 
     const sourceUser = sourceResult.rows[0];
@@ -4387,7 +4291,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
         applications,
       },
     });
-    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    if (!audit) return serverError(res, AUDIT_REFUSAL);
     closeAuditOnFinish(res, audit);
 
     // Initiate transfer via Google Admin API
@@ -4403,34 +4307,28 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
     );
 
     if (!transferResult.success) {
-      return res.status(400).json({
-        success: false,
-        error: transferResult.error || 'Data transfer failed'
-      });
+      return badRequest(res, transferResult.error || 'Data transfer failed');
     }
 
     await audit.done('success', { changesAfter: { transfer_id: transferResult.transferId } });
 
-    res.json({
-      success: true,
-      data: {
-        transferId: transferResult.transferId,
-        sourceEmail: sourceUser.email,
-        targetEmail,
-        applications,
-        status: 'initiated'
-      },
+    return ok(res, {
+      transferId: transferResult.transferId,
+      sourceEmail: sourceUser.email,
+      targetEmail,
+      applications,
+      status: 'initiated',
       message: `Data transfer initiated from ${sourceUser.email} to ${targetEmail}`
     });
   } catch (error: any) {
     logger.error('Error initiating data transfer', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to initiate data transfer' });
+    return serverError(res, 'Failed to initiate data transfer');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/users/{userId}/reassign-reports:
+ * /organization/users/{userId}/reassign-reports:
  *   post:
  *     summary: Reassign direct reports to new managers
  *     description: Reassign direct reports when a manager is being offboarded
@@ -4485,30 +4383,21 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+      return unauthorized(res, 'Organization ID not found');
     }
 
 
     // Validate inputs
     if (!mode || (mode !== 'all_to_one' && mode !== 'individual')) {
-      return res.status(400).json({
-        success: false,
-        error: 'mode must be either "all_to_one" or "individual"'
-      });
+      return badRequest(res, 'mode must be either "all_to_one" or "individual"');
     }
 
     if (mode === 'all_to_one' && !targetManagerId) {
-      return res.status(400).json({
-        success: false,
-        error: 'targetManagerId is required for all_to_one mode'
-      });
+      return badRequest(res, 'targetManagerId is required for all_to_one mode');
     }
 
     if (mode === 'individual' && (!assignments || !Array.isArray(assignments) || assignments.length === 0)) {
-      return res.status(400).json({
-        success: false,
-        error: 'assignments array is required for individual mode'
-      });
+      return badRequest(res, 'assignments array is required for individual mode');
     }
 
     // The target rule for each person whose manager changes.
@@ -4538,7 +4427,8 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
       results = r.results;
       totalReports = r.totalReports;
     } catch (e: any) {
-      return res.status(400).json({ success: false, error: e.message });
+      if (e instanceof ReassignInputError) return badRequest(res, e.message);
+      throw e;
     }
     const directReports = { length: totalReports };
 
@@ -4562,24 +4452,21 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
       },
     });
 
-    res.json({
-      success: true,
-      data: {
-        totalReports: directReports.length,
-        reassignedCount,
-        results
-      },
+    return ok(res, {
+      totalReports: directReports.length,
+      reassignedCount,
+      results,
       message: `Successfully reassigned ${reassignedCount} of ${directReports.length} direct reports`
     });
   } catch (error: any) {
     logger.error('Error reassigning direct reports', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to reassign direct reports' });
+    return serverError(res, 'Failed to reassign direct reports');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/users/{userId}/email-settings:
+ * /organization/users/{userId}/email-settings:
  *   get:
  *     summary: Get email settings for a user
  *     description: Returns current email forwarding, vacation responder, and delegate settings
@@ -4608,7 +4495,7 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+      return unauthorized(res, 'Organization ID not found');
     }
 
     // Get user
@@ -4618,7 +4505,7 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
     );
 
     if (!userResult.rows[0]) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+      return notFound(res, 'User not found');
     }
 
     const user = userResult.rows[0];
@@ -4630,36 +4517,31 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
     const settingsResult = await gwService.getEmailSettings(organizationId, user.email);
 
     if (!settingsResult.success) {
-      return res.status(500).json({
-        success: false,
-        error: settingsResult.error || 'Failed to retrieve email settings'
-      });
+      logger.warn('Email settings not read from Google Workspace', { userId, error: settingsResult.error });
+      return serverError(res, 'Failed to retrieve email settings');
     }
 
     // Get delegates list
     const delegatesResult = await gwService.listGmailDelegates(organizationId, user.email);
 
-    res.json({
-      success: true,
-      data: {
-        userId,
-        email: user.email,
-        forwarding: settingsResult.settings?.forwarding,
-        vacation: settingsResult.settings?.vacation,
-        delegates: delegatesResult.success ? delegatesResult.delegates : [],
-        delegateCount: settingsResult.settings?.delegateCount || 0,
-        maxDelegates: 25 // Google's limit
-      }
+    return ok(res, {
+      userId,
+      email: user.email,
+      forwarding: settingsResult.settings?.forwarding,
+      vacation: settingsResult.settings?.vacation,
+      delegates: delegatesResult.success ? delegatesResult.delegates : [],
+      delegateCount: settingsResult.settings?.delegateCount || 0,
+      maxDelegates: 25 // Google's limit
     });
   } catch (error: any) {
     logger.error('Error getting email settings', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to get email settings' });
+    return serverError(res, 'Failed to get email settings');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/users/{userId}/email-settings:
+ * /organization/users/{userId}/email-settings:
  *   post:
  *     summary: Update email settings for a user
  *     description: Configure email forwarding, vacation responder, and delegates for a user
@@ -4725,7 +4607,7 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
     const { forwarding, vacation, addDelegates, removeDelegates } = req.body;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+      return unauthorized(res, 'Organization ID not found');
     }
 
     // Get user
@@ -4735,7 +4617,7 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
     );
 
     if (!userResult.rows[0]) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+      return notFound(res, 'User not found');
     }
 
     const user = userResult.rows[0];
@@ -4755,7 +4637,7 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
         delegates_remove: Array.isArray(removeDelegates) ? removeDelegates : undefined,
       },
     });
-    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    if (!audit) return serverError(res, AUDIT_REFUSAL);
     closeAuditOnFinish(res, audit);
 
     const googleWorkspaceService = await import('../services/google-workspace.service.js');
@@ -4814,10 +4696,7 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
       const currentCount = currentDelegates.delegates?.length || 0;
 
       if (currentCount + addDelegates.length > 25) {
-        return res.status(400).json({
-          success: false,
-          error: `Cannot add ${addDelegates.length} delegates. Current count: ${currentCount}, maximum: 25`
-        });
+        return badRequest(res, `Cannot add ${addDelegates.length} delegates. Current count: ${currentCount}, maximum: 25`);
       }
 
       results.delegatesAdded = [];
@@ -4860,18 +4739,14 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
       ...(failed > 0 ? { errorMessage: `${failed} of ${parts.length} changes failed` } : {}),
     });
 
-    res.json({
-      success: true,
-      data: {
-        userId,
-        email: user.email,
-        results
-      },
-      message: 'Email settings updated'
+    return ok(res, {
+      userId,
+      email: user.email,
+      results
     });
   } catch (error: any) {
     logger.error('Error updating email settings', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to update email settings' });
+    return serverError(res, 'Failed to update email settings');
   }
 });
 
@@ -4888,14 +4763,14 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
  */
 async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organizationId: string; email: string } | null> {
   const organizationId = req.user?.organizationId;
-  if (!organizationId) { res.status(401).json({ success: false, error: 'Organization ID not found' }); return null; }
+  if (!organizationId) { unauthorized(res, 'Organization ID not found'); return null; }
   const { userId } = req.params;
   const r = await db.query(
     `SELECT email, google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2`,
     [userId, organizationId]
   );
-  if (r.rows.length === 0) { res.status(404).json({ success: false, error: 'User not found' }); return null; }
-  if (!r.rows[0].google_workspace_id) { res.status(400).json({ success: false, error: 'User is not bound to Google Workspace' }); return null; }
+  if (r.rows.length === 0) { notFound(res, 'User not found'); return null; }
+  if (!r.rows[0].google_workspace_id) { badRequest(res, 'User is not bound to Google Workspace'); return null; }
   return { organizationId, email: r.rows[0].email };
 }
 
@@ -4904,11 +4779,14 @@ router.get('/users/:userId/google-license', requirePermission('platform_licenses
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
     const result = await googleWorkspaceService.getUserGoogleLicenses(u.organizationId, u.email);
-    if (!result.success) return res.status(502).json({ success: false, error: result.error });
-    return res.json({ success: true, data: { email: u.email, licenses: result.licenses } });
+    if (!result.success) {
+      logger.warn('Google licence not read', { userId: req.params.userId, error: result.error });
+      return fail(res, 502, 'upstream_error', 'Could not read the licence from Google Workspace');
+    }
+    return ok(res, { email: u.email, licenses: result.licenses });
   } catch (error: any) {
     logger.error('Failed to read Google licence', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to read Google licence' });
+    return serverError(res, 'Failed to read Google licence');
   }
 });
 
@@ -4918,24 +4796,19 @@ router.put('/users/:userId/google-license', requirePermission('platform_licenses
     if (!u) return;
     const skuId = String(req.body?.skuId || '').trim();
     const productId = String(req.body?.productId || 'Google-Apps').trim();
-    if (!skuId) return res.status(400).json({ success: false, error: 'skuId is required' });
+    if (!skuId) return badRequest(res, 'skuId is required');
     const result = await googleWorkspaceService.assignGoogleLicense(u.organizationId, u.email, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('assign', result.error, result.googleStatus);
-      return res.status(refusal.status).json({
-        success: false,
-        error: refusal.message,
-        reason: refusal.reason,
-        googleStatus: refusal.googleStatus ?? null,
-      });
+      return fail(res, refusal.status, refusal.reason, refusal.message, { googleStatus: refusal.googleStatus ?? null });
     }
     await activityTracker.trackUserChange(u.organizationId, req.params.userId, req.user?.userId || '', req.user?.email || '', 'updated', {
       googleLicense: { productId, skuId, action: result.action }
     });
-    return res.json({ success: true, data: { email: u.email, productId, skuId, action: result.action } });
+    return ok(res, { email: u.email, productId, skuId, action: result.action });
   } catch (error: any) {
     logger.error('Failed to assign Google licence', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to assign Google licence' });
+    return serverError(res, 'Failed to assign Google licence');
   }
 });
 
@@ -4945,24 +4818,19 @@ router.delete('/users/:userId/google-license', requirePermission('platform_licen
     if (!u) return;
     const skuId = String(req.query.skuId || req.body?.skuId || '').trim();
     const productId = String(req.query.productId || req.body?.productId || 'Google-Apps').trim();
-    if (!skuId) return res.status(400).json({ success: false, error: 'skuId is required' });
+    if (!skuId) return badRequest(res, 'skuId is required');
     const result = await googleWorkspaceService.removeGoogleLicense(u.organizationId, u.email, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('remove', result.error, result.googleStatus);
-      return res.status(refusal.status).json({
-        success: false,
-        error: refusal.message,
-        reason: refusal.reason,
-        googleStatus: refusal.googleStatus ?? null,
-      });
+      return fail(res, refusal.status, refusal.reason, refusal.message, { googleStatus: refusal.googleStatus ?? null });
     }
     await activityTracker.trackUserChange(u.organizationId, req.params.userId, req.user?.userId || '', req.user?.email || '', 'updated', {
       googleLicense: { productId, skuId, action: 'removed' }
     });
-    return res.json({ success: true, data: { email: u.email, productId, skuId, action: 'removed' } });
+    return ok(res, { email: u.email, productId, skuId, action: 'removed' });
   } catch (error: any) {
     logger.error('Failed to remove Google licence', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to remove Google licence' });
+    return serverError(res, 'Failed to remove Google licence');
   }
 });
 

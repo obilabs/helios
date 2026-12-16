@@ -64,6 +64,7 @@ export async function initiateDataTransfer(
       userEmail: user.email,
       error: error.message
     });
-    return { success: false, error: error.message };
+    // The caught text stays in the log; the caller gets a fixed message.
+    return { success: false, error: 'Data transfer failed' };
   }
 }
