@@ -33,10 +33,10 @@
 | `gam unsuspend user <email>` | `helios gw users restore <email>` | ✅ Full |
 | `gam update user <email> ou <path>` | `helios gw users move <email> --ou=<path>` | ✅ Full |
 | `gam user <email> show groups` | `helios gw users groups <email>` | ✅ Full |
-| `gam update user <email> password <pwd>` | `helios api PATCH /api/google/admin/directory/v1/users/<email> '{"password":"<pwd>"}'` | ✅ Via API |
+| `gam update user <email> password <pwd>` | `helios api PATCH /api/v1/google/admin/directory/v1/users/<email> '{"password":"<pwd>"}'` | ✅ Via API |
 | `gam update user <email> changepassword on` | ✅ Default in create | ✅ Full |
-| `gam update user <email> admin on` | `helios api PATCH /api/google/admin/directory/v1/users/<email> '{"isAdmin":true}'` | ✅ Via API |
-| `gam update user <email> gal on/off` | `helios api PATCH /api/google/admin/directory/v1/users/<email> '{"includeInGlobalAddressList":true}'` | ✅ Via API |
+| `gam update user <email> admin on` | `helios api PATCH /api/v1/google/admin/directory/v1/users/<email> '{"isAdmin":true}'` | ✅ Via API |
+| `gam update user <email> gal on/off` | `helios api PATCH /api/v1/google/admin/directory/v1/users/<email> '{"includeInGlobalAddressList":true}'` | ✅ Via API |
 
 **User Management Parity: 95%** ✅
 
@@ -54,7 +54,7 @@
 | `gam update group <email> remove member <user>` | `helios gw groups remove-member <email> <user>` | ✅ Full |
 | `gam update group <email> add owner <user>` | `helios gw groups add-member <email> <user> --role=OWNER` | ✅ Full |
 | `gam update group <email> add manager <user>` | `helios gw groups add-member <email> <user> --role=MANAGER` | ✅ Full |
-| `gam update group settings <email> ...` | `helios api PATCH /api/google/apps/groupssettings/v1/groups/<email> '{...}'` | ✅ Via API |
+| `gam update group settings <email> ...` | `helios api PATCH /api/v1/google/apps/groupssettings/v1/groups/<email> '{...}'` | ✅ Via API |
 
 **Group Management Parity: 90%** ✅
 
@@ -85,10 +85,10 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam print resources` | `helios api GET /api/google/admin/directory/v1/customer/my_customer/resources/calendars` | ✅ Via API |
-| `gam create resource <id> <name>` | `helios api POST /api/google/admin/directory/v1/customer/my_customer/resources/calendars '{...}'` | ✅ Via API |
-| `gam update resource <id> ...` | `helios api PATCH /api/google/admin/directory/v1/customer/my_customer/resources/calendars/<id> '{...}'` | ✅ Via API |
-| `gam delete resource <id>` | `helios api DELETE /api/google/admin/directory/v1/customer/my_customer/resources/calendars/<id>` | ✅ Via API |
+| `gam print resources` | `helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars` | ✅ Via API |
+| `gam create resource <id> <name>` | `helios api POST /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars '{...}'` | ✅ Via API |
+| `gam update resource <id> ...` | `helios api PATCH /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars/<id> '{...}'` | ✅ Via API |
+| `gam delete resource <id>` | `helios api DELETE /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars/<id>` | ✅ Via API |
 
 **Calendar Resources Parity: 100% (via API)** ✅
 
@@ -96,9 +96,9 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam print cros` | `helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/chromeos` | ✅ Via API |
-| `gam info cros <deviceid>` | `helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/chromeos/<id>` | ✅ Via API |
-| `gam update cros <deviceid> ...` | `helios api PATCH /api/google/admin/directory/v1/customer/my_customer/devices/chromeos/<id> '{...}'` | ✅ Via API |
+| `gam print cros` | `helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/chromeos` | ✅ Via API |
+| `gam info cros <deviceid>` | `helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/chromeos/<id>` | ✅ Via API |
+| `gam update cros <deviceid> ...` | `helios api PATCH /api/v1/google/admin/directory/v1/customer/my_customer/devices/chromeos/<id> '{...}'` | ✅ Via API |
 
 **Chrome OS Parity: 100% (via API)** ✅
 
@@ -106,9 +106,9 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam print mobile` | `helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/mobile` | ✅ Via API |
-| `gam info mobile <resourceid>` | `helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/mobile/<id>` | ✅ Via API |
-| `gam update mobile <resourceid> action wipe` | `helios api POST /api/google/admin/directory/v1/customer/my_customer/devices/mobile/<id>/action '{...}'` | ✅ Via API |
+| `gam print mobile` | `helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/mobile` | ✅ Via API |
+| `gam info mobile <resourceid>` | `helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/mobile/<id>` | ✅ Via API |
+| `gam update mobile <resourceid> action wipe` | `helios api POST /api/v1/google/admin/directory/v1/customer/my_customer/devices/mobile/<id>/action '{...}'` | ✅ Via API |
 
 **Mobile Device Parity: 100% (via API)** ✅
 
@@ -116,12 +116,12 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam user <email> show labels` | `helios api GET /api/google/gmail/v1/users/<email>/labels` | ✅ Via API |
-| `gam user <email> show filters` | `helios api GET /api/google/gmail/v1/users/<email>/settings/filters` | ✅ Via API |
-| `gam user <email> show forwarding` | `helios api GET /api/google/gmail/v1/users/<email>/settings/forwardingAddresses` | ✅ Via API |
-| `gam user <email> show vacation` | `helios api GET /api/google/gmail/v1/users/<email>/settings/vacation` | ✅ Via API |
-| `gam user <email> vacation on ...` | `helios api PUT /api/google/gmail/v1/users/<email>/settings/vacation '{...}'` | ✅ Via API |
-| `gam user <email> forward on <email>` | `helios api POST /api/google/gmail/v1/users/<email>/settings/forwardingAddresses '{...}'` | ✅ Via API |
+| `gam user <email> show labels` | `helios api GET /api/v1/google/gmail/v1/users/<email>/labels` | ✅ Via API |
+| `gam user <email> show filters` | `helios api GET /api/v1/google/gmail/v1/users/<email>/settings/filters` | ✅ Via API |
+| `gam user <email> show forwarding` | `helios api GET /api/v1/google/gmail/v1/users/<email>/settings/forwardingAddresses` | ✅ Via API |
+| `gam user <email> show vacation` | `helios api GET /api/v1/google/gmail/v1/users/<email>/settings/vacation` | ✅ Via API |
+| `gam user <email> vacation on ...` | `helios api PUT /api/v1/google/gmail/v1/users/<email>/settings/vacation '{...}'` | ✅ Via API |
+| `gam user <email> forward on <email>` | `helios api POST /api/v1/google/gmail/v1/users/<email>/settings/forwardingAddresses '{...}'` | ✅ Via API |
 
 **Gmail Settings Parity: 100% (via API)** ✅
 
@@ -129,10 +129,10 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam user <email> show drive` | `helios api GET /api/google/drive/v3/drives` | ✅ Via API |
-| `gam user <email> show drivefiles` | `helios api GET /api/google/drive/v3/files` | ✅ Via API |
-| `gam create teamdrive <name>` | `helios api POST /api/google/drive/v3/drives '{...}'` | ✅ Via API |
-| `gam delete teamdrive <id>` | `helios api DELETE /api/google/drive/v3/drives/<id>` | ✅ Via API |
+| `gam user <email> show drive` | `helios api GET /api/v1/google/drive/v3/drives` | ✅ Via API |
+| `gam user <email> show drivefiles` | `helios api GET /api/v1/google/drive/v3/files` | ✅ Via API |
+| `gam create teamdrive <name>` | `helios api POST /api/v1/google/drive/v3/drives '{...}'` | ✅ Via API |
+| `gam delete teamdrive <id>` | `helios api DELETE /api/v1/google/drive/v3/drives/<id>` | ✅ Via API |
 
 **Drive Management Parity: 100% (via API)** ✅
 
@@ -140,9 +140,9 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam report users parameters ...` | `helios api GET /api/google/admin/reports/v1/usage/users/all/dates/...` | ✅ Via API |
-| `gam report admin ...` | `helios api GET /api/google/admin/reports/v1/activity/users/all/applications/admin` | ✅ Via API |
-| `gam report login ...` | `helios api GET /api/google/admin/reports/v1/activity/users/all/applications/login` | ✅ Via API |
+| `gam report users parameters ...` | `helios api GET /api/v1/google/admin/reports/v1/usage/users/all/dates/...` | ✅ Via API |
+| `gam report admin ...` | `helios api GET /api/v1/google/admin/reports/v1/activity/users/all/applications/admin` | ✅ Via API |
+| `gam report login ...` | `helios api GET /api/v1/google/admin/reports/v1/activity/users/all/applications/login` | ✅ Via API |
 
 **Reports Parity: 100% (via API)** ✅
 
@@ -150,8 +150,8 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam print licenses` | `helios api GET /api/google/apps/licensing/v1/product/<productId>/sku/<skuId>/users` | ✅ Via API |
-| `gam user <email> add license <sku>` | `helios api POST /api/google/apps/licensing/v1/product/<productId>/sku/<skuId>/user '<email>'` | ✅ Via API |
+| `gam print licenses` | `helios api GET /api/v1/google/apps/licensing/v1/product/<productId>/sku/<skuId>/users` | ✅ Via API |
+| `gam user <email> add license <sku>` | `helios api POST /api/v1/google/apps/licensing/v1/product/<productId>/sku/<skuId>/user '<email>'` | ✅ Via API |
 
 **Licensing Parity: 100% (via API)** ✅
 
@@ -159,7 +159,7 @@
 
 | GAM Command | Helios Equivalent | Status |
 |-------------|-------------------|---------|
-| `gam create datatransfer <olduser> <newuser> ...` | `helios api POST /api/google/admin/datatransfer/v1/transfers '{...}'` | ✅ Via API |
+| `gam create datatransfer <olduser> <newuser> ...` | `helios api POST /api/v1/google/admin/datatransfer/v1/transfers '{...}'` | ✅ Via API |
 
 **Data Transfer Parity: 100% (via API)** ✅
 
@@ -279,8 +279,8 @@ Use the simplified commands:
 
 ### For advanced use cases:
 Use direct API access:
-- `helios api GET /api/google/...`
-- `helios api POST /api/google/... '{...}'`
+- `helios api GET /api/v1/google/...`
+- `helios api POST /api/v1/google/... '{...}'`
 
 ### Future Enhancements:
 Add simplified wrappers for:

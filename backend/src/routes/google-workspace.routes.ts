@@ -367,7 +367,7 @@ router.post('/test-connection', requirePermission('admin:full'), [
 });
 
 /**
- * POST /api/google-workspace/test-credentials
+ * POST /api/v1/google-workspace/test-credentials
  * Test Domain-Wide Delegation connection with inline credentials (for wizard)
  */
 router.post('/test-credentials', requirePermission('admin:full'), [
@@ -399,7 +399,7 @@ router.post('/test-credentials', requirePermission('admin:full'), [
 });
 
 /**
- * GET /api/google-workspace/users
+ * GET /api/v1/google-workspace/users
  * Get Google Workspace users via Domain-Wide Delegation
  */
 router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
@@ -435,7 +435,7 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
 });
 
 /**
- * GET /api/google-workspace/delegation-info
+ * GET /api/v1/google-workspace/delegation-info
  * Get Domain-Wide Delegation setup information
  */
 router.get('/delegation-info', requirePermission('settings:read'), async (req: Request, res: Response) => {
@@ -456,7 +456,7 @@ router.get('/delegation-info', requirePermission('settings:read'), async (req: R
 });
 
 /**
- * GET /api/google-workspace/permissions
+ * GET /api/v1/google-workspace/permissions
  * Which features Google has granted Helios, from the last permission check.
  * Admin only.
  */
@@ -472,7 +472,7 @@ router.get('/permissions', requirePermission('settings:read'), async (req: Reque
 });
 
 /**
- * POST /api/google-workspace/permissions/check
+ * POST /api/v1/google-workspace/permissions/check
  * Ask Google now, one scope at a time, which scopes it granted. Admin only.
  */
 router.post('/permissions/check', requirePermission('settings:write'), async (req: Request, res: Response) => {
@@ -489,7 +489,7 @@ router.post('/permissions/check', requirePermission('settings:write'), async (re
 });
 
 /**
- * POST /api/google-workspace/sync-now
+ * POST /api/v1/google-workspace/sync-now
  * Trigger manual sync for an organization
  */
 router.post('/sync-now', requirePermission('sync:write'), [
@@ -516,7 +516,7 @@ router.post('/sync-now', requirePermission('sync:write'), [
 });
 
 /**
- * GET /api/google-workspace/organization-stats/:organizationId
+ * GET /api/v1/google-workspace/organization-stats/:organizationId
  * Get dashboard stats for an organization
  */
 router.get('/organization-stats/:organizationId', requirePermission('people:read'), async (req: Request, res: Response) => {
@@ -539,7 +539,7 @@ router.get('/organization-stats/:organizationId', requirePermission('people:read
 });
 
 /**
- * GET /api/google-workspace/cached-users/:organizationId
+ * GET /api/v1/google-workspace/cached-users/:organizationId
  * Get cached Google Workspace users for an organization
  */
 router.get('/cached-users/:organizationId', requirePermission('people:read'), async (req: Request, res: Response) => {
@@ -565,7 +565,7 @@ router.get('/cached-users/:organizationId', requirePermission('people:read'), as
 });
 
 /**
- * GET /api/google-workspace/org-units/:organizationId
+ * GET /api/v1/google-workspace/org-units/:organizationId
  * Get organizational units from Google Workspace
  */
 router.get('/org-units/:organizationId', requirePermission('organization:read'), async (req: Request, res: Response) => {
@@ -587,7 +587,7 @@ router.get('/org-units/:organizationId', requirePermission('organization:read'),
 });
 
 /**
- * POST /api/google-workspace/sync-org-units
+ * POST /api/v1/google-workspace/sync-org-units
  * Sync organizational units from Google Workspace to database
  */
 router.post('/sync-org-units', requirePermission('sync:write'), [
@@ -611,7 +611,7 @@ router.post('/sync-org-units', requirePermission('sync:write'), [
 });
 
 /**
- * GET /api/google-workspace/module-status/:organizationId
+ * GET /api/v1/google-workspace/module-status/:organizationId
  * Get Google Workspace module status for an organization
  */
 // Admin only: the answer names the Google Cloud project, the service account and
@@ -697,7 +697,7 @@ router.get('/module-status/:organizationId', requirePermission('settings:read'),
 });
 
 /**
- * GET /api/google-workspace/groups/:organizationId
+ * GET /api/v1/google-workspace/groups/:organizationId
  * Get Google Workspace groups
  */
 router.get('/groups/:organizationId', requirePermission('groups:read'), async (req: Request, res: Response) => {
@@ -719,7 +719,7 @@ router.get('/groups/:organizationId', requirePermission('groups:read'), async (r
 });
 
 /**
- * POST /api/google-workspace/sync-groups
+ * POST /api/v1/google-workspace/sync-groups
  * Sync groups from Google Workspace to database
  */
 router.post('/sync-groups', requirePermission('sync:write'), [
@@ -743,7 +743,7 @@ router.post('/sync-groups', requirePermission('sync:write'), [
 });
 
 /**
- * GET /api/google-workspace/groups/:groupId/members
+ * GET /api/v1/google-workspace/groups/:groupId/members
  * Get members of a specific group
  */
 router.get('/groups/:groupId/members', requirePermission('groups:read'), async (req: Request, res: Response) => {
@@ -859,7 +859,7 @@ async function changeGoogleMember(
 }
 
 /**
- * POST /api/google-workspace/groups/:groupId/members
+ * POST /api/v1/google-workspace/groups/:groupId/members
  * Add a member to a group
  */
 router.post('/groups/:groupId/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.email), [
@@ -884,7 +884,7 @@ router.post('/groups/:groupId/members', requirePermission('groups:write'), guard
 });
 
 /**
- * DELETE /api/google-workspace/groups/:groupId/members/:memberEmail
+ * DELETE /api/v1/google-workspace/groups/:groupId/members/:memberEmail
  * Remove a member from a group (groups:delete, as on the Groups page)
  */
 router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups:delete'), guardKnownTarget((r) => r.params.memberEmail), async (req: Request, res: Response) => {
@@ -912,7 +912,7 @@ router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups
 });
 
 /**
- * POST /api/google-workspace/groups
+ * POST /api/v1/google-workspace/groups
  * Create a new group
  */
 router.post('/groups', requirePermission('groups:write'), [
@@ -974,7 +974,7 @@ router.post('/groups', requirePermission('groups:write'), [
 });
 
 /**
- * PATCH /api/google-workspace/groups/:groupId
+ * PATCH /api/v1/google-workspace/groups/:groupId
  * Update group settings
  */
 router.patch('/groups/:groupId', requirePermission('groups:write'), [
@@ -1023,7 +1023,7 @@ router.patch('/groups/:groupId', requirePermission('groups:write'), [
 });
 
 /**
- * POST /api/google-workspace/disable/:organizationId
+ * POST /api/v1/google-workspace/disable/:organizationId
  * Disable Google Workspace module for an organization
  */
 router.post('/disable/:organizationId', requirePermission('admin:full'), async (req: Request, res: Response) => {
@@ -1070,7 +1070,7 @@ router.post('/disable/:organizationId', requirePermission('admin:full'), async (
 });
 
 /**
- * POST /api/google-workspace/disconnect/:organizationId
+ * POST /api/v1/google-workspace/disconnect/:organizationId
  * Cleanly unbind Google Workspace and WIPE Helios's cached Google directory so
  * the org can be re-bound to a DIFFERENT workspace without the old tenant's
  * users lingering / mixing in the Directory. Use this before rebinding.
@@ -1166,7 +1166,7 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
 });
 
 /**
- * POST /api/google-workspace/enable
+ * POST /api/v1/google-workspace/enable
  * Re-enable the Google Workspace module for an organization that ALREADY has
  * valid stored credentials — without forcing a re-upload of the service-account
  * key. Backs the Settings "Enable" action when credentials already exist, so
@@ -1403,7 +1403,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 
 /**
  * @openapi
- * /api/google-workspace/resources/buildings/{organizationId}:
+ * /google-workspace/resources/buildings/{organizationId}:
  *   get:
  *     summary: List all buildings
  *     description: List all buildings configured in Google Workspace Admin Console.
@@ -1451,7 +1451,7 @@ router.get('/resources/buildings/:organizationId', requirePermission('organizati
 
 /**
  * @openapi
- * /api/google-workspace/resources/calendars/{organizationId}:
+ * /google-workspace/resources/calendars/{organizationId}:
  *   get:
  *     summary: List calendar resources (rooms, equipment)
  *     description: List all calendar resources like meeting rooms and equipment.
@@ -1514,7 +1514,7 @@ router.get('/resources/calendars/:organizationId', requirePermission('organizati
 
 /**
  * @openapi
- * /api/google-workspace/calendar/acl/{organizationId}/{calendarId}:
+ * /google-workspace/calendar/acl/{organizationId}/{calendarId}:
  *   get:
  *     summary: List calendar ACLs
  *     description: List access control entries for a calendar.

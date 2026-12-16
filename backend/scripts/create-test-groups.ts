@@ -159,7 +159,7 @@ async function main() {
     console.log('\n✅ All groups created successfully!');
     console.log('\nNext steps:');
     console.log('1. Run the groups sync in the UI: Click "Sync Groups" on the Groups page');
-    console.log('2. Or sync via API: POST http://localhost:3001/api/google-workspace/sync-groups');
+    console.log('2. Or sync via API: POST http://localhost:3001/api/v1/google-workspace/sync-groups');
 
   } catch (error: any) {
     console.error('\n❌ Error:', error.message);

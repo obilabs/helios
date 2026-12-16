@@ -110,7 +110,7 @@ run('Audit log on core (real database)', () => {
     api.use(authenticateApiKey);
     api.post('/api/v1/directory-exports', requirePermission('people:read', { from: 'api_key' }),
       (_req: Request, res: Response) => { res.status(201).json({ success: true }); });
-    api.post('/api/google/admin/directory/v1/users', requirePermission('people:read', { from: 'api_key' }),
+    api.post('/api/v1/google/admin/directory/v1/users', requirePermission('people:read', { from: 'api_key' }),
       async (req: Request, res: Response) => {
         (req as any).user = { organizationId: org };
         const audit = await openProxyAudit(req, { api: 'google_api', path: 'admin/directory/v1/users' });
@@ -157,7 +157,7 @@ run('Audit log on core (real database)', () => {
 
   it('a proxy call by a vendor key is two provider rows with one request id', async () => {
     const res = await request(api)
-      .post('/api/google/admin/directory/v1/users')
+      .post('/api/v1/google/admin/directory/v1/users')
       .set('X-API-Key', keys.vendor.key)
       .set('X-Actor-Name', 'Tess Tech')
       .set('X-Actor-Email', 'tess@acme.example')

@@ -40,7 +40,7 @@ Successfully created **5 reusable UI components** following the Helios Design Sy
 - Selected user chips (multiple mode)
 - Exclude specific users
 - Loading and empty states
-- Fetches from `/api/users` endpoint
+- Fetches from `/api/v1/users` endpoint
 
 **Use for:** Assigning tasks, group membership, data transfer, permissions
 
@@ -225,7 +225,7 @@ Use UserSelector (multiple):
 These components integrate with existing Helios features:
 
 ### API Endpoints
-- **UserSelector** → `/api/users`
+- **UserSelector** → `/api/v1/users`
   - Expects: `{ users: User[] }` or `User[]`
   - Auth: Bearer token from `localStorage`
 

@@ -105,10 +105,10 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
     try {
       // Fetch campaign details and analytics in parallel
       const [campaignRes, statsRes, opensRes, geoRes] = await Promise.all([
-        authFetch(`/api/signatures/campaigns/${campaignId}?include_details=true`),
-        authFetch(`/api/signatures/campaigns/${campaignId}/stats`),
-        authFetch(`/api/signatures/campaigns/${campaignId}/opens-by-day${getDateRangeParams()}`),
-        authFetch(`/api/signatures/campaigns/${campaignId}/geo-distribution`),
+        authFetch(`/api/v1/signatures/campaigns/${campaignId}?include_details=true`),
+        authFetch(`/api/v1/signatures/campaigns/${campaignId}/stats`),
+        authFetch(`/api/v1/signatures/campaigns/${campaignId}/opens-by-day${getDateRangeParams()}`),
+        authFetch(`/api/v1/signatures/campaigns/${campaignId}/geo-distribution`),
       ]);
 
       const [campaignData, statsData, opensData, geoData] = await Promise.all([
@@ -180,7 +180,7 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
 
   const handleExport = async () => {
     try {
-      const response = await authFetch(`/api/signatures/campaigns/${campaignId}/stats`);
+      const response = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/stats`);
 
       const data = await response.json();
       if (data.success) {

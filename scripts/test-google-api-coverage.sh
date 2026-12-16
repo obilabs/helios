@@ -21,56 +21,56 @@ echo ""
 # Test 1: Users API
 echo "Test 1: List Users (Admin SDK Directory API)"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/admin/directory/v1/users?maxResults=2&domain=obilabs.dev" | head -50
+helios_curl "$HELIOS_API/api/v1/google/admin/directory/v1/users?maxResults=2&domain=obilabs.dev" | head -50
 echo ""
 echo ""
 
 # Test 2: Get Specific User
 echo "Test 2: Get Specific User"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/admin/directory/v1/users/anthony@obilabs.dev" | head -30
+helios_curl "$HELIOS_API/api/v1/google/admin/directory/v1/users/anthony@obilabs.dev" | head -30
 echo ""
 echo ""
 
 # Test 3: List Groups
 echo "Test 3: List Groups"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/admin/directory/v1/groups?domain=obilabs.dev&maxResults=3" | head -30
+helios_curl "$HELIOS_API/api/v1/google/admin/directory/v1/groups?domain=obilabs.dev&maxResults=3" | head -30
 echo ""
 echo ""
 
 # Test 4: List Organizational Units
 echo "Test 4: List Organizational Units"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/admin/directory/v1/customer/my_customer/orgunits?type=all" | head -30
+helios_curl "$HELIOS_API/api/v1/google/admin/directory/v1/customer/my_customer/orgunits?type=all" | head -30
 echo ""
 echo ""
 
 # Test 5: List Group Members
 echo "Test 5: List Group Members (all-staff@obilabs.dev)"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/admin/directory/v1/groups/all-staff@obilabs.dev/members" | head -30
+helios_curl "$HELIOS_API/api/v1/google/admin/directory/v1/groups/all-staff@obilabs.dev/members" | head -30
 echo ""
 echo ""
 
 # Test 6: User Aliases (may not have any)
 echo "Test 6: List User Aliases"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/admin/directory/v1/users/anthony@obilabs.dev/aliases"
+helios_curl "$HELIOS_API/api/v1/google/admin/directory/v1/users/anthony@obilabs.dev/aliases"
 echo ""
 echo ""
 
 # Test 7: Gmail API - Delegates (different API!)
 echo "Test 7: Gmail API - List Delegates (FUTURE-PROOF TEST)"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/gmail/v1/users/anthony@obilabs.dev/settings/delegates"
+helios_curl "$HELIOS_API/api/v1/google/gmail/v1/users/anthony@obilabs.dev/settings/delegates"
 echo ""
 echo ""
 
 # Test 8: Chrome OS Devices
 echo "Test 8: List Chrome OS Devices"
 echo "------------------------------------------------------------"
-helios_curl "$HELIOS_API/api/google/admin/directory/v1/customer/my_customer/devices/chromeos?maxResults=5" | head -30
+helios_curl "$HELIOS_API/api/v1/google/admin/directory/v1/customer/my_customer/devices/chromeos?maxResults=5" | head -30
 echo ""
 echo ""
 

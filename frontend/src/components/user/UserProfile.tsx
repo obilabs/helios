@@ -62,7 +62,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
   const fetchUserData = async () => {
     setIsLoading(true);
     try {
-      const response = await authFetch('/api/user/me');
+      const response = await authFetch('/api/v1/user/me');
 
       if (response.ok) {
         const data = await response.json();
@@ -82,7 +82,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
 
   const fetchSessions = async () => {
     try {
-      const response = await authFetch('/api/user/sessions');
+      const response = await authFetch('/api/v1/user/sessions');
 
       if (response.ok) {
         const data = await response.json();
@@ -99,7 +99,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
     setMessage(null);
 
     try {
-      const response = await authFetch('/api/user/profile', {
+      const response = await authFetch('/api/v1/user/profile', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json'
@@ -140,7 +140,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
     setMessage(null);
 
     try {
-      const response = await authFetch('/api/user/password', {
+      const response = await authFetch('/api/v1/user/password', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -175,7 +175,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
     setMessage(null);
 
     try {
-      const response = await authFetch('/api/user/2fa/setup', {
+      const response = await authFetch('/api/v1/user/2fa/setup', {
         method: 'POST'
       });
 
@@ -203,7 +203,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
     setMessage(null);
 
     try {
-      const response = await authFetch('/api/user/2fa/verify', {
+      const response = await authFetch('/api/v1/user/2fa/verify', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -244,7 +244,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
     setMessage(null);
 
     try {
-      const response = await authFetch('/api/user/2fa/disable', {
+      const response = await authFetch('/api/v1/user/2fa/disable', {
         method: 'POST'
       });
 
@@ -263,7 +263,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
 
   const handleTerminateSession = async (sessionId: string) => {
     try {
-      const response = await authFetch(`/api/user/sessions/${sessionId}`, {
+      const response = await authFetch(`/api/v1/user/sessions/${sessionId}`, {
         method: 'DELETE'
       });
 

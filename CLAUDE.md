@@ -463,26 +463,28 @@ Helios has typed API key infrastructure that derived projects should replicate:
 
 ## 📝 API Conventions
 
-### Endpoints
+### Paths
+Every API route is under `/api/v1` (one mount, `mountApi()` in
+`backend/src/api-mount.ts`). Only these sit outside it, and
+`backend/src/__tests__/route-location.test.ts` and `api-mount.test.ts` fail on anything else:
 ```
-POST   /api/setup/organization       - Initial setup
-POST   /api/auth/sign-in/email      - Sign in (session cookie)
-GET    /api/organization/dashboard  - Dashboard data
-GET    /api/modules                 - List modules
-POST   /api/modules/google/enable   - Enable Google Workspace
-POST   /api/modules/google/sync     - Manual sync
-GET    /api/users                   - Organization users
+/api/auth/*   - the sign-in library (better-auth), e.g. POST /api/auth/sign-in/email
+/api/t/*      - the email tracking pixel (URLs live in sent mail)
+/a/*          - the signature asset proxy (URLs live in sent mail)
 ```
+Examples: `POST /api/v1/organization/setup`, `GET /api/v1/modules`,
+`GET /api/v1/organization/users`, the Google proxy at `/api/v1/google/*`.
 
 ### Response Format
-```json
-{
-  "success": true,
-  "data": { ... },
-  "message": "Optional message",
-  "error": null
-}
+The `@obilabs/core` shapes, sent through `backend/src/lib/api-reply.ts`:
 ```
+success  { "data": ... }                                  ok(), created()
+list     { "data": [...], "next_cursor": "..." | null }   readListQuery() + listReply()
+error    { "error": { "code": "snake_case", "message": "...", "details"?: ... } }
+```
+Routes are being moved onto these; until a route moves it still answers
+`{ "success": true, "data": ... }`. In the front end, `api()` in
+`frontend/src/config/api.ts` reads both and returns `data`.
 
 ## 🚫 CRITICAL RULES
 

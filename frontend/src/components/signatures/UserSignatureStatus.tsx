@@ -103,7 +103,7 @@ const UserSignatureStatus: React.FC<UserSignatureStatusProps> = ({
     setError(null);
     try {
       // Fetch effective signature assignment
-      const effectiveRes = await authFetch(`/api/signatures/v2/assignments/user/${userId}/effective`);
+      const effectiveRes = await authFetch(`/api/v1/signatures/v2/assignments/user/${userId}/effective`);
       const effectiveData = await effectiveRes.json();
 
       if (effectiveData.success) {
@@ -111,7 +111,7 @@ const UserSignatureStatus: React.FC<UserSignatureStatusProps> = ({
       }
 
       // Also fetch user signature status from the v1 API
-      const statusRes = await authFetch(`/api/signatures/users/${userId}`);
+      const statusRes = await authFetch(`/api/v1/signatures/users/${userId}`);
       const statusData = await statusRes.json();
 
       if (statusData.success && statusData.data) {

@@ -18,7 +18,7 @@ docker-compose ps
 ### **2. Access Services**
 - **Frontend:** http://localhost:3000
 - **Backend:** http://localhost:3001
-- **Swagger UI:** http://localhost:3001/api/docs
+- **Swagger UI:** http://localhost:3001/api/v1/docs
 
 ### **3. Login**
 - Email: `testproxy@obilabs.dev`
@@ -45,7 +45,7 @@ docker-compose ps
    - [ ] Cancel (don't actually delete yet)
 
 3. **Transparent Proxy** (2 min)
-   - [ ] Open http://localhost:3001/api/docs
+   - [ ] Open http://localhost:3001/api/v1/docs
    - [ ] Find "Google Workspace Proxy" section
    - [ ] Read documentation
    - [ ] Try "Try it out" on any endpoint

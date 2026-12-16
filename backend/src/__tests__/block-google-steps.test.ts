@@ -60,8 +60,8 @@ function app(): Express {
   const a = express();
   a.use(express.json());
   // Stand-in for the Google proxy: same sign-in requirement, records what it is asked.
-  a.all('/api/google/*', fromCookie, (req, res) => {
-    const path = req.path.replace(/^\/api\/google\//, '');
+  a.all('/api/v1/google/*', fromCookie, (req, res) => {
+    const path = req.path.replace(/^\/api\/v1\/google\//, '');
     googleCalls.push({ method: req.method, path, body: req.body, authorization: req.headers.authorization });
     const fail = failing.find((f) => f.method === req.method && path.endsWith(f.endsWith));
     if (fail) return res.status(fail.status).json({ error: 'refused' });

@@ -41,7 +41,7 @@ import { fileURLToPath } from 'url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROUTES_DIR = join(HERE, '..', 'routes');
-const INDEX_TS = join(HERE, '..', 'index.ts');
+const INDEX_TS = join(HERE, '..', 'api-mount.ts');
 
 const ADMIN_GUARD = /\brequirePermission\(/;
 const ROUTER_LEVEL_ADMIN = /^router\.use\(\s*requirePermission\(/m;

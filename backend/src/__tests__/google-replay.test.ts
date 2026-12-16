@@ -127,7 +127,7 @@ describe('sample: replay admin.directory users.list through the proxy', () => {
     useGoogleReplay(fixture);
 
     const res = await request(buildApp())
-      .get('/api/google/admin/directory/v1/users')
+      .get('/api/v1/google/admin/directory/v1/users')
       .query({ domain: 'example.com', maxResults: '100' })
       .expect(200);
 
@@ -171,7 +171,7 @@ describe('sample: replay admin.directory users.list through the proxy', () => {
 
     // GET .../groups has no loaded fixture -> the harness throws -> proxy 500,
     // and critically it never reached the network.
-    const res = await request(buildApp()).get('/api/google/admin/directory/v1/groups');
+    const res = await request(buildApp()).get('/api/v1/google/admin/directory/v1/groups');
     expect(res.status).toBe(500);
   });
 });

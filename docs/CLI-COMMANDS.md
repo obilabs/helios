@@ -204,16 +204,16 @@ Make direct REST API calls to any Helios endpoint.
 
 ```bash
 # GET request
-helios api GET /api/organization/users
+helios api GET /api/v1/organization/users
 
 # POST request
-helios api POST /api/google-workspace/sync-now '{"organizationId":"..."}'
+helios api POST /api/v1/google-workspace/sync-now '{"organizationId":"..."}'
 
 # PATCH request
-helios api PATCH /api/organization/users/123 '{"firstName":"John"}'
+helios api PATCH /api/v1/organization/users/123 '{"firstName":"John"}'
 
 # DELETE request
-helios api DELETE /api/organization/users/123
+helios api DELETE /api/v1/organization/users/123
 ```
 
 ### 5. Transparent Proxy
@@ -222,13 +222,13 @@ Access ANY Google Workspace API directly through Helios proxy (with audit loggin
 
 ```bash
 # Create user via proxy
-helios api POST /api/google/admin/directory/v1/users '{"primaryEmail":"user@company.com","name":{"givenName":"John","familyName":"Doe"},"password":"CHANGE_ME"}'
+helios api POST /api/v1/google/admin/directory/v1/users '{"primaryEmail":"user@company.com","name":{"givenName":"John","familyName":"Doe"},"password":"CHANGE_ME"}'
 
 # List calendar resources
-helios api GET /api/google/admin/directory/v1/customer/my_customer/resources/calendars
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars
 
 # Update group settings
-helios api PATCH /api/google/admin/directory/v1/groups/group@company.com '{"name":"New Group Name"}'
+helios api PATCH /api/v1/google/admin/directory/v1/groups/group@company.com '{"name":"New Group Name"}'
 ```
 
 ## Advanced Features

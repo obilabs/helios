@@ -1,7 +1,7 @@
 /**
  * The API proxies are for administrators.
  *
- * `/api/google/*` and `/api/microsoft/graph/*` act with the organization's
+ * `/api/v1/google/*` and `/api/v1/microsoft/graph/*` act with the organization's
  * delegated authority, so who may call them is one rule
  * (utils/proxy-access.ts), applied by a gate on every proxy route
  * (middleware/proxy-admin-gate.ts):
@@ -103,7 +103,7 @@ jest.unstable_mockModule('axios', () => ({
 }));
 
 const { default: googleProxyRouter } = await import('../middleware/transparent-proxy.js');
-const { default: microsoftProxyRouter } = await import(
+const { default: microsoftProxyRouter, GRAPH_KEY_REFUSED } = await import(
   '../middleware/microsoft-transparent-proxy.js'
 );
 const { isProxyAdminGate } = await import('../middleware/proxy-admin-gate.js');
@@ -234,9 +234,9 @@ describe('the rule: who may use a proxy', () => {
 // 2. Real requests through the Google proxy
 // ---------------------------------------------------------------------------
 
-const USERS = '/api/google/admin/directory/v1/users';
-const GROUPS = '/api/google/admin/directory/v1/groups';
-const VACATION = '/api/google/gmail/v1/users/someone.else@corp.test/settings/vacation';
+const USERS = '/api/v1/google/admin/directory/v1/users';
+const GROUPS = '/api/v1/google/admin/directory/v1/groups';
+const VACATION = '/api/v1/google/gmail/v1/users/someone.else@corp.test/settings/vacation';
 
 type Outcome =
   | 'forwarded'
@@ -329,7 +329,7 @@ describe.each([
     expectStandardRefusal(await request(app).put(`${USERS}/x@corp.test`).send({}));
     expectStandardRefusal(await request(app).patch(`${USERS}/x@corp.test`).send({ suspended: true }));
     expectStandardRefusal(await request(app).delete(`${USERS}/x@corp.test`));
-    expectStandardRefusal(await request(app).post('/api/google/batch/admin/directory_v1').send({}));
+    expectStandardRefusal(await request(app).post('/api/v1/google/batch/admin/directory_v1').send({}));
     expectStandardRefusal(
       await request(app).get(VACATION).set('X-Impersonate-User', 'someone.else@corp.test'),
     );
@@ -409,7 +409,7 @@ describe.each([
   ['off', false],
   ['on', true],
 ] as Array<[string, boolean]>)('Microsoft Graph proxy, relay enforcement %s', (_state, enforcing) => {
-  const GRAPH_USERS = '/api/microsoft/graph/v1.0/users';
+  const GRAPH_USERS = '/api/v1/microsoft/graph/v1.0/users';
 
   beforeEach(() => {
     mockIsEnabled.mockResolvedValue(enforcing);
@@ -417,14 +417,16 @@ describe.each([
 
   // Microsoft 365 is not connected in these cases, so a caller who gets past
   // the gate is told so (400) and nothing is sent to Microsoft.
-  const cases: Array<[string, string | null, KeyPermissions, 'past-gate' | 'refused']> = [
+  // The Graph proxy takes a signed-in session only: every API key is
+  // refused before the administrator gate, whatever it holds.
+  const cases: Array<[string, string | null, KeyPermissions, 'past-gate' | 'refused' | 'key-refused']> = [
     ['session, admin', 'admin', null, 'past-gate'],
     ['session, manager', 'manager', null, 'refused'],
     ['session, user', 'user', null, 'refused'],
-    ['key with admin:full', null, ['admin:full'], 'past-gate'],
-    ['key with a bare "admin", which is not a scope', null, ['admin'], 'refused'],
-    ['key without admin', null, ['admin.directory.users:GET'], 'refused'],
-    ['key issued users:read', null, ['users:read'], 'refused'],
+    ['key with admin:full', null, ['admin:full'], 'key-refused'],
+    ['key with a bare "admin", which is not a scope', null, ['admin'], 'key-refused'],
+    ['key without admin', null, ['admin.directory.users:GET'], 'key-refused'],
+    ['key issued users:read', null, ['users:read'], 'key-refused'],
   ];
 
   it.each(cases)('%s', async (_label, session, key, expected) => {
@@ -433,6 +435,13 @@ describe.each([
     if (expected === 'past-gate') {
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/Microsoft 365 not configured/);
+      return;
+    }
+    if (expected === 'key-refused') {
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: { code: 'forbidden', message: GRAPH_KEY_REFUSED } });
+      expect(auditOutcome()).toMatchObject({ status: 'failure', statusCode: 403, error: `access-denied: ${GRAPH_KEY_REFUSED}` });
+      expect(upstreamCalls()).toBe(0);
       return;
     }
     expectStandardRefusal(res);

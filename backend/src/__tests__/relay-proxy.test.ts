@@ -165,7 +165,7 @@ describe('feature flag OFF — behavior identical to the legacy proxy', () => {
   });
 
   it('forwards a GET to Google and mints only the scope that path needs', async () => {
-    const res = await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(200);
+    const res = await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(200);
     expect(res.body).toEqual({ ok: true });
     expect(mockAxiosPost).toHaveBeenCalledTimes(1); // token exchange happened
     expect(mockAxiosForward).toHaveBeenCalledTimes(1); // forward happened
@@ -178,7 +178,7 @@ describe('feature flag OFF — behavior identical to the legacy proxy', () => {
 
   it('even a DELETE with zero configured rules passes through (no enforcement)', async () => {
     await request(buildApp())
-      .delete('/api/google/admin/directory/v1/users/x%40e.com')
+      .delete('/api/v1/google/admin/directory/v1/users/x%40e.com')
       .expect(200);
     expect(mockAxiosForward).toHaveBeenCalledTimes(1);
     expect(lastMintedScope()).toBe(FLAG_OFF_USERS_WRITE);
@@ -192,7 +192,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
 
   it('default-deny: no rules => 403, no token exchange, no forward', async () => {
     primeDb({ config: { relay_enabled: true, writes_enabled: false }, rules: [] });
-    const res = await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(403);
+    const res = await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(403);
     expect(res.body.success).toBe(false);
     expect(res.body.reason).toBe('default-deny');
     expect(mockAxiosPost).not.toHaveBeenCalled();
@@ -202,7 +202,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
 
   it('org never opted in (no relay_config row) => 403 relay-disabled', async () => {
     primeDb({ config: null, rules: [] });
-    const res = await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(403);
+    const res = await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(403);
     expect(res.body.reason).toBe('relay-disabled');
     expect(mockAxiosForward).not.toHaveBeenCalled();
   });
@@ -213,7 +213,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
       rules: [{ id: 'a1', effect: 'allow', match_pattern: 'admin.directory.users:*' }],
     });
     const res = await request(buildApp())
-      .delete('/api/google/admin/directory/v1/users/x%40e.com')
+      .delete('/api/v1/google/admin/directory/v1/users/x%40e.com')
       .expect(403);
     expect(res.body.reason).toBe('delete-requires-explicit-rule');
     expect(mockAxiosForward).not.toHaveBeenCalled();
@@ -221,7 +221,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
 
   it('records the denial to the audit trail', async () => {
     primeDb({ config: { relay_enabled: true, writes_enabled: false }, rules: [] });
-    await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(403);
+    await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(403);
     const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
     expect(outcomeRow).toBeDefined();
     const metadata: Record<string, any> = { ...(outcomeRow!.after ?? {}), error: outcomeRow!.context.error };
@@ -244,7 +244,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
       `--${B}\r\nContent-Type: application/http\r\n\r\nDELETE /admin/directory/v1/users/b@e.com HTTP/1.1\r\n` +
       `--${B}--`;
     const res = await request(buildApp())
-      .post('/api/google/batch/admin/directory_v1')
+      .post('/api/v1/google/batch/admin/directory_v1')
       .set('Content-Type', `multipart/mixed; boundary=${B}`)
       .send(body)
       .expect(403);
@@ -258,7 +258,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
       rules: [{ id: 'a1', effect: 'allow', match_pattern: '*' }],
     });
     const res = await request(buildApp())
-      .post('/api/google/batch/admin/directory_v1')
+      .post('/api/v1/google/batch/admin/directory_v1')
       .set('Content-Type', 'multipart/mixed; boundary=whatever')
       .send('garbage that is not multipart')
       .expect(403);
@@ -277,7 +277,7 @@ describe('feature flag ON — a valid allow forwards with minimal scopes', () =>
       config: { relay_enabled: true, writes_enabled: false },
       rules: [{ id: 'a1', effect: 'allow', match_pattern: 'admin.directory.users:GET' }],
     });
-    const res = await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(200);
+    const res = await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(200);
     expect(res.body).toEqual({ ok: true });
     expect(mockAxiosForward).toHaveBeenCalledTimes(1);
     expect(lastMintedScope()).toBe(READONLY_USER_SCOPE);
@@ -291,7 +291,7 @@ describe('feature flag ON — a valid allow forwards with minimal scopes', () =>
       config: { relay_enabled: true, writes_enabled: false },
       rules: [{ id: 'a1', effect: 'allow', match_pattern: 'admin.directory.users:GET' }],
     });
-    await request(buildApp()).get('/api/google/admin/directory/v1/users').expect(200);
+    await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(200);
     const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
     expect(outcomeRow).toBeDefined();
     const metadata: Record<string, any> = { ...(outcomeRow!.after ?? {}), error: outcomeRow!.context.error };
@@ -320,9 +320,9 @@ describe('feature flag ON — the org unit and domain presets pass their request
     });
   });
 
-  it('GET /api/google/admin/directory/v1/customer/my_customer/orgunits is forwarded', async () => {
+  it('GET /api/v1/google/admin/directory/v1/customer/my_customer/orgunits is forwarded', async () => {
     const res = await request(buildApp())
-      .get('/api/google/admin/directory/v1/customer/my_customer/orgunits')
+      .get('/api/v1/google/admin/directory/v1/customer/my_customer/orgunits')
       .expect(200);
     expect(res.body).toEqual({ ok: true });
     expect(mockAxiosForward).toHaveBeenCalledTimes(1);
@@ -332,9 +332,9 @@ describe('feature flag ON — the org unit and domain presets pass their request
     expect(lastMintedScope()).toBe(ORGUNIT_READ);
   });
 
-  it('GET /api/google/admin/directory/v1/customer/my_customer/domains is forwarded', async () => {
+  it('GET /api/v1/google/admin/directory/v1/customer/my_customer/domains is forwarded', async () => {
     const res = await request(buildApp())
-      .get('/api/google/admin/directory/v1/customer/my_customer/domains')
+      .get('/api/v1/google/admin/directory/v1/customer/my_customer/domains')
       .expect(200);
     expect(res.body).toEqual({ ok: true });
     expect(mockAxiosForward.mock.calls[0][0].url).toBe(
@@ -345,7 +345,7 @@ describe('feature flag ON — the org unit and domain presets pass their request
 
   it('records the resource and the matched rule on the audit row', async () => {
     await request(buildApp())
-      .get('/api/google/admin/directory/v1/customer/my_customer/orgunits')
+      .get('/api/v1/google/admin/directory/v1/customer/my_customer/orgunits')
       .expect(200);
     const [outcomeRow] = auditWritesFor(mockQuery.mock.calls, 'google_api.get');
     expect(outcomeRow).toBeDefined();
@@ -359,7 +359,7 @@ describe('feature flag ON — the org unit and domain presets pass their request
 
   it('an unknown path under customer/<id>/ is still refused and never forwarded', async () => {
     const res = await request(buildApp())
-      .get('/api/google/admin/directory/v1/customer/my_customer/flooberize')
+      .get('/api/v1/google/admin/directory/v1/customer/my_customer/flooberize')
       .expect(403);
     expect(res.body.reason).toBe('default-deny');
     expect(mockAxiosForward).not.toHaveBeenCalled();
@@ -368,7 +368,7 @@ describe('feature flag ON — the org unit and domain presets pass their request
 
   it('users and groups are not opened by the org unit and domain rules', async () => {
     for (const path of ['users', 'groups', 'customer/my_customer/schemas', 'customer/my_customer/roles']) {
-      const res = await request(buildApp()).get(`/api/google/admin/directory/v1/${path}`).expect(403);
+      const res = await request(buildApp()).get(`/api/v1/google/admin/directory/v1/${path}`).expect(403);
       expect(res.body.reason).toBe('default-deny');
     }
     expect(mockAxiosForward).not.toHaveBeenCalled();

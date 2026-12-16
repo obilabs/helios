@@ -7,9 +7,10 @@
  * When VITE_API_URL is empty/undefined, uses relative URLs (same origin via nginx).
  * When VITE_API_URL is set, uses that URL (for direct development access).
  *
- * API Versioning:
- * - All API routes use /api/v1/ prefix (recommended)
- * - Unversioned /api/ routes still work for backwards compatibility
+ * Every API route is under /api/v1. Only the sign-in library (/api/auth) and
+ * the tracking pixel (/api/t) sit outside it.
+ *
+ * `api()` below fetches a path under /api/v1 and returns the reply's `data`.
  */
 
 // API Version - update when new API version is released
@@ -48,17 +49,6 @@ export function apiPath(path: string): string {
   return `${API_BASE_URL}/api/${API_VERSION}${normalizedPath}`;
 }
 
-/**
- * Build an API path without version prefix (for special routes like tracking pixels)
- *
- * @param path - The API path (e.g., '/t/pixel.gif')
- * @returns Full URL path without version prefix
- */
-export function apiPathUnversioned(path: string): string {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return `${API_BASE_URL}/api${normalizedPath}`;
-}
-
 /** The path the backend serves Socket.IO on (backend: websocket/bulk-operations.gateway.ts). */
 export const SOCKET_PATH = '/socket.io/';
 
@@ -79,19 +69,6 @@ export function socketOrigin(apiBaseUrl: string = API_BASE_URL): string | undefi
     return undefined;
   }
 }
-
-/**
- * Build a fetch URL for relative paths
- * This is the main function to use for all API calls
- *
- * @param path - The API path without /api prefix (e.g., '/users', '/auth/login')
- * @returns URL string to use with fetch()
- *
- * @example
- * fetch(api('/users'))           // fetches /api/v1/users
- * fetch(api('/auth/login'))      // fetches /api/v1/auth/login
- */
-export const api = apiPath;
 
 /** Event the app listens for to open Change Password when the API requires it (D-084). */
 export const PASSWORD_CHANGE_EVENT = 'helios:password-change-required';
@@ -114,16 +91,16 @@ function signalChangeRequired(status: number, headers: Headers): void {
  *
  * Sends the httpOnly session cookie (the one way to sign in).
  *
- * @param url - The URL to fetch (can use api() helper)
+ * @param url - The URL to fetch (can use apiPath())
  * @param options - Standard fetch options
  * @returns Promise<Response>
  *
  * @example
  * // Simple GET request
- * const response = await authFetch(api('/users'));
+ * const response = await authFetch(apiPath('/users'));
  *
  * // POST with JSON body
- * const response = await authFetch(api('/users'), {
+ * const response = await authFetch(apiPath('/users'), {
  *   method: 'POST',
  *   headers: { 'Content-Type': 'application/json' },
  *   body: JSON.stringify({ name: 'John' })
@@ -149,7 +126,7 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
  * @returns Promise with parsed JSON data
  *
  * @example
- * const { success, data } = await authFetchJson(api('/users'));
+ * const { success, data } = await authFetchJson(apiPath('/users'));
  */
 export async function authFetchJson<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const { headers = {}, ...restOptions } = options;
@@ -165,4 +142,119 @@ export async function authFetchJson<T = any>(url: string, options: RequestInit =
   signalChangeRequired(response.status, response.headers);
 
   return response.json();
+}
+
+// ---------------------------------------------------------------------------
+// api(): the reply shapes of @obilabs/core (backend lib/api-reply.ts)
+//
+//   const people = await api<Person[]>('/api/v1/organization/users')
+//   await api('/api/v1/organization/settings', { method: 'PUT', json: { name } })
+//
+// `api` returns `data`; an error reply throws ApiError with the error's
+// `code`, `message` and `details`. `apiPage` returns one page of a list with
+// its `next_cursor`; `apiAll` follows `next_cursor` to the end.
+//
+// Routes are moving onto these shapes. Until a route has moved it answers
+// `{ success, data }` or `{ success: false, error: '...' }`, which `api` reads
+// the same way.
+// ---------------------------------------------------------------------------
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface ApiInit extends Omit<RequestInit, 'body'> {
+  /** Sent as the JSON body. */
+  json?: unknown;
+  body?: BodyInit | null;
+}
+
+/** The message of an error reply, whichever shape it has, or `fallback`. */
+export function errorMessage(body: unknown, fallback: string): string {
+  const error = (body as { error?: unknown } | null)?.error;
+  if (typeof error === 'string' && error) return error;
+  const message = (error as { message?: unknown } | undefined)?.message;
+  if (typeof message === 'string' && message) return message;
+  const top = (body as { message?: unknown } | null)?.message;
+  return typeof top === 'string' && top ? top : fallback;
+}
+
+/** The message to show for anything `api` threw. */
+export function messageOf(err: unknown, fallback = 'Something went wrong.'): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+function apiUrl(path: string): string {
+  if (!/^\/api\/v1(\/|\?|$)/.test(path)) {
+    throw new Error(`api() takes a path under /api/v1, not ${path}`);
+  }
+  return `${API_BASE_URL}${path}`;
+}
+
+async function send(path: string, init: ApiInit = {}): Promise<unknown> {
+  const { json, headers, ...rest } = init;
+  const response = await fetch(apiUrl(path), {
+    ...rest,
+    credentials: 'include',
+    headers: json === undefined ? headers : { 'Content-Type': 'application/json', ...(headers as Record<string, string> | undefined) },
+    body: json === undefined ? rest.body : JSON.stringify(json),
+  });
+  signalChangeRequired(response.status, response.headers);
+  if (response.status === 204) return undefined;
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    // Not JSON: reported below.
+  }
+  const legacyRefusal = (body as { success?: unknown } | null)?.success === false;
+  if (!response.ok || legacyRefusal) {
+    const error = (body as { error?: unknown } | null)?.error;
+    const shaped = typeof error === 'object' && error !== null ? (error as { code?: unknown; details?: unknown }) : null;
+    const code = shaped && typeof shaped.code === 'string' ? shaped.code : `http_${response.status}`;
+    throw new ApiError(response.status, code, errorMessage(body, `Request failed (${response.status}).`), shaped?.details);
+  }
+  if (body === null || typeof body !== 'object' || !('data' in body)) {
+    throw new ApiError(response.status, 'bad_reply', 'The server sent a reply this page cannot read.');
+  }
+  return body;
+}
+
+/** `data` of a `{ data }` reply. A 204 gives undefined. */
+export async function api<T = unknown>(path: string, init?: ApiInit): Promise<T> {
+  const body = await send(path, init);
+  return (body as { data: T } | undefined)?.data as T;
+}
+
+/** One page of a list reply. */
+export async function apiPage<T = unknown>(path: string, init?: ApiInit): Promise<{ data: T[]; next_cursor: string | null }> {
+  const body = (await send(path, init)) as { data: T[]; next_cursor?: string | null } | undefined;
+  if (!body || !Array.isArray(body.data)) {
+    throw new ApiError(200, 'bad_reply', 'The server sent a reply this page cannot read.');
+  }
+  return { data: body.data, next_cursor: body.next_cursor ?? null };
+}
+
+/** Every row of a list, following `next_cursor`. Stops after `maxPages`. */
+export async function apiAll<T = unknown>(path: string, init?: ApiInit, maxPages = 1000): Promise<T[]> {
+  const rows: T[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const url: string = cursor ? `${path}${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : path;
+    const result: { data: T[]; next_cursor: string | null } = await apiPage<T>(url, init);
+    rows.push(...result.data);
+    cursor = result.next_cursor;
+    if (!cursor) return rows;
+  }
+  throw new ApiError(200, 'too_many_pages', `More than ${maxPages} pages at ${path}.`);
 }

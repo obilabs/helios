@@ -70,7 +70,7 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
     const fetchUsers = async () => {
       setLoading(true);
       try {
-        const response = await authFetch(`/api/users?organization_id=${organizationId}`);
+        const response = await authFetch(`/api/v1/users?organization_id=${organizationId}`);
 
         if (response.ok) {
           const data = await response.json();

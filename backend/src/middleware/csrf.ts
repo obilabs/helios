@@ -40,15 +40,21 @@ export const CSRF_HEADER = 'X-CSRF-Token';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Machine-to-machine routers: bearer / API-key authentication only. */
-const MACHINE_ROUTE_PREFIXES = ['/api/v1/mtp/', '/api/mtp/', '/api/v1/training/v1/', '/api/training/v1/'];
+const MACHINE_ROUTE_PREFIXES = ['/api/v1/mtp/', '/api/v1/training/v1/'];
 
 function isMachineRoute(path: string): boolean {
   return MACHINE_ROUTE_PREFIXES.some((prefix) => path.startsWith(prefix) || `${path}/` === prefix);
 }
 
 
+/**
+ * An API key request under /api/v1, where the key middleware runs (and
+ * refuses a key sent with a session cookie). Elsewhere the header buys
+ * nothing: /api/auth and the rest are checked as usual. Matched without
+ * regard to case, as Express routes.
+ */
 function hasApiKey(req: Request): boolean {
-  return Boolean(req.headers['x-api-key']);
+  return Boolean(req.headers['x-api-key']) && /^\/api\/v1\//i.test(req.path);
 }
 
 /** Constant-time comparison of the cookie token and the header token. */

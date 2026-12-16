@@ -74,21 +74,37 @@ export function resetUnauthenticatedCap(): void {
 
 // Routes that should NOT be logged (health checks, static assets, etc.)
 const EXCLUDED_ROUTES = [
-  '/api/health',
   '/api/v1/health',
   '/favicon.ico',
   '/api/v1/ai/suggestions', // Don't log AI suggestions (too noisy)
 ];
 
-// Routes that should have their request body excluded from logs (sensitive data)
-const SENSITIVE_BODY_ROUTES = [
+/**
+ * Requests whose body is never stored (passwords, keys, provider credentials):
+ * the row says '[SENSITIVE]'. Prefixes of real routes, matched without regard
+ * to case as Express routes; __tests__/api-mount.test.ts checks each is served.
+ */
+export const SENSITIVE_BODY_ROUTES = [
   '/api/v1/auth/setup-password',
   '/api/v1/organization/setup',
-  '/api/v1/users', // User creation includes passwords
-  '/api/v1/modules/google-workspace/credentials',
-  '/api/v1/api-keys',
-  '/settings/email', // Email provider credentials (both /api and /api/v1)
+  '/api/v1/organization/api-keys',
+  '/api/v1/modules/google-workspace/', // test, configure: the service account file
+  '/api/v1/google-workspace/setup',
+  '/api/v1/google-workspace/test-credentials',
+  '/api/v1/microsoft/connect', // client secret
+  '/api/v1/microsoft/test',
+  '/api/v1/settings/email', // email provider credentials
 ];
+
+/** The request body as the audit row stores it. */
+export function auditedRequestBody(path: string, body: unknown): unknown {
+  const lower = path.toLowerCase();
+  if (SENSITIVE_BODY_ROUTES.some((route) => lower.startsWith(route))) return '[SENSITIVE]';
+  if (PERSON_BODY_ROUTES.some((route) => lower.includes(route))) {
+    return body && typeof body === 'object' && !Array.isArray(body) ? { fields: Object.keys(body) } : undefined;
+  }
+  return redactSensitiveData(body);
+}
 
 
 
@@ -249,12 +265,7 @@ export async function auditMiddleware(req: Request, res: Response, next: NextFun
   // derivation belongs there (auditActorOf in the 'finish' handler).
 
   // Prepare request metadata
-  const isSensitiveRoute = SENSITIVE_BODY_ROUTES.some(route => path.includes(route));
-  const isPersonRoute = PERSON_BODY_ROUTES.some(route => path.includes(route));
-  const requestBody = isSensitiveRoute ? '[SENSITIVE]'
-    : isPersonRoute ? (req.body && typeof req.body === 'object' && !Array.isArray(req.body)
-      ? { fields: Object.keys(req.body) } : undefined)
-    : redactSensitiveData(req.body);
+  const requestBody = auditedRequestBody(path, req.body);
 
   // The target is the last id in the path.
   const targetId = pathTargetId(path);

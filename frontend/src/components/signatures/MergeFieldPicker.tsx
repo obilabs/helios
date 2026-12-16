@@ -37,7 +37,7 @@ const MergeFieldPicker: React.FC<MergeFieldPickerProps> = ({ onSelect, className
 
   const fetchMergeFields = async () => {
     try {
-      const response = await authFetch('/api/signatures/merge-fields/list');
+      const response = await authFetch('/api/v1/signatures/merge-fields/list');
       const data = await response.json();
       if (data.success) {
         setMergeFields(data.data);

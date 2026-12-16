@@ -115,7 +115,7 @@ const Signatures: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/signatures/templates');
+      const response = await authFetch('/api/v1/signatures/templates');
       const data = await response.json();
       if (data.success) {
         setTemplates(data.data || []);
@@ -134,7 +134,7 @@ const Signatures: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/signatures/campaigns?include_details=true');
+      const response = await authFetch('/api/v1/signatures/campaigns?include_details=true');
       const data = await response.json();
       if (data.success) {
         setCampaigns((data.data || []).map(toCampaignView));
@@ -202,8 +202,8 @@ const Signatures: React.FC = () => {
 
     try {
       const url = selectedTemplate
-        ? `/api/signatures/templates/${selectedTemplate.id}`
-        : '/api/signatures/templates';
+        ? `/api/v1/signatures/templates/${selectedTemplate.id}`
+        : '/api/v1/signatures/templates';
       const method = selectedTemplate ? 'PUT' : 'POST';
 
       const response = await authFetch(url, {
@@ -238,7 +238,7 @@ const Signatures: React.FC = () => {
     if (!templateToDelete) return;
 
     try {
-      const response = await authFetch(`/api/signatures/templates/${templateToDelete}`, {
+      const response = await authFetch(`/api/v1/signatures/templates/${templateToDelete}`, {
         method: 'DELETE',
       });
       const data = await response.json();
@@ -270,7 +270,7 @@ const Signatures: React.FC = () => {
 
   const handleSetDefault = async (templateId: string) => {
     try {
-      const response = await authFetch(`/api/signatures/templates/${templateId}`, {
+      const response = await authFetch(`/api/v1/signatures/templates/${templateId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -292,7 +292,7 @@ const Signatures: React.FC = () => {
   const runCampaignAction = async (campaignId: string, action: 'launch' | 'pause' | 'resume' | 'cancel') => {
     const failed = `Could not ${action} the campaign`;
     try {
-      const response = await authFetch(`/api/signatures/campaigns/${campaignId}/${action}`, { method: 'POST' });
+      const response = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/${action}`, { method: 'POST' });
       const data = await response.json();
       if (data.success) {
         showSuccess(typeof data.message === 'string' && data.message ? data.message : 'Campaign updated');
@@ -315,7 +315,7 @@ const Signatures: React.FC = () => {
       return;
     }
     try {
-      const response = await authFetch(`/api/signatures/campaigns/${campaign.id}`, { method: 'DELETE' });
+      const response = await authFetch(`/api/v1/signatures/campaigns/${campaign.id}`, { method: 'DELETE' });
       const data = await response.json();
       if (data.success) {
         showSuccess('Campaign deleted');
@@ -333,7 +333,7 @@ const Signatures: React.FC = () => {
     try {
       // The sync router has no POST '/'; the header button 404'd until
       // 2026-09-08. Same endpoint as the Overview "Deploy Pending" action.
-      const response = await authFetch('/api/signatures/sync/deploy', {
+      const response = await authFetch('/api/v1/signatures/sync/deploy', {
         method: 'POST',
       });
       const data = await response.json();

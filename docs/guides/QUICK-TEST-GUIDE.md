@@ -23,7 +23,7 @@ $TOKEN = "PASTE_YOUR_TOKEN_HERE"
 
 # Test 1: List users via proxy
 $Headers = @{ Authorization = "Bearer $TOKEN" }
-Invoke-RestMethod -Uri "http://localhost:3001/api/google/admin/directory/v1/users?maxResults=5" -Headers $Headers
+Invoke-RestMethod -Uri "http://localhost:3001/api/v1/google/admin/directory/v1/users?maxResults=5" -Headers $Headers
 
 # If that works, you'll see Google Workspace users!
 ```
@@ -43,7 +43,7 @@ Invoke-RestMethod -Uri "http://localhost:3001/api/google/admin/directory/v1/user
 ## ✅ What Success Looks Like
 
 ```powershell
-PS> Invoke-RestMethod -Uri "http://localhost:3001/api/google/admin/directory/v1/users?maxResults=5" -Headers $Headers
+PS> Invoke-RestMethod -Uri "http://localhost:3001/api/v1/google/admin/directory/v1/users?maxResults=5" -Headers $Headers
 
 kind  : admin#directory#users
 users : {@{id=123456789; primaryEmail=mike@obilabs.dev; name=...}, ...}
@@ -55,7 +55,7 @@ users : {@{id=123456789; primaryEmail=mike@obilabs.dev; name=...}, ...}
 
 After testing, can you answer:
 
-1. **Did Swagger UI load at http://localhost:3001/api/docs?**
+1. **Did Swagger UI load at http://localhost:3001/api/v1/docs?**
    - YES → ✅ OpenAPI working
    - NO → Need to debug
 

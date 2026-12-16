@@ -18,7 +18,7 @@ function fakeGoogle(overrides: Partial<Record<string, () => unknown>> = {}) {
       if (answer) return answer();
       return { id: IDS[user[1]], primaryEmail: decodeURIComponent(user[1]) };
     }
-    if (req.method === 'POST' && req.path === '/api/google/admin/datatransfer/v1/transfers') {
+    if (req.method === 'POST' && req.path === '/api/v1/google/admin/datatransfer/v1/transfers') {
       return { id: 'T-1', overallTransferStatusCode: 'inProgress' };
     }
     throw new Error(`unexpected request ${req.method} ${req.path}`);
@@ -52,9 +52,9 @@ describe('startDataTransfer (gw transfer drive / calendar / all)', () => {
     const run = fakeGoogle();
     await startDataTransfer(run, { fromEmail: FROM, toEmail: TO, applicationIds: [DATA_TRANSFER_APPLICATION_IDS.calendar] });
     expect(run.mock.calls.map((c) => `${c[0].method} ${c[0].path}`)).toEqual([
-      `GET /api/google/admin/directory/v1/users/${encodeURIComponent(FROM)}?fields=id%2CprimaryEmail`,
-      `GET /api/google/admin/directory/v1/users/${encodeURIComponent(TO)}?fields=id%2CprimaryEmail`,
-      'POST /api/google/admin/datatransfer/v1/transfers',
+      `GET /api/v1/google/admin/directory/v1/users/${encodeURIComponent(FROM)}?fields=id%2CprimaryEmail`,
+      `GET /api/v1/google/admin/directory/v1/users/${encodeURIComponent(TO)}?fields=id%2CprimaryEmail`,
+      'POST /api/v1/google/admin/datatransfer/v1/transfers',
     ]);
     // Admin context throughout: nothing here acts as either person.
     for (const [req] of run.mock.calls) expect(req.impersonate).toBeUndefined();
@@ -82,7 +82,7 @@ describe('startDataTransfer (gw transfer drive / calendar / all)', () => {
 });
 
 describe('startFullDataTransfer (gw transfer all)', () => {
-  const APPS_PATH = '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100';
+  const APPS_PATH = '/api/v1/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100';
 
   /** Google's applications.list answer for a tenant: Drive and Calendar, over two pages. */
   function withApplications(pages: Record<string, unknown>) {

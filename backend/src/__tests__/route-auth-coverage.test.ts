@@ -140,7 +140,7 @@ function findUnguardedRoutes(source: string): { line: number; snippet: string }[
 const routeFiles = readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.routes.ts'));
 
 /**
- * The API proxies (`/api/google/*`, `/api/microsoft/graph/*`) register their
+ * The API proxies (`/api/v1/google/*`, `/api/v1/microsoft/graph/*`) register their
  * routes from middleware/, not routes/, so the analysis above never sees them.
  * They act with the organization's delegated authority and are for
  * administrators: every route they register must carry the administrator gate
@@ -148,7 +148,7 @@ const routeFiles = readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.routes.ts'
  * thing against the routers as Express builds them, and the behaviour.
  */
 const MIDDLEWARE_DIR = join(HERE, '..', 'middleware');
-const INDEX_TS = join(HERE, '..', 'index.ts');
+const INDEX_TS = join(HERE, '..', 'api-mount.ts');
 const MIDDLEWARE_ROUTE_DEF = /^\s*\w+\.(all|get|post|put|patch|delete|use)\(\s*['"`]\//;
 const PROXY_ADMIN_GATE = /\brequireAdministrator\b/;
 const PROXY_ADMIN_GATE_DEFINITION = /const requireAdministrator = requireProxyAdmin\(/;

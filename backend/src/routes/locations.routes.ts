@@ -257,7 +257,7 @@ router.get('/tree', requirePermission('locations:read'), async (req: Request, re
 });
 
 /**
- * GET /api/locations/:id
+ * GET /api/v1/locations/:id
  * Get a specific location
  */
 router.get('/:id', requirePermission('locations:read'), async (req: Request, res: Response) => {
@@ -480,7 +480,7 @@ ${LOCATION_FIELDS},
 );
 
 /**
- * PUT /api/locations/:id
+ * PUT /api/v1/locations/:id
  * Update a location
  */
 router.put('/:id', requirePermission('locations:write'), [
@@ -630,7 +630,7 @@ ${LOCATION_FIELDS},
 );
 
 /**
- * DELETE /api/locations/:id
+ * DELETE /api/v1/locations/:id
  * Delete a location (only if no users assigned)
  */
 router.delete('/:id', requirePermission('locations:delete'), async (req: Request, res: Response) => {
@@ -709,7 +709,7 @@ router.delete('/:id', requirePermission('locations:delete'), async (req: Request
 });
 
 /**
- * GET /api/locations/:id/users
+ * GET /api/v1/locations/:id/users
  * Get users assigned to a location
  */
 router.get('/:id/users', requirePermission(['locations:read', 'people:read']), async (req: Request, res: Response) => {

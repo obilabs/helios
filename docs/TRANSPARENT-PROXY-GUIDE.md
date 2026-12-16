@@ -14,18 +14,18 @@ Direct access to ANY Google Workspace API through Helios proxy.
 - ✅ Access to ALL Google APIs (not just what Helios wraps)
 - ✅ Future-proof (new Google APIs work immediately)
 
-**Path Pattern:** `/api/google/<google-api-path>`
+**Path Pattern:** `/api/v1/google/<google-api-path>`
 
 **Example:**
 ```bash
 # Call Google Admin Directory API directly
-helios api POST /api/google/admin/directory/v1/users '{"primaryEmail":"user@company.com","name":{"givenName":"John","familyName":"Doe"},"password":"CHANGE_ME"}'
+helios api POST /api/v1/google/admin/directory/v1/users '{"primaryEmail":"user@company.com","name":{"givenName":"John","familyName":"Doe"},"password":"CHANGE_ME"}'
 
 # Get user details
-helios api GET /api/google/admin/directory/v1/users/user@company.com
+helios api GET /api/v1/google/admin/directory/v1/users/user@company.com
 
 # Update group
-helios api PATCH /api/google/admin/directory/v1/groups/group@company.com '{"name":"New Group Name"}'
+helios api PATCH /api/v1/google/admin/directory/v1/groups/group@company.com '{"name":"New Group Name"}'
 ```
 
 ### 2. **Helios Helper Endpoints** (Convenience)
@@ -36,7 +36,7 @@ Pre-built endpoints for common operations.
 - ✅ Validation and error handling
 - ✅ Cached data (faster for list operations)
 
-**Path Pattern:** `/api/google-workspace/<resource>`
+**Path Pattern:** `/api/v1/google-workspace/<resource>`
 
 **Example:**
 ```bash
@@ -47,7 +47,7 @@ helios gw users list
 helios gw sync users
 
 # Get organization stats
-helios api GET /api/google-workspace/organization-stats/{organizationId}
+helios api GET /api/v1/google-workspace/organization-stats/{organizationId}
 ```
 
 ---
@@ -74,13 +74,13 @@ helios api GET /api/google-workspace/organization-stats/{organizationId}
 
 ```bash
 # List all users (direct from Google)
-helios api GET /api/google/admin/directory/v1/users?customer=my_customer&maxResults=500
+helios api GET /api/v1/google/admin/directory/v1/users?customer=my_customer&maxResults=500
 
 # Get specific user
-helios api GET /api/google/admin/directory/v1/users/john.doe@company.com
+helios api GET /api/v1/google/admin/directory/v1/users/john.doe@company.com
 
 # Create user
-helios api POST /api/google/admin/directory/v1/users '{
+helios api POST /api/v1/google/admin/directory/v1/users '{
   "primaryEmail": "john.doe@company.com",
   "name": {
     "givenName": "John",
@@ -92,107 +92,107 @@ helios api POST /api/google/admin/directory/v1/users '{
 }'
 
 # Update user
-helios api PATCH /api/google/admin/directory/v1/users/john.doe@company.com '{
+helios api PATCH /api/v1/google/admin/directory/v1/users/john.doe@company.com '{
   "name": {
     "givenName": "Jonathan"
   }
 }'
 
 # Suspend user
-helios api PATCH /api/google/admin/directory/v1/users/john.doe@company.com '{
+helios api PATCH /api/v1/google/admin/directory/v1/users/john.doe@company.com '{
   "suspended": true
 }'
 
 # Delete user
-helios api DELETE /api/google/admin/directory/v1/users/john.doe@company.com
+helios api DELETE /api/v1/google/admin/directory/v1/users/john.doe@company.com
 ```
 
 ### Group Management
 
 ```bash
 # List all groups
-helios api GET /api/google/admin/directory/v1/groups?customer=my_customer
+helios api GET /api/v1/google/admin/directory/v1/groups?customer=my_customer
 
 # Get group details
-helios api GET /api/google/admin/directory/v1/groups/sales@company.com
+helios api GET /api/v1/google/admin/directory/v1/groups/sales@company.com
 
 # Create group
-helios api POST /api/google/admin/directory/v1/groups '{
+helios api POST /api/v1/google/admin/directory/v1/groups '{
   "email": "sales@company.com",
   "name": "Sales Team",
   "description": "Sales department group"
 }'
 
 # Update group
-helios api PATCH /api/google/admin/directory/v1/groups/sales@company.com '{
+helios api PATCH /api/v1/google/admin/directory/v1/groups/sales@company.com '{
   "name": "Sales Team - Updated",
   "description": "New description"
 }'
 
 # Delete group
-helios api DELETE /api/google/admin/directory/v1/groups/sales@company.com
+helios api DELETE /api/v1/google/admin/directory/v1/groups/sales@company.com
 
 # List group members
-helios api GET /api/google/admin/directory/v1/groups/sales@company.com/members
+helios api GET /api/v1/google/admin/directory/v1/groups/sales@company.com/members
 
 # Add member to group
-helios api POST /api/google/admin/directory/v1/groups/sales@company.com/members '{
+helios api POST /api/v1/google/admin/directory/v1/groups/sales@company.com/members '{
   "email": "john.doe@company.com",
   "role": "MEMBER"
 }'
 
 # Remove member from group
-helios api DELETE /api/google/admin/directory/v1/groups/sales@company.com/members/john.doe@company.com
+helios api DELETE /api/v1/google/admin/directory/v1/groups/sales@company.com/members/john.doe@company.com
 ```
 
 ### Organizational Units
 
 ```bash
 # List all OUs
-helios api GET /api/google/admin/directory/v1/customer/my_customer/orgunits?type=all
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/orgunits?type=all
 
 # Get specific OU
-helios api GET /api/google/admin/directory/v1/customer/my_customer/orgunits/Staff/Sales
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/orgunits/Staff/Sales
 
 # Create OU
-helios api POST /api/google/admin/directory/v1/customer/my_customer/orgunits '{
+helios api POST /api/v1/google/admin/directory/v1/customer/my_customer/orgunits '{
   "name": "Engineering",
   "parentOrgUnitPath": "/Staff",
   "description": "Engineering team"
 }'
 
 # Update OU
-helios api PUT /api/google/admin/directory/v1/customer/my_customer/orgunits/Staff/Engineering '{
+helios api PUT /api/v1/google/admin/directory/v1/customer/my_customer/orgunits/Staff/Engineering '{
   "name": "Engineering Department"
 }'
 
 # Delete OU
-helios api DELETE /api/google/admin/directory/v1/customer/my_customer/orgunits/Staff/Engineering
+helios api DELETE /api/v1/google/admin/directory/v1/customer/my_customer/orgunits/Staff/Engineering
 ```
 
 ### Email Delegation (Gmail API)
 
 ```bash
 # List delegates for user
-helios api GET /api/google/gmail/v1/users/manager@company.com/settings/delegates
+helios api GET /api/v1/google/gmail/v1/users/manager@company.com/settings/delegates
 
 # Add delegate
-helios api POST /api/google/gmail/v1/users/manager@company.com/settings/delegates '{
+helios api POST /api/v1/google/gmail/v1/users/manager@company.com/settings/delegates '{
   "delegateEmail": "assistant@company.com"
 }'
 
 # Remove delegate
-helios api DELETE /api/google/gmail/v1/users/manager@company.com/settings/delegates/assistant@company.com
+helios api DELETE /api/v1/google/gmail/v1/users/manager@company.com/settings/delegates/assistant@company.com
 ```
 
 ### Calendar Resources
 
 ```bash
 # List calendar resources
-helios api GET /api/google/admin/directory/v1/customer/my_customer/resources/calendars
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars
 
 # Create calendar resource
-helios api POST /api/google/admin/directory/v1/customer/my_customer/resources/calendars '{
+helios api POST /api/v1/google/admin/directory/v1/customer/my_customer/resources/calendars '{
   "resourceId": "conference-room-1",
   "resourceName": "Conference Room 1",
   "resourceType": "Conference Room",
@@ -204,20 +204,20 @@ helios api POST /api/google/admin/directory/v1/customer/my_customer/resources/ca
 
 ```bash
 # List Chrome devices
-helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/chromeos
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/chromeos
 
 # Get specific device
-helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/chromeos/{deviceId}
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/chromeos/{deviceId}
 ```
 
 ### Mobile Devices
 
 ```bash
 # List mobile devices
-helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/mobile
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/mobile
 
 # Get specific device
-helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/mobile/{resourceId}
+helios api GET /api/v1/google/admin/directory/v1/customer/my_customer/devices/mobile/{resourceId}
 ```
 
 ---
@@ -231,7 +231,7 @@ helios api GET /api/google/admin/directory/v1/customer/my_customer/devices/mobil
 │ Developer    │
 │ Console CLI  │
 └──────┬───────┘
-       │ helios api POST /api/google/admin/directory/v1/users
+       │ helios api POST /api/v1/google/admin/directory/v1/users
        │
        ▼
 ┌──────────────────────────────────────────────────────────┐
@@ -322,34 +322,34 @@ These are convenience wrappers around common operations:
 
 ### User Operations
 ```
-GET    /api/google-workspace/users?organizationId={id}&domain={domain}
-GET    /api/google-workspace/cached-users/{organizationId}
-POST   /api/google-workspace/sync-now
+GET    /api/v1/google-workspace/users?organizationId={id}&domain={domain}
+GET    /api/v1/google-workspace/cached-users/{organizationId}
+POST   /api/v1/google-workspace/sync-now
 ```
 
 ### Group Operations
 ```
-GET    /api/google-workspace/groups/{organizationId}
-POST   /api/google-workspace/groups
-PATCH  /api/google-workspace/groups/{groupId}
-GET    /api/google-workspace/groups/{groupId}/members
-POST   /api/google-workspace/groups/{groupId}/members
-DELETE /api/google-workspace/groups/{groupId}/members/{email}
-POST   /api/google-workspace/sync-groups
+GET    /api/v1/google-workspace/groups/{organizationId}
+POST   /api/v1/google-workspace/groups
+PATCH  /api/v1/google-workspace/groups/{groupId}
+GET    /api/v1/google-workspace/groups/{groupId}/members
+POST   /api/v1/google-workspace/groups/{groupId}/members
+DELETE /api/v1/google-workspace/groups/{groupId}/members/{email}
+POST   /api/v1/google-workspace/sync-groups
 ```
 
 ### Organizational Units
 ```
-GET    /api/google-workspace/org-units/{organizationId}
-POST   /api/google-workspace/sync-org-units
+GET    /api/v1/google-workspace/org-units/{organizationId}
+POST   /api/v1/google-workspace/sync-org-units
 ```
 
 ### Module Management
 ```
-POST   /api/google-workspace/setup
-POST   /api/google-workspace/test-connection
-GET    /api/google-workspace/module-status/{organizationId}
-POST   /api/google-workspace/disable/{organizationId}
+POST   /api/v1/google-workspace/setup
+POST   /api/v1/google-workspace/test-connection
+GET    /api/v1/google-workspace/module-status/{organizationId}
+POST   /api/v1/google-workspace/disable/{organizationId}
 ```
 
 ---
@@ -467,4 +467,4 @@ For Google Workspace API documentation:
 For Helios transparent proxy issues:
 - Check audit logs: Settings > Audit Logs
 - Review backend logs: `docker logs helios_backend`
-- Test connection: `helios api GET /api/google-workspace/module-status/{orgId}`
+- Test connection: `helios api GET /api/v1/google-workspace/module-status/{orgId}`

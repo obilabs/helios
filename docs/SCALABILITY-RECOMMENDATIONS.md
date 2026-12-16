@@ -160,7 +160,7 @@ const UserList = ({ users }) => (
 );
 
 // Backend: Cursor-based pagination
-GET /api/users?cursor=eyJpZCI6MTIzfQ&limit=50
+GET /api/v1/users?cursor=eyJpZCI6MTIzfQ&limit=50
 ```
 
 ## 🔄 MTP Integration Strategy
@@ -198,7 +198,7 @@ interface UnifiedSearch {
 }
 
 // Client portal exposes search API
-GET /api/mtp/search/users?q=certification:PMP
+GET /api/v1/mtp/search/users?q=certification:PMP
 Authorization: Bearer {mtp-service-token}
 ```
 

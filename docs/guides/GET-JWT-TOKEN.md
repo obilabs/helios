@@ -24,7 +24,7 @@ $TOKEN = $Response.token
 
 # Test proxy
 $Headers = @{ Authorization = "Bearer $TOKEN" }
-Invoke-RestMethod -Uri "http://localhost:3001/api/google/admin/directory/v1/users?maxResults=5" -Headers $Headers
+Invoke-RestMethod -Uri "http://localhost:3001/api/v1/google/admin/directory/v1/users?maxResults=5" -Headers $Headers
 ```
 
 Or use curl (bash):
@@ -38,7 +38,7 @@ curl -X POST http://localhost:3001/api/auth/login \
 # Copy the "token" value from response
 
 # Test proxy (replace YOUR_TOKEN)
-curl http://localhost:3001/api/google/admin/directory/v1/users?maxResults=5 \
+curl http://localhost:3001/api/v1/google/admin/directory/v1/users?maxResults=5 \
   -H "Authorization: Bearer YOUR_TOKEN"
 ```
 

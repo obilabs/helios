@@ -181,7 +181,7 @@ const TECHNICIAN_CHANGES: Record<string, string> = {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const routesDir = path.join(here, '..', 'routes');
-const indexSource = fs.readFileSync(path.join(here, '..', 'index.ts'), 'utf8');
+const indexSource = fs.readFileSync(path.join(here, '..', 'api-mount.ts'), 'utf8');
 
 const mounted = fs.readdirSync(routesDir)
   .filter((f) => f.endsWith('.routes.ts'))

@@ -24,7 +24,7 @@ describe('Gmail delegates', () => {
   it('list -> GET settings/delegates', () => {
     expect(g.gmailListDelegates(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/delegates`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/delegates`,
       impersonate: USER,
     });
   });
@@ -32,7 +32,7 @@ describe('Gmail delegates', () => {
   it('add -> POST settings/delegates with {delegateEmail}', () => {
     expect(g.gmailAddDelegate(USER, 'boss@corp.com')).toEqual({
       method: 'POST',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/delegates`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/delegates`,
       body: { delegateEmail: 'boss@corp.com' },
       impersonate: USER,
     });
@@ -41,7 +41,7 @@ describe('Gmail delegates', () => {
   it('remove -> DELETE settings/delegates/{delegateEmail} (encoded)', () => {
     expect(g.gmailRemoveDelegate(USER, 'boss@corp.com')).toEqual({
       method: 'DELETE',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/delegates/boss%40corp.com`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/delegates/boss%40corp.com`,
       impersonate: USER,
     });
   });
@@ -54,7 +54,7 @@ describe('Gmail forwarding', () => {
   it('getAutoForwarding -> GET settings/autoForwarding', () => {
     expect(g.gmailGetAutoForwarding(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/autoForwarding`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/autoForwarding`,
       impersonate: USER,
     });
   });
@@ -62,7 +62,7 @@ describe('Gmail forwarding', () => {
   it('createForwardingAddress -> POST settings/forwardingAddresses with {forwardingEmail}', () => {
     expect(g.gmailCreateForwardingAddress(USER, 'fwd@corp.com')).toEqual({
       method: 'POST',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/forwardingAddresses`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/forwardingAddresses`,
       body: { forwardingEmail: 'fwd@corp.com' },
       impersonate: USER,
     });
@@ -77,7 +77,7 @@ describe('Gmail forwarding', () => {
       }),
     ).toEqual({
       method: 'PUT',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/autoForwarding`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/autoForwarding`,
       body: { enabled: true, emailAddress: 'fwd@corp.com', disposition: 'leaveInInbox' },
       impersonate: USER,
     });
@@ -86,7 +86,7 @@ describe('Gmail forwarding', () => {
   it('updateAutoForwarding disable -> PUT with {enabled:false}', () => {
     expect(g.gmailUpdateAutoForwarding(USER, { enabled: false })).toEqual({
       method: 'PUT',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/autoForwarding`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/autoForwarding`,
       body: { enabled: false },
       impersonate: USER,
     });
@@ -100,7 +100,7 @@ describe('Gmail vacation', () => {
   it('get -> GET settings/vacation', () => {
     expect(g.gmailGetVacation(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/vacation`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/vacation`,
       impersonate: USER,
     });
   });
@@ -116,7 +116,7 @@ describe('Gmail vacation', () => {
     };
     expect(g.gmailUpdateVacation(USER, body)).toEqual({
       method: 'PUT',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/vacation`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/vacation`,
       body,
       impersonate: USER,
     });
@@ -130,7 +130,7 @@ describe('Gmail sendAs and signature', () => {
   it('getSendAs -> GET settings/sendAs/{sendAsEmail}', () => {
     expect(g.gmailGetSendAs(USER, USER)).toEqual({
       method: 'GET',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/sendAs/${USER_ENC}`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/sendAs/${USER_ENC}`,
       impersonate: USER,
     });
   });
@@ -138,7 +138,7 @@ describe('Gmail sendAs and signature', () => {
   it('listSendAs -> GET settings/sendAs', () => {
     expect(g.gmailListSendAs(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/sendAs`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/sendAs`,
       impersonate: USER,
     });
   });
@@ -146,7 +146,7 @@ describe('Gmail sendAs and signature', () => {
   it('patchSendAs (signature) -> PATCH settings/sendAs/{sendAsEmail} with {signature}', () => {
     expect(g.gmailPatchSendAs(USER, USER, { signature: '<b>Jane</b>' })).toEqual({
       method: 'PATCH',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/sendAs/${USER_ENC}`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/sendAs/${USER_ENC}`,
       body: { signature: '<b>Jane</b>' },
       impersonate: USER,
     });
@@ -155,7 +155,7 @@ describe('Gmail sendAs and signature', () => {
   it('createSendAs -> POST settings/sendAs with {sendAsEmail, displayName}', () => {
     expect(g.gmailCreateSendAs(USER, { sendAsEmail: 'alias@corp.com', displayName: 'Alias' })).toEqual({
       method: 'POST',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/sendAs`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/sendAs`,
       body: { sendAsEmail: 'alias@corp.com', displayName: 'Alias' },
       impersonate: USER,
     });
@@ -164,7 +164,7 @@ describe('Gmail sendAs and signature', () => {
   it('deleteSendAs -> DELETE settings/sendAs/{sendAsEmail}', () => {
     expect(g.gmailDeleteSendAs(USER, 'alias@corp.com')).toEqual({
       method: 'DELETE',
-      path: `/api/google/gmail/v1/users/${USER_ENC}/settings/sendAs/alias%40corp.com`,
+      path: `/api/v1/google/gmail/v1/users/${USER_ENC}/settings/sendAs/alias%40corp.com`,
       impersonate: USER,
     });
   });
@@ -180,7 +180,7 @@ describe('Gmail sendAs and signature', () => {
 // ---------------------------------------------------------------------------
 describe('Gmail import (M365 -> Google migration)', () => {
   const IMPORT_PATH =
-    `/api/google/gmail/v1/users/${USER_ENC}/messages/import` +
+    `/api/v1/google/gmail/v1/users/${USER_ENC}/messages/import` +
     '?internalDateSource=dateHeader&neverMarkSpam=true';
 
   it('import -> POST messages/import; query in the path, {raw} body, impersonates the target', () => {
@@ -211,7 +211,7 @@ describe('Gmail import (M365 -> Google migration)', () => {
     expect(req.query).toBeUndefined();
     expect(req.path).toContain('internalDateSource=dateHeader');
     expect(req.path).toContain('neverMarkSpam=true');
-    expect(req.path.startsWith('/api/google/gmail/v1/')).toBe(true);
+    expect(req.path.startsWith('/api/v1/google/gmail/v1/')).toBe(true);
   });
 });
 
@@ -223,7 +223,7 @@ describe('Calendar', () => {
     const req = g.calendarListCalendars(USER);
     expect(req).toEqual({
       method: 'GET',
-      path: '/api/google/calendar/v3/users/me/calendarList',
+      path: '/api/v1/google/calendar/v3/users/me/calendarList',
       impersonate: USER,
     });
     // Regression: the old path `/users/{email}/calendarList` returns 404 — the
@@ -239,7 +239,7 @@ describe('Calendar', () => {
   it('listAcl -> GET calendars/{calendarId}/acl; impersonates the calendar owner', () => {
     expect(g.calendarListAcl(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/calendar/v3/calendars/${USER_ENC}/acl`,
+      path: `/api/v1/google/calendar/v3/calendars/${USER_ENC}/acl`,
       impersonate: USER,
     });
   });
@@ -249,7 +249,7 @@ describe('Calendar', () => {
       g.calendarInsertAcl(USER, { role: 'reader', scope: { type: 'user', value: 'bob@corp.com' } }),
     ).toEqual({
       method: 'POST',
-      path: `/api/google/calendar/v3/calendars/${USER_ENC}/acl`,
+      path: `/api/v1/google/calendar/v3/calendars/${USER_ENC}/acl`,
       body: { role: 'reader', scope: { type: 'user', value: 'bob@corp.com' } },
       impersonate: USER,
     });
@@ -261,7 +261,7 @@ describe('Calendar', () => {
     expect(g.calendarDeleteAcl(USER, ruleId)).toEqual({
       method: 'DELETE',
       // `user:bob@corp.com` fully encoded -> user%3Abob%40corp.com
-      path: `/api/google/calendar/v3/calendars/${USER_ENC}/acl/user%3Abob%40corp.com`,
+      path: `/api/v1/google/calendar/v3/calendars/${USER_ENC}/acl/user%3Abob%40corp.com`,
       impersonate: USER,
     });
   });
@@ -287,7 +287,7 @@ describe('Calendar', () => {
     expect(req).toEqual({
       method: 'GET',
       path:
-        `/api/google/calendar/v3/calendars/${USER_ENC}/events` +
+        `/api/v1/google/calendar/v3/calendars/${USER_ENC}/events` +
         '?timeMin=2026-01-01T00%3A00%3A00.000Z&singleEvents=true&maxResults=250',
       impersonate: USER,
     });
@@ -297,14 +297,14 @@ describe('Calendar', () => {
 
   it('eventsList carries a continuation pageToken when paginating', () => {
     const req = g.calendarEventsList(USER, { pageToken: 'tok-2' });
-    expect(req.path).toBe(`/api/google/calendar/v3/calendars/${USER_ENC}/events?pageToken=tok-2`);
+    expect(req.path).toBe(`/api/v1/google/calendar/v3/calendars/${USER_ENC}/events?pageToken=tok-2`);
   });
 
   it('eventsDelete -> DELETE calendars/{calendarId}/events/{eventId}; no body', () => {
     const req = g.calendarEventsDelete(USER, 'evt_123');
     expect(req).toEqual({
       method: 'DELETE',
-      path: `/api/google/calendar/v3/calendars/${USER_ENC}/events/evt_123`,
+      path: `/api/v1/google/calendar/v3/calendars/${USER_ENC}/events/evt_123`,
       impersonate: USER,
     });
     expect(req.body).toBeUndefined();
@@ -314,7 +314,7 @@ describe('Calendar', () => {
     const body = { attendees: [{ email: USER, self: true, responseStatus: 'declined' }] };
     expect(g.calendarEventsPatch(USER, 'evt_123', body)).toEqual({
       method: 'PATCH',
-      path: `/api/google/calendar/v3/calendars/${USER_ENC}/events/evt_123`,
+      path: `/api/v1/google/calendar/v3/calendars/${USER_ENC}/events/evt_123`,
       body,
       impersonate: USER,
     });
@@ -341,7 +341,7 @@ describe('Drive', () => {
     expect(req.method).toBe('GET');
     expect(req.body).toBeUndefined();
     expect(req.path).toBe(
-      '/api/google/drive/v3/files' +
+      '/api/v1/google/drive/v3/files' +
         '?q=' + encodeURIComponent("'jane@corp.com' in owners and trashed=false") +
         '&fields=' + encodeURIComponent('files(id,name,owners)') +
         '&pageSize=1000',
@@ -351,7 +351,7 @@ describe('Drive', () => {
   it('transferFileOwnership -> POST permissions?transferOwnership=true, Permission body only', () => {
     const req = g.driveTransferFileOwnership('FILE1', 'new@corp.com');
     expect(req.method).toBe('POST');
-    expect(req.path).toBe('/api/google/drive/v3/files/FILE1/permissions?transferOwnership=true');
+    expect(req.path).toBe('/api/v1/google/drive/v3/files/FILE1/permissions?transferOwnership=true');
     // transferOwnership must NOT be in the body — it is a query param.
     expect(req.body).toEqual({ role: 'owner', type: 'user', emailAddress: 'new@corp.com' });
   });
@@ -360,7 +360,7 @@ describe('Drive', () => {
     const req = g.driveCreateSharedDrive('req-123', 'Marketing');
     expect(req).toEqual({
       method: 'POST',
-      path: '/api/google/drive/v3/drives?requestId=req-123',
+      path: '/api/v1/google/drive/v3/drives?requestId=req-123',
       body: { name: 'Marketing' },
     });
     // requestId is a required QUERY param, never a body field.
@@ -369,21 +369,21 @@ describe('Drive', () => {
 
   it('listSharedDrives -> GET drive/v3/drives?pageSize=100 (no body)', () => {
     const req = g.driveListSharedDrives(100);
-    expect(req).toEqual({ method: 'GET', path: '/api/google/drive/v3/drives?pageSize=100' });
+    expect(req).toEqual({ method: 'GET', path: '/api/v1/google/drive/v3/drives?pageSize=100' });
     expect(req.body).toBeUndefined();
   });
 
   it('getSharedDrive -> GET drive/v3/drives/{driveId}', () => {
     expect(g.driveGetSharedDrive('D1')).toEqual({
       method: 'GET',
-      path: '/api/google/drive/v3/drives/D1',
+      path: '/api/v1/google/drive/v3/drives/D1',
     });
   });
 
   it('addPermission -> POST permissions?supportsAllDrives=true with Permission body only', () => {
     const req = g.driveAddPermission('D1', { role: 'writer', type: 'user', emailAddress: 'u@corp.com' });
     expect(req.method).toBe('POST');
-    expect(req.path).toBe('/api/google/drive/v3/files/D1/permissions?supportsAllDrives=true');
+    expect(req.path).toBe('/api/v1/google/drive/v3/files/D1/permissions?supportsAllDrives=true');
     expect(req.body).toEqual({ role: 'writer', type: 'user', emailAddress: 'u@corp.com' });
   });
 
@@ -392,7 +392,7 @@ describe('Drive', () => {
     expect(req.method).toBe('GET');
     expect(req.body).toBeUndefined();
     expect(req.path).toBe(
-      '/api/google/drive/v3/files/D1/permissions?supportsAllDrives=true&fields=' +
+      '/api/v1/google/drive/v3/files/D1/permissions?supportsAllDrives=true&fields=' +
         encodeURIComponent('permissions(emailAddress,displayName,role,type)'),
     );
   });
@@ -400,7 +400,7 @@ describe('Drive', () => {
   it('deleteSharedDrive -> DELETE drive/v3/drives/{driveId}', () => {
     expect(g.driveDeleteSharedDrive('D1')).toEqual({
       method: 'DELETE',
-      path: '/api/google/drive/v3/drives/D1',
+      path: '/api/v1/google/drive/v3/drives/D1',
     });
   });
 });
@@ -424,10 +424,10 @@ describe('Data Transfer', () => {
   it('applications.list -> GET admin/datatransfer/v1/applications for my_customer', () => {
     expect(g.dataTransferApplicationsList()).toEqual({
       method: 'GET',
-      path: '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100',
+      path: '/api/v1/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100',
     });
     expect(g.dataTransferApplicationsList('P2').path).toBe(
-      '/api/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100&pageToken=P2',
+      '/api/v1/google/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=100&pageToken=P2',
     );
   });
 
@@ -439,7 +439,7 @@ describe('Data Transfer', () => {
     });
     expect(req).toEqual({
       method: 'POST',
-      path: '/api/google/admin/datatransfer/v1/transfers',
+      path: '/api/v1/google/admin/datatransfer/v1/transfers',
       body: {
         oldOwnerUserId: '100000000000000000001',
         newOwnerUserId: '100000000000000000002',
@@ -467,14 +467,14 @@ describe('Data Transfer', () => {
   it('get -> GET admin/datatransfer/v1/transfers/{id}', () => {
     expect(g.dataTransferGet('T1')).toEqual({
       method: 'GET',
-      path: '/api/google/admin/datatransfer/v1/transfers/T1',
+      path: '/api/v1/google/admin/datatransfer/v1/transfers/T1',
     });
   });
 
   it('list -> GET admin/datatransfer/v1/transfers?maxResults=20', () => {
     expect(g.dataTransferList(20)).toEqual({
       method: 'GET',
-      path: '/api/google/admin/datatransfer/v1/transfers?maxResults=20',
+      path: '/api/v1/google/admin/datatransfer/v1/transfers?maxResults=20',
     });
   });
 });
@@ -491,14 +491,14 @@ describe('Directory — user lifecycle', () => {
   it('usersGetId -> GET users/{userKey}?fields=id,primaryEmail (no body, admin context)', () => {
     expect(g.usersGetId(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}?fields=id%2CprimaryEmail`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}?fields=id%2CprimaryEmail`,
     });
   });
 
   it('undelete -> POST users/{userKey}/undelete with {orgUnitPath}', () => {
     expect(g.usersUndelete('112233445566778899', '/Staff')).toEqual({
       method: 'POST',
-      path: '/api/google/admin/directory/v1/users/112233445566778899/undelete',
+      path: '/api/v1/google/admin/directory/v1/users/112233445566778899/undelete',
       body: { orgUnitPath: '/Staff' },
     });
   });
@@ -513,20 +513,20 @@ describe('Directory — user lifecycle', () => {
     const req = g.usersGetCustomSchemas(USER);
     expect(req.method).toBe('GET');
     expect(req.body).toBeUndefined();
-    expect(req.path).toBe(`/api/google/admin/directory/v1/users/${USER_ENC}?projection=full`);
+    expect(req.path).toBe(`/api/v1/google/admin/directory/v1/users/${USER_ENC}?projection=full`);
     expect(req.impersonate).toBeUndefined();
   });
 
   it('getCustomSchemas WITH a mask -> projection=custom&customFieldMask (Google rejects a mask on full)', () => {
     expect(g.usersGetCustomSchemas(USER, 'HR').path).toBe(
-      `/api/google/admin/directory/v1/users/${USER_ENC}?projection=custom&customFieldMask=HR`,
+      `/api/v1/google/admin/directory/v1/users/${USER_ENC}?projection=custom&customFieldMask=HR`,
     );
   });
 
   it('setCustomSchema -> PATCH users/{key} with nested {customSchemas:{[schema]:fields}}', () => {
     expect(g.usersSetCustomSchema(USER, 'HR', { employeeId: 'E-1042', level: 3 })).toEqual({
       method: 'PATCH',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}`,
       body: { customSchemas: { HR: { employeeId: 'E-1042', level: 3 } } },
     });
   });
@@ -537,7 +537,7 @@ describe('Directory — user aliases', () => {
     const req = g.userAliasesList(USER);
     expect(req).toEqual({
       method: 'GET',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/aliases`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/aliases`,
     });
     expect(req.body).toBeUndefined();
   });
@@ -545,7 +545,7 @@ describe('Directory — user aliases', () => {
   it('insert -> POST users/{key}/aliases with {alias}', () => {
     expect(g.userAliasesInsert(USER, 'johnny@corp.com')).toEqual({
       method: 'POST',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/aliases`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/aliases`,
       body: { alias: 'johnny@corp.com' },
     });
   });
@@ -553,7 +553,7 @@ describe('Directory — user aliases', () => {
   it('delete -> DELETE users/{key}/aliases/{alias} (encoded)', () => {
     expect(g.userAliasesDelete(USER, 'johnny@corp.com')).toEqual({
       method: 'DELETE',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/aliases/johnny%40corp.com`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/aliases/johnny%40corp.com`,
     });
   });
 });
@@ -562,14 +562,14 @@ describe('Directory — group aliases', () => {
   it('list -> GET groups/{key}/aliases', () => {
     expect(g.groupAliasesList(GROUP)).toEqual({
       method: 'GET',
-      path: `/api/google/admin/directory/v1/groups/${GROUP_ENC}/aliases`,
+      path: `/api/v1/google/admin/directory/v1/groups/${GROUP_ENC}/aliases`,
     });
   });
 
   it('insert -> POST groups/{key}/aliases with {alias}', () => {
     expect(g.groupAliasesInsert(GROUP, 'crew@corp.com')).toEqual({
       method: 'POST',
-      path: `/api/google/admin/directory/v1/groups/${GROUP_ENC}/aliases`,
+      path: `/api/v1/google/admin/directory/v1/groups/${GROUP_ENC}/aliases`,
       body: { alias: 'crew@corp.com' },
     });
   });
@@ -577,7 +577,7 @@ describe('Directory — group aliases', () => {
   it('delete -> DELETE groups/{key}/aliases/{alias} (encoded)', () => {
     expect(g.groupAliasesDelete(GROUP, 'crew@corp.com')).toEqual({
       method: 'DELETE',
-      path: `/api/google/admin/directory/v1/groups/${GROUP_ENC}/aliases/crew%40corp.com`,
+      path: `/api/v1/google/admin/directory/v1/groups/${GROUP_ENC}/aliases/crew%40corp.com`,
     });
   });
 });
@@ -586,14 +586,14 @@ describe('Directory — group members (get + role change)', () => {
   it('get -> GET groups/{key}/members/{memberKey}', () => {
     expect(g.groupMembersGet(GROUP, USER)).toEqual({
       method: 'GET',
-      path: `/api/google/admin/directory/v1/groups/${GROUP_ENC}/members/${USER_ENC}`,
+      path: `/api/v1/google/admin/directory/v1/groups/${GROUP_ENC}/members/${USER_ENC}`,
     });
   });
 
   it('setRole -> PATCH groups/{key}/members/{memberKey} with {role}', () => {
     expect(g.groupMembersSetRole(GROUP, USER, 'MANAGER')).toEqual({
       method: 'PATCH',
-      path: `/api/google/admin/directory/v1/groups/${GROUP_ENC}/members/${USER_ENC}`,
+      path: `/api/v1/google/admin/directory/v1/groups/${GROUP_ENC}/members/${USER_ENC}`,
       body: { role: 'MANAGER' },
     });
   });
@@ -603,14 +603,14 @@ describe('Directory — custom schemas (customer)', () => {
   it('list -> GET customer/my_customer/schemas', () => {
     expect(g.schemasList()).toEqual({
       method: 'GET',
-      path: '/api/google/admin/directory/v1/customer/my_customer/schemas',
+      path: '/api/v1/google/admin/directory/v1/customer/my_customer/schemas',
     });
   });
 
   it('get -> GET customer/my_customer/schemas/{schemaKey}', () => {
     expect(g.schemasGet('HR')).toEqual({
       method: 'GET',
-      path: '/api/google/admin/directory/v1/customer/my_customer/schemas/HR',
+      path: '/api/v1/google/admin/directory/v1/customer/my_customer/schemas/HR',
     });
   });
 
@@ -619,7 +619,7 @@ describe('Directory — custom schemas (customer)', () => {
       g.schemasInsert({ schemaName: 'HR', fields: [{ fieldName: 'employeeId', fieldType: 'STRING' }] }),
     ).toEqual({
       method: 'POST',
-      path: '/api/google/admin/directory/v1/customer/my_customer/schemas',
+      path: '/api/v1/google/admin/directory/v1/customer/my_customer/schemas',
       body: {
         schemaName: 'HR',
         displayName: 'HR',
@@ -644,7 +644,7 @@ describe('Directory — custom schemas (customer)', () => {
   it('patch -> PATCH schemas/{schemaKey} (merge patch body passed through)', () => {
     expect(g.schemasPatch('HR', { displayName: 'People Ops' })).toEqual({
       method: 'PATCH',
-      path: '/api/google/admin/directory/v1/customer/my_customer/schemas/HR',
+      path: '/api/v1/google/admin/directory/v1/customer/my_customer/schemas/HR',
       body: { displayName: 'People Ops' },
     });
   });
@@ -652,7 +652,7 @@ describe('Directory — custom schemas (customer)', () => {
   it('delete -> DELETE schemas/{schemaKey}', () => {
     expect(g.schemasDelete('HR')).toEqual({
       method: 'DELETE',
-      path: '/api/google/admin/directory/v1/customer/my_customer/schemas/HR',
+      path: '/api/v1/google/admin/directory/v1/customer/my_customer/schemas/HR',
     });
   });
 });
@@ -680,7 +680,7 @@ describe('Directory — admin-context invariants', () => {
     ];
     for (const req of adminContext) {
       expect(req.impersonate).toBeUndefined();
-      expect(req.path.startsWith('/api/google/admin/directory/v1/')).toBe(true);
+      expect(req.path.startsWith('/api/v1/google/admin/directory/v1/')).toBe(true);
     }
   });
 
@@ -780,7 +780,7 @@ describe('invariants', () => {
     }
   });
 
-  it('every path is proxied under /api/google/ so the generic host router can route it', () => {
+  it('every path is proxied under /api/v1/google/ so the generic host router can route it', () => {
     const all: g.GoogleApiRequest[] = [
       g.gmailUpdateVacation(USER, { enableAutoReply: false }),
       g.calendarInsertAcl(USER, { role: 'reader', scope: { type: 'user', value: 'x@corp.com' } }),
@@ -788,7 +788,7 @@ describe('invariants', () => {
       g.dataTransferInsert({ oldOwnerUserId: 'a', newOwnerUserId: 'b', applicationIds: ['55656082996'] }),
     ];
     for (const req of all) {
-      expect(req.path.startsWith('/api/google/')).toBe(true);
+      expect(req.path.startsWith('/api/v1/google/')).toBe(true);
     }
   });
 });
@@ -797,33 +797,33 @@ describe('User security / access revocation', () => {
   it('lists + revokes third-party OAuth tokens', () => {
     expect(g.usersTokensList(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/tokens`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/tokens`,
     });
     expect(g.usersTokensDelete(USER, '12345.apps.googleusercontent.com')).toEqual({
       method: 'DELETE',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/tokens/12345.apps.googleusercontent.com`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/tokens/12345.apps.googleusercontent.com`,
     });
   });
 
   it('lists + revokes app-specific passwords', () => {
     expect(g.usersAspsList(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/asps`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/asps`,
     });
     expect(g.usersAspsDelete(USER, '7')).toEqual({
       method: 'DELETE',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/asps/7`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/asps/7`,
     });
   });
 
   it('lists + invalidates 2SV backup codes', () => {
     expect(g.usersVerificationCodesList(USER)).toEqual({
       method: 'GET',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/verificationCodes`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/verificationCodes`,
     });
     expect(g.usersVerificationCodesInvalidate(USER)).toEqual({
       method: 'POST',
-      path: `/api/google/admin/directory/v1/users/${USER_ENC}/verificationCodes/invalidate`,
+      path: `/api/v1/google/admin/directory/v1/users/${USER_ENC}/verificationCodes/invalidate`,
     });
   });
 

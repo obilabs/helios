@@ -209,7 +209,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
   const fetchTemplates = async () => {
     setLoadingTemplates(true);
     try {
-      const response = await authFetch('/api/signatures/templates?status=active');
+      const response = await authFetch('/api/v1/signatures/templates?status=active');
       const data = await response.json();
       if (data.success) {
         setTemplates(data.data || []);
@@ -223,7 +223,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
   const fetchCampaignAssignments = async (campaignId: string) => {
     try {
-      const response = await authFetch(`/api/signatures/campaigns/${campaignId}/assignments`);
+      const response = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/assignments`);
       const data = await response.json();
       if (data.success) {
         setAssignments(data.data || []);
@@ -241,7 +241,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
     setLoadingTargets(true);
     try {
-      const response = await authFetch(`/api/signatures/v2/assignments/targets/${type}`);
+      const response = await authFetch(`/api/v1/signatures/v2/assignments/targets/${type}`);
       const data = await response.json();
       if (data.success) {
         setAvailableTargets(data.data || []);
@@ -382,8 +382,8 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
     try {
       const url = isEditing
-        ? `/api/signatures/campaigns/${campaign.id}`
-        : '/api/signatures/campaigns';
+        ? `/api/v1/signatures/campaigns/${campaign.id}`
+        : '/api/v1/signatures/campaigns';
       const method = isEditing ? 'PUT' : 'POST';
 
       const response = await authFetch(url, {
@@ -405,7 +405,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
         if (assignments.length > 0) {
           for (const assignment of assignments) {
             if (!assignment.id) {
-              await authFetch(`/api/signatures/campaigns/${campaignId}/assignments`, {
+              await authFetch(`/api/v1/signatures/campaigns/${campaignId}/assignments`, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -443,8 +443,8 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     try {
       // First save the campaign
       const url = isEditing
-        ? `/api/signatures/campaigns/${campaign.id}`
-        : '/api/signatures/campaigns';
+        ? `/api/v1/signatures/campaigns/${campaign.id}`
+        : '/api/v1/signatures/campaigns';
       const method = isEditing ? 'PUT' : 'POST';
 
       const response = await authFetch(url, {
@@ -466,7 +466,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
       // Save assignments
       for (const assignment of assignments) {
         if (!assignment.id) {
-          await authFetch(`/api/signatures/campaigns/${campaignId}/assignments`, {
+          await authFetch(`/api/v1/signatures/campaigns/${campaignId}/assignments`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -477,7 +477,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
       }
 
       // Launch the campaign
-      const launchResponse = await authFetch(`/api/signatures/campaigns/${campaignId}/launch`, {
+      const launchResponse = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/launch`, {
         method: 'POST',
       });
 

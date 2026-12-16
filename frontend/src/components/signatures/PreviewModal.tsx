@@ -90,7 +90,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   const fetchUsers = async () => {
     setLoadingUsers(true);
     try {
-      const response = await authFetch('/api/users?per_page=50');
+      const response = await authFetch('/api/v1/users?per_page=50');
       const data = await response.json();
       if (data.success) {
         setUsers(data.data || []);
@@ -114,7 +114,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
     setLoading(true);
 
     try {
-      const response = await authFetch('/api/signatures/templates/preview', {
+      const response = await authFetch('/api/v1/signatures/templates/preview', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

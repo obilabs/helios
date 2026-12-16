@@ -1013,7 +1013,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       // Delete from Google Workspace if requested
       if (deleteFromGW) {
         try {
-          await apiRequest('DELETE', `/api/google/admin/directory/v1/users/${email}`);
+          await apiRequest('DELETE', `/api/v1/google/admin/directory/v1/users/${email}`);
           addOutput('success', `  ✓ Deleted from Google Workspace`);
         } catch (gwError: any) {
           addOutput('error', `  ✗ Google Workspace: ${gwError.message}`);
@@ -1092,7 +1092,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     addOutput('info', 'Exporting groups...');
 
     try {
-      const data = await apiRequest('GET', `/api/google-workspace/groups/${getOrganizationId()}`);
+      const data = await apiRequest('GET', `/api/v1/google-workspace/groups/${getOrganizationId()}`);
       const groups: any[] | null = Array.isArray(data?.data?.groups) ? data.data.groups : Array.isArray(data?.data) ? data.data : null;
       if (data.success && groups) {
 
@@ -1537,7 +1537,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       addOutput('info', 'Fetching buildings...');
 
-      const data = await apiRequest('GET', `/api/google-workspace/resources/buildings/${orgId}`);
+      const data = await apiRequest('GET', `/api/v1/google-workspace/resources/buildings/${orgId}`);
 
       if (data.success && data.data?.buildings) {
         const buildings = data.data.buildings;
@@ -1584,7 +1584,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       addOutput('info', 'Fetching calendar resources...');
 
-      let endpoint = `/api/google-workspace/resources/calendars/${orgId}`;
+      let endpoint = `/api/v1/google-workspace/resources/calendars/${orgId}`;
       const queryParams: string[] = [];
       if (buildingId) queryParams.push(`buildingId=${encodeURIComponent(buildingId)}`);
       if (resourceType) queryParams.push(`resourceType=${encodeURIComponent(resourceType)}`);
@@ -1914,7 +1914,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
 
-        const data = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+        const data = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
         if (data.success && data.data?.users) {
           let filteredUsers = data.data.users;
 
@@ -1983,7 +1983,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const format = params.format || 'table';
         const shouldDownload = params.download === 'true' || params.download === '';
         const email = args[0];
-        const data = await apiRequest('GET', `/api/google/admin/directory/v1/users/${email}`);
+        const data = await apiRequest('GET', `/api/v1/google/admin/directory/v1/users/${email}`);
 
         if (shouldDownload) {
           downloadJSON(data, `user-${email.replace('@', '-')}.json`);
@@ -2082,7 +2082,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (params.jobTitle !== undefined || params.title !== undefined || params.department !== undefined) {
           // Job title and department live in one list on the Google user; read
           // it first so the other entries and fields are kept.
-          const current = await apiRequest('GET', `/api/google/admin/directory/v1/users/${encodeURIComponent(email)}`);
+          const current = await apiRequest('GET', `/api/v1/google/admin/directory/v1/users/${encodeURIComponent(email)}`);
           existingOrganizations = current?.organizations;
         }
         const update = buildUserUpdate(params, existingOrganizations);
@@ -2091,7 +2091,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
 
-        await apiRequest('PATCH', `/api/google/admin/directory/v1/users/${encodeURIComponent(email)}`, update.body);
+        await apiRequest('PATCH', `/api/v1/google/admin/directory/v1/users/${encodeURIComponent(email)}`, update.body);
         addOutput('success', `User updated: ${email} (${update.fields.join(', ')})`);
         break;
       }
@@ -2102,7 +2102,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const email = args[0];
-        await apiRequest('PATCH', `/api/google/admin/directory/v1/users/${email}`, { suspended: true });
+        await apiRequest('PATCH', `/api/v1/google/admin/directory/v1/users/${email}`, { suspended: true });
         addOutput('success', `User suspended: ${email}`);
         break;
       }
@@ -2113,7 +2113,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const email = args[0];
-        await apiRequest('PATCH', `/api/google/admin/directory/v1/users/${email}`, { suspended: false });
+        await apiRequest('PATCH', `/api/v1/google/admin/directory/v1/users/${email}`, { suspended: false });
         addOutput('success', `User restored: ${email}`);
         break;
       }
@@ -2130,7 +2130,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         // Batch delete with filter
         if (filter) {
-          const data = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+          const data = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
           if (!data.success || !data.data?.users) {
             addOutput('error', 'Failed to fetch users');
             return;
@@ -2199,7 +2199,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           for (const u of matchingUsers) {
             const email = u.email || u.primaryEmail;
             try {
-              await apiRequest('DELETE', `/api/google/admin/directory/v1/users/${email}`);
+              await apiRequest('DELETE', `/api/v1/google/admin/directory/v1/users/${email}`);
               addOutput('success', `  ✓ Deleted: ${email}`);
               successCount++;
             } catch (err: any) {
@@ -2224,7 +2224,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', 'A deleted user can be restored for about 20 days with: gw users undelete <email>');
           return;
         }
-        await apiRequest('DELETE', `/api/google/admin/directory/v1/users/${encodeURIComponent(email)}`);
+        await apiRequest('DELETE', `/api/v1/google/admin/directory/v1/users/${encodeURIComponent(email)}`);
         addOutput('success', `User deleted: ${email}`);
         break;
       }
@@ -2241,7 +2241,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('error', 'Say where to move the user: --ou=/Staff/Sales (the path starts with /)');
           return;
         }
-        await apiRequest('PATCH', `/api/google/admin/directory/v1/users/${encodeURIComponent(email)}`, { orgUnitPath: targetOu });
+        await apiRequest('PATCH', `/api/v1/google/admin/directory/v1/users/${encodeURIComponent(email)}`, { orgUnitPath: targetOu });
         addOutput('success', `User moved to ${targetOu}: ${email}`);
         break;
       }
@@ -2252,7 +2252,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const email = args[0];
-        const data = await apiRequest('GET', `/api/google/admin/directory/v1/groups?userKey=${email}`);
+        const data = await apiRequest('GET', `/api/v1/google/admin/directory/v1/groups?userKey=${email}`);
         if (data.groups) {
           const groups = data.groups.map((g: any) => `${g.email.padEnd(40)} ${g.name}`).join('\n');
           addOutput('success', `\nGroups for ${email}:\n${groups}`);
@@ -2272,7 +2272,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         // Batch reset with filter
         if (filter) {
-          const userData = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+          const userData = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
           if (!userData.success || !userData.data?.users) {
             addOutput('error', 'Failed to fetch users');
             return;
@@ -2333,7 +2333,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             const email = u.email || u.primaryEmail;
             const password = generatePassword();
             try {
-              await apiRequest('PATCH', `/api/google/admin/directory/v1/users/${email}`, {
+              await apiRequest('PATCH', `/api/v1/google/admin/directory/v1/users/${email}`, {
                 password: password
               });
               addOutput('success', `  ✓ ${email}`);
@@ -2367,7 +2367,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         const password = params.password || generatePassword();
 
-        await apiRequest('PATCH', `/api/google/admin/directory/v1/users/${email}`, {
+        await apiRequest('PATCH', `/api/v1/google/admin/directory/v1/users/${email}`, {
           password: password
         });
 
@@ -2535,7 +2535,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         }
         const email = args[0];
 
-        await apiRequest('POST', `/api/google/admin/directory/v1/users/${email}/makeAdmin`, {
+        await apiRequest('POST', `/api/v1/google/admin/directory/v1/users/${email}/makeAdmin`, {
           status: true
         });
 
@@ -2565,7 +2565,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (userId.includes('@')) {
           // Google restores by its own user ID; the email stops resolving once
           // the account is deleted, so look the ID up among deleted users.
-          const deleted = await apiRequest('GET', '/api/google/admin/directory/v1/users?customer=my_customer&showDeleted=true&maxResults=500');
+          const deleted = await apiRequest('GET', '/api/v1/google/admin/directory/v1/users?customer=my_customer&showDeleted=true&maxResults=500');
           const wanted = userId.toLowerCase();
           const matches = (deleted?.users || []).filter((u: any) => String(u.primaryEmail || '').toLowerCase() === wanted);
           if (matches.length === 0) {
@@ -2836,7 +2836,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const params = parseArgs(args);
         const filter = params.filter || '';
 
-        const data = await apiRequest('GET', `/api/google-workspace/groups/${orgId}`);
+        const data = await apiRequest('GET', `/api/v1/google-workspace/groups/${orgId}`);
         if (data.success && data.data?.groups) {
           let filteredGroups = data.data.groups;
 
@@ -2894,7 +2894,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const params = parseArgs(args.slice(1));
         const format = params.format || 'table';
         const groupEmail = args[0];
-        const data = await apiRequest('GET', `/api/google/admin/directory/v1/groups/${groupEmail}`);
+        const data = await apiRequest('GET', `/api/v1/google/admin/directory/v1/groups/${groupEmail}`);
 
         if (format === 'json') {
           addOutput('success', JSON.stringify(data, null, 2));
@@ -2941,7 +2941,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           description: params.description || ''
         };
 
-        await apiRequest('POST', '/api/google-workspace/groups', { organizationId: orgId, ...body });
+        await apiRequest('POST', '/api/v1/google-workspace/groups', { organizationId: orgId, ...body });
         addOutput('success', `Group created: ${email}`);
         break;
       }
@@ -2962,7 +2962,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (params.name) body.name = params.name;
         if (params.description) body.description = params.description;
 
-        await apiRequest('PATCH', `/api/google-workspace/groups/${groupEmail}`, { organizationId: orgId, ...body });
+        await apiRequest('PATCH', `/api/v1/google-workspace/groups/${groupEmail}`, { organizationId: orgId, ...body });
         addOutput('success', `Group updated: ${groupEmail}`);
         break;
       }
@@ -2979,7 +2979,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         // Batch delete with filter
         if (filter) {
-          const data = await apiRequest('GET', `/api/google-workspace/groups/${orgId}`);
+          const data = await apiRequest('GET', `/api/v1/google-workspace/groups/${orgId}`);
           if (!data.success || !data.data?.groups) {
             addOutput('error', 'Failed to fetch groups');
             return;
@@ -3046,7 +3046,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           for (const g of matchingGroups) {
             const email = g.email;
             try {
-              await apiRequest('DELETE', `/api/google/admin/directory/v1/groups/${email}`);
+              await apiRequest('DELETE', `/api/v1/google/admin/directory/v1/groups/${email}`);
               addOutput('success', `  ✓ Deleted: ${email}`);
               successCount++;
             } catch (err: any) {
@@ -3071,7 +3071,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', 'A deleted group cannot be restored.');
           return;
         }
-        await apiRequest('DELETE', `/api/google/admin/directory/v1/groups/${encodeURIComponent(groupEmail)}`);
+        await apiRequest('DELETE', `/api/v1/google/admin/directory/v1/groups/${encodeURIComponent(groupEmail)}`);
         addOutput('success', `Group deleted: ${groupEmail}`);
         break;
       }
@@ -3082,7 +3082,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const groupEmail = args[0];
-        const data = await apiRequest('GET', `/api/google-workspace/groups/${groupEmail}/members?organizationId=${orgId}`);
+        const data = await apiRequest('GET', `/api/v1/google-workspace/groups/${groupEmail}/members?organizationId=${orgId}`);
         if (data.success && data.data?.members) {
           const members = data.data.members.map((m: any) => {
             const email = (m.email || '').padEnd(40);
@@ -3111,7 +3111,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         // Batch add with filter
         if (filter) {
-          const userData = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+          const userData = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
           if (!userData.success || !userData.data?.users) {
             addOutput('error', 'Failed to fetch users');
             return;
@@ -3176,7 +3176,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           for (const u of matchingUsers) {
             const email = u.email || u.primaryEmail;
             try {
-              await apiRequest('POST', `/api/google-workspace/groups/${groupEmail}/members`, {
+              await apiRequest('POST', `/api/v1/google-workspace/groups/${groupEmail}/members`, {
                 organizationId: orgId,
                 email,
                 role
@@ -3205,7 +3205,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         }
         const userEmail = args[1];
 
-        await apiRequest('POST', `/api/google-workspace/groups/${groupEmail}/members`, {
+        await apiRequest('POST', `/api/v1/google-workspace/groups/${groupEmail}/members`, {
           organizationId: orgId,
           email: userEmail,
           role
@@ -3229,7 +3229,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // Batch remove with filter
         if (filter) {
           // First get current group members
-          const membersData = await apiRequest('GET', `/api/google-workspace/groups/${groupEmail}/members?organizationId=${orgId}`);
+          const membersData = await apiRequest('GET', `/api/v1/google-workspace/groups/${groupEmail}/members?organizationId=${orgId}`);
           if (!membersData.success || !membersData.data?.members) {
             addOutput('error', 'Failed to fetch group members');
             return;
@@ -3291,7 +3291,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           for (const m of matchingMembers) {
             const email = m.email;
             try {
-              await apiRequest('DELETE', `/api/google-workspace/groups/${groupEmail}/members/${email}?organizationId=${orgId}`);
+              await apiRequest('DELETE', `/api/v1/google-workspace/groups/${groupEmail}/members/${email}?organizationId=${orgId}`);
               addOutput('success', `  ✓ Removed: ${email}`);
               successCount++;
             } catch (err: any) {
@@ -3311,7 +3311,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         }
         const userEmail = args[1];
 
-        await apiRequest('DELETE', `/api/google-workspace/groups/${groupEmail}/members/${userEmail}?organizationId=${orgId}`);
+        await apiRequest('DELETE', `/api/v1/google-workspace/groups/${groupEmail}/members/${userEmail}?organizationId=${orgId}`);
         addOutput('success', `Removed ${userEmail} from ${groupEmail}`);
         break;
       }
@@ -3402,7 +3402,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     switch (action) {
       case 'list': {
-        const data = await apiRequest('GET', `/api/google-workspace/org-units/${orgId}`);
+        const data = await apiRequest('GET', `/api/v1/google-workspace/org-units/${orgId}`);
         if (data.success && data.data?.orgUnits) {
           const ous = data.data.orgUnits.map((ou: any) => {
             const path = (ou.path || '').padEnd(40);
@@ -3421,7 +3421,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const ouPath = args[0];
-        const data = await apiRequest('GET', `/api/google/admin/directory/v1/customer/my_customer/orgunits${ouPath}`);
+        const data = await apiRequest('GET', `/api/v1/google/admin/directory/v1/customer/my_customer/orgunits${ouPath}`);
         addOutput('success', JSON.stringify(data, null, 2));
         break;
       }
@@ -3448,7 +3448,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           description: params.description || ''
         };
 
-        await apiRequest('POST', '/api/google/admin/directory/v1/customer/my_customer/orgunits', body);
+        await apiRequest('POST', '/api/v1/google/admin/directory/v1/customer/my_customer/orgunits', body);
         addOutput('success', `OU created: ${target.parent === '/' ? '' : target.parent}/${target.name}`);
         break;
       }
@@ -3465,7 +3465,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (params.name) body.name = params.name;
         if (params.description) body.description = params.description;
 
-        await apiRequest('PUT', `/api/google/admin/directory/v1/customer/my_customer/orgunits${ouPath}`, body);
+        await apiRequest('PUT', `/api/v1/google/admin/directory/v1/customer/my_customer/orgunits${ouPath}`, body);
         addOutput('success', `OU updated: ${ouPath}`);
         break;
       }
@@ -3480,7 +3480,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('error', `This will delete the organizational unit ${ouPath} in Google Workspace. Add --confirm to proceed.`);
           return;
         }
-        await apiRequest('DELETE', `/api/google/admin/directory/v1/customer/my_customer/orgunits${ouPath}`);
+        await apiRequest('DELETE', `/api/v1/google/admin/directory/v1/customer/my_customer/orgunits${ouPath}`);
         addOutput('success', `OU deleted: ${ouPath}`);
         break;
       }
@@ -3582,7 +3582,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     // Helper to filter users
     const filterUsers = async (filter: string) => {
-      const userData = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+      const userData = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
       if (!userData.success || !userData.data?.users) return null;
 
       const filterLower = filter.toLowerCase();
@@ -3805,28 +3805,28 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     switch (action) {
       case 'users': {
-        const _data = await apiRequest('POST', '/api/google-workspace/sync-now', { organizationId: orgId });
+        const _data = await apiRequest('POST', '/api/v1/google-workspace/sync-now', { organizationId: orgId });
         addOutput('success', `User sync completed: ${JSON.stringify(_data)}`);
         break;
       }
 
       case 'groups': {
-        const data = await apiRequest('POST', '/api/google-workspace/sync-groups', { organizationId: orgId });
+        const data = await apiRequest('POST', '/api/v1/google-workspace/sync-groups', { organizationId: orgId });
         addOutput('success', `Groups sync completed: ${JSON.stringify(data)}`);
         break;
       }
 
       case 'orgunits': {
-        const data = await apiRequest('POST', '/api/google-workspace/sync-org-units', { organizationId: orgId });
+        const data = await apiRequest('POST', '/api/v1/google-workspace/sync-org-units', { organizationId: orgId });
         addOutput('success', `OU sync completed: ${JSON.stringify(data)}`);
         break;
       }
 
       case 'all': {
         addOutput('info', 'Starting full sync...');
-        const users = await apiRequest('POST', '/api/google-workspace/sync-now', { organizationId: orgId });
-        const groups = await apiRequest('POST', '/api/google-workspace/sync-groups', { organizationId: orgId });
-        const ous = await apiRequest('POST', '/api/google-workspace/sync-org-units', { organizationId: orgId });
+        const users = await apiRequest('POST', '/api/v1/google-workspace/sync-now', { organizationId: orgId });
+        const groups = await apiRequest('POST', '/api/v1/google-workspace/sync-groups', { organizationId: orgId });
+        const ous = await apiRequest('POST', '/api/v1/google-workspace/sync-org-units', { organizationId: orgId });
         addOutput('success', `Full sync completed:\nUsers: ${JSON.stringify(users)}\nGroups: ${JSON.stringify(groups)}\nOUs: ${JSON.stringify(ous)}`);
         break;
       }
@@ -3846,7 +3846,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', 'Fetching domain information...');
 
         try {
-          const status = await apiRequest('GET', `/api/google-workspace/module-status/${orgId}`);
+          const status = await apiRequest('GET', `/api/v1/google-workspace/module-status/${orgId}`);
 
           if (!status.success || !status.data?.isEnabled) {
             addOutput('error', 'Google Workspace module is not enabled');
@@ -4267,7 +4267,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     // Helper to filter users
     const filterUsers = async (filter: string) => {
-      const userData = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+      const userData = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
       if (!userData.success || !userData.data?.users) return null;
 
       const filterLower = filter.toLowerCase();
@@ -4537,7 +4537,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     // Helper to filter users
     const filterUsers = async (filter: string) => {
-      const userData = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+      const userData = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
       if (!userData.success || !userData.data?.users) return null;
 
       const filterLower = filter.toLowerCase();
@@ -4771,7 +4771,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
     // Helper to filter users
     const filterUsers = async (filter: string) => {
-      const userData = await apiRequest('GET', `/api/google-workspace/cached-users/${orgId}`);
+      const userData = await apiRequest('GET', `/api/v1/google-workspace/cached-users/${orgId}`);
       if (!userData.success || !userData.data?.users) return null;
 
       const filterLower = filter.toLowerCase();
@@ -5210,7 +5210,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     switch (action) {
       case 'list': {
         const params = parseArgs(args);
-        let endpoint = '/api/microsoft/graph/v1.0/users';
+        let endpoint = '/api/v1/microsoft/graph/v1.0/users';
 
         // Add query parameters if provided
         const queryParams: string[] = [];
@@ -5246,7 +5246,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const params = parseArgs(args.slice(1));
         const format = params.format || 'table';
 
-        const data = await apiRequest('GET', `/api/microsoft/graph/v1.0/users/${email}`);
+        const data = await apiRequest('GET', `/api/v1/microsoft/graph/v1.0/users/${email}`);
 
         if (format === 'json') {
           addOutput('success', JSON.stringify(data, null, 2));
@@ -5312,7 +5312,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (params.firstName) body.givenName = params.firstName;
         if (params.lastName) body.surname = params.lastName;
 
-        await apiRequest('POST', '/api/microsoft/graph/v1.0/users', body);
+        await apiRequest('POST', '/api/v1/microsoft/graph/v1.0/users', body);
         addOutput('success', `[OK]User created: ${email}`);
         break;
       }
@@ -5334,7 +5334,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (params.officeLocation) body.officeLocation = params.officeLocation;
         if (params.mobilePhone) body.mobilePhone = params.mobilePhone;
 
-        await apiRequest('PATCH', `/api/microsoft/graph/v1.0/users/${email}`, body);
+        await apiRequest('PATCH', `/api/v1/microsoft/graph/v1.0/users/${email}`, body);
         addOutput('success', `[OK]User updated: ${email}`);
         break;
       }
@@ -5345,7 +5345,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const email = args[0];
-        await apiRequest('DELETE', `/api/microsoft/graph/v1.0/users/${email}`);
+        await apiRequest('DELETE', `/api/v1/microsoft/graph/v1.0/users/${email}`);
         addOutput('success', `[OK]User deleted: ${email}`);
         break;
       }
@@ -5364,7 +5364,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const password = params.password || generatePassword();
         const forceChange = params.forceChange !== 'false';
 
-        await apiRequest('PATCH', `/api/microsoft/graph/v1.0/users/${email}`, {
+        await apiRequest('PATCH', `/api/v1/microsoft/graph/v1.0/users/${email}`, {
           passwordProfile: {
             forceChangePasswordNextSignIn: forceChange,
             password: password
@@ -5387,7 +5387,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const email = args[0];
-        await apiRequest('PATCH', `/api/microsoft/graph/v1.0/users/${email}`, { accountEnabled: true });
+        await apiRequest('PATCH', `/api/v1/microsoft/graph/v1.0/users/${email}`, { accountEnabled: true });
         addOutput('success', `[OK]User enabled: ${email}`);
         break;
       }
@@ -5398,7 +5398,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const email = args[0];
-        await apiRequest('PATCH', `/api/microsoft/graph/v1.0/users/${email}`, { accountEnabled: false });
+        await apiRequest('PATCH', `/api/v1/microsoft/graph/v1.0/users/${email}`, { accountEnabled: false });
         addOutput('success', `[OK]User disabled: ${email}`);
         break;
       }
@@ -5412,7 +5412,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
   const handleM365Licenses = async (action: string, args: string[]) => {
     switch (action) {
       case 'list': {
-        const data = await apiRequest('GET', '/api/microsoft/graph/v1.0/subscribedSkus');
+        const data = await apiRequest('GET', '/api/v1/microsoft/graph/v1.0/subscribedSkus');
 
         if (data.value && data.value.length > 0) {
           addOutput('success', '\nAvailable License SKUs:');
@@ -5451,7 +5451,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           removeLicenses: []
         };
 
-        await apiRequest('POST', `/api/microsoft/graph/v1.0/users/${email}/assignLicense`, body);
+        await apiRequest('POST', `/api/v1/microsoft/graph/v1.0/users/${email}/assignLicense`, body);
         addOutput('success', `[OK]License assigned to ${email}`);
         break;
       }
@@ -5469,7 +5469,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           removeLicenses: [skuId]
         };
 
-        await apiRequest('POST', `/api/microsoft/graph/v1.0/users/${email}/assignLicense`, body);
+        await apiRequest('POST', `/api/v1/microsoft/graph/v1.0/users/${email}/assignLicense`, body);
         addOutput('success', `[OK]License removed from ${email}`);
         break;
       }
@@ -5484,7 +5484,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     switch (action) {
       case 'list': {
         const params = parseArgs(args);
-        let endpoint = '/api/microsoft/graph/v1.0/groups';
+        let endpoint = '/api/v1/microsoft/graph/v1.0/groups';
 
         if (params.filter) {
           endpoint += `?$filter=${encodeURIComponent(params.filter)}`;
@@ -5513,7 +5513,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const groupId = args[0];
-        const data = await apiRequest('GET', `/api/microsoft/graph/v1.0/groups/${groupId}`);
+        const data = await apiRequest('GET', `/api/v1/microsoft/graph/v1.0/groups/${groupId}`);
         addOutput('success', JSON.stringify(data, null, 2));
         break;
       }
@@ -5541,7 +5541,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         if (params.description) body.description = params.description;
 
-        await apiRequest('POST', '/api/microsoft/graph/v1.0/groups', body);
+        await apiRequest('POST', '/api/v1/microsoft/graph/v1.0/groups', body);
         addOutput('success', `[OK]Group created: ${params.displayName}`);
         break;
       }
@@ -5557,7 +5557,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // Get the user's object ID if email was provided
         let userObjectId = userId;
         if (userId.includes('@')) {
-          const userData = await apiRequest('GET', `/api/microsoft/graph/v1.0/users/${userId}`);
+          const userData = await apiRequest('GET', `/api/v1/microsoft/graph/v1.0/users/${userId}`);
           userObjectId = userData.id;
         }
 
@@ -5565,7 +5565,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           '@odata.id': `https://graph.microsoft.com/v1.0/directoryObjects/${userObjectId}`
         };
 
-        await apiRequest('POST', `/api/microsoft/graph/v1.0/groups/${groupId}/members/$ref`, body);
+        await apiRequest('POST', `/api/v1/microsoft/graph/v1.0/groups/${groupId}/members/$ref`, body);
         addOutput('success', `[OK]Member added to group`);
         break;
       }
@@ -5576,7 +5576,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           return;
         }
         const groupId = args[0];
-        const data = await apiRequest('GET', `/api/microsoft/graph/v1.0/groups/${groupId}/members`);
+        const data = await apiRequest('GET', `/api/v1/microsoft/graph/v1.0/groups/${groupId}/members`);
 
         if (data.value && data.value.length > 0) {
           const members = data.value.map((m: any) => {
@@ -6688,14 +6688,14 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
                       <td className="command-name">api GET &lt;path&gt;</td>
                       <td className="command-desc">
                         Make a GET request to any Google Workspace API
-                        <div className="command-example">Example: helios api GET /api/google/admin/directory/v1/users</div>
+                        <div className="command-example">Example: helios api GET /api/v1/google/admin/directory/v1/users</div>
                       </td>
                     </tr>
                     <tr>
                       <td className="command-name">api POST &lt;path&gt; '&#123;...&#125;'</td>
                       <td className="command-desc">
                         Make a POST request with JSON body
-                        <div className="command-example">Example: helios api POST /api/google/admin/directory/v1/users '&#123;"primaryEmail":"user@company.com"&#125;'</div>
+                        <div className="command-example">Example: helios api POST /api/v1/google/admin/directory/v1/users '&#123;"primaryEmail":"user@company.com"&#125;'</div>
                       </td>
                     </tr>
                     <tr>
@@ -6914,12 +6914,12 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
               <div className="example-section">
                 <h4>Direct API call via transparent proxy</h4>
-                <code className="example-code">api GET /api/google/admin/directory/v1/users/john.doe@company.com</code>
+                <code className="example-code">api GET /api/v1/google/admin/directory/v1/users/john.doe@company.com</code>
               </div>
 
               <div className="example-section">
                 <h4>Create resource via API</h4>
-                <code className="example-code">api POST /api/google/admin/directory/v1/users '&#123;"primaryEmail":"new.user@company.com","name":&#123;"givenName":"New","familyName":"User"&#125;,"password":"***REMOVED-CREDENTIAL***"&#125;'</code>
+                <code className="example-code">api POST /api/v1/google/admin/directory/v1/users '&#123;"primaryEmail":"new.user@company.com","name":&#123;"givenName":"New","familyName":"User"&#125;,"password":"***REMOVED-CREDENTIAL***"&#125;'</code>
               </div>
 
               <div className="example-section">

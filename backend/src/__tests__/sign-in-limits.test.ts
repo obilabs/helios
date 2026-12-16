@@ -162,7 +162,7 @@ describe('on in every environment', () => {
 
   it('is mounted before the sign-in library and the auth routes', () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    const index = readFileSync(join(here, '..', 'index.ts'), 'utf8');
+    const index = readFileSync(join(here, '..', 'api-mount.ts'), 'utf8');
     const mount = index.indexOf("app.use(['/api/auth', '/api/v1/auth'], signInLimits())");
     expect(mount).toBeGreaterThan(0);
     expect(mount).toBeLessThan(index.indexOf("app.all('/api/v1/auth/*'"));

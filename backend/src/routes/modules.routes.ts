@@ -120,7 +120,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
 });
 
 /**
- * GET /api/modules/:id
+ * GET /api/v1/modules/:id
  * Get a single module by ID
  */
 router.get('/:id', requireAuth, async (req: Request, res: Response) => {
@@ -425,7 +425,7 @@ router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req:
 });
 
 /**
- * POST /api/modules/google-workspace/test
+ * POST /api/v1/modules/google-workspace/test
  * Test Google Workspace connection with domain-wide delegation
  */
 router.post('/google-workspace/test', requirePermission('admin:full'), async (req: Request, res: Response) => {
@@ -482,7 +482,7 @@ router.post('/google-workspace/test', requirePermission('admin:full'), async (re
 });
 
 /**
- * POST /api/modules/google-workspace/configure
+ * POST /api/v1/modules/google-workspace/configure
  * Configure Google Workspace with domain-wide delegation
  */
 router.post('/google-workspace/configure', requirePermission('admin:full'), async (req: Request, res: Response) => {
@@ -573,7 +573,7 @@ router.post('/google-workspace/configure', requirePermission('admin:full'), asyn
 });
 
 /**
- * POST /api/modules/google-workspace/sync
+ * POST /api/v1/modules/google-workspace/sync
  * Trigger Google Workspace sync
  */
 router.post('/google-workspace/sync', requirePermission('sync:write'), async (req: Request, res: Response) => {
@@ -657,7 +657,7 @@ router.post('/google-workspace/sync', requirePermission('sync:write'), async (re
 });
 
 /**
- * GET /api/modules/google-workspace/users
+ * GET /api/v1/modules/google-workspace/users
  * Get synced Google Workspace users
  */
 router.get('/google-workspace/users', requirePermission('people:read'), async (req: Request, res: Response) => {

@@ -71,7 +71,7 @@ export async function createPersonFromConsole(api: ConsoleApi, p: NewPerson, out
   if (p.inGoogle && p.googleOnlyIfAlreadyInHelios && ALREADY_EXISTS.test(message)) {
     out('info', '  → Already in Helios; creating the Google Workspace account only');
     try {
-      await api('POST', '/api/google/admin/directory/v1/users', {
+      await api('POST', '/api/v1/google/admin/directory/v1/users', {
         primaryEmail: p.email,
         name: { givenName: p.firstName, familyName: p.lastName },
         password: p.password,

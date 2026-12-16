@@ -3,7 +3,7 @@
  *
  * The Helios "transparent proxy" (backend/src/middleware/transparent-proxy.ts on
  * feat/helios-proxy-generic-host-scopes) is now GENERIC: it strips the
- * `/api/google/` prefix and routes the remaining path to the correct Google host
+ * `/api/v1/google/` prefix and routes the remaining path to the correct Google host
  * by prefix (`googleHostForPath`):
  *
  *   gmail/...                    -> https://gmail.googleapis.com
@@ -28,7 +28,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface GoogleApiRequest {
   method: HttpMethod;
-  /** Relative path passed straight to authFetch, e.g. `/api/google/gmail/v1/...`. Includes query string for GETs. */
+  /** Relative path passed straight to authFetch, e.g. `/api/v1/google/gmail/v1/...`. Includes query string for GETs. */
   path: string;
   /** JSON body for POST/PUT/PATCH. Omitted for GET/DELETE. */
   body?: unknown;
@@ -72,10 +72,10 @@ function seg(value: string): string {
   return encodeURIComponent(value);
 }
 
-const GMAIL_BASE = '/api/google/gmail/v1';
-const CALENDAR_BASE = '/api/google/calendar/v3';
-const DRIVE_BASE = '/api/google/drive/v3';
-const DATATRANSFER_BASE = '/api/google/admin/datatransfer/v1';
+const GMAIL_BASE = '/api/v1/google/gmail/v1';
+const CALENDAR_BASE = '/api/v1/google/calendar/v3';
+const DRIVE_BASE = '/api/v1/google/drive/v3';
+const DATATRANSFER_BASE = '/api/v1/google/admin/datatransfer/v1';
 
 // ===========================================================================
 // Gmail  (gmail.googleapis.com / gmail/v1)
@@ -611,7 +611,7 @@ export function dataTransferList(maxResults = 20): GoogleApiRequest {
 // matching the Drive / Data-Transfer builders above.
 // ===========================================================================
 
-const DIRECTORY_BASE = '/api/google/admin/directory/v1';
+const DIRECTORY_BASE = '/api/v1/google/admin/directory/v1';
 /** The Directory API accepts the literal `my_customer` for the caller's own account. */
 const MY_CUSTOMER = 'my_customer';
 

@@ -7,7 +7,7 @@
  * - Intelligent sync to Helios database
  *
  * Usage:
- *   User calls: POST /api/microsoft/graph/v1.0/users
+ *   User calls: POST /api/v1/microsoft/graph/v1.0/users
  *   Helios proxies to: https://graph.microsoft.com/v1.0/users
  *   Result: Graph's response + audit log + DB sync
  */
@@ -26,8 +26,11 @@ import { encryptionService } from '../services/encryption.service.js';
 // See testing/graph-replay.ts.
 import { graphHttp } from '../testing/graph-replay.js';
 import { errorKind } from '../utils/log-safe.js';
-import { hasPermission } from '../utils/apiKey.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
+import { forbidden } from '../lib/api-reply.js';
+
+/** Why an API key is refused on the Graph proxy. */
+export const GRAPH_KEY_REFUSED = 'The Microsoft Graph proxy takes a signed-in session, not an API key.';
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
 import { proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
 
@@ -56,48 +59,12 @@ const tokenCache: Map<string, { token: string; expiresAt: number }> = new Map();
 // ===== MAIN PROXY ROUTE =====
 
 /**
- * Combined authentication middleware for transparent proxy
- * Accepts BOTH JWT tokens AND API keys
+ * /api/v1/microsoft/graph/v1.0/users → v1.0/users. Express matches the route
+ * without regard to case, so the prefix is taken off the same way; the rest
+ * is kept exactly as sent (still percent-encoded, which proxy-paths.ts reads).
  */
-const combinedAuth = (req: Request, res: Response, next: NextFunction): void => {
-  // If API key is set (by api-key-auth middleware), populate req.user from it
-  if (req.apiKey) {
-    // SECURITY: an API key carries ONLY the permissions it was issued with.
-    // See the matching comment in transparent-proxy.ts — this previously
-    // hardcoded admin for any valid key, yielding arbitrary Microsoft Graph
-    // access to any user who could mint one.
-    const keyPermissions: string[] = Array.isArray(req.apiKey.permissions)
-      ? req.apiKey.permissions
-      : [];
-    const keyIsAdmin = hasPermission(keyPermissions, 'admin:full');
-
-    req.user = {
-      userId: req.apiKey.id,
-      email: req.actorContext?.email || 'api-key',
-      role: keyIsAdmin ? 'admin' : 'service',
-      organizationId: req.apiKey.organizationId,
-      isAdmin: keyIsAdmin,
-      isEmployee: false,
-      keyType: req.apiKey.type,
-      apiKeyId: req.apiKey.id,
-      apiKeyName: req.apiKey.name,
-      serviceName: req.apiKey.serviceConfig?.serviceName,
-      serviceEmail: req.apiKey.serviceConfig?.serviceEmail,
-      serviceOwner: req.apiKey.serviceConfig?.serviceOwner,
-      vendorName: req.apiKey.vendorConfig?.vendorName,
-      firstName: req.actorContext?.name?.split(' ')[0],
-      lastName: req.actorContext?.name?.split(' ').slice(1).join(' ')
-    };
-    return next();
-  }
-
-  // Otherwise, use JWT authentication
-  authenticateToken(req, res, next);
-};
-
-/** /api/microsoft/graph/v1.0/users → v1.0/users */
-function graphApiPathOf(req: Request): string {
-  return req.path.replace('/api/microsoft/graph/', '');
+export function graphApiPathOf(req: Request): string {
+  return req.path.replace(/^\/api\/v1\/microsoft\/graph\//i, '');
 }
 
 /**
@@ -133,6 +100,26 @@ const requireAdministrator = requireProxyAdmin({
 });
 
 /**
+ * A signed-in session only. The Graph proxy has never been reachable with an
+ * API key (the /microsoft router's sign-in check answered first), and it
+ * stays that way: a key is refused here and the refusal is audited. Letting
+ * keys use it is a separate decision.
+ */
+const sessionOnly = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  if (req.apiKey) {
+    try {
+      const audit = await openAuditEntry(req);
+      await audit.done({ status: 'failure', statusCode: 403, error: `access-denied: ${GRAPH_KEY_REFUSED}`, duration: 0 });
+    } catch (error) {
+      logger.error('Could not audit a refused Graph proxy call', { error: errorKind(error) });
+    }
+    forbidden(res, GRAPH_KEY_REFUSED);
+    return;
+  }
+  authenticateToken(req, res, next);
+};
+
+/**
  * @openapi
  * /microsoft/graph/{path}:
  *   get:
@@ -142,9 +129,9 @@ const requireAdministrator = requireProxyAdmin({
  *       All requests are logged to the audit trail.
  *
  *       Examples:
- *       - GET /api/microsoft/graph/v1.0/users
- *       - GET /api/microsoft/graph/v1.0/groups
- *       - GET /api/microsoft/graph/v1.0/users/{id}/memberOf
+ *       - GET /api/v1/microsoft/graph/v1.0/users
+ *       - GET /api/v1/microsoft/graph/v1.0/groups
+ *       - GET /api/v1/microsoft/graph/v1.0/users/{id}/memberOf
  *     tags: [Microsoft 365 Proxy]
  *     security:
  *       - SessionCookie: []
@@ -226,7 +213,7 @@ const requireAdministrator = requireProxyAdmin({
  *       200:
  *         description: Response from Microsoft Graph API
  */
-microsoftTransparentProxyRouter.all('/api/microsoft/graph/*', combinedAuth, requireAdministrator, async (req: Request, res: Response) => {
+microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, requireAdministrator, async (req: Request, res: Response) => {
   const startTime = Date.now();
   let audit: ProxyAudit | null = null;
 

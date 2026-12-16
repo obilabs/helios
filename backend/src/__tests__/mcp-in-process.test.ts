@@ -162,7 +162,7 @@ describe('which paths may be called in process', () => {
     expect(mayCallInProcess('/api/v1/MCP/tools')).toBe(false);
     expect(mayCallInProcess('/API/V1/Mcp')).toBe(false);
     expect(mayCallInProcess('/api/v1/organization/current')).toBe(true);
-    expect(mayCallInProcess('/api/google/admin/directory/v1/users/x')).toBe(true);
+    expect(mayCallInProcess('/api/v1/google/admin/directory/v1/users/x')).toBe(true);
     expect(mayCallInProcess('/api/auth/sign-in/email')).toBe(false);
   });
 });

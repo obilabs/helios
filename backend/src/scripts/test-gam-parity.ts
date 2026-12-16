@@ -120,7 +120,7 @@ class GAMParityTester {
     try {
       // Step 1: Test Helios API
       console.log('   📡 Calling Helios API...');
-      const heliosResponse = await this.callHeliosAPI('POST', '/api/organization/users', {
+      const heliosResponse = await this.callHeliosAPI('POST', '/api/v1/organization/users', {
         email: testEmail,
         firstName: 'Test',
         lastName: 'User',
@@ -226,7 +226,7 @@ class GAMParityTester {
 
       // Step 3: Call Helios DELETE API
       console.log('   📡 Calling Helios DELETE API...');
-      const heliosResponse = await this.callHeliosAPI('DELETE', `/api/organization/users/${testEmail}`);
+      const heliosResponse = await this.callHeliosAPI('DELETE', `/api/v1/organization/users/${testEmail}`);
 
       result.heliosApiExists = heliosResponse.status !== 404;
       result.heliosSuccess = heliosResponse.status === 200;
@@ -315,7 +315,7 @@ class GAMParityTester {
 
       // Call Helios suspend API
       console.log('   📡 Calling Helios SUSPEND API...');
-      const heliosResponse = await this.callHeliosAPI('PATCH', `/api/organization/users/${testEmail}/status`, {
+      const heliosResponse = await this.callHeliosAPI('PATCH', `/api/v1/organization/users/${testEmail}/status`, {
         status: 'suspended'
       });
 
@@ -378,7 +378,7 @@ class GAMParityTester {
     try {
       // Call Helios list users API
       console.log('   📡 Calling Helios LIST USERS API...');
-      const heliosResponse = await this.callHeliosAPI('GET', '/api/organization/users');
+      const heliosResponse = await this.callHeliosAPI('GET', '/api/v1/organization/users');
 
       result.heliosApiExists = heliosResponse.status !== 404;
       result.heliosSuccess = heliosResponse.status === 200;
@@ -442,7 +442,7 @@ class GAMParityTester {
     try {
       // Call Helios create group API
       console.log('   📡 Calling Helios CREATE GROUP API...');
-      const heliosResponse = await this.callHeliosAPI('POST', '/api/organization/access-groups', {
+      const heliosResponse = await this.callHeliosAPI('POST', '/api/v1/organization/access-groups', {
         name: 'Test Group',
         email: testEmail,
         description: 'Test group for GAM parity testing'

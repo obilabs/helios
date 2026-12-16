@@ -58,7 +58,7 @@ it('replays users.list', async () => {
   useGoogleReplay(fx);                       // or: useGoogleReplay({ family, name })
 
   const res = await request(app)
-    .get('/api/google/admin/directory/v1/users')
+    .get('/api/v1/google/admin/directory/v1/users')
     .expect(200);
 
   expect(res.body).toEqual(fx.response.data);

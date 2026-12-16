@@ -106,7 +106,7 @@ Check if:
 
 **Bonus**: Test the API key works:
 ```bash
-curl -H "X-API-Key: [your-key-here]" http://localhost:3001/api/organization/users
+curl -H "X-API-Key: [your-key-here]" http://localhost:3001/api/v1/organization/users
 # Should return user list
 ```
 
