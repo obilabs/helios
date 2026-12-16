@@ -12,6 +12,7 @@ import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
 import { endSessions } from '../lib/session-gate.js';
 import { checkTarget } from '../lib/account-guard.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
+import { LifecycleStepStateError } from '../lib/lifecycle-step-error.js';
 import { userOnboardingService } from './user-onboarding.service.js';
 import { userOffboardingService } from './user-offboarding.service.js';
 import {
@@ -102,7 +103,7 @@ class ScheduledActionService {
     const dataQuery = `
       SELECT * FROM scheduled_user_actions
       WHERE ${whereClause}
-      ORDER BY scheduled_for ASC
+      ORDER BY scheduled_for ASC, id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `;
     values.push(limit, offset);
@@ -315,7 +316,7 @@ class ScheduledActionService {
 
     // Can only update pending actions
     if (action.status !== 'pending') {
-      throw new Error('Can only update pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only update pending actions', action.status);
     }
 
     const updates: string[] = [];
@@ -386,15 +387,15 @@ class ScheduledActionService {
     if (!action) return null;
 
     if (action.status !== 'pending') {
-      throw new Error('Can only approve pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only approve pending actions', action.status);
     }
 
     if (!action.requiresApproval) {
-      throw new Error('This action does not require approval');
+      throw new LifecycleStepStateError('invalid_state', 'This action does not require approval', action.status);
     }
 
     if (action.approvedAt) {
-      throw new Error('Action has already been approved');
+      throw new LifecycleStepStateError('invalid_state', 'Action has already been approved', action.status);
     }
 
     const query = `
@@ -421,7 +422,7 @@ class ScheduledActionService {
     if (!action) return null;
 
     if (action.status !== 'pending') {
-      throw new Error('Can only reject pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only reject pending actions', action.status);
     }
 
     const query = `
@@ -451,7 +452,7 @@ class ScheduledActionService {
     if (!action) return null;
 
     if (action.status !== 'pending') {
-      throw new Error('Can only cancel pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only cancel pending actions', action.status);
     }
 
     const query = `

@@ -41,6 +41,19 @@ describe('auditOutcome', () => {
     ).toEqual({ outcome: 'partial', errorMessage: 'Drive transfer failed; Calendar transfer failed' });
   });
 
+  it('a run on core\'s shapes (data.succeeded false) is a failure or partial, with data.errors', () => {
+    const reason = 'pat@example.com has no reporting manager.';
+    expect(
+      auditOutcome(207, { data: { succeeded: false, stepsCompleted: [], stepsFailed: [], stepsSkipped: [], errors: [reason] } })
+    ).toEqual({ outcome: 'failure', errorMessage: reason });
+    expect(
+      auditOutcome(207, { data: { succeeded: false, stepsCompleted: ['suspend_account'], stepsFailed: ['transfer_drive'], stepsSkipped: [], errors: ['Drive transfer failed'] } })
+    ).toEqual({ outcome: 'partial', errorMessage: 'Drive transfer failed' });
+    expect(
+      auditOutcome(200, { data: { succeeded: true, stepsCompleted: ['suspend_account'], stepsFailed: [], stepsSkipped: [], errors: [] } })
+    ).toEqual({ outcome: 'success', errorMessage: null });
+  });
+
   it('success: false with a plain error string keeps the string', () => {
     expect(auditOutcome(200, { success: false, error: 'Nothing to do' })).toEqual({
       outcome: 'failure',

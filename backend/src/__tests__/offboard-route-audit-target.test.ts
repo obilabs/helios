@@ -1,7 +1,7 @@
 /**
  * The offboarding route names the person, by address, for its audit record,
- * and keeps its answer for a run the server refused: 207 with success: false
- * and the reasons.
+ * and keeps its answer for a run the server refused: 207 with
+ * `data.succeeded: false` and the reasons in `data.errors`.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -65,9 +65,7 @@ describe('POST /lifecycle/offboard', () => {
 
     expect(res.status).toBe(207);
     expect(res.body).toEqual({
-      success: false,
-      data: { stepsCompleted: [], stepsFailed: [], stepsSkipped: [] },
-      errors: [REASON],
+      data: { succeeded: false, stepsCompleted: [], stepsFailed: [], stepsSkipped: [], errors: [REASON] },
     });
     expect(emailOfUser).toHaveBeenCalledWith('org-1', 'u-1');
     expect(named).toEqual(['pat@example.com']);
@@ -101,7 +99,7 @@ describe('POST /lifecycle/offboard', () => {
     executeFromTemplate.mockResolvedValue({ success: false, errors: ['User not found'], stepsCompleted: [], stepsFailed: ['validate_config'], stepsSkipped: [] });
     const res = await request(app()).post('/api/v1/lifecycle/offboard').send({ userId: 'nobody', templateId: 't-1' });
     expect(res.status).toBe(207);
-    expect(res.body.errors).toEqual(['User not found']);
+    expect(res.body.data.errors).toEqual(['User not found']);
     expect(named).toEqual([undefined]);
   });
 });

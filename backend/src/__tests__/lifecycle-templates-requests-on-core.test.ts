@@ -238,6 +238,17 @@ describe('lifecycle templates and requests: core reply shapes', () => {
     expect((await http().get(`${L}/requests?limit=600`).set('x-as', 'reader')).status).toBe(400);
   });
 
+  it('the request list takes several statuses, comma-joined or repeated (the Active and Completed tabs)', async () => {
+    await http().get(`${L}/requests?status=approved,in_progress`).set('x-as', 'reader');
+    expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: ['approved', 'in_progress'] }));
+    await http().get(`${L}/requests?status=completed&status=cancelled`).set('x-as', 'reader');
+    expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: ['completed', 'cancelled'] }));
+    await http().get(`${L}/requests?status=pending`).set('x-as', 'reader');
+    expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: 'pending' }));
+    await http().get(`${L}/requests`).set('x-as', 'reader');
+    expect(reqs.listRequests).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ status: undefined }));
+  });
+
   it('a single item, a write and a step answer { data } alone', async () => {
     for (const [verb, path, as] of [
       ['get', `${L}/onboarding-templates/t1`, 'admin'],

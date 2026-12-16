@@ -250,7 +250,7 @@ class LifecycleLogService {
     const dataQuery = `
       SELECT * FROM user_lifecycle_logs
       WHERE ${whereClause}
-      ORDER BY executed_at DESC
+      ORDER BY executed_at DESC, id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `;
     values.push(limit, offset);
@@ -317,7 +317,7 @@ class LifecycleLogService {
     const dataQuery = `
       SELECT * FROM lifecycle_activity_feed
       WHERE ${whereClause}
-      ORDER BY executed_at DESC
+      ORDER BY executed_at DESC, id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `;
     values.push(limit, offset);
@@ -380,16 +380,17 @@ class LifecycleLogService {
    */
   async getRecentErrors(
     organizationId: string,
-    limit: number = 10
+    limit: number = 10,
+    offset: number = 0
   ): Promise<UserLifecycleLog[]> {
     const query = `
       SELECT * FROM user_lifecycle_logs
       WHERE organization_id = $1 AND status = 'failed'
-      ORDER BY executed_at DESC
-      LIMIT $2
+      ORDER BY executed_at DESC, id
+      LIMIT $2 OFFSET $3
     `;
 
-    const result = await db.query(query, [organizationId, limit]);
+    const result = await db.query(query, [organizationId, limit, offset]);
     return result.rows.map((row: any) => this.mapRowToLog(row));
   }
 
