@@ -267,7 +267,7 @@ describe('group changes are written to the audit log by name', () => {
 
     const res = await request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`);
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(204);
     expect(sequence).toEqual([
       'audit:group.delete.requested',
       'google:deleteGroup',
@@ -299,7 +299,7 @@ describe('group changes are written to the audit log by name', () => {
       .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
       .send({ userId: MEMBER_ID });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(sequence).toEqual(['audit:group_member.add.requested', 'db:add member']);
     const requested = handedOver('group_member.add', 'helios_add_group_member');
     expect(requested).toMatchObject({
@@ -330,7 +330,7 @@ describe('group changes are written to the audit log by name', () => {
     const res = await request(buildApp())
       .delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`);
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(204);
     expect(sequence).toEqual([
       'audit:group_member.remove.requested',
       'db:remove member',

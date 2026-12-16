@@ -363,6 +363,27 @@ export function outdatedPairingScopes(stored: unknown): string[] {
 }
 
 /**
+ * What a stored key may use: its scopes that are Helios permission names and
+ * its relay match patterns, and nothing else. A stored scope that is not a
+ * permission name (a name from before the move to @obilabs/core) is left out,
+ * so it can never match a route's permission; the key holding one is also
+ * refused at sign-in (outdatedKeyPermissions). No old name is mapped to a new
+ * one: such a key is re-created.
+ */
+export function grantedKeyPermissions(scopes: unknown, relayPatterns: unknown): string[] {
+  const names = Array.isArray(scopes) ? scopes.filter((s): s is string => typeof s === 'string' && isValidScope(s)) : [];
+  const patterns = Array.isArray(relayPatterns)
+    ? relayPatterns.filter((p): p is string => typeof p === 'string' && isRelayPattern(p))
+    : [];
+  return [...names, ...patterns];
+}
+
+/** What a stored MTP pairing may use: its scopes that are Helios permission names. */
+export function grantedPairingScopes(scopes: unknown): string[] {
+  return Array.isArray(scopes) ? scopes.filter((s): s is string => typeof s === 'string' && isValidScope(s)) : [];
+}
+
+/**
  * True if a key's permissions grant the required scope, directly or through
  * `admin:full`. The wildcard is resolved by core's hasPermission only.
  */

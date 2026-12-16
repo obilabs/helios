@@ -319,11 +319,11 @@ const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
       .expect(200),
   'group.updated': () =>
     api().put(`/api/v1/organization/access-groups/${GROUP_ID}`).send({ name: 'Finance and Payroll' }).expect(200),
-  'group.deleted': () => api().delete(`/api/v1/organization/access-groups/${GROUP_ID}`).expect(200),
+  'group.deleted': () => api().delete(`/api/v1/organization/access-groups/${GROUP_ID}`).expect(204),
   'group.member_added': () =>
-    api().post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: PERSON_ID }).expect(200),
+    api().post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: PERSON_ID }).expect(201),
   'group.member_removed': () =>
-    api().delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${PERSON_ID}`).expect(200),
+    api().delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${PERSON_ID}`).expect(204),
   'share.revoked': () => {
     googleConnected = true;
     return api().post('/api/v1/external-sharing/revoke').send({ fileId: 'file-9', permissionId: 'p-out' }).expect(200);

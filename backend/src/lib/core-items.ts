@@ -1,13 +1,15 @@
 /**
- * Directory list items in the @obilabs/core reply shapes (job titles, cost
- * centers, departments, locations): the columns each route selects and the
+ * Items in the @obilabs/core reply shapes (job titles, cost
+ * centers, departments, locations, groups, API keys): the columns each route selects and the
  * mapper that turns a row into exactly the core item, nothing more.
  *
  * Core items are strict: Helios's own figures (people counts, the Google
  * org-unit link of a department, the kind and address of a location) are not
  * part of them. Each router serves those from its `/details` route.
  */
-import type { CostCenter, Department, JobTitle, Location } from '@obilabs/core';
+import type {
+  ApiKey, CostCenter, Department, Group, GroupMember, GroupRule, JobTitle, Location,
+} from '@obilabs/core';
 
 /** A timestamp column as core's ISO text (null stays null). */
 export function isoOrNull(value: unknown): string | null {
@@ -114,5 +116,118 @@ export function locationItem(row: any): Location {
     is_active: Boolean(row.is_active),
     created_at: iso(row.created_at),
     updated_at: iso(row.updated_at),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Groups, their members and rules
+// ---------------------------------------------------------------------------
+
+/** A group's core columns, with its member count (FROM groups g). */
+export const GROUP_ITEM_COLUMNS = `g.id, g.name, g.description, g.email, g.membership_type, g.rule_logic,
+  g.refresh_interval_minutes, g.last_evaluated_at, g.is_system, g.builtin_key,
+  g.external_source, g.external_id, g.created_at, g.updated_at,
+  (SELECT count(*)::int FROM group_members gmc WHERE gmc.group_id = g.id) AS member_count`;
+
+export function groupItem(row: any): Group {
+  return {
+    id: row.id,
+    name: row.name,
+    description: textOrNull(row.description),
+    email: textOrNull(row.email),
+    membership_type: row.membership_type,
+    rule_logic: row.rule_logic,
+    refresh_interval_minutes: row.refresh_interval_minutes === null || row.refresh_interval_minutes === undefined
+      ? null : Number(row.refresh_interval_minutes),
+    last_evaluated_at: isoOrNull(row.last_evaluated_at),
+    is_system: Boolean(row.is_system),
+    builtin_key: textOrNull(row.builtin_key),
+    external_source: textOrNull(row.external_source),
+    external_id: textOrNull(row.external_id),
+    member_count: Number(row.member_count ?? 0),
+    created_at: iso(row.created_at),
+    updated_at: iso(row.updated_at),
+  };
+}
+
+/** A member's core columns (FROM group_members gm JOIN people p ON p.id = gm.person_id). */
+export const GROUP_MEMBER_COLUMNS = `gm.id, gm.group_id, gm.person_id,
+  COALESCE(person_display_name(p), '') AS person_name, p.person_type,
+  gm.membership_source, gm.rule_matched_at, gm.created_at`;
+
+export function groupMemberItem(row: any): GroupMember {
+  return {
+    id: row.id,
+    group_id: row.group_id,
+    person_id: row.person_id,
+    person_name: String(row.person_name ?? ''),
+    person_type: row.person_type,
+    membership_source: row.membership_source,
+    rule_matched_at: isoOrNull(row.rule_matched_at),
+    created_at: iso(row.created_at),
+  };
+}
+
+/** A rule as dynamic-group.service reads it (camelCase), as core's item. */
+export function groupRuleItem(rule: {
+  id: string; groupId: string; field: string; operator: string; value: string | null;
+  sortOrder: number; createdAt: unknown; updatedAt: unknown;
+}): GroupRule {
+  return {
+    id: rule.id,
+    group_id: rule.groupId,
+    field: rule.field,
+    operator: rule.operator,
+    value: textOrNull(rule.value),
+    sort_order: Number(rule.sortOrder ?? 0),
+    created_at: iso(rule.createdAt),
+    updated_at: iso(rule.updatedAt),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// API keys
+// ---------------------------------------------------------------------------
+
+/** An API key's core columns (FROM api_keys k). The secret hash is never selected. */
+export const API_KEY_ITEM_COLUMNS = `k.id, k.name, k.description, k.key_type, k.account_id, k.key_prefix, k.scopes,
+  CASE WHEN k.allowed_ips IS NULL THEN NULL ELSE ARRAY(
+    SELECT CASE WHEN masklen(c) = CASE family(c) WHEN 4 THEN 32 ELSE 128 END
+                THEN host(c) ELSE c::text END
+      FROM unnest(k.allowed_ips) AS c
+  ) END AS allowed_ips,
+  k.rate_limit_per_minute, k.expires_at, k.last_used_at, host(k.last_used_ip) AS last_used_ip,
+  k.pairing_window_expires_at, k.paired_at, k.created_at, k.updated_at, k.created_by,
+  k.revoked_at, k.revoked_by, k.revoked_reason`;
+
+/**
+ * A key as core's item. `scopes` holds only Helios permission names: a stored
+ * name that is not one grants nothing (the key is refused at sign-in until
+ * re-created) and is listed by the route's `/details` as outdated.
+ */
+export function apiKeyItem(row: any, isScope: (name: string) => boolean): ApiKey {
+  const stored: unknown[] = Array.isArray(row.scopes) ? row.scopes : [];
+  return {
+    id: row.id,
+    name: row.name,
+    description: textOrNull(row.description),
+    key_type: row.key_type,
+    account_id: row.account_id ?? null,
+    key_prefix: row.key_prefix,
+    scopes: stored.filter((s): s is string => typeof s === 'string' && isScope(s)) as ApiKey['scopes'],
+    allowed_ips: Array.isArray(row.allowed_ips) ? row.allowed_ips.map(String) : null,
+    rate_limit_per_minute: row.rate_limit_per_minute === null || row.rate_limit_per_minute === undefined
+      ? null : Number(row.rate_limit_per_minute),
+    expires_at: isoOrNull(row.expires_at),
+    last_used_at: isoOrNull(row.last_used_at),
+    last_used_ip: textOrNull(row.last_used_ip),
+    pairing_window_expires_at: isoOrNull(row.pairing_window_expires_at),
+    paired_at: isoOrNull(row.paired_at),
+    created_at: iso(row.created_at),
+    updated_at: iso(row.updated_at),
+    created_by: row.created_by ?? null,
+    revoked_at: isoOrNull(row.revoked_at),
+    revoked_by: row.revoked_by ?? null,
+    revoked_reason: textOrNull(row.revoked_reason),
   };
 }

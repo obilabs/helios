@@ -33,7 +33,7 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const SESSIONS: Record<string, string[]> = { admin: ['admin:full'], member: ['ai:write'] };
 
 const keyRow = (id: string, permissions: string[]): Record<string, unknown> => ({
-  id, organization_id: 'org-1', name: id, type: 'service', permissions, expires_at: null,
+  id, organization_id: 'org-1', name: id, type: 'service', permissions, scopes: permissions, relay_patterns: [], expires_at: null,
   is_active: true, vendor_config: null, service_config: null, ip_whitelist: null,
 });
 
