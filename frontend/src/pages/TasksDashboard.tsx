@@ -15,7 +15,7 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { lifecycleDashboard, myTasks, taskStep } from '../lib/lifecycleApi';
 import TaskCard from '../components/lifecycle/TaskCard';
 import TaskDetailModal from '../components/lifecycle/TaskDetailModal';
 import './TasksDashboard.css';
@@ -69,25 +69,14 @@ const TasksDashboard: React.FC = () => {
                           filter === 'overdue' ? 'pending' :
                           filter === 'completed' ? 'completed' : filter;
 
-      const response = await authFetch(
-        `/api/v1/lifecycle/tasks/my?status=${statusParam}`
-      );
+      let taskList = await myTasks<Task>(statusParam);
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          // /tasks/my returns the list itself as data (reading data.tasks
-          // showed an empty page to everyone).
-          let taskList = Array.isArray(data.data) ? data.data : data.data?.tasks || [];
-
-          // Filter overdue if needed
-          if (filter === 'overdue') {
-            taskList = taskList.filter((t: Task) => isPastDateOnly(t.due_date));
-          }
-
-          setTasks(taskList);
-        }
+      // Filter overdue if needed
+      if (filter === 'overdue') {
+        taskList = taskList.filter((t: Task) => isPastDateOnly(t.due_date));
       }
+
+      setTasks(taskList);
     } catch (error) {
       console.error('Error fetching tasks:', error);
     }
@@ -95,16 +84,9 @@ const TasksDashboard: React.FC = () => {
 
   const fetchCounts = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/lifecycle/dashboard');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          // The route sends them as data.tasks; reading data.taskCounts kept
-          // every counter at 0.
-          setCounts({ ...counts, ...(data.data.tasks || data.data.taskCounts || {}) });
-        }
-      }
+      const data = await lifecycleDashboard<{ tasks?: Partial<typeof counts> }>();
+      // The route sends them as data.tasks.
+      setCounts({ ...counts, ...(data?.tasks || {}) });
     } catch (error) {
       console.error('Error fetching counts:', error);
     }
@@ -121,16 +103,9 @@ const TasksDashboard: React.FC = () => {
 
   const handleCompleteTask = async (taskId: string, notes?: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/tasks/${taskId}/complete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes }),
-      });
-
-      if (response.ok) {
-        await Promise.all([fetchTasks(), fetchCounts()]);
-        setShowDetailModal(false);
-      }
+      await taskStep(taskId, 'complete', { notes });
+      await Promise.all([fetchTasks(), fetchCounts()]);
+      setShowDetailModal(false);
     } catch (error) {
       console.error('Error completing task:', error);
     }
@@ -138,13 +113,8 @@ const TasksDashboard: React.FC = () => {
 
   const handleStartTask = async (taskId: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/tasks/${taskId}/start`, {
-        method: 'POST',
-      });
-
-      if (response.ok) {
-        await fetchTasks();
-      }
+      await taskStep(taskId, 'start');
+      await fetchTasks();
     } catch (error) {
       console.error('Error starting task:', error);
     }
@@ -152,16 +122,9 @@ const TasksDashboard: React.FC = () => {
 
   const handleSkipTask = async (taskId: string, reason?: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/tasks/${taskId}/skip`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason }),
-      });
-
-      if (response.ok) {
-        await Promise.all([fetchTasks(), fetchCounts()]);
-        setShowDetailModal(false);
-      }
+      await taskStep(taskId, 'skip', { reason });
+      await Promise.all([fetchTasks(), fetchCounts()]);
+      setShowDetailModal(false);
     } catch (error) {
       console.error('Error skipping task:', error);
     }

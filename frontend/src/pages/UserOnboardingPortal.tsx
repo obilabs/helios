@@ -24,6 +24,10 @@ import {
   Loader2,
 } from 'lucide-react';
 import { authFetch } from '../config/api';
+import { myTasks, taskStep } from '../lib/lifecycleApi';
+
+/** Every status of the person's own tasks, so progress counts the finished ones. */
+const MY_TASK_STATUSES = 'pending,in_progress,blocked,completed,skipped';
 import './UserOnboardingPortal.css';
 import { formatDateOnly, isPastDateOnly } from '../utils/dateOnly';
 
@@ -101,13 +105,10 @@ const UserOnboardingPortal: React.FC = () => {
       setLoading(true);
 
       // Fetch tasks assigned to current user
-      const tasksResponse = await authFetch('/api/v1/lifecycle/tasks?assignedToMe=true');
-      if (tasksResponse.ok) {
-        const tasksData = await tasksResponse.json();
-        if (tasksData.success) {
-          setTasks(tasksData.data.tasks || []);
-        }
-      }
+      // The signed-in person's own tasks, finished ones too (it asked for every
+      // task in the organization and read a key the reply never had).
+      const mine = await myTasks<OnboardingTask>(MY_TASK_STATUSES).catch(() => null);
+      if (mine) setTasks(mine);
 
       // Fetch training progress for current user
       const trainingResponse = await authFetch('/api/v1/training/my-progress');
@@ -152,19 +153,12 @@ const UserOnboardingPortal: React.FC = () => {
 
   const handleCompleteTask = async (taskId: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/tasks/${taskId}/complete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: '' }),
-      });
-
-      if (response.ok) {
-        setTasks(prev =>
-          prev.map(t =>
-            t.id === taskId ? { ...t, status: 'completed' as const, completed_at: new Date().toISOString() } : t
-          )
-        );
-      }
+      await taskStep(taskId, 'complete', { notes: '' });
+      setTasks(prev =>
+        prev.map(t =>
+          t.id === taskId ? { ...t, status: 'completed' as const, completed_at: new Date().toISOString() } : t
+        )
+      );
     } catch (error) {
       console.error('Error completing task:', error);
     }

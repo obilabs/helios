@@ -31,3 +31,20 @@ export const LIFECYCLE_REQUESTS_PATH = '/api/v1/lifecycle/requests';
 export const LIFECYCLE_REQUEST_COUNTS_PATH = '/api/v1/lifecycle/requests/counts';
 export const lifecycleRequestPath = (id: string, step?: 'approve' | 'reject'): string =>
   `/api/v1/lifecycle/requests/${encodeURIComponent(id)}${step ? `/${step}` : ''}`;
+
+/** Lifecycle runs, scheduled actions, logs, tasks and dashboards (read them through lib/lifecycleApi). */
+export const LIFECYCLE_ONBOARD_PATH = '/api/v1/lifecycle/onboard';
+export const LIFECYCLE_OFFBOARD_PATH = '/api/v1/lifecycle/offboard';
+export const LIFECYCLE_SCHEDULED_ACTIONS_PATH = '/api/v1/lifecycle/scheduled-actions';
+export const scheduledActionPath = (id: string, step?: 'approve' | 'reject'): string =>
+  `/api/v1/lifecycle/scheduled-actions/${encodeURIComponent(id)}${step ? `/${step}` : ''}`;
+export const LIFECYCLE_LOGS_PATH = '/api/v1/lifecycle/logs';
+export const LIFECYCLE_TASKS_PATH = '/api/v1/lifecycle/tasks';
+export const LIFECYCLE_MY_TASKS_PATH = '/api/v1/lifecycle/tasks/my';
+export const lifecycleTaskPath = (id: string, step: 'complete' | 'skip' | 'start'): string =>
+  `/api/v1/lifecycle/tasks/${encodeURIComponent(id)}/${step}`;
+export const LIFECYCLE_DASHBOARD_PATH = '/api/v1/lifecycle/dashboard';
+export const LIFECYCLE_DASHBOARD_METRICS_PATH = '/api/v1/lifecycle/dashboard/metrics';
+export const LIFECYCLE_ACTIVE_ONBOARDINGS_PATH = '/api/v1/lifecycle/dashboard/active-onboardings';
+export const LIFECYCLE_ATTENTION_PATH = '/api/v1/lifecycle/dashboard/attention';
+export const LIFECYCLE_MANAGER_DASHBOARD_PATH = '/api/v1/lifecycle/dashboard/manager';

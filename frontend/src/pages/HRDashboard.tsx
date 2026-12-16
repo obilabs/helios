@@ -24,8 +24,15 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { authFetch } from '../config/api';
-import { approveRequest, listRequests, rejectRequest } from '../lib/lifecycleApi';
+
+import {
+  activeOnboardings as readActiveOnboardings,
+  approveRequest,
+  attentionItems as readAttentionItems,
+  dashboardMetrics,
+  listRequests,
+  rejectRequest,
+} from '../lib/lifecycleApi';
 import './HRDashboard.css';
 import { formatDateOnly } from '../utils/dateOnly';
 
@@ -102,41 +109,20 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
       if (showRefreshing) setRefreshing(true);
 
       // Fetch all dashboard data in parallel
+      // Each card stays as it was when its own read fails.
       const [metricsRes, requestsRes, onboardingsRes, attentionRes] = await Promise.all([
-        authFetch('/api/v1/lifecycle/dashboard/metrics'),
+        dashboardMetrics<DashboardMetrics>().catch(() => null),
         listRequests<PendingRequest>({ status: 'pending', limit: 10 }).catch(() => null),
-        authFetch('/api/v1/lifecycle/dashboard/active-onboardings'),
-        authFetch('/api/v1/lifecycle/dashboard/attention'),
+        readActiveOnboardings<ActiveOnboarding>().catch(() => null),
+        readAttentionItems<AttentionItem>().catch(() => null),
       ]);
 
-      // Process metrics
-      if (metricsRes.ok) {
-        const data = await metricsRes.json();
-        if (data.success) {
-          setMetrics(data.data);
-        }
-      }
-
-      // Process pending requests
+      if (metricsRes) setMetrics(metricsRes);
       // The list is `data` itself (it was read as `data.requests`, so the
       // card stayed empty).
       if (requestsRes) setPendingRequests(requestsRes.data);
-
-      // Process active onboardings
-      if (onboardingsRes.ok) {
-        const data = await onboardingsRes.json();
-        if (data.success) {
-          setActiveOnboardings(data.data.onboardings || []);
-        }
-      }
-
-      // Process attention items
-      if (attentionRes.ok) {
-        const data = await attentionRes.json();
-        if (data.success) {
-          setAttentionItems(data.data.items || []);
-        }
-      }
+      if (onboardingsRes) setActiveOnboardings(onboardingsRes.onboardings || []);
+      if (attentionRes) setAttentionItems(attentionRes.items || []);
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
     } finally {

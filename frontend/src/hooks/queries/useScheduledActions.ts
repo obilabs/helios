@@ -3,8 +3,13 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { authFetch } from '../../config/api';
-import { errorText } from '../../lib/errorText';
+import {
+  actionLogs,
+  approveScheduledAction,
+  cancelScheduledAction,
+  listScheduledActions,
+  rejectScheduledAction,
+} from '../../lib/lifecycleApi';
 
 export interface ScheduledAction {
   id: string;
@@ -55,84 +60,30 @@ export interface ScheduledActionsFilters {
 
 const SCHEDULED_ACTIONS_KEY = 'scheduledActions';
 
-async function fetchScheduledActions(filters: ScheduledActionsFilters): Promise<ScheduledAction[]> {
-  const params = new URLSearchParams();
-  if (filters.status && filters.status !== 'all') params.append('status', filters.status);
-  if (filters.actionType && filters.actionType !== 'all') params.append('actionType', filters.actionType);
+// Reads and steps go through lib/lifecycleApi (core's reply shapes); a
+// refusal throws ApiError with the server's message.
 
-  const response = await authFetch(`/api/v1/lifecycle/scheduled-actions?${params}`, {
-    headers: {
-      'Content-Type': 'application/json',
-    },
+function fetchScheduledActions(filters: ScheduledActionsFilters): Promise<ScheduledAction[]> {
+  return listScheduledActions<ScheduledAction>({
+    status: filters.status && filters.status !== 'all' ? filters.status : undefined,
+    actionType: filters.actionType && filters.actionType !== 'all' ? filters.actionType : undefined,
   });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch scheduled actions');
-  }
-
-  const data = await response.json();
-  if (!data.success) {
-    throw new Error(errorText(data.error, 'Failed to fetch scheduled actions'));
-  }
-
-  return data.data || [];
 }
 
-async function fetchActionLogs(actionId: string): Promise<ActionLog[]> {
-  const response = await authFetch(`/api/v1/lifecycle/logs?actionId=${actionId}`, {
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch action logs');
-  }
-
-  const data = await response.json();
-  return data.success ? data.data || [] : [];
+function fetchActionLogs(actionId: string): Promise<ActionLog[]> {
+  return actionLogs<ActionLog>(actionId);
 }
 
 async function cancelAction(actionId: string, reason?: string): Promise<void> {
-  const response = await authFetch(`/api/v1/lifecycle/scheduled-actions/${actionId}`, {
-    method: 'DELETE',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ reason }),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to cancel action');
-  }
+  await cancelScheduledAction(actionId, reason);
 }
 
 async function approveAction(actionId: string, notes?: string): Promise<void> {
-  const response = await authFetch(`/api/v1/lifecycle/scheduled-actions/${actionId}/approve`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ notes }),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to approve action');
-  }
+  await approveScheduledAction(actionId, notes);
 }
 
 async function rejectAction(actionId: string, reason: string): Promise<void> {
-  const response = await authFetch(`/api/v1/lifecycle/scheduled-actions/${actionId}/reject`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ reason }),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to reject action');
-  }
+  await rejectScheduledAction(actionId, reason);
 }
 
 /**
