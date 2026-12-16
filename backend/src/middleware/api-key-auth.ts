@@ -30,10 +30,15 @@ declare global {
   }
 }
 
-/** The request is on the MTP surface (/api/v1/mtp/*), whose wire contract is frozen. */
-function onMtpSurface(req: Request): boolean {
-  const full = req.path ?? '';
-  const path = full.startsWith('/v1') ? full.slice(3) : full;
+/**
+ * The request is on the MTP surface (/api/v1/mtp/*), whose wire contract is
+ * frozen. Case-insensitive, as Express routing is: /api/v1/MTP/poll reaches
+ * the MTP router, so it is on the surface too. The one definition: the
+ * refusal bodies and the pairing-key branch both use it.
+ */
+export function onMtpSurface(req: Pick<Request, 'path'>): boolean {
+  const full = (req.path ?? '').toLowerCase();
+  const path = full.startsWith('/v1/') ? full.slice(3) : full;
   return path === '/mtp' || path.startsWith('/mtp/');
 }
 
@@ -148,8 +153,7 @@ export const authenticateApiKey = async (
     // so a revoked pairing gets the authoritative revoked signal rather than
     // this middleware's generic 401. (OpenSpec: mtp-integration)
     if (key.type === 'helios-mtp-pairing') {
-      const normalizedPath = req.path.startsWith('/v1') ? req.path.slice(3) : req.path;
-      if (!normalizedPath.startsWith('/mtp')) {
+      if (!onMtpSurface(req)) {
         logger.warn('MTP pairing key used outside the MTP surface', {
           keyId: key.id,
           keyName: key.name,

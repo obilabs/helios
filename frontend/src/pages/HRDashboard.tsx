@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { authFetch } from '../config/api';
+import { approveRequest, listRequests, rejectRequest } from '../lib/lifecycleApi';
 import './HRDashboard.css';
 import { formatDateOnly } from '../utils/dateOnly';
 
@@ -103,7 +104,7 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
       // Fetch all dashboard data in parallel
       const [metricsRes, requestsRes, onboardingsRes, attentionRes] = await Promise.all([
         authFetch('/api/v1/lifecycle/dashboard/metrics'),
-        authFetch('/api/v1/lifecycle/requests?status=pending&limit=10'),
+        listRequests<PendingRequest>({ status: 'pending', limit: 10 }).catch(() => null),
         authFetch('/api/v1/lifecycle/dashboard/active-onboardings'),
         authFetch('/api/v1/lifecycle/dashboard/attention'),
       ]);
@@ -117,12 +118,9 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
       }
 
       // Process pending requests
-      if (requestsRes.ok) {
-        const data = await requestsRes.json();
-        if (data.success) {
-          setPendingRequests(data.data.requests || []);
-        }
-      }
+      // The list is `data` itself (it was read as `data.requests`, so the
+      // card stayed empty).
+      if (requestsRes) setPendingRequests(requestsRes.data);
 
       // Process active onboardings
       if (onboardingsRes.ok) {
@@ -156,14 +154,9 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
 
   const handleApprove = async (requestId: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/requests/${requestId}/approve`, {
-        method: 'POST',
-      });
-
-      if (response.ok) {
-        setPendingRequests((prev) => prev.filter((r) => r.id !== requestId));
-        fetchDashboardData(true);
-      }
+      await approveRequest(requestId);
+      setPendingRequests((prev) => prev.filter((r) => r.id !== requestId));
+      fetchDashboardData(true);
     } catch (error) {
       console.error('Error approving request:', error);
     }
@@ -171,16 +164,9 @@ const HRDashboard: React.FC<HRDashboardProps> = ({ onNavigate: _onNavigate }) =>
 
   const handleReject = async (requestId: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/requests/${requestId}/reject`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Rejected from dashboard' }),
-      });
-
-      if (response.ok) {
-        setPendingRequests((prev) => prev.filter((r) => r.id !== requestId));
-        fetchDashboardData(true);
-      }
+      await rejectRequest(requestId, 'Rejected from dashboard');
+      setPendingRequests((prev) => prev.filter((r) => r.id !== requestId));
+      fetchDashboardData(true);
     } catch (error) {
       console.error('Error rejecting request:', error);
     }

@@ -30,6 +30,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { authFetch, messageOf } from '../config/api';
+import { listTemplates } from '../lib/lifecycleApi';
 import { reassignReports } from '../lib/userActions';
 import { loadPeople } from '../lib/people';
 import './UserOffboarding.css';
@@ -291,7 +292,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
           })),
           () => null,
         ),
-        authFetch('/api/v1/lifecycle/offboarding-templates'),
+        listTemplates<OffboardingTemplate>('offboarding').catch(() => null),
       ]);
 
       if (usersRes) {
@@ -310,10 +311,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         }
       }
 
-      if (templatesRes.ok) {
-        const data = await templatesRes.json();
-        setTemplates(data.data || []);
-      }
+      if (templatesRes) setTemplates(templatesRes);
     } catch (err: any) {
       console.error('Error fetching data:', err);
       setError('Failed to load data. Please try again.');

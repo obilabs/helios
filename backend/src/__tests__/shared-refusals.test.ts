@@ -29,7 +29,8 @@ import { jest, describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import express, { Express, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { errorReply } from '@obilabs/core';
 
@@ -191,6 +192,7 @@ function app(): Express {
   a.get('/api/v1/t/employee', authenticateToken, requireEmployee, passed);
   a.get('/api/v1/t/proxy', authenticateToken, requireProxyAdmin({ source: 'test-proxy', recordRefusal: async () => undefined }), passed);
   a.get('/api/v1/mtp/poll', passed);
+  a.get('/api/v1/mtpfoo', passed);
   a.use('/api/v1/organization', organization);
   return a;
 }
@@ -328,5 +330,33 @@ describe('the MTP surface keeps its frozen bodies', () => {
     const res = await http().get('/api/v1/mtp/poll').set('X-API-Key', KEY.unknown);
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ success: false, error: 'Invalid API key', message: 'The provided API key is invalid' });
+  });
+  it('an unknown key on an upper-case /MTP path is refused with the old body (Express routes it to the MTP router)', async () => {
+    const res = await http().get('/api/v1/MTP/poll').set('X-API-Key', KEY.unknown);
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ success: false, error: 'Invalid API key', message: 'The provided API key is invalid' });
+  });
+
+  it('a pairing key on an upper-case /MTP path is left to the MTP middleware', async () => {
+    const res = await http().get('/api/v1/MTP/poll').set('X-API-Key', KEY.pairing);
+    expect(res.status).toBe(200);
+  });
+
+  it('a pairing key on a path that only starts with "mtp" is refused: it is not the MTP surface', async () => {
+    const res = await http().get('/api/v1/mtpfoo').set('X-API-Key', KEY.pairing);
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('wrong_key_type');
+  });
+
+  it('there is one definition of the MTP surface', async () => {
+    const { onMtpSurface } = await import('../middleware/api-key-auth.js');
+    for (const path of ['/mtp', '/mtp/poll', '/MTP/poll', '/Mtp', '/v1/mtp/poll', '/V1/MTP/x']) {
+      expect([path, onMtpSurface({ path } as any)]).toEqual([path, true]);
+    }
+    for (const path of ['/mtpfoo', '/t/key', '/v1mtp', '', '/organization/mtp']) {
+      expect([path, onMtpSurface({ path } as any)]).toEqual([path, false]);
+    }
+    const src = readFileSync(fileURLToPath(new URL('../middleware/api-key-auth.ts', import.meta.url)), 'utf8');
+    expect(src.match(/startsWith\('\/mtp/g)?.length).toBe(1);
   });
 });
