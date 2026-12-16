@@ -253,7 +253,7 @@ router.put('/onboarding-templates/:id', requirePermission('admin:full'), async (
  *         schema:
  *           type: string
  *     responses:
- *       200:
+ *       204:
  *         description: Template deleted
  *       404:
  *         description: Template not found
@@ -415,7 +415,7 @@ router.put('/offboarding-templates/:id', requirePermission('admin:full'), async 
  *         schema:
  *           type: string
  *     responses:
- *       200:
+ *       204:
  *         description: Template deleted
  *       404:
  *         description: Template not found

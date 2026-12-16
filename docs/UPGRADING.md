@@ -143,6 +143,29 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Lifecycle templates and requests answer in the `@obilabs/core` shapes**
+  (`/api/v1/lifecycle/onboarding-templates`, `/offboarding-templates`,
+  `/requests` and `/templates/{id}/preview-tasks`): `{ "data": ... }` for one
+  item or a write, `{ "data": [...], "next_cursor" }` for a list, and
+  `{ "error": { "code", "message", "details"? } }` for a refusal. Statuses
+  and who is refused do not change, with one exception: deleting a template
+  answers 204 with no body (it was 200 with a message).
+  - Lists take `limit` (1 to 500; templates default to 100, requests to 50)
+    and `cursor` (from `next_cursor`). The requests list no longer takes
+    `offset` or answers `total`; `GET /lifecycle/requests/counts` has the
+    counts.
+  - Approve, reject and cancel answer the request alone (no `message`). A
+    request that is missing or in the wrong state is 400 `request_not_found`
+    or `invalid_state` (`details.status`); a bad template timeline is 400
+    `invalid_timeline`.
+  - A server error no longer echoes the database's text; it is logged.
+  - Runs, scheduled actions, tasks, logs and the lifecycle dashboards still
+    answer `{ success, data }` until they move.
+- **The MTP surface is matched case-insensitively**, as Express routes it: an
+  API key refusal on `/api/v1/MTP/...` keeps the MTP body, and an MTP pairing
+  key there is left to the MTP middleware. A pairing key on a path that only
+  begins with `mtp` (such as `/api/v1/mtpx`) is refused 403 `wrong_key_type`
+  like any other path off the MTP surface.
 - **Refusals that every route shares answer in the `@obilabs/core` error
   shape**, `{ "error": { "code", "message", "details"? } }`, on every route,
   including routes whose other replies have not moved yet. Statuses do not
