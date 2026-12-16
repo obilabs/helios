@@ -4,7 +4,7 @@ import './EmailSecurity.css';
 import { authFetch } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { groupCopies, searchSummary, type MatchRow, type JobRow } from '../lib/mailSearch';
-import { errorText } from '../lib/errorText';
+import { errorText, refusalCode } from '../lib/errorText';
 
 /**
  * Mail Search (D-083): find a named message in every mailbox, then move chosen
@@ -88,7 +88,7 @@ export const EmailSecurity: React.FC = () => {
         show(data.data);
         loadHistory();
       } else {
-        if (data.code === 'scope_not_granted') loadStatus();
+        if (refusalCode(data) === 'scope_not_granted') loadStatus();
         showError(errorText(data.error, 'The search could not be run.'));
       }
     } catch {

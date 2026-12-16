@@ -277,7 +277,7 @@ const RulesEnginePage: React.FC = () => {
       if (data.success) {
         setTestResult({ matched: data.data.matched });
       } else {
-        setTestResult({ matched: false, errors: [data.error] });
+        setTestResult({ matched: false, errors: [errorText(data.error, 'The rule could not be tested.')] });
       }
     } catch (error: any) {
       setTestResult({ matched: false, errors: [error.message || 'Invalid JSON'] });

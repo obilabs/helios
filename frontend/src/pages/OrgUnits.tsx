@@ -77,7 +77,7 @@ export function OrgUnits({ organizationId, customLabel }: OrgUnitsProps) {
       } else {
         setOrgUnits([]);
         if (result.error) {
-          setSyncError(result.error);
+          setSyncError(errorText(result.error, 'Failed to load organizational units'));
         }
       }
     } catch (error: any) {

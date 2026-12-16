@@ -462,7 +462,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                         ],
                                       });
                                     } else {
-                                      setGoogleActionResult({ ok: false, title: 'Connection failed', lines: [String(data.message || data.error)] });
+                                      setGoogleActionResult({ ok: false, title: 'Connection failed', lines: [typeof data.message === 'string' && data.message ? data.message : errorText(data.error, 'The connection test failed.')] });
                                     }
                                   } catch (error: any) {
                                     setGoogleActionResult({ ok: false, title: 'Connection test failed', lines: [String(error.message)] });

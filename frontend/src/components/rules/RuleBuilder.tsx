@@ -29,6 +29,7 @@ import {
 import { authFetch } from '../../config/api';
 import './RuleBuilder.css';
 import { listGroupNames } from '../../lib/groupLists';
+import { errorText } from '../../lib/errorText';
 
 // Types
 export type RuleType = 'dynamic_group' | 'template_match' | 'training_assign' | 'notification' | 'workflow';
@@ -266,7 +267,7 @@ export const RuleBuilder: React.FC<RuleBuilderProps> = ({
       if (data.success) {
         setValidationResult(data.data.validation);
       } else {
-        setValidationResult({ valid: false, errors: [data.error], warnings: [] });
+        setValidationResult({ valid: false, errors: [errorText(data.error, 'The conditions could not be checked.')], warnings: [] });
       }
     } catch (err: any) {
       setValidationResult({ valid: false, errors: [err.message], warnings: [] });

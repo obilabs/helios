@@ -1,4 +1,4 @@
-import { apiPath, authFetch } from '../config/api';
+import { apiPath, authFetch, errorMessage } from '../config/api';
 
 interface ApiResponse<T> {
   success: boolean;
@@ -37,9 +37,10 @@ async function readResult<T>(response: Response): Promise<ApiResponse<T>> {
     body = null;
   }
   if (!response.ok) {
-    if (body && body.success === false) {
-      const error = typeof body.error === 'string' ? body.error : body.error?.message;
-      return { ...body, error: error || `Request failed (HTTP ${response.status})` };
+    // A route's own refusal ({ success: false, error }) or a shared one in
+    // core's shape ({ error: { code, message } }, e.g. a missing permission).
+    if (body && typeof body === 'object' && (body.success === false || 'error' in body)) {
+      return { ...body, success: false, error: errorMessage(body, `Request failed (HTTP ${response.status})`) };
     }
     throw new Error(`HTTP error! status: ${response.status}`);
   }
