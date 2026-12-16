@@ -9,6 +9,7 @@ import type { PoolClient } from 'pg';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { encryptionService } from './encryption.service.js';
+import { pageBounds } from '../lib/page-bounds.js';
 import {
   DUE_SOON_LEAD_DAYS,
   TRAINING_SPEC_VERSION,
@@ -354,8 +355,7 @@ class TrainingContractService {
     organizationId: string,
     options: { userId?: string; status?: string; limit?: number; offset?: number } = {},
   ): Promise<{ records: TrainingRecord[]; total: number }> {
-    const limit = Math.min(options.limit ?? 100, 500);
-    const offset = options.offset ?? 0;
+    const { limit, offset } = pageBounds(options.limit, options.offset, { limit: 100, max: 500 });
     const params: unknown[] = [organizationId];
     let where = 'organization_id = $1';
 
@@ -376,8 +376,8 @@ class TrainingContractService {
       `SELECT * FROM training_requirement_records
         WHERE ${where}
         ORDER BY due_at ASC NULLS LAST, assigned_at ASC
-        LIMIT ${limit} OFFSET ${offset}`,
-      params,
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset],
     );
 
     return {
