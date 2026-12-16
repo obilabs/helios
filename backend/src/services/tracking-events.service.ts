@@ -7,6 +7,7 @@
 
 import crypto from 'crypto';
 import { db } from '../database/connection.js';
+import { pageBounds } from '../lib/page-bounds.js';
 import { trackingPixelService } from './tracking-pixel.service.js';
 import { userTrackingService } from './user-tracking.service.js';
 
@@ -223,8 +224,7 @@ class TrackingEventsService {
       params.push(options.endDate);
     }
 
-    const limit = options?.limit || 1000;
-    const offset = options?.offset || 0;
+    const { limit, offset } = pageBounds(options?.limit, options?.offset, { limit: 1000, max: 1000 });
 
     const query = `
       SELECT id, pixel_id, campaign_id, user_id, timestamp, ip_address_hash,
@@ -460,8 +460,7 @@ class TrackingEventsService {
       params.push(options.endDate);
     }
 
-    const limit = options?.limit || 100;
-    const offset = options?.offset || 0;
+    const { limit, offset } = pageBounds(options?.limit, options?.offset, { limit: 100, max: 1000 });
 
     const query = `
       SELECT id, user_id, timestamp, device_type, is_unique
