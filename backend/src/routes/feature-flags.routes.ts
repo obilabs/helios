@@ -2,17 +2,33 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { featureFlagsService, FeatureFlag, FeatureFlagError } from '../services/feature-flags.service.js';
-import { successResponse, errorResponse, notFoundResponse, validationErrorResponse } from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import type { Feature } from '@obilabs/core';
+import { badRequest, conflict, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { logger } from '../utils/logger.js';
 
 const router = Router();
 
+/*
+ * Core endpoints: features.list (GET /) and features.update (PUT /:key),
+ * replying with core's feature item. The admin page's extra fields
+ * (category, is_available, is_required, is_overridden, default_enabled) are
+ * on GET /details.
+ */
+
+/** A flag as core's feature item. */
+export function featureItem(flag: FeatureFlag): Feature {
+  return {
+    feature_key: flag.feature_key,
+    name: flag.name,
+    description: flag.description ?? null,
+    maturity: flag.maturity,
+    is_enabled: flag.is_enabled,
+  };
+}
+
 /** Registry/profile violations are the caller's mistake, not a server error. */
 function flagErrorResponse(res: Response, error: FeatureFlagError): Response {
-  return error.code === 'unknown_flag'
-    ? notFoundResponse(res, 'Feature flag')
-    : errorResponse(res, ErrorCode.CONFLICT, error.message);
+  return error.code === 'unknown_flag' ? notFound(res, 'Feature flag not found') : conflict(res, error.message);
 }
 
 /**
@@ -21,40 +37,29 @@ function flagErrorResponse(res: Response, error: FeatureFlagError): Response {
  *   get:
  *     summary: Get all feature flags
  *     description: |
- *       Returns a map of all feature flags and their enabled status.
- *       This is the main endpoint for the frontend to load feature flags.
+ *       Core features.list: every feature with its maturity and whether it
+ *       is on. Paged with `limit` (1-500, default 100) and `cursor`.
  *     tags: [Feature Flags]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 500 } }
+ *       - { in: query, name: cursor, schema: { type: string } }
  *     responses:
  *       200:
- *         description: Feature flags map
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 data:
- *                   type: object
- *                   additionalProperties:
- *                     type: boolean
- *                   example:
- *                     "automation.workflows": false
- *                     "insights.reports": false
- *                     "integrations.google_workspace": true
+ *         description: "`{ data: [{ feature_key, name, description, maturity, is_enabled }], next_cursor }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/', requireAuth, async (req: Request, res: Response) => {
+  const q = readListQuery(req, res);
+  if (!q) return;
   try {
-    const flags = await featureFlagsService.getAllFlagsMap();
-    return successResponse(res, flags);
+    const flags = await featureFlagsService.getAllFlags();
+    return pageOf(res, flags.map(featureItem), q);
   } catch (error) {
     logger.error('Error fetching feature flags', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch feature flags');
+    return serverError(res, 'Failed to fetch feature flags');
   }
 });
 
@@ -83,8 +88,6 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -103,10 +106,10 @@ router.get('/details', requireAuth, async (req: Request, res: Response) => {
       flags = await featureFlagsService.getAllFlags();
     }
 
-    return successResponse(res, flags);
+    return ok(res, flags);
   } catch (error) {
     logger.error('Error fetching feature flags details', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch feature flags');
+    return serverError(res, 'Failed to fetch feature flags');
   }
 });
 
@@ -127,8 +130,6 @@ router.get('/details', requireAuth, async (req: Request, res: Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -140,10 +141,10 @@ router.get('/details', requireAuth, async (req: Request, res: Response) => {
 router.get('/categories', requireAuth, async (req: Request, res: Response) => {
   try {
     const categories = await featureFlagsService.getCategories();
-    return successResponse(res, categories);
+    return ok(res, categories);
   } catch (error) {
     logger.error('Error fetching feature flag categories', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch categories');
+    return serverError(res, 'Failed to fetch categories');
   }
 });
 
@@ -165,7 +166,7 @@ router.get('/categories', requireAuth, async (req: Request, res: Response) => {
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/profile', requireAuth, async (_req: Request, res: Response) => {
-  return successResponse(res, { profile: featureFlagsService.profile });
+  return ok(res, { profile: featureFlagsService.profile });
 });
 
 /**
@@ -203,8 +204,6 @@ router.get('/profile', requireAuth, async (_req: Request, res: Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 message:
  *                   type: string
  *       400:
@@ -219,13 +218,13 @@ router.put('/bulk', requirePermission('settings:write'), async (req: Request, re
     const { flags } = req.body;
 
     if (!Array.isArray(flags)) {
-      return validationErrorResponse(res, [{ field: 'flags', message: 'Must be an array' }]);
+      return badRequest(res, 'Validation failed', [{ field: 'flags', message: 'Must be an array' }]);
     }
 
     // Validate each flag
     for (const flag of flags) {
       if (!flag.feature_key || typeof flag.is_enabled !== 'boolean') {
-        return validationErrorResponse(res, [
+        return badRequest(res, 'Validation failed', [
           { field: 'flags', message: 'Each flag must have feature_key and is_enabled (boolean)' }
         ]);
       }
@@ -238,11 +237,11 @@ router.put('/bulk', requirePermission('settings:write'), async (req: Request, re
       userId: req.user?.userId
     });
 
-    return successResponse(res, { message: `Updated ${flags.length} feature flags` });
+    return ok(res, { updated: flags.length });
   } catch (error) {
     if (error instanceof FeatureFlagError) return flagErrorResponse(res, error);
     logger.error('Error bulk updating feature flags', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update feature flags');
+    return serverError(res, 'Failed to update feature flags');
   }
 });
 
@@ -270,8 +269,6 @@ router.put('/bulk', requirePermission('settings:write'), async (req: Request, re
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   $ref: '#/components/schemas/FeatureFlag'
  *       404:
@@ -284,14 +281,12 @@ router.get('/:key', requireAuth, async (req: Request, res: Response) => {
     const { key } = req.params;
     const flag = await featureFlagsService.getFlag(key);
 
-    if (!flag) {
-      return notFoundResponse(res, 'Feature flag');
-    }
+    if (!flag) return notFound(res, 'Feature flag not found');
 
-    return successResponse(res, flag);
+    return ok(res, flag);
   } catch (error) {
     logger.error('Error fetching feature flag', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch feature flag');
+    return serverError(res, 'Failed to fetch feature flag');
   }
 });
 
@@ -333,8 +328,6 @@ router.get('/:key', requireAuth, async (req: Request, res: Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   $ref: '#/components/schemas/FeatureFlag'
  *       400:
@@ -352,7 +345,7 @@ router.put('/:key', requirePermission('settings:write'), async (req: Request, re
     const { is_enabled } = req.body;
 
     if (typeof is_enabled !== 'boolean') {
-      return validationErrorResponse(res, [{ field: 'is_enabled', message: 'Must be a boolean' }]);
+      return badRequest(res, 'Validation failed', [{ field: 'is_enabled', message: 'Must be a boolean' }]);
     }
 
     const flag = await featureFlagsService.setFlag(key, is_enabled);
@@ -363,11 +356,11 @@ router.put('/:key', requirePermission('settings:write'), async (req: Request, re
       userId: req.user?.userId
     });
 
-    return successResponse(res, flag);
+    return ok(res, featureItem(flag));
   } catch (error) {
     if (error instanceof FeatureFlagError) return flagErrorResponse(res, error);
     logger.error('Error updating feature flag', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update feature flag');
+    return serverError(res, 'Failed to update feature flag');
   }
 });
 
@@ -399,8 +392,6 @@ router.put('/:key', requirePermission('settings:write'), async (req: Request, re
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 message:
  *                   type: string
  *       401:
@@ -415,19 +406,17 @@ router.delete('/:key', requirePermission('settings:write'), async (req: Request,
     const { key } = req.params;
     const flag = await featureFlagsService.clearOverride(key);
 
-    if (!flag) {
-      return notFoundResponse(res, 'Feature flag');
-    }
+    if (!flag) return notFound(res, 'Feature flag not found');
 
     logger.info('Feature flag override cleared', {
       key,
       userId: req.user?.userId
     });
 
-    return successResponse(res, flag);
+    return ok(res, flag);
   } catch (error) {
     logger.error('Error resetting feature flag', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to reset feature flag');
+    return serverError(res, 'Failed to reset feature flag');
   }
 });
 

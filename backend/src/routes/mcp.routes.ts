@@ -35,7 +35,7 @@ const RESOURCE_PATHS: Record<string, string> = {
   'helios://organization': '/api/v1/organization/current',
   'helios://users': '/api/v1/organization/users?limit=1000',
   'helios://groups': '/api/v1/organization/access-groups',
-  'helios://departments': '/api/v1/organization/departments',
+  'helios://departments': '/api/v1/organization/departments?limit=500',
 };
 
 // Use the already-generated OpenAPI spec from swagger config

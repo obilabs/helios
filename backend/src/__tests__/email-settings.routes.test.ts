@@ -17,6 +17,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { parseCoreReply } from '@obilabs/core';
 
 type QueryResult = { rows: any[]; rowCount?: number };
 let settings: Record<string, any> | null;
@@ -35,6 +36,14 @@ const mockQuery = jest.fn(async (text: string, params: any[] = []): Promise<Quer
   if (text.includes('helios_audit_write(')) {
     auditRows.push(params);
     return { rows: [] };
+  }
+  // settings.email.get reads core's columns; the stand fills the ones it does not keep.
+  if (text.includes('AS has_config')) {
+    return {
+      rows: settings
+        ? [{ queue_rate_per_minute: 60, updated_at: '2026-12-01T00:00:00.000Z', ...settings, has_config: Boolean(settings.config_envelope) }]
+        : [],
+    };
   }
   if (text.includes('FROM email_settings')) return { rows: settings ? [settings] : [] };
   if (text.includes('INSERT INTO email_settings')) {
@@ -148,9 +157,13 @@ describe('admin gate', () => {
 
 describe('GET / PUT settings', () => {
   it('reports "not configured" before anything is saved', async () => {
+    // settings.email.get: no settings yet is a 404 in core's error shape.
     const res = await request(app()).get('/api/v1/settings/email');
-    expect(res.status).toBe(200);
-    expect(res.body.data.configured).toBe(false);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('not_found');
+    const form = await request(app()).get('/api/v1/settings/email/config');
+    expect(form.status).toBe(200);
+    expect(form.body.data.configured).toBe(false);
   });
 
   it('saves encrypted and never returns the credential', async () => {
@@ -165,15 +178,23 @@ describe('GET / PUT settings', () => {
     const get = await request(app()).get('/api/v1/settings/email');
     expect(get.status).toBe(200);
     expect(JSON.stringify(get.body)).not.toContain(SECRET);
-    expect(get.body.data).toMatchObject({
+    expect(parseCoreReply('settings.email.get', get.body).data).toMatchObject({
+      provider: 'smtp',
+      has_config: true,
+      from_address: 'helios@example.com',
+      from_name: 'Helios',
+    });
+
+    const form = await request(app()).get('/api/v1/settings/email/config');
+    expect(form.status).toBe(200);
+    expect(JSON.stringify(form.body)).not.toContain(SECRET);
+    expect(form.body.data).toMatchObject({
       provider: 'smtp',
       configured: true,
       config: { host: '127.0.0.1', port: 1, secure: false, username: 'relay' },
-      secretFields: { password: 'set' },
-      fromAddress: 'helios@example.com',
-      fromName: 'Helios',
+      secret_fields: { password: 'set' },
     });
-    expect(get.body.data.config.password).toBeUndefined();
+    expect(form.body.data.config.password).toBeUndefined();
   });
 
   it('keeps the saved password when the field is left blank', async () => {
@@ -182,8 +203,9 @@ describe('GET / PUT settings', () => {
       .put('/api/v1/settings/email')
       .send({ ...SMTP_BODY, from_name: 'Renamed', config: { ...SMTP_BODY.config, password: '' } });
     expect(res.status).toBe(200);
-    expect(res.body.data.secretFields).toEqual({ password: 'set' });
-    expect(res.body.data.fromName).toBe('Renamed');
+    expect(res.body.data.from_name).toBe('Renamed');
+    const form = await request(app()).get('/api/v1/settings/email/config');
+    expect(form.body.data.secret_fields).toEqual({ password: 'set' });
   });
 
   it('rejects invalid provider settings with 400 and writes nothing', async () => {
@@ -202,7 +224,7 @@ describe('POST /test and GET /attempts', () => {
   it('says email is not configured when nothing is saved, and logs the attempt', async () => {
     const res = await request(app()).post('/api/v1/settings/email/test');
     expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('email-not-configured');
+    expect(res.body.error.code).toBe('email_not_configured');
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({ purpose: 'test', to_address: ADMIN.email, status: 'failed' });
   });
@@ -211,7 +233,7 @@ describe('POST /test and GET /attempts', () => {
     await request(app()).put('/api/v1/settings/email').send(SMTP_BODY);
     const res = await request(app()).post('/api/v1/settings/email/test').send({ to: 'someone-else@example.org' });
     expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('send-failed');
+    expect(res.body.error.code).toBe('send_failed');
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({ provider: 'smtp', purpose: 'test', to_address: ADMIN.email, status: 'failed' });
 

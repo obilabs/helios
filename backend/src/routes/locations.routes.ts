@@ -3,38 +3,31 @@ import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { authenticateToken } from '../middleware/auth.js';
+import {
+  badRequest,
+  conflict,
+  created,
+  listReply,
+  noContent,
+  notFound,
+  ok,
+  readListQuery,
+  serverError,
+} from '../lib/api-reply.js';
+import { LOCATION_COLUMNS, LOCATION_JOINS, locationItem } from '../lib/core-items.js';
 
 const router = Router();
 
 /*
  * A Helios location is a core `locations` row of type 'site' (core keeps
- * addresses on sites only). The Helios kind (headquarters, office, ...), the
- * description, city, state/province, country and coordinates live in
- * helios_location_details. The API answers `type` = the Helios kind.
+ * addresses on sites only). Core endpoints locations.list, .get, .create,
+ * .update, .delete reply with core's location item, whose `type` is the core
+ * type. The Helios kind (headquarters, office, ...), the description, city,
+ * state/province, country, coordinates and the number of people live in
+ * helios_location_details and are on GET /details (`kind`, ...).
+ * Request bodies keep their field names (`type` is the Helios kind there).
  */
-const LOCATION_FIELDS = `
-        l.id,
-        l.name,
-        l.code,
-        COALESCE(d.location_kind, 'office') as type,
-        d.description,
-        l.parent_id as "parentId",
-        l.address_line1 as "addressLine1",
-        l.address_line2 as "addressLine2",
-        d.city,
-        d.state_province as "stateProvince",
-        l.postal_code as "postalCode",
-        d.country,
-        l.timezone,
-        d.latitude,
-        d.longitude,
-        l.is_active as "isActive"`;
 
-/** People (not deleted) at a location. */
-const USER_COUNT = `(SELECT COUNT(*) FROM people p WHERE p.location_id = l.id AND p.deleted_at IS NULL)`;
-
-/** Columns of helios_location_details, by request field. */
 const DETAIL_FIELDS: Array<[string, string]> = [
   ['type', 'location_kind'],
   ['description', 'description'],
@@ -45,128 +38,132 @@ const DETAIL_FIELDS: Array<[string, string]> = [
   ['longitude', 'longitude'],
 ];
 
-/** Postgres refused the parent (core: a site cannot sit under a site; same organization). */
+const HELIOS_KINDS = ['headquarters', 'office', 'remote', 'region', 'warehouse', 'datacenter'];
+
 function isParentRefusal(error: any): boolean {
   return error?.code === '23514' && /parent|cannot sit under/.test(String(error?.message ?? ''));
 }
 
+function invalid(req: Request, res: Response): boolean {
+  const errors = validationResult(req);
+  if (errors.isEmpty()) return false;
+  badRequest(res, 'Validation failed', errors.array().map((e) => ({ field: (e as any).path, message: e.msg })));
+  return true;
+}
+
+async function readLocation(id: string, organizationId: unknown) {
+  const result = await db.query(
+    `SELECT ${LOCATION_COLUMNS}
+       FROM locations l
+      ${LOCATION_JOINS}
+      WHERE l.id = $1 AND l.organization_id = $2`,
+    [id, organizationId],
+  );
+  return result.rows[0] ? locationItem(result.rows[0]) : null;
+}
+
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 /**
  * @openapi
- * /api/v1/organization/locations:
+ * /organization/locations:
  *   get:
  *     summary: List locations
- *     description: Get all locations for the organization.
+ *     description: Core locations.list (regions first, then by name). Paged with `limit` (1-500, default 100) and `cursor`.
  *     tags: [Locations]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 500 } }
+ *       - { in: query, name: cursor, schema: { type: string } }
  *     responses:
  *       200:
- *         description: List of locations
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       id:
- *                         type: string
- *                         format: uuid
- *                       name:
- *                         type: string
- *                       code:
- *                         type: string
- *                       type:
- *                         type: string
- *                         enum: [headquarters, office, remote, region, warehouse, datacenter]
- *                       city:
- *                         type: string
- *                       country:
- *                         type: string
- *                       userCount:
- *                         type: integer
+ *         description: "`{ data: Location[], next_cursor }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/', requirePermission('locations:read'), async (req: Request, res: Response) => {
+  const q = readListQuery(req, res);
+  if (!q) return;
   try {
-    const organizationId = req.user?.organizationId;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
-    }
-
-    const result = await db.query(`
-      SELECT
-${LOCATION_FIELDS},
-        l.created_at as "createdAt",
-        l.updated_at as "updatedAt",
-        parent.name as "parentName",
-        ${USER_COUNT} as "userCount"
-      FROM locations l
-      LEFT JOIN helios_location_details d ON d.location_id = l.id
-      LEFT JOIN locations parent ON l.parent_id = parent.id
-      WHERE l.organization_id = $1
-      ORDER BY d.location_kind = 'region' DESC, l.name
-    `, [organizationId]);
-
-    res.json({
-      success: true,
-      data: result.rows
-    });
+    const result = await db.query(
+      `SELECT ${LOCATION_COLUMNS}
+         FROM locations l
+        ${LOCATION_JOINS}
+         LEFT JOIN helios_location_details d ON d.location_id = l.id
+        WHERE l.organization_id = $1
+        ORDER BY d.location_kind = 'region' DESC, l.name, l.id
+        LIMIT $2 OFFSET $3`,
+      [req.user?.organizationId, q.limit + 1, q.offset],
+    );
+    return listReply(res, result.rows.map(locationItem), q);
   } catch (error: any) {
     logger.error('Failed to fetch locations', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch locations'
-    });
+    return serverError(res, 'Failed to fetch locations');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/locations/tree:
+ * /organization/locations/details:
  *   get:
- *     summary: Get location tree
- *     description: Get locations as a hierarchical tree structure.
+ *     summary: Location kinds, addresses and people counts
+ *     description: "`{ data: [{ id, kind, description, city, state_province, country, latitude, longitude, person_count }] }` for every location."
  *     tags: [Locations]
  *     security:
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Location tree
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: array
- *                   description: Root locations with children
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
+ *         description: Details
+ */
+router.get('/details', requirePermission('locations:read'), async (req: Request, res: Response) => {
+  try {
+    const result = await db.query(
+      `SELECT l.id, COALESCE(d.location_kind, 'office') AS kind, d.description, d.city, d.state_province,
+              d.country, d.latitude, d.longitude,
+              (SELECT COUNT(*) FROM people p WHERE p.location_id = l.id AND p.deleted_at IS NULL)::int AS person_count
+         FROM locations l
+         LEFT JOIN helios_location_details d ON d.location_id = l.id
+        WHERE l.organization_id = $1
+        ORDER BY d.location_kind = 'region' DESC, l.name, l.id`,
+      [req.user?.organizationId],
+    );
+    return ok(res, result.rows.map((r: any) => ({
+      id: r.id,
+      kind: r.kind,
+      description: r.description ?? null,
+      city: r.city ?? null,
+      state_province: r.state_province ?? null,
+      country: r.country ?? null,
+      latitude: numberOrNull(r.latitude),
+      longitude: numberOrNull(r.longitude),
+      person_count: Number(r.person_count) || 0,
+    })));
+  } catch (error: any) {
+    logger.error('Failed to fetch location details', { error: error.message });
+    return serverError(res, 'Failed to fetch location details');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/locations/tree:
+ *   get:
+ *     summary: Locations as a tree
+ *     description: "`{ data: Node[] }`, each node with its `children`."
+ *     tags: [Locations]
+ *     security:
+ *       - SessionCookie: []
+ *     responses:
+ *       200:
+ *         description: The tree
  */
 router.get('/tree', requirePermission('locations:read'), async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
-    }
-
     const result = await db.query(`
       WITH RECURSIVE location_tree AS (
         -- Base case: root locations (no parent)
@@ -207,14 +204,13 @@ router.get('/tree', requirePermission('locations:read'), async (req: Request, re
         (SELECT COUNT(*) FROM people p WHERE p.location_id = lt.id AND p.deleted_at IS NULL) as "userCount"
       FROM location_tree lt
       ORDER BY path
-    `, [organizationId]);
+    `, [req.user?.organizationId]);
 
     // Build the tree structure
     const locations = result.rows;
     const locationMap = new Map();
     const roots: any[] = [];
 
-    // First pass: create all nodes
     locations.forEach((loc: any) => {
       locationMap.set(loc.id, {
         id: loc.id,
@@ -230,125 +226,72 @@ router.get('/tree', requirePermission('locations:read'), async (req: Request, re
       });
     });
 
-    // Second pass: build hierarchy
     locations.forEach((loc: any) => {
       const node = locationMap.get(loc.id);
       if (loc.parent_id) {
         const parent = locationMap.get(loc.parent_id);
-        if (parent) {
-          parent.children.push(node);
-        }
+        if (parent) parent.children.push(node);
       } else {
         roots.push(node);
       }
     });
 
-    res.json({
-      success: true,
-      data: roots
-    });
+    return ok(res, roots);
   } catch (error: any) {
     logger.error('Failed to fetch location tree', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch location tree'
-    });
-  }
-});
-
-/**
- * GET /api/v1/locations/:id
- * Get a specific location
- */
-router.get('/:id', requirePermission('locations:read'), async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const organizationId = req.user?.organizationId;
-
-    const result = await db.query(`
-      SELECT
-${LOCATION_FIELDS},
-        l.created_at as "createdAt",
-        l.updated_at as "updatedAt",
-        parent.name as "parentName",
-        ${USER_COUNT} as "userCount"
-      FROM locations l
-      LEFT JOIN helios_location_details d ON d.location_id = l.id
-      LEFT JOIN locations parent ON l.parent_id = parent.id
-      WHERE l.id = $1 AND l.organization_id = $2
-    `, [id, organizationId]);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Location not found'
-      });
-    }
-
-    res.json({
-      success: true,
-      data: result.rows[0]
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch location', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch location'
-    });
+    return serverError(res, 'Failed to fetch location tree');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/locations:
- *   post:
- *     summary: Create location
- *     description: Create a new location.
+ * /organization/locations/{id}:
+ *   get:
+ *     summary: Get a location
+ *     description: Core locations.get.
  *     tags: [Locations]
  *     security:
  *       - SessionCookie: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [name]
- *             properties:
- *               name:
- *                 type: string
- *               code:
- *                 type: string
- *               type:
- *                 type: string
- *                 enum: [headquarters, office, remote, region, warehouse, datacenter]
- *               description:
- *                 type: string
- *               parentId:
- *                 type: string
- *                 format: uuid
- *               addressLine1:
- *                 type: string
- *               city:
- *                 type: string
- *               country:
- *                 type: string
- *               timezone:
- *                 type: string
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200:
+ *         description: "`{ data: Location }`"
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.get('/:id', requirePermission('locations:read'), async (req: Request, res: Response) => {
+  try {
+    const item = await readLocation(req.params.id, req.user?.organizationId);
+    if (!item) return notFound(res, 'Location not found');
+    return ok(res, item);
+  } catch (error: any) {
+    logger.error('Failed to fetch location', { error: error.message });
+    return serverError(res, 'Failed to fetch location');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/locations:
+ *   post:
+ *     summary: Create a location
+ *     description: Core locations.create. Body `{ name, code?, type? (Helios kind), description?, parentId?, addressLine1?, addressLine2?, city?, stateProvince?, postalCode?, country?, timezone?, latitude?, longitude? }`.
+ *     tags: [Locations]
+ *     security:
+ *       - SessionCookie: []
  *     responses:
  *       201:
- *         description: Location created
+ *         description: "`{ data: Location }`"
  *       400:
  *         $ref: '#/components/responses/ValidationError'
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
  *       409:
- *         description: Location name already exists
+ *         description: A location with this name exists at this level
  */
 router.post('/', requirePermission('locations:write'), [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('code').optional().trim(),
-    body('type').optional().isIn(['headquarters', 'office', 'remote', 'region', 'warehouse', 'datacenter']),
+    body('type').optional().isIn(HELIOS_KINDS),
     body('description').optional().trim(),
     body('parentId').optional().isUUID(),
     body('addressLine1').optional().trim(),
@@ -361,36 +304,17 @@ router.post('/', requirePermission('locations:write'), [
     body('latitude').optional().isDecimal(),
     body('longitude').optional().isDecimal(),
   ], async (req: Request, res: Response) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        error: 'Validation failed',
-        details: errors.array()
-      });
-    }
+    if (invalid(req, res)) return;
 
     try {
       const organizationId = req.user?.organizationId;
       const userId = req.user?.userId;
       const {
-        name,
-        code,
-        type,
-        description,
-        parentId,
-        addressLine1,
-        addressLine2,
-        city,
-        stateProvince,
-        postalCode,
-        country,
-        timezone,
-        latitude,
-        longitude
+        name, code, type, description, parentId, addressLine1, addressLine2,
+        city, stateProvince, postalCode, country, timezone, latitude, longitude,
       } = req.body;
 
-      // Check if location name already exists at the same level
+      // A name is unique among its siblings.
       const existing = await db.query(
         `SELECT id FROM locations
          WHERE organization_id = $1
@@ -398,15 +322,9 @@ router.post('/', requirePermission('locations:write'), [
          AND (parent_id IS NOT DISTINCT FROM $3)`,
         [organizationId, name, parentId || null]
       );
+      if (existing.rows.length > 0) return conflict(res, 'Location with this name already exists at this level');
 
-      if (existing.rows.length > 0) {
-        return res.status(409).json({
-          success: false,
-          error: 'Location with this name already exists at this level'
-        });
-      }
-
-      const created = await db.inTransaction(async () => {
+      const item = await db.inTransaction(async () => {
         const inserted = await db.query(`
           INSERT INTO locations (
             organization_id, name, code, type, parent_id,
@@ -415,15 +333,8 @@ router.post('/', requirePermission('locations:write'), [
           VALUES ($1, $2, $3, 'site', $4, $5, $6, $7, $8, $9)
           RETURNING id
         `, [
-          organizationId,
-          name,
-          code || null,
-          parentId || null,
-          addressLine1 || null,
-          addressLine2 || null,
-          postalCode || null,
-          timezone || null,
-          userId
+          organizationId, name, code || null, parentId || null, addressLine1 || null,
+          addressLine2 || null, postalCode || null, timezone || null, userId,
         ]);
         const locationId = inserted.rows[0].id;
         await db.query(`
@@ -432,61 +343,45 @@ router.post('/', requirePermission('locations:write'), [
           )
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         `, [
-          locationId,
-          type || 'office',
-          description || null,
-          city || null,
-          stateProvince || null,
-          country || null,
-          latitude || null,
-          longitude || null
+          locationId, type || 'office', description || null, city || null, stateProvince || null,
+          country || null, latitude || null, longitude || null,
         ]);
-        return db.query(`
-          SELECT
-${LOCATION_FIELDS},
-            l.created_at as "createdAt"
-          FROM locations l
-          LEFT JOIN helios_location_details d ON d.location_id = l.id
-          WHERE l.id = $1
-        `, [locationId]);
-      });
-      const result = created;
-
-      logger.info('Location created', {
-        locationId: result.rows[0].id,
-        name,
-        createdBy: userId
+        return readLocation(locationId, organizationId);
       });
 
-      res.status(201).json({
-        success: true,
-        message: 'Location created successfully',
-        data: result.rows[0]
-      });
+      logger.info('Location created', { locationId: item?.id, name, createdBy: userId });
+      return created(res, item);
     } catch (error: any) {
       if (isParentRefusal(error)) {
-        return res.status(400).json({
-          success: false,
-          error: 'That parent cannot hold this location (a site cannot sit under another site)'
-        });
+        return badRequest(res, 'That parent cannot hold this location (a site cannot sit under another site)');
       }
       logger.error('Failed to create location', { error: error.message });
-      res.status(500).json({
-        success: false,
-        error: 'Failed to create location'
-      });
+      return serverError(res, 'Failed to create location');
     }
   }
 );
 
 /**
- * PUT /api/v1/locations/:id
- * Update a location
+ * @openapi
+ * /organization/locations/{id}:
+ *   put:
+ *     summary: Update a location
+ *     description: Core locations.update. Body as on create, plus `isActive`.
+ *     tags: [Locations]
+ *     security:
+ *       - SessionCookie: []
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200:
+ *         description: "`{ data: Location }`"
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
  */
 router.put('/:id', requirePermission('locations:write'), [
     body('name').optional().trim().notEmpty(),
     body('code').optional().trim(),
-    body('type').optional().isIn(['headquarters', 'office', 'remote', 'region', 'warehouse', 'datacenter']),
+    body('type').optional().isIn(HELIOS_KINDS),
     body('description').optional().trim(),
     body('parentId').optional().isUUID(),
     body('addressLine1').optional().trim(),
@@ -500,58 +395,22 @@ router.put('/:id', requirePermission('locations:write'), [
     body('longitude').optional().isDecimal(),
     body('isActive').optional().isBoolean(),
   ], async (req: Request, res: Response) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        error: 'Validation failed',
-        details: errors.array()
-      });
-    }
+    if (invalid(req, res)) return;
 
     try {
       const { id } = req.params;
       const organizationId = req.user?.organizationId;
-      const {
-        name,
-        code,
-        type,
-        description,
-        parentId,
-        addressLine1,
-        addressLine2,
-        city,
-        stateProvince,
-        postalCode,
-        country,
-        timezone,
-        latitude,
-        longitude,
-        isActive
-      } = req.body;
+      const { name, code, parentId, addressLine1, addressLine2, postalCode, timezone, isActive } = req.body;
 
-      // Check if location exists
       const existing = await db.query(
         'SELECT id FROM locations WHERE id = $1 AND organization_id = $2',
         [id, organizationId]
       );
+      if (existing.rows.length === 0) return notFound(res, 'Location not found');
 
-      if (existing.rows.length === 0) {
-        return res.status(404).json({
-          success: false,
-          error: 'Location not found'
-        });
-      }
+      if (parentId === id) return badRequest(res, 'Location cannot be its own parent');
 
-      // Prevent circular reference
-      if (parentId === id) {
-        return res.status(400).json({
-          success: false,
-          error: 'Location cannot be its own parent'
-        });
-      }
-
-      const result = await db.inTransaction(async () => {
+      const item = await db.inTransaction(async () => {
         await db.query(`
           UPDATE locations SET
             name = COALESCE($1, name),
@@ -564,18 +423,7 @@ router.put('/:id', requirePermission('locations:write'), [
             is_active = COALESCE($8, is_active),
             updated_at = NOW()
           WHERE id = $9 AND organization_id = $10
-        `, [
-          name,
-          code,
-          parentId,
-          addressLine1,
-          addressLine2,
-          postalCode,
-          timezone,
-          isActive,
-          id,
-          organizationId
-        ]);
+        `, [name, code, parentId, addressLine1, addressLine2, postalCode, timezone, isActive, id, organizationId]);
 
         const detailValues = DETAIL_FIELDS.map(([field]) => req.body[field] ?? null);
         await db.query(`
@@ -593,130 +441,94 @@ router.put('/:id', requirePermission('locations:write'), [
             longitude = COALESCE($8, helios_location_details.longitude)
         `, [id, ...detailValues]);
 
-        return db.query(`
-          SELECT
-${LOCATION_FIELDS},
-            l.updated_at as "updatedAt"
-          FROM locations l
-          LEFT JOIN helios_location_details d ON d.location_id = l.id
-          WHERE l.id = $1
-        `, [id]);
+        return readLocation(id, organizationId);
       });
 
-      logger.info('Location updated', {
-        locationId: id,
-        updatedBy: req.user?.userId
-      });
-
-      res.json({
-        success: true,
-        message: 'Location updated successfully',
-        data: result.rows[0]
-      });
+      logger.info('Location updated', { locationId: id, updatedBy: req.user?.userId });
+      return ok(res, item);
     } catch (error: any) {
       if (isParentRefusal(error)) {
-        return res.status(400).json({
-          success: false,
-          error: 'That parent cannot hold this location (a site cannot sit under another site)'
-        });
+        return badRequest(res, 'That parent cannot hold this location (a site cannot sit under another site)');
       }
       logger.error('Failed to update location', { error: error.message });
-      res.status(500).json({
-        success: false,
-        error: 'Failed to update location'
-      });
+      return serverError(res, 'Failed to update location');
     }
   }
 );
 
 /**
- * DELETE /api/v1/locations/:id
- * Delete a location (only if no users assigned)
+ * @openapi
+ * /organization/locations/{id}:
+ *   delete:
+ *     summary: Delete a location
+ *     description: Core locations.delete. Refused while people or child locations are in it.
+ *     tags: [Locations]
+ *     security:
+ *       - SessionCookie: []
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       204:
+ *         description: Deleted
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
  */
 router.delete('/:id', requirePermission('locations:delete'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
 
-    // Check if location exists
     const locResult = await db.query(
       'SELECT id, name FROM locations WHERE id = $1 AND organization_id = $2',
       [id, organizationId]
     );
+    if (locResult.rows.length === 0) return notFound(res, 'Location not found');
 
-    if (locResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Location not found'
-      });
-    }
-
-    // Check if any people are assigned (deleted people included: they keep it)
-    const userCount = await db.query(
-      'SELECT COUNT(*) as count FROM people WHERE location_id = $1',
-      [id]
-    );
-
+    // People keep their location when deleted, so they count too.
+    const userCount = await db.query('SELECT COUNT(*) as count FROM people WHERE location_id = $1', [id]);
     if (parseInt(userCount.rows[0].count) > 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot delete location with assigned users. Please reassign users first.'
-      });
+      return badRequest(res, 'Cannot delete location with assigned users. Please reassign users first.');
     }
 
-    // Check if any child locations exist
-    const childCount = await db.query(
-      'SELECT COUNT(*) as count FROM locations WHERE parent_id = $1',
-      [id]
-    );
-
+    const childCount = await db.query('SELECT COUNT(*) as count FROM locations WHERE parent_id = $1', [id]);
     if (parseInt(childCount.rows[0].count) > 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot delete location with child locations. Please delete or reassign child locations first.'
-      });
+      return badRequest(res, 'Cannot delete location with child locations. Please delete or reassign child locations first.');
     }
 
-    await db.query(
-      'DELETE FROM locations WHERE id = $1 AND organization_id = $2',
-      [id, organizationId]
-    );
+    await db.query('DELETE FROM locations WHERE id = $1 AND organization_id = $2', [id, organizationId]);
 
     logger.info('Location deleted', {
       locationId: id,
       locationName: locResult.rows[0].name,
       deletedBy: req.user?.userId
     });
-
-    res.json({
-      success: true,
-      message: 'Location deleted successfully'
-    });
+    return noContent(res);
   } catch (error: any) {
     if (error?.code === '23503') {
-      // Core refuses deleting a location something still references (child locations).
-      return res.status(409).json({
-        success: false,
-        error: 'Cannot delete this location while other records still reference it. Reassign them first.'
-      });
+      // Core refuses deleting a location something still references.
+      return conflict(res, 'Cannot delete this location while other records still reference it. Reassign them first.');
     }
     logger.error('Failed to delete location', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to delete location'
-    });
+    return serverError(res, 'Failed to delete location');
   }
 });
 
 /**
- * GET /api/v1/locations/:id/users
- * Get users assigned to a location
+ * @openapi
+ * /organization/locations/{id}/users:
+ *   get:
+ *     summary: People at a location
+ *     tags: [Locations]
+ *     security:
+ *       - SessionCookie: []
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200:
+ *         description: "`{ data: [...] }`"
  */
 router.get('/:id/users', requirePermission(['locations:read', 'people:read']), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const organizationId = req.user?.organizationId;
-
     const result = await db.query(`
       SELECT
         u.id,
@@ -729,18 +541,11 @@ router.get('/:id/users', requirePermission(['locations:read', 'people:read']), a
       FROM person_directory u
       WHERE u.location_id = $1 AND u.organization_id = $2
       ORDER BY u.last_name, u.first_name
-    `, [id, organizationId]);
-
-    res.json({
-      success: true,
-      data: result.rows
-    });
+    `, [req.params.id, req.user?.organizationId]);
+    return ok(res, result.rows);
   } catch (error: any) {
     logger.error('Failed to fetch location users', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch location users'
-    });
+    return serverError(res, 'Failed to fetch location users');
   }
 });
 
