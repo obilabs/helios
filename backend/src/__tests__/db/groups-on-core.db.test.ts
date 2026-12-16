@@ -240,7 +240,7 @@ run('Groups on core (real database)', () => {
       // The admin holds groups:delete, so this refusal is the target rule.
       const remove = await request(routes).delete(`/r/${g}/members/${ids.owner}`).set(as(ids.admin));
       expect(remove.status).toBe(403);
-      expect(remove.body.code).toBe('owner_only');
+      expect(remove.body.error?.code).toBe('owner_only');
       expect((await members(g)).map((m) => m.person_id)).toEqual([ids.owner]);
 
       const clientId = randomUUID();

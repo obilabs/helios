@@ -1564,7 +1564,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', '');
         addOutput('info', 'Use: list rooms --building=<id> to see resources');
       } else if (data.error) {
-        addOutput('error', `Error: ${data.error}`);
+        addOutput('error', `Error: ${errorText(data.error, 'Request failed')}`);
         addOutput('info', 'Buildings require admin.directory.resource.readonly scope');
       } else {
         addOutput('info', 'No buildings found or API not available');
@@ -1619,7 +1619,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', `Total: ${resources.length} resources`);
         addOutput('info', 'Filters: --building=<id>, --type=room|equipment');
       } else if (data.error) {
-        addOutput('error', `Error: ${data.error}`);
+        addOutput('error', `Error: ${errorText(data.error, 'Request failed')}`);
         addOutput('info', 'Calendar resources require admin.directory.resource.calendar.readonly scope');
       } else {
         addOutput('info', 'No calendar resources found or API not available');

@@ -273,7 +273,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     }
   });
 
-  it('create: core people.create; refusals are error replies; the role refusals keep their body', async () => {
+  it('create: core people.create; refusals are error replies, the role refusals too', async () => {
     const made = await call('post', '/users', ids.owner, {
       email: `dana@${domain}`, firstName: 'Dana', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
     });
@@ -291,8 +291,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     });
     expect(admin.status).toBe(400);
     expect(admin.body).toEqual({
-      success: false,
-      error: 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.',
+      error: { code: 'role_not_allowed', message: 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.' },
     });
 
     // A setup link waiting in the outgoing queue: created, 202.
@@ -327,7 +326,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     expect(parseCoreReply('people.get', hal.body).data).toMatchObject({ email: `hal@${domain}` });
   });
 
-  it('update: core people.update; a platform refusal is partially_applied; the field and role refusals keep their body', async () => {
+  it('update: core people.update; a platform refusal is partially_applied; the field and role refusals are error replies', async () => {
     const res = await call('put', `/users/${ids.ana}`, ids.owner, { firstName: 'Anna' });
     expect(res.status).toBe(200);
     expect(parseCoreReply('people.update', res.body).data).toMatchObject({ id: ids.ana, first_name: 'Anna' });
@@ -343,9 +342,9 @@ run('/organization/users person routes on core reply shapes (real database)', ()
 
     const field = await call('put', `/users/${ids.ana}`, ids.tech, { googleWorkspaceId: 'g-x' });
     expect(field.status).toBe(403);
-    expect(field.body).toMatchObject({ success: false, code: 'permission_denied', requiredPermission: 'admin:full' });
+    expect(field.body).toEqual({ error: { code: 'forbidden', message: 'You do not have permission to change this field.', details: { permission: 'admin:full' } } });
     const grant = await call('put', `/users/${ids.ana}`, ids.owner, { role: 'admin' });
-    expect(grant.body).toEqual({ success: false, error: 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.' });
+    expect(grant.body).toEqual({ error: { code: 'role_not_allowed', message: 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.' } });
     const loop = await call('put', `/users/${ids.ana}`, ids.owner, { reportingManagerId: ids.ben });
     expect([loop.status, code(loop.body)]).toEqual([400, 'invalid_request']);
     const missing = await call('put', `/users/${randomUUID()}`, ids.owner, { firstName: 'X' });
@@ -356,7 +355,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     const self = await call('delete', `/users/${ids.owner}`, ids.owner, {});
     // The target rule answers first (the last owner is kept), in its own body.
     expect(self.status).toBe(409);
-    expect(self.body).toMatchObject({ success: false, code: 'last_owner' });
+    expect(self.body.error).toMatchObject({ code: 'last_owner' });
     const withReports = await call('delete', `/users/${ids.ana}`, ids.owner, {});
     expect([withReports.status, code(withReports.body)]).toEqual([409, 'has_direct_reports']);
     expect(withReports.body.error.details.orphans.map((o: Row) => o.id)).toEqual([ids.ben]);

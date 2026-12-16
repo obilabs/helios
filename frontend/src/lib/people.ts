@@ -10,7 +10,7 @@
  * `details.person_id`: see isPartiallyApplied.
  */
 import type { Person } from '@obilabs/core';
-import { API_BASE_URL, ApiError, api, apiAll, authFetch, errorMessage } from '../config/api';
+import { API_BASE_URL, ApiError, api, apiAll, authFetch, errorMessage, refusalCode } from '../config/api';
 import { PEOPLE_PATH } from '../config/apiPaths';
 import { googleSetupUntil } from './googleSetup';
 
@@ -385,12 +385,12 @@ export async function createPerson(body: Record<string, unknown>): Promise<Creat
   }
   if (!response.ok || (reply as { success?: unknown } | null)?.success === false) {
     const error = (reply as { error?: unknown } | null)?.error;
-    const shaped = typeof error === 'object' && error !== null ? (error as { code?: unknown; details?: unknown }) : null;
+    const details = typeof error === 'object' && error !== null ? (error as { details?: unknown }).details : undefined;
     throw new ApiError(
       response.status,
-      shaped && typeof shaped.code === 'string' ? shaped.code : `http_${response.status}`,
+      refusalCode(reply) ?? `http_${response.status}`,
       errorMessage(reply, `Request failed (${response.status}).`),
-      shaped?.details,
+      details,
     );
   }
   const person = (reply as { data?: Person } | null)?.data;

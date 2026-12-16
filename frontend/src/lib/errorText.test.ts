@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { errorText } from './errorText';
+import { errorText, refusalCode } from './errorText';
+import { errorMessage } from '../config/api';
 
 describe('errorText', () => {
   it('keeps a plain string', () => {
@@ -28,6 +29,32 @@ describe('errorText', () => {
   });
 });
 
+/** The shared refusals (backend lib/refusals.ts) answer core's error shape. */
+describe('shared refusals in core\'s shape', () => {
+  const bodies = {
+    permission: { error: { code: 'forbidden', message: "The 'people:read' permission is required.", details: { permission: 'people:read' } } },
+    target: { error: { code: 'owner_only', message: 'Only an owner can change an owner.' } },
+    signedOut: { error: { code: 'unauthorized', message: 'No valid authorization token or session provided.' } },
+    csrf: { error: { code: 'csrf_failed', message: 'Missing or invalid CSRF token. Reload the page and try again.' } },
+  };
+
+  it('reads their message', () => {
+    expect(errorText(bodies.permission.error, 'Failed')).toBe("The 'people:read' permission is required.");
+    expect(errorMessage(bodies.target, 'Failed')).toBe('Only an owner can change an owner.');
+    expect(errorMessage(bodies.csrf, 'Failed')).toBe('Missing or invalid CSRF token. Reload the page and try again.');
+  });
+
+  it('reads their code, and the code of an older route beside its error', () => {
+    expect(refusalCode(bodies.permission)).toBe('forbidden');
+    expect(refusalCode(bodies.target)).toBe('owner_only');
+    expect(refusalCode(bodies.signedOut)).toBe('unauthorized');
+    expect(refusalCode({ success: false, code: 'scope_not_granted', error: 'Not granted' })).toBe('scope_not_granted');
+    expect(refusalCode({ success: false, error: 'No code' })).toBeNull();
+    expect(refusalCode(null)).toBeNull();
+    expect(refusalCode('text')).toBeNull();
+  });
+});
+
 /**
  * No screen puts `something.error || 'text'` on the page: when the server's
  * error is an object, that expression is the object. Use errorText().
@@ -49,6 +76,18 @@ describe('screens read server errors through errorText', () => {
     for (const file of files) {
       readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
         if (/[\w$\])]\??\.error \|\| ['"`]/.test(line)) offenders.push(`${relative(SRC, file).split(sep).join('/')}:${i + 1}`);
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('has no server error put into text or a list as it came', () => {
+    const offenders: string[] = [];
+    for (const file of files) {
+      readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+        if (/\$\{(?:data|result|json|body)\??\.error\}|\[(?:data|result|json|body)\.error\]|String\([^)]*\b(?:data|result|json|body)\.error\)/.test(line)) {
+          offenders.push(`${relative(SRC, file).split(sep).join('/')}:${i + 1}`);
+        }
       });
     }
     expect(offenders).toEqual([]);

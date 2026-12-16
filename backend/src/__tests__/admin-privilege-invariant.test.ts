@@ -271,7 +271,7 @@ describe('creation: POST /organization/users', () => {
       .send({ ...validBody, role: 'admin' });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Roles & Admins/);
+    expect(res.body.error.message).toMatch(/Roles & Admins/);
     expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
   });
 
@@ -418,7 +418,7 @@ describe('elevation cannot happen through the generic update route', () => {
       .send({ role: 'admin' });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Roles & Admins/);
+    expect(res.body.error.message).toMatch(/Roles & Admins/);
     expect(queriesMatching('INSERT INTO account_roles')).toHaveLength(0);
     expect(queriesMatching('UPDATE people')).toHaveLength(0);
   });
@@ -451,7 +451,7 @@ describe('last-admin guard', () => {
       .set('Cookie', ADMIN_TOKEN);
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/last administrator/i);
+    expect(res.body.error.message).toMatch(/last administrator/i);
     expect(queriesMatching('helios_delete_person')).toHaveLength(0);
   });
 
@@ -479,7 +479,7 @@ describe('last-admin guard', () => {
       .send({});
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/last administrator/i);
+    expect(res.body.error.message).toMatch(/last administrator/i);
     expect(queriesMatching('DELETE FROM account_roles')).toHaveLength(0);
   });
 
@@ -527,7 +527,7 @@ describe('last-admin guard', () => {
       .send({ status: 'suspended' });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/last administrator/i);
+    expect(res.body.error.message).toMatch(/last administrator/i);
     expect(queriesMatching('UPDATE accounts SET status')).toHaveLength(0);
   });
 
@@ -542,7 +542,7 @@ describe('last-admin guard', () => {
       .send({ role: 'user' });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/last administrator/i);
+    expect(res.body.error.message).toMatch(/last administrator/i);
   });
 
   it('PUT /organization/users/:id refuses to deactivate the last admin', async () => {
@@ -556,7 +556,7 @@ describe('last-admin guard', () => {
       .send({ isActive: false });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/last administrator/i);
+    expect(res.body.error.message).toMatch(/last administrator/i);
   });
 
   it('POST /organization/users/:id/block refuses to block the last admin', async () => {
@@ -577,7 +577,7 @@ describe('last-admin guard', () => {
       .send({ reason: 'test' });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/last administrator/i);
+    expect(res.body.error.message).toMatch(/last administrator/i);
     expect(queriesMatching('UPDATE accounts SET status')).toHaveLength(0);
   });
 

@@ -10,8 +10,9 @@
  *                                              the caller's organization only)
  *   error    { error: { code, message } }      every refusal these handlers send
  *
- * Guard, target-rule and role refusals keep their own body (pinned in
- * organization-route-permissions.test.ts). No reply in this section, success
+ * Guard, target-rule and role refusals use the same error shape
+ * (lib/refusals.ts; pinned in organization-route-permissions.test.ts and
+ * shared-refusals.test.ts). No reply in this section, success
  * or error, for an owner, a technician or a reader, carries a stored secret:
  * the Google service account key, the Microsoft client secret and token, the
  * email settings envelope, or a password setup token.
@@ -75,7 +76,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
   const code = (body: unknown) => errorReply.parse(body).error.code;
   const keys = (body: object) => Object.keys(body).sort();
   /** guardTarget's refusal for a person Helios does not know: its own body, unchanged. */
-  const TARGET_UNKNOWN = { success: false, code: 'not_found', error: 'User not found' };
+  const TARGET_UNKNOWN = { error: { code: 'not_found', message: 'User not found' } };
 
   async function person(name: string, extra: { alternate?: string } = {}): Promise<string> {
     const id = randomUUID();
@@ -224,7 +225,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
     expect(snaps.body.next_cursor).not.toBeNull();
   });
 
-  it('role: { data } on success; refusals are error replies; the own-role refusal keeps its body', async () => {
+  it('role: { data } on success; refusals are error replies; the own-role refusal too', async () => {
     const ok = await call('put', `/users/${ids.third}/role`, ids.owner, { role: 'reader' });
     expect(ok.status).toBe(200);
     expect(keys(ok.body)).toEqual(['data']);
@@ -237,7 +238,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
 
     const self = await call('put', `/users/${ids.owner}/role`, ids.owner, { role: 'reader' });
     expect(self.status).toBe(400);
-    expect(self.body).toEqual({ success: false, error: 'You cannot change your own role' });
+    expect(self.body).toEqual({ error: { code: 'own_role', message: 'You cannot change your own role' } });
   });
 
   it('status: { data }; a person with reports is a 409 naming them; a blocked account needs unblock', async () => {

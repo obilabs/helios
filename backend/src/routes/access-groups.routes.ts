@@ -14,6 +14,8 @@
  */
 import { requirePermission } from '../middleware/require-permission.js';
 import { checkKnownTarget, guardKnownTarget } from '../lib/account-guard.js';
+import { permissionRefusalBody, targetRefusal } from '../lib/refusals.js';
+import type { ErrorReply } from '@obilabs/core';
 import { sessionHolds } from '../utils/roles.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
@@ -35,6 +37,7 @@ import {
   badRequest,
   conflict,
   created,
+  errorBody,
   fail,
   noContent,
   notFound,
@@ -91,14 +94,11 @@ function refuseSystemGroup(res: Response, group: { is_system?: boolean | null })
 
 /** A change to a group's rules that the caller may not make. */
 class RuleChangeRefused extends Error {
-  constructor(public readonly status: number, public readonly body: Record<string, unknown>) {
-    super(String(body['error'] ?? 'refused'));
+  constructor(public readonly status: number, public readonly body: ErrorReply) {
+    super(body.error.message);
   }
 
-  /**
-   * The refusal as the target rule and requirePermission send it (their body
-   * is unchanged by the move to core's reply shapes).
-   */
+  /** The refusal, in the shape the target rule and requirePermission send (lib/refusals.ts). */
   send(res: Response): Response {
     return res.status(this.status).json(this.body);
   }
@@ -133,22 +133,18 @@ async function pendingRuleChanges(groupId: string): Promise<{ adds: string[]; re
 async function ruleChangeRefusal(req: Request, groupId: string): Promise<RuleChangeRefused | null> {
   const { adds, removes } = await pendingRuleChanges(groupId);
   if (removes.length > 0 && !sessionHolds(req.user, 'groups:delete')) {
-    return new RuleChangeRefused(403, {
-      success: false,
-      error: 'Insufficient permissions',
-      message: `The rules would remove ${removes.length} member(s); the 'groups:delete' permission is required`,
-      requiredPermission: 'groups:delete',
-    });
+    return new RuleChangeRefused(403, permissionRefusalBody(
+      'groups:delete',
+      `The rules would remove ${removes.length} member(s); the 'groups:delete' permission is required.`,
+    ));
   }
   const actor = req.user?.userId;
-  if (!actor) return new RuleChangeRefused(401, { success: false, error: 'Authentication required' });
+  if (!actor) return new RuleChangeRefused(401, errorBody('unauthorized', 'Authentication required.'));
   for (const person of [...adds, ...removes]) {
     const d = await checkKnownTarget(actor, person);
     if (!d.ok) {
-      return new RuleChangeRefused(d.status ?? 403, {
-        success: false, code: d.code,
-        error: `The rules would add or remove someone you cannot act on. ${d.error ?? ''}`.trim(),
-      });
+      const { status, body } = targetRefusal(d, `The rules would add or remove someone you cannot act on. ${d.error ?? ''}`.trim());
+      return new RuleChangeRefused(status, body);
     }
   }
   return null;
@@ -911,7 +907,7 @@ router.get('/:id/rules', requirePermission('groups:read'), async (req: Request, 
  */
 async function answerRuleRefusal(res: Response, audit: OpenAudit | null, error: unknown): Promise<boolean> {
   if (!(error instanceof RuleChangeRefused)) return false;
-  await audit?.done('failure', { errorMessage: String(error.body['error'] ?? 'refused') });
+  await audit?.done('failure', { errorMessage: error.body.error.message });
   error.send(res);
   return true;
 }

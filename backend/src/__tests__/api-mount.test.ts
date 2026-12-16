@@ -204,7 +204,7 @@ describe('the proxies need a credential, and a session needs the CSRF token', ()
   it('an unknown key is refused before the Google proxy (key middleware runs first)', async () => {
     const res = await request(app).get(PROXIES[0]).set('X-API-Key', `helios_dev_${'U'.repeat(43)}`);
     expect(res.status).toBe(401);
-    expect(res.body.error).toBe('Invalid API key');
+    expect(res.body.error.code).toBe('api_key_invalid');
   });
 
   it('a key sent with a session cookie is refused before either proxy', async () => {

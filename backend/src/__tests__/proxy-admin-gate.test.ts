@@ -15,7 +15,7 @@
  * Three layers are tested here:
  *   1. the rule itself, as a table;
  *   2. real requests through both proxy routers, everything external mocked,
- *      asserting that a refused request is a 403 in the standard error shape,
+ *      asserting that a refused request is a 403 in core's error shape,
  *      reaches nothing upstream, and is written to the audit trail;
  *   3. coverage: every route either proxy registers carries the gate. A new
  *      proxy route without it fails here.
@@ -188,12 +188,9 @@ function auditInserts(): AuditWrite[] {
 
 function expectStandardRefusal(res: request.Response): void {
   expect(res.status).toBe(403);
-  expect(res.body.success).toBe(false);
-  expect(res.body.error).toEqual({
-    code: 'FORBIDDEN',
-    message: 'Administrator access is required to use the API proxy',
+  expect(res.body).toEqual({
+    error: { code: 'forbidden', message: 'Administrator access is required to use the API proxy.' },
   });
-  expect(res.body).toHaveProperty('meta');
 }
 
 beforeEach(() => {
@@ -369,7 +366,7 @@ describe('Google proxy: the refusal does not depend on the audit write', () => {
     mockIsEnabled.mockRejectedValue(new Error('flags unavailable'));
     const res = await request(buildApp(['users:read'])).get(USERS);
     expect(res.status).toBe(500);
-    expect(res.body.error.code).toBe('INTERNAL_ERROR');
+    expect(res.body.error.code).toBe('internal_error');
     expect(upstreamCalls()).toBe(0);
   });
 });

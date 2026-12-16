@@ -102,9 +102,7 @@ describe.each(SIGN_INS)('a request signed in with %s', (_label, signIn) => {
       const res = await signIn(request(app()).get(path));
       expect(res.status).toBe(401);
       expect(res.body).toEqual({
-        success: false,
-        error: 'Authentication required',
-        message: 'No valid authorization token or session provided',
+        error: { code: 'unauthorized', message: 'No valid authorization token or session provided.' },
       });
     }
   });
@@ -165,7 +163,7 @@ describe('the per-request lookup', () => {
     person = { ...ACTIVE, must_change_password: true };
     const res = await (cookieSession(), request(app()).get('/plain'));
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect(res.body.error.code).toBe('password_change_required');
   });
 
   it('refuses a suspended person before the password-change answer', async () => {

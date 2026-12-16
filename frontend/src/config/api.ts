@@ -189,6 +189,27 @@ export function errorMessage(body: unknown, fallback: string): string {
   return typeof top === 'string' && top ? top : fallback;
 }
 
+/**
+ * The stable code of an error body, whichever shape it has: core's
+ * `error.code` (every shared refusal: `forbidden`, `unauthorized`,
+ * `owner_only`, `csrf_failed`, ...), or the `code` an older route sends
+ * beside its `error`. Null when the body names none.
+ */
+export function refusalCode(body: unknown): string | null {
+  if (!body || typeof body !== 'object') return null;
+  const error = (body as { error?: unknown }).error;
+  const shaped = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  if (typeof shaped === 'string' && shaped) return shaped;
+  const top = (body as { code?: unknown }).code;
+  return typeof top === 'string' && top ? top : null;
+}
+
+/** The `details` of a core error body, if it has any. */
+function errorDetails(body: unknown): unknown {
+  const error = (body as { error?: unknown } | null)?.error;
+  return error && typeof error === 'object' ? (error as { details?: unknown }).details : undefined;
+}
+
 /** The message to show for anything `api` threw. */
 export function messageOf(err: unknown, fallback = 'Something went wrong.'): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -219,10 +240,8 @@ async function send(path: string, init: ApiInit = {}): Promise<unknown> {
   }
   const legacyRefusal = (body as { success?: unknown } | null)?.success === false;
   if (!response.ok || legacyRefusal) {
-    const error = (body as { error?: unknown } | null)?.error;
-    const shaped = typeof error === 'object' && error !== null ? (error as { code?: unknown; details?: unknown }) : null;
-    const code = shaped && typeof shaped.code === 'string' ? shaped.code : `http_${response.status}`;
-    throw new ApiError(response.status, code, errorMessage(body, `Request failed (${response.status}).`), shaped?.details);
+    const code = refusalCode(body) ?? `http_${response.status}`;
+    throw new ApiError(response.status, code, errorMessage(body, `Request failed (${response.status}).`), errorDetails(body));
   }
   if (body === null || typeof body !== 'object' || !('data' in body)) {
     throw new ApiError(response.status, 'bad_reply', 'The server sent a reply this page cannot read.');

@@ -5,6 +5,7 @@ import { bulkOperationsSocket, type BulkOperationProgressEvent, type BulkOperati
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import './BulkOperations.css';
+import { errorText } from '../lib/errorText';
 
 interface BulkOperationsProps {
   organizationId: string;
@@ -471,7 +472,7 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
     activeSubscriptionRef.current = null;
     setIsExecuting(false);
     await loadHistory();
-    showError(`Bulk operation failed: ${data.error}`);
+    showError(`Bulk operation failed: ${errorText(data.error, 'unknown error')}`);
   }, [selectedOperation]);
 
   const handleExecute = () => {

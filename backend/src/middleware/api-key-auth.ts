@@ -3,6 +3,7 @@ import { setAuditActor, hasSessionCookie, BOTH_CREDENTIALS } from '../lib/audit-
 import { logger } from '../utils/logger.js';
 import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions, grantedKeyPermissions, ipAllowed, API_KEY_ROWS } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
+import { fail } from '../lib/api-reply.js';
 
 // Extend Express Request type to include API key context
 declare global {
@@ -27,6 +28,29 @@ declare global {
       organizationId?: string;
     }
   }
+}
+
+/** The request is on the MTP surface (/api/v1/mtp/*), whose wire contract is frozen. */
+function onMtpSurface(req: Request): boolean {
+  const full = req.path ?? '';
+  const path = full.startsWith('/v1') ? full.slice(3) : full;
+  return path === '/mtp' || path.startsWith('/mtp/');
+}
+
+/**
+ * A refusal: core's error shape (`{ error: { code, message, details? } }`),
+ * except on the MTP surface, whose frozen contract keeps the `legacy` body.
+ * The status is the same either way.
+ */
+function refuseKey(
+  req: Request, res: Response, status: number, code: string, message: string,
+  legacy: Record<string, unknown>, details?: unknown,
+): void {
+  if (onMtpSurface(req)) {
+    res.status(status).json(legacy);
+    return;
+  }
+  fail(res, status, code, message, details);
 }
 
 /**
@@ -63,14 +87,14 @@ export const authenticateApiKey = async (
   // One credential per request: a key sent with a session cookie is refused
   // before either is used, so the request has one actor in the audit log.
   if (hasSessionCookie(req)) {
-    res.status(400).json(BOTH_CREDENTIALS);
+    refuseKey(req, res, 400, 'two_credentials', BOTH_CREDENTIALS.message, BOTH_CREDENTIALS);
     return;
   }
 
   try {
     // Validate format
     if (!validateApiKeyFormat(apiKeyHeader)) {
-      res.status(401).json({
+      refuseKey(req, res, 401, 'api_key_invalid', 'API key must be in format: helios_{env}_{random}', {
         success: false,
         error: 'Invalid API key format',
         message: 'API key must be in format: helios_{env}_{random}',
@@ -106,7 +130,7 @@ export const authenticateApiKey = async (
       logger.warn('API key authentication failed: key not found', {
         keyLength: apiKeyHeader.length
       });
-      res.status(401).json({
+      refuseKey(req, res, 401, 'api_key_invalid', 'The provided API key is invalid.', {
         success: false,
         error: 'Invalid API key',
         message: 'The provided API key is invalid',
@@ -131,11 +155,7 @@ export const authenticateApiKey = async (
           keyName: key.name,
           path: req.path,
         });
-        res.status(403).json({
-          success: false,
-          error: 'Invalid key type',
-          message: 'MTP pairing keys are only valid on /api/v1/mtp/* endpoints',
-        });
+        fail(res, 403, 'wrong_key_type', 'MTP pairing keys are only valid on /api/v1/mtp/* endpoints.');
         return;
       }
       // Let the MTP surface's own auth middleware handle this key.
@@ -148,7 +168,7 @@ export const authenticateApiKey = async (
         keyId: key.id,
         keyName: key.name
       });
-      res.status(401).json({
+      refuseKey(req, res, 401, 'api_key_revoked', 'This API key has been revoked.', {
         success: false,
         error: 'API key revoked',
         message: 'This API key has been revoked',
@@ -163,12 +183,12 @@ export const authenticateApiKey = async (
         keyName: key.name,
         expiresAt: key.expires_at
       });
-      res.status(401).json({
+      refuseKey(req, res, 401, 'api_key_expired', 'This API key has expired.', {
         success: false,
         error: 'API key expired',
         message: 'This API key has expired',
         expiresAt: key.expires_at,
-      });
+      }, { expires_at: new Date(key.expires_at).toISOString() });
       return;
     }
 
@@ -181,14 +201,15 @@ export const authenticateApiKey = async (
         keyId: key.id,
         outdatedCount: outdated.length,
       });
-      res.status(403).json({
+      const message =
+        'This API key holds permission names Helios no longer has. Revoke it and issue a new key with the current names.';
+      refuseKey(req, res, 403, 'outdated_permissions', message, {
         success: false,
         error: 'API key must be re-issued',
         kind: 'outdated_permissions',
-        message:
-          'This API key holds permission names Helios no longer has. Revoke it and issue a new key with the current names.',
+        message,
         outdatedPermissions: outdated,
-      });
+      }, { outdated_permissions: outdated });
       return;
     }
 
@@ -203,7 +224,7 @@ export const authenticateApiKey = async (
           clientIp,
           whitelist: key.ip_whitelist
         });
-        res.status(403).json({
+        refuseKey(req, res, 403, 'address_not_allowed', 'Your IP address is not authorized to use this API key.', {
           success: false,
           error: 'IP not whitelisted',
           message: 'Your IP address is not authorized to use this API key',
@@ -227,12 +248,15 @@ export const authenticateApiKey = async (
           hasActorName: !!actorName,
           hasActorEmail: !!actorEmail
         });
-        res.status(400).json({
+        refuseKey(req, res, 400, 'actor_required', 'Vendor API keys require X-Actor-Name and X-Actor-Email headers.', {
           success: false,
           error: 'Actor information required',
           message: 'Vendor API keys require X-Actor-Name and X-Actor-Email headers',
           requiredHeaders: ['X-Actor-Name', 'X-Actor-Email'],
           optionalHeaders: ['X-Actor-ID', 'X-Client-Reference'],
+        }, {
+          required_headers: ['X-Actor-Name', 'X-Actor-Email'],
+          optional_headers: ['X-Actor-ID', 'X-Client-Reference'],
         });
         return;
       }
@@ -247,7 +271,7 @@ export const authenticateApiKey = async (
             actorEmail,
             allowedActors
           });
-          res.status(403).json({
+          refuseKey(req, res, 403, 'actor_not_allowed', 'This user is not authorized to use this API key.', {
             success: false,
             error: 'Actor not pre-approved',
             message: 'This user is not authorized to use this API key',
@@ -320,7 +344,7 @@ export const authenticateApiKey = async (
     next();
   } catch (error: any) {
     logger.error('API key authentication error', { error: error.message, stack: error.stack });
-    res.status(500).json({
+    refuseKey(req, res, 500, 'internal_error', 'An error occurred during API key authentication.', {
       success: false,
       error: 'Authentication error',
       message: 'An error occurred during API key authentication',

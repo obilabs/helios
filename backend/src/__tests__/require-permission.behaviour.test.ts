@@ -188,7 +188,7 @@ describe('API key routes guarded by requirePermission', () => {
         await call(a, c.method, url).set('Cookie', 'session=admin'),
       ]) {
         expect(res.status).toBe(401);
-        expect(res.body).toMatchObject({ error: 'Authentication required', message: 'An API key is required' });
+        expect(res.body).toEqual({ error: { code: 'unauthorized', message: 'An API key is required.' } });
       }
     });
   }

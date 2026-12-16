@@ -32,6 +32,7 @@ import { forbidden } from '../lib/api-reply.js';
 /** Why an API key is refused on the Graph proxy. */
 export const GRAPH_KEY_REFUSED = 'The Microsoft Graph proxy takes a signed-in session, not an API key.';
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
+import { refuseTarget } from '../lib/refusals.js';
 import { proxyPathTarget, proxyRefusedShape } from './proxy-paths.js';
 
 export const microsoftTransparentProxyRouter = Router();
@@ -284,7 +285,7 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
           error: `target-denied: ${decision.code}`,
           duration: Date.now() - startTime
         });
-        return res.status(403).json({ success: false, code: decision.code, error: decision.error });
+        return refuseTarget(res, { ...decision, status: 403 });
       }
     }
 

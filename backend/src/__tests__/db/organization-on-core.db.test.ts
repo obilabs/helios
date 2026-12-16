@@ -117,7 +117,7 @@ run('Organization and settings routes on core reply shapes (real database)', () 
     const empty = await request(app).put(`${BASE}/settings`).set(as(ids.owner)).send({});
     expect([empty.status, code(empty.body)]).toEqual([400, 'invalid_request']);
     const denied = await request(app).put(`${BASE}/settings`).set(as(ids.member)).send({ name: 'x' });
-    expect([denied.status, denied.body.requiredPermission]).toEqual([403, 'organization:write']);
+    expect([denied.status, denied.body.error?.details?.permission]).toEqual([403, 'organization:write']);
   });
 
   it('setup: status is { data }, and a second setup is a 409 error reply', async () => {
@@ -149,7 +149,7 @@ run('Organization and settings routes on core reply shapes (real database)', () 
     expect([missing.status, code(missing.body)]).toEqual([400, 'invalid_request']);
   });
 
-  it('promote and demote reply { data }; an unknown person is a 404 error reply; own role keeps its refusal', async () => {
+  it('promote and demote reply { data }; an unknown person is a 404 error reply; own role is refused', async () => {
     const up = await request(app).post(`${BASE}/admins/promote/${ids.second}`).set(as(ids.owner));
     expect(up.status).toBe(200);
     expect(up.body.data).toMatchObject({ id: ids.second, role: 'admin' });
@@ -161,7 +161,7 @@ run('Organization and settings routes on core reply shapes (real database)', () 
 
     const self = await request(app).post(`${BASE}/admins/promote/${ids.owner}`).set(as(ids.owner));
     expect(self.status).toBe(400);
-    expect(self.body).toEqual({ success: false, error: 'You cannot change your own role' });
+    expect(self.body).toEqual({ error: { code: 'own_role', message: 'You cannot change your own role' } });
   });
 
   it('no reply carries a stored secret', async () => {

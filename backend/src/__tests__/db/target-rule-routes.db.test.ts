@@ -99,7 +99,7 @@ run('The target rule through the routes (real database)', () => {
     it('an admin naming a member as userId and the owner in config.userEmail is refused; the owner stays active', async () => {
       const res = await request(await app('lifecycle.routes.js')).post('/r/offboard').set(as(ids.admin))
         .send({ userId: ids.member, config: { userEmail: email('owner') } });
-      expect([res.status, res.body.code]).toEqual([403, 'owner_only']);
+      expect([res.status, res.body.error?.code]).toEqual([403, 'owner_only']);
       expect(await statusOf(ids.owner)).toBe('active');
     });
 
@@ -125,7 +125,7 @@ run('The target rule through the routes (real database)', () => {
 
     it('cannot suspend: isActive needs accounts:write', async () => {
       const res = await put(ids.tech, ids.member, { isActive: false });
-      expect([res.status, res.body.requiredPermission]).toEqual([403, 'accounts:write']);
+      expect([res.status, res.body.error?.details?.permission]).toEqual([403, 'accounts:write']);
       expect(await statusOf(ids.member)).toBe('active');
     });
 
@@ -133,9 +133,9 @@ run('The target rule through the routes (real database)', () => {
       const { suspendAccount, isBlocked, reinstateAccount } = await import('../../lib/accounts.js');
       await suspendAccount(ids.second, ids.admin, 'test block', 'blocked');
       const res = await put(ids.tech, ids.second, { isActive: true, unblock: true });
-      expect([res.status, res.body.requiredPermission]).toEqual([403, 'accounts:write']);
+      expect([res.status, res.body.error?.details?.permission]).toEqual([403, 'accounts:write']);
       const unblockOnly = await put(ids.tech, ids.second, { unblock: true });
-      expect([unblockOnly.status, unblockOnly.body.requiredPermission]).toEqual([403, 'admin:full']);
+      expect([unblockOnly.status, unblockOnly.body.error?.details?.permission]).toEqual([403, 'admin:full']);
       expect(await isBlocked(ids.second)).toBe(true);
       await reinstateAccount(ids.second, { unblock: true });
       expect(await statusOf(ids.second)).toBe('active');
@@ -144,7 +144,7 @@ run('The target rule through the routes (real database)', () => {
     it('cannot link a Google Workspace or Microsoft 365 account, or change what the account is for', async () => {
       for (const body of [{ googleWorkspaceId: `g-${tag}` }, { microsoft365Id: `m-${tag}` }, { accountPurpose: 'service' }]) {
         const res = await put(ids.tech, ids.member, body);
-        expect([Object.keys(body)[0], res.status, res.body.requiredPermission]).toEqual([Object.keys(body)[0], 403, 'admin:full']);
+        expect([Object.keys(body)[0], res.status, res.body.error?.details?.permission]).toEqual([Object.keys(body)[0], 403, 'admin:full']);
       }
       const links = await db.query('SELECT count(*)::int AS n FROM platform_accounts WHERE person_id = $1', [ids.member]);
       expect(links.rows[0].n).toBe(0);
@@ -158,7 +158,7 @@ run('The target rule through the routes (real database)', () => {
         [org, ids.admin, sub, email('admin')],
       );
       const res = await put(ids.admin, ids.member, { googleWorkspaceId: sub });
-      expect([res.status, res.body.code]).toEqual([403, 'own_account']);
+      expect([res.status, res.body.error?.code]).toEqual([403, 'own_account']);
       const holder = await db.query('SELECT person_id FROM platform_accounts WHERE organization_id = $1 AND external_id = $2', [org, sub]);
       expect(holder.rows[0].person_id).toBe(ids.admin);
     });
@@ -234,7 +234,7 @@ run('The target rule through the routes (real database)', () => {
       const a = await app('microsoft.routes.js');
       const add = await request(a).post(`/r/users/${row}/licenses`).set(as(ids.admin)).send({ skuIds: ['sku-1'] });
       const remove = await request(a).delete(`/r/users/${row}/licenses/sku-1`).set(as(ids.admin));
-      expect([add.status, add.body.code, remove.status, remove.body.code]).toEqual([403, 'owner_only', 403, 'owner_only']);
+      expect([add.status, add.body.error?.code, remove.status, remove.body.error?.code]).toEqual([403, 'owner_only', 403, 'owner_only']);
     });
 
     it('a member\'s row and a row with no person reach the handler (which then needs Microsoft 365 set up)', async () => {
@@ -271,7 +271,7 @@ run('The target rule through the routes (real database)', () => {
     it('mailbox delegation on the owner\'s Google address is refused for an admin', async () => {
       const res = await request(await app('organization.routes.js')).post('/r/delegations').set(as(ids.admin))
         .send({ mailbox: `ceo@${domain}`, delegateEmail: email('admin') });
-      expect([res.status, res.body.code]).toEqual([403, 'owner_only']);
+      expect([res.status, res.body.error?.code]).toEqual([403, 'owner_only']);
     });
 
     it('the proxies: a path naming the owner is a target, and an API key acts as the account that made it', async () => {
@@ -292,7 +292,7 @@ run('The target rule through the routes (real database)', () => {
       const g = await db.query(`INSERT INTO groups (organization_id, name) VALUES ($1, 'Team') RETURNING id`, [org]);
       const a = await app('access-groups.routes.js');
       const owner = await request(a).post(`/r/${g.rows[0].id}/members`).set(as(ids.tech)).send({ userId: ids.owner });
-      expect([owner.status, owner.body.code]).toEqual([403, 'owner_only']);
+      expect([owner.status, owner.body.error?.code]).toEqual([403, 'owner_only']);
       const rows = await db.query('SELECT person_id FROM group_members WHERE group_id = $1', [g.rows[0].id]);
       expect(rows.rows).toEqual([]);
       const member = await request(a).post(`/r/${g.rows[0].id}/members`).set(as(ids.tech)).send({ userId: ids.member });
@@ -303,7 +303,7 @@ run('The target rule through the routes (real database)', () => {
       await db.query('UPDATE people SET reports_to_id = $1 WHERE id = $2', [ids.second, ids.admin]);
       const res = await request(await app('organization.routes.js')).post(`/r/users/${ids.second}/reassign-reports`)
         .set(as(ids.tech)).send({ mode: 'all_to_one', targetManagerId: ids.member });
-      expect([res.status, res.body.code]).toEqual([403, 'admin_only']);
+      expect([res.status, res.body.error?.code]).toEqual([403, 'admin_only']);
       const p = await db.query('SELECT reports_to_id FROM people WHERE id = $1', [ids.admin]);
       expect(p.rows[0].reports_to_id).toBe(ids.second);
       await db.query('UPDATE people SET reports_to_id = NULL WHERE id = $1', [ids.admin]);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, Download, PlayCircle, ExternalLink, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { authFetch, apiPath } from '../config/api';
+import { authFetch, apiPath, errorMessage } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Migration.css';
 
@@ -129,7 +129,7 @@ export default function Migration() {
     try {
       const res = await authFetch(apiPath('/microsoft/migration/plan'));
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Failed to load migration plan');
+      if (!res.ok || !json.success) throw new Error(errorMessage(json, 'Failed to load migration plan'));
       setPlan(json.data.plan);
       setValidation(json.data.validation);
     } catch (e: any) {
@@ -173,7 +173,7 @@ export default function Migration() {
     try {
       const res = await authFetch(apiPath(`/microsoft/migration/provision${execute ? '?execute=true' : ''}`), { method: 'POST' });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Provisioning failed');
+      if (!res.ok || !json.success) throw new Error(errorMessage(json, 'Provisioning failed'));
       setProvisionResult(json.data);
       if (execute) loadPlan(); // refresh: destinations now exist
     } catch (e: any) {

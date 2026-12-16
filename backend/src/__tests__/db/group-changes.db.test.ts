@@ -327,7 +327,7 @@ run('Group changes (real database)', () => {
       const r = await request(groupsApi).post(`/r/${g}/rules`).set(as(ids.admin))
         .send({ field: 'email', operator: 'equals', value: email('owner') });
       expect(r.status).toBe(403);
-      expect(r.body.code).toBe('owner_only');
+      expect(r.body.error?.code).toBe('owner_only');
       expect((await db.query('SELECT count(*)::int AS n FROM group_rules WHERE group_id = $1', [g])).rows[0].n).toBe(0);
       expect((await auditRows('group_rule.create', 'target_id = $3', [g])).map((x: any) => x.outcome)).toEqual(['failure']);
 
@@ -342,7 +342,7 @@ run('Group changes (real database)', () => {
       await db.query(`INSERT INTO group_rules (group_id, field, operator, value) VALUES ($1, 'email', 'equals', $2)`, [g, email('owner')]);
       const r = await request(groupsApi).post(`/r/${g}/apply-rules`).set(as(ids.admin));
       expect(r.status).toBe(403);
-      expect(r.body.code).toBe('owner_only');
+      expect(r.body.error?.code).toBe('owner_only');
       expect(await members(g)).toEqual([]);
     });
 
@@ -357,7 +357,7 @@ run('Group changes (real database)', () => {
 
       const r = await request(groupsApi).put(`/r/${g}/rules/${rule}`).set(as(ids.tech)).send({ value: email('ben') });
       expect(r.status).toBe(403);
-      expect(r.body.requiredPermission).toBe('groups:delete');
+      expect(r.body.error?.details?.permission).toBe('groups:delete');
       const kept = await db.query('SELECT value FROM group_rules WHERE id = $1', [rule]);
       expect(kept.rows[0].value).toBe(email('ana'));
 

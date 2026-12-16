@@ -20,6 +20,7 @@ import { timelineGeneratorService } from '../services/timeline-generator.service
 import { authenticateToken } from '../middleware/auth.js';
 import { sessionHolds } from '../utils/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
+import { refuseTarget } from '../lib/refusals.js';
 import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
@@ -647,7 +648,7 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
     const people = new Set<string>();
     for (const target of named) {
       const d = await checkTarget(req.user!.userId, target, { removesAccess: true });
-      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      if (!d.ok) return refuseTarget(res, d);
       people.add(String(d.personId));
     }
     if (people.size > 1) {

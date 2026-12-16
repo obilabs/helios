@@ -168,7 +168,7 @@ run('Groups and API keys on core reply shapes (real database)', () => {
 
       // The target rule: a technician cannot add the owner (same refusal as before).
       const owner = await request(app).post(`${GROUPS}/${g}/members`).set(as(ids.tech)).send({ userId: ids.owner });
-      expect([owner.status, owner.body.code]).toEqual([403, 'owner_only']);
+      expect([owner.status, owner.body.error?.code]).toEqual([403, 'owner_only']);
 
       const members = await walk('groups.members.list', `${GROUPS}/${g}/members`, 'person_id');
       expect(members.sort()).toEqual([ids.member, ids.second, ids.tech].sort());
@@ -209,9 +209,9 @@ run('Groups and API keys on core reply shapes (real database)', () => {
 
     it('a session without the permission is refused as before', async () => {
       const res = await request(app).post(GROUPS).set(as(ids.member)).send({ name: `Nope ${tag}` });
-      expect([res.status, res.body.requiredPermission]).toEqual([403, 'groups:write']);
+      expect([res.status, res.body.error?.details?.permission]).toEqual([403, 'groups:write']);
       const read = await request(app).get(`${GROUPS}/details`).set(as(ids.member));
-      expect([read.status, read.body.requiredPermission]).toEqual([403, 'groups:read']);
+      expect([read.status, read.body.error?.details?.permission]).toEqual([403, 'groups:read']);
     });
   });
 
@@ -278,7 +278,7 @@ run('Groups and API keys on core reply shapes (real database)', () => {
       keyed.use(authenticateApiKey);
       keyed.get('/x', (req, res) => res.json({ permissions: req.apiKey?.permissions ?? null }));
       const res = await request(keyed).get('/x').set('X-API-Key', key.key);
-      expect([res.status, res.body.kind]).toEqual([403, 'outdated_permissions']);
+      expect([res.status, res.body.error?.code]).toEqual([403, 'outdated_permissions']);
 
       const item = await request(app).get(`${KEYS}/${key.id}`).set(as(ids.owner));
       expect(parseCoreReply('api_keys.get', item.body).data.scopes).toEqual(['people:read']);
@@ -290,9 +290,9 @@ run('Groups and API keys on core reply shapes (real database)', () => {
 
     it('a session without the permission is refused as before', async () => {
       const res = await create({ name: `Tech ${tag}`, permissions: ['people:read'] }).set(as(ids.tech));
-      expect([res.status, res.body.requiredPermission]).toEqual([403, 'admin:full']);
+      expect([res.status, res.body.error?.details?.permission]).toEqual([403, 'admin:full']);
       const read = await request(app).get(`${KEYS}/details`).set(as(ids.member));
-      expect([read.status, read.body.requiredPermission]).toEqual([403, 'api_keys:read']);
+      expect([read.status, read.body.error?.details?.permission]).toEqual([403, 'api_keys:read']);
     });
   });
 });
