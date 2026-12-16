@@ -21,6 +21,9 @@
  *     it does not rely on requirePairedMtpKey being in the chain. Refusals
  *     keep the MTP contract's frozen shapes (`kind: 'insufficient_scope'`).
  *
+ * Session and API key refusals answer core's error shape (lib/refusals.ts):
+ * 401 `unauthorized`, 403 `forbidden` with `details.permission`.
+ *
  * What a session holds comes from sessionPermissions (utils/roles.ts): the
  * permissions of the account's roles in core (role_permissions), read from
  * the database on every request.
@@ -35,6 +38,7 @@ import { hasPermission, isPermission, type HeliosPermission } from '@obilabs/cor
 import { authenticateToken } from './auth.js';
 import { sessionPermissions } from '../utils/roles.js';
 import { logger } from '../utils/logger.js';
+import { refusePermission, refuseSignedOut } from '../lib/refusals.js';
 
 export type PermissionCaller = 'session' | 'api_key' | 'mtp_pairing';
 
@@ -45,13 +49,9 @@ export interface RequirePermissionOptions {
 
 const CALLERS: readonly PermissionCaller[] = ['session', 'api_key', 'mtp_pairing'];
 
+/** 403 `forbidden`, naming the permission in `details.permission` (lib/refusals.ts). */
 function refuse(res: Response, permission: HeliosPermission): void {
-  res.status(403).json({
-    success: false,
-    error: 'Insufficient permissions',
-    message: `The '${permission}' permission is required`,
-    requiredPermission: permission,
-  });
+  refusePermission(res, permission);
 }
 
 export function requirePermission(
@@ -75,11 +75,7 @@ export function requirePermission(
   if (from === 'api_key') {
     return (req: Request, res: Response, next: NextFunction): void => {
       if (!req.apiKey) {
-        res.status(401).json({
-          success: false,
-          error: 'Authentication required',
-          message: 'An API key is required',
-        });
+        refuseSignedOut(res, 'An API key is required.');
         return;
       }
       const held = Array.isArray(req.apiKey.permissions) ? req.apiKey.permissions : [];

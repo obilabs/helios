@@ -10,7 +10,8 @@
  *    names) with 403 naming it, before the database is read, and a session
  *    holding only that permission gets past the guard.
  * 3. The inline target-rule refusals, the field-permission refusal and the
- *    admin:full and own-role refusals keep their body.
+ *    admin:full and own-role refusals stay, in core's error shape through
+ *    lib/refusals.ts (7c-1: the shared refusals).
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Express } from 'express';
@@ -180,14 +181,15 @@ describe('organization router guards', () => {
     currentUser = { userId: ID, organizationId: ORG, permissions: others };
     const res = await request(app())[method](path).send({});
     expect(res.status).toBe(403);
-    expect(res.body.requiredPermission).toBe(permission);
+    expect(res.body.error.code).toBe('forbidden');
+    expect(res.body.error.details).toEqual({ permission });
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it.each(SECTION)('%s %s gets past the guard with %s', async (method, path, permission) => {
     currentUser = { userId: '10000000-0000-4000-8000-000000000009', organizationId: ORG, permissions: [permission] };
     const res = await request(app())[method](path).send({});
-    expect(res.body?.requiredPermission).toBeUndefined();
+    expect(res.body?.error?.details?.permission).toBeUndefined();
   });
 
   it('every /users route is in the section list', () => {
@@ -200,53 +202,57 @@ describe('organization router guards', () => {
     currentUser = { userId: ID, organizationId: ORG, permissions: others };
     const res = await request(app())[method](path).send({});
     expect(res.status).toBe(403);
-    expect(res.body.requiredPermission).toBe(permission);
+    expect(res.body.error.code).toBe('forbidden');
+    expect(res.body.error.details).toEqual({ permission });
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it.each(USERS)('%s %s gets past the guard with %s', async (method, path, permission) => {
     currentUser = { userId: '10000000-0000-4000-8000-000000000009', organizationId: ORG, permissions: onlyFor(path, method, permission) };
     const res = await request(app())[method](path).send({});
-    expect(res.body?.requiredPermission).toBeUndefined();
+    expect(res.body?.error?.details?.permission).toBeUndefined();
   });
 
   it('the /users section keeps its inline target-rule, field-permission and role refusals', () => {
     const kept = [
-      "return res.status(403).json({ success: false, error: 'Only an administrator can unblock an account' });",
-      "return res.status(403).json({ success: false, error: 'Only an owner or administrator can grant roles' });",
-      "return res.status(403).json({ success: false, error: 'This role change is not allowed for you.' });",
-      "success: false, code: 'permission_denied', requiredPermission: missing[1],",
-      "error: 'You do not have permission to change this field.',",
+      "return refusePermission(res, 'admin:full', 'Only an administrator can unblock an account');",
+      "return refusePermission(res, 'admin:full', 'Only an owner or administrator can grant roles');",
+      "return refuseForbidden(res, 'This role change is not allowed for you.');",
+      "return refusePermission(res, missing[1], 'You do not have permission to change this field.');",
       "const callerIsAdmin = sessionHolds(req.user, 'admin:full');",
       // Create: a privileged role is never set at creation, a new account starts as a member.
-      "error: 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.'",
-      "error: 'A new account starts as a member. Grant another role after it is created.'",
+      "return fail(res, 400, 'role_not_allowed', 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.');",
+      "return fail(res, 400, 'role_not_allowed', 'A new account starts as a member. Grant another role after it is created.');",
       // Update: administrator access is never granted by editing a person.
-      "error: 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.'",
+      "return fail(res, 400, 'role_not_allowed', 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.');",
       // Delete: nobody deletes themselves.
-      "error: 'You cannot delete yourself'",
+      "return fail(res, 400, 'self_delete', 'You cannot delete yourself');",
       "const missing = moreAsked.find(([sent, perm]) => sent && !sessionHolds(req.user, perm));",
       "const mayChangeGroups = sessionHolds(req.user, 'groups:write');",
     ];
     for (const line of kept) expect([line, source.includes(line)]).toEqual([line, true]);
     // checkTarget / checkPlatformRelink refusals: field difference, create,
     // update (twice), status, role and reassign-reports.
-    expect(source.split('.json({ success: false, code: d.code, error: d.error })').length - 1).toBe(7);
+    expect(source.split('if (!d.ok) return refuseTarget(res, d);').length - 1).toBe(4);
+    expect(source.split('if (!d.ok && d.status !== 404) return refuseTarget(res, d);').length - 1).toBe(2);
+    expect(source.split('        return refuseTarget(res, d);').length - 1).toBe(1);
     // The own-role refusal is on promote and on PUT /users/:userId/role.
-    expect(source.split("return res.status(400).json({ success: false, error: 'You cannot change your own role' });").length - 1).toBe(2);
+    expect(source.split("return fail(res, 400, 'own_role', 'You cannot change your own role');").length - 1).toBe(2);
   });
 
-  it('the inline target-rule, admin:full and own-role refusals keep their body', () => {
+  it('the inline target-rule, admin:full and own-role refusals stay', () => {
     const kept = [
-      "if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });",
-      "return res.status(mailboxCheck.status ?? 403).json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error });",
-      "error: 'Only administrators can promote users'",
-      "return res.status(400).json({ success: false, error: 'You cannot change your own role' });",
-      "error: 'Only administrators can demote users'",
-      "error: 'You cannot demote yourself'",
+      "if (!d.ok && d.status !== 404) return refuseTarget(res, d);",
+      "return refuseTarget(res, mailboxCheck);",
+      "return refusePermission(res, 'admin:full', 'Only administrators can promote users');",
+      "return fail(res, 400, 'own_role', 'You cannot change your own role');",
+      "return refusePermission(res, 'admin:full', 'Only administrators can demote users');",
+      "return fail(res, 400, 'own_role', 'You cannot demote yourself');",
     ];
     for (const line of kept) expect([line, source.includes(line)]).toEqual([line, true]);
     // The mailbox refusal is on both delegation writes.
-    expect(source.split('json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error })').length - 1).toBe(2);
+    expect(source.split('return refuseTarget(res, mailboxCheck);').length - 1).toBe(2);
+    // No refusal in this router is left in the old shape.
+    expect(source).not.toMatch(/json\(\{\s*success: false/);
   });
 });

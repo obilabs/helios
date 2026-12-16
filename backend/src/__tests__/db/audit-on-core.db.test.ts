@@ -220,7 +220,7 @@ run('Audit log on core (real database)', () => {
       .set('X-Actor-Name', 'Tess Tech')
       .send({});
     expect(res.status).toBe(400);
-    expect(res.body.kind).toBe('two_credentials');
+    expect(res.body.error?.code).toBe('two_credentials');
     await new Promise((r) => setTimeout(r, 300));
     expect(await provider()).toBe(before);
   });

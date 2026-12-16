@@ -10,7 +10,7 @@ import { requestAccess, forgetRequestAccess, clearRequestAccessCacheForTests } f
 
 /** Header the API sets on a refusal, so the screen can open Change Password. */
 export const PASSWORD_CHANGE_HEADER = 'X-Helios-Password-Change-Required';
-export const PASSWORD_CHANGE_CODE = 'PASSWORD_CHANGE_REQUIRED';
+export const PASSWORD_CHANGE_CODE = 'password_change_required';
 
 /**
  * Requests a person may still make while a change is required: the change

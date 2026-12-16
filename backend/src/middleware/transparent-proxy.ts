@@ -13,6 +13,7 @@
  */
 
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
+import { refuseTarget } from '../lib/refusals.js';
 import { openProxyAudit, type ProxyAudit } from '../lib/proxy-audit.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
@@ -375,7 +376,7 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
             error: `target-denied: ${decision.code}`,
             duration: Date.now() - startTime
           });
-          return res.status(403).json({ success: false, code: decision.code, error: decision.error });
+          return refuseTarget(res, { ...decision, status: 403 });
         }
       }
     }

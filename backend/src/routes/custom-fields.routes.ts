@@ -2,6 +2,7 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { sessionHolds } from '../utils/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
+import { refuseTarget } from '../lib/refusals.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { customFieldsService } from '../services/custom-fields.service.js';
 import { logger } from '../utils/logger.js';
@@ -448,7 +449,7 @@ router.put('/user/:userId', async (req: Request, res: Response): Promise<void> =
       }
       const d = await checkTarget(requestingUserId!, userId);
       if (!d.ok) {
-        res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+        refuseTarget(res, d);
         return;
       }
     }

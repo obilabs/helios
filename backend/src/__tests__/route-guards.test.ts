@@ -102,8 +102,8 @@ describe('Route Guards', () => {
         .get('/api/test/auth')
         .expect(401);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Authentication required');
+      expect(typeof response.body.error?.code).toBe('string');
+      expect(response.body.error.code).toBe('unauthorized');
     });
 
     it('should reject requests with an empty session cookie', async () => {
@@ -112,11 +112,11 @@ describe('Route Guards', () => {
         .set('Cookie', 'helios.session_token=')
         .expect(401);
 
-      expect(response.body.success).toBe(false);
+      expect(typeof response.body.error?.code).toBe('string');
       // The auth middleware returns a uniform 'Authentication required' for both
       // missing AND invalid tokens (it deliberately does not disclose which),
       // so the rejection is what matters here, not a token-specific message.
-      expect(response.body.error).toBe('Authentication required');
+      expect(response.body.error.code).toBe('unauthorized');
     });
 
     it('should accept valid token and attach user to request', async () => {
@@ -204,9 +204,10 @@ describe('Route Guards', () => {
         .set('Cookie', token)
         .expect(403);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Insufficient permissions');
-      expect(response.body.message).toBe("The 'admin:full' permission is required");
+      expect(typeof response.body.error?.code).toBe('string');
+      expect(response.body.error.code).toBe('forbidden');
+      expect(response.body.error.message).toBe("The 'admin:full' permission is required.");
+      expect(response.body.error.details).toEqual({ permission: 'admin:full' });
     });
 
     it('should deny unauthenticated access', async () => {
@@ -214,7 +215,7 @@ describe('Route Guards', () => {
         .get('/api/test/admin')
         .expect(401);
 
-      expect(response.body.success).toBe(false);
+      expect(typeof response.body.error?.code).toBe('string');
     });
   });
 
@@ -261,9 +262,9 @@ describe('Route Guards', () => {
         .set('Cookie', token)
         .expect(403);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Forbidden');
-      expect(response.body.message).toContain('Employee access required');
+      expect(typeof response.body.error?.code).toBe('string');
+      expect(response.body.error.code).toBe('forbidden');
+      expect(response.body.error.message).toContain('Employee access required');
     });
 
     it('should deny unauthenticated access', async () => {
@@ -271,7 +272,7 @@ describe('Route Guards', () => {
         .get('/api/test/employee')
         .expect(401);
 
-      expect(response.body.success).toBe(false);
+      expect(typeof response.body.error?.code).toBe('string');
     });
   });
 
@@ -333,14 +334,14 @@ describe('Route Guards', () => {
         .get('/api/people')
         .set('Cookie', token)
         .expect(403);
-      expect(response.body.success).toBe(false);
+      expect(typeof response.body.error?.code).toBe('string');
 
       // CANNOT access my-profile route
       response = await request(app)
         .get('/api/me/profile')
         .set('Cookie', token)
         .expect(403);
-      expect(response.body.success).toBe(false);
+      expect(typeof response.body.error?.code).toBe('string');
     });
 
     it('regular user can access employee routes but NOT admin routes', async () => {
@@ -351,7 +352,7 @@ describe('Route Guards', () => {
         .get('/api/admin/users')
         .set('Cookie', token)
         .expect(403);
-      expect(response.body.success).toBe(false);
+      expect(typeof response.body.error?.code).toBe('string');
 
       // Can access employee route (People Directory)
       response = await request(app)
@@ -379,7 +380,7 @@ describe('Route Guards', () => {
     it('an Authorization header is not a sign-in, whatever its scheme', async () => {
       for (const header of ['Bearer anything', 'Basic abc', 'anything']) {
         const response = await request(app).get('/api/test').set('Authorization', header).expect(401);
-        expect(response.body.success).toBe(false);
+        expect(typeof response.body.error?.code).toBe('string');
       }
     });
 

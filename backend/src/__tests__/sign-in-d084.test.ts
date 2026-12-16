@@ -78,7 +78,7 @@ describe('an admin-set password must be changed first', () => {
     flag = true;
     const res = await request(protectedApp()).get('/api/v1/organization/users').set('Cookie', cookieFor(USER));
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect(res.body.error.code).toBe('password_change_required');
     expect(res.headers['x-helios-password-change-required']).toBe('1');
   });
 

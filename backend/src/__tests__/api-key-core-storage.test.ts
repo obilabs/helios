@@ -95,7 +95,7 @@ describe('allowed addresses', () => {
     query.mockResolvedValue({ rows: [storedKey({ ip_whitelist: ['10.0.0.0/8', '192.0.2.7'] })] });
     const res = await request(keyApp()).get('/x').set('X-API-Key', KEY);
     expect(res.status).toBe(403);
-    expect(res.body.error).toBe('IP not whitelisted');
+    expect(res.body.error.code).toBe('address_not_allowed');
     // The update of last_used_at never ran for a refused request.
     expect(query.mock.calls.some(([sql]) => /UPDATE api_keys/.test(sql))).toBe(false);
   });
@@ -128,7 +128,7 @@ describe('allowed addresses', () => {
     query.mockResolvedValue({ rows: [storedKey({ is_active: false })] });
     const res = await request(keyApp()).get('/x').set('X-API-Key', KEY);
     expect(res.status).toBe(401);
-    expect(res.body.error).toBe('API key revoked');
+    expect(res.body.error.code).toBe('api_key_revoked');
   });
 });
 

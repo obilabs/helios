@@ -89,14 +89,15 @@ describe('Groups and API key routes keep their permissions', () => {
     currentUser = { userId: OTHER, organizationId: ORG, permissions: others };
     const res = await request(app())[method](path).send({});
     expect(res.status).toBe(403);
-    expect(res.body.requiredPermission).toBe(permission);
+    expect(res.body.error.code).toBe('forbidden');
+    expect(res.body.error.details).toEqual({ permission });
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it.each(ROUTES)('%s %s gets past the guard with %s', async (method, path, permission) => {
     currentUser = { userId: OTHER, organizationId: ORG, permissions: [permission] };
     const res = await request(app())[method](path).send({});
-    expect(res.body?.requiredPermission).toBeUndefined();
+    expect(res.body?.error?.details?.permission).toBeUndefined();
   });
 
   it('every route in the two routers is in the table, with the same permission', () => {

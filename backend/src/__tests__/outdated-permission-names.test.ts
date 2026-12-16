@@ -96,15 +96,15 @@ describe('an API key holding an old name', () => {
     query.mockResolvedValue({ rows: [storedKey(['users:read', 'people:write'])] });
     const res = await request(keyApp()).get('/x').set('X-API-Key', KEY);
     expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ kind: 'outdated_permissions', outdatedPermissions: ['users:read'] });
-    expect(res.body.message).toMatch(/issue a new key/i);
+    expect(res.body.error).toMatchObject({ code: 'outdated_permissions', details: { outdated_permissions: ['users:read'] } });
+    expect(res.body.error.message).toMatch(/issue a new key/i);
   });
 
   it('is refused when its permissions are not a list', async () => {
     query.mockResolvedValue({ rows: [storedKey('people:read')] });
     const res = await request(keyApp()).get('/x').set('X-API-Key', KEY);
     expect(res.status).toBe(403);
-    expect(res.body.kind).toBe('outdated_permissions');
+    expect(res.body.error.code).toBe('outdated_permissions');
   });
 
   it('a key with current names passes', async () => {

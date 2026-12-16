@@ -53,6 +53,7 @@ import { cancelUnusedSetupLinks } from '../lib/setup-link.js';
 import { syncBuiltInRoles, setBuiltInRole } from '../lib/role-store.js';
 import { GRANTABLE_BUILT_IN_ROLES, type BuiltInRoleName } from '../lib/roles.js';
 import { checkTarget, checkPlatformRelink } from '../lib/account-guard.js';
+import { refuseForbidden, refusePermission, refuseTarget } from '../lib/refusals.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
 
@@ -581,7 +582,7 @@ router.post('/field-drift/:id/resolve', requirePermission('people:write'), async
     );
     if (drift.rows[0]?.user_id) {
       const d = await checkTarget(adminId, String(drift.rows[0].user_id));
-      if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      if (!d.ok && d.status !== 404) return refuseTarget(res, d);
     }
     await fieldDriftService.resolve(organizationId, req.params.id, keep, adminId);
     return ok(res, { id: req.params.id, kept: keep, message: keep === 'google' ? 'Kept the Google value' : 'Sent the Helios value to Google' });
@@ -1415,10 +1416,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     // route (POST /organization/admins/promote/:userId).
     const userRole = role || 'user';
     if (PRIVILEGED_ROLES.includes(userRole)) {
-      return res.status(400).json({
-        success: false,
-        error: 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.'
-      });
+      return fail(res, 400, 'role_not_allowed', 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.');
     }
 
     // Linking an outside account that another person holds moves it: the
@@ -1426,16 +1424,13 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     for (const [source, externalId] of [['google_workspace', googleWorkspaceId], ['microsoft_365', microsoft365Id]] as const) {
       if (!externalId) continue;
       const d = await checkPlatformRelink(req.user!.userId, req.user!.organizationId, source, String(externalId), null);
-      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      if (!d.ok) return refuseTarget(res, d);
     }
     // A new account is a member; another role is granted afterwards
     // (PUT /users/:userId/role), so a grant always has its own audit row.
     const validRoles = ['user', 'member'];
     if (!validRoles.includes(userRole)) {
-      return res.status(400).json({
-        success: false,
-        error: 'A new account starts as a member. Grant another role after it is created.'
-      });
+      return fail(res, 400, 'role_not_allowed', 'A new account starts as a member. Grant another role after it is created.');
     }
 
     // Get organizationId from authenticated user
@@ -2033,10 +2028,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     ];
     const missing = moreAsked.find(([sent, perm]) => sent && !sessionHolds(req.user, perm));
     if (missing) {
-      return res.status(403).json({
-        success: false, code: 'permission_denied', requiredPermission: missing[1],
-        error: 'You do not have permission to change this field.',
-      });
+      return refusePermission(res, missing[1], 'You do not have permission to change this field.');
     }
 
     // Account purpose (person, shared mailbox, service, resource).
@@ -2068,10 +2060,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     // (Echoing back the target's current role is allowed so profile edits of
     // existing admins don't break.)
     if (role && PRIVILEGED_ROLES.includes(role) && role !== currentRole) {
-      return res.status(400).json({
-        success: false,
-        error: 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.'
-      });
+      return fail(res, 400, 'role_not_allowed', 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.');
     }
 
     // The last owner and the last administrator keep their access
@@ -2080,7 +2069,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     const isDeactivation = isActive === false && PRIVILEGED_ROLES.includes(currentRole);
     if (isDemotion || isDeactivation) {
       const d = await checkTarget(req.user!.userId, userId, { removesAccess: true });
-      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      if (!d.ok) return refuseTarget(res, d);
     }
 
     // Determine external admin status
@@ -2155,7 +2144,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     for (const [source, externalId] of [['google_workspace', googleWorkspaceId], ['microsoft_365', microsoft365Id]] as const) {
       if (!given(externalId) || !externalId) continue;
       const d = await checkPlatformRelink(req.user!.userId, organizationId, source, String(externalId), userId);
-      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      if (!d.ok) return refuseTarget(res, d);
     }
 
     let purposeChanged = false;
@@ -2514,10 +2503,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
 
     // Prevent self-deletion
     if (userId === req.user?.userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'You cannot delete yourself'
-      });
+      return fail(res, 400, 'self_delete', 'You cannot delete yourself');
     }
 
     // Check if user exists and get their info for the audit log
@@ -2778,7 +2764,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
         return fail(res, 409, 'account_blocked', BLOCKED_MESSAGE);
       }
       if (!callerIsAdmin) {
-        return res.status(403).json({ success: false, error: 'Only an administrator can unblock an account' });
+        return refusePermission(res, 'admin:full', 'Only an administrator can unblock an account');
       }
     }
 
@@ -2787,7 +2773,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
     if (status !== 'active') {
       const d = await checkTarget(req.user!.userId, userId, { removesAccess: true });
       if (!d.ok) {
-        return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+        return refuseTarget(res, d);
       }
     }
 
@@ -3374,14 +3360,11 @@ router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTa
 
     // Only an owner or admin grants a role (core refuses anyone else too).
     if (!sessionHolds(req.user, 'admin:full')) {
-      return res.status(403).json({
-        success: false,
-        error: 'Only administrators can promote users'
-      });
+      return refusePermission(res, 'admin:full', 'Only administrators can promote users');
     }
     // Nobody grants themselves a role (core refuses it too).
     if (userId === req.user?.userId) {
-      return res.status(400).json({ success: false, error: 'You cannot change your own role' });
+      return fail(res, 400, 'own_role', 'You cannot change your own role');
     }
 
     // Update user role to admin (deleted accounts can never be elevated).
@@ -3469,11 +3452,11 @@ router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget(
     return badRequest(res, `role must be one of: ${GRANTABLE_BUILT_IN_ROLES.join(', ')}`);
   }
   if (userId === req.user?.userId) {
-    return res.status(400).json({ success: false, error: 'You cannot change your own role' });
+    return fail(res, 400, 'own_role', 'You cannot change your own role');
   }
   // Only an owner or admin grants a role (core refuses anyone else too).
   if (!sessionHolds(req.user, 'admin:full')) {
-    return res.status(403).json({ success: false, error: 'Only an owner or administrator can grant roles' });
+    return refusePermission(res, 'admin:full', 'Only an owner or administrator can grant roles');
   }
   try {
     const target = await db.query(
@@ -3492,7 +3475,7 @@ router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget(
     const losesOwner = before.includes('owner') && role !== 'owner';
     if (losesAdmin || losesOwner) {
       const d = await checkTarget(req.user!.userId, userId, { removesAccess: true });
-      if (!d.ok) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      if (!d.ok) return refuseTarget(res, d);
     }
     await db.inTransaction(async () => {
       await setBuiltInRole(userId, role as BuiltInRoleName, req.user!.userId);
@@ -3518,7 +3501,7 @@ router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget(
   } catch (error: any) {
     // Core's grant rules (only an owner grants owner, the last owner stays).
     if (error?.code === '42501') {
-      return res.status(403).json({ success: false, error: 'This role change is not allowed for you.' });
+      return refuseForbidden(res, 'This role change is not allowed for you.');
     }
     logger.error('Failed to change a role', safeErrorFields(error));
     return serverError(res, 'Failed to change the role');
@@ -3537,18 +3520,12 @@ router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTar
 
     // Only an owner or admin removes a role (core refuses anyone else too).
     if (!sessionHolds(req.user, 'admin:full')) {
-      return res.status(403).json({
-        success: false,
-        error: 'Only administrators can demote users'
-      });
+      return refusePermission(res, 'admin:full', 'Only administrators can demote users');
     }
 
     // Prevent self-demotion
     if (userId === req.user?.userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'You cannot demote yourself'
-      });
+      return fail(res, 400, 'own_role', 'You cannot demote yourself');
     }
 
     // The last owner and the last administrator are kept by guardTarget
@@ -4047,7 +4024,7 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
       : (assignments as Array<{ reportId?: string }>).map((a) => String(a?.reportId ?? '')).filter(Boolean);
     for (const reportId of moving) {
       const d = await checkTarget(req.user!.userId, reportId);
-      if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+      if (!d.ok && d.status !== 404) return refuseTarget(res, d);
     }
 
     // Get current direct reports
@@ -4510,7 +4487,7 @@ router.post('/delegations', requirePermission('mail_delegates:write'), async (re
     // person in Helios, such as a shared mailbox, is not protected here).
     const mailboxCheck = await checkTarget(req.user!.userId, String(mailbox));
     if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
-      return res.status(mailboxCheck.status ?? 403).json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error });
+      return refuseTarget(res, mailboxCheck);
     }
     const result = await changeMailDelegation(req, 'add', mailbox, delegateEmail);
     if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));
@@ -4533,7 +4510,7 @@ router.delete('/delegations', requirePermission('mail_delegates:write'), async (
     // person in Helios, such as a shared mailbox, is not protected here).
     const mailboxCheck = await checkTarget(req.user!.userId, String(mailbox));
     if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
-      return res.status(mailboxCheck.status ?? 403).json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error });
+      return refuseTarget(res, mailboxCheck);
     }
     const result = await changeMailDelegation(req, 'remove', mailbox, delegateEmail);
     if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));

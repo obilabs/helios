@@ -11,8 +11,8 @@
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { logger } from '../utils/logger.js';
-import { errorResponse } from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { serverError } from '../lib/api-reply.js';
+import { refuseForbidden, refuseSignedOut } from '../lib/refusals.js';
 import { recordAuditWriteFailure } from '../lib/audit-write-failures.js';
 import { PROXY_ADMIN_REQUIRED, proxyCallerAllowed } from '../utils/proxy-access.js';
 
@@ -39,7 +39,7 @@ export function isProxyAdminGate(handler: unknown): boolean {
 export function requireProxyAdmin(options: ProxyAdminGateOptions): RequestHandler {
   const gate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (!req.user) {
-      errorResponse(res, ErrorCode.UNAUTHORIZED, 'Authentication required');
+      refuseSignedOut(res);
       return;
     }
 
@@ -58,7 +58,7 @@ export function requireProxyAdmin(options: ProxyAdminGateOptions): RequestHandle
         source: options.source,
         error: (error as Error)?.message,
       });
-      errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Could not check access to the API proxy');
+      serverError(res, 'Could not check access to the API proxy.');
       return;
     }
 
@@ -88,7 +88,7 @@ export function requireProxyAdmin(options: ProxyAdminGateOptions): RequestHandle
       });
     }
 
-    errorResponse(res, ErrorCode.FORBIDDEN, 'Administrator access is required to use the API proxy');
+    refuseForbidden(res, 'Administrator access is required to use the API proxy.');
   };
 
   gates.add(gate);

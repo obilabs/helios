@@ -18,12 +18,16 @@
  * permission check alone decides.
  *
  * A route checks its permission first (requirePermission), then calls
- * `guardTarget` (middleware) or `checkTarget` (services, bulk rows).
+ * `guardTarget` (middleware) or `checkTarget` (services, bulk rows). A
+ * refusal answers core's error shape with the decision's code as
+ * `error.code` (refuseTarget in lib/refusals.ts).
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import type { Queryable } from './person-store.js';
+import { serverError } from './api-reply.js';
+import { refuseSignedOut, refuseTarget } from './refusals.js';
 
 export interface TargetFacts {
   /** The target person exists in the actor's organization. */
@@ -204,7 +208,7 @@ export function guardTarget(param = 'userId', options: TargetOptions = {}): Requ
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const actor = req.user?.userId;
     if (!actor) {
-      res.status(401).json({ success: false, error: 'Authentication required' });
+      refuseSignedOut(res);
       return;
     }
     const raw = req.params[param];
@@ -215,13 +219,13 @@ export function guardTarget(param = 'userId', options: TargetOptions = {}): Requ
         if (d.status !== 404) {
           logger.warn('Action on another account refused', { actor, code: d.code, path: req.path });
         }
-        res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+        refuseTarget(res, d);
         return;
       }
       next();
     } catch (error) {
       logger.error('Could not check the target of an action', { error: (error as Error)?.message });
-      res.status(500).json({ success: false, error: 'Could not check access to this person' });
+      serverError(res, 'Could not check access to this person.');
     }
   };
 }
@@ -250,7 +254,7 @@ export function guardKnownTarget(
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const actor = req.user?.userId;
     if (!actor) {
-      res.status(401).json({ success: false, error: 'Authentication required' });
+      refuseSignedOut(res);
       return;
     }
     const raw = targetsOf(req);
@@ -262,14 +266,14 @@ export function guardKnownTarget(
         const d = await checkKnownTarget(actor, target, options);
         if (!d.ok) {
           logger.warn('Action on another account refused', { actor, code: d.code, path: req.path });
-          res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
+          refuseTarget(res, d);
           return;
         }
       }
       next();
     } catch (error) {
       logger.error('Could not check the target of an action', { error: (error as Error)?.message });
-      res.status(500).json({ success: false, error: 'Could not check access to this person' });
+      serverError(res, 'Could not check access to this person.');
     }
   };
 }

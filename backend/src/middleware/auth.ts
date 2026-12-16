@@ -3,6 +3,8 @@ import { setAuditActor } from '../lib/audit-actor.js';
 import { requestAccess, type RequestAccess } from '../lib/session-gate.js';
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger.js';
+import { fail, serverError } from '../lib/api-reply.js';
+import { refuseForbidden, refuseSignedOut } from '../lib/refusals.js';
 import { auth } from '../lib/auth.js';
 
 import { isAdminRole } from '../utils/roles.js';
@@ -103,11 +105,7 @@ function applyAccess(user: AuthenticatedUser, access: RequestAccess): void {
 
 /** The answer to a request that carries no valid sign-in. */
 function refuseUnauthenticated(res: Response) {
-  return res.status(401).json({
-    success: false,
-    error: 'Authentication required',
-    message: 'No valid authorization token or session provided'
-  });
+  return refuseSignedOut(res, 'No valid authorization token or session provided.');
 }
 
 /**
@@ -131,11 +129,7 @@ async function passesAccountChecks(req: Request, res: Response, user: Authentica
   applyAccess(user, access);
   if (access.mustChangePassword && !allowedWhileChangeRequired(req.method, req.originalUrl)) {
     res.setHeader(PASSWORD_CHANGE_HEADER, '1');
-    res.status(403).json({
-      success: false,
-      code: PASSWORD_CHANGE_CODE,
-      error: 'Choose your own password before using Helios.',
-    });
+    fail(res, 403, PASSWORD_CHANGE_CODE, 'Choose your own password before using Helios.');
     return false;
   }
   return true;
@@ -159,11 +153,7 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
     return next();
   } catch (error) {
     logger.error('Auth middleware error', { error: (error as Error).message });
-    return res.status(500).json({
-      success: false,
-      error: 'Authentication error',
-      message: 'An error occurred during authentication'
-    });
+    return serverError(res, 'An error occurred during authentication.');
   }
 };
 
@@ -175,10 +165,7 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
  */
 export const requireEmployee = (req: Request, res: Response, next: NextFunction) => {
   if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      error: 'Authentication required'
-    });
+    return refuseSignedOut(res);
   }
 
   if (!req.user.isEmployee) {
@@ -188,11 +175,7 @@ export const requireEmployee = (req: Request, res: Response, next: NextFunction)
       path: req.path
     });
 
-    return res.status(403).json({
-      success: false,
-      error: 'Forbidden',
-      message: 'Employee access required. External admins cannot access this feature.'
-    });
+    return refuseForbidden(res, 'Employee access required. External admins cannot access this feature.');
   }
 
   next();

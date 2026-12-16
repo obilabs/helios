@@ -1,8 +1,7 @@
 import crypto from 'crypto';
 import { hasSessionCookie } from '../lib/audit-actor.js';
 import { Request, Response, NextFunction } from 'express';
-import { errorResponse } from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { fail } from '../lib/api-reply.js';
 import { useSecureCookies } from '../config/public-address.js';
 
 /**
@@ -28,6 +27,8 @@ import { useSecureCookies } from '../config/public-address.js';
  *     session routes, so it does not skip the check;
  *   - machine routes (MTP pairing, training contract API), which authenticate
  *     with a bearer or API key only.
+ *
+ * A refusal is 403 `{ error: { code: 'csrf_failed', message } }`.
  *
  * The frontend adds the header for every same-origin state-changing fetch
  * (frontend/src/lib/csrf.ts).
@@ -87,11 +88,7 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
   }
 
   if (!verifyCsrfToken(cookieToken, req.get(CSRF_HEADER))) {
-    return errorResponse(
-      res,
-      ErrorCode.FORBIDDEN,
-      'Missing or invalid CSRF token. Reload the page and try again.'
-    );
+    return fail(res, 403, 'csrf_failed', 'Missing or invalid CSRF token. Reload the page and try again.');
   }
 
   next();

@@ -8,7 +8,9 @@
  * Routes move onto these as they are converted (the directory and admin
  * routes first, then the rest). Until then most routes still answer
  * `{ success, data }` or `{ success: false, error }`; the front end's `api()`
- * (frontend/src/config/api.ts) reads both.
+ * (frontend/src/config/api.ts) reads both. The refusals every route shares
+ * (permissions, sign-in, the target rule, CSRF, API keys) already answer the
+ * error shape everywhere, through lib/refusals.ts.
  *
  * The error body is checked against core's `errorReply`, so a code that is
  * not snake_case fails here, in the test of the route that sent it, rather

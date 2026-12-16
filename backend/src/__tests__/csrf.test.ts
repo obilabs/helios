@@ -64,7 +64,7 @@ describe('csrfProtection', () => {
       const res = await request(app)[method]('/api/v1/organization/settings')
         .set('Cookie', `${SESSION}; ${CSRF_COOKIE}=${TOKEN}`);
       expect(res.status).toBe(403);
-      expect(res.body.success).toBe(false);
+      expect(res.body.error.code).toBe('csrf_failed');
     }
   );
 
