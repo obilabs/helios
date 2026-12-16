@@ -7,6 +7,10 @@
  * A group from Google Workspace is changed in Google first, and Helios is
  * changed only when Google accepts; its members are recorded as synced. A
  * Microsoft 365 group is listed and changed through /microsoft/groups.
+ *
+ * Replies are @obilabs/core's shapes (lib/api-reply.ts): a group, a member
+ * and a rule are core's items (groups.*, groups.members.*, groups.rules.*);
+ * Helios's own fields are on the `/details` routes beside them.
  */
 import { requirePermission } from '../middleware/require-permission.js';
 import { checkKnownTarget, guardKnownTarget } from '../lib/account-guard.js';
@@ -28,13 +32,25 @@ import {
   type GroupMemberRole,
 } from '../lib/group-members.js';
 import {
-  successResponse,
-  createdResponse,
-  errorResponse,
-  notFoundResponse,
-  validationErrorResponse
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+  badRequest,
+  conflict,
+  created,
+  fail,
+  noContent,
+  notFound,
+  ok,
+  pageOf,
+  readListQuery,
+  listReply,
+  serverError,
+} from '../lib/api-reply.js';
+import {
+  GROUP_ITEM_COLUMNS,
+  GROUP_MEMBER_COLUMNS,
+  groupItem,
+  groupMemberItem,
+  groupRuleItem,
+} from '../lib/core-items.js';
 import { AuditActions } from '../services/security-audit.service.js';
 import { AUDIT_REFUSAL, beginAudit, type AuditedChange, type OpenAudit } from '../lib/audited-change.js';
 
@@ -62,14 +78,14 @@ const isGoogleGroup = (g: { external_source?: string | null; external_id?: strin
 /** A Microsoft 365 group is changed on its own page; answered here, true when refused. */
 function refuseMicrosoftGroup(res: Response, group: { external_source?: string | null }): boolean {
   if (group.external_source !== 'microsoft_365') return false;
-  errorResponse(res, ErrorCode.CONFLICT, 'This group is managed in Microsoft 365; change it from its Microsoft 365 group page.');
+  conflict(res, 'This group is managed in Microsoft 365; change it from its Microsoft 365 group page.');
   return true;
 }
 
 /** A system group (mail forwarding): its members are Helios's to manage. */
 function refuseSystemGroup(res: Response, group: { is_system?: boolean | null }): boolean {
   if (!group.is_system) return false;
-  errorResponse(res, ErrorCode.CONFLICT, 'This is a system group (mail forwarding). Its members are managed by Helios.');
+  conflict(res, 'This is a system group (mail forwarding). Its members are managed by Helios.');
   return true;
 }
 
@@ -77,6 +93,14 @@ function refuseSystemGroup(res: Response, group: { is_system?: boolean | null })
 class RuleChangeRefused extends Error {
   constructor(public readonly status: number, public readonly body: Record<string, unknown>) {
     super(String(body['error'] ?? 'refused'));
+  }
+
+  /**
+   * The refusal as the target rule and requirePermission send it (their body
+   * is unchanged by the move to core's reply shapes).
+   */
+  send(res: Response): Response {
+    return res.status(this.status).json(this.body);
   }
 }
 
@@ -159,8 +183,33 @@ async function beginGroupAudit(
   change: Omit<AuditedChange, 'targetType'>
 ): Promise<OpenAudit | null> {
   const audit = await beginAudit(req, { targetType: 'group', ...change });
-  if (!audit) errorResponse(res, ErrorCode.INTERNAL_ERROR, AUDIT_REFUSAL);
+  if (!audit) serverError(res, AUDIT_REFUSAL);
   return audit;
+}
+
+/** A group as core's item (groups.get), or null. */
+async function readGroupItem(id: string, organizationId: string | undefined) {
+  const r = await db.query(
+    `SELECT ${GROUP_ITEM_COLUMNS} FROM groups g WHERE g.id = $1 AND g.organization_id = $2`,
+    [id, organizationId]
+  );
+  return r.rows[0] ? groupItem(r.rows[0]) : null;
+}
+
+/** A member as core's item (groups.members.*), or null. */
+async function readMemberItem(groupId: string, personId: string) {
+  const r = await db.query(
+    `SELECT ${GROUP_MEMBER_COLUMNS}
+       FROM group_members gm JOIN people p ON p.id = gm.person_id
+      WHERE gm.group_id = $1 AND gm.person_id = $2`,
+    [groupId, personId]
+  );
+  return r.rows[0] ? groupMemberItem(r.rows[0]) : null;
+}
+
+/** A Google Workspace refusal: nothing was changed in Helios. */
+function googleRefused(res: Response, message: string): Response {
+  return fail(res, 502, 'upstream_refused', message);
 }
 
 async function findGroup(id: string, organizationId: string | undefined): Promise<any | null> {
@@ -199,23 +248,61 @@ router.get('/', requirePermission('groups:read'), async (req: Request, res: Resp
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Organization ID not found');
+      badRequest(res, 'Organization ID not found');
       return;
     }
 
+    const q = readListQuery(req, res);
+    if (!q) return;
+
     const result = await db.query(
-      `SELECT ${GROUP_COLUMNS},
-              (SELECT count(*)::int FROM group_members gm WHERE gm.group_id = g.id) AS member_count
-         FROM groups g LEFT JOIN helios_group_details d ON d.group_id = g.id
+      `SELECT ${GROUP_ITEM_COLUMNS}
+         FROM groups g
         WHERE g.organization_id = $1 AND g.external_source IS DISTINCT FROM 'microsoft_365'
-        ORDER BY lower(g.name) ASC`,
-      [organizationId]
+        ORDER BY lower(g.name) ASC, g.id
+        LIMIT $2 OFFSET $3`,
+      [organizationId, q.limit + 1, q.offset]
     );
 
-    successResponse(res, result.rows);
+    listReply(res, result.rows.map(groupItem), q);
   } catch (error: any) {
     logger.error('Failed to list groups', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to list groups');
+    serverError(res, 'Failed to list groups');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/access-groups/details:
+ *   get:
+ *     summary: Helios's own fields of each group
+ *     description: |
+ *       Beside the core list: where each group comes from (group_type), its
+ *       link in Google, whether it is public or takes outside members, and when
+ *       it was last synced. `{ data: [{ id, group_type, ... }] }`.
+ *     tags: [Groups]
+ *     security:
+ *       - SessionCookie: []
+ *     responses:
+ *       200:
+ *         description: One entry per group
+ */
+router.get('/details', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const result = await db.query(
+      `SELECT g.id, COALESCE(d.group_type, 'helios') AS group_type, d.external_url,
+              COALESCE(d.is_public, false) AS is_public,
+              COALESCE(d.allow_external_members, false) AS allow_external_members,
+              COALESCE(d.metadata, '{}'::jsonb) AS metadata, d.synced_at, g.created_by
+         FROM groups g LEFT JOIN helios_group_details d ON d.group_id = g.id
+        WHERE g.organization_id = $1 AND g.external_source IS DISTINCT FROM 'microsoft_365'
+        ORDER BY lower(g.name) ASC, g.id`,
+      [req.user?.organizationId]
+    );
+    ok(res, result.rows.map((r: any) => ({ ...r, synced_at: r.synced_at ? new Date(r.synced_at).toISOString() : null })));
+  } catch (error: any) {
+    logger.error('Failed to list group details', { error: error.message });
+    serverError(res, 'Failed to list groups');
   }
 });
 
@@ -223,10 +310,10 @@ router.get('/', requirePermission('groups:read'), async (req: Request, res: Resp
  * @openapi
  * /organization/access-groups/{id}:
  *   get:
- *     summary: Get a group and its members
+ *     summary: Get a group
  *     description: |
- *       Each member has membership_source (assigned, dynamic or synced) and,
- *       for a Google group, a role (owner, manager or member).
+ *       Core's group. Its members are at /{id}/members; Helios's own fields
+ *       at /details.
  *     tags: [Groups]
  *     security:
  *       - SessionCookie: []
@@ -239,7 +326,7 @@ router.get('/', requirePermission('groups:read'), async (req: Request, res: Resp
  *           format: uuid
  *     responses:
  *       200:
- *         description: Group details with members
+ *         description: "{ data: group }"
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
@@ -249,26 +336,93 @@ router.get('/:id', requirePermission('groups:read'), async (req: Request, res: R
     const group = await findGroup(id, req.user?.organizationId);
 
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
 
-    const membersResult = await db.query(
-      `SELECT gm.id, gm.person_id AS user_id, gm.membership_source, gm.created_at AS joined_at,
-              COALESCE(mr.role, 'member') AS role,
-              pd.email, pd.first_name, pd.last_name
+    ok(res, await readGroupItem(id, req.user?.organizationId));
+  } catch (error: any) {
+    logger.error('Failed to get group', { error: error.message });
+    serverError(res, 'Failed to get group');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/access-groups/{id}/members:
+ *   get:
+ *     summary: List a group's members
+ *     description: Core's group members, by name, paged with limit and cursor.
+ *     tags: [Groups]
+ *     security:
+ *       - SessionCookie: []
+ *     responses:
+ *       200:
+ *         description: "{ data: [member], next_cursor }"
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.get('/:id/members', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const group = await findGroup(id, req.user?.organizationId);
+    if (!group) {
+      notFound(res, 'Group not found');
+      return;
+    }
+    const result = await db.query(
+      `SELECT ${GROUP_MEMBER_COLUMNS}
+         FROM group_members gm JOIN people p ON p.id = gm.person_id
+        WHERE gm.group_id = $1
+        ORDER BY lower(COALESCE(person_display_name(p), '')), gm.id
+        LIMIT $2 OFFSET $3`,
+      [id, q.limit + 1, q.offset]
+    );
+    listReply(res, result.rows.map(groupMemberItem), q);
+  } catch (error: any) {
+    logger.error('Failed to list group members', { error: error.message });
+    serverError(res, 'Failed to list group members');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/access-groups/{id}/members/details:
+ *   get:
+ *     summary: Helios's own fields of each member
+ *     description: |
+ *       Beside the member list: each member's address and, for a Google group,
+ *       their role there (owner, manager or member).
+ *       `{ data: [{ person_id, email, role }] }`.
+ *     tags: [Groups]
+ *     security:
+ *       - SessionCookie: []
+ *     responses:
+ *       200:
+ *         description: One entry per member
+ */
+router.get('/:id/members/details', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const group = await findGroup(id, req.user?.organizationId);
+    if (!group) {
+      notFound(res, 'Group not found');
+      return;
+    }
+    const result = await db.query(
+      `SELECT gm.person_id, pd.email, COALESCE(mr.role, 'member') AS role
          FROM group_members gm
          JOIN person_directory pd ON pd.id = gm.person_id
          LEFT JOIN helios_group_member_roles mr ON mr.group_id = gm.group_id AND mr.person_id = gm.person_id
-        WHERE gm.group_id = $1
-        ORDER BY pd.first_name, pd.last_name`,
+        WHERE gm.group_id = $1`,
       [id]
     );
-
-    successResponse(res, { group, members: membersResult.rows });
+    ok(res, result.rows);
   } catch (error: any) {
-    logger.error('Failed to get group', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get group');
+    logger.error('Failed to list group member details', { error: error.message });
+    serverError(res, 'Failed to list group members');
   }
 });
 
@@ -308,7 +462,7 @@ router.put('/:id', requirePermission('groups:write'), async (req: Request, res: 
 
     const oldGroup = await findGroup(id, organizationId);
     if (!oldGroup) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseMicrosoftGroup(res, oldGroup)) return;
@@ -339,7 +493,7 @@ router.put('/:id', requirePermission('groups:write'), async (req: Request, res: 
         const gw = await googleWorkspaceService.updateGroup(organizationId!, oldGroup.external_id, updates);
         if (!gw?.success) {
           await audit.done('failure', { errorMessage: `Google Workspace rejected the change: ${gw?.error || 'unknown error'}` });
-          res.status(502).json({ success: false, error: `Google Workspace rejected the change: ${gw?.error || 'unknown error'}` });
+          googleRefused(res, `Google Workspace rejected the change: ${gw?.error || 'unknown error'}`);
           return;
         }
       }
@@ -373,16 +527,16 @@ router.put('/:id', requirePermission('groups:write'), async (req: Request, res: 
 
     await audit.done('success', { changesAfter: changes });
     logger.info('Group updated', { groupId: id, organizationId, changes });
-    successResponse(res, { ...updated, message: 'Group updated successfully' });
+    ok(res, await readGroupItem(id, organizationId));
   } catch (error: any) {
     if (isNameTaken(error)) {
       await audit?.done('failure', { errorMessage: 'A group with that name already exists' });
-      errorResponse(res, ErrorCode.CONFLICT, 'A group with that name already exists');
+      conflict(res, 'A group with that name already exists');
       return;
     }
     logger.error('Failed to update group', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to update group' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update group');
+    serverError(res, 'Failed to update group');
   }
 });
 
@@ -405,7 +559,7 @@ router.put('/:id', requirePermission('groups:write'), async (req: Request, res: 
  *           type: string
  *           format: uuid
  *     responses:
- *       200:
+ *       204:
  *         description: Group deleted
  *       404:
  *         $ref: '#/components/responses/NotFound'
@@ -421,7 +575,7 @@ router.delete('/:id', requirePermission('groups:delete'), async (req: Request, r
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseMicrosoftGroup(res, group)) return;
@@ -441,7 +595,7 @@ router.delete('/:id', requirePermission('groups:delete'), async (req: Request, r
       const gw = await googleWorkspaceService.deleteGroup(organizationId!, group.external_id);
       if (!gw.success) {
         await audit.done('failure', { errorMessage: `Google Workspace rejected the delete: ${gw.error}` });
-        res.status(502).json({ success: false, error: `Google Workspace rejected the delete: ${gw.error}` });
+        googleRefused(res, `Google Workspace rejected the delete: ${gw.error}`);
         return;
       }
     }
@@ -454,11 +608,11 @@ router.delete('/:id', requirePermission('groups:delete'), async (req: Request, r
     });
 
     logger.info('Group deleted', { groupId: id, groupName: group.name, organizationId });
-    successResponse(res, { message: 'Group deleted successfully' });
+    noContent(res);
   } catch (error: any) {
     logger.error('Failed to delete group', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to delete group' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to delete group');
+    serverError(res, 'Failed to delete group');
   }
 });
 
@@ -502,7 +656,7 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
     const { name, description, email } = req.body;
 
     if (!name || typeof name !== 'string' || !name.trim()) {
-      validationErrorResponse(res, [{ field: 'name', message: 'Group name is required' }]);
+      badRequest(res, 'Validation failed', [{ field: 'name', message: 'Group name is required' }]);
       return;
     }
 
@@ -527,7 +681,7 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
       );
       return id;
     });
-    const group = await findGroup(groupId, organizationId);
+    const group = await readGroupItem(groupId, organizationId);
 
     await activityTracker.trackGroupChange(organizationId, groupId, userId!, req.user?.email!, 'created', {
       groupName: name,
@@ -541,16 +695,16 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
     });
 
     logger.info('Group created', { groupId, name, organizationId });
-    createdResponse(res, { ...group, message: 'Group created successfully' });
+    created(res, group);
   } catch (error: any) {
     if (isNameTaken(error)) {
       await audit?.done('failure', { errorMessage: 'A group with that name already exists' });
-      errorResponse(res, ErrorCode.CONFLICT, 'A group with that name already exists');
+      conflict(res, 'A group with that name already exists');
       return;
     }
     logger.error('Failed to create group', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to create group' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to create group');
+    serverError(res, 'Failed to create group');
   }
 });
 
@@ -570,13 +724,13 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
       ? requestedRole as GroupMemberRole : 'member';
 
     if (!userId || typeof userId !== 'string') {
-      validationErrorResponse(res, [{ field: 'userId', message: 'userId is required' }]);
+      badRequest(res, 'Validation failed', [{ field: 'userId', message: 'userId is required' }]);
       return;
     }
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseMicrosoftGroup(res, group)) return;
@@ -588,7 +742,7 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
     );
     const person = userResult.rows[0];
     if (!person) {
-      notFoundResponse(res, 'Person');
+      notFound(res, 'Person not found');
       return;
     }
 
@@ -604,7 +758,7 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
     if (google) {
       if (!person.email) {
         await audit.done('failure', { errorMessage: 'The person has no address to add to the Google group' });
-        validationErrorResponse(res, [{ field: 'userId', message: 'This person has no email address for the Google group' }]);
+        badRequest(res, 'Validation failed', [{ field: 'userId', message: 'This person has no email address for the Google group' }]);
         return;
       }
       const pushed = await googleWorkspaceService.addUserToGroup(
@@ -612,7 +766,7 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
       if (!pushed.success) {
         const why = pushed.error || 'Google Workspace did not accept the change';
         await audit.done('failure', { errorMessage: why });
-        res.status(502).json({ success: false, error: `Google Workspace refused the change: ${why}. Nothing was changed.` });
+        googleRefused(res, `Google Workspace refused the change: ${why}. Nothing was changed.`);
         return;
       }
     }
@@ -639,11 +793,12 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
       });
     }
 
-    successResponse(res, { message: added ? 'Member added to group' : 'Already a member of the group', added });
+    // Core's member; 201 when added, 200 when the person was already a member.
+    ok(res, await readMemberItem(id, userId), added ? 201 : 200);
   } catch (error: any) {
     logger.error('Failed to add group member', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to add member' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to add member');
+    serverError(res, 'Failed to add member');
   }
 });
 
@@ -660,7 +815,7 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseMicrosoftGroup(res, group)) return;
@@ -674,7 +829,7 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
     );
     const member = memberResult.rows[0];
     if (!member) {
-      notFoundResponse(res, 'Group member');
+      notFound(res, 'Group member not found');
       return;
     }
 
@@ -692,7 +847,7 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
       if (!pushed.success) {
         const why = pushed.error || 'Google Workspace did not accept the change';
         await audit.done('failure', { errorMessage: why });
-        res.status(502).json({ success: false, error: `Google Workspace refused the change: ${why}. Nothing was changed.` });
+        googleRefused(res, `Google Workspace refused the change: ${why}. Nothing was changed.`);
         return;
       }
     }
@@ -707,11 +862,11 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
       groupName: group.name
     });
 
-    successResponse(res, { message: 'Member removed from group' });
+    noContent(res);
   } catch (error: any) {
     logger.error('Failed to remove group member', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to remove member' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to remove member');
+    serverError(res, 'Failed to remove member');
   }
 });
 
@@ -722,7 +877,7 @@ router.delete('/:id/members/:userId', requirePermission('groups:delete'), guardK
 /** A group from Google Workspace or Microsoft 365 takes its members from there, not from rules. */
 function refuseRulesOnExternalGroup(res: Response, group: { external_source?: string | null }): boolean {
   if (!group.external_source) return false;
-  errorResponse(res, ErrorCode.CONFLICT, 'This group takes its members from Google Workspace or Microsoft 365, so it cannot have rules.');
+  conflict(res, 'This group takes its members from Google Workspace or Microsoft 365, so it cannot have rules.');
   return true;
 }
 
@@ -734,22 +889,19 @@ router.get('/:id/rules', requirePermission('groups:read'), async (req: Request, 
     const { id } = req.params;
     const group = await findGroup(id, req.user?.organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
 
+    const q = readListQuery(req, res);
+    if (!q) return;
+    // Rules come in their order (sort_order); the group's membership type and
+    // rule logic are on the group itself.
     const rules = await dynamicGroupService.getRules(id);
-    successResponse(res, {
-      rules,
-      groupConfig: {
-        membershipType: group.membership_type,
-        ruleLogic: group.rule_logic,
-        refreshIntervalMinutes: group.refresh_interval_minutes,
-      }
-    });
+    pageOf(res, rules.map(groupRuleItem), q);
   } catch (error: any) {
     logger.error('Failed to get group rules', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get group rules');
+    serverError(res, 'Failed to get group rules');
   }
 });
 
@@ -760,7 +912,7 @@ router.get('/:id/rules', requirePermission('groups:read'), async (req: Request, 
 async function answerRuleRefusal(res: Response, audit: OpenAudit | null, error: unknown): Promise<boolean> {
   if (!(error instanceof RuleChangeRefused)) return false;
   await audit?.done('failure', { errorMessage: String(error.body['error'] ?? 'refused') });
-  res.status(error.status).json(error.body);
+  error.send(res);
   return true;
 }
 
@@ -783,7 +935,7 @@ router.post('/:id/rules', requirePermission('groups:write'), async (req: Request
     const { field, operator, value, caseSensitive, includeNested } = req.body;
 
     if (!field || !operator || value === undefined) {
-      validationErrorResponse(res, [
+      badRequest(res, 'Validation failed', [
         { field: 'field', message: 'Field is required' },
         { field: 'operator', message: 'Operator is required' },
         { field: 'value', message: 'Value is required' }
@@ -792,7 +944,7 @@ router.post('/:id/rules', requirePermission('groups:write'), async (req: Request
     }
 
     if (!isRuleField(field) || !isRuleOperator(operator)) {
-      validationErrorResponse(res, [
+      badRequest(res, 'Validation failed', [
         { field: 'field', message: 'Unknown rule field or operator' }
       ]);
       return;
@@ -800,7 +952,7 @@ router.post('/:id/rules', requirePermission('groups:write'), async (req: Request
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseRuleGroup(res, group)) return;
@@ -830,12 +982,12 @@ router.post('/:id/rules', requirePermission('groups:write'), async (req: Request
     });
 
     await audit.done('success', { changesAfter: { rule } });
-    createdResponse(res, { ...rule, message: 'Rule added successfully' });
+    created(res, groupRuleItem(rule));
   } catch (error: any) {
     if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to add group rule', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to add rule' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to add rule');
+    serverError(res, 'Failed to add rule');
   }
 });
 
@@ -850,7 +1002,7 @@ router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: 
     const { field, operator, value, caseSensitive, includeNested, sortOrder } = req.body;
 
     if ((field !== undefined && !isRuleField(field)) || (operator !== undefined && !isRuleOperator(operator))) {
-      validationErrorResponse(res, [
+      badRequest(res, 'Validation failed', [
         { field: 'field', message: 'Unknown rule field or operator' }
       ]);
       return;
@@ -858,14 +1010,14 @@ router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: 
 
     const group = await findGroup(id, req.user?.organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseRuleGroup(res, group)) return;
 
     const before = (await dynamicGroupService.getRules(id)).find((r) => r.id === ruleId);
     if (!before) {
-      notFoundResponse(res, 'Rule');
+      notFound(res, 'Rule not found');
       return;
     }
 
@@ -888,17 +1040,17 @@ router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: 
     const updatedRule = await changeRules(req, id, () => dynamicGroupService.updateRule(id, ruleId, updates));
     if (!updatedRule) {
       await audit.done('failure', { errorMessage: 'Rule not found' });
-      notFoundResponse(res, 'Rule');
+      notFound(res, 'Rule not found');
       return;
     }
 
     await audit.done('success', { changesAfter: { rule: updatedRule } });
-    successResponse(res, { ...updatedRule, message: 'Rule updated successfully' });
+    ok(res, groupRuleItem(updatedRule));
   } catch (error: any) {
     if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to update group rule', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to update rule' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update rule');
+    serverError(res, 'Failed to update rule');
   }
 });
 
@@ -915,14 +1067,14 @@ router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (r
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseMicrosoftGroup(res, group) || refuseSystemGroup(res, group)) return;
 
     const before = (await dynamicGroupService.getRules(id)).find((r) => r.id === ruleId);
     if (!before) {
-      notFoundResponse(res, 'Rule');
+      notFound(res, 'Rule not found');
       return;
     }
 
@@ -937,7 +1089,7 @@ router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (r
     const deleted = await changeRules(req, id, () => dynamicGroupService.deleteRule(id, ruleId));
     if (!deleted) {
       await audit.done('failure', { errorMessage: 'Rule not found' });
-      notFoundResponse(res, 'Rule');
+      notFound(res, 'Rule not found');
       return;
     }
 
@@ -947,12 +1099,12 @@ router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (r
     });
 
     await audit.done('success');
-    successResponse(res, { message: 'Rule deleted successfully' });
+    noContent(res);
   } catch (error: any) {
     if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to delete group rule', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to delete rule' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to delete rule');
+    serverError(res, 'Failed to delete rule');
   }
 });
 
@@ -967,7 +1119,7 @@ router.post('/:id/evaluate', requirePermission('groups:write'), async (req: Requ
 
     const group = await findGroup(id, req.user?.organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
 
@@ -976,10 +1128,10 @@ router.post('/:id/evaluate', requirePermission('groups:write'), async (req: Requ
       limit: limit ?? 50
     });
 
-    successResponse(res, result);
+    ok(res, result);
   } catch (error: any) {
     logger.error('Failed to evaluate group rules', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to evaluate rules');
+    serverError(res, 'Failed to evaluate rules');
   }
 });
 
@@ -998,13 +1150,13 @@ router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: R
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseMicrosoftGroup(res, group) || refuseSystemGroup(res, group)) return;
 
     if (group.membership_type !== 'dynamic') {
-      errorResponse(res, ErrorCode.VALIDATION_ERROR, 'This is not a dynamic group. Change membership type to dynamic first.');
+      badRequest(res, 'This is not a dynamic group. Change membership type to dynamic first.');
       return;
     }
 
@@ -1019,7 +1171,7 @@ router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: R
       });
     } catch (error) {
       if (error instanceof RuleChangeRefused) {
-        res.status(error.status).json(error.body);
+        error.send(res);
         return;
       }
       throw error;
@@ -1032,13 +1184,10 @@ router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: R
       unchanged: result.unchanged
     });
 
-    successResponse(res, {
-      ...result,
-      message: `Rules applied: ${result.added} added, ${result.removed} removed, ${result.unchanged} unchanged`
-    });
+    ok(res, result);
   } catch (error: any) {
     logger.error('Failed to apply group rules', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to apply rules');
+    serverError(res, 'Failed to apply rules');
   }
 });
 
@@ -1057,22 +1206,22 @@ router.put('/:id/membership-type', requirePermission('groups:write'), async (req
     const { membershipType, ruleLogic, refreshIntervalMinutes } = req.body;
 
     if (!membershipType || !['assigned', 'dynamic'].includes(membershipType)) {
-      validationErrorResponse(res, [{ field: 'membershipType', message: 'Must be "assigned" or "dynamic"' }]);
+      badRequest(res, 'Validation failed', [{ field: 'membershipType', message: 'Must be "assigned" or "dynamic"' }]);
       return;
     }
     if (ruleLogic !== undefined && !['and', 'or'].includes(ruleLogic)) {
-      validationErrorResponse(res, [{ field: 'ruleLogic', message: 'Must be "and" or "or"' }]);
+      badRequest(res, 'Validation failed', [{ field: 'ruleLogic', message: 'Must be "and" or "or"' }]);
       return;
     }
     if (refreshIntervalMinutes !== undefined && refreshIntervalMinutes !== null
         && !(Number.isInteger(refreshIntervalMinutes) && refreshIntervalMinutes >= 0)) {
-      validationErrorResponse(res, [{ field: 'refreshIntervalMinutes', message: 'Must be a whole number of minutes (0 = only by hand)' }]);
+      badRequest(res, 'Validation failed', [{ field: 'refreshIntervalMinutes', message: 'Must be a whole number of minutes (0 = only by hand)' }]);
       return;
     }
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (refuseMicrosoftGroup(res, group) || refuseSystemGroup(res, group)) return;
@@ -1104,12 +1253,12 @@ router.put('/:id/membership-type', requirePermission('groups:write'), async (req
     });
 
     await audit.done('success', { changesAfter: requested });
-    successResponse(res, { message: `Group membership type changed to ${membershipType}` });
+    ok(res, await readGroupItem(id, organizationId));
   } catch (error: any) {
     if (await answerRuleRefusal(res, audit, error)) return;
     logger.error('Failed to update membership type', { error: error.message });
     await audit?.done('failure', { errorMessage: 'Failed to update membership type' });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update membership type');
+    serverError(res, 'Failed to update membership type');
   }
 });
 
@@ -1129,23 +1278,23 @@ router.post('/:id/sync/google', requirePermission('sync:write'), async (req: Req
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Organization ID not found');
+      badRequest(res, 'Organization ID not found');
       return;
     }
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
     if (!isGoogleGroup(group)) {
-      errorResponse(res, ErrorCode.VALIDATION_ERROR, 'This group is not a Google Workspace group');
+      badRequest(res, 'This group is not a Google Workspace group');
       return;
     }
 
     const result = await googleWorkspaceService.pullGroupMembers(organizationId, id, group.external_id);
     if (!result.success) {
-      res.status(502).json({ success: false, error: result.error });
+      googleRefused(res, String(result.error ?? 'Google Workspace refused the request'));
       return;
     }
 
@@ -1155,14 +1304,15 @@ router.post('/:id/sync/google', requirePermission('sync:write'), async (req: Req
       removed: result.removed,
     });
 
-    successResponse(res, {
-      ...result,
+    const { success: _success, ...counts } = result as typeof result & { success?: unknown };
+    ok(res, {
+      ...counts,
       message: `Sync completed: ${result.added} added, ${result.removed} removed`
         + (result.notInHelios > 0 ? `, ${result.notInHelios} member(s) not in Helios` : ''),
     });
   } catch (error: any) {
     logger.error('Failed to sync group from Google Workspace', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to sync group');
+    serverError(res, 'Failed to sync group');
   }
 });
 
@@ -1176,7 +1326,7 @@ router.get('/:id/sync/status', requirePermission('groups:read'), async (req: Req
 
     const group = await findGroup(id, organizationId);
     if (!group) {
-      notFoundResponse(res, 'Group');
+      notFound(res, 'Group not found');
       return;
     }
 
@@ -1193,7 +1343,7 @@ router.get('/:id/sync/status', requirePermission('groups:read'), async (req: Req
       }
     }
 
-    successResponse(res, {
+    ok(res, {
       groupId: group.id,
       name: group.name,
       externalSource: group.external_source,
@@ -1205,7 +1355,7 @@ router.get('/:id/sync/status', requirePermission('groups:read'), async (req: Req
     });
   } catch (error: any) {
     logger.error('Failed to get sync status', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get sync status');
+    serverError(res, 'Failed to get sync status');
   }
 });
 

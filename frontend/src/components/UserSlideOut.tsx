@@ -20,6 +20,7 @@ import { errorText } from '../lib/errorText';
 import { usePermissions } from '../contexts/PermissionsContext';
 import { BUILT_IN_ROLES, highestRole } from '../lib/userRoles';
 import { loadDepartments } from '../lib/directoryLists';
+import { listGroupNames } from '../lib/groupLists';
 
 interface User {
   id: string;
@@ -1252,11 +1253,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                   onClick={() => {
                     // Fetch available groups if not already loaded
                     if (availableGroups.length === 0) {
-                      authFetch(`/api/v1/organization/access-groups`)
-                        .then(res => res.json())
-                        .then(data => {
-                          if (data.success) setAvailableGroups(data.data || []);
-                        });
+                      listGroupNames()
+                        .then(setAvailableGroups)
+                        .catch((err) => console.error('Error fetching groups:', err));
                     }
                     setShowAddGroupModal(true);
                   }}

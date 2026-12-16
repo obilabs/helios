@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../../config/api';
 import './RuleBuilder.css';
+import { listGroupNames } from '../../lib/groupLists';
 
 // Types
 export type RuleType = 'dynamic_group' | 'template_match' | 'training_assign' | 'notification' | 'workflow';
@@ -181,7 +182,7 @@ export const RuleBuilder: React.FC<RuleBuilderProps> = ({
         const [factsRes, conditionsRes, groupsRes, templatesRes, trainingRes] = await Promise.all([
           authFetch('/api/v1/automation/facts'),
           authFetch('/api/v1/automation/conditions'),
-          authFetch('/api/v1/organization/access-groups'),
+          listGroupNames().catch(() => null),
           authFetch('/api/v1/templates').catch(() => null),
           authFetch('/api/v1/training/courses').catch(() => null),
         ]);
@@ -202,15 +203,8 @@ export const RuleBuilder: React.FC<RuleBuilderProps> = ({
         }
 
         // Fetch groups for dynamic group rules
-        if (groupsRes && groupsRes.ok) {
-          const groupsData = await groupsRes.json();
-          if (groupsData.success && groupsData.data) {
-            setGroups(groupsData.data.map((g: any) => ({
-              id: g.id,
-              name: g.name,
-              email: g.email,
-            })));
-          }
+        if (groupsRes) {
+          setGroups(groupsRes.map((g) => ({ id: g.id, name: g.name, email: g.email ?? '' })));
         }
 
         // Fetch templates for template match rules

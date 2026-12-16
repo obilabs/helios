@@ -166,6 +166,21 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   answers 404 until email is set up; the form's provider fields are at
   `GET /api/v1/settings/email/config`. Scripts that read these routes need
   updating; paths, methods and request bodies are unchanged.
+- **Groups and API keys answer in the `@obilabs/core` shapes**, like the lists
+  above. `GET /api/v1/organization/access-groups/:id` is the group alone; its
+  members are `GET .../:id/members` (a paged list), and each member's address
+  and Google role are on `GET .../:id/members/details`. A group's type, link
+  and sync time are on `GET .../access-groups/details`, and its rule logic is
+  on the group. Deleting a group, a rule or a member answers 204; adding a
+  member answers 201 (200 when the person was already a member). An API key is
+  core's key item (`key_type`, `scopes`, `allowed_ips`, ...); creating or
+  renewing one answers 201 with the item and the full key once, revoking one
+  answers 200 with the revoked key, and status, type, relay patterns and
+  configuration are on `GET .../api-keys/details`.
+- **API key scopes are core permission names.** Creating or changing a key
+  with any other name is refused with 400 `invalid_scope`, and a stored name
+  that is not a permission grants nothing. API keys made before this need to
+  be re-created.
 - **The audit log moves onto `@obilabs/core`.** Every audit row is a row of
   core's append-only, hash-chained `audit_logs`, written through one database
   function (`helios_audit_write`). `activity_logs`, `security_audit_logs`, the

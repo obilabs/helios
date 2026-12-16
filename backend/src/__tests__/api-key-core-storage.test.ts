@@ -10,6 +10,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Request, Response, NextFunction } from 'express';
 import request from 'supertest';
+import { parseCoreReply } from '@obilabs/core';
 
 type QueryResult = { rows: any[]; rowCount?: number };
 const query = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
@@ -38,11 +39,23 @@ const { default: apiKeysRoutes } = await import('../routes/api-keys.routes.js');
 const { ipAllowed, splitKeyPermissions, toStoredKeyType } = await import('../utils/apiKey.js');
 
 const KEY = 'helios_dev_' + 'A'.repeat(43);
+const NEW_KEY = '55555555-5555-4555-8555-555555555555';
+
+/** A key row as the routes read core's item (FROM api_keys k). */
+function coreKeyRow(id: string, scopes: string[], extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id, name: 'k', description: null, key_type: 'service', account_id: null, key_prefix: 'p', scopes,
+    allowed_ips: null, rate_limit_per_minute: null, expires_at: null, last_used_at: null, last_used_ip: null,
+    pairing_window_expires_at: null, paired_at: null, created_at: new Date('2026-12-01T10:00:00Z'),
+    updated_at: new Date('2026-12-01T10:00:00Z'), created_by: null, revoked_at: null, revoked_by: null,
+    revoked_reason: null, ...extra,
+  };
+}
 
 function storedKey(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'key-1', organization_id: 'org-1', name: 'k', type: 'service',
-    permissions: ['people:read'], expires_at: null, is_active: true,
+    permissions: ['people:read'], scopes: ['people:read'], relay_patterns: [], expires_at: null, is_active: true,
     vendor_config: null, service_config: null, ip_whitelist: null,
     ...extra,
   };
@@ -133,8 +146,10 @@ describe('key storage', () => {
   it('creates a key with key_type, scopes, allowed_ips and its details', async () => {
     query.mockImplementation(async (sql: string) =>
       /INSERT INTO api_keys/.test(sql)
-        ? { rows: [{ id: 'key-new', name: 'svc', key_prefix: 'p', created_at: 'now', expires_at: null }] }
-        : { rows: [] });
+        ? { rows: [{ id: NEW_KEY, key_prefix: 'p', expires_at: null }] }
+        : /FROM api_keys k WHERE k.id/.test(sql)
+          ? { rows: [coreKeyRow(NEW_KEY, ['people:read'], { name: 'svc', allowed_ips: ['10.0.0.0/8'] })] }
+          : { rows: [] });
     const res = await request(adminApp())
       .post('/keys')
       .send({
@@ -145,7 +160,10 @@ describe('key storage', () => {
         serviceConfig: { serviceName: 'sync' },
       });
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ id: 'key-new', type: 'service', keyPrefix: 'p' });
+    // Core's created key: the item with the full key, shown once.
+    const created = parseCoreReply('api_keys.create', res.body).data;
+    expect(created).toMatchObject({ id: NEW_KEY, key_type: 'service', key_prefix: 'p', scopes: ['people:read'] });
+    expect(created.key).toMatch(/^helios_/);
 
     const insert = query.mock.calls.find(([sql]) => /INSERT INTO api_keys/.test(sql))!;
     expect(insert[0]).toContain('key_type');

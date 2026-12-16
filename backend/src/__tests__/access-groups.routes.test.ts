@@ -9,6 +9,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import request from 'supertest';
 import express, { Express } from 'express';
+import { errorReply, parseCoreReply } from '@obilabs/core';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 
@@ -71,9 +72,24 @@ const msGroup = { ...heliosGroup, name: 'Ops', external_source: 'microsoft_365',
 
 let group: any;
 let member: any;
+const T = new Date('2026-12-01T10:00:00Z');
+/** The group as core's item columns read it. */
+const coreGroup = (g: any): Record<string, unknown> => ({
+  id: g.id, name: g.name, description: g.description, email: g.email, membership_type: g.membership_type,
+  rule_logic: g.rule_logic, refresh_interval_minutes: g.refresh_interval_minutes, last_evaluated_at: null,
+  is_system: false, builtin_key: null, external_source: g.external_source, external_id: g.external_id,
+  created_at: T, updated_at: T, member_count: 2,
+});
+/** A member as core's item columns read it. */
+const coreMember = (): Record<string, unknown> => ({
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', group_id: GROUP, person_id: PERSON, person_name: 'Pat Lee',
+  person_type: 'staff', membership_source: member?.membership_source ?? 'assigned', rule_matched_at: null, created_at: T,
+});
 function answer(): void {
   mockQuery.mockImplementation(async (text: string) => {
     const sql = String(text);
+    if (sql.includes('AS member_count')) return { rows: group ? [coreGroup(group)] : [] };
+    if (sql.includes('JOIN people p ON p.id = gm.person_id')) return { rows: [coreMember()] };
     if (sql.includes('FROM groups g LEFT JOIN helios_group_details d') && sql.includes('member_count')) {
       return { rows: group ? [{ ...group, member_count: 2 }] : [] };
     }
@@ -109,16 +125,20 @@ describe('Groups routes on core groups', () => {
   describe('reading', () => {
     it('lists the organization\'s groups, leaving out Microsoft 365 groups (they have their own page)', async () => {
       const res = await request(app).get('/g').expect(200);
-      expect(res.body.data).toHaveLength(1);
+      expect(parseCoreReply('groups.list', res.body).data).toHaveLength(1);
       const [sql, params] = mockQuery.mock.calls[0]!;
       expect(String(sql)).toMatch(/external_source IS DISTINCT FROM 'microsoft_365'/);
-      expect(params).toEqual(['org-1']);
+      expect(params).toEqual(['org-1', 101, 0]);
     });
 
     it('a group with its members, their role and how they joined', async () => {
       const res = await request(app).get(`/g/${GROUP}`).expect(200);
-      expect(res.body.data.group.name).toBe('Engineering');
-      expect(res.body.data.members[0]).toMatchObject({ user_id: PERSON, membership_source: 'assigned', role: 'member' });
+      expect(parseCoreReply('groups.get', res.body).data.name).toBe('Engineering');
+      // Members are core's list beside the group; their address and Google role are on /members/details.
+      const members = await request(app).get(`/g/${GROUP}/members`).expect(200);
+      expect(parseCoreReply('groups.members.list', members.body).data[0]).toMatchObject({ person_id: PERSON, membership_source: 'assigned' });
+      const details = await request(app).get(`/g/${GROUP}/members/details`).expect(200);
+      expect(details.body.data[0]).toMatchObject({ role: 'member' });
     });
 
     it('404 for a group of another organization or none', async () => {
@@ -130,7 +150,7 @@ describe('Groups routes on core groups', () => {
   describe('create, change, delete', () => {
     it('creates a Helios group with its details', async () => {
       const res = await request(app).post('/g').send({ name: 'Finance' }).expect(201);
-      expect(res.body.success).toBe(true);
+      parseCoreReply('groups.create', res.body);
       expect(sent('INSERT INTO groups')[0]![1]).toEqual(['org-1', 'Finance', null, null, 'admin-1']);
       expect(sent('INSERT INTO helios_group_details')).toHaveLength(1);
     });
@@ -156,7 +176,8 @@ describe('Groups routes on core groups', () => {
       expect(sent('UPDATE groups SET')).toHaveLength(0);
 
       google.updateGroup.mockResolvedValue({ success: true });
-      await request(app).put(`/g/${GROUP}`).send({ name: 'Sales EMEA' }).expect(200);
+      const changed = await request(app).put(`/g/${GROUP}`).send({ name: 'Sales EMEA' }).expect(200);
+      parseCoreReply('groups.update', changed.body);
       expect(google.updateGroup).toHaveBeenCalledWith('org-1', 'gw-1', { name: 'Sales EMEA' });
       expect(sent('UPDATE groups SET')).toHaveLength(1);
     });
@@ -177,7 +198,7 @@ describe('Groups routes on core groups', () => {
     });
 
     it('delete goes through the audited delete; a Google group is deleted in Google first', async () => {
-      await request(app).delete(`/g/${GROUP}`).expect(200);
+      await request(app).delete(`/g/${GROUP}`).expect(204);
       expect(sent('helios_delete_group')[0]![1]![0]).toBe(GROUP);
       expect(google.deleteGroup).not.toHaveBeenCalled();
 
@@ -191,8 +212,8 @@ describe('Groups routes on core groups', () => {
 
   describe('members', () => {
     it('adds a person to a Helios group as assigned, through the audited function', async () => {
-      const res = await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON }).expect(200);
-      expect(res.body.data.added).toBe(true);
+      const res = await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON }).expect(201);
+      expect(parseCoreReply('groups.members.add', res.body).data).toMatchObject({ group_id: GROUP, person_id: PERSON });
       expect(sent('helios_add_group_member')[0]![1]!.slice(0, 5)).toEqual([GROUP, PERSON, 'admin-1', 'assigned', null]);
       expect(google.addUserToGroup).not.toHaveBeenCalled();
       expect(trackGroupChange).toHaveBeenCalledWith('org-1', GROUP, 'admin-1', 'admin@example.com', 'member_added', expect.anything());
@@ -201,7 +222,7 @@ describe('Groups routes on core groups', () => {
     it('adds to a Google group in Google first, then records a synced member with the role', async () => {
       group = googleGroup;
       google.addUserToGroup.mockResolvedValue({ success: true });
-      await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON, role: 'manager' }).expect(200);
+      await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON, role: 'manager' }).expect(201);
       expect(google.addUserToGroup).toHaveBeenCalledWith('org-1', 'pat@example.com', 'gw-1', 'MANAGER');
       expect(sent('helios_add_group_member')[0]![1]!.slice(0, 5)).toEqual([GROUP, PERSON, 'admin-1', 'synced', 'manager']);
     });
@@ -210,7 +231,7 @@ describe('Groups routes on core groups', () => {
       group = googleGroup;
       google.addUserToGroup.mockResolvedValue({ success: false, error: 'Not Authorized' });
       const res = await request(app).post(`/g/${GROUP}/members`).send({ userId: PERSON }).expect(502);
-      expect(res.body.error).toMatch(/Nothing was changed/);
+      expect(errorReply.parse(res.body).error.message).toMatch(/Nothing was changed/);
       expect(sent('helios_add_group_member')).toHaveLength(0);
     });
 
@@ -219,7 +240,7 @@ describe('Groups routes on core groups', () => {
     });
 
     it('removes a member through the audited removal', async () => {
-      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(200);
+      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(204);
       expect(sent('helios_remove_group_member')[0]![1]!.slice(0, 3)).toEqual([GROUP, PERSON, 'admin-1']);
       expect(sent('DELETE FROM group_members')).toHaveLength(0);
     });
@@ -239,22 +260,25 @@ describe('Groups routes on core groups', () => {
 
       member = { ...member, membership_source: 'assigned' };
       google.removeUserFromGroup.mockClear();
-      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(200);
+      await request(app).delete(`/g/${GROUP}/members/${PERSON}`).expect(204);
       expect(google.removeUserFromGroup).not.toHaveBeenCalled();
       expect(sent('helios_remove_group_member')).toHaveLength(1);
     });
   });
 
   describe('rules', () => {
-    it('lists the rules with the group\'s settings', async () => {
-      rules.getRules.mockResolvedValue([{ id: 'r1' }]);
+    it('lists the rules as core rules (the group\'s settings are on the group)', async () => {
+      rules.getRules.mockResolvedValue([{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', groupId: GROUP, field: 'department_id',
+        operator: 'equals', value: 'd1', sortOrder: 0, createdAt: T, updatedAt: T }]);
       const res = await request(app).get(`/g/${GROUP}/rules`).expect(200);
-      expect(res.body.data.groupConfig).toEqual({ membershipType: 'assigned', ruleLogic: 'and', refreshIntervalMinutes: null });
+      expect(parseCoreReply('groups.rules.list', res.body).data[0]).toMatchObject({ field: 'department_id', value: 'd1' });
     });
 
     it('adds a rule on a listed field', async () => {
-      rules.addRule.mockResolvedValue({ id: 'r1' });
-      await request(app).post(`/g/${GROUP}/rules`).send({ field: 'department_id', operator: 'equals', value: 'd1' }).expect(201);
+      rules.addRule.mockResolvedValue({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', groupId: GROUP, field: 'department_id',
+        operator: 'equals', value: 'd1', sortOrder: 0, createdAt: T, updatedAt: T });
+      const res = await request(app).post(`/g/${GROUP}/rules`).send({ field: 'department_id', operator: 'equals', value: 'd1' }).expect(201);
+      parseCoreReply('groups.rules.create', res.body);
       expect(rules.addRule).toHaveBeenCalledWith(GROUP, expect.objectContaining({ field: 'department_id' }), 'admin-1');
     });
 
@@ -273,8 +297,9 @@ describe('Groups routes on core groups', () => {
     });
 
     it('deletes a rule; an unknown rule is 404', async () => {
+      rules.getRules.mockResolvedValue([{ id: 'r1' }, { id: 'r2' }]);
       rules.deleteRule.mockResolvedValue(true);
-      await request(app).delete(`/g/${GROUP}/rules/r1`).expect(200);
+      await request(app).delete(`/g/${GROUP}/rules/r1`).expect(204);
       rules.deleteRule.mockResolvedValue(false);
       await request(app).delete(`/g/${GROUP}/rules/r2`).expect(404);
     });
@@ -298,7 +323,8 @@ describe('Groups routes on core groups', () => {
       await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'static' }).expect(400);
       await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic', ruleLogic: 'AND' }).expect(400);
       await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic', refreshIntervalMinutes: -5 }).expect(400);
-      await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic', ruleLogic: 'or', refreshIntervalMinutes: 60 }).expect(200);
+      const res = await request(app).put(`/g/${GROUP}/membership-type`).send({ membershipType: 'dynamic', ruleLogic: 'or', refreshIntervalMinutes: 60 }).expect(200);
+      parseCoreReply('groups.update', res.body);
       expect(rules.setMembershipType).toHaveBeenCalledWith(GROUP, 'dynamic', { ruleLogic: 'or', refreshIntervalMinutes: 60 });
     });
   });

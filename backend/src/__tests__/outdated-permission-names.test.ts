@@ -7,6 +7,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express, { Request, Response, NextFunction } from 'express';
 import request from 'supertest';
+import { errorReply, parseCoreReply } from '@obilabs/core';
 
 type QueryResult = { rows: any[]; rowCount?: number };
 const query = jest.fn<(text: string, params?: unknown[]) => Promise<QueryResult>>();
@@ -25,14 +26,26 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
 const { authenticateApiKey } = await import('../middleware/api-key-auth.js');
 const { authenticateMtpPairing } = await import('../middleware/mtp-auth.js');
 const { default: apiKeysRoutes } = await import('../routes/api-keys.routes.js');
-const { outdatedKeyPermissions, outdatedPairingScopes } = await import('../utils/apiKey.js');
+const { outdatedKeyPermissions, outdatedPairingScopes, grantedKeyPermissions, grantedPairingScopes } = await import('../utils/apiKey.js');
 
 const KEY = 'helios_dev_' + 'A'.repeat(43);
+const NEW_KEY = '55555555-5555-4555-8555-555555555555';
+
+/** A key row as the routes read core's item (FROM api_keys k). */
+function coreKeyRow(id: string, scopes: string[], extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id, name: 'k', description: null, key_type: 'service', account_id: null, key_prefix: 'p', scopes,
+    allowed_ips: null, rate_limit_per_minute: null, expires_at: null, last_used_at: null, last_used_ip: null,
+    pairing_window_expires_at: null, paired_at: null, created_at: new Date('2026-12-01T10:00:00Z'),
+    updated_at: new Date('2026-12-01T10:00:00Z'), created_by: null, revoked_at: null, revoked_by: null,
+    revoked_reason: null, ...extra,
+  };
+}
 
 function storedKey(permissions: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'key-1', organization_id: 'org-1', name: 'k', description: null, type: 'service',
-    key_prefix: 'helios_dev_AAAA', permissions, expires_at: null, is_active: true,
+    key_prefix: 'helios_dev_AAAA', permissions, scopes: permissions, relay_patterns: [], expires_at: null, is_active: true,
     vendor_config: null, service_config: null, ip_whitelist: null, rate_limit_config: null,
     created_at: new Date().toISOString(), last_used_at: null,
     paired_at: new Date().toISOString(), pairing_window_expires_at: null, revoked_at: null,
@@ -119,20 +132,27 @@ describe('an MTP pairing holding an old name', () => {
 });
 
 describe('managing keys that hold old names', () => {
-  it('the key list flags them', async () => {
+  it('the key details flag them', async () => {
     query.mockResolvedValue({ rows: [storedKey(['users:read']), { ...storedKey(['people:read']), id: 'key-2' }] });
-    const res = await request(adminApp()).get('/keys');
+    const res = await request(adminApp()).get('/keys/details');
     expect(res.status).toBe(200);
     const keys = res.body.data;
-    const byId = Object.fromEntries(keys.map((k: any) => [k.id, k.outdatedPermissions]));
+    const byId = Object.fromEntries(keys.map((k: any) => [k.id, k.outdated_permissions]));
     expect(byId).toEqual({ 'key-1': ['users:read'], 'key-2': [] });
+  });
+
+  it('the core item lists only permission names: an old name is never a scope', async () => {
+    query.mockResolvedValue({ rows: [coreKeyRow(NEW_KEY, ['users:read', 'people:read'])] });
+    const res = await request(adminApp()).get('/keys/key-1');
+    expect(res.status).toBe(200);
+    expect(parseCoreReply('api_keys.get', res.body).data.scopes).toEqual(['people:read']);
   });
 
   it('renewal is refused and no new key is made', async () => {
     query.mockResolvedValue({ rows: [storedKey(['users:read'])] });
     const res = await request(adminApp()).post('/keys/key-1/renew').send({});
     expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ kind: 'outdated_permissions', outdatedPermissions: ['users:read'] });
+    expect(errorReply.parse(res.body).error).toMatchObject({ code: 'outdated_permissions', details: { outdated_permissions: ['users:read'] } });
     expect(query.mock.calls.some(([sql]) => /INSERT INTO api_keys/.test(sql))).toBe(false);
     expect(query.mock.calls.some(([sql]) => /SET is_active = false/.test(sql))).toBe(false);
   });
@@ -140,11 +160,44 @@ describe('managing keys that hold old names', () => {
   it('a key with current names is renewed with them', async () => {
     query.mockImplementation(async (sql: string) =>
       /INSERT INTO api_keys/.test(sql)
-        ? { rows: [{ id: 'key-new', name: 'k', type: 'service', key_prefix: 'p', created_at: 'now', expires_at: null }] }
-        : { rows: [storedKey(['people:read'])] });
+        ? { rows: [{ id: NEW_KEY, name: 'k' }] }
+        : /FROM api_keys k WHERE k.id/.test(sql)
+          ? { rows: [coreKeyRow(NEW_KEY, ['people:read'])] }
+          : { rows: [storedKey(['people:read'])] });
     const res = await request(adminApp()).post('/keys/key-1/renew').send({});
     expect(res.status).toBe(201);
     const insert = query.mock.calls.find(([sql]) => /INSERT INTO api_keys/.test(sql))!;
     expect(insert[1]).toContainEqual(['people:read']);
+    expect(parseCoreReply('api_keys.create', res.body).data).toMatchObject({ id: NEW_KEY, scopes: ['people:read'] });
+  });
+});
+
+describe('scopes are core permission names', () => {
+  const writes: Array<[string, 'post' | 'patch', string, Record<string, unknown>]> = [
+    ['create', 'post', '/keys', { name: 'k', type: 'service' }],
+    ['update', 'patch', '/keys/key-1', {}],
+  ];
+  it.each(writes)('%s refuses a name that is not a permission with 400 invalid_scope, writing nothing', async (_n, method, path, body) => {
+    query.mockResolvedValue({ rows: [storedKey(['people:read'])] });
+    const res = await request(adminApp())[method](path).send({ ...body, permissions: ['people:read', 'users:read'] });
+    expect(res.status).toBe(400);
+    expect(errorReply.parse(res.body).error).toMatchObject({ code: 'invalid_scope', details: { invalid_permissions: ['users:read'] } });
+    expect(query.mock.calls.some(([sql]) => /INSERT INTO|UPDATE api_keys/.test(sql))).toBe(false);
+  });
+
+  it('a stored name that is not a permission grants nothing for it', () => {
+    expect(grantedKeyPermissions(['users:read', 'people:read', 'admin:full '], ['admin.directory.users:GET', 'users:read']))
+      .toEqual(['people:read', 'admin.directory.users:GET']);
+    // A relay pattern stored as a scope is not a permission name either.
+    expect(grantedKeyPermissions(['admin.directory.users:GET'], [])).toEqual([]);
+    expect(grantedKeyPermissions(null, null)).toEqual([]);
+    expect(grantedPairingScopes(['mtp:poll', 'mtp:read'])).toEqual(['mtp:read']);
+  });
+
+  it('the key a request carries holds only permission names and relay patterns', async () => {
+    query.mockResolvedValue({ rows: [storedKey(['people:read'], { scopes: ['people:read'], relay_patterns: ['admin.directory.users:GET'] })] });
+    const res = await request(keyApp()).get('/x').set('X-API-Key', KEY);
+    expect(res.status).toBe(200);
+    expect(res.body.permissions).toEqual(['people:read', 'admin.directory.users:GET']);
   });
 });

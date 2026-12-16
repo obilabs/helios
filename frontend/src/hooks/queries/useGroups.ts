@@ -3,7 +3,8 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { authFetch } from '../../config/api';
+import { ApiError, api, authFetch, messageOf } from '../../config/api';
+import { GROUPS_BASE, loadGroups } from '../../lib/groupLists';
 import { errorText } from '../../lib/errorText';
 
 export interface Group {
@@ -34,30 +35,27 @@ const GROUPS_KEY = 'groups';
 
 // Fetch all groups
 async function fetchGroups(): Promise<Group[]> {
-  const response = await authFetch('/api/v1/organization/access-groups');
-
-  if (!response.ok) {
-    if (response.status === 401) {
+  let rows;
+  try {
+    rows = await loadGroups();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
       throw new Error('Session expired. Please log in again.');
     }
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorText(errorData.error, 'Failed to load groups'));
+    throw new Error(messageOf(err, 'Failed to load groups'));
   }
 
-  const result = await response.json();
-
-  const groups: Group[] = (result.success && result.data)
-    ? result.data.map((group: any) => ({
-        id: group.id,
-        name: group.name,
-        description: group.description || '',
-        email: group.email,
-        memberCount: parseInt(group.member_count) || parseInt(group.metadata?.directMembersCount) || group.directMembersCount || 0,
-        platform: group.external_source || 'manual',
-        type: group.group_type || (group.metadata?.adminCreated ? 'Admin' : 'User'),
-        createdAt: group.created_at || group.createdAt || new Date().toISOString()
-      }))
-    : [];
+  // Core's groups with Helios's fields (lib/groupLists).
+  const groups: Group[] = rows.map((group) => ({
+    id: group.id,
+    name: group.name,
+    description: group.description || '',
+    email: group.email ?? '',
+    memberCount: group.member_count,
+    platform: group.platform,
+    type: group.group_type || (group.metadata?.adminCreated ? 'Admin' : 'User'),
+    createdAt: group.created_at,
+  }));
 
   // Also merge Microsoft 365 groups (a separate table/id-space). Best-effort:
   // /microsoft/groups returns [] when M365 isn't configured, so this is safe to
@@ -214,16 +212,13 @@ interface CreateHeliosGroupData {
 }
 
 async function createHeliosGroup(data: CreateHeliosGroupData): Promise<{ id: string }> {
-  const response = await authFetch('/api/v1/organization/access-groups', {
+  // Core's group (groups.create).
+  const group = await api<{ id: string }>(GROUPS_BASE, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: data.name, description: data.description || null }),
+    json: { name: data.name, description: data.description || null },
   });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.success || !result.data?.id) {
-    throw new Error(result.error?.message || errorText(result.error, 'Failed to create group'));
-  }
-  return result.data;
+  if (!group?.id) throw new Error('Failed to create group');
+  return group;
 }
 
 /**

@@ -4,11 +4,13 @@ import { useTabPersistence } from '../hooks/useTabPersistence';
 import { PlatformIcon } from './ui/PlatformIcon';
 import { TreeSelect } from './ui/TreeSelect';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { authFetch } from '../config/api';
+import { api, authFetch, messageOf } from '../config/api';
+import { GROUPS_BASE, loadGroup, loadGroupMembers, loadGroupRules } from '../lib/groupLists';
 import './GroupSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { useToast } from '../contexts/ToastContext';
 import { loadDepartments } from '../lib/directoryLists';
+import { errorText } from '../lib/errorText';
 
 // Dynamic group types
 type DynamicGroupField = 'department' | 'location' | 'job_title' | 'reports_to' | 'org_unit_path' | 'employee_type' | 'user_type' | 'email' | 'cost_center';
@@ -230,23 +232,15 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
         return;
       }
 
-      const response = await authFetch(`/api/v1/organization/access-groups/${groupId}`);
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch group details');
-      }
-
-      const data = await response.json();
-      if (data.success) {
-        const loaded: Group = { ...data.data.group, platform: data.data.group.external_source || 'manual' };
-        setGroup(loaded);
-        setMembers(data.data.members || []);
-        setEditedGroup(loaded);
-      } else {
-        throw new Error(data.error?.message || data.error ||'Failed to fetch group details');
-      }
+      // Core's group and members, joined with Helios's fields (lib/groupLists).
+      const [loaded, loadedMembers] = await Promise.all([loadGroup(groupId), loadGroupMembers(groupId)]);
+      const row: Group = { ...loaded, description: loaded.description, membership_type: loaded.membership_type };
+      setGroup(row);
+      setMembers(loadedMembers);
+      setEditedGroup(row);
+      setRuleLogic(loaded.rule_logic);
     } catch (err: any) {
-      setError(err.message);
+      setError(messageOf(err, 'Failed to fetch group details'));
     } finally {
       setLoading(false);
     }
@@ -257,32 +251,25 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
     setIsSaving(true);
     try {
-      const response = isMicrosoft
-        ? await authFetch(`/api/v1/microsoft/groups/${groupId}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ displayName: editedGroup.name, description: editedGroup.description }),
-          })
-        : await authFetch(`/api/v1/organization/access-groups/${groupId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: editedGroup.name,
-              description: editedGroup.description,
-              email: editedGroup.email,
-            }),
-          });
-
-      const data = await response.json();
-      if (data.success) {
-        setGroup({ ...group, ...editedGroup });
-        setIsEditing(false);
-        onGroupUpdated?.();
+      if (isMicrosoft) {
+        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ displayName: editedGroup.name, description: editedGroup.description }),
+        });
+        const data = await response.json();
+        if (!data.success) throw new Error(errorText(data.error, 'Failed to update group'));
       } else {
-        throw new Error(data.error?.message || data.error ||'Failed to update group');
+        await api(`${GROUPS_BASE}/${groupId}`, {
+          method: 'PUT',
+          json: { name: editedGroup.name, description: editedGroup.description, email: editedGroup.email },
+        });
       }
+      setGroup({ ...group, ...editedGroup });
+      setIsEditing(false);
+      onGroupUpdated?.();
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to update group')}`);
     } finally {
       setIsSaving(false);
     }
@@ -341,29 +328,23 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
   const handleAddMember = async (userId: string) => {
     setAddingUserId(userId);
     try {
-      const response = isMicrosoft
-        ? await authFetch(`/api/v1/microsoft/groups/${groupId}/members`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId }),
-          })
-        : await authFetch(`/api/v1/organization/access-groups/${groupId}/members`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId, memberType: 'member' }),
-          });
-
-      const data = await response.json();
-      if (data.success) {
-        await fetchGroupDetails();
-        setSearchQuery('');
-        setAvailableUsers([]);
-        onGroupUpdated?.();
+      if (isMicrosoft) {
+        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}/members`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId }),
+        });
+        const data = await response.json();
+        if (!data.success) throw new Error(errorText(data.error, 'Failed to add member'));
       } else {
-        throw new Error(data.error?.message || data.error ||'Failed to add member');
+        await api(`${GROUPS_BASE}/${groupId}/members`, { method: 'POST', json: { userId, memberType: 'member' } });
       }
+      await fetchGroupDetails();
+      setSearchQuery('');
+      setAvailableUsers([]);
+      onGroupUpdated?.();
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to add member')}`);
     } finally {
       setAddingUserId(null);
     }
@@ -377,23 +358,18 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     if (!memberToRemove) return;
 
     try {
-      const base = isMicrosoft ? '/api/v1/microsoft/groups' : '/api/v1/organization/access-groups';
-      const response = await authFetch(
-        `${base}/${groupId}/members/${memberToRemove.userId}`,
-        {
-          method: 'DELETE'
-        }
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        await fetchGroupDetails();
-        onGroupUpdated?.();
+      if (isMicrosoft) {
+        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}/members/${memberToRemove.userId}`, { method: 'DELETE' });
+        const data = await response.json();
+        if (!data.success) throw new Error(errorText(data.error, 'Failed to remove member'));
       } else {
-        throw new Error(data.error?.message || data.error ||'Failed to remove member');
+        // 204 when removed.
+        await api(`${GROUPS_BASE}/${groupId}/members/${memberToRemove.userId}`, { method: 'DELETE' });
       }
+      await fetchGroupDetails();
+      onGroupUpdated?.();
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to remove member')}`);
     }
     setMemberToRemove(null);
   };
@@ -401,23 +377,18 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
   const handleDeleteGroup = async () => {
     setIsDeleting(true);
     try {
-      const base = isMicrosoft ? '/api/v1/microsoft/groups' : '/api/v1/organization/access-groups';
-      const response = await authFetch(
-        `${base}/${groupId}`,
-        {
-          method: 'DELETE'
-        }
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        onGroupUpdated?.();
-        onClose();
+      if (isMicrosoft) {
+        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}`, { method: 'DELETE' });
+        const data = await response.json();
+        if (!data.success) throw new Error(errorText(data.error, 'Failed to delete group'));
       } else {
-        throw new Error(data.error?.message || data.error ||'Failed to delete group');
+        // 204 when deleted.
+        await api(`${GROUPS_BASE}/${groupId}`, { method: 'DELETE' });
       }
+      onGroupUpdated?.();
+      onClose();
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to delete group')}`);
     } finally {
       setIsDeleting(false);
       setShowDeleteConfirm(false);
@@ -432,17 +403,18 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     if (rulesLoading) return;
     setRulesLoading(true);
     try {
-      const response = await authFetch(`/api/v1/organization/access-groups/${groupId}/rules`);
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setRules(data.data.rules || []);
-          if (data.data.groupConfig?.ruleLogic) {
-            setRuleLogic(data.data.groupConfig.ruleLogic);
-          }
-        }
-      }
+      // Core's rules; the rule logic is on the group (set by fetchGroupDetails).
+      const loaded = await loadGroupRules(groupId);
+      setRules(loaded.map((r) => ({
+        id: r.id,
+        groupId: r.group_id,
+        field: r.field as DynamicGroupField,
+        operator: r.operator as DynamicGroupOperator,
+        value: r.value ?? '',
+        caseSensitive: false,
+        includeNested: false,
+        sortOrder: r.sort_order,
+      })));
     } catch (err: any) {
       console.error('Failed to fetch rules:', err);
     } finally {
@@ -458,27 +430,12 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
     setIsAddingRule(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/access-groups/${groupId}/rules`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(newRule)
-        }
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        await fetchRules();
-        setNewRule({ field: 'department', operator: 'equals', value: '' });
-        setPreviewResult(null);
-      } else {
-        throw new Error(data.error?.message || data.error ||'Failed to add rule');
-      }
+      await api(`${GROUPS_BASE}/${groupId}/rules`, { method: 'POST', json: newRule });
+      await fetchRules();
+      setNewRule({ field: 'department', operator: 'equals', value: '' });
+      setPreviewResult(null);
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to add rule')}`);
     } finally {
       setIsAddingRule(false);
     }
@@ -492,22 +449,11 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     if (!ruleToDelete) return;
 
     try {
-      const response = await authFetch(
-        `/api/v1/organization/access-groups/${groupId}/rules/${ruleToDelete}`,
-        {
-          method: 'DELETE'
-        }
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        await fetchRules();
-        setPreviewResult(null);
-      } else {
-        throw new Error(data.error?.message || data.error ||'Failed to delete rule');
-      }
+      await api(`${GROUPS_BASE}/${groupId}/rules/${ruleToDelete}`, { method: 'DELETE' });
+      await fetchRules();
+      setPreviewResult(null);
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to delete rule')}`);
     }
     setRuleToDelete(null);
   };
@@ -515,28 +461,13 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
   const handlePreviewRules = async () => {
     setIsPreviewLoading(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/access-groups/${groupId}/evaluate`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ returnUsers: true, limit: 10 })
-        }
+      const result = await api<{ matchingUserCount: number; matchingUsers?: MatchingUser[] }>(
+        `${GROUPS_BASE}/${groupId}/evaluate`,
+        { method: 'POST', json: { returnUsers: true, limit: 10 } }
       );
-
-      const data = await response.json();
-      if (data.success) {
-        setPreviewResult({
-          count: data.data.matchingUserCount,
-          users: data.data.matchingUsers || []
-        });
-      } else {
-        throw new Error(data.error?.message || data.error ||'Failed to evaluate rules');
-      }
+      setPreviewResult({ count: result.matchingUserCount, users: result.matchingUsers || [] });
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to evaluate rules')}`);
     } finally {
       setIsPreviewLoading(false);
     }
@@ -550,23 +481,12 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     setShowApplyRulesConfirm(false);
     setIsApplyingRules(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/access-groups/${groupId}/apply-rules`,
-        {
-          method: 'POST'
-        }
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        showSuccess(`Rules applied: ${data.data.added} added, ${data.data.removed} removed`);
-        await fetchGroupDetails();
-        onGroupUpdated?.();
-      } else {
-        throw new Error(data.error?.message || data.error ||'Failed to apply rules');
-      }
+      const result = await api<{ added: number; removed: number }>(`${GROUPS_BASE}/${groupId}/apply-rules`, { method: 'POST' });
+      showSuccess(`Rules applied: ${result.added} added, ${result.removed} removed`);
+      await fetchGroupDetails();
+      onGroupUpdated?.();
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to apply rules')}`);
     } finally {
       setIsApplyingRules(false);
     }
@@ -588,32 +508,16 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
     setIsMembershipTypeChanging(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/access-groups/${groupId}/membership-type`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            membershipType: newType,
-            ruleLogic: 'and',
-            refreshIntervalMinutes: 0
-          })
-        }
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        await fetchGroupDetails();
-        if (newType === 'dynamic') {
-          setActiveTab('rules');
-        }
-      } else {
-        throw new Error(data.error?.message || data.error ||'Failed to update membership type');
+      await api(`${GROUPS_BASE}/${groupId}/membership-type`, {
+        method: 'PUT',
+        json: { membershipType: newType, ruleLogic: 'and', refreshIntervalMinutes: 0 },
+      });
+      await fetchGroupDetails();
+      if (newType === 'dynamic') {
+        setActiveTab('rules');
       }
     } catch (err: any) {
-      showError(`Error: ${err.message}`);
+      showError(`Error: ${messageOf(err, 'Failed to update membership type')}`);
     } finally {
       setIsMembershipTypeChanging(false);
     }

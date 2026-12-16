@@ -6,6 +6,7 @@ import {
   validateApiKeyFormat,
   MTP_PAIRING_KEY_TYPE,
   outdatedPairingScopes,
+  grantedPairingScopes,
   API_KEY_ROWS,
 } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
@@ -188,7 +189,8 @@ export const authenticateMtpPairing = async (
       id: key.id,
       name: key.name,
       organizationId: key.organization_id,
-      scopes: Array.isArray(key.permissions) ? key.permissions : [],
+      // Only Helios permission names (an outdated pairing was refused above).
+      scopes: grantedPairingScopes(key.permissions),
       pairedAt: key.paired_at ? new Date(key.paired_at) : null,
       pairingWindowExpiresAt: key.pairing_window_expires_at
         ? new Date(key.pairing_window_expires_at)

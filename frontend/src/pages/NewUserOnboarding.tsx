@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import './NewUserOnboarding.css';
 import { authFetch } from '../config/api';
-import { GROUPS_LIST_PATH, peopleListPath } from '../config/apiPaths';
+import { peopleListPath } from '../config/apiPaths';
 import { formatDateOnly } from '../utils/dateOnly';
 import {
   readWelcomeEmailOutcome,
@@ -36,6 +36,7 @@ import {
 } from '../lib/welcomeEmailNotice';
 import { errorText } from '../lib/errorText';
 import { loadDepartments } from '../lib/directoryLists';
+import { listGroupNames } from '../lib/groupLists';
 
 interface OnboardingTemplate {
   id: string;
@@ -158,7 +159,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
       const [templatesRes, departmentsRes, groupsRes, managersRes] = await Promise.all([
         authFetch('/api/v1/lifecycle/onboarding-templates'),
         loadDepartments(),
-        authFetch(GROUPS_LIST_PATH),
+        listGroupNames(),
         // Anyone active can be a manager; Helios has no separate manager role.
         authFetch(peopleListPath()),
       ]);
@@ -178,10 +179,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
 
       setDepartments(departmentsRes);
 
-      if (groupsRes.ok) {
-        const data = await groupsRes.json();
-        setGroups(data.data || []);
-      }
+      setGroups(groupsRes.map((g) => ({ id: g.id, name: g.name, email: g.email ?? undefined })));
 
       if (managersRes.ok) {
         const data = await managersRes.json();

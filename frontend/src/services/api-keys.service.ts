@@ -1,10 +1,19 @@
 /**
  * API Keys Service
- * Handles all API key-related operations
+ *
+ * The API key routes serve @obilabs/core's key items (api_keys.list / get /
+ * create / update / revoke): `{ data }`, and lists `{ data, next_cursor }`.
+ * Helios's own fields (the type name, status, relay patterns, configuration,
+ * and names Helios no longer has) are on `/details`; this joins them by id
+ * into the shape the screens use.
  */
 
-import { apiPath, authFetch } from '../config/api';
-import { errorText } from '../lib/errorText';
+import type { ApiKey as CoreApiKey, ApiKeyCreated } from '@obilabs/core';
+import { api, apiAll } from '../config/api';
+
+const BASE = '/api/v1/organization/api-keys';
+
+export type ApiKeyStatus = 'active' | 'expired' | 'revoked' | 'expiring_soon';
 
 export interface ApiKey {
   id: string;
@@ -12,21 +21,16 @@ export interface ApiKey {
   description?: string;
   type: 'service' | 'vendor';
   keyPrefix: string;
+  /** Helios permission names and relay patterns the key may use. */
   permissions: string[];
-  status: 'active' | 'expired' | 'revoked' | 'expiring_soon';
+  /** Stored names Helios no longer has: the key is refused until re-created. */
+  outdatedPermissions: string[];
+  status: ApiKeyStatus;
   createdAt: string;
   expiresAt?: string;
   lastUsedAt?: string;
-  vendorConfig?: {
-    companyName: string;
-    contactEmail?: string;
-    requireActorAttribution: boolean;
-  };
-  serviceConfig?: {
-    appName: string;
-    environment?: string;
-    owner?: string;
-  };
+  vendorConfig?: Record<string, unknown>;
+  serviceConfig?: Record<string, unknown>;
 }
 
 export interface CreateApiKeyRequest {
@@ -34,17 +38,12 @@ export interface CreateApiKeyRequest {
   description?: string;
   type: 'service' | 'vendor';
   permissions: string[];
-  expiresInDays?: number;
-  serviceConfig?: {
-    appName: string;
-    environment?: string;
-    owner?: string;
-  };
-  vendorConfig?: {
-    companyName: string;
-    contactEmail?: string;
-    requireActorAttribution: boolean;
-  };
+  /** Days until it expires; none for a key that does not expire. */
+  expiresInDays?: number | null;
+  /** Stored as given (the wizard's service fields). */
+  serviceConfig?: Record<string, unknown>;
+  /** Stored as given (the wizard's vendor fields). */
+  vendorConfig?: Record<string, unknown>;
   ipWhitelist?: string[];
   rateLimitConfig?: {
     requestsPerMinute: number;
@@ -59,162 +58,111 @@ export interface CreateApiKeyResponse {
   type: 'service' | 'vendor';
   keyPrefix: string;
   createdAt: string;
-  expiresAt?: string;
+  expiresAt: string | null;
 }
 
 export interface ApiKeyUsageLog {
   id: string;
   timestamp: string;
-  action: string;
-  resourceType?: string;
-  resourceId?: string;
-  result: 'success' | 'failure';
-  actorType?: 'human' | 'service';
-  actorName?: string;
-  actorEmail?: string;
-  clientReference?: string;
-  ipAddress?: string;
-  userAgent?: string;
-  requestDuration?: number;
-  httpMethod?: string;
-  httpPath?: string;
-  httpStatus?: number;
-  errorMessage?: string;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  request_duration?: number | null;
+  http_method?: string | null;
+  http_path?: string | null;
+  http_status?: number | null;
+}
+
+interface ApiKeyDetails {
+  id: string;
+  type: 'service' | 'vendor' | 'helios-mtp-pairing';
+  status: ApiKeyStatus;
+  outdated_permissions: string[];
+  relay_patterns: string[];
+  vendor_config: ApiKey['vendorConfig'] | null;
+  service_config: ApiKey['serviceConfig'] | null;
+}
+
+/** Helios's name for a stored key type. */
+function heliosType(keyType: CoreApiKey['key_type']): ApiKey['type'] {
+  return keyType === 'vendor' ? 'vendor' : 'service';
+}
+
+function toApiKey(k: CoreApiKey, d: ApiKeyDetails | undefined): ApiKey {
+  return {
+    id: k.id,
+    name: k.name,
+    description: k.description ?? undefined,
+    type: d?.type === 'vendor' || d?.type === 'service' ? d.type : heliosType(k.key_type),
+    keyPrefix: k.key_prefix,
+    permissions: [...k.scopes, ...(d?.relay_patterns ?? [])],
+    outdatedPermissions: d?.outdated_permissions ?? [],
+    status: d?.status ?? (k.revoked_at ? 'revoked' : 'active'),
+    createdAt: k.created_at,
+    expiresAt: k.expires_at ?? undefined,
+    lastUsedAt: k.last_used_at ?? undefined,
+    vendorConfig: d?.vendor_config ?? undefined,
+    serviceConfig: d?.service_config ?? undefined,
+  };
+}
+
+function toCreated(k: ApiKeyCreated): CreateApiKeyResponse {
+  return {
+    key: k.key,
+    id: k.id,
+    name: k.name,
+    type: heliosType(k.key_type),
+    keyPrefix: k.key_prefix,
+    createdAt: k.created_at,
+    expiresAt: k.expires_at,
+  };
 }
 
 class ApiKeysService {
-  private getJsonHeaders(): HeadersInit {
-    return {
-      'Content-Type': 'application/json'
-    };
-  }
-
-  /**
-   * Create a new API key
-   */
+  /** Create a key; the full key is in the reply once. */
   async createApiKey(data: CreateApiKeyRequest): Promise<CreateApiKeyResponse> {
-    const response = await authFetch(apiPath('/organization/api-keys'), {
-      method: 'POST',
-      headers: this.getJsonHeaders(),
-      body: JSON.stringify(data)
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || errorText(result.error, 'Failed to create API key'));
-    }
-
-    return result.data;
+    return toCreated(await api<ApiKeyCreated>(BASE, { method: 'POST', json: data }));
   }
 
-  /**
-   * List all API keys
-   */
+  /** Every key (all pages), with Helios's fields. */
   async listApiKeys(filters?: { status?: string; type?: string }): Promise<ApiKey[]> {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ limit: '500' });
     if (filters?.status) params.append('status', filters.status);
     if (filters?.type) params.append('type', filters.type);
-
-    const url = apiPath(`/organization/api-keys${params.toString() ? '?' + params.toString() : ''}`);
-
-    const response = await authFetch(url);
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || errorText(result.error, 'Failed to fetch API keys'));
-    }
-
-    return result.data;
+    const [keys, details] = await Promise.all([
+      apiAll<CoreApiKey>(`${BASE}?${params.toString()}`),
+      api<ApiKeyDetails[]>(`${BASE}/details`),
+    ]);
+    const byId = new Map((details ?? []).map((d) => [d.id, d]));
+    return keys.map((k) => toApiKey(k, byId.get(k.id)));
   }
 
-  /**
-   * Get details of a specific API key
-   */
+  /** One key, with Helios's fields. */
   async getApiKey(id: string): Promise<ApiKey> {
-    const response = await authFetch(apiPath(`/organization/api-keys/${id}`));
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || errorText(result.error, 'Failed to fetch API key'));
-    }
-
-    return result.data;
+    const [key, details] = await Promise.all([
+      api<CoreApiKey>(`${BASE}/${id}`),
+      api<ApiKeyDetails[]>(`${BASE}/details`),
+    ]);
+    return toApiKey(key, (details ?? []).find((d) => d.id === id));
   }
 
-  /**
-   * Update API key settings
-   */
+  /** Change a key's permissions. */
   async updateApiKey(id: string, updates: Partial<Pick<ApiKey, 'permissions'>>): Promise<void> {
-    const response = await authFetch(apiPath(`/organization/api-keys/${id}`), {
-      method: 'PATCH',
-      headers: this.getJsonHeaders(),
-      body: JSON.stringify(updates)
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || errorText(result.error, 'Failed to update API key'));
-    }
+    await api(`${BASE}/${id}`, { method: 'PATCH', json: updates });
   }
 
-  /**
-   * Revoke an API key
-   */
+  /** Revoke a key (it stays listed, revoked). */
   async revokeApiKey(id: string): Promise<void> {
-    const response = await authFetch(apiPath(`/organization/api-keys/${id}`), {
-      method: 'DELETE'
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || errorText(result.error, 'Failed to revoke API key'));
-    }
+    await api(`${BASE}/${id}`, { method: 'DELETE' });
   }
 
-  /**
-   * Renew an expired API key (generates new key)
-   */
+  /** Revoke a key and issue a new one with the same settings. */
   async renewApiKey(id: string, expiresInDays?: number): Promise<CreateApiKeyResponse> {
-    const response = await authFetch(apiPath(`/organization/api-keys/${id}/renew`), {
-      method: 'POST',
-      headers: this.getJsonHeaders(),
-      body: JSON.stringify({ expiresInDays })
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || errorText(result.error, 'Failed to renew API key'));
-    }
-
-    return result.data;
+    return toCreated(await api<ApiKeyCreated>(`${BASE}/${id}/renew`, { method: 'POST', json: { expiresInDays } }));
   }
 
-  /**
-   * Get usage history for an API key
-   */
-  async getApiKeyUsage(id: string, limit: number = 100, offset: number = 0): Promise<ApiKeyUsageLog[]> {
-    const params = new URLSearchParams({
-      limit: limit.toString(),
-      offset: offset.toString()
-    });
-
-    const response = await authFetch(
-      apiPath(`/organization/api-keys/${id}/usage?${params.toString()}`)
-    );
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || errorText(result.error, 'Failed to fetch usage logs'));
-    }
-
-    return result.data;
+  /** A key's requests, newest first (all pages). */
+  async getApiKeyUsage(id: string): Promise<ApiKeyUsageLog[]> {
+    return apiAll<ApiKeyUsageLog>(`${BASE}/${id}/usage?limit=500`);
   }
 }
 

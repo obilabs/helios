@@ -1,24 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Key, Plus, Trash2, RefreshCw, Clock, AlertCircle, CheckCircle } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { apiKeysService, type ApiKey } from '../../services/api-keys.service';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './ApiKeyList.css';
 import { useToast } from '../../contexts/ToastContext';
-
-interface ApiKey {
-  id: string;
-  name: string;
-  description: string;
-  type: 'service' | 'vendor';
-  keyPrefix: string;
-  permissions: string[];
-  status: 'active' | 'expired' | 'revoked' | 'expiring_soon';
-  createdAt: string;
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  vendorConfig?: any;
-  serviceConfig?: any;
-}
 
 interface ApiKeyListProps {
   organizationId: string;
@@ -42,18 +28,11 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
   const fetchKeys = async () => {
     try {
       setIsLoading(true);
-      const params = new URLSearchParams();
-      if (filter !== 'all') params.append('status', filter);
-      if (typeFilter !== 'all') params.append('type', typeFilter);
-
-      const response = await authFetch(
-        `/api/v1/organization/api-keys?${params.toString()}`
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        setKeys(data.data);
-      }
+      // Core's key items joined with Helios's fields (services/api-keys.service).
+      setKeys(await apiKeysService.listApiKeys({
+        status: filter !== 'all' ? filter : undefined,
+        type: typeFilter !== 'all' ? typeFilter : undefined,
+      }));
     } catch (error) {
       console.error('Failed to fetch API keys:', error);
     } finally {
@@ -69,22 +48,11 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
     if (!keyToRevoke) return;
 
     try {
-      const response = await authFetch(
-        `/api/v1/organization/api-keys/${keyToRevoke.id}`,
-        {
-          method: 'DELETE',
-        }
-      );
-
-      const data = await response.json();
-      if (data.success) {
-        showSuccess('API key revoked successfully');
-        fetchKeys();
-      } else {
-        showError(`Failed to revoke key: ${data.error}`);
-      }
+      await apiKeysService.revokeApiKey(keyToRevoke.id);
+      showSuccess('API key revoked successfully');
+      fetchKeys();
     } catch (error: any) {
-      showError(`Error: ${error.message}`);
+      showError(`Failed to revoke key: ${messageOf(error, 'Failed to revoke key')}`);
     }
     setKeyToRevoke(null);
   };
@@ -128,7 +96,7 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
     );
   };
 
-  const formatDate = (dateString: string | null) => {
+  const formatDate = (dateString: string | null | undefined) => {
     if (!dateString) return 'Never';
     return new Date(dateString).toLocaleDateString(undefined, {
       month: 'short',
@@ -137,7 +105,7 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
     });
   };
 
-  const formatRelativeTime = (dateString: string | null) => {
+  const formatRelativeTime = (dateString: string | null | undefined) => {
     if (!dateString) return 'Never used';
     const date = new Date(dateString);
     const now = new Date();

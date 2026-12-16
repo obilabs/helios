@@ -1,3 +1,20 @@
+/**
+ * API keys (Settings > Integrations). Keys are @obilabs/core `api_keys`;
+ * Helios's own settings for a key (service / vendor configuration, rate-limit
+ * configuration, relay match patterns) are in `helios_api_key_details`.
+ *
+ * Replies are @obilabs/core's shapes (lib/api-reply.ts): a key is core's
+ * `apiKey` item (api_keys.list / get / update / revoke), a new key core's
+ * `apiKeyCreated` (the item with the full key, shown once). Helios's own
+ * fields are on GET /details.
+ *
+ * A key's scopes are Helios permission names from @obilabs/core. Any other
+ * name is refused with 400 when a key is created or changed. A stored name
+ * that is not one grants nothing: the key is refused at sign-in until it is
+ * re-created (middleware/api-key-auth.ts), and the item leaves it out of
+ * `scopes` (GET /details lists it as outdated). Relay match patterns
+ * (`admin.directory.users:GET`) are not scopes and are kept apart.
+ */
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
@@ -5,6 +22,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import {
   generateApiKey,
   invalidKeyPermissions,
+  isValidScope,
   outdatedKeyPermissions,
   outdatedPairingScopes,
   MTP_PAIRING_KEY_TYPE,
@@ -16,11 +34,19 @@ import { db } from '../database/connection.js';
 import { AUDIT_REFUSAL, beginAudit, closeAuditOnFinish } from '../lib/audited-change.js';
 import { AuditActions } from '../services/security-audit.service.js';
 import { mtpPairingService } from '../services/mtp-pairing.service.js';
+import {
+  badRequest,
+  conflict,
+  created,
+  fail,
+  listReply,
+  notFound,
+  ok,
+  readListQuery,
+  serverError,
+} from '../lib/api-reply.js';
+import { API_KEY_ITEM_COLUMNS, apiKeyItem } from '../lib/core-items.js';
 
-/**
- * Sends 400 and returns false when a requested permission is not a Helios
- * permission name (@obilabs/core) or a relay match pattern.
- */
 /** Names a stored key or pairing holds that Helios no longer has. */
 function outdatedNames(key: { type?: string; permissions?: unknown }): string[] {
   return key.type === MTP_PAIRING_KEY_TYPE
@@ -28,16 +54,33 @@ function outdatedNames(key: { type?: string; permissions?: unknown }): string[] 
     : outdatedKeyPermissions(key.permissions);
 }
 
+/**
+ * Sends 400 and returns false when a requested permission is neither a
+ * Helios permission name (@obilabs/core) nor a relay match pattern.
+ */
 function permissionsAcceptable(res: Response, permissions: unknown): boolean {
   const invalid = invalidKeyPermissions(permissions);
   if (invalid.length === 0) return true;
-  res.status(400).json({
-    success: false,
-    error: 'Validation error',
-    message: `Unknown permission: ${invalid.join(', ')}`,
-    invalidPermissions: invalid,
-  });
+  fail(res, 400, 'invalid_scope', `Unknown permission: ${invalid.join(', ')}`, { invalid_permissions: invalid });
   return false;
+}
+
+/** A key as core's item, or null when it is not this organization's. */
+async function readKeyItem(id: string, organizationId: string | undefined) {
+  const r = await db.query(
+    `SELECT ${API_KEY_ITEM_COLUMNS} FROM api_keys k WHERE k.id = $1 AND k.organization_id = $2`,
+    [id, organizationId]
+  );
+  return r.rows[0] ? apiKeyItem(r.rows[0], isValidScope) : null;
+}
+
+/** Active, expiring soon (14 days), expired or revoked. */
+function keyStatus(key: { is_active?: boolean; expires_at?: unknown }): string {
+  if (!key.is_active) return 'revoked';
+  if (!key.expires_at) return 'active';
+  const expires = new Date(key.expires_at as string).getTime();
+  if (expires <= Date.now()) return 'expired';
+  return Math.floor((expires - Date.now()) / (1000 * 60 * 60 * 24)) <= 14 ? 'expiring_soon' : 'active';
 }
 
 const router = Router();
@@ -48,7 +91,7 @@ const router = Router();
  *   permissions -> scopes (permission names) + relay_patterns (details),
  *   ip_whitelist -> allowed_ips (cidr[]), is_active -> revoked_at IS NULL,
  *   service/vendor/rate-limit config -> helios_api_key_details.
- * Reads go through API_KEY_ROWS, which answers the old column names.
+ * Request bodies keep these Helios names; replies are core's items.
  */
 
 /** Writes a key's Helios details (configs and relay patterns). */
@@ -80,20 +123,12 @@ function allowedIpsParam(ipWhitelist: unknown): string[] | null {
 /** Answers a Postgres refusal of a key write; false when it is not one. */
 function answeredKeyWriteRefusal(res: Response, error: any): boolean {
   if (error?.code === '22P02' && /inet|cidr/i.test(String(error?.message ?? ''))) {
-    res.status(400).json({
-      success: false,
-      error: 'Validation error',
-      message: 'ipWhitelist must hold IP addresses or CIDR ranges',
-    });
+    badRequest(res, 'ipWhitelist must hold IP addresses or CIDR ranges');
     return true;
   }
   if (error?.code === '42501') {
     // Core: admin:full is only set by an admin on a new key; a revoked key never changes.
-    res.status(409).json({
-      success: false,
-      error: 'API key cannot be changed',
-      message: String(error.message ?? 'Refused'),
-    });
+    conflict(res, `API key cannot be changed: ${String(error.message ?? 'refused')}`);
     return true;
   }
   return false;
@@ -119,12 +154,15 @@ router.use(authenticateToken);
 
 /**
  * @openapi
- * /api/v1/organization/api-keys:
+ * /organization/api-keys:
  *   post:
  *     summary: Create a new API key
  *     description: |
- *       Create a new API key for service-to-service integration or vendor access.
- *       The full key is only returned once - save it securely.
+ *       Create a key for a service or a vendor, or an MTP pairing key. The
+ *       full key is in the reply once (`data.key`); save it securely.
+ *       `permissions` are Helios permission names (any other name is refused
+ *       with 400 `invalid_scope`) and, for a service or vendor key, relay match
+ *       patterns.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -138,14 +176,11 @@ router.use(authenticateToken);
  *             properties:
  *               name:
  *                 type: string
- *                 example: "My Service Key"
  *               description:
  *                 type: string
- *                 example: "Key for syncing users"
  *               type:
  *                 type: string
- *                 enum: [service, vendor]
- *                 example: service
+ *                 enum: [service, vendor, helios-mtp-pairing]
  *               permissions:
  *                 type: array
  *                 items:
@@ -153,47 +188,13 @@ router.use(authenticateToken);
  *                 example: ["people:read", "people:write"]
  *               expiresInDays:
  *                 type: integer
- *                 example: 90
  *               ipWhitelist:
  *                 type: array
  *                 items:
  *                   type: string
- *                 example: ["192.168.1.1", "10.0.0.0/24"]
  *     responses:
  *       201:
- *         description: API key created successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 data:
- *                   type: object
- *                   properties:
- *                     key:
- *                       type: string
- *                       description: Full API key (only shown once)
- *                     id:
- *                       type: string
- *                       format: uuid
- *                     name:
- *                       type: string
- *                     type:
- *                       type: string
- *                     keyPrefix:
- *                       type: string
- *                       description: Key prefix for identification
- *                     createdAt:
- *                       type: string
- *                       format: date-time
- *                     expiresAt:
- *                       type: string
- *                       format: date-time
- *                 message:
- *                   type: string
+ *         description: "{ data: apiKeyCreated }: core's key item with `key`"
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  *       401:
@@ -213,23 +214,13 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
       rateLimitConfig,
     } = req.body;
 
-    // Validate required fields
     if (!name || !type) {
-      res.status(400).json({
-        success: false,
-        error: 'Validation error',
-        message: 'Name and type are required',
-      });
+      badRequest(res, 'Name and type are required');
       return;
     }
 
-    // Validate type
     if (type !== 'service' && type !== 'vendor' && type !== MTP_PAIRING_KEY_TYPE) {
-      res.status(400).json({
-        success: false,
-        error: 'Validation error',
-        message: 'Type must be "service", "vendor" or "helios-mtp-pairing"',
-      });
+      badRequest(res, 'Type must be "service", "vendor" or "helios-mtp-pairing"');
       return;
     }
 
@@ -247,7 +238,7 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
       },
     });
     if (!audit) {
-      res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+      serverError(res, AUDIT_REFUSAL);
       return;
     }
     closeAuditOnFinish(res, audit);
@@ -259,20 +250,12 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
     if (type === MTP_PAIRING_KEY_TYPE) {
       const organizationIdForPairing = req.user?.organizationId;
       if (!organizationIdForPairing) {
-        res.status(400).json({
-          success: false,
-          error: 'Authentication error',
-          message: 'Organization ID not found',
-        });
+        badRequest(res, 'Organization ID not found');
         return;
       }
 
       if (Array.isArray(permissions) && splitKeyPermissions(permissions).relayPatterns.length > 0) {
-        res.status(400).json({
-          success: false,
-          error: 'Validation error',
-          message: 'An MTP pairing holds permission names only; relay patterns do not apply to it',
-        });
+        badRequest(res, 'An MTP pairing holds permission names only; relay patterns do not apply to it');
         return;
       }
 
@@ -284,61 +267,32 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
       });
 
       await audit.done('success', { targetId: issued.id, changesAfter: { key_id: issued.id, key_prefix: issued.keyPrefix } });
-      res.status(201).json({
-        success: true,
-        data: {
-          // Full key - shown only once!
-          key: issued.key,
-          id: issued.id,
-          name: issued.name,
-          type: MTP_PAIRING_KEY_TYPE,
-          keyPrefix: issued.keyPrefix,
-          scopes: issued.scopes,
-          pairingWindowExpiresAt: issued.pairingWindowExpiresAt,
-        },
-        message:
-          'MTP pairing key created. Hand it to your MSP now — it must complete the handshake within 15 minutes and binds permanently on first use.',
-      });
+      const item = await readKeyItem(issued.id, organizationIdForPairing);
+      // Full key - shown only once!
+      created(res, { ...item, key: issued.key });
       return;
     }
 
-    // Validate permissions array
     if (!permissions || !Array.isArray(permissions)) {
-      res.status(400).json({
-        success: false,
-        error: 'Validation error',
-        message: 'Permissions must be an array',
-      });
+      badRequest(res, 'Permissions must be an array');
       return;
     }
 
-    // For vendor keys, ensure vendorConfig is provided
     if (type === 'vendor' && !vendorConfig) {
-      res.status(400).json({
-        success: false,
-        error: 'Validation error',
-        message: 'Vendor configuration is required for vendor keys',
-      });
+      badRequest(res, 'Vendor configuration is required for vendor keys');
       return;
     }
 
-    // Get organization ID from authenticated user
     const organizationId = req.user?.organizationId;
     const createdBy = req.user?.userId;
 
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Authentication error',
-        message: 'Organization ID not found',
-      });
+      badRequest(res, 'Organization ID not found');
       return;
     }
 
-    // Generate API key
     const { key, hash, prefix } = generateApiKey();
 
-    // Calculate expiration date
     let expiresAt = null;
     if (expiresInDays && expiresInDays > 0) {
       expiresAt = new Date();
@@ -347,7 +301,7 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
 
     // Insert into database (the key, then its Helios details)
     const { scopes, relayPatterns } = splitKeyPermissions(permissions);
-    const result = await db.inTransaction(async () => {
+    const createdKey = await db.inTransaction(async () => {
       const inserted = await db.query(
         `INSERT INTO api_keys (
           organization_id,
@@ -361,7 +315,7 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
           created_by,
           allowed_ips
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::inet[]::cidr[])
-        RETURNING id, name, key_prefix, created_at, expires_at`,
+        RETURNING id, key_prefix, expires_at`,
         [
           organizationId,
           name,
@@ -376,10 +330,8 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
         ]
       );
       await writeKeyDetails(inserted.rows[0].id, { serviceConfig, vendorConfig, rateLimitConfig, relayPatterns });
-      return { rows: [{ ...inserted.rows[0], type }] };
+      return inserted.rows[0] as { id: string; key_prefix: string; expires_at: unknown };
     });
-
-    const createdKey = result.rows[0];
 
     logger.info('API key created', {
       keyId: createdKey.id,
@@ -394,39 +346,24 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
       changesAfter: { key_id: createdKey.id, key_prefix: createdKey.key_prefix, expires_at: createdKey.expires_at },
     });
 
-    // Return the key (ONLY ONCE!)
-    res.status(201).json({
-      success: true,
-      data: {
-        // Full key - shown only once!
-        key,
-        // Metadata
-        id: createdKey.id,
-        name: createdKey.name,
-        type: createdKey.type,
-        keyPrefix: createdKey.key_prefix,
-        createdAt: createdKey.created_at,
-        expiresAt: createdKey.expires_at,
-      },
-      message: 'API key created successfully. Save it securely - it will not be shown again.',
-    });
+    // Full key - shown only once!
+    const item = await readKeyItem(createdKey.id, organizationId);
+    created(res, { ...item, key });
   } catch (error: any) {
     if (answeredKeyWriteRefusal(res, error)) return;
     logger.error('Failed to create API key', { error: error.message, stack: error.stack });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to create API key',
-      message: error.message,
-    });
+    serverError(res, 'Failed to create API key');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/api-keys:
+ * /organization/api-keys:
  *   get:
  *     summary: List API keys
- *     description: Get all API keys for the organization with optional filters.
+ *     description: |
+ *       Core's key items, newest first, paged with `limit` and `cursor`.
+ *       Status, type, relay patterns and configuration are on /details.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -436,139 +373,113 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
  *         schema:
  *           type: string
  *           enum: [active, expired, revoked]
- *         description: Filter by key status
  *       - in: query
  *         name: type
  *         schema:
  *           type: string
  *           enum: [service, vendor]
- *         description: Filter by key type
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
- *         description: List of API keys
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/ApiKey'
+ *         description: "{ data: [apiKey], next_cursor }"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Authentication error',
-        message: 'Organization ID not found',
-      });
+      badRequest(res, 'Organization ID not found');
       return;
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    // Optional filters
     const { status, type } = req.query;
-
-    let query = `
-      SELECT
-        id,
-        name,
-        description,
-        type,
-        key_prefix,
-        permissions,
-        created_at,
-        expires_at,
-        is_active,
-        last_used_at,
-        vendor_config,
-        service_config
-      FROM ${API_KEY_ROWS} ak
-      WHERE organization_id = $1
-    `;
-
+    let query = `SELECT ${API_KEY_ITEM_COLUMNS} FROM api_keys k WHERE k.organization_id = $1`;
     const params: any[] = [organizationId];
 
-    // Filter by status
     if (status === 'active') {
-      query += ' AND is_active = true AND (expires_at IS NULL OR expires_at > NOW())';
+      query += ' AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > NOW())';
     } else if (status === 'expired') {
-      query += ' AND expires_at IS NOT NULL AND expires_at <= NOW()';
+      query += ' AND k.expires_at IS NOT NULL AND k.expires_at <= NOW()';
     } else if (status === 'revoked') {
-      query += ' AND is_active = false';
+      query += ' AND k.revoked_at IS NOT NULL';
     }
 
-    // Filter by type
     if (type === 'service' || type === 'vendor') {
       params.push(type);
-      query += ` AND type = $${params.length}`;
+      query += ` AND k.key_type = $${params.length}`;
     }
 
-    query += ' ORDER BY created_at DESC';
+    params.push(q.limit + 1, q.offset);
+    query += ` ORDER BY k.created_at DESC, k.id LIMIT $${params.length - 1} OFFSET $${params.length}`;
 
     const result = await db.query(query, params);
-
-    // Calculate status for each key
-    const keys = result.rows.map((key: any) => {
-      let status = 'active';
-      if (!key.is_active) {
-        status = 'revoked';
-      } else if (key.expires_at && new Date(key.expires_at) <= new Date()) {
-        status = 'expired';
-      } else if (key.expires_at) {
-        const daysUntilExpiry = Math.floor(
-          (new Date(key.expires_at).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)
-        );
-        if (daysUntilExpiry <= 14) {
-          status = 'expiring_soon';
-        }
-      }
-
-      return {
-        id: key.id,
-        name: key.name,
-        description: key.description,
-        type: key.type,
-        keyPrefix: key.key_prefix,
-        permissions: key.permissions,
-        // Names Helios no longer has: the key is refused until re-issued.
-        outdatedPermissions: outdatedNames(key),
-        status,
-        createdAt: key.created_at,
-        expiresAt: key.expires_at,
-        lastUsedAt: key.last_used_at,
-        vendorConfig: key.vendor_config,
-        serviceConfig: key.service_config,
-      };
-    });
-
-    res.json({
-      success: true,
-      data: keys,
-    });
+    listReply(res, result.rows.map((row: any) => apiKeyItem(row, isValidScope)), q);
   } catch (error: any) {
     logger.error('Failed to list API keys', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to list API keys',
-      message: error.message,
-    });
+    serverError(res, 'Failed to list API keys');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/api-keys/{id}:
+ * /organization/api-keys/details:
  *   get:
- *     summary: Get API key details
- *     description: Get detailed information about a specific API key.
+ *     summary: Helios's own fields of each API key
+ *     description: |
+ *       Beside the core list: the Helios type name, status (active,
+ *       expiring_soon, expired, revoked), stored names that are not Helios
+ *       permissions (the key is refused until re-created), relay patterns and
+ *       service / vendor / rate-limit configuration.
+ *     tags: [API Keys]
+ *     security:
+ *       - SessionCookie: []
+ *     responses:
+ *       200:
+ *         description: "{ data: [{ id, type, status, outdated_permissions, relay_patterns, ... }] }"
+ */
+router.get('/details', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const result = await db.query(
+      `SELECT id, type, permissions, relay_patterns, is_active, expires_at,
+              vendor_config, service_config, rate_limit_config
+         FROM ${API_KEY_ROWS} ak
+        WHERE organization_id = $1
+        ORDER BY created_at DESC, id`,
+      [req.user?.organizationId]
+    );
+    ok(res, result.rows.map((key: any) => ({
+      id: key.id,
+      type: key.type,
+      status: keyStatus(key),
+      outdated_permissions: outdatedNames(key),
+      relay_patterns: key.relay_patterns ?? [],
+      vendor_config: key.vendor_config ?? null,
+      service_config: key.service_config ?? null,
+      rate_limit_config: key.rate_limit_config ?? null,
+    })));
+  } catch (error: any) {
+    logger.error('Failed to list API key details', { error: error.message });
+    serverError(res, 'Failed to list API keys');
+  }
+});
+
+/**
+ * @openapi
+ * /organization/api-keys/{id}:
+ *   get:
+ *     summary: Get an API key
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -579,108 +490,35 @@ router.get('/', requirePermission('api_keys:read'), async (req: Request, res: Re
  *         schema:
  *           type: string
  *           format: uuid
- *         description: API key ID
  *     responses:
  *       200:
- *         description: API key details
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   $ref: '#/components/schemas/ApiKey'
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
+ *         description: "{ data: apiKey }"
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
 router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const organizationId = req.user?.organizationId;
-
-    const result = await db.query(
-      `SELECT
-        id,
-        organization_id,
-        name,
-        description,
-        type,
-        key_prefix,
-        permissions,
-        created_at,
-        created_by,
-        expires_at,
-        is_active,
-        last_used_at,
-        vendor_config,
-        service_config,
-        ip_whitelist,
-        rate_limit_config
-      FROM ${API_KEY_ROWS} ak
-      WHERE id = $1 AND organization_id = $2`,
-      [id, organizationId]
-    );
-
-    if (result.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'API key not found',
-      });
+    const item = await readKeyItem(req.params.id!, req.user?.organizationId);
+    if (!item) {
+      notFound(res, 'API key not found');
       return;
     }
-
-    const key = result.rows[0];
-
-    // Calculate status
-    let status = 'active';
-    if (!key.is_active) {
-      status = 'revoked';
-    } else if (key.expires_at && new Date(key.expires_at) <= new Date()) {
-      status = 'expired';
-    }
-
-    res.json({
-      success: true,
-      data: {
-        id: key.id,
-        name: key.name,
-        description: key.description,
-        type: key.type,
-        keyPrefix: key.key_prefix,
-        permissions: key.permissions,
-        // Names Helios no longer has: the key is refused until re-issued.
-        outdatedPermissions: outdatedNames(key),
-        status,
-        createdAt: key.created_at,
-        createdBy: key.created_by,
-        expiresAt: key.expires_at,
-        lastUsedAt: key.last_used_at,
-        vendorConfig: key.vendor_config,
-        serviceConfig: key.service_config,
-        ipWhitelist: key.ip_whitelist,
-        rateLimitConfig: key.rate_limit_config,
-      },
-    });
+    ok(res, item);
   } catch (error: any) {
     logger.error('Failed to get API key', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get API key',
-      message: error.message,
-    });
+    serverError(res, 'Failed to get API key');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/api-keys/{id}:
+ * /organization/api-keys/{id}:
  *   patch:
- *     summary: Update API key
- *     description: Update API key settings such as permissions, expiration, or IP whitelist.
+ *     summary: Update an API key
+ *     description: |
+ *       Change a key's permissions, expiry, allowed addresses or rate-limit
+ *       configuration. A permission that is neither a Helios permission name
+ *       nor a relay match pattern is refused with 400 `invalid_scope`.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -691,7 +529,6 @@ router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res:
  *         schema:
  *           type: string
  *           format: uuid
- *         description: API key ID
  *     requestBody:
  *       required: true
  *       content:
@@ -714,22 +551,7 @@ router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res:
  *                 type: object
  *     responses:
  *       200:
- *         description: API key updated
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: object
- *                 message:
- *                   type: string
- *       400:
- *         $ref: '#/components/responses/ValidationError'
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
+ *         description: "{ data: apiKey }"
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
@@ -742,10 +564,7 @@ router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: 
     if (permissions !== undefined && !permissionsAcceptable(res, permissions)) return;
 
     if (permissions === undefined && expiresAt === undefined && ipWhitelist === undefined && rateLimitConfig === undefined) {
-      res.status(400).json({
-        success: false,
-        error: 'No updates provided',
-      });
+      badRequest(res, 'No updates provided');
       return;
     }
 
@@ -756,16 +575,12 @@ router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: 
       [id, organizationId]
     );
     if (existing.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'API key not found',
-      });
+      notFound(res, 'API key not found');
       return;
     }
     const current = existing.rows[0];
 
-    const result = await db.inTransaction(async () => {
-      // Build update query dynamically
+    await db.inTransaction(async () => {
       const updates: string[] = [];
       const values: any[] = [];
       let paramIndex = 1;
@@ -804,18 +619,11 @@ router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: 
           relayPatterns: split ? split.relayPatterns : current.relay_patterns ?? [],
         });
       }
-
-      return db.query(
-        `SELECT id, name, type, key_prefix FROM ${API_KEY_ROWS} ak WHERE id = $1 AND organization_id = $2`,
-        [id, organizationId]
-      );
     });
 
-    if (result.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'API key not found',
-      });
+    const item = await readKeyItem(id!, organizationId);
+    if (!item) {
+      notFound(res, 'API key not found');
       return;
     }
 
@@ -824,28 +632,22 @@ router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: 
       updates: Object.keys(req.body),
     });
 
-    res.json({
-      success: true,
-      data: result.rows[0],
-      message: 'API key updated successfully',
-    });
+    ok(res, item);
   } catch (error: any) {
     if (answeredKeyWriteRefusal(res, error)) return;
     logger.error('Failed to update API key', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update API key',
-      message: error.message,
-    });
+    serverError(res, 'Failed to update API key');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/api-keys/{id}:
+ * /organization/api-keys/{id}:
  *   delete:
- *     summary: Revoke API key
- *     description: Revoke an API key. This is a soft delete - the key cannot be reactivated.
+ *     summary: Revoke an API key
+ *     description: |
+ *       Revokes the key; it stays listed, revoked. Revoking a key already
+ *       revoked changes nothing. An MTP pairing is revoked authoritatively.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -856,21 +658,9 @@ router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: 
  *         schema:
  *           type: string
  *           format: uuid
- *         description: API key ID
  *     responses:
  *       200:
- *         description: API key revoked
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
+ *         description: "{ data: apiKey }, revoked"
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
@@ -889,10 +679,7 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
     );
 
     if (typeCheck.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'API key not found',
-      });
+      notFound(res, 'API key not found');
       return;
     }
 
@@ -905,7 +692,7 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
       changesBefore: { type: typeCheck.rows[0].type },
     });
     if (!audit) {
-      res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+      serverError(res, AUDIT_REFUSAL);
       return;
     }
     closeAuditOnFinish(res, audit);
@@ -918,23 +705,14 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
       if (!revoked) {
         // Already revoked earlier — treat as success (idempotent revoke).
         await audit.done('success', { changesAfter: { already_revoked: true } });
-        res.json({
-          success: true,
-          message: 'MTP pairing was already revoked',
+      } else {
+        await audit.done('success', { changesAfter: { revoked: true } });
+        logger.info('MTP pairing key revoked via api-keys route', {
+          keyId: id,
+          keyName: revoked.name,
         });
-        return;
       }
-
-      await audit.done('success', { changesAfter: { revoked: true } });
-      logger.info('MTP pairing key revoked via api-keys route', {
-        keyId: id,
-        keyName: revoked.name,
-      });
-
-      res.json({
-        success: true,
-        message: 'MTP pairing revoked. The MSP portal will receive an authoritative revocation signal on its next call.',
-      });
+      ok(res, await readKeyItem(id!, organizationId));
       return;
     }
 
@@ -945,36 +723,29 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
        WHERE id = $1 AND organization_id = $2 AND revoked_at IS NULL`,
       [id, organizationId, req.user?.userId ?? null]
     );
-    const result = { rows: [{ id, name: typeCheck.rows[0].name }] };
     await audit.done('success', { changesAfter: revokedRows.rowCount ? { revoked: true } : { already_revoked: true } });
 
     logger.info('API key revoked', {
       keyId: id,
-      keyName: result.rows[0].name,
+      keyName: typeCheck.rows[0].name,
     });
 
-    res.json({
-      success: true,
-      message: 'API key revoked successfully',
-    });
+    ok(res, await readKeyItem(id!, organizationId));
   } catch (error: any) {
     logger.error('Failed to revoke API key', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to revoke API key',
-      message: error.message,
-    });
+    serverError(res, 'Failed to revoke API key');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/api-keys/{id}/renew:
+ * /organization/api-keys/{id}/renew:
  *   post:
- *     summary: Renew API key
+ *     summary: Renew an API key
  *     description: |
- *       Renew an expired API key. This revokes the old key and creates a new one
- *       with the same configuration. The new key is only shown once.
+ *       Revokes the key and issues a new one with the same permissions and
+ *       settings. A key holding names Helios no longer has is not renewed
+ *       (409 `outdated_permissions`): create a new key.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -985,7 +756,6 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
  *         schema:
  *           type: string
  *           format: uuid
- *         description: API key ID to renew
  *     requestBody:
  *       content:
  *         application/json:
@@ -994,30 +764,9 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
  *             properties:
  *               expiresInDays:
  *                 type: integer
- *                 example: 90
  *     responses:
  *       201:
- *         description: New API key created
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: object
- *                   properties:
- *                     key:
- *                       type: string
- *                       description: New API key (only shown once)
- *                     id:
- *                       type: string
- *                       format: uuid
- *                 message:
- *                   type: string
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
+ *         description: "{ data: apiKeyCreated }: the new key, shown once"
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
@@ -1027,17 +776,13 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
     const organizationId = req.user?.organizationId;
     const { expiresInDays } = req.body;
 
-    // Get existing key
     const existing = await db.query(
       `SELECT * FROM ${API_KEY_ROWS} ak WHERE id = $1 AND organization_id = $2`,
       [id, organizationId]
     );
 
     if (existing.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'API key not found',
-      });
+      notFound(res, 'API key not found');
       return;
     }
 
@@ -1045,24 +790,17 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
 
     // A renewal copies the key's permissions. A key holding names Helios no
     // longer has is not renewed into a new key that would be refused too: it
-    // must be issued again with the current names.
+    // must be created again with the current names.
     const outdated = outdatedNames(oldKey);
     if (outdated.length > 0) {
-      res.status(409).json({
-        success: false,
-        error: 'API key must be re-issued',
-        kind: 'outdated_permissions',
-        message:
-          'This key holds permission names Helios no longer has, so it cannot be renewed. Create a new key with the current names.',
-        outdatedPermissions: outdated,
-      });
+      fail(res, 409, 'outdated_permissions',
+        'This key holds permission names Helios no longer has, so it cannot be renewed. Create a new key with the current names.',
+        { outdated_permissions: outdated });
       return;
     }
 
-    // Generate new key
     const { key, hash, prefix } = generateApiKey();
 
-    // Calculate new expiration
     let expiresAt = null;
     if (expiresInDays && expiresInDays > 0) {
       expiresAt = new Date();
@@ -1071,9 +809,7 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
 
     const renewed = splitKeyPermissions(oldKey.permissions);
 
-    // Start transaction
-    const result = await db.inTransaction(async () => {
-      // Revoke old key
+    const newKey = await db.inTransaction(async () => {
       await db.query(
         `UPDATE api_keys
             SET revoked_at = now(), revoked_by = $2, revoked_reason = 'Renewed'
@@ -1081,7 +817,6 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
         [id, req.user?.userId ?? null]
       );
 
-      // Create new key with same config
       const inserted = await db.query(
         `INSERT INTO api_keys (
           organization_id,
@@ -1096,7 +831,7 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
           allowed_ips,
           rate_limit_per_minute
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::inet[]::cidr[], $11)
-        RETURNING id, name, key_prefix, created_at, expires_at`,
+        RETURNING id, name`,
         [
           organizationId,
           oldKey.name,
@@ -1118,10 +853,8 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
         relayPatterns: renewed.relayPatterns,
       });
 
-      return { rows: [{ ...inserted.rows[0], type: oldKey.type }] };
+      return inserted.rows[0] as { id: string; name: string };
     });
-
-    const newKey = result.rows[0];
 
     logger.info('API key renewed', {
       oldKeyId: id,
@@ -1129,37 +862,22 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
       keyName: newKey.name,
     });
 
-    // Return new key (ONLY ONCE!)
-    res.status(201).json({
-      success: true,
-      data: {
-        key, // Full key - shown only once!
-        id: newKey.id,
-        name: newKey.name,
-        type: newKey.type,
-        keyPrefix: newKey.key_prefix,
-        createdAt: newKey.created_at,
-        expiresAt: newKey.expires_at,
-      },
-      message: 'API key renewed successfully. Save it securely - it will not be shown again.',
-    });
+    // Full key - shown only once!
+    const item = await readKeyItem(newKey.id, organizationId);
+    created(res, { ...item, key });
   } catch (error: any) {
     if (answeredKeyWriteRefusal(res, error)) return;
     logger.error('Failed to renew API key', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to renew API key',
-      message: error.message,
-    });
+    serverError(res, 'Failed to renew API key');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/api-keys/{id}/usage:
+ * /organization/api-keys/{id}/usage:
  *   get:
- *     summary: Get API key usage history
- *     description: Get usage logs for a specific API key.
+ *     summary: API key usage
+ *     description: The key's requests, newest first, paged with `limit` and `cursor`.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -1170,49 +888,19 @@ router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, 
  *         schema:
  *           type: string
  *           format: uuid
- *         description: API key ID
  *       - in: query
  *         name: limit
  *         schema:
  *           type: integer
- *           default: 100
- *         description: Maximum number of logs to return
+ *           minimum: 1
+ *           maximum: 500
  *       - in: query
- *         name: offset
+ *         name: cursor
  *         schema:
- *           type: integer
- *           default: 0
- *         description: Number of logs to skip
+ *           type: string
  *     responses:
  *       200:
- *         description: Usage logs
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       id:
- *                         type: string
- *                       timestamp:
- *                         type: string
- *                         format: date-time
- *                       action:
- *                         type: string
- *                       httpMethod:
- *                         type: string
- *                       httpPath:
- *                         type: string
- *                       httpStatus:
- *                         type: integer
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
+ *         description: "{ data: [usage], next_cursor }"
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
@@ -1220,23 +908,19 @@ router.get('/:id/usage', requirePermission('api_keys:read'), async (req: Request
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
-    const { limit = 100, offset = 0 } = req.query;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    // Verify key belongs to organization
     const keyCheck = await db.query(
       'SELECT id FROM api_keys WHERE id = $1 AND organization_id = $2',
       [id, organizationId]
     );
 
     if (keyCheck.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'API key not found',
-      });
+      notFound(res, 'API key not found');
       return;
     }
 
-    // Get usage logs
     const result = await db.query(
       `SELECT
         id,
@@ -1258,22 +942,15 @@ router.get('/:id/usage', requirePermission('api_keys:read'), async (req: Request
         NULL::text AS error_message
       FROM api_key_usage_logs
       WHERE api_key_id = $1
-      ORDER BY created_at DESC
+      ORDER BY created_at DESC, id
       LIMIT $2 OFFSET $3`,
-      [id, limit, offset]
+      [id, q.limit + 1, q.offset]
     );
 
-    res.json({
-      success: true,
-      data: result.rows,
-    });
+    listReply(res, result.rows, q);
   } catch (error: any) {
     logger.error('Failed to get API key usage', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get API key usage',
-      message: error.message,
-    });
+    serverError(res, 'Failed to get API key usage');
   }
 });
 

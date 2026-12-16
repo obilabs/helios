@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { setAuditActor, hasSessionCookie, BOTH_CREDENTIALS } from '../lib/audit-actor.js';
 import { logger } from '../utils/logger.js';
-import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions, ipAllowed, API_KEY_ROWS } from '../utils/apiKey.js';
+import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions, grantedKeyPermissions, ipAllowed, API_KEY_ROWS } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 
 // Extend Express Request type to include API key context
@@ -89,6 +89,8 @@ export const authenticateApiKey = async (
         name,
         type,
         permissions,
+        scopes,
+        relay_patterns,
         expires_at,
         is_active,
         vendor_config,
@@ -281,7 +283,9 @@ export const authenticateApiKey = async (
       name: key.name,
       type: key.type,
       organizationId: key.organization_id,
-      permissions: Array.isArray(key.permissions) ? key.permissions : [],
+      // Only Helios permission names and relay patterns: a stored name that is
+      // not a permission grants nothing (the key was refused above anyway).
+      permissions: grantedKeyPermissions(key.scopes, key.relay_patterns),
       vendorConfig: key.vendor_config,
       serviceConfig: key.service_config,
     };
