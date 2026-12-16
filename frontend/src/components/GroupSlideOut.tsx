@@ -8,6 +8,7 @@ import { authFetch } from '../config/api';
 import './GroupSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { useToast } from '../contexts/ToastContext';
+import { loadDepartments } from '../lib/directoryLists';
 
 // Dynamic group types
 type DynamicGroupField = 'department' | 'location' | 'job_title' | 'reports_to' | 'org_unit_path' | 'employee_type' | 'user_type' | 'email' | 'cost_center';
@@ -37,7 +38,7 @@ interface MatchingUser {
 interface Department {
   id: string;
   name: string;
-  parent_department_id: string | null;
+  parent_department_id?: string | null;
   parentDepartmentId?: string | null;
   userCount?: number;
 }
@@ -189,14 +190,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
   const fetchDepartments = async () => {
     try {
-      const response = await authFetch('/api/v1/organization/departments');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          setDepartments(data.data);
-        }
-      }
+      setDepartments(await loadDepartments());
     } catch (err: any) {
       console.error('Failed to fetch departments:', err);
     }

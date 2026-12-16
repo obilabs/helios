@@ -5,6 +5,7 @@ import { authFetch } from '../config/api';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT, roleOptionsFor } from '../lib/userRoles';
 import './AddUser.css';
 import { errorText } from '../lib/errorText';
+import { loadDepartments, loadJobTitles, loadLocations } from '../lib/directoryLists';
 
 type ViewMode = 'single' | 'bulk' | 'csv';
 type PasswordMethod = 'email_link' | 'admin_set';
@@ -70,22 +71,14 @@ export function AddUser() {
   const fetchDropdownData = async () => {
     // Fetch departments
     try {
-      const deptResponse = await authFetch('/api/v1/organization/departments');
-      if (deptResponse.ok) {
-        const data = await deptResponse.json();
-        if (data.success) setDepartments(data.data || []);
-      }
+      setDepartments(await loadDepartments());
     } catch (error) {
       console.error('Error fetching departments:', error);
     }
 
     // Fetch job titles
     try {
-      const jtResponse = await authFetch('/api/v1/organization/job-titles');
-      if (jtResponse.ok) {
-        const data = await jtResponse.json();
-        if (data.success) setJobTitles(data.data || []);
-      }
+      setJobTitles(await loadJobTitles());
     } catch (error) {
       console.error('Error fetching job titles:', error);
     }
@@ -133,11 +126,7 @@ export function AddUser() {
 
     // Fetch locations
     try {
-      const locResponse = await authFetch('/api/v1/organization/locations');
-      if (locResponse.ok) {
-        const data = await locResponse.json();
-        if (data.success) setLocations(data.data || []);
-      }
+      setLocations(await loadLocations());
     } catch (error) {
       console.error('Error fetching locations:', error);
     }

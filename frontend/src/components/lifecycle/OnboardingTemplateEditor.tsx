@@ -25,6 +25,7 @@ import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css';
 import { GROUPS_LIST_PATH } from '../../config/apiPaths';
 import { errorText } from '../../lib/errorText';
+import { loadDepartments } from '../../lib/directoryLists';
 
 interface GoogleServices {
   gmail?: boolean;
@@ -192,14 +193,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
   const fetchDepartments = async () => {
     try {
-      const response = await authFetch('/api/v1/organization/departments');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setDepartments(data.data || []);
-        }
-      }
+      setDepartments(await loadDepartments());
     } catch (err) {
       console.error('Error fetching departments:', err);
     }

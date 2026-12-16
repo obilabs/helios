@@ -1405,7 +1405,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       const data = await apiRequest('GET', endpoint);
 
       const logs: any[] | null = Array.isArray(data?.data) ? data.data : Array.isArray(data?.data?.logs) ? data.data.logs : null;
-      if (data.success && logs) {
+      // The audit log replies in core's list shape ({ data, next_cursor }), without `success`.
+      if (logs && !data?.error) {
 
         addOutput('info', '');
         addOutput('info', 'Audit Logs');

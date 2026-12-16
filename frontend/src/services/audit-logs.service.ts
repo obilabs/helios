@@ -1,4 +1,4 @@
-import { apiPath, authFetch } from '../config/api';
+import { api, apiPage, apiPath, authFetch } from '../config/api';
 
 /** Core's audit actor types (@obilabs/core). */
 export type ActorType = 'account' | 'api_key' | 'provider' | 'system';
@@ -43,9 +43,10 @@ export type AuditReview = {
   note: string | null;
 }
 
+/** One page of core's audit_logs.list: newest first, `next_cursor` null on the last page. */
 export type AuditLogsResponse = {
-  success: boolean;
   data: AuditLog[];
+  next_cursor: string | null;
 }
 
 export type AuditLogFilters = {
@@ -61,13 +62,15 @@ export type AuditLogFilters = {
   outcome?: ActionResult;
   /** 'open': flagged and not reviewed; 'reviewed': marked reviewed. */
   review?: 'open' | 'reviewed';
+  /** Entries per page, 1 to 500. */
   limit?: number;
-  offset?: number;
+  /** The next_cursor of the page before. */
+  cursor?: string;
 }
 
 const FILTER_KEYS: Array<keyof AuditLogFilters> = [
   'action', 'actorId', 'startDate', 'endDate', 'search', 'actorType', 'providerName',
-  'technician', 'ticketReference', 'outcome', 'review', 'limit', 'offset',
+  'technician', 'ticketReference', 'outcome', 'review', 'limit', 'cursor',
 ];
 
 function filterQuery(params?: AuditLogFilters): string {
@@ -81,22 +84,14 @@ function filterQuery(params?: AuditLogFilters): string {
 
 export const auditLogsService = {
   async getAuditLogs(params?: AuditLogFilters): Promise<AuditLogsResponse> {
-    const response = await authFetch(apiPath(`/organization/audit-logs?${filterQuery(params)}`));
-    if (!response.ok) {
-      throw new Error('Failed to fetch audit logs');
-    }
-    return response.json();
+    return apiPage<AuditLog>(`/api/v1/organization/audit-logs?${filterQuery(params)}`);
   },
 
   /** Review state of the given entries (only those with one are returned). */
   async getReviews(ids: string[]): Promise<AuditReview[]> {
     if (ids.length === 0) return [];
-    const response = await authFetch(apiPath(`/organization/audit-logs/reviews?ids=${ids.join(',')}`));
-    if (!response.ok) {
-      throw new Error('Failed to fetch audit reviews');
-    }
-    const body = await response.json();
-    return Array.isArray(body?.data) ? body.data : [];
+    const rows = await api<AuditReview[]>(`/api/v1/organization/audit-logs/reviews?ids=${ids.join(',')}`);
+    return Array.isArray(rows) ? rows : [];
   },
 
   /**
@@ -105,18 +100,11 @@ export const auditLogsService = {
    * someone else: the server answers 403 and says so.
    */
   async review(id: string, change: { flagged?: boolean; reviewed?: boolean; note?: string }): Promise<void> {
-    const response = await authFetch(apiPath(`/organization/audit-logs/${id}/review`), {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(change),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw new Error(typeof body?.error === 'string' ? body.error : 'Failed to save the review');
-    }
+    // An ApiError carries the server's words (for example the 403 above).
+    await api(`/api/v1/organization/audit-logs/${id}/review`, { method: 'PATCH', json: change });
   },
 
-  async exportAuditLogs(params?: Omit<AuditLogFilters, 'limit' | 'offset'>): Promise<void> {
+  async exportAuditLogs(params?: Omit<AuditLogFilters, 'limit' | 'cursor'>): Promise<void> {
     const response = await authFetch(apiPath(`/organization/audit-logs/export?${filterQuery(params)}`));
 
     if (!response.ok) {

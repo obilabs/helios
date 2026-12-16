@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, Loader2, AlertCircle, RotateCcw } from 'lucide-react';
 import { ToggleSwitch } from '@/components/ui';
-import { authFetch } from '../../config/api';
+import { api, type ApiInit } from '../../config/api';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 import './FeatureFlagsSettings.css';
 
@@ -50,17 +50,12 @@ export function FeatureFlagsSettings() {
     try {
       setLoading(true);
       setError(null);
-      const [detailsRes, profileRes] = await Promise.all([
-        authFetch('/api/v1/organization/feature-flags/details'),
-        authFetch('/api/v1/organization/feature-flags/profile'),
+      const [details, p] = await Promise.all([
+        api<FeatureFlag[]>('/api/v1/organization/feature-flags/details'),
+        api<{ profile?: 'release' | 'development' }>('/api/v1/organization/feature-flags/profile').catch(() => null),
       ]);
-      if (!detailsRes.ok) throw new Error('Failed to fetch feature flags');
-      const details = await detailsRes.json();
-      if (details.success && Array.isArray(details.data)) setFlags(details.data);
-      if (profileRes.ok) {
-        const p = await profileRes.json();
-        if (p.success && p.data?.profile) setProfile(p.data.profile);
-      }
+      if (Array.isArray(details)) setFlags(details);
+      if (p?.profile) setProfile(p.profile);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load feature flags');
     } finally {
@@ -72,16 +67,14 @@ export function FeatureFlagsSettings() {
     fetchFlags();
   }, [fetchFlags]);
 
-  const apply = async (featureKey: string, request: RequestInit) => {
+  const apply = async (featureKey: string, request: ApiInit) => {
     try {
       setUpdating(featureKey);
       setError(null);
-      const response = await authFetch(`/api/v1/organization/feature-flags/${featureKey}`, request);
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) {
-        throw new Error(data.error?.message || data.message || 'Failed to update feature flag');
-      }
-      setFlags(prev => prev.map(f => (f.feature_key === featureKey ? data.data : f)));
+      await api(`/api/v1/organization/feature-flags/${encodeURIComponent(featureKey)}`, request);
+      // The update answers core's feature item; the admin fields (overridden,
+      // available, ...) come from the details list.
+      setFlags(await api<FeatureFlag[]>('/api/v1/organization/feature-flags/details'));
       // Navigation and pages read the global context: refresh it so the change
       // shows up everywhere immediately.
       await refreshGlobalFlags();
@@ -93,11 +86,7 @@ export function FeatureFlagsSettings() {
   };
 
   const toggleFlag = (flag: FeatureFlag) =>
-    apply(flag.feature_key, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ is_enabled: !flag.is_enabled }),
-    });
+    apply(flag.feature_key, { method: 'PUT', json: { is_enabled: !flag.is_enabled } });
 
   const resetFlag = (flag: FeatureFlag) => apply(flag.feature_key, { method: 'DELETE' });
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Mail, RefreshCw, Send, XCircle } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import type { EmailSettings as CoreEmailSettings } from '@obilabs/core';
+import { ApiError, api, authFetch } from '../../config/api';
 import { PROVIDERS, DEFAULT_CONFIG, type ProviderId } from './emailProviders';
 import { EmailQueuePanel } from './EmailQueuePanel';
 import { EMAIL_PURPOSE_LABELS } from './emailQueue';
@@ -12,9 +13,11 @@ import './EmailSettings.css';
  * (EmailQueuePanel), and the recent send log.
  *
  * Backed by /api/v1/settings/email (backend routes/email-settings.routes.ts),
- * which uses the shared @obilabs/email package. Credentials are never sent
- * back to the browser: the API only says which ones are saved, and a blank
- * credential field keeps the saved value.
+ * which uses the shared @obilabs/email package. GET /settings/email is core's
+ * settings.email.get (404 before the first save); the form's provider fields
+ * come from GET /settings/email/config. Credentials are never sent back to
+ * the browser: the API only says which ones are saved, and a blank credential
+ * field keeps the saved value.
  */
 
 interface EmailSettingsView {
@@ -51,6 +54,58 @@ function formatDate(value: string | null): string {
   if (!value) return '';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+}
+
+interface EmailConfigView {
+  provider: ProviderId;
+  configured: boolean;
+  config_unreadable: boolean;
+  config: Record<string, unknown>;
+  secret_fields: Record<string, 'set'>;
+}
+
+const statusOf = (outcome: 'success' | 'failure' | null): 'success' | 'failed' | null =>
+  outcome === null ? null : outcome === 'success' ? 'success' : 'failed';
+
+/** The page's view: core's email settings (null before the first save) and the form's provider fields. */
+export function emailView(settings: CoreEmailSettings | null, form: EmailConfigView): EmailSettingsView {
+  return {
+    provider: (settings?.provider as ProviderId | undefined) ?? form.provider,
+    configured: form.configured,
+    configUnreadable: form.config_unreadable,
+    config: form.config ?? {},
+    secretFields: form.secret_fields ?? {},
+    fromAddress: settings?.from_address ?? '',
+    fromName: settings?.from_name ?? null,
+    replyTo: settings?.reply_to ?? null,
+    lastTestAt: settings?.last_test_at ?? null,
+    lastTestStatus: statusOf(settings?.last_test_outcome ?? null),
+    lastTestErrorMessage: settings?.last_test_error ?? null,
+    lastSendAt: settings?.last_send_at ?? null,
+    lastSendStatus: statusOf(settings?.last_send_outcome ?? null),
+    lastSendErrorMessage: settings?.last_send_error ?? null,
+  };
+}
+
+/** Reads both routes; a 404 from settings.email.get means email is not set up yet. */
+export async function fetchEmailView(): Promise<EmailSettingsView> {
+  const [settings, form] = await Promise.all([
+    api<CoreEmailSettings>('/api/v1/settings/email').catch((err) => {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }),
+    api<EmailConfigView>('/api/v1/settings/email/config'),
+  ]);
+  return emailView(settings, form);
+}
+
+function detailsText(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const details = Array.isArray(err.details) ? (err.details as Array<{ field: string; message: string }>) : [];
+    if (details.length > 0) return details.map((d) => `${d.field}: ${d.message}`).join('; ');
+    return err.message || fallback;
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 async function readError(res: Response, fallback: string): Promise<string> {
@@ -99,14 +154,11 @@ export function EmailSettings() {
     try {
       setLoading(true);
       setError(null);
-      const res = await authFetch('/api/v1/settings/email');
-      if (!res.ok) throw new Error(await readError(res, 'Failed to load email settings'));
-      const body = await res.json();
-      applyView(body.data);
+      applyView(await fetchEmailView());
       await loadAttempts();
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load email settings');
+      setError(detailsText(err, 'Failed to load email settings'));
     } finally {
       setLoading(false);
     }
@@ -144,23 +196,20 @@ export function EmailSettings() {
           config[field.key] = field.type === 'password' ? v : v.trim();
         }
       }
-      const res = await authFetch('/api/v1/settings/email', {
+      await api('/api/v1/settings/email', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           provider,
           config,
           from_address: fromAddress.trim(),
           from_name: fromName.trim() || null,
           reply_to: replyTo.trim() || null,
-        }),
+        },
       });
-      if (!res.ok) throw new Error(await readError(res, 'Failed to save email settings'));
-      const body = await res.json();
-      applyView(body.data);
+      applyView(await fetchEmailView());
       setNotice({ ok: true, message: 'Email settings saved.' });
     } catch (err) {
-      setNotice({ ok: false, message: err instanceof Error ? err.message : 'Failed to save email settings' });
+      setNotice({ ok: false, message: detailsText(err, 'Failed to save email settings') });
     } finally {
       setSaving(false);
     }
@@ -181,8 +230,11 @@ export function EmailSettings() {
       setNotice({ ok: false, message: err instanceof Error ? err.message : 'The test email was not sent.' });
     } finally {
       setTesting(false);
-      const res = await authFetch('/api/v1/settings/email');
-      if (res.ok) setView((await res.json()).data);
+      try {
+        setView(await fetchEmailView());
+      } catch {
+        // The notice above already says how the test went.
+      }
       await loadAttempts();
     }
   };
