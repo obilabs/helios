@@ -32,7 +32,8 @@ declare global {
 
 /** The request is on the MTP surface (/api/v1/mtp/*), whose wire contract is frozen. */
 function onMtpSurface(req: Request): boolean {
-  const path = req.path.startsWith('/v1') ? req.path.slice(3) : req.path;
+  const full = req.path ?? '';
+  const path = full.startsWith('/v1') ? full.slice(3) : full;
   return path === '/mtp' || path.startsWith('/mtp/');
 }
 
