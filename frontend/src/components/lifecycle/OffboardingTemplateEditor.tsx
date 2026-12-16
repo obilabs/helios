@@ -25,7 +25,8 @@ import {
   FileSignature,
   Clock,
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { getTemplate, saveTemplate } from '../../lib/lifecycleApi';
 import { loadPeople } from '../../lib/people';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css'; // Reuse the same styles
@@ -266,21 +267,13 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 
   const fetchTemplate = async () => {
     try {
-      const response = await authFetch(
-        `/api/v1/lifecycle/offboarding-templates/${templateId}`
-      );
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch template');
-      }
-
-      const data = await response.json();
-      if (data.success && data.data) {
+      const saved = await getTemplate<any>('offboarding', templateId!);
+      if (saved) {
         setTemplate({
           ...defaultTemplate,
-          ...data.data,
-          notificationEmailAddresses: data.data.notificationEmailAddresses || [],
-          timeline: data.data.timeline || [],
+          ...saved,
+          notificationEmailAddresses: saved.notificationEmailAddresses || [],
+          timeline: saved.timeline || [],
         });
       }
     } catch (err: any) {
@@ -310,29 +303,10 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
     setError(null);
 
     try {
-      const url = isEditing
-        ? `/api/v1/lifecycle/offboarding-templates/${templateId}`
-        : '/api/v1/lifecycle/offboarding-templates';
-
-      const response = await authFetch(url, {
-        method: isEditing ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(template),
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(errorText(data.error, 'Failed to save template'));
-      }
-
-      const data = await response.json();
-      if (data.success) {
-        onSave?.(data.data);
-      }
+      const saved = await saveTemplate<any>('offboarding', template, isEditing ? templateId : undefined);
+      onSave?.(saved);
     } catch (err: any) {
-      setError(err.message);
+      setError(messageOf(err, 'Failed to save template'));
     } finally {
       setSaving(false);
     }
@@ -1197,5 +1171,3 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
 };
 
 export default OffboardingTemplateEditor;
-
-import { errorText } from '../../lib/errorText';

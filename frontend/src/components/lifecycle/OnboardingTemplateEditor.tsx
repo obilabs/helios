@@ -20,10 +20,10 @@ import {
   Info,
   Clock,
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { getTemplate, saveTemplate } from '../../lib/lifecycleApi';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css';
-import { errorText } from '../../lib/errorText';
 import { loadDepartments } from '../../lib/directoryLists';
 import { listGroupNames } from '../../lib/groupLists';
 
@@ -167,21 +167,13 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
   const fetchTemplate = async () => {
     try {
-      const response = await authFetch(
-        `/api/v1/lifecycle/onboarding-templates/${templateId}`
-      );
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch template');
-      }
-
-      const data = await response.json();
-      if (data.success && data.data) {
+      const saved = await getTemplate<any>('onboarding', templateId!);
+      if (saved) {
         setTemplate({
           ...defaultTemplate,
-          ...data.data,
-          googleServices: data.data.googleServices || defaultTemplate.googleServices,
-          timeline: data.data.timeline || [],
+          ...saved,
+          googleServices: saved.googleServices || defaultTemplate.googleServices,
+          timeline: saved.timeline || [],
         });
       }
     } catch (err: any) {
@@ -223,33 +215,16 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
     setError(null);
 
     try {
-      const url = isEditing
-        ? `/api/v1/lifecycle/onboarding-templates/${templateId}`
-        : '/api/v1/lifecycle/onboarding-templates';
-
-      const response = await authFetch(url, {
-        method: isEditing ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(
-          missingGroupIds.length > 0
-            ? { ...template, groupIds: template.groupIds.filter((id) => knownGroupIds.has(id)) }
-            : template
-        ),
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(errorText(data.error, 'Failed to save template'));
-      }
-
-      const data = await response.json();
-      if (data.success) {
-        onSave?.(data.data);
-      }
+      const saved = await saveTemplate<any>(
+        'onboarding',
+        missingGroupIds.length > 0
+          ? { ...template, groupIds: template.groupIds.filter((id) => knownGroupIds.has(id)) }
+          : template,
+        isEditing ? templateId : undefined
+      );
+      onSave?.(saved);
     } catch (err: any) {
-      setError(err.message);
+      setError(messageOf(err, 'Failed to save template'));
     } finally {
       setSaving(false);
     }

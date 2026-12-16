@@ -15,6 +15,7 @@ import { userOffboardingService } from '../services/user-offboarding.service.js'
 import { scheduledActionService } from '../services/scheduled-action.service.js';
 import { lifecycleLogService } from '../services/lifecycle-log.service.js';
 import { lifecycleRequestService, RequestStatus, RequestType } from '../services/lifecycle-request.service.js';
+import { LifecycleRequestStateError } from '../lib/lifecycle-request-error.js';
 import { lifecycleTaskService, TaskStatus, AssigneeType } from '../services/lifecycle-task.service.js';
 import { timelineGeneratorService } from '../services/timeline-generator.service.js';
 import { authenticateToken } from '../middleware/auth.js';
@@ -25,6 +26,51 @@ import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
 import { isBeforeToday } from '../lib/date-only.js';
+import {
+  badRequest,
+  created,
+  fail,
+  listReply,
+  noContent,
+  notFound,
+  ok,
+  pageOf,
+  readListQuery,
+  serverError,
+  unauthorized,
+} from '../lib/api-reply.js';
+
+// Templates, template previews and requests answer core's reply shapes
+// (lib/api-reply.ts). Runs, scheduled actions, tasks, logs and the dashboards
+// still answer `{ success, ... }` until they move.
+
+/** The session names no organization: 401, as before. */
+function noOrganization(res: Response): Response {
+  return unauthorized(res, 'Organization ID required.');
+}
+
+/**
+ * A template write that failed: a bad timeline is the caller's (400, its
+ * message names the entry); anything else is a 500 with a fixed message.
+ */
+function templateWriteFailure(res: Response, error: any, logLine: string, message: string): Response {
+  logger.error(logLine, { error: error?.message });
+  if (error instanceof TemplateTimelineError) return fail(res, 400, 'invalid_timeline', error.message);
+  return serverError(res, message);
+}
+
+/**
+ * Approve, reject or cancel that failed. Every failure here was a 400 and
+ * stays one: a request that is missing or in the wrong state says so; any
+ * other failure gets a fixed message.
+ */
+function requestStepFailure(res: Response, error: any, logLine: string, message: string): Response {
+  logger.error(logLine, { error: error?.message });
+  if (error instanceof LifecycleRequestStateError) {
+    return fail(res, 400, error.code, error.message, error.status ? { status: error.status } : undefined);
+  }
+  return fail(res, 400, 'request_step_failed', message);
+}
 
 /** Task counts and progress for one request: one calculation for every dashboard. */
 async function onboardingProgress(organizationId: string, requestId: string) {
@@ -78,9 +124,9 @@ router.use(authenticateToken);
 router.get('/onboarding-templates', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const { isActive, departmentId } = req.query;
 
@@ -89,10 +135,10 @@ router.get('/onboarding-templates', requirePermission('lifecycle:read'), async (
       departmentId: departmentId as string | undefined,
     });
 
-    res.json({ success: true, data: templates });
+    return pageOf(res, templates, q);
   } catch (error: any) {
     logger.error('Error listing onboarding templates', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The onboarding templates could not be read.');
   }
 });
 
@@ -119,15 +165,11 @@ router.get('/onboarding-templates', requirePermission('lifecycle:read'), async (
 router.get('/onboarding-templates/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const template = await userOnboardingService.getTemplate(req.params.id);
-
-    if (!template) {
-      return res.status(404).json({ success: false, error: 'Template not found' });
-    }
-
-    res.json({ success: true, data: template });
+    if (!template) return notFound(res, 'Template not found.');
+    return ok(res, template);
   } catch (error: any) {
     logger.error('Error getting onboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The onboarding template could not be read.');
   }
 });
 
@@ -152,9 +194,7 @@ router.get('/onboarding-templates/:id', requirePermission('lifecycle:read'), asy
 router.post('/onboarding-templates', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const template = await userOnboardingService.createTemplate(
       organizationId,
@@ -162,10 +202,9 @@ router.post('/onboarding-templates', requirePermission('admin:full'), async (req
       req.user?.userId
     );
 
-    res.status(201).json({ success: true, data: template });
+    return created(res, template);
   } catch (error: any) {
-    logger.error('Error creating onboarding template', { error: error.message });
-    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
+    return templateWriteFailure(res, error, 'Error creating onboarding template', 'The onboarding template could not be saved.');
   }
 });
 
@@ -192,15 +231,10 @@ router.post('/onboarding-templates', requirePermission('admin:full'), async (req
 router.put('/onboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const template = await userOnboardingService.updateTemplate(req.params.id, req.body);
-
-    if (!template) {
-      return res.status(404).json({ success: false, error: 'Template not found' });
-    }
-
-    res.json({ success: true, data: template });
+    if (!template) return notFound(res, 'Template not found.');
+    return ok(res, template);
   } catch (error: any) {
-    logger.error('Error updating onboarding template', { error: error.message });
-    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
+    return templateWriteFailure(res, error, 'Error updating onboarding template', 'The onboarding template could not be saved.');
   }
 });
 
@@ -219,7 +253,7 @@ router.put('/onboarding-templates/:id', requirePermission('admin:full'), async (
  *         schema:
  *           type: string
  *     responses:
- *       200:
+ *       204:
  *         description: Template deleted
  *       404:
  *         description: Template not found
@@ -227,15 +261,11 @@ router.put('/onboarding-templates/:id', requirePermission('admin:full'), async (
 router.delete('/onboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const deleted = await userOnboardingService.deleteTemplate(req.params.id);
-
-    if (!deleted) {
-      return res.status(404).json({ success: false, error: 'Template not found' });
-    }
-
-    res.json({ success: true, message: 'Template deleted' });
+    if (!deleted) return notFound(res, 'Template not found.');
+    return noContent(res);
   } catch (error: any) {
     logger.error('Error deleting onboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The onboarding template could not be deleted.');
   }
 });
 
@@ -263,9 +293,9 @@ router.delete('/onboarding-templates/:id', requirePermission('admin:full'), asyn
 router.get('/offboarding-templates', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const { isActive } = req.query;
 
@@ -273,10 +303,10 @@ router.get('/offboarding-templates', requirePermission('lifecycle:read'), async 
       isActive: isActive === 'true' ? true : isActive === 'false' ? false : undefined,
     });
 
-    res.json({ success: true, data: templates });
+    return pageOf(res, templates, q);
   } catch (error: any) {
     logger.error('Error listing offboarding templates', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The offboarding templates could not be read.');
   }
 });
 
@@ -303,15 +333,11 @@ router.get('/offboarding-templates', requirePermission('lifecycle:read'), async 
 router.get('/offboarding-templates/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const template = await userOffboardingService.getTemplate(req.params.id);
-
-    if (!template) {
-      return res.status(404).json({ success: false, error: 'Template not found' });
-    }
-
-    res.json({ success: true, data: template });
+    if (!template) return notFound(res, 'Template not found.');
+    return ok(res, template);
   } catch (error: any) {
     logger.error('Error getting offboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The offboarding template could not be read.');
   }
 });
 
@@ -330,9 +356,7 @@ router.get('/offboarding-templates/:id', requirePermission('lifecycle:read'), as
 router.post('/offboarding-templates', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const template = await userOffboardingService.createTemplate(
       organizationId,
@@ -340,10 +364,9 @@ router.post('/offboarding-templates', requirePermission('admin:full'), async (re
       req.user?.userId
     );
 
-    res.status(201).json({ success: true, data: template });
+    return created(res, template);
   } catch (error: any) {
-    logger.error('Error creating offboarding template', { error: error.message });
-    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
+    return templateWriteFailure(res, error, 'Error creating offboarding template', 'The offboarding template could not be saved.');
   }
 });
 
@@ -370,15 +393,10 @@ router.post('/offboarding-templates', requirePermission('admin:full'), async (re
 router.put('/offboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const template = await userOffboardingService.updateTemplate(req.params.id, req.body);
-
-    if (!template) {
-      return res.status(404).json({ success: false, error: 'Template not found' });
-    }
-
-    res.json({ success: true, data: template });
+    if (!template) return notFound(res, 'Template not found.');
+    return ok(res, template);
   } catch (error: any) {
-    logger.error('Error updating offboarding template', { error: error.message });
-    res.status(error instanceof TemplateTimelineError ? 400 : 500).json({ success: false, error: error.message });
+    return templateWriteFailure(res, error, 'Error updating offboarding template', 'The offboarding template could not be saved.');
   }
 });
 
@@ -397,7 +415,7 @@ router.put('/offboarding-templates/:id', requirePermission('admin:full'), async 
  *         schema:
  *           type: string
  *     responses:
- *       200:
+ *       204:
  *         description: Template deleted
  *       404:
  *         description: Template not found
@@ -405,15 +423,11 @@ router.put('/offboarding-templates/:id', requirePermission('admin:full'), async 
 router.delete('/offboarding-templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const deleted = await userOffboardingService.deleteTemplate(req.params.id);
-
-    if (!deleted) {
-      return res.status(404).json({ success: false, error: 'Template not found' });
-    }
-
-    res.json({ success: true, message: 'Template deleted' });
+    if (!deleted) return notFound(res, 'Template not found.');
+    return noContent(res);
   } catch (error: any) {
     logger.error('Error deleting offboarding template', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The offboarding template could not be deleted.');
   }
 });
 
@@ -1238,11 +1252,11 @@ router.get('/actions/:id/summary', requirePermission('lifecycle:read'), async (r
 router.get('/requests', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
-    const { status, request_type, search, requested_by, manager_id, from_date, to_date, limit, offset } = req.query;
+    const { status, request_type, search, requested_by, manager_id, from_date, to_date } = req.query;
 
     const result = await lifecycleRequestService.listRequests(organizationId, {
       status: status as RequestStatus | RequestStatus[],
@@ -1252,14 +1266,14 @@ router.get('/requests', requirePermission('lifecycle:read'), async (req: Request
       from_date: from_date as string,
       to_date: to_date as string,
       search: search as string,
-      limit: limit ? parseInt(limit as string, 10) : undefined,
-      offset: offset ? parseInt(offset as string, 10) : undefined,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
-    res.json({ success: true, data: result.requests, total: result.total });
+    return listReply(res, result.requests, q);
   } catch (error: any) {
     logger.error('Error listing lifecycle requests', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The requests could not be read.');
   }
 });
 
@@ -1278,16 +1292,13 @@ router.get('/requests', requirePermission('lifecycle:read'), async (req: Request
 router.get('/requests/counts', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const counts = await lifecycleRequestService.getRequestCounts(organizationId);
-
-    res.json({ success: true, data: counts });
+    return ok(res, counts);
   } catch (error: any) {
     logger.error('Error getting request counts', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The request counts could not be read.');
   }
 });
 
@@ -1331,9 +1342,7 @@ router.get('/requests/counts', requirePermission('lifecycle:read'), async (req: 
 router.post('/requests', requirePermission('lifecycle:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const {
       request_type,
@@ -1354,10 +1363,7 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
 
     // Validate required fields
     if (!request_type || !email || !first_name || !last_name) {
-      return res.status(400).json({
-        success: false,
-        error: 'request_type, email, first_name, and last_name are required',
-      });
+      return badRequest(res, 'request_type, email, first_name, and last_name are required.');
     }
 
     const request = await lifecycleRequestService.createRequest({
@@ -1379,10 +1385,10 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
       requested_by: req.user?.userId,
     });
 
-    res.status(201).json({ success: true, data: request });
+    return created(res, request);
   } catch (error: any) {
     logger.error('Error creating lifecycle request', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The request could not be created.');
   }
 });
 
@@ -1409,15 +1415,10 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
 router.get('/requests/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const request = await lifecycleRequestService.getRequest(req.params.id, organizationId);
-
-    if (!request) {
-      return res.status(404).json({ success: false, error: 'Request not found' });
-    }
+    if (!request) return notFound(res, 'Request not found.');
 
     // Get associated tasks
     const { tasks } = await lifecycleTaskService.listTasks(organizationId, {
@@ -1425,10 +1426,10 @@ router.get('/requests/:id', requirePermission('lifecycle:read'), async (req: Req
       limit: 100,
     });
 
-    res.json({ success: true, data: { ...request, tasks } });
+    return ok(res, { ...request, tasks });
   } catch (error: any) {
     logger.error('Error getting lifecycle request', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The request could not be read.');
   }
 });
 
@@ -1455,24 +1456,19 @@ router.get('/requests/:id', requirePermission('lifecycle:read'), async (req: Req
 router.patch('/requests/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const request = await lifecycleRequestService.updateRequest(
       req.params.id,
       organizationId,
       req.body
     );
+    if (!request) return notFound(res, 'Request not found.');
 
-    if (!request) {
-      return res.status(404).json({ success: false, error: 'Request not found' });
-    }
-
-    res.json({ success: true, data: request });
+    return ok(res, request);
   } catch (error: any) {
     logger.error('Error updating lifecycle request', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The request could not be updated.');
   }
 });
 
@@ -1501,19 +1497,14 @@ router.patch('/requests/:id', requirePermission('admin:full'), async (req: Reque
 router.post('/requests/:id/approve', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const request = await lifecycleRequestService.approveRequest(
       req.params.id,
       organizationId,
       req.user?.userId!
     );
-
-    if (!request) {
-      return res.status(404).json({ success: false, error: 'Request not found' });
-    }
+    if (!request) return notFound(res, 'Request not found.');
 
     // Generate tasks from template timeline
     await timelineGeneratorService.generateFromRequest(request);
@@ -1521,10 +1512,9 @@ router.post('/requests/:id/approve', requirePermission('admin:full'), async (req
     // Refresh request to get updated task counts
     const updatedRequest = await lifecycleRequestService.getRequest(req.params.id, organizationId);
 
-    res.json({ success: true, data: updatedRequest, message: 'Request approved and tasks generated' });
+    return ok(res, updatedRequest);
   } catch (error: any) {
-    logger.error('Error approving lifecycle request', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return requestStepFailure(res, error, 'Error approving lifecycle request', 'The request could not be approved.');
   }
 });
 
@@ -1561,9 +1551,7 @@ router.post('/requests/:id/approve', requirePermission('admin:full'), async (req
 router.post('/requests/:id/reject', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const { reason } = req.body;
 
@@ -1573,15 +1561,11 @@ router.post('/requests/:id/reject', requirePermission('admin:full'), async (req:
       req.user?.userId!,
       reason
     );
+    if (!request) return notFound(res, 'Request not found.');
 
-    if (!request) {
-      return res.status(404).json({ success: false, error: 'Request not found' });
-    }
-
-    res.json({ success: true, data: request, message: 'Request rejected' });
+    return ok(res, request);
   } catch (error: any) {
-    logger.error('Error rejecting lifecycle request', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return requestStepFailure(res, error, 'Error rejecting lifecycle request', 'The request could not be rejected.');
   }
 });
 
@@ -1610,24 +1594,18 @@ router.post('/requests/:id/reject', requirePermission('admin:full'), async (req:
 router.delete('/requests/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const request = await lifecycleRequestService.cancelRequest(
       req.params.id,
       organizationId,
       req.user?.userId!
     );
+    if (!request) return notFound(res, 'Request not found.');
 
-    if (!request) {
-      return res.status(404).json({ success: false, error: 'Request not found' });
-    }
-
-    res.json({ success: true, data: request, message: 'Request cancelled' });
+    return ok(res, request);
   } catch (error: any) {
-    logger.error('Error cancelling lifecycle request', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return requestStepFailure(res, error, 'Error cancelling lifecycle request', 'The request could not be cancelled.');
   }
 });
 
@@ -2477,14 +2455,10 @@ router.get('/dashboard', requirePermission('lifecycle:read'), async (req: Reques
 router.get('/templates/:id/preview-tasks', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const { start_date } = req.query;
-    if (!start_date) {
-      return res.status(400).json({ success: false, error: 'start_date is required' });
-    }
+    if (!start_date) return badRequest(res, 'start_date is required.');
 
     const preview = await timelineGeneratorService.previewTasks(
       req.params.id,
@@ -2492,10 +2466,10 @@ router.get('/templates/:id/preview-tasks', requirePermission('lifecycle:read'), 
       start_date as string
     );
 
-    res.json({ success: true, data: preview });
+    return ok(res, preview);
   } catch (error: any) {
     logger.error('Error previewing tasks', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The task preview could not be built.');
   }
 });
 
