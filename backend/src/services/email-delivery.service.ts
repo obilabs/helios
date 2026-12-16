@@ -29,6 +29,7 @@ import {
   type SendEmailResult,
 } from '@obilabs/email';
 import { z } from 'zod';
+import type { EmailSettings as CoreEmailSettings } from '@obilabs/core';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { emailEnvelopeKeys } from '../lib/email-envelope-key.js';
@@ -247,6 +248,49 @@ async function loadRow(organizationId: string): Promise<EmailSettingsRow | null>
     return again.rows[0] ?? null;
   }
   return null;
+}
+
+/** The core columns of email_settings (core emailSettings: the config is never returned). */
+const CORE_EMAIL_COLUMNS = `provider, config_envelope IS NOT NULL AS has_config, from_address, from_name, reply_to,
+            last_test_at, last_test_outcome, last_test_error,
+            last_send_at, last_send_outcome, last_send_error,
+            queue_paused_at, queue_paused_by, queue_rate_per_minute, updated_at, updated_by`;
+
+function isoOrNull(value: unknown): string | null {
+  return value === null || value === undefined ? null : new Date(value as string | Date).toISOString();
+}
+
+/**
+ * The organization's email settings in core's emailSettings shape (core
+ * settings.email.get), or null before the first save.
+ */
+export async function getEmailSettingsCore(organizationId: string): Promise<CoreEmailSettings | null> {
+  // loadRow also imports SMTP_* settings on a fresh install.
+  if (!(await loadRow(organizationId))) return null;
+  const result = await db.query(
+    `SELECT ${CORE_EMAIL_COLUMNS} FROM email_settings WHERE organization_id = $1`,
+    [organizationId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    provider: row.provider,
+    has_config: Boolean(row.has_config),
+    from_address: row.from_address,
+    from_name: row.from_name ?? null,
+    reply_to: row.reply_to ?? null,
+    last_test_at: isoOrNull(row.last_test_at),
+    last_test_outcome: row.last_test_outcome ?? null,
+    last_test_error: row.last_test_error ?? null,
+    last_send_at: isoOrNull(row.last_send_at),
+    last_send_outcome: row.last_send_outcome ?? null,
+    last_send_error: row.last_send_error ?? null,
+    queue_paused_at: isoOrNull(row.queue_paused_at),
+    queue_paused_by: row.queue_paused_by ?? null,
+    queue_rate_per_minute: Number(row.queue_rate_per_minute),
+    updated_at: new Date(row.updated_at).toISOString(),
+    updated_by: row.updated_by ?? null,
+  };
 }
 
 function decryptRow(row: EmailSettingsRow): Record<string, unknown> | null {

@@ -18,6 +18,7 @@ import { useToast } from '../contexts/ToastContext';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { peopleListPath } from '../config/apiPaths';
 import { formatDateOnly } from '../utils/dateOnly';
+import { listNames } from '../lib/directoryLists';
 
 type RequestType = 'onboard' | 'offboard' | 'transfer';
 type RequestStatus = 'pending' | 'approved' | 'rejected' | 'in_progress' | 'completed' | 'cancelled';
@@ -586,13 +587,13 @@ const NewRequestModal = ({
     // Fetch departments, managers, and templates
     const fetchData = async () => {
       try {
-        const [deptRes, mgrRes, tplRes] = await Promise.all([
-          authFetchJson<{ success: boolean; data: Array<{ id: string; name: string }> }>('/api/v1/organization/departments'),
+        const [departmentNames, mgrRes, tplRes] = await Promise.all([
+          listNames('departments'),
           authFetchJson<{ success: boolean; data: Array<{ id: string; firstName: string; lastName: string }> }>(peopleListPath()),
           authFetchJson<{ success: boolean; data: Array<{ id: string; name: string }> }>('/api/v1/lifecycle/onboarding-templates?isActive=true'),
         ]);
 
-        if (deptRes.success) setDepartments(deptRes.data);
+        setDepartments(departmentNames);
         if (mgrRes.success) setManagers(mgrRes.data.map((m) => ({ id: m.id, first_name: m.firstName, last_name: m.lastName })));
         if (tplRes.success) setTemplates(tplRes.data);
       } catch (error) {

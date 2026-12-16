@@ -19,6 +19,7 @@ import { restoreNotice } from '../lib/restoreNotice';
 import { errorText } from '../lib/errorText';
 import { usePermissions } from '../contexts/PermissionsContext';
 import { BUILT_IN_ROLES, highestRole } from '../lib/userRoles';
+import { loadDepartments } from '../lib/directoryLists';
 
 interface User {
   id: string;
@@ -357,11 +358,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
     // Fetch available departments
     try {
-      const deptResponse = await authFetch(`/api/v1/organization/departments`);
-      if (deptResponse.ok) {
-        const deptData = await deptResponse.json();
-        setAvailableDepartments(Array.isArray(deptData?.data) ? deptData.data : []);
-      }
+      setAvailableDepartments(await loadDepartments());
     } catch (error) {
       console.error('Error fetching departments:', error);
     }

@@ -153,6 +153,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `/api/...` without `v1` must add it. The Microsoft Graph proxy still takes a
   signed-in session only and refuses an API key, now with 403; whether keys
   may use it is a later decision.
+- **Departments, locations, cost centers, job titles, the audit log, feature
+  flags and email settings answer in the `@obilabs/core` shapes.** A reply is
+  `{ "data": ... }`, a list adds `next_cursor` and takes `limit` (1 to 500,
+  100 by default) and `cursor` in place of `offset`, and an error is
+  `{ "error": { "code", "message" } }`. Items carry core's snake_case fields;
+  Helios's own figures (people counts, a department's Google org unit, a
+  location's kind and city) moved to `GET .../details` on each list. A delete
+  answers 204 with no body, as does marking an audit entry reviewed.
+  `GET /api/v1/organization/feature-flags` lists features (`feature_key`,
+  `is_enabled`, ...) instead of a key-to-on/off map. `GET /api/v1/settings/email`
+  answers 404 until email is set up; the form's provider fields are at
+  `GET /api/v1/settings/email/config`. Scripts that read these routes need
+  updating; paths, methods and request bodies are unchanged.
 - **The audit log moves onto `@obilabs/core`.** Every audit row is a row of
   core's append-only, hash-chained `audit_logs`, written through one database
   function (`helios_audit_write`). `activity_logs`, `security_audit_logs`, the

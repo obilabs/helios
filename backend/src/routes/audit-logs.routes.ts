@@ -10,6 +10,7 @@ import { auditLogFilterSql, auditLogFilterError } from '../lib/audit-log-filters
 import { securityAudit } from '../services/security-audit.service.js';
 import { auditRequestId } from '../lib/audited-change.js';
 import { auditActorOf } from '../lib/audit-actor.js';
+import { badRequest, created, forbidden, listReply, noContent, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 
 /** The most rows one export holds; narrow the filters for more (the answer says so in X-Export-Truncated). */
 const EXPORT_LIMIT = 50_000;
@@ -60,7 +61,7 @@ router.use(authenticateToken);
 
 /**
  * @openapi
- * /api/v1/organization/audit-logs:
+ * /organization/audit-logs:
  *   get:
  *     summary: List audit logs
  *     description: Get audit logs for the organization with filtering options including actor attribution.
@@ -127,24 +128,26 @@ router.use(authenticateToken);
  *         name: limit
  *         schema:
  *           type: integer
+ *           minimum: 1
+ *           maximum: 500
  *           default: 100
- *         description: Maximum number of results
+ *         description: Entries per page
  *       - in: query
- *         name: offset
+ *         name: cursor
  *         schema:
- *           type: integer
- *           default: 0
- *         description: Number of results to skip
+ *           type: string
+ *         description: The next_cursor of the previous page
  *     responses:
  *       200:
- *         description: Audit logs with actor attribution
+ *         description: Core audit_logs.list, newest first
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
  *                 data:
  *                   type: array
  *                   items:
@@ -159,29 +162,29 @@ router.use(authenticateToken);
 router.get('/', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? '100'), 10) || 100, 1), 1000);
-    const offset = Math.max(parseInt(String(req.query.offset ?? '0'), 10) || 0, 0);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const filterError = auditLogFilterError(req.query);
-    if (filterError) return res.status(400).json({ success: false, error: filterError });
+    if (filterError) return badRequest(res, filterError);
 
     const params: unknown[] = [organizationId];
     let query = `SELECT ${AUDIT_ENTRY_COLUMNS} FROM helios_audit_entries al WHERE al.organization_id = $1`;
     query += auditLogFilterSql(req.query, params);
     query += ` ORDER BY al.chain_seq DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(limit, offset);
+    params.push(q.limit + 1, q.offset);
 
     const result = await db.query(query, params);
-    res.json({ success: true, data: result.rows.map(auditEntry) });
+    return listReply(res, result.rows.map(auditEntry), q);
   } catch (error: any) {
     logger.error('Failed to fetch audit logs', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to fetch audit logs' });
+    return serverError(res, 'Failed to fetch audit logs');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/audit-logs/export:
+ * /organization/audit-logs/export:
  *   get:
  *     summary: Export audit logs
  *     description: Export audit logs to CSV format with actor attribution fields.
@@ -243,7 +246,7 @@ router.get('/export', requirePermission('audit:read'), async (req: Request, res:
   try {
     const organizationId = req.user?.organizationId;
     const filterError = auditLogFilterError(req.query);
-    if (filterError) return res.status(400).json({ success: false, error: filterError });
+    if (filterError) return badRequest(res, filterError);
 
     const params: unknown[] = [organizationId];
     let query = `SELECT al.created_at, al.actor_type, al.actor_name, al.actor_email, al.provider_name,
@@ -311,13 +314,13 @@ router.get('/export', requirePermission('audit:read'), async (req: Request, res:
     res.send([headers.join(','), ...rows].join('\n'));
   } catch (error: any) {
     logger.error('Failed to export audit logs', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to export audit logs' });
+    return serverError(res, 'Failed to export audit logs');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/audit-logs/console:
+ * /organization/audit-logs/console:
  *   post:
  *     summary: Log a console command
  *     description: Record a Developer Console command execution to the audit log.
@@ -361,8 +364,6 @@ router.get('/export', requirePermission('audit:read'), async (req: Request, res:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -381,7 +382,7 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
     const { durationMs, resultStatus, resultCount } = req.body;
 
     if (!req.body.command || typeof req.body.command !== 'string') {
-      return res.status(400).json({ success: false, error: 'Command is required' });
+      return badRequest(res, 'Command is required');
     }
 
     // A command can carry a password (`--password=...`); keep only the redacted text.
@@ -429,19 +430,16 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
       resultStatus
     });
 
-    res.status(201).json({
-      success: true,
-      data: { id }
-    });
+    return created(res, { id });
   } catch (error: any) {
     logger.error('Failed to log console command', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to log console command' });
+    return serverError(res, 'Failed to log console command');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/audit-logs/integrity:
+ * /organization/audit-logs/integrity:
  *   get:
  *     summary: Verify the audit chain
  *     description: >
@@ -469,16 +467,16 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
 router.get('/integrity', requirePermission('audit:read'), async (_req: Request, res: Response): Promise<void> => {
   try {
     const verification = await verifyAuditChain();
-    res.json({ success: true, data: verification });
+    ok(res, verification);
   } catch (error: any) {
     logger.error('Audit chain verification failed', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to verify the audit chain' });
+    serverError(res, 'Failed to verify the audit chain');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/audit-logs/reviews:
+ * /organization/audit-logs/reviews:
  *   get:
  *     summary: Review state of audit entries
  *     description: >
@@ -508,16 +506,16 @@ router.get('/reviews', requirePermission('audit:read'), async (req: Request, res
         LIMIT 1000`,
       [req.user?.organizationId, ids],
     );
-    res.json({ success: true, data: result.rows });
+    return ok(res, result.rows);
   } catch (error: any) {
     logger.error('Failed to fetch audit reviews', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to fetch audit reviews' });
+    return serverError(res, 'Failed to fetch audit reviews');
   }
 });
 
 /**
  * @openapi
- * /api/v1/organization/audit-logs/{id}/review:
+ * /organization/audit-logs/{id}/review:
  *   patch:
  *     summary: Flag an audit entry, mark it reviewed, or undo either
  *     description: >
@@ -542,7 +540,7 @@ router.get('/reviews', requirePermission('audit:read'), async (req: Request, res
  *               reviewed: { type: boolean }
  *               note: { type: string, maxLength: 2000 }
  *     responses:
- *       200:
+ *       204:
  *         description: Review state written
  *       400:
  *         description: Invalid body
@@ -556,13 +554,13 @@ router.get('/reviews', requirePermission('audit:read'), async (req: Request, res
 router.patch('/:id/review', requirePermission(['audit:read', 'security:write']), async (req: Request, res: Response) => {
   const { flagged, reviewed, note } = req.body ?? {};
   if (!UUID_RE.test(req.params.id)) {
-    return res.status(404).json({ success: false, error: 'Audit entry not found' });
+    return notFound(res, 'Audit entry not found');
   }
   if ((flagged !== undefined && typeof flagged !== 'boolean') ||
       (reviewed !== undefined && typeof reviewed !== 'boolean') ||
       (note !== undefined && note !== null && (typeof note !== 'string' || note.length > 2000)) ||
       (flagged === undefined && reviewed === undefined && (note === undefined || note === null))) {
-    return res.status(400).json({ success: false, error: 'Give flagged, reviewed (true or false) or a note of up to 2000 characters' });
+    return badRequest(res, 'Give flagged, reviewed (true or false) or a note of up to 2000 characters');
   }
   try {
     const actor = auditActorOf(req);
@@ -583,14 +581,12 @@ router.patch('/:id/review', requirePermission(['audit:read', 'security:write']),
         requestId: auditRequestId(req),
       },
     });
-    if (result === 'not_found') return res.status(404).json({ success: false, error: 'Audit entry not found' });
-    if (result === 'own') {
-      return res.status(403).json({ success: false, error: 'An entry about you is reviewed by someone else' });
-    }
-    return res.json({ success: true });
+    if (result === 'not_found') return notFound(res, 'Audit entry not found');
+    if (result === 'own') return forbidden(res, 'An entry about you is reviewed by someone else');
+    return noContent(res);
   } catch (error: any) {
     logger.error('Failed to write audit review', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Not changed: the review could not be recorded' });
+    return serverError(res, 'Not changed: the review could not be recorded');
   }
 });
 

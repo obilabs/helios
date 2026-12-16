@@ -4,6 +4,7 @@ import { authFetch } from '../config/api';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT } from '../lib/userRoles';
 import './QuickAddUserSlideOut.css';
 import { errorText } from '../lib/errorText';
+import { loadDepartments, loadJobTitles } from '../lib/directoryLists';
 
 interface QuickAddUserSlideOutProps {
     organizationId?: string;
@@ -95,8 +96,8 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
     const fetchDropdownData = async () => {
         // Fetch all dropdown data in parallel
         const [deptRes, jtRes, mgrRes, licRes, statsRes, orgRes] = await Promise.allSettled([
-            authFetch('/api/v1/organization/departments'),
-            authFetch('/api/v1/organization/job-titles'),
+            loadDepartments(),
+            loadJobTitles(),
             // Managers are people in the organization: staff or local. Asking for every type
             // offered guests and contacts, several with no name, as possible managers.
             authFetch('/api/v1/organization/users?status=active&userType=staff&purpose=person&limit=100'),
@@ -106,16 +107,10 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         ]);
 
         // Process departments
-        if (deptRes.status === 'fulfilled' && deptRes.value.ok) {
-            const data = await deptRes.value.json();
-            if (data.success) setDepartments(data.data || []);
-        }
+        if (deptRes.status === 'fulfilled') setDepartments(deptRes.value);
 
         // Process job titles
-        if (jtRes.status === 'fulfilled' && jtRes.value.ok) {
-            const data = await jtRes.value.json();
-            if (data.success) setJobTitles(data.data || []);
-        }
+        if (jtRes.status === 'fulfilled') setJobTitles(jtRes.value);
 
         // Process managers
         if (mgrRes.status === 'fulfilled' && mgrRes.value.ok) {

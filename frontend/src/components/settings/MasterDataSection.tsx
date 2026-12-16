@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Building, MapPin, DollarSign, AlertTriangle, ChevronRight, ChevronDown, Plus, Edit2, Trash2, Users, RefreshCw, X } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { api, authFetch, messageOf } from '../../config/api';
+import { loadCostCenters, loadDepartments, loadLocations } from '../../lib/directoryLists';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './MasterDataSection.css';
 import { useToast } from '../../contexts/ToastContext';
-import { errorText } from '../../lib/errorText';
 
 interface MasterDataSectionProps {
   organizationId: string;
@@ -53,13 +53,10 @@ interface Location {
 
 interface CostCenter {
   id: string;
-  code: string;
+  code: string | null;
   name: string;
   description: string | null;
-  departmentId: string | null;
-  budgetAmount: number | null;
-  budgetCurrency: string;
-  fiscalYear: number | null;
+  departmentId?: string | null;
   isActive: boolean;
   userCount: number;
   createdAt: string;
@@ -184,48 +181,32 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     }
   };
 
+  // Each list is core's item joined with Helios's figures (lib/directoryLists).
   const fetchDepartments = async () => {
-    const response = await authFetch('/api/v1/organization/departments');
-    const data = await response.json();
-    if (data.success) {
-      // Normalize data to handle both camelCase and snake_case from API
-      const normalized: Department[] = data.data.map((d: any) => ({
-        ...d,
-        parent_id: d.parentDepartmentId || d.parent_id,
-        user_count: d.userCount || d.user_count || 0
-      }));
-      setFlatDepartments(normalized);
-      setDepartments(buildTree<Department>(normalized, 'parent_id'));
-    }
+    const rows = await loadDepartments();
+    const normalized: Department[] = rows.map((d) => ({
+      ...d,
+      parent_id: d.parentDepartmentId,
+      user_count: d.userCount
+    }));
+    setFlatDepartments(normalized);
+    setDepartments(buildTree<Department>(normalized, 'parent_id'));
   };
 
   const fetchLocations = async () => {
-    const response = await authFetch('/api/v1/organization/locations');
-    const data = await response.json();
-    if (data.success) {
-      // Normalize data
-      const normalized: Location[] = data.data.map((l: any) => ({
-        ...l,
-        parent_id: l.parentId || l.parent_id,
-        user_count: l.userCount || l.user_count || 0
-      }));
-      setFlatLocations(normalized);
-      setLocations(buildTree<Location>(normalized, 'parent_id'));
-    }
+    const rows = await loadLocations();
+    const normalized: Location[] = rows.map((l) => ({
+      ...l,
+      parent_id: l.parentId,
+      user_count: l.userCount
+    }));
+    setFlatLocations(normalized);
+    setLocations(buildTree<Location>(normalized, 'parent_id'));
   };
 
   const fetchCostCenters = async () => {
-    const response = await authFetch('/api/v1/organization/cost-centers');
-    const data = await response.json();
-    if (data.success) {
-      // Normalize data
-      const normalized = data.data.map((c: any) => ({
-        ...c,
-        is_active: c.isActive ?? c.is_active ?? true,
-        user_count: c.userCount || c.user_count || 0
-      }));
-      setCostCenters(normalized);
-    }
+    const rows = await loadCostCenters();
+    setCostCenters(rows.map((c) => ({ ...c, is_active: c.isActive, user_count: c.userCount })));
   };
 
   const fetchQualityIssues = async () => {
@@ -343,21 +324,11 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     };
 
     try {
-      const response = await authFetch(
-        `/api/v1/organization/${endpoints[itemToDelete.type]}/${itemToDelete.id}`,
-        {
-          method: 'DELETE'
-        }
-      );
-      const data = await response.json();
-      if (data.success) {
-        fetchData();
-      } else {
-        showError(errorText(data.error, 'Failed to delete'));
-      }
+      await api(`/api/v1/organization/${endpoints[itemToDelete.type]}/${itemToDelete.id}`, { method: 'DELETE' });
+      fetchData();
     } catch (error) {
       console.error('Delete failed:', error);
-      showError('Failed to delete item');
+      showError(messageOf(error, 'Failed to delete item'));
     }
     setItemToDelete(null);
   };
@@ -446,29 +417,20 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
       : `/api/v1/organization/departments`;
 
     try {
-      const response = await authFetch(url, {
+      await api(url, {
         method: isEdit ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          name: departmentForm.name.trim(),
-          description: departmentForm.description.trim() || null,
-          parentDepartmentId: departmentForm.parentDepartmentId || null,
-          orgUnitPath: departmentForm.orgUnitPath.trim() || null,
-          autoSyncToOu: departmentForm.autoSyncToOu
-        })
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        closeModal();
-        fetchData();
-      } else {
-        setModalError(errorText(data.error, 'Failed to save department'));
+        json: {
+        name: departmentForm.name.trim(),
+        description: departmentForm.description.trim() || null,
+        parentDepartmentId: departmentForm.parentDepartmentId || null,
+        orgUnitPath: departmentForm.orgUnitPath.trim() || null,
+        autoSyncToOu: departmentForm.autoSyncToOu
       }
-    } catch (error: any) {
-      setModalError(error.message || 'Failed to save department');
+      });
+      closeModal();
+      fetchData();
+    } catch (error) {
+      setModalError(messageOf(error, 'Failed to save department'));
     } finally {
       setIsSaving(false);
     }
@@ -486,35 +448,26 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
       : `/api/v1/organization/locations`;
 
     try {
-      const response = await authFetch(url, {
+      await api(url, {
         method: isEdit ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          name: locationForm.name.trim(),
-          code: locationForm.code.trim() || null,
-          type: locationForm.type,
-          description: locationForm.description.trim() || null,
-          parentId: locationForm.parentId || null,
-          addressLine1: locationForm.addressLine1.trim() || null,
-          city: locationForm.city.trim() || null,
-          stateProvince: locationForm.stateProvince.trim() || null,
-          postalCode: locationForm.postalCode.trim() || null,
-          country: locationForm.country.trim() || null,
-          timezone: locationForm.timezone.trim() || null
-        })
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        closeModal();
-        fetchData();
-      } else {
-        setModalError(errorText(data.error, 'Failed to save location'));
+        json: {
+        name: locationForm.name.trim(),
+        code: locationForm.code.trim() || null,
+        type: locationForm.type,
+        description: locationForm.description.trim() || null,
+        parentId: locationForm.parentId || null,
+        addressLine1: locationForm.addressLine1.trim() || null,
+        city: locationForm.city.trim() || null,
+        stateProvince: locationForm.stateProvince.trim() || null,
+        postalCode: locationForm.postalCode.trim() || null,
+        country: locationForm.country.trim() || null,
+        timezone: locationForm.timezone.trim() || null
       }
-    } catch (error: any) {
-      setModalError(error.message || 'Failed to save location');
+      });
+      closeModal();
+      fetchData();
+    } catch (error) {
+      setModalError(messageOf(error, 'Failed to save location'));
     } finally {
       setIsSaving(false);
     }
@@ -532,29 +485,20 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
       : `/api/v1/organization/cost-centers`;
 
     try {
-      const response = await authFetch(url, {
+      await api(url, {
         method: isEdit ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          code: costCenterForm.code.trim(),
-          name: costCenterForm.name.trim(),
-          description: costCenterForm.description.trim() || null,
-          departmentId: costCenterForm.departmentId || null,
-          isActive: costCenterForm.isActive
-        })
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        closeModal();
-        fetchData();
-      } else {
-        setModalError(errorText(data.error, 'Failed to save cost center'));
+        json: {
+        code: costCenterForm.code.trim(),
+        name: costCenterForm.name.trim(),
+        description: costCenterForm.description.trim() || null,
+        departmentId: costCenterForm.departmentId || null,
+        isActive: costCenterForm.isActive
       }
-    } catch (error: any) {
-      setModalError(error.message || 'Failed to save cost center');
+      });
+      closeModal();
+      fetchData();
+    } catch (error) {
+      setModalError(messageOf(error, 'Failed to save cost center'));
     } finally {
       setIsSaving(false);
     }

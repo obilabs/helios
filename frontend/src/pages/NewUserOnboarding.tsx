@@ -35,6 +35,7 @@ import {
   type WelcomeEmailOutcome,
 } from '../lib/welcomeEmailNotice';
 import { errorText } from '../lib/errorText';
+import { loadDepartments } from '../lib/directoryLists';
 
 interface OnboardingTemplate {
   id: string;
@@ -156,7 +157,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
     try {
       const [templatesRes, departmentsRes, groupsRes, managersRes] = await Promise.all([
         authFetch('/api/v1/lifecycle/onboarding-templates'),
-        authFetch('/api/v1/organization/departments'),
+        loadDepartments(),
         authFetch(GROUPS_LIST_PATH),
         // Anyone active can be a manager; Helios has no separate manager role.
         authFetch(peopleListPath()),
@@ -175,10 +176,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         }
       }
 
-      if (departmentsRes.ok) {
-        const data = await departmentsRes.json();
-        setDepartments(data.data || []);
-      }
+      setDepartments(departmentsRes);
 
       if (groupsRes.ok) {
         const data = await groupsRes.json();

@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { ReactNode, ReactElement } from 'react';
-import { authFetch, apiPath } from '../config/api';
+import type { Feature } from '@obilabs/core';
+import { ApiError, apiAll } from '../config/api';
 
 /**
  * Feature flags map - key is the feature_key, value is enabled status
@@ -50,31 +51,25 @@ export function isFlagOn(flags: FeatureFlags, featureKey: string): boolean {
   return featureKey.startsWith('core.') || flags[featureKey] === true;
 }
 
+/** The map from core's feature list (features.list: feature_key, is_enabled, ...). */
+export function flagsFromFeatures(features: readonly Pick<Feature, 'feature_key' | 'is_enabled'>[]): FeatureFlags {
+  const flags: FeatureFlags = {};
+  for (const f of features) flags[f.feature_key] = f.is_enabled === true;
+  return flags;
+}
+
 /**
  * Fetch feature flags from the API
  * Returns empty flags if not authenticated (401) - this is expected on initial load
  */
-async function fetchFeatureFlags(): Promise<FeatureFlags> {
+export async function fetchFeatureFlags(): Promise<FeatureFlags> {
   try {
-    const response = await authFetch(apiPath('/organization/feature-flags'));
-
-    // 401 is expected when not logged in - return empty flags silently
-    if (response.status === 401 || response.status === 403) {
-      return {};
-    }
-
-    if (!response.ok) {
-      console.warn(`Feature flags fetch failed: ${response.status}`);
-      return {};
-    }
-
-    const data = await response.json();
-    if (data.success && data.data) {
-      return data.data;
-    }
-
-    return {};
+    return flagsFromFeatures(await apiAll<Feature>('/api/v1/organization/feature-flags?limit=500'));
   } catch (err) {
+    // 401 is expected when not logged in - return empty flags silently
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      return {};
+    }
     // Network errors or other issues - return empty flags
     console.warn('Feature flags fetch error:', err);
     return {};

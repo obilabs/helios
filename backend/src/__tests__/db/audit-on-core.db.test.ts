@@ -195,7 +195,7 @@ run('Audit log on core (real database)', () => {
     expect(refused.status).toBe(403);
 
     const done = await request(routes).patch(`/r/${id}/review`).set(as(ids.owner)).send({ reviewed: true, note: 'expected' });
-    expect(done.status).toBe(200);
+    expect(done.status).toBe(204);
     const review = (await db.query('SELECT * FROM helios_audit_review_state WHERE audit_log_id = $1', [id])).rows[0];
     expect(review).toMatchObject({ flagged: true, reviewed_by: ids.owner, note: 'expected', recorded_by: ids.owner });
     expect(review.reviewed_at).not.toBeNull();
@@ -238,10 +238,10 @@ run('Audit log on core (real database)', () => {
     }))!;
     expect((await request(routes).patch(`/r/${mine}/review`).set(as(ids.auditor)).send({ flagged: false })).status).toBe(403);
 
-    expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.auditor)).send({ reviewed: true, note: 'ok' })).status).toBe(200);
+    expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.auditor)).send({ reviewed: true, note: 'ok' })).status).toBe(204);
     // The owner cannot clear it either; the auditor can, and the earlier review stays.
     expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.owner)).send({ reviewed: false })).status).toBe(403);
-    expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.auditor)).send({ reviewed: false })).status).toBe(200);
+    expect((await request(routes).patch(`/r/${id}/review`).set(as(ids.auditor)).send({ reviewed: false })).status).toBe(204);
 
     const history = (await db.query(
       'SELECT flagged, reviewed_by, recorded_by FROM helios_audit_reviews WHERE audit_log_id = $1 ORDER BY seq', [id],
@@ -301,7 +301,7 @@ run('Audit log on core (real database)', () => {
     await db.query('SELECT helios_delete_person($1, $2, $3)', [ids.gone, ids.owner, 'left']);
     await db.query('SELECT helios_erase_person($1, $2)', [ids.gone, ids.owner]);
 
-    const list = await request(routes).get('/r?limit=1000').set(as(ids.owner));
+    const list = await request(routes).get('/r?limit=500').set(as(ids.owner));
     expect(list.status).toBe(200);
     const text = JSON.stringify(list.body).toLowerCase();
     expect(text).not.toContain(address.toLowerCase());

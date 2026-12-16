@@ -1,8 +1,9 @@
 /**
  * Settings > Email: the organization's outgoing email provider.
  *
- *   GET  /settings/email           current settings, credentials removed
- *   PUT  /settings/email           save provider, provider settings and sender
+ *   GET  /settings/email           core settings.email.get (404 before the first save)
+ *   PUT  /settings/email           core settings.email.update: save provider, provider settings and sender
+ *   GET  /settings/email/config    the provider settings without credentials, for the form
  *   POST /settings/email/test      send a test email to the signed-in admin
  *   GET  /settings/email/attempts  recent send attempts (the send log)
  *   GET  /settings/email/queue     outgoing queue: switch, limit, counts, unsent emails
@@ -19,6 +20,7 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import {
+  getEmailSettingsCore,
   getEmailSettingsView,
   getStoredConfig,
   listRecentAttempts,
@@ -35,8 +37,7 @@ import {
 } from '../services/email-queue.service.js';
 import { MAX_RATE_PER_MINUTE, MIN_RATE_PER_MINUTE } from '../lib/email-queue-policy.js';
 import { securityAudit } from '../services/security-audit.service.js';
-import { successResponse, errorResponse, validationErrorResponse } from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { badRequest, fail, notFound, ok, serverError } from '../lib/api-reply.js';
 import { logger } from '../utils/logger.js';
 
 const router = Router();
@@ -62,12 +63,18 @@ export function resetTestSendLimitForTests(): void {
   testSends.clear();
 }
 
+/** A sender error code ('email-not-configured') as an error-shape code ('email_not_configured'). */
+function snakeCode(code: string): string {
+  const snake = code.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return /^[a-z][a-z0-9_]*$/.test(snake) ? snake : 'send_failed';
+}
+
 /**
  * @openapi
  * /settings/email:
  *   get:
  *     summary: Get the outgoing email settings
- *     description: Provider, sender and last results. Credentials are never returned; `secretFields` says which are saved. Admin only.
+ *     description: Core settings.email.get. Provider, sender, last results and the queue controls; the provider config is never returned (`has_config` says whether one is saved). 404 before the first save.
  *     tags: [Settings]
  *     security: [{ SessionCookie: [] }]
  *     responses:
@@ -79,12 +86,50 @@ router.get('/', requirePermission('settings:read'), async (req: Request, res: Re
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
-    return successResponse(res, await getEmailSettingsView(organizationId));
+    const settings = await getEmailSettingsCore(organizationId);
+    if (!settings) return notFound(res, 'Email is not set up yet.');
+    return ok(res, settings);
   } catch (error: any) {
     logger.error('Failed to load email settings', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load email settings');
+    return serverError(res, 'Failed to load email settings');
+  }
+});
+
+/**
+ * @openapi
+ * /settings/email/config:
+ *   get:
+ *     summary: The provider settings for the form
+ *     description: |
+ *       `{ provider, configured, config_unreadable, config, secret_fields }`:
+ *       the provider fields that are not credentials, and which credentials
+ *       are saved. Credentials are never returned.
+ *     tags: [Settings]
+ *     security: [{ SessionCookie: [] }]
+ *     responses:
+ *       200: { description: Provider settings without credentials }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ */
+router.get('/config', requirePermission('settings:read'), async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return badRequest(res, 'No organization context');
+    }
+    const view = await getEmailSettingsView(organizationId);
+    return ok(res, {
+      provider: view.provider,
+      configured: view.configured,
+      config_unreadable: view.configUnreadable,
+      config: view.config,
+      secret_fields: view.secretFields,
+    });
+  } catch (error: any) {
+    logger.error('Failed to load email settings', { error: error?.message });
+    return serverError(res, 'Failed to load email settings');
   }
 });
 
@@ -100,7 +145,7 @@ router.get('/', requirePermission('settings:read'), async (req: Request, res: Re
  *     tags: [Settings]
  *     security: [{ SessionCookie: [] }]
  *     responses:
- *       200: { description: Saved settings without credentials }
+ *       200: { description: "Core settings.email.update: the saved settings" }
  *       400: { $ref: '#/components/responses/ValidationError' }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
@@ -109,12 +154,12 @@ router.put('/', requirePermission('admin:full'), async (req: Request, res: Respo
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
     const stored = await getStoredConfig(organizationId);
     const validated = validateEmailSettingsInput(req.body, stored);
     if (validated.ok === false) {
-      return validationErrorResponse(res, validated.errors);
+      return badRequest(res, 'Validation failed', validated.errors);
     }
     await saveEmailSettings(organizationId, validated.value);
     logger.info('Email settings saved', {
@@ -122,10 +167,12 @@ router.put('/', requirePermission('admin:full'), async (req: Request, res: Respo
       userId: req.user?.userId,
       provider: validated.value.provider,
     });
-    return successResponse(res, await getEmailSettingsView(organizationId));
+    const settings = await getEmailSettingsCore(organizationId);
+    if (!settings) return serverError(res, 'Failed to save email settings');
+    return ok(res, settings);
   } catch (error: any) {
     logger.error('Failed to save email settings', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to save email settings');
+    return serverError(res, 'Failed to save email settings');
   }
 });
 
@@ -147,33 +194,32 @@ router.post('/test', requirePermission('settings:write'), async (req: Request, r
     const organizationId = req.user?.organizationId;
     const to = req.user?.email;
     if (!organizationId || !to) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization or email address for this account');
+      return badRequest(res, 'No organization or email address for this account');
     }
     const limit = consumeTestSend(req.user!.userId);
     if (!limit.ok) {
       res.setHeader('Retry-After', String(limit.retryAfterSeconds));
-      return errorResponse(
+      return fail(
         res,
-        ErrorCode.RATE_LIMIT_EXCEEDED,
-        `Too many test emails. Try again in ${Math.ceil(limit.retryAfterSeconds / 60)} minutes.`,
-        null,
         429,
+        'rate_limited',
+        `Too many test emails. Try again in ${Math.ceil(limit.retryAfterSeconds / 60)} minutes.`,
       );
     }
     const result = await sendTestEmail(organizationId, to);
     if (!result.success) {
-      return errorResponse(
+      // The sender's codes are kebab-case ('email-not-configured'); the error shape is snake_case.
+      return fail(
         res,
-        result.error?.code ?? 'send-failed',
-        result.error?.message ?? 'The test email was not sent.',
-        null,
         400,
+        snakeCode(result.error?.code ?? 'send-failed'),
+        result.error?.message ?? 'The test email was not sent.',
       );
     }
-    return successResponse(res, { sent: true, to });
+    return ok(res, { sent: true, to });
   } catch (error: any) {
     logger.error('Email test send failed', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'The test email was not sent.');
+    return serverError(res, 'The test email was not sent.');
   }
 });
 
@@ -196,13 +242,13 @@ router.get('/attempts', requirePermission('settings:read'), async (req: Request,
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
     const limit = Number(req.query.limit ?? 25);
-    return successResponse(res, await listRecentAttempts(organizationId, limit));
+    return ok(res, await listRecentAttempts(organizationId, limit));
   } catch (error: any) {
     logger.error('Failed to list email attempts', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to list email attempts');
+    return serverError(res, 'Failed to list email attempts');
   }
 });
 
@@ -248,12 +294,12 @@ router.get('/queue', requirePermission('settings:read'), async (req: Request, re
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
-    return successResponse(res, await getQueueOverview(organizationId));
+    return ok(res, await getQueueOverview(organizationId));
   } catch (error: any) {
     logger.error('Failed to load the email queue', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load the email queue');
+    return serverError(res, 'Failed to load the email queue');
   }
 });
 
@@ -274,7 +320,7 @@ router.put('/queue', requirePermission('settings:write'), async (req: Request, r
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
     const { paused, ratePerMinute } = req.body ?? {};
     const errors: Array<{ field: string; message: string }> = [];
@@ -293,20 +339,20 @@ router.put('/queue', requirePermission('settings:write'), async (req: Request, r
     if (paused === undefined && ratePerMinute === undefined) {
       errors.push({ field: 'body', message: 'Give paused or ratePerMinute' });
     }
-    if (errors.length > 0) return validationErrorResponse(res, errors);
+    if (errors.length > 0) return badRequest(res, 'Validation failed', errors);
 
     const saved = await setQueueControls(organizationId, { paused, ratePerMinute }, req.user?.userId ?? null);
     if (!saved) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Set up email first.', null, 409);
+      return fail(res, 409, 'not_set_up', 'Set up email first.');
     }
     await auditQueueAction(req, paused === true ? 'email.queue_paused' : paused === false ? 'email.queue_resumed' : 'email.queue_limit_changed', {
       paused,
       ratePerMinute,
     });
-    return successResponse(res, await getQueueOverview(organizationId));
+    return ok(res, await getQueueOverview(organizationId));
   } catch (error: any) {
     logger.error('Failed to change the email queue', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to change the email queue');
+    return serverError(res, 'Failed to change the email queue');
   }
 });
 
@@ -327,22 +373,22 @@ router.post('/queue/:id/retry', requirePermission('settings:write'), async (req:
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
     const id = String(req.params['id']);
-    if (!UUID_RE.test(id)) return errorResponse(res, ErrorCode.NOT_FOUND, 'No failed or cancelled email with this id', null, 404);
+    if (!UUID_RE.test(id)) return notFound(res, 'No failed or cancelled email with this id');
     const result = await retryQueuedEmail(organizationId, id);
     if (result.result === 'not-found') {
-      return errorResponse(res, ErrorCode.NOT_FOUND, 'No failed or cancelled email with this id', null, 404);
+      return notFound(res, 'No failed or cancelled email with this id');
     }
     if (result.result === 'duplicate') {
-      return errorResponse(res, ErrorCode.CONFLICT, 'An equal email is already waiting to be sent.', null, 409);
+      return fail(res, 409, 'conflict', 'An equal email is already waiting to be sent.');
     }
     await auditQueueAction(req, 'email.queue_retry', { state: result.outcome.state }, id);
-    return successResponse(res, result.outcome);
+    return ok(res, result.outcome);
   } catch (error: any) {
     logger.error('Failed to retry a queued email', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to retry the email');
+    return serverError(res, 'Failed to retry the email');
   }
 });
 
@@ -361,17 +407,17 @@ router.post('/queue/:id/cancel', requirePermission('settings:write'), async (req
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
     const id = String(req.params['id']);
     if (!UUID_RE.test(id) || !(await cancelQueuedEmail(organizationId, id))) {
-      return errorResponse(res, ErrorCode.NOT_FOUND, 'No waiting email with this id', null, 404);
+      return notFound(res, 'No waiting email with this id');
     }
     await auditQueueAction(req, 'email.queue_cancel', {}, id);
-    return successResponse(res, { cancelled: true });
+    return ok(res, { cancelled: true });
   } catch (error: any) {
     logger.error('Failed to cancel a queued email', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to cancel the email');
+    return serverError(res, 'Failed to cancel the email');
   }
 });
 
@@ -390,14 +436,14 @@ router.post('/queue/cancel-waiting', requirePermission('settings:write'), async 
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return badRequest(res, 'No organization context');
     }
     const cancelled = await cancelAllWaiting(organizationId);
     await auditQueueAction(req, 'email.queue_cancel_waiting', { cancelled });
-    return successResponse(res, { cancelled });
+    return ok(res, { cancelled });
   } catch (error: any) {
     logger.error('Failed to cancel waiting emails', { error: error?.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to cancel the waiting emails');
+    return serverError(res, 'Failed to cancel the waiting emails');
   }
 });
 

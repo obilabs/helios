@@ -26,6 +26,7 @@ import {
 import './OnboardingTemplates.css';
 import { authFetch } from '../config/api';
 import { errorText } from '../lib/errorText';
+import { loadDepartments } from '../lib/directoryLists';
 
 interface OnboardingTemplate {
   id: string;
@@ -94,14 +95,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
   // Fetch departments
   const fetchDepartments = async () => {
     try {
-      const response = await authFetch('/api/v1/organization/departments');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setDepartments(data.data || []);
-        }
-      }
+      setDepartments(await loadDepartments());
     } catch (err) {
       console.error('Error fetching departments:', err);
     }
