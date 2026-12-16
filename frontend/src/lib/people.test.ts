@@ -5,6 +5,7 @@ import {
   createPersonWithOutcome,
   deletePerson,
   isPartiallyApplied,
+  loadNotices,
   loadGoogleOnlyAccounts,
   loadPeople,
   loadPerson,
@@ -179,5 +180,33 @@ describe('writes', () => {
     expect((await restorePerson(ID(1))).restored_at).toBe(T);
     expect(calls.find((c) => c.call.startsWith('DELETE'))?.body).toEqual({ googleAction: 'suspend' });
     expect(isPartiallyApplied(new Error('x'))).toBeNull();
+  });
+
+  it('create: the first-password hint is shown only when the server says one was kept', async () => {
+    const body = { email: 'g@example.test', firstName: 'G', lastName: 'H', passwordSetupMethod: 'email_link', createInGoogle: true };
+    const hint = { action: 'create', code: 'initial_password_available', message: 'Their first Google password can be revealed once under Show initial password in their panel.', created_at: T };
+    stubRoutes({
+      [`POST ${USERS}`]: [
+        { endpoint: 'people.create', reply: { status: 201, body: { data: person(8) } } },
+        { endpoint: 'people.create', reply: { status: 201, body: { data: person(9) } } },
+      ],
+      [`${USERS}/${ID(8)}/details`]: { reply: { body: { data: details(8, { notices: [hint] as any }) } } },
+      // Storing the first password failed: the server notes nothing.
+      [`${USERS}/${ID(9)}/details`]: { reply: { body: { data: details(9, { notices: [] }) } } },
+    });
+    expect((await createPersonWithOutcome(body)).message).toContain(hint.message);
+    expect((await createPersonWithOutcome(body)).message).not.toMatch(/Show initial password/);
+  });
+
+  it('restore and delete notes are read from the person\'s details, by kind', async () => {
+    stubRoutes({
+      [`${USERS}/${ID(1)}/details`]: { reply: { body: { data: details(1, { notices: [
+        { action: 'restore', code: 'restored_helios_only', message: 'ann1@example.test is restored in Helios.', created_at: T },
+      ] as any }) } } },
+    });
+    expect((await loadNotices(ID(1), 'restore')).map((n) => n.code)).toEqual(['restored_helios_only']);
+    expect(await loadNotices(ID(1), 'delete')).toEqual([]);
+    // A details read that fails gives no notes; the write itself already succeeded.
+    expect(await loadNotices(ID(2), 'restore')).toEqual([]);
   });
 });

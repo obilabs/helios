@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deletionDefaultOf, loadSyncSettings } from '../../lib/organizationSettings';
 import { changeUserStatus, loadUserCount } from '../../lib/userActions';
-import { deletePerson, loadGoogleOnlyAccounts, loadPeople, type PersonView } from '../../lib/people';
+import { deletePerson, loadGoogleOnlyAccounts, loadNotices, loadPeople, type PersonView } from '../../lib/people';
 
 // Types
 export interface User {
@@ -199,12 +199,15 @@ export interface DeleteUserResult {
   message?: string;
   /** What Helios did in Google; null when the person has no Google account. */
   google: { action: GoogleDeleteAction; ok: boolean } | null;
+  /** What the delete left for the admin (a snapshot not taken). */
+  notices: string[];
 }
 
 async function deleteUser(userId: string, googleAction?: GoogleDeleteAction): Promise<DeleteUserResult> {
   // A Google refusal is an error and changes nothing; otherwise Google did what was asked.
   await deletePerson(userId, googleAction ? { googleAction } : {});
-  return { google: googleAction ? { action: googleAction, ok: true } : null };
+  const notices = (await loadNotices(userId, 'delete')).map((n) => n.message);
+  return { google: googleAction ? { action: googleAction, ok: true } : null, notices };
 }
 
 // ============ HOOKS ============

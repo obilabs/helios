@@ -386,6 +386,50 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     expect(restored.restored_at).not.toBeNull();
   });
 
+  it('notices: what create, delete and restore left for the admin is on /details, without a password or what Google said', async () => {
+    type Notice = { action: string; code: string; message: string };
+    const notices = async (id: string, who = ids.owner): Promise<Notice[]> =>
+      (await call('get', `/users/${id}/details`, who)).body.data.notices;
+
+    // Created in Google with a setup link: the first Google password is kept for one reveal.
+    const createUser = googleWorkspaceService.createUser as unknown as jest.Mock;
+    const made = await call('post', '/users', ids.owner, {
+      email: `ivy@${domain}`, firstName: 'Ivy', lastName: 'Test', passwordSetupMethod: 'email_link',
+      alternateEmail: `ivy.home@other-${domain}`, createInGoogle: true,
+    });
+    expect([201, 202]).toContain(made.status);
+    const ivy = (parseCoreReply('people.create', made.body).data as Row).id as string;
+    const googlePassword = String((createUser.mock.calls.at(-1)![1] as Row).password);
+    const created = await notices(ivy);
+    expect(created.map((n) => [n.action, n.code])).toEqual([['create', 'initial_password_available']]);
+    expect(created[0].message).toMatch(/Show initial password/);
+    // Said only to a caller who may reveal it; the password is in no reply.
+    expect(await notices(ivy, ids.reader)).toEqual([]);
+    expect(seen.some((t) => t.includes(googlePassword))).toBe(false);
+
+    // Deleted without a snapshot: said, without the snapshot service's words.
+    jest.spyOn(userSnapshotService, 'capture').mockImplementationOnce(async () => ({ success: false, error: SECRETS.googleText }) as any);
+    expect((await call('delete', `/users/${ivy}`, ids.owner, { googleAction: 'suspend' })).status).toBe(200);
+    expect((await notices(ivy)).filter((n) => n.action === 'delete').map((n) => n.code)).toEqual(['snapshot_not_taken']);
+
+    // Restored while Google still has the account: Helios record only, and the delete note is gone.
+    const googleId = (await call('get', `/users/${ivy}/details`, ids.owner)).body.data.google_workspace_id;
+    jest.spyOn(googleWorkspaceService, 'undeleteUser').mockImplementationOnce(async () =>
+      ({ success: false, error: 'No deleted user', pastWindow: true }) as any);
+    jest.spyOn(googleWorkspaceService, 'findLiveAccount').mockImplementationOnce(async () =>
+      ({ answer: 'present', googleId, suspended: false }) as any);
+    expect((await call('patch', `/users/${ivy}/restore`, ids.owner, {})).status).toBe(200);
+    const restored = (await notices(ivy)).filter((n) => n.action !== 'create');
+    expect(restored.map((n) => [n.action, n.code])).toEqual([['restore', 'restored_helios_only']]);
+    expect(restored[0].message).toBe(`ivy@${domain} is restored in Helios. Their Google account was not deleted, so nothing was changed in Google.`);
+
+    // Created with a password the admin set: nothing to reveal, so no hint.
+    const set = await call('post', '/users', ids.owner, {
+      email: `jo@${domain}`, firstName: 'Jo', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password, createInGoogle: true,
+    });
+    expect(await notices((parseCoreReply('people.create', set.body).data as Row).id as string)).toEqual([]);
+  });
+
   it('no reply in this section carries a stored secret or what Google said, for an owner, a technician or a reader', async () => {
     const cases: Array<[Method, string, object?]> = [
       ['get', '/users?limit=500'],

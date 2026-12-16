@@ -13,7 +13,7 @@ import {
 import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { GoogleDeleteChoice, describeGoogleResult } from './GoogleDeleteChoice';
-import { deletePerson, isPartiallyApplied, loadPeople, loadPerson, restorePerson, updatePerson } from '../lib/people';
+import { deletePerson, isPartiallyApplied, loadNotices, loadPeople, loadPerson, restorePerson, updatePerson } from '../lib/people';
 import { useDeletionDefault } from '../hooks/queries/useUsers';
 import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
 import './UserSlideOut.css';
@@ -693,7 +693,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     try {
       const action = user.googleWorkspaceId ? googleAction : undefined;
       await deletePerson(user.id, action ? { googleAction: action } : {});
-      showSuccess(action ? `${user.email} deleted in Helios and ${describeGoogleResult(action)}.` : `${user.email} deleted in Helios.`);
+      const notices = await loadNotices(user.id, 'delete');
+      showSuccess([
+        action ? `${user.email} deleted in Helios and ${describeGoogleResult(action)}.` : `${user.email} deleted in Helios.`,
+        ...notices.map((n) => n.message),
+      ].join(' '));
       setShowDeleteModal(false);
       onUserUpdated?.();
       onClose();
@@ -711,7 +715,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
     try {
       await restorePerson(user.id);
-      showSuccess('User restored successfully');
+      const notices = await loadNotices(user.id, 'restore');
+      showSuccess(notices.length ? notices.map((n) => n.message).join(' ') : 'User restored successfully');
       onUserUpdated?.();
       onClose();
     } catch (error: any) {

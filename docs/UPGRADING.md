@@ -209,7 +209,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   are gone. Helios's own fields (status, role, platforms, Google and Microsoft
   365 links, sign-in time, org unit, ...) are on `GET .../users/details`, a
   list with the same filters and paging, and on `GET .../users/:id/details`,
-  which also has the alternate address. Google accounts that no person holds
+  which also has the alternate address and `notices`: what the latest
+  create, delete or restore of that person left for the admin (a first Google
+  password that can be revealed once, a Microsoft 365 sign-in name that differs
+  from the address, a snapshot not taken, a restore in Helios only or from a
+  snapshot), kept for a day. Google accounts that no person holds
   yet are no longer mixed into the list: they are on
   `GET .../users/google-only`. Request bodies are unchanged.
   Creating a person answers 201, or 202 when the setup email is waiting in the

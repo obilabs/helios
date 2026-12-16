@@ -64,7 +64,21 @@ export interface PersonDetails {
     is_suspended: boolean;
   } | null;
   google_setup_remaining_ms: number | null;
+  /** Single-person details only. */
   alternate_email?: string | null;
+  /** Single-person details only: what the latest create, delete or restore left for the admin. */
+  notices?: PersonNotice[];
+}
+
+/**
+ * A note the latest write on a person left for the admin (backend
+ * lib/person-notices.ts). Never carries a password.
+ */
+export interface PersonNotice {
+  action: 'create' | 'delete' | 'restore';
+  code: string;
+  message: string;
+  created_at: string;
 }
 
 /** A Google Workspace account in the directory cache that no person holds (GET /users/google-only). */
@@ -320,6 +334,19 @@ export function loadPersonDetails(id: string): Promise<PersonDetails> {
   return api<PersonDetails>(`${one(id)}/details`);
 }
 
+/**
+ * The notes a write of this kind just left on the person. Read right after the
+ * write; a failure to read them is not the write's failure, so it gives none.
+ */
+export async function loadNotices(id: string, action: PersonNotice['action']): Promise<PersonNotice[]> {
+  try {
+    const d = await loadPersonDetails(id);
+    return (d.notices ?? []).filter((n) => n.action === action);
+  } catch {
+    return [];
+  }
+}
+
 /** One person with their Helios details. */
 export async function loadPerson(id: string): Promise<PersonView> {
   const [p, d] = await Promise.all([loadPersonItem(id), loadPersonDetails(id)]);
@@ -401,19 +428,21 @@ export async function createPersonWithOutcome(body: Record<string, unknown>): Pr
   const name = `${String(body.firstName ?? '')} ${String(body.lastName ?? '')}`.trim() || String(body.email ?? '');
   try {
     const { person, setupEmailQueued } = await createPerson(body);
+    const notices = await loadNotices(person.id, 'create');
     const parts = [`${name} created${body.createInGoogle ? ' in Helios and Google Workspace' : ''}${body.createInMicrosoft ? (body.createInGoogle ? ' and Microsoft 365' : ' in Helios and Microsoft 365') : ''}`];
-    if (body.createInGoogle) {
-      parts.push(body.passwordSetupMethod === 'admin_set'
-        ? 'Google has the password you set; they must change it at first sign-in'
-        : 'Their first Google password is under Show initial password in their panel (they must change it at first sign-in)');
+    if (body.createInGoogle && body.passwordSetupMethod === 'admin_set') {
+      parts.push('Google has the password you set; they must change it at first sign-in');
     }
     if (setupEmailQueued) {
       parts.push('The password setup email has NOT been sent yet. Settings > Email shows its progress');
     }
-    return { kind: setupEmailQueued ? 'queued' : 'created', message: `${parts.join('. ')}.`, personId: person.id };
+    // Then what the server noted: a first Google password to reveal, a Microsoft 365 sign-in name.
+    const message = [`${parts.join('. ')}.`, ...notices.map((n) => n.message)].join(' ');
+    return { kind: setupEmailQueued ? 'queued' : 'created', message, personId: person.id };
   } catch (err) {
     const partial = isPartiallyApplied(err);
-    if (partial) return { kind: 'partial', message: partial.message, personId: partial.personId };
-    throw err;
+    if (!partial) throw err;
+    const notices = partial.personId ? await loadNotices(partial.personId, 'create') : [];
+    return { kind: 'partial', message: [partial.message, ...notices.map((n) => n.message)].join(' '), personId: partial.personId };
   }
 }

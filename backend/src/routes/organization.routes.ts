@@ -30,6 +30,7 @@ import {
 import {
   PERSON_DETAILS_COLUMNS, googleModuleEnabled, personDetails, unlinkedGoogleAccount, withGoogleCache,
 } from '../lib/person-details.js';
+import { noticesFor, setNotices, type PersonNoticeCode } from '../lib/person-notices.js';
 
 import { cacheService } from '../services/cache.service.js';
 import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
@@ -1303,7 +1304,14 @@ router.get('/users/:userId/details', requirePermission('people:read'), async (re
     const [details] = await withGoogleCache(
       organizationId, [personDetails(row)], new Map(row.email ? [[row.id, String(row.email)]] : []),
     );
-    return ok(res, { ...details!, alternate_email: row.alternate_email ?? null });
+    // What the latest create, delete or restore of this person left for the
+    // admin (lib/person-notices.ts). That a first Google password can be
+    // revealed is said only to a caller who may reveal it, and the password
+    // itself is never in this reply.
+    const notices = noticesFor(organizationId, row.id).filter(
+      (n) => n.code !== 'initial_password_available' || sessionHolds(req.user, 'passwords:write'),
+    );
+    return ok(res, { ...details!, alternate_email: row.alternate_email ?? null, notices });
   } catch (error: any) {
     logger.error('Failed to fetch user details', { error: error.message });
     return serverError(res, 'Failed to fetch user details');
@@ -1915,6 +1923,21 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       failedSteps.push('setup_email');
       notDone.push('the password setup email was not sent, so nobody has the setup link yet (email delivery may not be configured in Settings)');
     }
+    // Notes for the admin, served on GET /users/:id/details (the reply is core's item).
+    const createNotices: Array<{ code: PersonNoticeCode; message: string }> = [];
+    if (googlePasswordStored) {
+      createNotices.push({
+        code: 'initial_password_available',
+        message: 'Their first Google password can be revealed once under Show initial password in their panel. They must change it at first sign-in.',
+      });
+    }
+    if (microsoftUpnNote && microsoft365UserId && upnForResponse) {
+      createNotices.push({
+        code: 'microsoft_upn_differs',
+        message: `Their Microsoft 365 sign-in name is ${upnForResponse}, not their email address: ${microsoftUpnNote}`,
+      });
+    }
+    setNotices(organizationId, newUser.id, 'create', createNotices);
     if (failedSteps.length > 0) {
       return fail(res, 502, 'partially_applied', `${email.toLowerCase()} was created, but ${notDone.join('; ')}.`, {
         person_id: newUser.id,
@@ -2577,6 +2600,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
 
     // Snapshot the Google account first (profile, groups, licence, mail
     // settings) so a Restore after Google's 20-day window can re-create it.
+    let snapshotTaken = true;
     if (googleWorkspaceId) {
       const snap = await userSnapshotService.capture(organizationId, {
         userId,
@@ -2586,6 +2610,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
         takenBy: req.user?.userId || null,
       });
       if (!snap.success) {
+        snapshotTaken = false;
         logger.warn('Delete proceeded without a Google snapshot', { userId, error: snap.error });
       }
     }
@@ -2636,6 +2661,13 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
       deletedBy: req.user?.userId,
       googleSynced: !!googleSyncMessage
     });
+
+    // A restore starts afresh; a missing snapshot is said on GET /users/:id/details.
+    setNotices(organizationId, userId, 'restore', []);
+    setNotices(organizationId, userId, 'delete', snapshotTaken ? [] : [{
+      code: 'snapshot_not_taken',
+      message: 'A snapshot of the Google account was not taken, so a restore after Google keeps the account (20 days) cannot re-create it.',
+    }]);
 
     // core people.delete: the deleted person. What was done in Google is the
     // caller's choice (or the default) and is in GET /users/:id/details.
@@ -3065,7 +3097,32 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
     });
 
     if (heliosOnly) logger.info('Restored in Helios only; the Google account was not deleted', { userId, relinked: heliosOnly.relinked });
-    if (recreated) logger.info('Google account re-created from a snapshot at restore', { userId, snapshotId: recreated.snapshotId, failures: recreated.failures.length });
+    if (recreated) logger.info('Google account re-created from a snapshot at restore', { userId, snapshotId: recreated.snapshotId, failures: recreated.failures });
+
+    // Notes for the admin, served on GET /users/:id/details (the reply is core's item).
+    const restoreNotices: Array<{ code: PersonNoticeCode; message: string }> = [];
+    if (heliosOnly) {
+      const asSuspended = restoredStatus === 'suspended' ? ' as suspended, as in Google' : '';
+      restoreNotices.push(heliosOnly.relinked
+        ? {
+          code: 'restored_relinked',
+          message: `${user.email} is restored in Helios${asSuspended}. The Google account Helios had on record is gone, and a newer one uses this address: Helios now points at it. Nothing was changed in Google.`,
+        }
+        : {
+          code: 'restored_helios_only',
+          message: `${user.email} is restored in Helios${asSuspended}. Their Google account was not deleted, so nothing was changed in Google.`,
+        });
+    }
+    if (recreated) {
+      const parts = [`${user.email} was re-created in Google from the snapshot taken ${new Date(recreated.takenAt).toISOString().slice(0, 10)}`];
+      if (recreated.restored) parts.push(`${recreated.restored.groups} group(s) and ${recreated.restored.licenses} licence(s) restored`);
+      // Only what was not restored, never Google's own words (they are in the log).
+      if (recreated.failures.length) parts.push(`not restored: ${recreated.failures.map((f) => String(f).split(':')[0]).join(', ')}`);
+      parts.push('The user signs in with a one-time password set by an admin');
+      restoreNotices.push({ code: 'recreated_from_snapshot', message: `${parts.join('. ')}.` });
+    }
+    setNotices(organizationId, userId, 'restore', restoreNotices);
+    setNotices(organizationId, userId, 'delete', []);
 
     // core people.restore: the restored person. Their Google state is in GET /users/:id/details.
     const person = await readPersonItem(userId, organizationId);

@@ -48,7 +48,7 @@ import {
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import type { MenuAnchor } from '../lib/menuPlacement';
-import { restorePerson } from '../lib/people';
+import { loadNotices, restorePerson } from '../lib/people';
 import { AnchoredMenu } from './ui/AnchoredMenu';
 import { applyAdvancedFilters, hasAdvancedFilters } from '../lib/userFilters';
 import { canOffboard } from '../lib/rowActions';
@@ -113,6 +113,7 @@ export function UserTable({
   // Set when Google could not undelete and Helios re-created the account from its snapshot.
   // A Restore from the row menu that a platform refused. Until 2026-12-05 the
   // error was dropped: the menu stayed open and nothing said why.
+  const [restoreNotice, setRestoreNotice] = useState<{ title: string; message: string } | null>(null);
   const [quickRestoreError, setQuickRestoreError] = useState<string | null>(null);
 
   // Column visibility (persisted in localStorage)
@@ -242,6 +243,14 @@ export function UserTable({
       await restorePerson(target.id);
       setRestoreDeletedUser(null);
       setRestoreError(null);
+      // Restored in Helios only, relinked, or re-created from a snapshot: say so.
+      const notices = await loadNotices(target.id, 'restore');
+      if (notices.length) {
+        setRestoreNotice({
+          title: notices.some((n) => n.code === 'recreated_from_snapshot') ? 'User re-created from snapshot' : 'Restored in Helios',
+          message: notices.map((n) => n.message).join(' '),
+        });
+      }
       queryClient.invalidateQueries({ queryKey: userKeys.all });
     } catch (e: any) {
       setRestoreError(e?.message || 'Failed to restore user');
@@ -278,9 +287,12 @@ export function UserTable({
         googleAction: userToDelete.googleWorkspaceId ? googleAction : undefined,
       });
       showSuccess(
-        result.google
-          ? `${userToDelete.email} deleted in Helios and ${describeGoogleResult(result.google.action)}.`
-          : `${userToDelete.email} deleted in Helios.`
+        [
+          result.google
+            ? `${userToDelete.email} deleted in Helios and ${describeGoogleResult(result.google.action)}.`
+            : `${userToDelete.email} deleted in Helios.`,
+          ...result.notices,
+        ].join(' ')
       );
       setShowDeleteModal(false);
       setUserToDelete(null);
@@ -809,6 +821,15 @@ export function UserTable({
         variant="danger"
         onConfirm={() => setQuickRestoreError(null)}
         onCancel={() => setQuickRestoreError(null)}
+      />
+      <ConfirmDialog
+        isOpen={restoreNotice !== null}
+        title={restoreNotice?.title || ''}
+        message={restoreNotice?.message || ''}
+        confirmText="OK"
+        variant="info"
+        onConfirm={() => setRestoreNotice(null)}
+        onCancel={() => setRestoreNotice(null)}
       />
       <ConfirmDialog
         isOpen={restoreDeletedUser !== null}
