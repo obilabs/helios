@@ -19,3 +19,15 @@ export const signatureResyncPath = (userId: string): string =>
 
 /** Upload a file to the media library; answers `{ success, data: { publicUrl, ... } }`. */
 export const ASSET_UPLOAD_PATH = '/api/v1/media-files/upload';
+
+/** Lifecycle templates (read them through lib/lifecycleApi). */
+export const onboardingTemplatesPath = (id?: string): string =>
+  id ? `/api/v1/lifecycle/onboarding-templates/${encodeURIComponent(id)}` : '/api/v1/lifecycle/onboarding-templates';
+export const offboardingTemplatesPath = (id?: string): string =>
+  id ? `/api/v1/lifecycle/offboarding-templates/${encodeURIComponent(id)}` : '/api/v1/lifecycle/offboarding-templates';
+
+/** Lifecycle requests (read them through lib/lifecycleApi). */
+export const LIFECYCLE_REQUESTS_PATH = '/api/v1/lifecycle/requests';
+export const LIFECYCLE_REQUEST_COUNTS_PATH = '/api/v1/lifecycle/requests/counts';
+export const lifecycleRequestPath = (id: string, step?: 'approve' | 'reject'): string =>
+  `/api/v1/lifecycle/requests/${encodeURIComponent(id)}${step ? `/${step}` : ''}`;

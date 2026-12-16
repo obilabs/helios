@@ -24,8 +24,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import './OnboardingTemplates.css';
-import { authFetch } from '../config/api';
-import { errorText } from '../lib/errorText';
+import { messageOf } from '../config/api';
+import { deleteTemplate, listTemplates, saveTemplate } from '../lib/lifecycleApi';
 import { loadDepartments } from '../lib/directoryLists';
 
 interface OnboardingTemplate {
@@ -72,21 +72,10 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/v1/lifecycle/onboarding-templates');
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch templates');
-      }
-
-      const data = await response.json();
-      if (data.success) {
-        setTemplates(data.data || []);
-      } else {
-        throw new Error(errorText(data.error, 'Failed to fetch templates'));
-      }
+      setTemplates(await listTemplates<OnboardingTemplate>('onboarding'));
     } catch (err: any) {
       console.error('Error fetching templates:', err);
-      setError(err.message);
+      setError(messageOf(err, 'Failed to fetch templates'));
     } finally {
       setLoading(false);
     }
@@ -110,13 +99,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
   const handleDelete = async (templateId: string) => {
     setDeleteLoading(true);
     try {
-      const response = await authFetch(`/api/v1/lifecycle/onboarding-templates/${templateId}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to delete template');
-      }
+      await deleteTemplate('onboarding', templateId);
 
       setTemplates((prev) => prev.filter((t) => t.id !== templateId));
       setShowDeleteModal(null);
@@ -131,29 +114,15 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
   // Duplicate template
   const handleDuplicate = async (template: OnboardingTemplate) => {
     try {
-      const response = await authFetch('/api/v1/lifecycle/onboarding-templates', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      const copy = await saveTemplate<OnboardingTemplate>('onboarding', {
           name: `${template.name} (Copy)`,
           description: template.description,
           departmentId: template.departmentId,
           groupIds: template.groupIds,
           sendWelcomeEmail: template.sendWelcomeEmail,
           isActive: false, // Start as inactive
-        }),
       });
-
-      if (!response.ok) {
-        throw new Error('Failed to duplicate template');
-      }
-
-      const data = await response.json();
-      if (data.success) {
-        setTemplates((prev) => [...prev, data.data]);
-      }
+      setTemplates((prev) => [...prev, copy]);
     } catch (err: any) {
       console.error('Error duplicating template:', err);
       setError(err.message);
@@ -163,17 +132,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
   // Set default template
   const handleSetDefault = async (templateId: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/onboarding-templates/${templateId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ isDefault: true }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to set default template');
-      }
+      await saveTemplate('onboarding', { isDefault: true }, templateId);
 
       // Refresh templates to get updated default status
       fetchTemplates();
@@ -186,17 +145,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
   // Toggle active status
   const handleToggleActive = async (templateId: string, isActive: boolean) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/onboarding-templates/${templateId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ isActive: !isActive }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to update template');
-      }
+      await saveTemplate('onboarding', { isActive: !isActive }, templateId);
 
       setTemplates((prev) =>
         prev.map((t) => (t.id === templateId ? { ...t, isActive: !isActive } : t))

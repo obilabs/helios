@@ -14,6 +14,15 @@ import {
   PlayCircle,
 } from 'lucide-react';
 import { authFetchJson } from '../config/api';
+import {
+  approveRequest,
+  cancelRequest,
+  createRequest,
+  listAllRequests,
+  listTemplates,
+  rejectRequest,
+  requestCounts,
+} from '../lib/lifecycleApi';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
@@ -89,18 +98,11 @@ export const RequestsPage = () => {
       else if (activeTab === 'active') statusFilter = 'approved,in_progress';
       else if (activeTab === 'completed') statusFilter = 'completed,rejected,cancelled';
 
-      const params = new URLSearchParams();
-      if (statusFilter) params.set('status', statusFilter);
-      if (typeFilter) params.set('request_type', typeFilter);
-      if (searchQuery) params.set('search', searchQuery);
-
-      const response = await authFetchJson<{ success: boolean; data: LifecycleRequest[]; total: number }>(
-        `/api/v1/lifecycle/requests?${params.toString()}`
-      );
-
-      if (response.success) {
-        setRequests(response.data);
-      }
+      setRequests(await listAllRequests<LifecycleRequest>({
+        status: statusFilter,
+        request_type: typeFilter || undefined,
+        search: searchQuery || undefined,
+      }));
     } catch (error) {
       console.error('Error fetching requests:', error);
       showToast('Failed to load requests', 'error');
@@ -111,12 +113,7 @@ export const RequestsPage = () => {
 
   const fetchCounts = useCallback(async () => {
     try {
-      const response = await authFetchJson<{ success: boolean; data: RequestCounts }>(
-        '/api/v1/lifecycle/requests/counts'
-      );
-      if (response.success) {
-        setCounts(response.data);
-      }
+      setCounts(await requestCounts<RequestCounts>());
     } catch (error) {
       console.error('Error fetching counts:', error);
     }
@@ -129,16 +126,10 @@ export const RequestsPage = () => {
 
   const handleApprove = async (requestId: string) => {
     try {
-      const response = await authFetchJson<{ success: boolean; message?: string }>(
-        `/api/v1/lifecycle/requests/${requestId}/approve`,
-        { method: 'POST' }
-      );
-
-      if (response.success) {
-        showToast('Request approved successfully', 'success');
-        fetchRequests();
-        fetchCounts();
-      }
+      await approveRequest(requestId);
+      showToast('Request approved successfully', 'success');
+      fetchRequests();
+      fetchCounts();
     } catch (error: any) {
       showToast(error.message || 'Failed to approve request', 'error');
     }
@@ -148,23 +139,13 @@ export const RequestsPage = () => {
     if (!rejectRequestId) return;
 
     try {
-      const response = await authFetchJson<{ success: boolean; message?: string }>(
-        `/api/v1/lifecycle/requests/${rejectRequestId}/reject`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reason: rejectReason }),
-        }
-      );
-
-      if (response.success) {
-        showToast('Request rejected', 'success');
-        setShowRejectDialog(false);
-        setRejectRequestId(null);
-        setRejectReason('');
-        fetchRequests();
-        fetchCounts();
-      }
+      await rejectRequest(rejectRequestId, rejectReason);
+      showToast('Request rejected', 'success');
+      setShowRejectDialog(false);
+      setRejectRequestId(null);
+      setRejectReason('');
+      fetchRequests();
+      fetchCounts();
     } catch (error: any) {
       showToast(error.message || 'Failed to reject request', 'error');
     }
@@ -172,16 +153,10 @@ export const RequestsPage = () => {
 
   const handleCancel = async (requestId: string) => {
     try {
-      const response = await authFetchJson<{ success: boolean; message?: string }>(
-        `/api/v1/lifecycle/requests/${requestId}`,
-        { method: 'DELETE' }
-      );
-
-      if (response.success) {
-        showToast('Request cancelled', 'success');
-        fetchRequests();
-        fetchCounts();
-      }
+      await cancelRequest(requestId);
+      showToast('Request cancelled', 'success');
+      fetchRequests();
+      fetchCounts();
     } catch (error: any) {
       showToast(error.message || 'Failed to cancel request', 'error');
     }
@@ -591,12 +566,12 @@ const NewRequestModal = ({
         const [departmentNames, mgrRes, tplRes] = await Promise.all([
           listNames('departments'),
           loadPersonItems(PEOPLE_PICKER_QUERY).catch(() => null),
-          authFetchJson<{ success: boolean; data: Array<{ id: string; name: string }> }>('/api/v1/lifecycle/onboarding-templates?isActive=true'),
+          listTemplates<{ id: string; name: string }>('onboarding', { isActive: true }).catch(() => null),
         ]);
 
         setDepartments(departmentNames);
         if (mgrRes) setManagers(mgrRes.map((m) => ({ id: m.id, first_name: m.first_name ?? '', last_name: m.last_name ?? '' })));
-        if (tplRes.success) setTemplates(tplRes.data);
+        if (tplRes) setTemplates(tplRes);
       } catch (error) {
         console.error('Error fetching form data:', error);
       }
@@ -609,19 +584,9 @@ const NewRequestModal = ({
     setSubmitting(true);
 
     try {
-      const response = await authFetchJson<{ success: boolean; data: LifecycleRequest }>(
-        '/api/v1/lifecycle/requests',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData),
-        }
-      );
-
-      if (response.success) {
-        showToast('Request created successfully', 'success');
-        onSuccess();
-      }
+      await createRequest<LifecycleRequest>(formData);
+      showToast('Request created successfully', 'success');
+      onSuccess();
     } catch (error: any) {
       showToast(error.message || 'Failed to create request', 'error');
     } finally {

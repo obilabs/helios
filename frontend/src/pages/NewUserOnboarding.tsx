@@ -27,6 +27,7 @@ import {
 import './NewUserOnboarding.css';
 import { authFetch } from '../config/api';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
+import { listTemplates } from '../lib/lifecycleApi';
 import { loadPeople } from '../lib/people';
 import { formatDateOnly } from '../utils/dateOnly';
 import {
@@ -158,16 +159,15 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
 
     try {
       const [templatesRes, departmentsRes, groupsRes, managersRes] = await Promise.all([
-        authFetch('/api/v1/lifecycle/onboarding-templates'),
+        listTemplates<OnboardingTemplate>('onboarding').catch(() => null),
         loadDepartments(),
         listGroupNames(),
         // Anyone active can be a manager; Helios has no separate manager role.
         loadPeople(PEOPLE_PICKER_QUERY).catch(() => null),
       ]);
 
-      if (templatesRes.ok) {
-        const data = await templatesRes.json();
-        const activeTemplates = (data.data || []).filter((t: OnboardingTemplate) => t.isDefault !== undefined);
+      if (templatesRes) {
+        const activeTemplates = templatesRes.filter((t: OnboardingTemplate) => t.isDefault !== undefined);
         setTemplates(activeTemplates);
 
         // Pre-select default template

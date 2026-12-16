@@ -26,9 +26,9 @@ import {
   UserMinus,
 } from 'lucide-react';
 import './OffboardingTemplates.css';
-import { authFetch } from '../config/api';
+import { messageOf } from '../config/api';
+import { deleteTemplate, listTemplates, saveTemplate } from '../lib/lifecycleApi';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
-import { errorText } from '../lib/errorText';
 
 type DriveAction = 'transfer_manager' | 'transfer_user' | 'archive' | 'keep' | 'delete';
 type EmailAction = 'forward_manager' | 'forward_user' | 'auto_reply' | 'archive' | 'keep';
@@ -95,21 +95,10 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/v1/lifecycle/offboarding-templates');
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch templates');
-      }
-
-      const data = await response.json();
-      if (data.success) {
-        setTemplates(data.data || []);
-      } else {
-        throw new Error(errorText(data.error, 'Failed to fetch templates'));
-      }
+      setTemplates(await listTemplates<OffboardingTemplate>('offboarding'));
     } catch (err: any) {
       console.error('Error fetching templates:', err);
-      setError(err.message);
+      setError(messageOf(err, 'Failed to fetch templates'));
     } finally {
       setLoading(false);
     }
@@ -123,13 +112,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   const handleDelete = async (templateId: string) => {
     setDeleteLoading(true);
     try {
-      const response = await authFetch(`/api/v1/lifecycle/offboarding-templates/${templateId}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to delete template');
-      }
+      await deleteTemplate('offboarding', templateId);
 
       setTemplates((prev) => prev.filter((t) => t.id !== templateId));
       setShowDeleteModal(null);
@@ -144,12 +127,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   // Duplicate template
   const handleDuplicate = async (template: OffboardingTemplate) => {
     try {
-      const response = await authFetch('/api/v1/lifecycle/offboarding-templates', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      const copy = await saveTemplate<OffboardingTemplate>('offboarding', {
           name: `${template.name} (Copy)`,
           description: template.description,
           driveAction: template.driveAction,
@@ -160,17 +138,8 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
           signOutAllDevices: template.signOutAllDevices,
           notifyManager: template.notifyManager,
           isActive: false, // Start as inactive
-        }),
       });
-
-      if (!response.ok) {
-        throw new Error('Failed to duplicate template');
-      }
-
-      const data = await response.json();
-      if (data.success) {
-        setTemplates((prev) => [...prev, data.data]);
-      }
+      setTemplates((prev) => [...prev, copy]);
     } catch (err: any) {
       console.error('Error duplicating template:', err);
       setError(err.message);
@@ -180,17 +149,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   // Set default template
   const handleSetDefault = async (templateId: string) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/offboarding-templates/${templateId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ isDefault: true }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to set default template');
-      }
+      await saveTemplate('offboarding', { isDefault: true }, templateId);
 
       fetchTemplates();
     } catch (err: any) {
@@ -202,17 +161,7 @@ const OffboardingTemplates: React.FC<OffboardingTemplatesProps> = ({
   // Toggle active status
   const handleToggleActive = async (templateId: string, isActive: boolean) => {
     try {
-      const response = await authFetch(`/api/v1/lifecycle/offboarding-templates/${templateId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ isActive: !isActive }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to update template');
-      }
+      await saveTemplate('offboarding', { isActive: !isActive }, templateId);
 
       setTemplates((prev) =>
         prev.map((t) => (t.id === templateId ? { ...t, isActive: !isActive } : t))
