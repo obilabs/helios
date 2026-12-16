@@ -10,6 +10,7 @@ import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
 import { LifecycleNotificationService } from './lifecycle-notification.service.js';
 import { logSafe } from '../utils/log-safe.js';
+import { LifecycleRequestStateError } from '../lib/lifecycle-request-error.js';
 
 // Types
 export type RequestType = 'onboard' | 'offboard' | 'transfer';
@@ -340,10 +341,10 @@ class LifecycleRequestService {
     // Verify request is pending
     const existing = await this.getRequest(requestId, organizationId);
     if (!existing) {
-      throw new Error('Request not found');
+      throw new LifecycleRequestStateError('request_not_found', 'Request not found.');
     }
     if (existing.status !== 'pending') {
-      throw new Error(`Cannot approve request with status: ${existing.status}`);
+      throw new LifecycleRequestStateError('invalid_state', `Cannot approve request with status: ${existing.status}`, existing.status);
     }
 
     const result = await db.query(
@@ -419,10 +420,10 @@ class LifecycleRequestService {
     // Verify request is pending
     const existing = await this.getRequest(requestId, organizationId);
     if (!existing) {
-      throw new Error('Request not found');
+      throw new LifecycleRequestStateError('request_not_found', 'Request not found.');
     }
     if (existing.status !== 'pending') {
-      throw new Error(`Cannot reject request with status: ${existing.status}`);
+      throw new LifecycleRequestStateError('invalid_state', `Cannot reject request with status: ${existing.status}`, existing.status);
     }
 
     const result = await db.query(
@@ -498,10 +499,10 @@ class LifecycleRequestService {
   ): Promise<UserRequest | null> {
     const existing = await this.getRequest(requestId, organizationId);
     if (!existing) {
-      throw new Error('Request not found');
+      throw new LifecycleRequestStateError('request_not_found', 'Request not found.');
     }
     if (['completed', 'cancelled'].includes(existing.status)) {
-      throw new Error(`Cannot cancel request with status: ${existing.status}`);
+      throw new LifecycleRequestStateError('invalid_state', `Cannot cancel request with status: ${existing.status}`, existing.status);
     }
 
     const result = await db.query(
