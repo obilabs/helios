@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authFetch } from '../../config/api';
 import { deletionDefaultOf, loadSyncSettings } from '../../lib/organizationSettings';
+import { changeUserStatus, loadUserCount } from '../../lib/userActions';
 import { googleSetupUntil } from '../../lib/googleSetup';
 import { errorText } from '../../lib/errorText';
 
@@ -219,34 +220,13 @@ async function fetchAllUsersForCounts(userType: string): Promise<{ users: User[]
 }
 
 // Fetch user counts by type
-async function fetchUserCount(userType: string): Promise<number> {
-  const response = await authFetch(`/api/v1/organization/users/count?userType=${userType}`, {
-    headers: getCommonHeaders(),
-  });
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Session expired. Please log in again.');
-    }
-    return 0; // Return 0 on error for counts
-  }
-
-  const data = await safeParseJson(response, 'Failed to fetch user count');
-  return data.success ? data.data.count : 0;
+function fetchUserCount(userType: string): Promise<number> {
+  return loadUserCount(userType);
 }
 
 // Update user status
 async function updateUserStatus(userId: string, status: string): Promise<void> {
-  const response = await authFetch(`/api/v1/organization/users/${userId}/status`, {
-    method: 'PATCH',
-    headers: getCommonHeaders(),
-    body: JSON.stringify({ status }),
-  });
-
-  if (!response.ok) {
-    const data = await response.json();
-    throw new Error(errorText(data.error, 'Failed to update user status'));
-  }
+  await changeUserStatus(userId, status);
 }
 
 // Delete user

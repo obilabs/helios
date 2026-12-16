@@ -29,7 +29,8 @@ import {
   Users,
   UserCheck,
 } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { authFetch, messageOf } from '../config/api';
+import { reassignReports } from '../lib/userActions';
 import './UserOffboarding.css';
 import { formatDateOnly } from '../utils/dateOnly';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
@@ -405,17 +406,10 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                   .map(([reportId, newManagerId]) => ({ reportId, newManagerId })),
               };
 
-          const reassignResponse = await authFetch(`/api/v1/organization/users/${selectedUserId}/reassign-reports`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(reassignPayload),
-          });
-
-          if (!reassignResponse.ok) {
-            const data = await reassignResponse.json();
-            throw new Error(errorText(data.error, 'Failed to reassign direct reports'));
+          try {
+            await reassignReports(selectedUserId, reassignPayload);
+          } catch (e: unknown) {
+            throw new Error(messageOf(e, 'Failed to reassign direct reports'));
           }
         }
       }
