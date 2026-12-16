@@ -181,6 +181,23 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   with any other name is refused with 400 `invalid_scope`, and a stored name
   that is not a permission grants nothing. API keys made before this need to
   be re-created.
+- **The person routes Helios serves itself answer in the `@obilabs/core`
+  shapes.** Under `/api/v1/organization/users`: `count`, `stats`,
+  `validate-delegate`, and per person `status`, `reset-password`, `role`,
+  `block`, `transfer`, `reassign-reports`, `email-settings` and
+  `google-license` answer `{ data }` with no `success` beside it; a `message`
+  they sent moves inside `data` (reset link, transfer, reassigning reports) or
+  is dropped (status, block, email settings). `snapshots`, `activity` and
+  `groups` are lists, `{ data, next_cursor }`, paged with `limit` (1 to 500)
+  and `cursor`; their `meta` and the `offset` parameter of `activity` are gone.
+  Errors are `{ error: { code, message, details? } }`: a blocked account is
+  code `account_blocked`, a person with direct reports `has_direct_reports`
+  (the people in `details.orphans`), a licence Google refuses
+  `automatic_licensing` or `google_refused` (`details.googleStatus`), and a
+  block whose Google steps failed lists them in `details.failedSteps`.
+  `export` still downloads a file. Permission and target-rule refusals are
+  unchanged. The list, create, read, update, delete and restore routes follow
+  in a later release.
 - **The organization and settings routes answer in the `@obilabs/core`
   shapes.** `GET /api/v1/organization/current` (signed in) and
   `PUT /api/v1/organization/settings` answer with core's organization item
