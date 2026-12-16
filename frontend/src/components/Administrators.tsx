@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Info } from 'lucide-react';
 import { authFetch } from '../config/api';
+import { loadPeople } from '../lib/people';
 import { loadAdmins } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import './Administrators.css';
@@ -55,16 +56,9 @@ export function Administrators() {
 
   const fetchUsers = async () => {
     try {
-      const response = await authFetch('/api/v1/organization/users');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          // Filter out users who are already admins
-          const nonAdminUsers = data.data.filter((user: User) => user.role !== 'admin');
-          setUsers(nonAdminUsers);
-        }
-      }
+      // Everyone who is not already an admin.
+      const people = await loadPeople();
+      setUsers(people.filter((user) => user.role !== 'admin'));
     } catch (err) {
       console.error('Failed to fetch users:', err);
     }

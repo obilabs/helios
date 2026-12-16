@@ -3,7 +3,7 @@
  * core's shapes (7b-3: the organization and settings section; 7b-4: the
  * /users section).
  *
- * 1. The guard chain of all 42 routes (requirePermission and guardTarget, in
+ * 1. The guard chain of all 45 routes (requirePermission and guardTarget, in
  *    order) is pinned as written: a change to any of them fails here.
  * 2. Through the real router, each guarded route refuses a session missing
  *    exactly its permission (holding every other permission the section
@@ -69,11 +69,14 @@ const GUARDS = [
   "router.get('/sync-settings', requirePermission('sync:read')",
   "router.put('/sync-settings', requirePermission('settings:write')",
   "router.get('/users', requirePermission('people:read')",
+  "router.get('/users/details', requirePermission('people:read')",
+  "router.get('/users/google-only', requirePermission('people:read')",
   "router.get('/users/count', requirePermission('people:read')",
   "router.get('/users/export', requirePermission('people:read')",
   "router.get('/users/stats', requirePermission('people:read')",
   "router.get('/users/validate-delegate', requirePermission('mail_delegates:write')",
   "router.get('/users/:userId', requirePermission('people:read')",
+  "router.get('/users/:userId/details', requirePermission('people:read')",
   "router.post('/users', requirePermission(['people:write', 'passwords:write'])",
   "router.put('/users/:userId', requirePermission('people:write'), guardTarget('userId')",
   "router.get('/users/:userId/snapshots', requirePermission('people:read')",
@@ -128,11 +131,14 @@ const SECTION: Case[] = [
 /** The /users section's routes (7b-4), every permission each one names. */
 const USERS: Case[] = [
   ['get', '/o/users', 'people:read'],
+  ['get', '/o/users/details', 'people:read'],
+  ['get', '/o/users/google-only', 'people:read'],
   ['get', '/o/users/count', 'people:read'],
   ['get', '/o/users/export', 'people:read'],
   ['get', '/o/users/stats', 'people:read'],
   ['get', '/o/users/validate-delegate', 'mail_delegates:write'],
   ['get', `/o/users/${ID}`, 'people:read'],
+  ['get', `/o/users/${ID}/details`, 'people:read'],
   ['post', '/o/users', 'people:write'],
   ['post', '/o/users', 'passwords:write'],
   ['put', `/o/users/${ID}`, 'people:write'],
@@ -212,6 +218,15 @@ describe('organization router guards', () => {
       "success: false, code: 'permission_denied', requiredPermission: missing[1],",
       "error: 'You do not have permission to change this field.',",
       "const callerIsAdmin = sessionHolds(req.user, 'admin:full');",
+      // Create: a privileged role is never set at creation, a new account starts as a member.
+      "error: 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.'",
+      "error: 'A new account starts as a member. Grant another role after it is created.'",
+      // Update: administrator access is never granted by editing a person.
+      "error: 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.'",
+      // Delete: nobody deletes themselves.
+      "error: 'You cannot delete yourself'",
+      "const missing = moreAsked.find(([sent, perm]) => sent && !sessionHolds(req.user, perm));",
+      "const mayChangeGroups = sessionHolds(req.user, 'groups:write');",
     ];
     for (const line of kept) expect([line, source.includes(line)]).toEqual([line, true]);
     // checkTarget / checkPlatformRelink refusals: field difference, create,

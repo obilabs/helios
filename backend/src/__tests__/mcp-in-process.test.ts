@@ -84,7 +84,7 @@ function buildApp(): Express {
 
 const RESOURCES: Array<[string, string]> = [
   ['helios://organization', '/api/v1/organization/current'],
-  ['helios://users', '/api/v1/organization/users?limit=1000'],
+  ['helios://users', '/api/v1/organization/users?limit=500'],
   ['helios://groups', '/api/v1/organization/access-groups'],
   ['helios://departments', '/api/v1/organization/departments'],
 ];

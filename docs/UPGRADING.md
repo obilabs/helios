@@ -196,8 +196,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `automatic_licensing` or `google_refused` (`details.googleStatus`), and a
   block whose Google steps failed lists them in `details.failedSteps`.
   `export` still downloads a file. Permission and target-rule refusals are
-  unchanged. The list, create, read, update, delete and restore routes follow
-  in a later release.
+  unchanged.
+- **Listing, reading, creating, changing, deleting and restoring people answer
+  core's person item.** `GET /api/v1/organization/users` is a paged list,
+  `{ data, next_cursor }`, with `limit` (1 to 500, 100 by default; more is a
+  400) and `cursor`; its filters (`status`, `userType`, `platform`, `purpose`,
+  `search`, ...) are unchanged. `GET`, `POST`, `PUT` and `DELETE
+  .../users/:id` and `PATCH .../users/:id/restore` answer `{ data: person }`.
+  Items carry core's snake_case fields (`first_name`, `job_title_name`,
+  `reports_to_id`, `deleted_at`, ...); the camelCase fields, `success`,
+  `message`, `meta`, `providerStatus`, `warnings`, `google` and `recreated`
+  are gone. Helios's own fields (status, role, platforms, Google and Microsoft
+  365 links, sign-in time, org unit, ...) are on `GET .../users/details`, a
+  list with the same filters and paging, and on `GET .../users/:id/details`,
+  which also has the alternate address. Google accounts that no person holds
+  yet are no longer mixed into the list: they are on
+  `GET .../users/google-only`. Request bodies are unchanged.
+  Creating a person answers 201, or 202 when the setup email is waiting in the
+  outgoing queue. When the person was saved but a step that was asked for was
+  not done (a Google licence, a group, a Microsoft 365 account or licence, the
+  setup email, or a change Google or Microsoft 365 refused on update), the
+  reply is 502 `partially_applied` with `details.person_id` and
+  `details.failed_steps` (create) or `details.warnings` (update). Google
+  refusing a delete is 502 `upstream_error`; a restore Google cannot complete
+  is 409 with `google_account_linked_elsewhere`, `google_state_unknown`,
+  `past_restore_window`, `recreate_failed` or `google_refused`, and restoring
+  someone who is not deleted is 400 `not_deleted`. The `?organizationId=`
+  query parameter these routes and `count`, `stats` and `export` accepted
+  when the session had no organization is gone: such a request answers 401.
 - **The organization and settings routes answer in the `@obilabs/core`
   shapes.** `GET /api/v1/organization/current` (signed in) and
   `PUT /api/v1/organization/settings` answer with core's organization item

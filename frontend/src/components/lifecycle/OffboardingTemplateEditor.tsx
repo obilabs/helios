@@ -26,6 +26,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { authFetch } from '../../config/api';
+import { loadPeople } from '../../lib/people';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css'; // Reuse the same styles
 
@@ -293,14 +294,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
     try {
       // '/api/v1/users' never existed; every transfer/forward/calendar target
       // list in this editor was empty (2026-09-08). Staff only, active only.
-      const response = await authFetch('/api/v1/organization/users?userType=staff&platform=google_workspace&limit=200');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setUsers(data.data || []);
-        }
-      }
+      setUsers(await loadPeople('userType=staff&platform=google_workspace') as any);
     } catch (err) {
       console.error('Error fetching users:', err);
     }

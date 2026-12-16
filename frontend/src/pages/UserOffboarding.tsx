@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { authFetch, messageOf } from '../config/api';
 import { reassignReports } from '../lib/userActions';
+import { loadPeople } from '../lib/people';
 import './UserOffboarding.css';
 import { formatDateOnly } from '../utils/dateOnly';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
@@ -283,17 +284,22 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
       const [usersRes, templatesRes] = await Promise.all([
         // The wizard used to call /api/v1/users, which does not exist (404) — the page
         // then rendered "No users found" with no error. The staff list lives here.
-        authFetch('/api/v1/organization/users?userType=staff&platform=google_workspace&limit=200'),
+        loadPeople('userType=staff&platform=google_workspace').then(
+          (people): User[] => people.map((p) => ({
+            id: p.id, firstName: p.firstName, lastName: p.lastName, email: p.email, jobTitle: p.jobTitle,
+            department: p.department, managerId: p.reportingManagerId, managerName: p.reportingManagerName, photoUrl: p.avatarUrl,
+          })),
+          () => null,
+        ),
         authFetch('/api/v1/lifecycle/offboarding-templates'),
       ]);
 
-      if (usersRes.ok) {
-        const data = await usersRes.json();
-        setUsers(data.data || []);
+      if (usersRes) {
+        setUsers(usersRes);
 
         // If preselected, find the user
         if (preselectedUserId) {
-          const user = (data.data || []).find((u: User) => u.id === preselectedUserId);
+          const user = usersRes.find((u: User) => u.id === preselectedUserId);
           setSelectedUser(user || null);
           if (!user) {
             setCurrentStep(1);

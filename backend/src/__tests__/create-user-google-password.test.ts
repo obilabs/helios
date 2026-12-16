@@ -125,7 +125,6 @@ describe('POST /users with Google', () => {
     const sent = (createUser.mock.calls[0] as any[])[1].password as string;
     expect(sent.length).toBeGreaterThanOrEqual(16);
     expect(storeInitialPassword).toHaveBeenCalledWith(ORG_ID, BASE.email, sent, 'admin-1');
-    expect(res.body.message).toMatch(/Show initial password/);
     // The person chooses their own password on the link: no forced change, no
     // password yet, and the account is invited until the link is used.
     expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({ status: 'invited', mustChangePassword: false }));
@@ -163,10 +162,10 @@ describe('POST /users when Google refuses the account', () => {
     const res = await request(app()).post('/api/v1/organization/users')
       .send({ ...BASE, email: 'nobody@example.invalid', passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
     expect(res.status).toBe(502);
-    expect(res.body.success).toBe(false);
-    expect(res.body.error).toMatch(/Domain not found/);
-    expect(res.body.error).toMatch(/Nothing was created/);
-    expect(res.body.error).not.toContain('..');
+    expect(res.body.error.code).toBe('upstream_error');
+    expect(res.body.error.message).toMatch(/Domain not found/);
+    expect(res.body.error.message).toMatch(/Nothing was created/);
+    expect(res.body.error.message).not.toContain('..');
     expect(createPerson).not.toHaveBeenCalled();
     expect(createAccount).not.toHaveBeenCalled();
     expect(sendPasswordSetupEmail).not.toHaveBeenCalled();
@@ -178,7 +177,7 @@ describe('POST /users when Google refuses the account', () => {
     const res = await request(app()).post('/api/v1/organization/users')
       .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(500);
-    expect(res.body.error).toMatch(/Created in Google Workspace, but Helios could not save/);
+    expect(res.body.error.message).toMatch(/Created in Google Workspace, but Helios could not save/);
   });
 
   it('when Google accepts, the new person is linked to the Google account', async () => {
@@ -199,7 +198,6 @@ describe('POST /users when Google refuses the account', () => {
     expect(res.status).toBe(201);
     expect(settleNewAccount).toHaveBeenCalledWith('u-new');
     expect(setPassword).not.toHaveBeenCalled();
-    expect(res.body.data.signsInWithGoogle).toBe(true);
   });
 
   it('an account pinned to Google gets no setup link: it signs in with Google', async () => {
@@ -208,10 +206,8 @@ describe('POST /users when Google refuses the account', () => {
       .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
     expect(res.status).toBe(201);
     expect(settleNewAccount).toHaveBeenCalledWith('u-new');
+    // No setup email is owed, so a 201 (not 202) and no partially_applied.
     expect(sendPasswordSetupEmail).not.toHaveBeenCalled();
-    expect(res.body.data.signsInWithGoogle).toBe(true);
-    expect(res.body.message).toMatch(/sign in to Helios with Google/);
-    expect(res.body.message).not.toMatch(/NOT sent/);
   });
 });
 
@@ -318,11 +314,12 @@ describe('a new Google account is still being set up (2026-12-05)', () => {
       return { rows: [], rowCount: 0 };
     });
     markGoogleAccountCreated('New.Hire@example.com');
-    const res = await request(app()).get('/api/v1/organization/users?userType=staff');
+    // Helios's own field: on the details list, beside core's person items.
+    const res = await request(app()).get('/api/v1/organization/users/details?userType=staff');
     expect(res.status).toBe(200);
-    const byEmail = Object.fromEntries((res.body.data as any[]).map((u) => [u.email, u]));
-    expect(byEmail['new.hire@example.com'].googleSetupRemainingMs).toBeGreaterThan(0);
-    expect(byEmail['new.hire@example.com'].googleSetupRemainingMs).toBeLessThanOrEqual(GOOGLE_SETUP_WINDOW_MS);
-    expect(byEmail['old.hand@example.com'].googleSetupRemainingMs).toBeUndefined();
+    const byId = Object.fromEntries((res.body.data as any[]).map((u) => [u.id, u]));
+    expect(byId['u-new'].google_setup_remaining_ms).toBeGreaterThan(0);
+    expect(byId['u-new'].google_setup_remaining_ms).toBeLessThanOrEqual(GOOGLE_SETUP_WINDOW_MS);
+    expect(byId['u-old'].google_setup_remaining_ms).toBeNull();
   });
 });

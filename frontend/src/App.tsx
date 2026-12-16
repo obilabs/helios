@@ -5,6 +5,7 @@ import { can, canUseAdminConsole } from './lib/permissions';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
 import { authFetch, PASSWORD_CHANGE_EVENT } from './config/api'
+import { searchPersonItems } from './lib/people'
 import { signOut, getSession } from './lib/auth-client'
 import './App.css'
 import { LoginPage } from './pages/LoginPage'
@@ -290,12 +291,10 @@ function AppContent() {
       setSearchLoading(true);
       try {
         // Search users
-        const usersRes = await authFetch(`/api/v1/organization/users?organizationId=${config.organizationId}&search=${encodeURIComponent(query)}&limit=5`);
-        const usersData = await usersRes.json();
-        const users = (usersData.data || []).slice(0, 5).map((u: any) => ({
+        const users = (await searchPersonItems(new URLSearchParams({ search: query }), 5).catch(() => [])).map((u) => ({
           id: u.id,
-          name: `${u.firstName} ${u.lastName}`,
-          email: u.email
+          name: `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim(),
+          email: u.email ?? ''
         }));
 
         // Search groups

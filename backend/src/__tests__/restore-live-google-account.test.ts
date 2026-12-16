@@ -68,6 +68,11 @@ function primeDb(opts: { otherHolder?: boolean; heliosOrgUnit?: string | null } 
     if (text.includes('google_workspace_id = $2 AND id <> $3')) return { rows: opts.otherHolder ? [{ id: 'u-2' }] : [] };
     if (text.includes('helios_restore_person')) return { rows: [{ done: true }], rowCount: 1 };
     if (text.includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };
+    // The reply: core's person item, read after the restore.
+    if (text.includes('JOIN people p ON p.id = ou.id')) {
+      const stamp = '2026-12-01T00:00:00.000Z';
+      return { rows: [{ id: PERSON, person_type: 'staff', email: EMAIL, created_at: stamp, updated_at: stamp }], rowCount: 1 };
+    }
     return { rows: [], rowCount: 1 };
   });
 }
@@ -117,17 +122,12 @@ describe('restore when Google has nothing to undelete and the account is live', 
     const res = await restore();
 
     expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
+    expect(res.body.data).toMatchObject({ id: PERSON, deleted_at: null });
     expect(gws.findLiveAccount).toHaveBeenCalledWith(ORG_ID, 'g-1', EMAIL);
     expect(restoredAs()).toEqual({ status: 'active', isActive: true });
-    expect(res.body.data).toMatchObject({ heliosOnly: true, googleRestored: false, status: 'active' });
-    expect(res.body.message).toBe(
-      `${EMAIL} is restored in Helios. Their Google account was not deleted, so nothing was changed in Google.`
-    );
     // Nothing is re-created, and the link is left as it is.
     expect(snapshots.recreate).not.toHaveBeenCalled();
     expect(relinkedTo()).toBeNull();
-    expect(res.body.recreated).toBeNull();
   });
 
   it('restores the person as suspended when Google reports the account suspended', async () => {
@@ -136,8 +136,6 @@ describe('restore when Google has nothing to undelete and the account is live', 
 
     expect(res.status).toBe(200);
     expect(restoredAs()).toEqual({ status: 'suspended', isActive: false });
-    expect(res.body.data).toMatchObject({ heliosOnly: true, status: 'suspended' });
-    expect(res.body.message).toContain('is restored in Helios as suspended, as in Google.');
   });
 
   it('points the person at the newer Google account that uses their address', async () => {
@@ -147,9 +145,6 @@ describe('restore when Google has nothing to undelete and the account is live', 
     expect(res.status).toBe(200);
     expect(relinkedTo()).toBe('g-2');
     expect(restoredAs()).toEqual({ status: 'active', isActive: true });
-    expect(res.body.message).toBe(
-      `${EMAIL} is restored in Helios. The Google account Helios had on record is gone, and a newer one uses this address: Helios now points at it. Nothing was changed in Google.`
-    );
   });
 
   it('refuses, changing nothing, when that Google account belongs to another person in Helios', async () => {
@@ -158,7 +153,10 @@ describe('restore when Google has nothing to undelete and the account is live', 
     const res = await restore();
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe('The Google account that now uses this address is linked to another person in Helios. Nothing was changed.');
+    expect(res.body.error).toMatchObject({
+      code: 'google_account_linked_elsewhere',
+      message: 'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
+    });
     expect(relinkedTo()).toBeNull();
     expect(restoredAs()).toBeNull();
   });
@@ -169,7 +167,7 @@ describe('restore when Google has nothing to undelete and the account is live', 
     const res = await restore();
 
     expect(res.status).toBe(200);
-    expect(res.body.data.heliosOnly).toBe(true);
+    expect(snapshots.recreate).not.toHaveBeenCalled();
     expect(restoredAs()).toEqual({ status: 'active', isActive: true });
   });
 });
@@ -179,10 +177,11 @@ describe('restore when the Google account truly does not exist', () => {
     const res = await restore();
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe(
-      'Google no longer has this account, deleted or active (Helios marked this person deleted 3 day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.'
-    );
-    expect(res.body.data).toMatchObject({ pastWindow: true, snapshot: false });
+    expect(res.body.error).toMatchObject({
+      code: 'past_restore_window',
+      message: 'Google no longer has this account, deleted or active (Helios marked this person deleted 3 day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.',
+      details: { pastWindow: true, snapshot: false },
+    });
     expect(restoredAs()).toBeNull();
   });
 
@@ -193,8 +192,7 @@ describe('restore when the Google account truly does not exist', () => {
 
     expect(res.status).toBe(200);
     expect(snapshots.recreate).toHaveBeenCalledWith(ORG_ID, 'snap-1', { actorId: 'admin-1' });
-    expect(res.body.recreated).toMatchObject({ snapshotId: 'snap-1', googleWorkspaceId: 'g-new' });
-    expect(res.body.data).toMatchObject({ heliosOnly: false, googleRestored: true });
+    expect(res.body.data.id).toBe(PERSON);
     expect(restoredAs()).toEqual({ status: 'active', isActive: true });
   });
 });
@@ -206,9 +204,10 @@ describe('restore when Google cannot say whether the account exists', () => {
     const res = await restore();
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe(
-      'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.'
-    );
+    expect(res.body.error).toMatchObject({
+      code: 'google_state_unknown',
+      message: 'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
+    });
     expect(snapshots.recreate).not.toHaveBeenCalled();
     expect(restoredAs()).toBeNull();
   });
@@ -219,7 +218,9 @@ describe('restore when Google cannot say whether the account exists', () => {
     const res = await restore();
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe('Google Workspace rejected the restore: Not Authorized to access this resource/api');
+    // A fixed message: Google's own text is logged, not returned.
+    expect(res.body.error).toMatchObject({ code: 'google_refused', message: 'Google Workspace rejected the restore.' });
+    expect(JSON.stringify(res.body)).not.toContain('Not Authorized');
     expect(restoredAs()).toBeNull();
   });
 });
@@ -232,8 +233,7 @@ describe('restore when Google undeletes the account', () => {
 
     expect(res.status).toBe(200);
     expect(gws.findLiveAccount).not.toHaveBeenCalled();
-    expect(res.body.data).toMatchObject({ heliosOnly: false, googleRestored: true });
-    expect(res.body.message).toBe('User restored successfully');
+    expect(res.body.data.id).toBe(PERSON);
     expect(restoredAs()).toEqual({ status: 'suspended', isActive: false });
   });
 });

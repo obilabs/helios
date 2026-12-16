@@ -33,14 +33,14 @@ jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({ syncS
 const { default: organizationRouter } = await import('../routes/organization.routes.js');
 
 const ROWS = [
-  { id: 'u-active', email: 'active@example.com', firstName: 'A', lastName: 'One', userStatus: 'active', isActive: true, googleWorkspaceId: 'g-a' },
-  { id: 'u-deleted', email: 'gone@example.com', firstName: 'G', lastName: 'Two', userStatus: 'deleted', isActive: false, googleWorkspaceId: 'g-d' },
-  { id: 'u-susp', email: 'paused@example.com', firstName: 'P', lastName: 'Three', userStatus: 'active', isActive: true, googleWorkspaceId: 'g-s' },
+  { id: 'u-active', email: 'active@example.com', status: 'active', is_active: true, google_workspace_id: 'g-a' },
+  { id: 'u-deleted', email: 'gone@example.com', status: 'deleted', is_active: false, google_workspace_id: 'g-d' },
+  { id: 'u-susp', email: 'paused@example.com', status: 'active', is_active: true, google_workspace_id: 'g-s' },
 ];
 const CACHE = [
-  { id: 'c-a', external_id: 'g-a', email: 'active@example.com', is_suspended: false },
-  { id: 'c-d', external_id: 'g-d', email: 'gone@example.com', is_suspended: true },
-  { id: 'c-s', external_id: 'g-s', email: 'paused@example.com', is_suspended: true },
+  { google_id: 'g-a', email: 'active@example.com', is_suspended: false },
+  { google_id: 'g-d', email: 'gone@example.com', is_suspended: true },
+  { google_id: 'g-s', email: 'paused@example.com', is_suspended: true },
 ];
 
 mockQuery.mockImplementation(async (text: string) => {
@@ -48,7 +48,7 @@ mockQuery.mockImplementation(async (text: string) => {
   if (text.includes('FROM person_directory ou')) return { rows: ROWS };
   if (text.includes('FROM gw_synced_users')) return { rows: CACHE };
   if (text.includes('SELECT id, LOWER(email) AS email, google_workspace_id FROM person_directory')) {
-    return { rows: ROWS.map((r) => ({ id: r.id, email: r.email, google_workspace_id: r.googleWorkspaceId })) };
+    return { rows: ROWS.map((r) => ({ id: r.id, email: r.email, google_workspace_id: r.google_workspace_id })) };
   }
   return { rows: [] };
 });
@@ -62,15 +62,16 @@ function app(): Express {
 
 describe('GET /users?includeDeleted=true', () => {
   it('keeps a deleted person deleted although Google has them suspended', async () => {
-    const res = await request(app()).get('/api/v1/organization/users?userType=staff&includeDeleted=true');
+    const res = await request(app()).get('/api/v1/organization/users/details?userType=staff&includeDeleted=true');
     expect(res.status).toBe(200);
     const byId = Object.fromEntries(res.body.data.map((u: any) => [u.id, u]));
-    expect(byId['u-deleted'].status).not.toBe('suspended');
-    expect(byId['u-deleted'].userStatus).toBe('deleted');
+    // Helios's status is on the details list (core's item has deleted_at).
+    expect(byId['u-deleted'].status).toBe('deleted');
+    expect(byId['u-deleted'].google.is_suspended).toBe(true);
   });
 
   it('still shows a live person suspended in Google as suspended', async () => {
-    const res = await request(app()).get('/api/v1/organization/users?userType=staff&includeDeleted=true');
+    const res = await request(app()).get('/api/v1/organization/users/details?userType=staff&includeDeleted=true');
     const byId = Object.fromEntries(res.body.data.map((u: any) => [u.id, u]));
     expect(byId['u-susp'].status).toBe('suspended');
   });

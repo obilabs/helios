@@ -158,7 +158,7 @@ describe('PUT /users/:id with a manager that would make a loop', () => {
     updatePerson.mockRejectedValueOnce(new PersonWriteError('reports_to_loop', 'That manager reports to this person: the reporting line would loop'));
     const res = await put({ reportingManagerId: MANAGER });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/would loop/);
+    expect(res.body.error).toEqual({ code: 'invalid_request', message: expect.stringMatching(/would loop/) });
     expect(gws.updateUser).not.toHaveBeenCalled();
   });
 });

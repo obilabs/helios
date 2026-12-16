@@ -38,6 +38,7 @@ export interface CreateResult {
 }
 
 const ALREADY_EXISTS = /already exists/i;
+const PARTIALLY_APPLIED = / was created, but /;
 
 export async function createPersonFromConsole(api: ConsoleApi, p: NewPerson, out: ConsoleOut): Promise<CreateResult> {
   out('info', `Creating ${p.email} in ${p.inGoogle ? 'Google Workspace, then Helios' : 'Helios'}`);
@@ -57,8 +58,9 @@ export async function createPersonFromConsole(api: ConsoleApi, p: NewPerson, out
 
   let message: string;
   try {
+    // Answers core's person item: { data: person }.
     const result = await api('POST', '/api/v1/organization/users', body);
-    if (result?.success) {
+    if (result?.data?.id) {
       if (p.inGoogle) out('success', '  ✓ Created in Google Workspace');
       out('success', '  ✓ Created in Helios');
       return { created: true, platforms: p.inGoogle ? ['Helios', 'Google Workspace'] : ['Helios'] };
@@ -66,6 +68,11 @@ export async function createPersonFromConsole(api: ConsoleApi, p: NewPerson, out
     message = errorText(result?.error, 'Unknown error');
   } catch (error: any) {
     message = error?.message || 'Unknown error';
+    // partially_applied: the person was created and a step asked for was not done.
+    if (PARTIALLY_APPLIED.test(message)) {
+      out('error', `  ! ${message}`);
+      return { created: true, platforms: p.inGoogle ? ['Helios', 'Google Workspace'] : ['Helios'] };
+    }
   }
 
   if (p.inGoogle && p.googleOnlyIfAlreadyInHelios && ALREADY_EXISTS.test(message)) {

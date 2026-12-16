@@ -7,12 +7,11 @@
 /** The Groups routes (core's groups; read them through lib/groupLists). */
 export const GROUPS_LIST_PATH = '/api/v1/organization/access-groups';
 
-/**
- * Active people who can be picked as a manager or a preview user:
- * `{ id, firstName, lastName, email, jobTitle, ... }`.
- */
-export const peopleListPath = (limit = 200): string =>
-  `/api/v1/organization/users?status=active&userType=staff&purpose=person&limit=${limit}`;
+/** The people routes (core's people; read them through lib/people). */
+export const PEOPLE_PATH = '/api/v1/organization/users';
+
+/** Active people who can be picked as a manager or a preview user (a query for lib/people). */
+export const PEOPLE_PICKER_QUERY = 'status=active&userType=staff&purpose=person';
 
 /** Re-sync one person's email signature to Gmail. */
 export const signatureResyncPath = (userId: string): string =>

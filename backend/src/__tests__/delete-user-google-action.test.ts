@@ -102,7 +102,8 @@ describe('DELETE /users/:id', () => {
     const res = await request(app()).delete('/api/v1/organization/users/u-1').send({});
     expect(res.status).toBe(200);
     expect(gws.deleteUser).toHaveBeenCalledWith(ORG_ID, 'g-1');
-    expect(res.body.data.google).toEqual({ action: 'delete', ok: true });
+    expect(res.body).toHaveProperty('data');
+    expect(res.body.error).toBeUndefined();
     expect(markedDeleted()).toBe(true);
     const del = mockQuery.mock.calls.find((c) => String(c[0]).includes('helios_delete_person'));
     expect(del?.[1]).toEqual(['u-1', 'admin-1', null]);
@@ -133,7 +134,8 @@ describe('DELETE /users/:id', () => {
     expect(res.status).toBe(200);
     expect(gws.deleteUser).not.toHaveBeenCalled();
     expect(gws.suspendUser).not.toHaveBeenCalled();
-    expect(res.body.data.google).toEqual({ action: 'keep', ok: true });
+    expect(res.body).toHaveProperty('data');
+    expect(res.body.error).toBeUndefined();
   });
 
   it('changes nothing in Helios when Google refuses', async () => {
@@ -141,7 +143,8 @@ describe('DELETE /users/:id', () => {
     gws.deleteUser.mockImplementation(async () => ({ success: false, error: 'Not Authorized to access this resource/api' }));
     const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'delete' });
     expect(res.status).toBe(502);
-    expect(res.body.error).toMatch(/Nothing was changed in Helios/);
+    expect(res.body.error).toMatchObject({ code: 'upstream_error', details: { google: { action: 'delete', ok: false } } });
+    expect(res.body.error.message).toMatch(/Nothing was changed in Helios/);
     expect(markedDeleted()).toBe(false);
     expect(mockQuery.mock.calls.some(([text]) => String(text).includes('DELETE FROM password_setup_tokens'))).toBe(false);
   });

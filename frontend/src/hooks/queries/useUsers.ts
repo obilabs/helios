@@ -1,9 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { authFetch } from '../../config/api';
 import { deletionDefaultOf, loadSyncSettings } from '../../lib/organizationSettings';
 import { changeUserStatus, loadUserCount } from '../../lib/userActions';
-import { googleSetupUntil } from '../../lib/googleSetup';
-import { errorText } from '../../lib/errorText';
+import { deletePerson, loadGoogleOnlyAccounts, loadPeople, type PersonView } from '../../lib/people';
 
 // Types
 export interface User {
@@ -61,13 +59,6 @@ export interface StatusCounts {
   deleted: number;
 }
 
-// Helper to get common headers
-function getCommonHeaders(): HeadersInit {
-  return {
-    'Content-Type': 'application/json',
-  };
-}
-
 // Query keys factory for consistent cache management
 export const userKeys = {
   all: ['users'] as const,
@@ -81,81 +72,61 @@ export const userKeys = {
   departments: () => [...userKeys.all, 'departments'] as const,
 };
 
-// Helper to safely parse JSON response
-async function safeParseJson(response: Response, errorMessage: string) {
-  const contentType = response.headers.get('content-type');
-  if (!contentType || !contentType.includes('application/json')) {
-    throw new Error(`${errorMessage} (invalid response format)`);
-  }
-  return response.json();
+/** A person of the list in the screens' model. */
+function toUser(p: PersonView): User {
+  return {
+    id: p.id,
+    email: p.email,
+    firstName: p.firstName || p.email.split('@')[0] || '',
+    lastName: p.lastName,
+    role: p.role,
+    isActive: p.isActive,
+    platforms: p.platforms,
+    lastLogin: p.lastLogin,
+    jobTitle: p.jobTitle,
+    department: p.department,
+    organizationalUnit: p.organizationalUnit,
+    location: p.location,
+    reportingManagerId: p.reportingManagerId,
+    employeeId: p.employeeId,
+    employeeType: p.employeeType,
+    costCenter: p.costCenter,
+    startDate: p.startDate,
+    endDate: p.endDate,
+    mobilePhone: p.mobilePhone,
+    workPhone: p.workPhone,
+    googleWorkspaceId: p.googleWorkspaceId,
+    microsoft365Id: p.microsoft365Id,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+    status: normalizeUserStatus(p),
+    source: p.source,
+    userType: p.userType as User['userType'],
+    accountPurpose: p.accountPurpose,
+    guestExpiresAt: p.guestExpiresAt,
+    googleSetupUntil: p.googleSetupUntil,
+  };
 }
 
 // Fetch users with filters
 async function fetchUsers(filters: UserFilters): Promise<User[]> {
   const params = new URLSearchParams({ userType: filters.userType });
+  const status = filters.status && filters.status !== 'all' ? filters.status : 'all';
+  const platform = filters.platform && filters.platform !== 'all' ? filters.platform : 'all';
 
-  if (filters.status && filters.status !== 'all') {
-    params.append('status', filters.status);
-  }
-  if (filters.platform && filters.platform !== 'all') {
-    params.append('platform', filters.platform);
-  }
+  if (status !== 'all') params.append('status', status);
+  if (platform !== 'all') params.append('platform', platform);
   if (filters.purpose && filters.purpose !== 'all') {
     params.append('purpose', filters.purpose);
   }
 
-  const response = await authFetch(`/api/v1/organization/users?${params}`, {
-    headers: getCommonHeaders(),
-  });
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Session expired. Please log in again.');
-    }
-    const errorData = await safeParseJson(response, 'Failed to fetch users');
-    throw new Error(errorText(errorData.error, 'Failed to fetch users'));
-  }
-
-  const data = await safeParseJson(response, 'Failed to fetch users');
-  if (!data.success) {
-    throw new Error(errorText(data.error, 'Failed to fetch users'));
-  }
-
-  // Transform API response to User type
-  const receivedAt = Date.now();
-  return data.data.map((user: any) => ({
-    id: user.id,
-    email: user.email,
-    firstName: user.firstName || user.first_name || user.email.split('@')[0],
-    lastName: user.lastName || user.last_name || '',
-    role: user.role || 'tenant_user',
-    isActive: user.isActive !== false,
-    platforms: user.platforms || ['local'],
-    lastLogin: user.lastLogin || user.last_login,
-    jobTitle: user.jobTitle || user.job_title,
-    department: user.department,
-    organizationalUnit: user.organizationalUnit || user.organizational_unit,
-    location: user.location,
-    reportingManagerId: user.reportingManagerId || user.reporting_manager_id,
-    employeeId: user.employeeId || user.employee_id,
-    employeeType: user.employeeType || user.employee_type,
-    costCenter: user.costCenter || user.cost_center,
-    startDate: user.startDate || user.start_date,
-    endDate: user.endDate || user.end_date,
-    mobilePhone: user.mobilePhone || user.mobile_phone,
-    workPhone: user.workPhone || user.work_phone,
-    googleWorkspaceId: user.googleWorkspaceId || user.google_workspace_id,
-    microsoft365Id: user.microsoft365Id || user.microsoft_365_id,
-    createdAt: user.createdAt || user.created_at,
-    updatedAt: user.updatedAt || user.updated_at,
-    status: normalizeUserStatus(user),
-    source: user.source,
-    userType: user.userType || user.user_type,
-    accountPurpose: user.accountPurpose || user.account_purpose || 'person',
-    company: user.company,
-    guestExpiresAt: user.guestExpiresAt || user.guest_expires_at,
-    googleSetupUntil: googleSetupUntil(user.googleSetupRemainingMs, receivedAt),
-  }));
+  // Staff on the All tab also lists Google accounts no person holds yet.
+  const withGoogleOnly = filters.userType === 'staff' && status === 'all' && (platform === 'all' || platform === 'google_workspace');
+  const [people, googleOnly] = await Promise.all([
+    loadPeople(params),
+    withGoogleOnly ? loadGoogleOnlyAccounts() : Promise.resolve([]),
+  ]);
+  return [...people, ...googleOnly].map(toUser);
 }
 
 // Fetch all users for status counts (includes deleted)
@@ -181,20 +152,12 @@ async function fetchAllUsersForCounts(userType: string): Promise<{ users: User[]
     userType,
     includeDeleted: 'true',
   });
-
-  const response = await authFetch(`/api/v1/organization/users?${params}`, {
-    headers: getCommonHeaders(),
-  });
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Session expired. Please log in again.');
-    }
-    throw new Error('Failed to fetch users');
-  }
-
-  const data = await safeParseJson(response, 'Failed to fetch users');
-  const users = data.success ? data.data : [];
+  const withGoogleOnly = userType === 'staff';
+  const [people, googleOnly] = await Promise.all([
+    loadPeople(params),
+    withGoogleOnly ? loadGoogleOnlyAccounts() : Promise.resolve([]),
+  ]);
+  const users = [...people, ...googleOnly].map(toUser);
 
   // Helper to normalize status (handle null/undefined and different naming conventions)
   const getStatus = (user: any): string => normalizeUserStatus(user);
@@ -239,17 +202,9 @@ export interface DeleteUserResult {
 }
 
 async function deleteUser(userId: string, googleAction?: GoogleDeleteAction): Promise<DeleteUserResult> {
-  const response = await authFetch(`/api/v1/organization/users/${userId}`, {
-    method: 'DELETE',
-    headers: getCommonHeaders(),
-    body: JSON.stringify({ googleAction }),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(errorText(data.error, 'Failed to delete user'));
-  }
-  return { message: data.message, google: data.data?.google ?? null };
+  // A Google refusal is an error and changes nothing; otherwise Google did what was asked.
+  await deletePerson(userId, googleAction ? { googleAction } : {});
+  return { google: googleAction ? { action: googleAction, ok: true } : null };
 }
 
 // ============ HOOKS ============

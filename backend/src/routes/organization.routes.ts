@@ -7,7 +7,6 @@ import { addGroupMember, requestActor, requestContext } from '../lib/group-membe
 import { logger } from '../utils/logger.js';
 import { startSessionAfterSetup } from '../lib/setup-sign-in.js';
 import { googleAsCaller } from '../lib/in-process-request.js';
-import { directoryView } from '../lib/directory-view.js';
 import { authenticateToken, optionalAuth } from '../middleware/auth.js';
 import { ADMIN_ROLES, sessionHolds } from '../utils/roles.js';
 import { setupTokenStore, presentedSetupToken } from '../services/setup-token.service.js';
@@ -23,16 +22,14 @@ import { securityAudit, AuditActions } from '../services/security-audit.service.
 import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
 import {
-  successResponse,
-  errorResponse,
-  notFoundResponse,
-  validationErrorResponse
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
-import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
-import { ORGANIZATION_ITEM_COLUMNS, organizationItem } from '../lib/core-items.js';
+import {
+  ORGANIZATION_ITEM_COLUMNS, organizationItem, PERSON_ITEM_COLUMNS, PERSON_ITEM_FROM, personItem,
+} from '../lib/core-items.js';
+import {
+  PERSON_DETAILS_COLUMNS, googleModuleEnabled, personDetails, unlinkedGoogleAccount, withGoogleCache,
+} from '../lib/person-details.js';
 
 import { cacheService } from '../services/cache.service.js';
 import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
@@ -41,7 +38,7 @@ import { ACCOUNT_PURPOSE_LABELS, isAccountPurpose } from '../lib/account-purpose
 import { isEmailFormat } from '../utils/email-format.js';
 import { explainLicenceRefusal } from '../lib/google-licence-errors.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
-import { googleSetupRemainingMs, isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
+import { isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js';
 import { endSessions, forgetRequestAccess } from '../lib/session-gate.js';
 import {
   createPerson, updatePerson, deletePerson, restorePerson, PersonWriteError,
@@ -636,351 +633,161 @@ router.put('/sync-settings', requirePermission('settings:write'), async (req: Re
   }
 });
 
-// Get all users for the organization
+/**
+ * The filters the Users list, its /details and the export share, as SQL on
+ * person_directory `ou`. `status` (active, pending/staged, suspended, deleted,
+ * all), `userType` (staff, guest, contact), `platform` (local,
+ * google_workspace, microsoft_365, all), `purpose`, `search`, `includeDeleted`.
+ */
+function peopleFilter(req: Request, organizationId: string): { where: string; params: unknown[] } | { error: string } {
+  const statusFilter = (req.query.status as string)?.toLowerCase() || 'all';
+  const userType = req.query.userType as string;
+  const includeDeleted = req.query.includeDeleted === 'true';
+  const guestOnly = req.query.guestOnly === 'true';
+  const platformFilter = (req.query.platform as string)?.toLowerCase() || 'all';
+  const params: unknown[] = [organizationId];
+  let where = 'ou.organization_id = $1';
+
+  if (includeDeleted) {
+    // Every status, deleted included (for counts).
+  } else if (statusFilter === 'active') {
+    where += " AND ou.status = 'active'";
+  } else if (statusFilter === 'pending' || statusFilter === 'staged') {
+    // Must match normalizeUserStatus() in frontend/src/lib/people.ts.
+    where += " AND ou.status IN ('staged', 'invited', 'pending')";
+  } else if (statusFilter === 'suspended') {
+    where += " AND ou.status = 'suspended'";
+  } else if (statusFilter === 'deleted') {
+    where += " AND ou.status = 'deleted'";
+  } else {
+    // 'all' means everyone not deleted.
+    where += " AND (ou.status IS NULL OR ou.status != 'deleted')";
+  }
+
+  if (userType) {
+    const dbUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : userType;
+    if (dbUserType === 'staff') {
+      // Staff includes Helios-only (local) accounts.
+      where += " AND ou.user_type IN ('staff','local')";
+    } else {
+      params.push(dbUserType);
+      where += ` AND ou.user_type = $${params.length}`;
+    }
+  } else if (guestOnly) {
+    where += ' AND ou.is_guest = true';
+  }
+
+  if (platformFilter === 'local') {
+    where += ' AND ou.google_workspace_id IS NULL AND ou.microsoft_365_id IS NULL';
+  } else if (platformFilter === 'google_workspace') {
+    where += ' AND ou.google_workspace_id IS NOT NULL';
+  } else if (platformFilter === 'microsoft_365') {
+    where += ' AND ou.microsoft_365_id IS NOT NULL';
+  }
+
+  // ?purpose=person keeps shared mailboxes, service and resource accounts out.
+  const purposeFilter = req.query.purpose;
+  if (purposeFilter !== undefined) {
+    if (!isAccountPurpose(purposeFilter)) {
+      return { error: `purpose must be one of: ${Object.keys(ACCOUNT_PURPOSE_LABELS).join(', ')}` };
+    }
+    params.push(purposeFilter);
+    where += ` AND ou.account_purpose = $${params.length}`;
+  }
+
+  const search = String(req.query.search || '').trim();
+  if (search) {
+    params.push(`%${search}%`);
+    const n = params.length;
+    where += ` AND (ou.email ILIKE $${n} OR ou.first_name ILIKE $${n} OR ou.last_name ILIKE $${n} OR (ou.first_name || ' ' || ou.last_name) ILIKE $${n})`;
+  }
+  return { where, params };
+}
+
+const PEOPLE_ORDER = 'ORDER BY ou.first_name, ou.last_name, ou.email, ou.id';
+
+/**
+ * GET /api/v1/organization/users
+ * core people.list: the organization's people, paged with limit and cursor.
+ * What Helios knows beyond the person item is at GET /users/details (same
+ * filters and order, so its pages line up with these).
+ */
 router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    // Get organizationId from authenticated user or query parameter (fallback to database)
-    let organizationId = req.user?.organizationId || req.query.organizationId;
-
-    // Get status filter from query params (active, staged, deleted, suspended, all)
-    const statusFilter = (req.query.status as string)?.toLowerCase() || 'all';
-
-    // Get user type filter from query params (staff, guest, contact)
-    const userType = req.query.userType as string;
-
-    // Get includeDeleted flag for counting purposes
-    const includeDeleted = req.query.includeDeleted === 'true';
-
-    // Get guest filter from query params (deprecated - use userType instead)
-    const guestOnly = req.query.guestOnly === 'true';
-
-    // Get platform filter from query params (local, google_workspace, microsoft_365, all)
-    const platformFilter = (req.query.platform as string)?.toLowerCase() || 'all';
-
-    // If no organizationId, get the only organization (single-organization)
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      } else {
-        return notFoundResponse(res, 'Organization');
-      }
-    }
-
-    logger.info('Fetching users for organization', { organizationId, statusFilter, platformFilter, guestOnly, includeDeleted });
-
-    // Check if Google Workspace is enabled
-    const moduleCheckResult = await db.query(`
-      SELECT om.is_enabled
-      FROM organization_modules om
-      JOIN modules m ON m.id = om.module_id
-      WHERE om.organization_id = $1 AND m.slug = 'google_workspace'
-    `, [organizationId]);
-
-    const googleWorkspaceEnabled = moduleCheckResult.rows.length > 0 && moduleCheckResult.rows[0].is_enabled;
-
-    let users = [];
-    const userEmailMap = new Map(); // Track users by email to avoid duplicates
-
-    // Build status filter condition (using 'status' column, not 'user_status')
-    let statusCondition = '';
-    if (includeDeleted) {
-      // When includeDeleted is true, don't filter by deletion status at all
-      statusCondition = '';
-    } else if (statusFilter === 'active') {
-      statusCondition = "AND ou.status = 'active'";
-    } else if (statusFilter === 'pending' || statusFilter === 'staged') {
-      // Must match normalizeUserStatus() in frontend/src/hooks/queries/useUsers.ts.
-      // It matched only the literal 'staged', but people invited by email link are
-      // stored as 'invited', so the Staged tab counted 2 and listed none.
-      statusCondition = "AND ou.status IN ('staged', 'invited', 'pending')";
-    } else if (statusFilter === 'suspended') {
-      statusCondition = "AND ou.status = 'suspended'";
-    } else if (statusFilter === 'deleted') {
-      statusCondition = "AND ou.status = 'deleted'";
-    } else {
-      // 'all' means all non-deleted users by default (excludes soft-deleted)
-      statusCondition = "AND (ou.status IS NULL OR ou.status != 'deleted')";
-    }
-
-    // Values bound below; conditions reference them by position.
-    const listParams: any[] = [organizationId];
-
-    // Add user type filter condition
-    if (userType) {
-      // Map 'guests' to 'guest' for frontend compatibility
-      const dbUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : userType;
-      if (dbUserType === 'staff') {
-        // The Staff tab represents internal humans, which includes locally-created
-        // (Helios-native) accounts stored as user_type='local'. Without this they
-        // are unreachable anywhere in the admin Users page.
-        statusCondition += " AND ou.user_type IN ('staff','local')";
-      } else {
-        // Bound, not interpolated: this value comes straight from the query string.
-        listParams.push(dbUserType);
-        statusCondition += ` AND ou.user_type = $${listParams.length}`;
-      }
-    } else if (guestOnly) {
-      // Fallback to old guest filter for backwards compatibility
-      statusCondition += " AND ou.is_guest = true";
-    }
-
-    // Add platform filter condition
-    if (platformFilter === 'local') {
-      // Local-only users have no platform IDs
-      statusCondition += " AND ou.google_workspace_id IS NULL AND ou.microsoft_365_id IS NULL";
-    } else if (platformFilter === 'google_workspace') {
-      statusCondition += " AND ou.google_workspace_id IS NOT NULL";
-    } else if (platformFilter === 'microsoft_365') {
-      statusCondition += " AND ou.microsoft_365_id IS NOT NULL";
-    }
-    // 'all' means no platform filter
-
-    // Account purpose: ?purpose=person keeps shared mailboxes, service and resource
-    // accounts out (the manager picker uses it); any other valid value lists only those.
-    const purposeFilter = req.query.purpose;
-    if (purposeFilter !== undefined) {
-      if (!isAccountPurpose(purposeFilter)) {
-        return res.status(400).json({ success: false, error: `purpose must be one of: ${Object.keys(ACCOUNT_PURPOSE_LABELS).join(', ')}` });
-      }
-      listParams.push(purposeFilter);
-      statusCondition += ` AND ou.account_purpose = $${listParams.length}`;
-    }
-
-    // Free-text search (email / first / last name). The group member picker and
-    // other callers sent ?search= all along; the server ignored it (2026-09-08).
-    const search = String(req.query.search || '').trim();
-    let searchCondition = '';
-    if (search) {
-      listParams.push(`%${search}%`);
-      searchCondition = `AND (ou.email ILIKE $${listParams.length} OR ou.first_name ILIKE $${listParams.length} OR ou.last_name ILIKE $${listParams.length} OR (ou.first_name || ' ' || ou.last_name) ILIKE $${listParams.length})`;
-    }
-
-    // Always fetch local organization users first
-    logger.info('Fetching users from local database');
-    const localUsersResult = await db.query(`
-      SELECT
-        ou.id,
-        ou.email,
-        ou.first_name as "firstName",
-        ou.last_name as "lastName",
-        ou.role,
-        ou.role_names AS "roleNames",
-        ou.is_active as "isActive",
-        ou.status as "userStatus",
-        ou.is_guest as "isGuest",
-        ou.user_type as "userType",
-        ou.account_purpose as "accountPurpose",
-        ou.guest_expires_at as "guestExpiresAt",
-        ou.guest_invited_by as "guestInvitedBy",
-        ou.guest_invited_at as "guestInvitedAt",
-        ou.created_at as "createdAt",
-        ou.updated_at as "updatedAt",
-        ou.job_title as "jobTitle",
-        ou.department,
-        ou.department_id as "departmentId",
-        d.name as "departmentName",
-        dd.org_unit_path as "orgUnitPath",
-        ou.organizational_unit as "organizationalUnit",
-        ou.location,
-        ou.reports_to_id as "reportingManagerId",
-        ou.employee_id as "employeeId",
-        ou.employee_type as "employeeType",
-        ou.cost_center as "costCenter",
-        ou.start_date as "startDate",
-        ou.end_date as "endDate",
-        ou.bio,
-        ou.mobile_phone as "mobilePhone",
-        ou.work_phone as "workPhone",
-        ou.work_phone_extension as "workPhoneExtension",
-        ou.timezone,
-        ou.preferred_language as "preferredLanguage",
-        ou.google_workspace_id as "googleWorkspaceId",
-        ou.microsoft_365_id as "microsoft365Id",
-        ou.github_username as "githubUsername",
-        ou.slack_user_id as "slackUserId",
-        ou.jumpcloud_user_id as "jumpcloudUserId",
-        ou.associate_id as "associateId",
-        ou.photo_url as "avatarUrl",
-        ou.google_workspace_sync_status as "googleWorkspaceSyncStatus",
-        ou.google_workspace_last_sync as "googleWorkspaceLastSync",
-        ou.microsoft_365_sync_status as "microsoft365SyncStatus",
-        ou.microsoft_365_last_sync as "microsoft365LastSync",
-        ou.last_sign_in_at as "lastLogin"
-      FROM person_directory ou
-      LEFT JOIN departments d ON ou.department_id = d.id
-      LEFT JOIN helios_department_details dd ON dd.department_id = d.id
-      WHERE ou.organization_id = $1 ${statusCondition} ${searchCondition}
-      ORDER BY ou.first_name, ou.last_name, ou.email
-    `, listParams);
-
-    // Secondary index by Google link id, so a synced cache row whose email
-    // differs from the canonical directory email still resolves to the
-    // SAME identity instead of spawning a duplicate directory row.
-    const googleIdMap = new Map<string, any>();
-
-    // Add local users to the map
-    localUsersResult.rows.forEach((user: any) => {
-      // Determine platforms based on platform IDs
-      const platforms = [];
-      if (user.googleWorkspaceId) platforms.push('google_workspace');
-      if (user.microsoft365Id) platforms.push('microsoft_365');
-      if (platforms.length === 0) platforms.push('local'); // Only local if no platform IDs
-
-      const userData = {
-        ...user,
-        displayName: `${user.firstName || ''} ${user.lastName || ''}`.trim(),
-        platforms: platforms,
-        source: user.googleWorkspaceId ? 'google_workspace' : (user.microsoft365Id ? 'microsoft_365' : 'local')
-      };
-      // A person without an email (a contact) is still listed, keyed by id.
-      userEmailMap.set(user.email ? user.email.toLowerCase() : `id:${user.id}`, userData);
-      if (user.googleWorkspaceId) googleIdMap.set(user.googleWorkspaceId, userData);
-    });
-
-    // If Google Workspace is enabled, also fetch synced users — but only when the
-    // platform filter actually includes Google. Otherwise (e.g. platform=microsoft_365
-    // or =local) this merge would pull Google-cache users past the filter.
-    if (googleWorkspaceEnabled && (platformFilter === 'all' || platformFilter === 'google_workspace')) {
-      logger.info('Fetching users from Google Workspace cache');
-      const gwUsersResult = await db.query(`
-        SELECT
-          id,
-          google_id as external_id,
-          email,
-          given_name as "firstName",
-          family_name as "lastName",
-          full_name as "displayName",
-          is_admin,
-          is_suspended,
-          org_unit_path,
-          department,
-          job_title,
-          last_login_time,
-          creation_time,
-          last_sync_at
-        FROM gw_synced_users
-        WHERE organization_id = $1
-        ORDER BY full_name, email
-      `, [organizationId]);
-
-      // Helper function to extract department name from OU path
-      // e.g., "/Staff/Sales" -> "Sales", "/Admins" -> "Admins"
-      const extractDepartmentFromOUPath = (ouPath: string | null): string | null => {
-        if (!ouPath) return null;
-        // Split by "/" and get the last non-empty segment
-        const segments = ouPath.split('/').filter(s => s.trim());
-        return segments.length > 0 ? segments[segments.length - 1] : null;
-      };
-
-      // Every person_directory row (not just the filtered page), so a cache
-      // row is never emitted with the gw_synced_users id when a real identity
-      // exists. Until 2026-09-08 a Google user whose org row fell outside the
-      // current filter (e.g. user_type=contact on the Staff tab) came back with
-      // the CACHE id, and every per-user action on that row 404'd.
-      const allOrgRows = await db.query(
-        `SELECT id, LOWER(email) AS email, google_workspace_id FROM person_directory WHERE organization_id = $1`,
-        [organizationId]
-      );
-      const orgIdByEmail = new Map<string, string>();
-      const orgIdByGoogleId = new Map<string, string>();
-      for (const r of allOrgRows.rows) {
-        orgIdByEmail.set(r.email, r.id);
-        if (r.google_workspace_id) orgIdByGoogleId.set(String(r.google_workspace_id), r.id);
-      }
-
-      gwUsersResult.rows.forEach((user: any) => {
-        const email = user.email.toLowerCase();
-        const platforms = ['google_workspace'];
-        // Use explicit department field, or extract from OU path as fallback
-        const gwDepartment = user.department || extractDepartmentFromOUPath(user.org_unit_path);
-
-        // Resolve to an existing identity by email OR by the Google link id, so
-        // a linked person is never split into a second row when their cache
-        // email differs from their directory email.
-        const existingUser = userEmailMap.get(email) || googleIdMap.get(user.external_id);
-        if (existingUser) {
-          if (!existingUser.platforms.includes('google_workspace')) {
-            existingUser.platforms.push('google_workspace');
-            // Remove 'local' if we now have a real platform
-            const localIndex = existingUser.platforms.indexOf('local');
-            if (localIndex > -1) {
-              existingUser.platforms.splice(localIndex, 1);
-            }
-          }
-          existingUser.googleWorkspaceData = {
-            googleId: user.external_id,
-            department: gwDepartment,
-            orgUnitPath: user.org_unit_path,
-            jobTitle: user.job_title,
-            lastLogin: user.last_login_time,
-            isSuspended: user.is_suspended
-          };
-          // If GW shows suspended, update status (GW is authoritative for access).
-          // Not for someone deleted in Helios: that turned them back into
-          // "suspended" in the tab counts while the Suspended list (which leaves
-          // deleted people out) showed none.
-          if (user.is_suspended && existingUser.userStatus !== 'deleted') {
-            existingUser.status = 'suspended';
-            existingUser.isActive = false;
-          }
-        } else if (orgIdByEmail.has(email) || orgIdByGoogleId.has(String(user.external_id))) {
-          // A real identity exists but the current filter excluded it: respect
-          // the filter rather than re-adding the person under the cache id.
-          return;
-        } else if (statusFilter === 'all' || includeDeleted) {
-          // Only add GW-only users when not filtering by a specific status
-          // When filtering by active/deleted/suspended/etc, only show users
-          // that match the filter from the directory
-          userEmailMap.set(email, {
-            id: user.id,
-            email: user.email,
-            firstName: user.firstName || user.email.split('@')[0],
-            lastName: user.lastName || '',
-            displayName: user.displayName || `${user.firstName || ''} ${user.lastName || ''}`.trim(),
-            role: user.is_admin ? 'admin' : 'user',
-            status: user.is_suspended ? 'suspended' : 'active',
-            isActive: !user.is_suspended,
-            platforms: platforms,
-            department: gwDepartment,
-            organizationalUnit: user.org_unit_path,
-            jobTitle: user.job_title,
-            lastLogin: user.last_login_time,
-            createdAt: user.creation_time,
-            source: 'google_workspace'
-          });
-        }
-      });
-    }
-
-    // Convert map to array
-    users = Array.from(userEmailMap.values());
-
-    // A Google account Helios created seconds ago refuses changes for a short
-    // while. Say how long is left so the page can pause them and say why.
-    users = users.map((u: any) => {
-      const left = googleSetupRemainingMs(u.email);
-      return left > 0 ? { ...u, googleSetupRemainingMs: left } : u;
-    });
-
-    logger.info('Users fetched', {
-      organizationId,
-      count: users.length,
-      sources: {
-        local: localUsersResult.rows.length,
-        googleWorkspace: googleWorkspaceEnabled ? users.filter(u => u.platforms.includes('google_workspace')).length : 0
-      }
-    });
-
-    // people:read sees everything; anyone else gets directory fields only.
-    const visible = sessionHolds(req.user, 'people:read') ? users : users.map((u: Record<string, unknown>) => directoryView(u));
-    successResponse(res, visible, {
-      total: users.length,
-      source: googleWorkspaceEnabled ? 'google_workspace' : 'local'
-    });
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const filter = peopleFilter(req, organizationId);
+    if ('error' in filter) return badRequest(res, filter.error);
+    const result = await db.query(
+      `SELECT ${PERSON_ITEM_COLUMNS} FROM ${PERSON_ITEM_FROM}
+        WHERE ${filter.where} ${PEOPLE_ORDER}
+        LIMIT $${filter.params.length + 1} OFFSET $${filter.params.length + 2}`,
+      [...filter.params, q.limit + 1, q.offset],
+    );
+    return listReply(res, result.rows.map(personItem), q);
   } catch (error: any) {
     logger.error('Failed to fetch users', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch users');
+    return serverError(res, 'Failed to fetch users');
+  }
+});
+
+/**
+ * GET /api/v1/organization/users/details
+ * Helios's own fields for the people GET /users lists (same filters, order and
+ * paging): status, roles, linked Google and Microsoft 365 accounts, profile extras.
+ */
+router.get('/users/details', requirePermission('people:read'), async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const filter = peopleFilter(req, organizationId);
+    if ('error' in filter) return badRequest(res, filter.error);
+    const result = await db.query(
+      `SELECT ${PERSON_DETAILS_COLUMNS} FROM person_directory ou
+        WHERE ${filter.where} ${PEOPLE_ORDER}
+        LIMIT $${filter.params.length + 1} OFFSET $${filter.params.length + 2}`,
+      [...filter.params, q.limit + 1, q.offset],
+    );
+    const emails = new Map<string, string>(result.rows.filter((r: any) => r.email).map((r: any) => [r.id, String(r.email)]));
+    return listReply(res, await withGoogleCache(organizationId, result.rows.map(personDetails), emails), q);
+  } catch (error: any) {
+    logger.error('Failed to fetch user details', { error: error.message });
+    return serverError(res, 'Failed to fetch user details');
+  }
+});
+
+/**
+ * GET /api/v1/organization/users/google-only
+ * Google Workspace accounts in the directory cache that no person in Helios
+ * holds (not yet synced in). Empty when the Google module is off.
+ */
+router.get('/users/google-only', requirePermission('people:read'), async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
+    const q = readListQuery(req, res);
+    if (!q) return;
+    if (!(await googleModuleEnabled(organizationId))) return listReply(res, [], q);
+    const result = await db.query(
+      `SELECT g.id, g.google_id, g.email, g.given_name, g.family_name, g.full_name, g.is_admin, g.is_suspended,
+              g.org_unit_path, g.department, g.job_title, g.last_login_time, g.creation_time
+         FROM gw_synced_users g
+        WHERE g.organization_id = $1
+          AND NOT EXISTS (SELECT 1 FROM person_directory ou
+                           WHERE ou.organization_id = $1
+                             AND (LOWER(ou.email) = LOWER(g.email) OR ou.google_workspace_id = g.google_id))
+        ORDER BY g.full_name, g.email, g.id
+        LIMIT $2 OFFSET $3`,
+      [organizationId, q.limit + 1, q.offset],
+    );
+    return listReply(res, result.rows.map(unlinkedGoogleAccount), q);
+  } catch (error: any) {
+    logger.error('Failed to fetch Google-only accounts', { error: error.message });
+    return serverError(res, 'Failed to fetch Google-only accounts');
   }
 });
 
@@ -990,21 +797,13 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
  */
 router.get('/users/count', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    // Get organizationId from authenticated user or query parameter (fallback to database)
-    let organizationId = req.user?.organizationId || req.query.organizationId;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
     // Get user type filter from query params
     const userType = req.query.userType as string;
 
     // If no organizationId, get the only organization (single-organization)
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      } else {
-        return notFound(res, 'Organization not found');
-      }
-    }
 
     // Map frontend values to database values
     const dbUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : userType;
@@ -1076,19 +875,12 @@ router.get('/users/count', requirePermission('people:read'), async (req: Request
  */
 router.get('/users/export', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    let organizationId = req.user?.organizationId;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
     const userType = req.query.userType as string || 'staff';
     const status = req.query.status as string;
     const format = req.query.format as string || 'csv';
 
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      } else {
-        return notFound(res, 'Organization not found');
-      }
-    }
 
     // Build query. Map frontend tab values and make Staff inclusive of 'local'
     // (Helios-native) accounts, matching the Users list + count endpoints.
@@ -1220,16 +1012,9 @@ function escapeCsvValue(value: any): string {
  */
 router.get('/users/stats', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    let organizationId = req.user?.organizationId;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      } else {
-        return notFound(res, 'Organization not found');
-      }
-    }
 
     // Counts by built-in role (an account can hold several; each counts once
     // per role it holds).
@@ -1473,86 +1258,55 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
   }
 });
 
+/** A person of this organization as core's item, or null. */
+async function readPersonItem(personId: string, organizationId: string) {
+  const r = await db.query(
+    `SELECT ${PERSON_ITEM_COLUMNS} FROM ${PERSON_ITEM_FROM} WHERE ou.id = $1 AND ou.organization_id = $2`,
+    [personId, organizationId],
+  );
+  return r.rows[0] ? personItem(r.rows[0]) : null;
+}
+
 /**
  * GET /api/v1/organization/users/:userId
- * Get a single organization user by ID
+ * core people.get: one person of the organization.
  */
 router.get('/users/:userId', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
-
-    // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
-    }
-
-    logger.info('Fetching user by ID', { userId, organizationId });
-
-    // Fetch user from database
-    const result = await db.query(`
-      SELECT
-        ou.id,
-        ou.email,
-        ou.first_name as "firstName",
-        ou.last_name as "lastName",
-        ou.role,
-        ou.role_names AS "roleNames",
-        ou.is_active as "isActive",
-        ou.created_at as "createdAt",
-        ou.updated_at as "updatedAt",
-        ou.status as "userStatus",
-        ou.job_title as "jobTitle",
-        ou.professional_designations as "professionalDesignations",
-        ou.pronouns,
-        ou.department,
-        ou.department_id as "departmentId",
-        d.name as "departmentName",
-        dd.org_unit_path as "orgUnitPath",
-        ou.organizational_unit as "organizationalUnit",
-        ou.location,
-        ou.reports_to_id as "reportingManagerId",
-        ou.employee_id as "employeeId",
-        ou.employee_type as "employeeType",
-        ou.cost_center as "costCenter",
-        ou.start_date as "startDate",
-        ou.end_date as "endDate",
-        ou.bio,
-        ou.mobile_phone as "mobilePhone",
-        ou.work_phone as "workPhone",
-        ou.work_phone_extension as "workPhoneExtension",
-        ou.timezone,
-        ou.preferred_language as "preferredLanguage",
-        ou.google_workspace_id as "googleWorkspaceId",
-        ou.microsoft_365_id as "microsoft365Id",
-        ou.github_username as "githubUsername",
-        ou.slack_user_id as "slackUserId",
-        ou.jumpcloud_user_id as "jumpcloudUserId",
-        ou.associate_id as "associateId",
-        ou.photo_url as "avatarUrl",
-        ou.google_workspace_sync_status as "googleWorkspaceSyncStatus",
-        ou.google_workspace_last_sync as "googleWorkspaceLastSync",
-        ou.microsoft_365_sync_status as "microsoft365SyncStatus",
-        ou.microsoft_365_last_sync as "microsoft365LastSync",
-        ou.last_sign_in_at as "lastLogin",
-        ou.alternate_email as "alternateEmail"
-      FROM person_directory ou
-      LEFT JOIN departments d ON ou.department_id = d.id
-      LEFT JOIN helios_department_details dd ON dd.department_id = d.id
-      WHERE ou.id = $1 AND ou.organization_id = $2
-    `, [userId, organizationId]);
-
-    if (result.rows.length === 0) {
-      return notFoundResponse(res, 'User');
-    }
-
-    const user = result.rows[0];
-    user.displayName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
-
-    successResponse(res, user);
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
+    const person = await readPersonItem(req.params.userId, organizationId);
+    if (!person) return notFound(res, 'User not found');
+    return ok(res, person);
   } catch (error: any) {
     logger.error('Failed to fetch user', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch user');
+    return serverError(res, 'Failed to fetch user');
+  }
+});
+
+/**
+ * GET /api/v1/organization/users/:userId/details
+ * Helios's own fields for one person (as in GET /users/details), with their
+ * alternate (personal) email address.
+ */
+router.get('/users/:userId/details', requirePermission('people:read'), async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
+    const r = await db.query(
+      `SELECT ${PERSON_DETAILS_COLUMNS}, ou.alternate_email FROM person_directory ou
+        WHERE ou.id = $1 AND ou.organization_id = $2`,
+      [req.params.userId, organizationId],
+    );
+    const row = r.rows[0];
+    if (!row) return notFound(res, 'User not found');
+    const [details] = await withGoogleCache(
+      organizationId, [personDetails(row)], new Map(row.email ? [[row.id, String(row.email)]] : []),
+    );
+    return ok(res, { ...details!, alternate_email: row.alternate_email ?? null });
+  } catch (error: any) {
+    logger.error('Failed to fetch user details', { error: error.message });
+    return serverError(res, 'Failed to fetch user details');
   }
 });
 
@@ -1619,50 +1373,32 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     const method = passwordSetupMethod || 'admin_set';
 
     if (!email || !firstName || !lastName) {
-      return res.status(400).json({
-        success: false,
-        error: 'Email, first name, and last name are required'
-      });
+      return badRequest(res, 'Email, first name, and last name are required');
     }
 
     // If admin sets password, password is required
     // If email link method, alternate email is required
     if (method === 'admin_set' && !password) {
-      return res.status(400).json({
-        success: false,
-        error: 'Password is required when admin sets password'
-      });
+      return badRequest(res, 'Password is required when admin sets password');
     }
 
     if (method === 'email_link' && !alternateEmail) {
-      return res.status(400).json({
-        success: false,
-        error: 'Alternate email is required for password setup link'
-      });
+      return badRequest(res, 'Alternate email is required for password setup link');
     }
 
     // Validate email format
     if (!isEmailFormat(email)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid email format'
-      });
+      return badRequest(res, 'Invalid email format');
     }
 
     // Validate password strength if admin is setting it
     if (method === 'admin_set' && password && password.length < 8) {
-      return res.status(400).json({
-        success: false,
-        error: 'Password must be at least 8 characters long'
-      });
+      return badRequest(res, 'Password must be at least 8 characters long');
     }
 
     // Validate alternate email format if provided
     if (alternateEmail && !isEmailFormat(alternateEmail)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid alternate email format'
-      });
+      return badRequest(res, 'Invalid alternate email format');
     }
 
     // Validate role.
@@ -1697,10 +1433,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return unauthorized(res, 'Not authenticated');
     }
 
     // Check if user already exists
@@ -1710,10 +1443,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     );
 
     if (existingUser.rows.length > 0) {
-      return res.status(409).json({
-        success: false,
-        error: 'User with this email already exists'
-      });
+      return conflict(res, 'User with this email already exists');
     }
 
     // Google first. When the admin asks for a Google account, Helios adds the
@@ -1770,10 +1500,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       if (!gwResult.success) {
         const reason = (gwResult.error || 'unknown error').replace(/\.+$/, '');
         logger.warn('Google Workspace refused the new account; nothing created', { email: email.toLowerCase(), error: reason });
-        return res.status(502).json({
-          success: false,
-          error: `Google Workspace refused the new account: ${reason}. Nothing was created in Helios or Google Workspace.`
-        });
+        return fail(res, 502, 'upstream_error', `Google Workspace refused the new account: ${reason}. Nothing was created in Helios or Google Workspace.`);
       }
       googleWorkspaceUserId = gwResult.userId || null;
     }
@@ -1870,15 +1597,12 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       });
     } catch (insertError: any) {
       if (insertError instanceof PersonWriteError && insertError.code === 'reports_to_loop') {
-        return res.status(400).json({ success: false, error: insertError.message });
+        return badRequest(res, insertError.message);
       }
       if (!createInGoogle) throw insertError;
       // Google already has the account: say so rather than a bare 500.
       logger.error('Created in Google Workspace but not saved in Helios', { email: email.toLowerCase(), error: insertError?.message });
-      return res.status(500).json({
-        success: false,
-        error: `Created in Google Workspace, but Helios could not save the person (${insertError?.message || 'database error'}). The next directory sync adds them to Helios.`
-      });
+      return serverError(res, 'Created in Google Workspace, but Helios could not save the person. The next directory sync adds them to Helios.');
     }
     if (method === 'admin_set') forgetRequestAccess(newUser.id);
 
@@ -2141,7 +1865,11 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
             await new Promise(r => setTimeout(r, 2000 * attempt));
             gw = await googleWorkspaceService.addUserToGroup(organizationId, email.toLowerCase(), grp.external_id);
           }
-          if (!gw.success) { groupFailures.push(`${grp.name}: Google rejected the membership (${gw.error})`); continue; }
+          if (!gw.success) {
+            logger.warn('Google refused a group membership at create', { groupId: grp.id, error: gw.error });
+            groupFailures.push(`${grp.name}: Google rejected the membership`);
+            continue;
+          }
         }
         await addGroupMember({
           groupId: grp.id,
@@ -2153,97 +1881,56 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
         });
         groupsAdded++;
       } catch (e: any) {
-        groupFailures.push(`${groupRef}: ${e?.message || 'failed'}`);
+        logger.warn('Group membership not added at create', { groupRef, error: e?.message });
+        groupFailures.push(`${groupRef}: not added`);
       }
     }
 
-    // Build response message based on what was created
-    let message = 'User created successfully';
-    if (createInGoogle) {
-      // Reaching here means Google accepted the account (a refusal returned above).
-      message = 'User created in Helios and Google Workspace';
-      message += googlePasswordStored
-        ? '. Their first Google password is under Show initial password in their panel (they must change it at first sign-in)'
-        : method === 'admin_set'
-          ? '. Google has the password you set; they must change it at first sign-in'
-          : '';
-      if (licenseId && String(licenseId).startsWith('gw-') && !googleLicenseAssigned) {
-        message += `. Google licence NOT assigned: ${googleLicenseError || 'unknown error'}`;
-      }
+    // The person is created. What else was asked for and did not happen is
+    // said in a partially_applied error (fixed texts; what the platforms
+    // answered is in the log), so it is never read as a plain success.
+    const notDone: string[] = [];
+    const failedSteps: string[] = [];
+    if (createInGoogle && licenseId && String(licenseId).startsWith('gw-') && !googleLicenseAssigned) {
+      failedSteps.push('google_licence');
+      notDone.push('the Google licence was not assigned');
     }
-    if (requestedGroups.length > 0) {
-      message += `. Groups: ${groupsAdded}/${requestedGroups.length} added`;
-      if (groupFailures.length > 0) message += ` (${groupFailures.join('; ')})`;
+    if (groupFailures.length > 0) {
+      failedSteps.push('groups');
+      notDone.push(`${groupFailures.length} of ${requestedGroups.length} group(s) were not added (${groupFailures.join('; ')})`);
     }
-    if (createInMicrosoft && microsoft365UserId) {
-      message += (message.includes('Google Workspace') ? ' and Microsoft 365' : ' in Helios and Microsoft 365');
-      if (microsoftUpnNote) message += ` (${microsoftUpnNote})`;
-      if (licenseId && !microsoftLicenseAssigned) {
-        message += `. Microsoft 365 license NOT assigned: ${microsoftLicenseError || 'unknown error'}`;
-      }
-    } else if (createInMicrosoft && microsoftCreationError) {
-      message += '. Microsoft 365 creation failed: ' + microsoftCreationError;
+    if (createInMicrosoft && !microsoft365UserId) {
+      failedSteps.push('microsoft_account');
+      notDone.push(microsoftCreationError === 'Microsoft 365 not configured'
+        ? 'Microsoft 365 is not configured, so no Microsoft 365 account was created'
+        : 'Microsoft 365 did not create the account');
+    } else if (createInMicrosoft && licenseId && !microsoftLicenseAssigned) {
+      failedSteps.push('microsoft_licence');
+      notDone.push('the Microsoft 365 licence was not assigned');
     }
-
-    // An invite that could not be emailed is not a successful invite: nobody will
-    // ever receive the setup link. The server logged the failure; the admin saw
-    // nothing. Say it in the result, and return the flag so the UI can style it.
+    // An invite that could not be emailed is not a successful invite: nobody
+    // will ever receive the setup link.
     const setupEmailQueued = setupEmail?.state === 'queued' || setupEmail?.state === 'duplicate';
-    if (signsInWithGoogle) {
-      message += '. They sign in to Helios with Google';
-    } else if (method === 'email_link' && setupEmailQueued) {
-      const why = setupEmail?.state === 'queued' ? queuedReasonText(setupEmail) : 'an earlier one is already waiting';
-      message += `. The password setup email has NOT been sent yet: ${why}. Settings > Email shows its progress`;
-    } else if (method === 'email_link' && !emailSent) {
-      message += '. The password setup email was NOT sent, so nobody has the setup link yet. Email delivery may not be configured (Settings), or send the link another way';
+    if (method === 'email_link' && !signsInWithGoogle && !emailSent && !setupEmailQueued) {
+      failedSteps.push('setup_email');
+      notDone.push('the password setup email was not sent, so nobody has the setup link yet (email delivery may not be configured in Settings)');
     }
+    if (failedSteps.length > 0) {
+      return fail(res, 502, 'partially_applied', `${email.toLowerCase()} was created, but ${notDone.join('; ')}.`, {
+        person_id: newUser.id,
+        failed_steps: failedSteps,
+      });
+    }
+    if (microsoftUpnNote) logger.info('Microsoft 365 sign-in name differs from the address', { userId: newUser.id, upn: upnForResponse });
+    if (googlePasswordStored) logger.info('First Google password kept for one reveal (Show initial password)', { userId: newUser.id });
 
-    res.status(201).json({
-      success: true,
-      message,
-      data: {
-        emailSent: method === 'email_link' && !signsInWithGoogle ? emailSent : null,
-        emailQueued: method === 'email_link' && !signsInWithGoogle ? setupEmailQueued : null,
-        // The account signs in with Google: no Helios password or setup link.
-        signsInWithGoogle,
-        user: {
-          id: newUser.id,
-          email: newUser.email,
-          firstName: newUser.first_name,
-          lastName: newUser.last_name,
-          role: newUser.role,
-          isActive: newUser.is_active,
-          isExternalAdmin: newUser.is_external_admin || false,
-          createdAt: newUser.created_at,
-          googleWorkspaceId: googleWorkspaceUserId
-        },
-        providerStatus: {
-          google: createInGoogle ? {
-            requested: true,
-            success: true,
-            userId: googleWorkspaceUserId,
-            error: null
-          } : null,
-          microsoft: createInMicrosoft ? {
-            requested: true,
-            success: !!microsoft365UserId,
-            userId: microsoft365UserId,
-            error: microsoftCreationError,
-            licenseRequested: !!licenseId,
-            licenseAssigned: microsoftLicenseAssigned,
-            licenseError: microsoftLicenseError,
-            upn: microsoft365UserId ? upnForResponse : null,
-            upnNote: microsoftUpnNote
-          } : null
-        }
-      }
-    });
+    // 202: created, and the setup email is waiting in the outgoing queue
+    // (Settings > Email shows its progress).
+    const person = await readPersonItem(newUser.id, organizationId);
+    return ok(res, person, method === 'email_link' && !signsInWithGoogle && setupEmailQueued ? 202 : 201);
   } catch (error: any) {
     logger.error('Failed to create user', { error: error.message, stack: error.stack });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to create user'
-    });
+    return serverError(res, 'Failed to create user');
   }
 });
 
@@ -2297,12 +1984,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
-    }
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
     // Check if user exists
     const existingUser = await db.query(
@@ -2310,12 +1992,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       [userId, organizationId]
     );
 
-    if (existingUser.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
-    }
+    if (existingUser.rows.length === 0) return notFound(res, 'User not found');
 
     const currentRole = existingUser.rows[0].role;
 
@@ -2342,12 +2019,12 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     // Account purpose (person, shared mailbox, service, resource).
     const accountPurpose = req.body.accountPurpose;
     if (accountPurpose !== undefined && !isAccountPurpose(accountPurpose)) {
-      return res.status(400).json({ success: false, error: `accountPurpose must be one of: ${Object.keys(ACCOUNT_PURPOSE_LABELS).join(', ')}` });
+      return badRequest(res, `accountPurpose must be one of: ${Object.keys(ACCOUNT_PURPOSE_LABELS).join(', ')}`);
     }
     if (accountPurpose !== undefined && accountPurpose !== 'person') {
       // The purpose is kept on the person's Google Workspace / Microsoft 365 account.
       if (!existingUser.rows[0].google_workspace_id && !existingUser.rows[0].microsoft_365_id) {
-        return res.status(400).json({ success: false, error: 'Only a Google Workspace or Microsoft 365 account can be marked as a shared mailbox, service or resource account.' });
+        return badRequest(res, 'Only a Google Workspace or Microsoft 365 account can be marked as a shared mailbox, service or resource account.');
       }
       // Only people belong on the org chart. Anyone reporting to this account would
       // drop off the chart with it, so they need another manager first.
@@ -2358,10 +2035,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       );
       if (reports.rows[0].n > 0) {
         const n = reports.rows[0].n;
-        return res.status(409).json({
-          success: false,
-          error: `${n} ${n === 1 ? 'person reports' : 'people report'} to this account. Give them another manager before marking it as a ${ACCOUNT_PURPOSE_LABELS[accountPurpose as keyof typeof ACCOUNT_PURPOSE_LABELS].toLowerCase()}.`,
-        });
+        return fail(res, 409, 'has_direct_reports', `${n} ${n === 1 ? 'person reports' : 'people report'} to this account. Give them another manager before marking it as a ${ACCOUNT_PURPOSE_LABELS[accountPurpose as keyof typeof ACCOUNT_PURPOSE_LABELS].toLowerCase()}.`);
       }
     }
 
@@ -2411,7 +2085,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
         [managerIdValue, organizationId],
       );
       if (mgr.rows[0] && mgr.rows[0].account_purpose !== 'person') {
-        return res.status(400).json({ success: false, error: 'A manager must be a person, not a shared mailbox, service or resource account.' });
+        return badRequest(res, 'A manager must be a person, not a shared mailbox, service or resource account.');
       }
     }
 
@@ -2450,7 +2124,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     // A blocked account is activated only by an explicit unblock.
     const unblock = req.body?.unblock === true;
     if (isActive === true && !unblock && (await isBlocked(userId))) {
-      return res.status(409).json({ success: false, code: 'account_blocked', error: BLOCKED_MESSAGE });
+      return fail(res, 409, 'account_blocked', BLOCKED_MESSAGE);
     }
 
     // Linking an outside account that another person holds moves it: the
@@ -2575,7 +2249,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
           error: syncResult.error
         });
         // Continue - don't fail the whole request if Google sync fails
-        platformWarnings.push(`Google Workspace refused the change: ${syncResult.error || 'unknown error'}`);
+        platformWarnings.push('Google Workspace refused the change');
       } else {
         logger.info('User synced to Google Workspace', { userId, googleWorkspaceId });
       }
@@ -2584,7 +2258,10 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       // console and Helios agree and a later change in Google comes back on sync.
       if (purposeChanged) {
         const mirrored = await googleWorkspaceService.setAccountPurpose(organizationId, googleWorkspaceId, accountPurpose);
-        if (!mirrored.success) platformWarnings.push(mirrored.error || 'Google did not record the account purpose');
+        if (!mirrored.success) {
+          logger.warn('Google did not record the account purpose', { userId, error: mirrored.error });
+          platformWarnings.push('Google did not record the account purpose');
+        }
       }
     }
 
@@ -2659,7 +2336,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       } catch (err) {
         logger.warn('Failed to sync user update to Microsoft 365', { userId, error: (err as Error).message });
         // Continue - don't fail the whole request if the Graph sync fails
-        platformWarnings.push(`Microsoft 365 refused the change: ${(err as Error).message}`);
+        platformWarnings.push('Microsoft 365 refused the change');
       }
     }
 
@@ -2689,38 +2366,28 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       updatedBy: req.user?.userId
     });
 
-    res.json({
-      success: true,
-      message: platformWarnings.length
-        ? `Saved in Helios, but ${platformWarnings.join('; ')}. Helios and the platform now differ until this is fixed.`
-        : 'User updated successfully',
-      data: {
-        warnings: platformWarnings,
-        user: {
-          id: updatedUser.id,
-          email: updatedUser.email,
-          firstName: updatedUser.first_name,
-          lastName: updatedUser.last_name,
-          role: updatedUser.role,
-          isActive: updatedUser.is_active,
-          isExternalAdmin: updatedUser.is_external_admin || false,
-          updatedAt: updatedUser.updated_at
-        }
-      }
-    });
+    // Saved in Helios. A platform that refused the change is said in a
+    // partially_applied error, so the difference is never read as success.
+    if (platformWarnings.length > 0) {
+      return fail(res, 502, 'partially_applied',
+        `Saved in Helios, but ${platformWarnings.join('; ')}. Helios and the platform now differ until this is fixed.`,
+        { person_id: updatedUser.id, warnings: platformWarnings });
+    }
+    const person = await readPersonItem(updatedUser.id, organizationId);
+    return ok(res, person);
   } catch (error: any) {
     logger.error('Failed to update user', { error: error.message });
     // A reporting line that would loop is the caller's mistake, not a 500.
     if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
-      return res.status(400).json({ success: false, error: error.message });
+      return badRequest(res, error.message);
     }
-    if (/circular manager|own manager/i.test(error?.message || '')) {
-      return res.status(400).json({ success: false, error: error.message });
+    if (/own manager/i.test(error?.message || '')) {
+      return badRequest(res, 'A person cannot be their own manager.');
     }
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update user'
-    });
+    if (/circular manager/i.test(error?.message || '')) {
+      return badRequest(res, 'That manager would make a loop in the reporting lines.');
+    }
+    return serverError(res, 'Failed to update user');
   }
 });
 
@@ -2819,12 +2486,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
-    }
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
 
     // Prevent self-deletion
@@ -2841,12 +2503,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
       [userId, organizationId]
     );
 
-    if (userResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
-    }
+    if (userResult.rows.length === 0) return notFound(res, 'User not found');
 
     const userToDelete = userResult.rows[0];
 
@@ -2858,7 +2515,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
       targetIdentifier: userToDelete.email,
       changesBefore: { status: userToDelete.status },
     });
-    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    if (!audit) return serverError(res, AUDIT_REFUSAL);
     closeAuditOnFinish(res, audit);
 
     // The last owner and the last administrator are kept by guardTarget
@@ -2875,26 +2532,24 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
       try {
         reassignInput = orgPolicyService.parseReassignInput(req.body?.reassignReports);
       } catch (e: any) {
-        return res.status(400).json({ success: false, error: e.message });
+        if (e instanceof ReassignInputError) return badRequest(res, e.message);
+        throw e;
       }
       let orphans = await orgPolicyService.checkNoOrphans(organizationId, userId);
       if (!orphans.ok && reassignInput) {
         try {
           reassigned = await orgPolicyService.reassignDirectReports(organizationId, userId, reassignInput);
         } catch (e: any) {
-          return res.status(400).json({ success: false, error: e.message });
+          if (e instanceof ReassignInputError) return badRequest(res, e.message);
+          throw e;
         }
         orphans = await orgPolicyService.checkNoOrphans(organizationId, userId);
       }
       if (!orphans.ok) {
-        return res.status(409).json({
-          success: false,
-          error: orgPolicyService.describeOrphans('delete', orphans.reports),
-          data: {
-            orphans: orphans.reports.map((r) => ({ id: r.id, email: r.email, name: [r.first_name, r.last_name].filter(Boolean).join(' ') })),
-            reassigned,
-            hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassignReports with this request.'
-          }
+        return fail(res, 409, 'has_direct_reports', orgPolicyService.describeOrphans('delete', orphans.reports), {
+          orphans: orphans.reports.map((r) => ({ id: r.id, email: r.email, name: [r.first_name, r.last_name].filter(Boolean).join(' ') })),
+          reassigned,
+          hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassignReports with this request.'
         });
       }
     }
@@ -2915,14 +2570,13 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
           (await loadSyncSettings(organizationId)).deletionDefault
         );
       } catch (e: any) {
-        if (e instanceof SyncSettingsError) return res.status(400).json({ success: false, error: e.message });
+        if (e instanceof SyncSettingsError) return badRequest(res, e.message);
         throw e;
       }
     }
 
     // Snapshot the Google account first (profile, groups, licence, mail
     // settings) so a Restore after Google's 20-day window can re-create it.
-    let snapshotNote = '';
     if (googleWorkspaceId) {
       const snap = await userSnapshotService.capture(organizationId, {
         userId,
@@ -2932,7 +2586,6 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
         takenBy: req.user?.userId || null,
       });
       if (!snap.success) {
-        snapshotNote = ` (snapshot not taken: ${snap.error})`;
         logger.warn('Delete proceeded without a Google snapshot', { userId, error: snap.error });
       }
     }
@@ -2951,11 +2604,9 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
         const alreadyGone = googleAction === 'delete' && /not found/i.test(result.error || '');
         if (!result.success && !alreadyGone) {
           logger.warn('Google refused the delete action; user not deleted in Helios', { googleWorkspaceId, googleAction, error: result.error });
-          return res.status(502).json({
-            success: false,
-            error: `Google did not ${googleAction} ${userToDelete.email}: ${result.error}. Nothing was changed in Helios.`,
-            data: { google: { action: googleAction, ok: false } }
-          });
+          return fail(res, 502, 'upstream_error',
+            `Google did not ${googleAction} ${userToDelete.email}. Nothing was changed in Helios.`,
+            { google: { action: googleAction, ok: false } });
         }
         googleSyncMessage = googleAction === 'delete'
           ? ' and permanently deleted from Google Workspace'
@@ -2986,17 +2637,13 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
       googleSynced: !!googleSyncMessage
     });
 
-    res.json({
-      success: true,
-      message: `User deleted successfully (can be restored within 30 days)${googleSyncMessage}${snapshotNote}`,
-      data: { reassigned, google: googleWorkspaceId ? { action: googleAction, ok: true } : null }
-    });
+    // core people.delete: the deleted person. What was done in Google is the
+    // caller's choice (or the default) and is in GET /users/:id/details.
+    const person = await readPersonItem(userId, organizationId);
+    return ok(res, person);
   } catch (error: any) {
     logger.error('Failed to delete user', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to delete user'
-    });
+    return serverError(res, 'Failed to delete user');
   }
 });
 
@@ -3244,12 +2891,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
-    }
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
 
     // Check if user exists and is deleted
@@ -3264,12 +2906,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
       [userId, organizationId]
     );
 
-    if (userResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
-    }
+    if (userResult.rows.length === 0) return notFound(res, 'User not found');
 
     const user = userResult.rows[0];
 
@@ -3281,7 +2918,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
       targetIdentifier: user.email,
       changesBefore: { status: user.status },
     });
-    if (!audit) return res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    if (!audit) return serverError(res, AUDIT_REFUSAL);
     closeAuditOnFinish(res, audit);
     const daysSinceDeleted = user.deleted_at
       ? Math.floor((Date.now() - new Date(user.deleted_at).getTime()) / 86400000)
@@ -3291,10 +2928,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
     // whose status was overwritten while deleted_at stayed set must still be
     // restorable.
     if (user.status !== 'deleted' && !user.deleted_at) {
-      return res.status(400).json({
-        success: false,
-        error: 'User is not deleted'
-      });
+      return fail(res, 400, 'not_deleted', 'User is not deleted');
     }
 
     // A Google-bound user is restored in Google FIRST (users.undelete, valid
@@ -3339,11 +2973,9 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
             [organizationId, live.googleId, userId]
           );
           if (holder.rows.length > 0) {
-            return res.status(409).json({
-              success: false,
-              error: 'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
-              data: { daysSinceDeleted, pastWindow: false }
-            });
+            return fail(res, 409, 'google_account_linked_elsewhere',
+              'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
+              { daysSinceDeleted, pastWindow: false });
           }
           await unlinkPlatformAccount(userId, 'google_workspace');
           await upsertPlatformAccount({
@@ -3357,29 +2989,24 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
         // Nothing to undelete, and Google would not say whether the account
         // exists. Do not guess: re-creating an account that is still there, or
         // reviving a person whose account is gone, are both wrong.
-        return res.status(409).json({
-          success: false,
-          error: 'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
-          data: { daysSinceDeleted, pastWindow: false }
-        });
+        return fail(res, 409, 'google_state_unknown',
+          'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
+          { daysSinceDeleted, pastWindow: false });
       } else if (!gw.success && gw.pastWindow) {
         // Google has neither a deleted nor a live account: re-create from the
         // snapshot taken before the account was suspended, offboarded or deleted.
         const snapshot = lastSnapshot;
         if (!snapshot) {
-          return res.status(409).json({
-            success: false,
-            error: `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
-            data: { daysSinceDeleted, pastWindow: true, snapshot: false }
-          });
+          return fail(res, 409, 'past_restore_window',
+            `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
+            { daysSinceDeleted, pastWindow: true, snapshot: false });
         }
         const rc = await userSnapshotService.recreate(organizationId, snapshot.id, { actorId: req.user?.userId });
         if (!rc.success) {
-          return res.status(409).json({
-            success: false,
-            error: `Google can no longer restore this account and re-creating it from the ${new Date(snapshot.taken_at).toISOString().slice(0, 10)} snapshot failed: ${rc.error}`,
-            data: { daysSinceDeleted, pastWindow: true, snapshot: true }
-          });
+          logger.warn('Re-creating a Google account from its snapshot failed', { userId, snapshotId: snapshot.id, error: rc.error });
+          return fail(res, 409, 'recreate_failed',
+            `Google can no longer restore this account and re-creating it from the ${new Date(snapshot.taken_at).toISOString().slice(0, 10)} snapshot failed.`,
+            { daysSinceDeleted, pastWindow: true, snapshot: true });
         }
         recreated = {
           snapshotId: snapshot.id,
@@ -3395,11 +3022,8 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
         });
         user.google_workspace_id = rc.googleWorkspaceId;
       } else if (!gw.success) {
-        return res.status(409).json({
-          success: false,
-          error: `Google Workspace rejected the restore: ${gw.error}`,
-          data: { daysSinceDeleted, pastWindow: false }
-        });
+        logger.warn('Google Workspace rejected the restore', { userId, error: gw.error });
+        return fail(res, 409, 'google_refused', 'Google Workspace rejected the restore.', { daysSinceDeleted, pastWindow: false });
       }
       googleRestored = !heliosOnly;
     }
@@ -3440,34 +3064,15 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
       daysSinceDeleted
     });
 
-    // Restored in Helios only: say what was found in Google and that it was left alone.
-    const heliosOnlyMessage = heliosOnly
-      ? `${user.email} is restored in Helios${restoredStatus === 'suspended' ? ' as suspended, as in Google' : ''}. ${
-          heliosOnly.relinked
-            ? 'The Google account Helios had on record is gone, and a newer one uses this address: Helios now points at it. Nothing was changed in Google.'
-            : 'Their Google account was not deleted, so nothing was changed in Google.'
-        }`
-      : null;
+    if (heliosOnly) logger.info('Restored in Helios only; the Google account was not deleted', { userId, relinked: heliosOnly.relinked });
+    if (recreated) logger.info('Google account re-created from a snapshot at restore', { userId, snapshotId: recreated.snapshotId, failures: recreated.failures.length });
 
-    res.json({
-      success: true,
-      message: heliosOnlyMessage ?? 'User restored successfully',
-      data: {
-        googleRestored,
-        heliosOnly: heliosOnly !== null,
-        status: restoredStatus,
-        userId: user.id,
-        email: user.email,
-        daysSinceDeleted
-      },
-      recreated
-    });
+    // core people.restore: the restored person. Their Google state is in GET /users/:id/details.
+    const person = await readPersonItem(userId, organizationId);
+    return ok(res, person);
   } catch (error: any) {
     logger.error('Failed to restore user', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to restore user'
-    });
+    return serverError(res, 'Failed to restore user');
   }
 });
 
@@ -3653,18 +3258,10 @@ router.get('/users/:userId/groups', requirePermission('groups:read'), async (req
 // Get organization statistics (Platform-specific)
 router.get('/stats', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    // Get organizationId from authenticated user or query parameter (fallback to database)
-    let organizationId = req.user?.organizationId || req.query.organizationId;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
     // If no organizationId, get the only organization (single-organization)
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      } else {
-        return notFound(res, 'No organization found');
-      }
-    }
 
     logger.info('Fetching platform-specific organization stats', { organizationId });
 
@@ -3682,17 +3279,10 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
 router.get('/admins', requirePermission('roles:read'), async (req: Request, res: Response) => {
   try {
     // Get organizationId from authenticated user
-    let organizationId = req.user?.organizationId;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
     // If no organizationId, get the only organization (single-organization)
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      } else {
-        return notFound(res, 'No organization found');
-      }
-    }
 
     // Every person whose account holds the owner or admin role
     const adminsResult = await db.query(`
@@ -3721,14 +3311,9 @@ router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTa
     const { userId } = req.params;
 
     // Get organizationId from authenticated user
-    let organizationId = req.user?.organizationId;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      }
-    }
 
     // Only an owner or admin grants a role (core refuses anyone else too).
     if (!sessionHolds(req.user, 'admin:full')) {
@@ -3889,14 +3474,9 @@ router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTar
     const { userId } = req.params;
 
     // Get organizationId from authenticated user
-    let organizationId = req.user?.organizationId;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return unauthorized(res, 'Not authenticated');
 
-    if (!organizationId) {
-      const orgResult = await db.query('SELECT id FROM organizations LIMIT 1');
-      if (orgResult.rows.length > 0) {
-        organizationId = orgResult.rows[0].id;
-      }
-    }
 
     // Only an owner or admin removes a role (core refuses anyone else too).
     if (!sessionHolds(req.user, 'admin:full')) {

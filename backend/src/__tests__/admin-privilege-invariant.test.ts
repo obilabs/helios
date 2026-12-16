@@ -193,7 +193,9 @@ function primeDb(opts: {
       return { rows: opts.targetUser ? [{ account_id: opts.targetUser.id, ...opts.targetUser }] : [] };
     }
     if (text.includes('FROM person_directory')) {
-      return { rows: opts.targetUser ? [{ ...opts.targetUser }] : [] };
+      // Also the reply's read of core's person item, which carries the timestamps.
+      const stamp = '2026-12-01T00:00:00.000Z';
+      return { rows: opts.targetUser ? [{ created_at: stamp, updated_at: stamp, ...opts.targetUser }] : [] };
     }
     // audit rows, log_activity, security_events, sessions, etc.
     return { rows: [] };

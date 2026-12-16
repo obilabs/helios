@@ -33,7 +33,7 @@ const router = Router();
 /** Where each MCP resource is read from: the API route a person would call. */
 const RESOURCE_PATHS: Record<string, string> = {
   'helios://organization': '/api/v1/organization/current',
-  'helios://users': '/api/v1/organization/users?limit=1000',
+  'helios://users': '/api/v1/organization/users?limit=500',
   'helios://groups': '/api/v1/organization/access-groups?limit=500',
   'helios://departments': '/api/v1/organization/departments?limit=500',
 };

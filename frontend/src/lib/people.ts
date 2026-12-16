@@ -1,0 +1,419 @@
+/**
+ * People in the @obilabs/core shapes (GET/POST /organization/users, GET/PUT/
+ * DELETE /organization/users/:id, PATCH .../restore), joined with what Helios
+ * knows beyond core's person item (GET /users/details, GET /users/:id/details)
+ * into the one model the screens use.
+ *
+ * A write answers core's person item. When the person was saved but a step the
+ * caller asked for did not happen (a Google licence, a group, Microsoft 365, the
+ * setup email), the reply is an error with code `partially_applied` and
+ * `details.person_id`: see isPartiallyApplied.
+ */
+import type { Person } from '@obilabs/core';
+import { API_BASE_URL, ApiError, api, apiAll, authFetch, errorMessage } from '../config/api';
+import { PEOPLE_PATH } from '../config/apiPaths';
+import { googleSetupUntil } from './googleSetup';
+
+export { PEOPLE_PATH };
+
+const one = (id: string) => `${PEOPLE_PATH}/${encodeURIComponent(id)}`;
+
+/** What Helios knows about a person beyond core's item (backend lib/person-details.ts). */
+export interface PersonDetails {
+  id: string;
+  status: string;
+  is_active: boolean;
+  role: string | null;
+  role_names: string[];
+  user_type: string;
+  is_guest: boolean;
+  is_external_admin: boolean;
+  account_purpose: string;
+  account_status: string | null;
+  platforms: string[];
+  source: string;
+  google_workspace_id: string | null;
+  google_workspace_state: string | null;
+  google_workspace_sync_status: string | null;
+  google_workspace_last_sync: string | null;
+  microsoft_365_id: string | null;
+  microsoft_365_upn: string | null;
+  microsoft_365_sync_status: string | null;
+  microsoft_365_last_sync: string | null;
+  last_sign_in_at: string | null;
+  guest_expires_at: string | null;
+  guest_invited_by: string | null;
+  guest_invited_at: string | null;
+  bio: string | null;
+  timezone: string | null;
+  preferred_language: string | null;
+  work_phone_extension: string | null;
+  professional_designations: unknown;
+  organizational_unit: string | null;
+  org_unit_path: string | null;
+  github_username: string | null;
+  slack_user_id: string | null;
+  jumpcloud_user_id: string | null;
+  associate_id: string | null;
+  google: {
+    google_id: string;
+    department: string | null;
+    org_unit_path: string | null;
+    job_title: string | null;
+    last_login_at: string | null;
+    is_suspended: boolean;
+  } | null;
+  google_setup_remaining_ms: number | null;
+  alternate_email?: string | null;
+}
+
+/** A Google Workspace account in the directory cache that no person holds (GET /users/google-only). */
+export interface GoogleOnlyAccount {
+  id: string;
+  google_id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  display_name: string | null;
+  is_admin: boolean;
+  is_suspended: boolean;
+  org_unit_path: string | null;
+  department: string | null;
+  job_title: string | null;
+  last_login_at: string | null;
+  created_at: string | null;
+}
+
+/**
+ * A person as the screens read them. The names are the ones the screens have
+ * always used, so a screen reads `firstName`, `jobTitle`, `reportingManagerId`
+ * whichever route the person came from.
+ */
+export interface PersonView {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  preferredName?: string;
+  pronouns?: string;
+  role: string;
+  roleNames: string[];
+  isActive: boolean;
+  /** The stored status (active, invited, staged, suspended, deleted). */
+  userStatus?: string;
+  /** Google's suspension, when it differs from Helios's. */
+  status?: string;
+  userType?: string;
+  accountPurpose: string;
+  platforms: string[];
+  source?: string;
+  jobTitle?: string;
+  jobTitleId?: string;
+  department?: string;
+  departmentId?: string;
+  departmentName?: string;
+  location?: string;
+  locationId?: string;
+  costCenter?: string;
+  employeeType?: string;
+  reportingManagerId?: string;
+  reportingManagerName?: string;
+  employeeId?: string;
+  startDate?: string;
+  endDate?: string;
+  mobilePhone?: string;
+  workPhone?: string;
+  workPhoneExtension?: string;
+  avatarUrl?: string;
+  bio?: string;
+  timezone?: string;
+  preferredLanguage?: string;
+  professionalDesignations?: unknown;
+  organizationalUnit?: string;
+  orgUnitPath?: string;
+  googleWorkspaceId?: string;
+  googleWorkspaceState?: string;
+  googleWorkspaceSyncStatus?: string;
+  googleWorkspaceLastSync?: string;
+  microsoft365Id?: string;
+  microsoft365Upn?: string;
+  microsoft365SyncStatus?: string;
+  microsoft365LastSync?: string;
+  githubUsername?: string;
+  slackUserId?: string;
+  jumpcloudUserId?: string;
+  associateId?: string;
+  lastLogin?: string;
+  isExternalAdmin?: boolean;
+  guestExpiresAt?: string;
+  guestInvitedBy?: string;
+  guestInvitedAt?: string;
+  alternateEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  deletedAt?: string;
+  googleWorkspaceData?: {
+    googleId: string;
+    department: string | null;
+    orgUnitPath: string | null;
+    jobTitle: string | null;
+    lastLogin: string | null;
+    isSuspended: boolean;
+  };
+  /** Changes to this new Google account are paused until this time (this browser's clock). */
+  googleSetupUntil?: number;
+  /** A Google account in the directory cache that no person holds yet. */
+  googleOnly?: boolean;
+}
+
+const opt = (v: string | null | undefined): string | undefined => (v === null || v === undefined || v === '' ? undefined : v);
+
+/** Core's person item, with Helios's details when there are any, as the screens' model. */
+export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: number = Date.now()): PersonView {
+  const first = p.first_name ?? '';
+  const last = p.last_name ?? '';
+  const view: PersonView = {
+    id: p.id,
+    email: p.email ?? '',
+    firstName: first,
+    lastName: last,
+    displayName: `${first} ${last}`.trim() || (p.email ?? ''),
+    preferredName: opt(p.preferred_name),
+    pronouns: opt(p.pronouns),
+    role: d?.role ?? 'user',
+    roleNames: d?.role_names ?? [],
+    isActive: d ? d.is_active : p.deleted_at === null,
+    userStatus: d?.status,
+    userType: d?.user_type,
+    accountPurpose: d?.account_purpose ?? 'person',
+    platforms: d?.platforms ?? ['local'],
+    source: d?.source,
+    jobTitle: opt(p.job_title_name),
+    jobTitleId: opt(p.job_title_id),
+    department: opt(p.department_name),
+    departmentId: opt(p.department_id),
+    departmentName: opt(p.department_name),
+    location: opt(p.location_name),
+    locationId: opt(p.location_id),
+    costCenter: opt(p.cost_center_name),
+    employeeType: opt(p.employment_type_name),
+    reportingManagerId: opt(p.reports_to_id),
+    reportingManagerName: opt(p.reports_to_name),
+    employeeId: opt(p.employee_id),
+    startDate: opt(p.start_date),
+    endDate: opt(p.end_date),
+    mobilePhone: opt(p.mobile_phone),
+    workPhone: opt(p.work_phone),
+    avatarUrl: opt(p.photo_url),
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+    deletedAt: opt(p.deleted_at),
+  };
+  if (!d) return view;
+  const google = d.google;
+  return {
+    ...view,
+    // Google's suspension shows as the status, as the list always did.
+    status: google?.is_suspended && d.status !== 'deleted' ? 'suspended' : undefined,
+    workPhoneExtension: opt(d.work_phone_extension),
+    bio: opt(d.bio),
+    timezone: opt(d.timezone),
+    preferredLanguage: opt(d.preferred_language),
+    professionalDesignations: d.professional_designations ?? undefined,
+    organizationalUnit: opt(d.organizational_unit),
+    orgUnitPath: opt(d.org_unit_path),
+    googleWorkspaceId: opt(d.google_workspace_id),
+    googleWorkspaceState: opt(d.google_workspace_state),
+    googleWorkspaceSyncStatus: opt(d.google_workspace_sync_status),
+    googleWorkspaceLastSync: opt(d.google_workspace_last_sync),
+    microsoft365Id: opt(d.microsoft_365_id),
+    microsoft365Upn: opt(d.microsoft_365_upn),
+    microsoft365SyncStatus: opt(d.microsoft_365_sync_status),
+    microsoft365LastSync: opt(d.microsoft_365_last_sync),
+    githubUsername: opt(d.github_username),
+    slackUserId: opt(d.slack_user_id),
+    jumpcloudUserId: opt(d.jumpcloud_user_id),
+    associateId: opt(d.associate_id),
+    lastLogin: opt(d.last_sign_in_at),
+    isExternalAdmin: d.is_external_admin,
+    guestExpiresAt: opt(d.guest_expires_at),
+    guestInvitedBy: opt(d.guest_invited_by),
+    guestInvitedAt: opt(d.guest_invited_at),
+    alternateEmail: opt(d.alternate_email ?? null),
+    googleWorkspaceData: google ? {
+      googleId: google.google_id,
+      department: google.department,
+      orgUnitPath: google.org_unit_path,
+      jobTitle: google.job_title,
+      lastLogin: google.last_login_at,
+      isSuspended: google.is_suspended,
+    } : undefined,
+    googleSetupUntil: googleSetupUntil(d.google_setup_remaining_ms, receivedAt),
+  };
+}
+
+/** A Google account no person holds, as a row of the Users list. */
+export function googleOnlyView(g: GoogleOnlyAccount): PersonView {
+  const first = g.first_name || g.email.split('@')[0] || '';
+  return {
+    id: g.id,
+    email: g.email,
+    firstName: first,
+    lastName: g.last_name ?? '',
+    displayName: g.display_name || `${first} ${g.last_name ?? ''}`.trim(),
+    role: g.is_admin ? 'admin' : 'user',
+    roleNames: [],
+    isActive: !g.is_suspended,
+    status: g.is_suspended ? 'suspended' : 'active',
+    accountPurpose: 'person',
+    platforms: ['google_workspace'],
+    source: 'google_workspace',
+    department: opt(g.department),
+    organizationalUnit: opt(g.org_unit_path),
+    jobTitle: opt(g.job_title),
+    lastLogin: opt(g.last_login_at),
+    createdAt: opt(g.created_at),
+    googleOnly: true,
+  };
+}
+
+function withQuery(path: string, query: string | URLSearchParams | undefined, limit: number): string {
+  const q = new URLSearchParams(typeof query === 'string' ? query.replace(/^\?/, '') : query);
+  if (!q.has('limit')) q.set('limit', String(limit));
+  return `${path}?${q.toString()}`;
+}
+
+/** Core's person items for a query (every page). For pickers and lookups that need no Helios fields. */
+export async function loadPersonItems(query?: string | URLSearchParams): Promise<Person[]> {
+  return apiAll<Person>(withQuery(PEOPLE_PATH, query, 500));
+}
+
+/** One page of core's person items (search boxes that show a handful). */
+export async function searchPersonItems(query: string | URLSearchParams, limit: number): Promise<Person[]> {
+  return api<Person[]>(withQuery(PEOPLE_PATH, query, limit));
+}
+
+/** People for a query with their Helios details (every page of both, joined by id). */
+export async function loadPeople(query?: string | URLSearchParams): Promise<PersonView[]> {
+  const [items, details] = await Promise.all([
+    loadPersonItems(query),
+    apiAll<PersonDetails>(withQuery(`${PEOPLE_PATH}/details`, query, 500)),
+  ]);
+  const receivedAt = Date.now();
+  const byId = new Map(details.map((d) => [d.id, d]));
+  return items.map((p) => toPersonView(p, byId.get(p.id), receivedAt));
+}
+
+/** Google accounts in the directory cache that no person holds yet. */
+export async function loadGoogleOnlyAccounts(): Promise<PersonView[]> {
+  return (await apiAll<GoogleOnlyAccount>(`${PEOPLE_PATH}/google-only?limit=500`)).map(googleOnlyView);
+}
+
+/** Core's item for one person. */
+export function loadPersonItem(id: string): Promise<Person> {
+  return api<Person>(one(id));
+}
+
+/** Helios's details for one person (with their alternate address). */
+export function loadPersonDetails(id: string): Promise<PersonDetails> {
+  return api<PersonDetails>(`${one(id)}/details`);
+}
+
+/** One person with their Helios details. */
+export async function loadPerson(id: string): Promise<PersonView> {
+  const [p, d] = await Promise.all([loadPersonItem(id), loadPersonDetails(id)]);
+  return toPersonView(p, d);
+}
+
+/** The person a partially_applied error says was saved, or null for any other error. */
+export function isPartiallyApplied(err: unknown): { personId: string | null; message: string } | null {
+  if (!(err instanceof ApiError) || err.code !== 'partially_applied') return null;
+  const id = (err.details as { person_id?: unknown } | undefined)?.person_id;
+  return { personId: typeof id === 'string' ? id : null, message: err.message };
+}
+
+export interface CreatedPerson {
+  person: Person;
+  /** The password setup email is waiting in the outgoing queue (Settings > Email). */
+  setupEmailQueued: boolean;
+}
+
+/**
+ * POST /organization/users. 201 is created; 202 is created with the setup email
+ * still in the outgoing queue. A partially_applied error means the person was
+ * created and a step the caller asked for was not done (isPartiallyApplied).
+ */
+export async function createPerson(body: Record<string, unknown>): Promise<CreatedPerson> {
+  const response = await authFetch(`${API_BASE_URL}${PEOPLE_PATH}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let reply: unknown = null;
+  try {
+    reply = await response.json();
+  } catch {
+    // reported below
+  }
+  if (!response.ok || (reply as { success?: unknown } | null)?.success === false) {
+    const error = (reply as { error?: unknown } | null)?.error;
+    const shaped = typeof error === 'object' && error !== null ? (error as { code?: unknown; details?: unknown }) : null;
+    throw new ApiError(
+      response.status,
+      shaped && typeof shaped.code === 'string' ? shaped.code : `http_${response.status}`,
+      errorMessage(reply, `Request failed (${response.status}).`),
+      shaped?.details,
+    );
+  }
+  const person = (reply as { data?: Person } | null)?.data;
+  if (!person) throw new ApiError(response.status, 'bad_reply', 'The server sent a reply this page cannot read.');
+  return { person, setupEmailQueued: response.status === 202 };
+}
+
+/** PUT /organization/users/:id. A partially_applied error means it was saved in Helios only. */
+export function updatePerson(id: string, body: Record<string, unknown>): Promise<Person> {
+  return api<Person>(one(id), { method: 'PUT', json: body });
+}
+
+/** DELETE /organization/users/:id (soft delete; restorable). */
+export function deletePerson(id: string, body: Record<string, unknown> = {}): Promise<Person> {
+  return api<Person>(one(id), { method: 'DELETE', json: body });
+}
+
+/** PATCH /organization/users/:id/restore. */
+export function restorePerson(id: string): Promise<Person> {
+  return api<Person>(`${one(id)}/restore`, { method: 'PATCH' });
+}
+
+export interface CreateOutcome {
+  /** created: all done. queued: created, setup email not sent yet. partial: created, a step not done. */
+  kind: 'created' | 'queued' | 'partial';
+  message: string;
+  personId: string | null;
+}
+
+/**
+ * Creates a person and says what happened in words for the screen. Only a
+ * refusal (nothing created) throws.
+ */
+export async function createPersonWithOutcome(body: Record<string, unknown>): Promise<CreateOutcome> {
+  const name = `${String(body.firstName ?? '')} ${String(body.lastName ?? '')}`.trim() || String(body.email ?? '');
+  try {
+    const { person, setupEmailQueued } = await createPerson(body);
+    const parts = [`${name} created${body.createInGoogle ? ' in Helios and Google Workspace' : ''}${body.createInMicrosoft ? (body.createInGoogle ? ' and Microsoft 365' : ' in Helios and Microsoft 365') : ''}`];
+    if (body.createInGoogle) {
+      parts.push(body.passwordSetupMethod === 'admin_set'
+        ? 'Google has the password you set; they must change it at first sign-in'
+        : 'Their first Google password is under Show initial password in their panel (they must change it at first sign-in)');
+    }
+    if (setupEmailQueued) {
+      parts.push('The password setup email has NOT been sent yet. Settings > Email shows its progress');
+    }
+    return { kind: setupEmailQueued ? 'queued' : 'created', message: `${parts.join('. ')}.`, personId: person.id };
+  } catch (err) {
+    const partial = isPartiallyApplied(err);
+    if (partial) return { kind: 'partial', message: partial.message, personId: partial.personId };
+    throw err;
+  }
+}

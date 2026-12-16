@@ -16,7 +16,8 @@ import {
 import { authFetchJson } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
-import { peopleListPath } from '../config/apiPaths';
+import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
+import { loadPersonItems } from '../lib/people';
 import { formatDateOnly } from '../utils/dateOnly';
 import { listNames } from '../lib/directoryLists';
 
@@ -589,12 +590,12 @@ const NewRequestModal = ({
       try {
         const [departmentNames, mgrRes, tplRes] = await Promise.all([
           listNames('departments'),
-          authFetchJson<{ success: boolean; data: Array<{ id: string; firstName: string; lastName: string }> }>(peopleListPath()),
+          loadPersonItems(PEOPLE_PICKER_QUERY).catch(() => null),
           authFetchJson<{ success: boolean; data: Array<{ id: string; name: string }> }>('/api/v1/lifecycle/onboarding-templates?isActive=true'),
         ]);
 
         setDepartments(departmentNames);
-        if (mgrRes.success) setManagers(mgrRes.data.map((m) => ({ id: m.id, first_name: m.firstName, last_name: m.lastName })));
+        if (mgrRes) setManagers(mgrRes.map((m) => ({ id: m.id, first_name: m.first_name ?? '', last_name: m.last_name ?? '' })));
         if (tplRes.success) setTemplates(tplRes.data);
       } catch (error) {
         console.error('Error fetching form data:', error);

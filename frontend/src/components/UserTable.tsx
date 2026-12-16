@@ -46,16 +46,14 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { authFetch } from '../config/api';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import type { MenuAnchor } from '../lib/menuPlacement';
-import { restoreNotice as restoreNoticeFor } from '../lib/restoreNotice';
+import { restorePerson } from '../lib/people';
 import { AnchoredMenu } from './ui/AnchoredMenu';
 import { applyAdvancedFilters, hasAdvancedFilters } from '../lib/userFilters';
 import { canOffboard } from '../lib/rowActions';
 import type { FilterOptions } from './FilterPanel';
 import './UserTable.css';
-import { errorText } from '../lib/errorText';
 import { roleBadge } from '../lib/userRoles';
 import { selectedInView } from '../lib/selectedInView';
 
@@ -113,7 +111,6 @@ export function UserTable({
   const [restoreDeletedUser, setRestoreDeletedUser] = useState<User | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   // Set when Google could not undelete and Helios re-created the account from its snapshot.
-  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   // A Restore from the row menu that a platform refused. Until 2026-12-05 the
   // error was dropped: the menu stayed open and nothing said why.
   const [quickRestoreError, setQuickRestoreError] = useState<string | null>(null);
@@ -242,16 +239,9 @@ export function UserTable({
     if (!restoreDeletedUser) return;
     const target = restoreDeletedUser;
     try {
-      const response = await authFetch(`/api/v1/organization/users/${target.id}/restore`, { method: 'PATCH' });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) {
-        setRestoreError(errorText(data.error, 'Failed to restore user'));
-        throw new Error(errorText(data.error, 'Failed to restore user'));
-      }
+      await restorePerson(target.id);
       setRestoreDeletedUser(null);
       setRestoreError(null);
-      const notice = restoreNoticeFor(target.email, data);
-      if (notice) setRestoreNotice(notice);
       queryClient.invalidateQueries({ queryKey: userKeys.all });
     } catch (e: any) {
       setRestoreError(e?.message || 'Failed to restore user');
@@ -819,15 +809,6 @@ export function UserTable({
         variant="danger"
         onConfirm={() => setQuickRestoreError(null)}
         onCancel={() => setQuickRestoreError(null)}
-      />
-      <ConfirmDialog
-        isOpen={restoreNotice !== null}
-        title="User re-created from snapshot"
-        message={restoreNotice || ''}
-        confirmText="OK"
-        variant="info"
-        onConfirm={() => setRestoreNotice(null)}
-        onCancel={() => setRestoreNotice(null)}
       />
       <ConfirmDialog
         isOpen={restoreDeletedUser !== null}

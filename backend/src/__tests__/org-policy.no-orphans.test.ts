@@ -171,7 +171,8 @@ describe('DELETE /users/:id', () => {
     primeDb(REPORTS);
     const res = await request(app()).delete('/api/v1/organization/users/mgr-1').send({});
     expect(res.status).toBe(409);
-    expect(res.body.data.orphans).toHaveLength(2);
+    expect(res.body.error.code).toBe('has_direct_reports');
+    expect(res.body.error.details.orphans).toHaveLength(2);
     expect(gws.deleteUser).not.toHaveBeenCalled();
   });
 });
