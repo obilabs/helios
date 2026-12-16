@@ -4,7 +4,6 @@ import { PermissionsProvider } from './contexts/PermissionsContext';
 import { can, canUseAdminConsole } from './lib/permissions';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
-import { GROUPS_LIST_PATH } from './config/apiPaths';
 import { authFetch, PASSWORD_CHANGE_EVENT } from './config/api'
 import { signOut, getSession } from './lib/auth-client'
 import './App.css'
@@ -81,6 +80,7 @@ import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { errorText } from './lib/errorText';
+import { listGroupNames } from './lib/groupLists';
 
 // Loading fallback for lazy-loaded components
 const PageLoader = () => (
@@ -299,10 +299,8 @@ function AppContent() {
         }));
 
         // Search groups
-        const groupsRes = await authFetch(GROUPS_LIST_PATH);
-        const groupsData = await groupsRes.json();
-        const groups = (groupsData.data || [])
-          .filter((g: any) => g.name?.toLowerCase().includes(query) || g.email?.toLowerCase().includes(query))
+        const groups = (await listGroupNames())
+          .filter((g) => g.name?.toLowerCase().includes(query) || g.email?.toLowerCase().includes(query))
           .slice(0, 5)
           .map((g: any) => ({
             id: g.id,

@@ -6,6 +6,7 @@ import { CREATABLE_ROLES, ADMIN_ROLE_HINT, roleOptionsFor } from '../lib/userRol
 import './AddUser.css';
 import { errorText } from '../lib/errorText';
 import { loadDepartments, loadJobTitles, loadLocations } from '../lib/directoryLists';
+import { listGroupNames } from '../lib/groupLists';
 
 type ViewMode = 'single' | 'bulk' | 'csv';
 type PasswordMethod = 'email_link' | 'admin_set';
@@ -85,12 +86,8 @@ export function AddUser() {
 
     // Fetch groups for the picker
     try {
-      const gResponse = await authFetch('/api/v1/organization/access-groups');
-      if (gResponse.ok) {
-        const gData = await gResponse.json();
-        const list = Array.isArray(gData?.data) ? gData.data : (gData?.data?.groups || []);
-        setAvailableGroups(list.map((g: any) => ({ id: g.id, name: g.name, email: g.email, source: g.external_source || 'helios' })));
-      }
+      const list = await listGroupNames();
+      setAvailableGroups(list.map((g) => ({ id: g.id, name: g.name, email: g.email ?? undefined, source: g.external_source || 'helios' })));
     } catch (error) {
       console.error('Error fetching groups:', error);
     }

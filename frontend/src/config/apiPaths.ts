@@ -4,7 +4,7 @@
  * against the backend's routes.
  */
 
-/** Every group Helios knows (Google and Microsoft): `{ id, name, email, platform, ... }`. */
+/** The Groups routes (core's groups; read them through lib/groupLists). */
 export const GROUPS_LIST_PATH = '/api/v1/organization/access-groups';
 
 /**

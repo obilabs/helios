@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { HeliosPermission } from '@obilabs/core';
 import { Key, Server, Users, ArrowRight, ArrowLeft, X, CheckCircle } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { apiKeysService } from '../../services/api-keys.service';
 import './ApiKeyWizard.css';
 import { useToast } from '../../contexts/ToastContext';
 
@@ -134,33 +135,20 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
     setIsSubmitting(true);
 
     try {
-      const response = await authFetch('/api/v1/organization/api-keys', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: config.name,
-          description: config.description,
-          type: config.type,
-          permissions: config.permissions,
-          expiresInDays: config.expiresInDays,
-          serviceConfig: config.serviceConfig,
-          vendorConfig: config.vendorConfig,
-          ipWhitelist: config.ipWhitelist,
-        }),
+      // Core's created key (api_keys.create), with the full key shown once.
+      const created = await apiKeysService.createApiKey({
+        name: config.name,
+        description: config.description,
+        type: config.type as 'service' | 'vendor',
+        permissions: config.permissions,
+        expiresInDays: config.expiresInDays,
+        serviceConfig: config.serviceConfig,
+        vendorConfig: config.vendorConfig,
+        ipWhitelist: config.ipWhitelist,
       });
-
-      const data = await response.json();
-
-      if (data.success) {
-        onSuccess(data.data);
-      } else {
-        showError(`Failed to create API key: ${data.error || data.message}`);
-        setIsSubmitting(false);
-      }
+      onSuccess(created);
     } catch (error: any) {
-      showError(`Error: ${error.message}`);
+      showError(`Failed to create API key: ${messageOf(error, 'Failed to create API key')}`);
       setIsSubmitting(false);
     }
   };

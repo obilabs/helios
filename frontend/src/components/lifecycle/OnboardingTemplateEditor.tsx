@@ -23,9 +23,9 @@ import {
 import { authFetch } from '../../config/api';
 import TimelineEditor, { type TimelineEntry } from './TimelineEditor';
 import './OnboardingTemplateEditor.css';
-import { GROUPS_LIST_PATH } from '../../config/apiPaths';
 import { errorText } from '../../lib/errorText';
 import { loadDepartments } from '../../lib/directoryLists';
+import { listGroupNames } from '../../lib/groupLists';
 
 interface GoogleServices {
   gmail?: boolean;
@@ -201,14 +201,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
   const fetchGroups = async () => {
     try {
-      const response = await authFetch(GROUPS_LIST_PATH);
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setGroups(data.data || []);
-        }
-      }
+      setGroups((await listGroupNames()).map((g) => ({ id: g.id, name: g.name, email: g.email ?? undefined })));
     } catch (err) {
       console.error('Error fetching groups:', err);
     }
