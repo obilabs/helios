@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { X, UserPlus, Loader2, CheckCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { authFetch } from '../config/api';
+import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
+import { createPersonWithOutcome, loadPeople } from '../lib/people';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT } from '../lib/userRoles';
 import './QuickAddUserSlideOut.css';
-import { errorText } from '../lib/errorText';
 import { loadDepartments, loadJobTitles } from '../lib/directoryLists';
 
 interface QuickAddUserSlideOutProps {
@@ -100,7 +101,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             loadJobTitles(),
             // Managers are people in the organization: staff or local. Asking for every type
             // offered guests and contacts, several with no name, as possible managers.
-            authFetch('/api/v1/organization/users?status=active&userType=staff&purpose=person&limit=100'),
+            loadPeople(PEOPLE_PICKER_QUERY),
             authFetch('/api/v1/organization/licenses'),
             authFetch('/api/v1/dashboard/stats'),
             authFetch('/api/v1/organization/current')
@@ -113,10 +114,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         if (jtRes.status === 'fulfilled') setJobTitles(jtRes.value);
 
         // Process managers
-        if (mgrRes.status === 'fulfilled' && mgrRes.value.ok) {
-            const data = await mgrRes.value.json();
-            setManagers(data.data || []);
-        }
+        if (mgrRes.status === 'fulfilled') setManagers(mgrRes.value as any);
 
         // Process licenses
         if (licRes.status === 'fulfilled' && licRes.value.ok) {
@@ -225,46 +223,18 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             // License assignment
             if (formData.licenseId) payload.licenseId = formData.licenseId;
 
-            const response = await authFetch('/api/v1/organization/users', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(payload)
+            const outcome = await createPersonWithOutcome(payload);
+            // Show as a warning (not a full success) when something asked for was not done.
+            const isPartialSuccess = outcome.kind !== 'created';
+            setSubmitResult({
+                success: !isPartialSuccess, // false for partial success to show warning styling
+                message: outcome.message
             });
-
-            const data = await response.json();
-
-            if (response.ok && data.success) {
-                // Check if there was a partial failure (e.g., GW creation failed)
-                // The server nests these under data. Reading them from the top level
-                // meant a failed Google creation was always styled as a success.
-                const providerStatus = data.data?.providerStatus ?? data.providerStatus;
-                const hasGwWarning = providerStatus?.google?.requested && !providerStatus?.google?.success;
-                const hasMsWarning = providerStatus?.microsoft?.requested && !providerStatus?.microsoft?.success;
-                const emailNotSent = data.data?.emailSent === false;
-
-                // Use server message which includes provider status details
-                let message = data.message || `User ${formData.firstName} ${formData.lastName} created successfully!`;
-
-                // Show as warning (not full success) if provider creation failed
-                const isPartialSuccess = hasGwWarning || hasMsWarning || emailNotSent;
-
-                setSubmitResult({
-                    success: !isPartialSuccess, // false for partial success to show warning styling
-                    message: message
-                });
-                setCreated(true);
-                onUserCreated?.();
-                // A warning stays until the admin closes it: an auto-closing warning is
-                // how "Google creation failed" went unread. A clean success closes itself.
-                if (!isPartialSuccess) setTimeout(() => onClose(), 2500);
-            } else {
-                setSubmitResult({
-                    success: false,
-                    message: errorText(data.error, 'Failed to create user')
-                });
-            }
+            setCreated(true);
+            onUserCreated?.();
+            // A warning stays until the admin closes it: an auto-closing warning is
+            // how "Google creation failed" went unread. A clean success closes itself.
+            if (!isPartialSuccess) setTimeout(() => onClose(), 2500);
         } catch (error: any) {
             setSubmitResult({
                 success: false,

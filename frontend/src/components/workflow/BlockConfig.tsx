@@ -5,6 +5,7 @@ import { getBlockIcon } from './blockIcons';
 import { VariableDropdown } from './VariableDropdown';
 import { BLOCK_CATEGORIES, type WorkflowBlock, WORKFLOW_VARIABLES } from './types';
 import { authFetch } from '../../config/api';
+import { loadPeople } from '../../lib/people';
 
 interface User {
   id: string;
@@ -44,13 +45,7 @@ export function BlockConfig({ block, onUpdate, onClose, readOnly }: BlockConfigP
   const fetchUsers = async () => {
     setLoadingUsers(true);
     try {
-      const response = await authFetch('/api/v1/organization/users?status=active&userType=staff&limit=200');
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setUsers(data.data || []);
-        }
-      }
+      setUsers(await loadPeople('status=active&userType=staff') as any);
     } catch (err) {
       console.error('Error fetching users:', err);
     } finally {

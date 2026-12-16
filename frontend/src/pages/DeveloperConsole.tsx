@@ -8,6 +8,7 @@ import './DeveloperConsole.css';
 import { stripHtmlTags } from '../lib/html-text';
 import { generateStrongPassword, generatePin } from '../lib/password-generator';
 import { createPersonFromConsole } from '../lib/consoleCreatePerson';
+import { loadPeople } from '../lib/people';
 import { formatLoginLine, loginEventsFromResponse } from '../lib/consoleLogins';
 import { startDataTransfer, startFullDataTransfer } from '../lib/consoleDataTransfer';
 import {
@@ -854,8 +855,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     const status = params.status || 'all';
     const filter = params.filter;
 
-    let url = `/api/v1/organization/users?status=${status}`;
-    const data = await apiRequest('GET', url);
+    const data = await listPeopleForConsole(`status=${status}`);
 
     if (data.success) {
       let users = data.data;
@@ -1039,7 +1039,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     addOutput('info', 'Exporting users...');
 
     try {
-      const data = await apiRequest('GET', '/api/v1/organization/users?status=all');
+      const data = await listPeopleForConsole('status=all');
       if (data.success && data.data) {
         const users = data.data;
 
@@ -5609,9 +5609,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // Don't filter by userType by default - show all users
         const userType = params.type || '';
 
-        let url = `/api/v1/organization/users?status=${status}`;
-        if (userType) url += `&userType=${userType}`;
-        const data = await apiRequest('GET', url);
+        let query = `status=${status}`;
+        if (userType) query += `&userType=${userType}`;
+        const data = await listPeopleForConsole(query);
         if (data.success) {
           const users = data.data.map((u: any) => {
             const email = (u.email || '').padEnd(30);
@@ -5778,7 +5778,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       }
 
       case 'debug': {
-        const data = await apiRequest('GET', '/api/v1/organization/users?status=all');
+        const data = await listPeopleForConsole('status=all');
         addOutput('info', 'API Response:');
         addOutput('info', JSON.stringify(data, null, 2));
 
@@ -5805,13 +5805,21 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     addOutput('error', 'Helios groups commands are not available. Use: helios gw groups');
   };
 
+  // ----- Helper: every person for a query, in the console's list shape -----
+  // GET /organization/users answers core's person items a page at a time; this
+  // reads every page with Helios's details, as the Users page does.
+  const listPeopleForConsole = async (query: string): Promise<{ success: true; data: any[] }> => {
+    const people = await loadPeople(query);
+    return { success: true, data: people.map((u) => ({ ...u, status: u.status ?? u.userStatus })) };
+  };
+
   // ----- Helper: find one Helios user by exact email -----
   // GET /organization/users has no `email` filter; it has `search`, which is a
   // substring match. Asking for the wrong parameter returned the whole list, and
   // the commands below then acted on whichever user came first.
   const findUserByEmail = async (email: string): Promise<any | null> => {
     const data = await apiRequest('GET', `/api/v1/organization/users?search=${encodeURIComponent(email)}`);
-    const list: any[] = Array.isArray(data?.data) ? data.data : Array.isArray(data?.data?.users) ? data.data.users : [];
+    const list: any[] = Array.isArray(data?.data) ? data.data : [];
     return list.find((u: any) => String(u.email || '').toLowerCase() === email.toLowerCase()) || null;
   };
 

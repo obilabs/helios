@@ -27,7 +27,7 @@ describe('createPersonFromConsole', () => {
   });
 
   it('asks the shared route for both accounts, with the typed password', async () => {
-    const api = vi.fn<ConsoleApi>(async () => ({ success: true }));
+    const api = vi.fn<ConsoleApi>(async () => ({ data: { id: 'p-1' } }));
     const { result, lines } = run(api, { ou: '/Staff', changePasswordAtNextLogin: false });
     expect(await result).toEqual({ created: true, platforms: ['Helios', 'Google Workspace'] });
     expect(api.mock.calls[0][2]).toMatchObject({
@@ -38,7 +38,7 @@ describe('createPersonFromConsole', () => {
   });
 
   it('creates in Helios only when no Google account is asked for', async () => {
-    const api = vi.fn<ConsoleApi>(async () => ({ success: true }));
+    const api = vi.fn<ConsoleApi>(async () => ({ data: { id: 'p-1' } }));
     const { result } = run(api, { inGoogle: false });
     expect(await result).toEqual({ created: true, platforms: ['Helios'] });
     expect(api.mock.calls[0][2]).toMatchObject({ createInGoogle: false });
@@ -59,5 +59,14 @@ describe('createPersonFromConsole', () => {
     const { result } = run(api);
     expect(await result).toEqual({ created: false, platforms: [] });
     expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it('a partial create (created, a step not done) counts as created and says what was not done', async () => {
+    const api = vi.fn<ConsoleApi>(async () => {
+      throw new Error('nobody@example.invalid was created, but these steps were not done: google_licence.');
+    });
+    const { result, lines } = run(api);
+    expect(await result).toEqual({ created: true, platforms: ['Helios', 'Google Workspace'] });
+    expect(lines.at(-1)?.text).toMatch(/was created, but/);
   });
 });

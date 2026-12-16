@@ -26,7 +26,8 @@ import {
 } from 'lucide-react';
 import './NewUserOnboarding.css';
 import { authFetch } from '../config/api';
-import { peopleListPath } from '../config/apiPaths';
+import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
+import { loadPeople } from '../lib/people';
 import { formatDateOnly } from '../utils/dateOnly';
 import {
   readWelcomeEmailOutcome,
@@ -161,7 +162,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         loadDepartments(),
         listGroupNames(),
         // Anyone active can be a manager; Helios has no separate manager role.
-        authFetch(peopleListPath()),
+        loadPeople(PEOPLE_PICKER_QUERY).catch(() => null),
       ]);
 
       if (templatesRes.ok) {
@@ -181,10 +182,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
 
       setGroups(groupsRes.map((g) => ({ id: g.id, name: g.name, email: g.email ?? undefined })));
 
-      if (managersRes.ok) {
-        const data = await managersRes.json();
-        setManagers(data.data || []);
-      }
+      if (managersRes) setManagers(managersRes);
     } catch (err: any) {
       console.error('Error fetching data:', err);
       setError('Failed to load data. Please try again.');

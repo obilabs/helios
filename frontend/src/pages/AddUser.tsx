@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Upload, UserPlus, Users, FileSpreadsheet, Trash2, AlertCircle, CheckCircle, X, User, Mail, Key, Save, Loader, Plus } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { authFetch, messageOf } from '../config/api';
+import { createPersonWithOutcome, isPartiallyApplied, loadPeople, loadPerson, updatePerson } from '../lib/people';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT, roleOptionsFor } from '../lib/userRoles';
 import './AddUser.css';
-import { errorText } from '../lib/errorText';
 import { loadDepartments, loadJobTitles, loadLocations } from '../lib/directoryLists';
 import { listGroupNames } from '../lib/groupLists';
 
@@ -112,11 +112,7 @@ export function AddUser() {
 
     // Fetch managers (active users)
     try {
-      const managersResponse = await authFetch('/api/v1/organization/users?userType=staff&purpose=person&limit=200');
-      if (managersResponse.ok) {
-        const data = await managersResponse.json();
-        setManagers(data.data || []);
-      }
+      setManagers(await loadPeople('userType=staff&purpose=person') as any);
     } catch (error) {
       console.error('Error fetching managers:', error);
     }
@@ -157,43 +153,34 @@ export function AddUser() {
   const fetchUserForEdit = async (userId: string) => {
     try {
       setIsLoadingUser(true);
-      const response = await authFetch(`/api/v1/organization/users`);
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch user data');
-      }
-
-      const data = await response.json();
-      const user = data.data?.find((u: any) => u.id === userId);
-
-      if (!user) {
-        throw new Error('User not found');
-      }
+      const user = await loadPerson(userId).catch((e: unknown) => {
+        throw new Error(messageOf(e, 'Failed to fetch user data'));
+      });
 
       // Pre-populate form with user data
       setFormData({
         email: user.email || '',
-        firstName: user.firstName || user.first_name || '',
-        lastName: user.lastName || user.last_name || '',
+        firstName: user.firstName || '',
+        lastName: user.lastName || '',
         password: '',
         alternateEmail: user.alternateEmail || '',
         expiryHours: '48',
-        jobTitle: user.jobTitle || user.job_title || '',
+        jobTitle: user.jobTitle || '',
         department: user.department || '',
-        organizationalUnit: user.organizationalUnit || user.organizational_unit || '',
+        organizationalUnit: user.organizationalUnit || '',
         location: user.location || '',
         reportingManager: user.reportingManagerId || '',
-        mobilePhone: user.mobilePhone || user.mobile_phone || '',
-        workPhone: user.workPhone || user.work_phone || '',
+        mobilePhone: user.mobilePhone || '',
+        workPhone: user.workPhone || '',
         secondaryEmails: [],
         groups: [],
         role: user.role || 'user',
         customFields: {
-          githubId: user.githubUsername || user.github_username || '',
-          jumpcloudId: user.jumpcloudUserId || user.jumpcloud_user_id || '',
-          slackId: user.slackUserId || user.slack_user_id || '',
-          associateId: user.associateId || user.associate_id || '',
-          employmentType: user.employeeType || user.employee_type || 'Full Time',
+          githubId: user.githubUsername || '',
+          jumpcloudId: user.jumpcloudUserId || '',
+          slackId: user.slackUserId || '',
+          associateId: user.associateId || '',
+          employmentType: user.employeeType || 'Full Time',
         }
       });
 
@@ -396,30 +383,22 @@ export function AddUser() {
 
       for (const user of validUsers) {
         try {
-          const response = await authFetch('/api/v1/organization/users', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              email: user.email,
-              firstName: user.firstName,
-              lastName: user.lastName,
-              role: user.role,
-              department: user.department || null,
-              jobTitle: user.jobTitle || null,
-              passwordSetupMethod: 'email_link',
-              alternateEmail: user.email, // Use same email as alternate for now
-            })
+          const outcome = await createPersonWithOutcome({
+            email: user.email,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            role: user.role,
+            department: user.department || null,
+            jobTitle: user.jobTitle || null,
+            passwordSetupMethod: 'email_link',
+            alternateEmail: user.email, // Use same email as alternate for now
           });
-
-          const data = await response.json();
-
-          if (data.success) {
+          if (outcome.kind === 'created') {
             successCount++;
           } else {
-            failedCount++;
-            errorMessages.push(`${user.email}: ${errorText(data.error, 'Failed to create')}`);
+            // Created, but not everything was done: listed with the reason.
+            successCount++;
+            errorMessages.push(`${user.email} (created): ${outcome.message}`);
           }
         } catch (err: any) {
           failedCount++;
@@ -617,43 +596,33 @@ export function AddUser() {
         }
       }
 
-      const url = isEditMode
-        ? `/api/v1/organization/users/${editUserId}`
-        : '/api/v1/organization/users';
-
-      const response = await authFetch(url, {
-        method: isEditMode ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(requestBody)
-      });
-
-      const data = await response.json();
-
-      if (!data.success) {
-        throw new Error(errorText(data.error, `Failed to ${isEditMode ? 'update' : 'create'} user`));
+      let message: string;
+      let warning = false;
+      if (isEditMode) {
+        try {
+          await updatePerson(editUserId!, requestBody);
+          message = `User ${formData.email} updated successfully!`;
+        } catch (e) {
+          // Saved in Helios, but a platform refused: say so as a warning.
+          const partial = isPartiallyApplied(e);
+          if (!partial) throw e;
+          message = partial.message;
+          warning = true;
+        }
+      } else {
+        const outcome = await createPersonWithOutcome(requestBody);
+        message = outcome.message;
+        warning = outcome.kind !== 'created';
       }
 
-      // Check for partial success (e.g., user created but GW creation failed)
-      const hasGwWarning = data.providerStatus?.google?.requested && !data.providerStatus?.google?.success;
-      // A created account with a FAILED license assignment (or a substituted UPN
-      // domain) is a partial success too — say so instead of a green toast.
-      const ms = data.providerStatus?.microsoft;
-      const hasMsWarning = !!ms?.requested && (!ms.success || (ms.licenseRequested && !ms.licenseAssigned) || !!ms.upnNote);
-
-      // Use server message which includes provider status details
-      const message = data.message || `User ${formData.email} ${isEditMode ? 'updated' : 'created'} successfully!`;
-
-      // Show as warning if provider creation failed
-      if (hasGwWarning || hasMsWarning) {
+      // Show as warning if something asked for was not done
+      if (warning) {
         setError(message); // Use error state to show warning styling
       } else {
         setSuccess(message);
       }
-
       // Reset form or redirect (with extra time for warnings)
-      const delay = (hasGwWarning || hasMsWarning) ? 4000 : 2000;
+      const delay = warning ? 4000 : 2000;
       setTimeout(() => {
         navigate('/admin/users');
       }, delay);

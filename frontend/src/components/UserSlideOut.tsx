@@ -12,7 +12,8 @@ import {
 } from '../lib/userActions';
 import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { GoogleDeleteChoice } from './GoogleDeleteChoice';
+import { GoogleDeleteChoice, describeGoogleResult } from './GoogleDeleteChoice';
+import { deletePerson, isPartiallyApplied, loadNotices, loadPeople, loadPerson, restorePerson, updatePerson } from '../lib/people';
 import { useDeletionDefault } from '../hooks/queries/useUsers';
 import type { GoogleDeleteAction } from '../hooks/queries/useUsers';
 import './UserSlideOut.css';
@@ -20,7 +21,6 @@ import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup';
 import { changedProfileFields, managerDisplay, managerLabel, managerOptions } from '../lib/personProfile';
 import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
-import { restoreNotice } from '../lib/restoreNotice';
 import { errorText } from '../lib/errorText';
 import { usePermissions } from '../contexts/PermissionsContext';
 import { BUILT_IN_ROLES, highestRole } from '../lib/userRoles';
@@ -287,16 +287,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     }
     let current = true;
     setManagerLookup('loading');
-    authFetch(`/api/v1/organization/users/${managerId}`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => {
+    loadPerson(managerId)
+      .then((person) => {
         if (!current) return;
-        if (body?.success && body.data?.id) {
-          setManager(body.data);
-          setManagerLookup('loaded');
-        } else {
-          setManagerLookup('failed');
-        }
+        setManager(person as any);
+        setManagerLookup('loaded');
       })
       .catch(() => {
         if (current) setManagerLookup('failed');
@@ -316,11 +311,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const fetchDropdownData = async () => {
     // Fetch available managers (all active users)
     try {
-      const managersResponse = await authFetch(`/api/v1/organization/users?userType=staff&purpose=person&limit=200`);
-      if (managersResponse.ok) {
-        const managersData = await managersResponse.json();
-        setAvailableManagers(managersData.data || []);
-      }
+      setAvailableManagers(await loadPeople('userType=staff&purpose=person') as any);
     } catch (error) {
       console.error('Error fetching managers:', error);
     }
@@ -396,15 +387,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
       // Staff list for the delegate picker (delegates must be in the same
       // Google Workspace; picking from a list is the house rule).
-      const staffResponse = await authFetch(`/api/v1/organization/users?userType=staff&platform=google_workspace&limit=200`);
-      if (staffResponse.ok) {
-        const staff = await staffResponse.json();
-        setDelegateCandidates(
-          (staff.data || [])
-            .filter((u: any) => u.id !== user.id && u.email && u.googleWorkspaceId)
-            .map((u: any) => ({ id: u.id, email: u.email, name: `${u.firstName || ''} ${u.lastName || ''}`.trim() }))
-        );
-      }
+      const staff = await loadPeople('userType=staff&platform=google_workspace');
+      setDelegateCandidates(
+        staff
+          .filter((u) => u.id !== user.id && u.email && u.googleWorkspaceId)
+          .map((u) => ({ id: u.id, email: u.email, name: `${u.firstName || ''} ${u.lastName || ''}`.trim() }))
+      );
     } catch (error) {
       console.error('Error fetching email settings:', error);
     } finally {
@@ -539,32 +527,21 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const handleSaveUser = async () => {
     setIsSaving(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/users/${user.id}`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          // Send only what the admin changed. Sending every field from Helios's copy
-          // meant any save pushed Helios's values back over newer ones in Google:
-          // proven 2026-09-11, a phone edit reverted a job title changed in the
-          // Google Admin console.
-          body: JSON.stringify(changedProfileFields(user, editedUser))
-        }
-      );
-
-      if (response.ok) {
-        const saved = await response.json().catch(() => ({}));
-        // A platform refusal comes back as a warning; show it as one, not as success.
-        if (saved?.data?.warnings?.length) showError(saved.message);
-        else showSuccess(saved?.message || 'User updated successfully');
-        setIsEditing(false);
-        onUserUpdated?.();
-      } else {
-        const data = await response.json();
-        showError(errorText(data.error, 'Failed to update user'));
+      try {
+        // Send only what the admin changed. Sending every field from Helios's copy
+        // meant any save pushed Helios's values back over newer ones in Google:
+        // proven 2026-09-11, a phone edit reverted a job title changed in the
+        // Google Admin console.
+        await updatePerson(user.id, changedProfileFields(user, editedUser) as Record<string, unknown>);
+        showSuccess('User updated successfully');
+      } catch (e) {
+        // A platform refusal: saved in Helios only. Show it as a warning, not as success.
+        const partial = isPartiallyApplied(e);
+        if (!partial) throw e;
+        showError(partial.message);
       }
+      setIsEditing(false);
+      onUserUpdated?.();
     } catch (error: any) {
       showError(error.message || 'Failed to update user');
     } finally {
@@ -714,29 +691,16 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
   const confirmDelete = async () => {
     try {
-      const response = await authFetch(
-        `/api/v1/organization/users/${user.id}`,
-        {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            googleAction: user.googleWorkspaceId ? googleAction : undefined
-          })
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        showSuccess(data.message || 'User deleted successfully');
-        setShowDeleteModal(false);
-        onUserUpdated?.();
-        onClose();
-      } else {
-        const data = await response.json();
-        showError(errorText(data.error, 'Failed to delete user'));
-      }
+      const action = user.googleWorkspaceId ? googleAction : undefined;
+      await deletePerson(user.id, action ? { googleAction: action } : {});
+      const notices = await loadNotices(user.id, 'delete');
+      showSuccess([
+        action ? `${user.email} deleted in Helios and ${describeGoogleResult(action)}.` : `${user.email} deleted in Helios.`,
+        ...notices.map((n) => n.message),
+      ].join(' '));
+      setShowDeleteModal(false);
+      onUserUpdated?.();
+      onClose();
     } catch (error: any) {
       showError(error.message || 'Failed to delete user');
     }
@@ -750,22 +714,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setShowRestoreConfirm(false);
 
     try {
-      const response = await authFetch(
-        `/api/v1/organization/users/${user.id}/restore`,
-        {
-          method: 'PATCH'
-        }
-      );
-
-      if (response.ok) {
-        const restored = await response.json().catch(() => null);
-        showSuccess(restoreNotice(user.email, restored) ?? 'User restored successfully');
-        onUserUpdated?.();
-        onClose();
-      } else {
-        const data = await response.json();
-        showError(errorText(data.error, 'Failed to restore user'));
-      }
+      await restorePerson(user.id);
+      const notices = await loadNotices(user.id, 'restore');
+      showSuccess(notices.length ? notices.map((n) => n.message).join(' ') : 'User restored successfully');
+      onUserUpdated?.();
+      onClose();
     } catch (error: any) {
       showError(error.message || 'Failed to restore user');
     }

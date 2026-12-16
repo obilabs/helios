@@ -1,4 +1,5 @@
 import { api, apiAll, apiPage, ApiError } from '../config/api';
+import { PEOPLE_PATH } from '../config/apiPaths';
 
 /**
  * Calls to the /organization/users routes Helios serves itself, which answer
@@ -7,7 +8,7 @@ import { api, apiAll, apiPage, ApiError } from '../config/api';
  * the message). The guard and target-rule refusals keep their own body;
  * api() reads that too.
  */
-export const USERS_BASE = '/api/v1/organization/users';
+export const USERS_BASE = PEOPLE_PATH;
 
 const one = (userId: string) => `${USERS_BASE}/${encodeURIComponent(userId)}`;
 

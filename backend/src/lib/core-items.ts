@@ -1,6 +1,6 @@
 /**
  * Items in the @obilabs/core reply shapes (job titles, cost
- * centers, departments, locations, groups, API keys): the columns each route selects and the
+ * centers, departments, locations, groups, API keys, people): the columns each route selects and the
  * mapper that turns a row into exactly the core item, nothing more.
  *
  * Core items are strict: Helios's own figures (people counts, the Google
@@ -8,7 +8,7 @@
  * part of them. Each router serves those from its `/details` route.
  */
 import type {
-  ApiKey, CostCenter, Department, Group, GroupMember, GroupRule, JobTitle, Location, Organization,
+  ApiKey, CostCenter, Department, Group, GroupMember, GroupRule, JobTitle, Location, Organization, Person,
 } from '@obilabs/core';
 
 /** A timestamp column as core's ISO text (null stays null). */
@@ -253,5 +253,88 @@ export function organizationItem(row: any): Organization {
     setup_completed_at: isoOrNull(row.setup_completed_at),
     created_at: iso(row.created_at),
     updated_at: iso(row.updated_at),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// People
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a person's core columns come from: the directory view (status,
+ * platform links and the account, for filters) joined to the person and the
+ * names of what they point at. Select with PERSON_ITEM_COLUMNS.
+ */
+export const PERSON_ITEM_FROM = `person_directory ou
+  JOIN people p ON p.id = ou.id
+  LEFT JOIN companies co ON co.id = p.company_id
+  LEFT JOIN job_titles pjt ON pjt.id = p.job_title_id
+  LEFT JOIN departments pdep ON pdep.id = p.department_id
+  LEFT JOIN locations ploc ON ploc.id = p.location_id
+  LEFT JOIN employment_types pet ON pet.id = p.employment_type_id
+  LEFT JOIN cost_centers pcc ON pcc.id = p.cost_center_id
+  LEFT JOIN people pmgr ON pmgr.id = p.reports_to_id`;
+
+/** A person's core columns (FROM PERSON_ITEM_FROM). Dates as text: a DATE read as a JS Date shifts by the server's zone. */
+export const PERSON_ITEM_COLUMNS = `p.id, p.person_type, p.company_id, co.name AS company_name,
+  p.first_name, p.last_name, p.preferred_name, p.pronouns, p.email, p.work_phone, p.mobile_phone, p.photo_url,
+  p.job_title_id, pjt.name AS job_title_name, p.department_id, pdep.name AS department_name,
+  p.location_id, ploc.name AS location_name, p.employment_type_id, pet.name AS employment_type_name,
+  p.cost_center_id, pcc.name AS cost_center_name, p.reports_to_id,
+  CASE WHEN pmgr.id IS NULL THEN NULL ELSE person_display_name(pmgr) END AS reports_to_name,
+  p.is_vip, p.is_primary_contact, p.is_technical_contact, p.is_billing_contact, p.tags,
+  p.employee_id, to_char(p.start_date, 'YYYY-MM-DD') AS start_date, to_char(p.end_date, 'YYYY-MM-DD') AS end_date,
+  p.notes, p.custom_fields, p.external_source, p.external_id, p.last_synced_at, ou.account_id,
+  p.created_at, p.updated_at, p.deleted_at, p.deleted_by, p.deleted_reason, p.restored_at, p.restored_by`;
+
+/** The person as core's item. */
+export function personItem(row: any): Person {
+  return {
+    id: row.id,
+    person_type: row.person_type,
+    company_id: row.company_id ?? null,
+    company_name: textOrNull(row.company_name),
+    first_name: textOrNull(row.first_name),
+    last_name: textOrNull(row.last_name),
+    preferred_name: textOrNull(row.preferred_name),
+    pronouns: textOrNull(row.pronouns),
+    email: textOrNull(row.email),
+    work_phone: textOrNull(row.work_phone),
+    mobile_phone: textOrNull(row.mobile_phone),
+    photo_url: textOrNull(row.photo_url),
+    job_title_id: row.job_title_id ?? null,
+    job_title_name: textOrNull(row.job_title_name),
+    department_id: row.department_id ?? null,
+    department_name: textOrNull(row.department_name),
+    location_id: row.location_id ?? null,
+    location_name: textOrNull(row.location_name),
+    employment_type_id: row.employment_type_id ?? null,
+    employment_type_name: textOrNull(row.employment_type_name),
+    cost_center_id: row.cost_center_id ?? null,
+    cost_center_name: textOrNull(row.cost_center_name),
+    reports_to_id: row.reports_to_id ?? null,
+    reports_to_name: textOrNull(row.reports_to_name),
+    is_vip: row.is_vip === true,
+    is_primary_contact: row.is_primary_contact === true,
+    is_technical_contact: row.is_technical_contact === true,
+    is_billing_contact: row.is_billing_contact === true,
+    tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+    employee_id: textOrNull(row.employee_id),
+    start_date: textOrNull(row.start_date),
+    end_date: textOrNull(row.end_date),
+    notes: textOrNull(row.notes),
+    custom_fields: row.custom_fields && typeof row.custom_fields === 'object' && !Array.isArray(row.custom_fields)
+      ? row.custom_fields : {},
+    external_source: textOrNull(row.external_source),
+    external_id: textOrNull(row.external_id),
+    last_synced_at: isoOrNull(row.last_synced_at),
+    account_id: row.account_id ?? null,
+    created_at: iso(row.created_at),
+    updated_at: iso(row.updated_at),
+    deleted_at: isoOrNull(row.deleted_at),
+    deleted_by: row.deleted_by ?? null,
+    deleted_reason: textOrNull(row.deleted_reason),
+    restored_at: isoOrNull(row.restored_at),
+    restored_by: row.restored_by ?? null,
   };
 }

@@ -5,6 +5,7 @@ import { PlatformIcon } from './ui/PlatformIcon';
 import { TreeSelect } from './ui/TreeSelect';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { api, authFetch, messageOf } from '../config/api';
+import { searchPersonItems } from '../lib/people';
 import { GROUPS_BASE, loadGroup, loadGroupMembers, loadGroupRules } from '../lib/groupLists';
 import './GroupSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
@@ -290,9 +291,15 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     try {
       // M365 members come from ms_synced_users (a different id space); search that
       // directory and normalize to {id, first_name, last_name, email}.
-      const response = isMicrosoft
-        ? await authFetch(`/api/v1/microsoft/users?search=${encodeURIComponent(query)}`)
-        : await authFetch(`/api/v1/organization/users?search=${encodeURIComponent(query)}&userType=staff&limit=50`);
+      if (!isMicrosoft) {
+        const memberIds = new Set(members.map(m => m.user_id));
+        const people = await searchPersonItems(new URLSearchParams({ search: query, userType: 'staff' }), 50);
+        setAvailableUsers(people
+          .filter((p) => !memberIds.has(p.id))
+          .map((p) => ({ id: p.id, firstName: p.first_name ?? '', lastName: p.last_name ?? '', email: p.email ?? '' })) as any);
+        return;
+      }
+      const response = await authFetch(`/api/v1/microsoft/users?search=${encodeURIComponent(query)}`);
 
       if (response.ok) {
         const data = await response.json();
