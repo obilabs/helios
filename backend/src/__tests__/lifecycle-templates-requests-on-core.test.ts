@@ -134,7 +134,9 @@ const ROUTES: Array<[string, string, string]> = [
 const send = (verb: string, path: string, as?: string) => {
   const r = (http() as any)[verb](path);
   if (as) r.set('x-as', as);
-  if (verb === 'post' || verb === 'put' || verb === 'patch') r.send({ request_type: 'onboard', email: 'a@b.c', first_name: 'A', last_name: 'B' });
+  // An update takes only updatable fields (request_type is set at creation).
+  if (verb === 'patch') r.send({ email: 'a@b.c', first_name: 'A', last_name: 'B' });
+  else if (verb === 'post' || verb === 'put') r.send({ request_type: 'onboard', email: 'a@b.c', first_name: 'A', last_name: 'B' });
   return r as request.Test;
 };
 

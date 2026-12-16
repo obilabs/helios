@@ -143,6 +143,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The training records read (`GET /api/v1/training/v1/records`) treats a
+  `limit` or `offset` that is not a whole number as absent** (limit 100, at
+  most 500; offset 0). Such a value used to fail the read with 500
+  `read_failed`.
+- **Updating a lifecycle request takes only its updatable fields**
+  (`PATCH /api/v1/lifecycle/requests/{id}`): `email`, `first_name`,
+  `last_name`, `personal_email`, `start_date`, `end_date`, `template_id`,
+  `job_title`, `department_id`, `manager_id`, `location` and `metadata`. Any
+  other key is refused with 400 `invalid_field` (`details.fields`,
+  `details.allowed`) and nothing is changed. A request's status changes only
+  through approve, reject and cancel.
 - **Lifecycle templates and requests answer in the `@obilabs/core` shapes**
   (`/api/v1/lifecycle/onboarding-templates`, `/offboarding-templates`,
   `/requests` and `/templates/{id}/preview-tasks`): `{ "data": ... }` for one
