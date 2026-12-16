@@ -371,10 +371,13 @@ test.describe('First-run: setup wizard and login form', () => {
     await expect(panel.getByRole('button', { name: 'Enable Dynamic Membership', exact: true })).toBeVisible();
 
     // Stored as a Helios-only group: no email, nothing in Google or Microsoft 365.
+    // The group is core's item; Helios's own fields (group_type) are on /details.
     const read = await page.request.get(`/api/v1/organization/access-groups/${groupId}`);
-    const group = (await read.json()).data.group;
+    const group = (await read.json()).data;
+    const details = await page.request.get('/api/v1/organization/access-groups/details');
+    const mine = ((await details.json()).data as Array<{ id: string; group_type: string }>).find((d) => d.id === groupId);
     expect(group.external_source).toBeNull();
-    expect(group.group_type).toBe('helios');
+    expect(mine?.group_type).toBe('helios');
     expect(group.membership_type).toBe('assigned');
     expect(group.email).toBeNull();
     expect(group.external_id).toBeNull();
