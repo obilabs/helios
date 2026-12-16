@@ -115,7 +115,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
       try {
         const res = await authFetch('/api/v1/organization/sync-settings');
         const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success && data.data) {
+        if (res.ok && data.data) {
           const loaded = {
             syncInterval: String(data.data.intervalSeconds),
             autoSyncEnabled: !!data.data.autoSyncEnabled,
@@ -278,11 +278,11 @@ export function Settings({ organizationName, domain, organizationId, currentUser
       });
       const data = await response.json().catch(() => ({}));
 
-      if (response.ok && data.success) {
+      if (response.ok) {
         setOriginalSyncSettings({ ...syncSettings });
         showSuccess('Sync settings saved. The new schedule is already in effect.');
       } else {
-        showError(`Failed to save sync settings: ${data.error || response.status}`);
+        showError(`Failed to save sync settings: ${errorText(data.error, String(response.status))}`);
       }
     } catch (error) {
       console.error('Failed to save sync settings:', error);

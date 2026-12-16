@@ -106,7 +106,7 @@ try {
     $response = Invoke-WebRequest -Uri "http://localhost:3001/api/v1/organization/setup/status" -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
     $data = $response.Content | ConvertFrom-Json
 
-    if ($data.success -and $data.data.isSetupComplete) {
+    if ($data.data.isSetupComplete) {
         Write-Host "  OK Organization is set up and ready" -ForegroundColor Green
         Write-Host "    - Has Organization: $($data.data.hasOrganization)" -ForegroundColor Gray
         Write-Host "    - Has Admin: $($data.data.hasAdmin)" -ForegroundColor Gray

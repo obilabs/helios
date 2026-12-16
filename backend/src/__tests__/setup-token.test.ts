@@ -222,7 +222,7 @@ describe('POST /organization/setup requires the setup token', () => {
 
     const ok = await request(app).post('/organization/setup').send({ ...VALID_BODY, setupToken: token });
     expect(ok.status).toBe(200);
-    expect(ok.body.success).toBe(true);
+    expect(ok.body.data.signedIn).toBeDefined();
     expect(setupTokenStore.isActive()).toBe(false);
     expect(existsSync(process.env.HELIOS_SETUP_TOKEN_FILE!)).toBe(false);
 

@@ -42,7 +42,7 @@ export function FieldDriftPanel({ isAdmin }: { isAdmin: boolean }) {
     try {
       const res = await authFetch('/api/v1/organization/field-drift');
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) setItems(data.data || []);
+      if (res.ok) setItems(data.data || []);
     } catch {
       // Leave the banner hidden rather than show a count we could not read.
     }
@@ -60,7 +60,7 @@ export function FieldDriftPanel({ isAdmin }: { isAdmin: boolean }) {
         body: JSON.stringify({ keep }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) setError(errorText(data.error, `Could not resolve (${res.status})`));
+      if (!res.ok) setError(errorText(data.error, `Could not resolve (${res.status})`));
       await load();
     } finally {
       setBusy(null);

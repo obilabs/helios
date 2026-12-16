@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { authFetch } from '../config/api';
+import { loadLicenseLimits } from '../lib/organizationSettings';
 import { errorText } from '../lib/errorText';
 
 /**
@@ -20,12 +21,9 @@ export function LicenseLimitsSection() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await authFetch('/api/v1/organization/license-limits');
-        const json = await res.json();
-        if (json.success && json.data) {
-          setGoogle(json.data.google != null ? String(json.data.google) : '');
-          setMicrosoft(json.data.microsoft != null ? String(json.data.microsoft) : '');
-        }
+        const limits = await loadLicenseLimits();
+        setGoogle(limits.google != null ? String(limits.google) : '');
+        setMicrosoft(limits.microsoft != null ? String(limits.microsoft) : '');
       } catch {
         /* leave blank on load failure */
       } finally {
@@ -48,7 +46,7 @@ export function LicenseLimitsSection() {
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(errorText(json.error, 'Failed to save license limits'));
+      if (!res.ok) throw new Error(errorText(json.error, 'Failed to save license limits'));
       setGoogle(json.data.google != null ? String(json.data.google) : '');
       setMicrosoft(json.data.microsoft != null ? String(json.data.microsoft) : '');
       setSaved(true);

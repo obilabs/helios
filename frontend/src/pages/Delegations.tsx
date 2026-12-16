@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, UserPlus, X, Mail, AlertTriangle } from 'lucide-react';
-import { authFetch, apiPath } from '../config/api';
+import { authFetch, apiPath, messageOf } from '../config/api';
+import { loadDelegations } from '../lib/organizationSettings';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Delegations.css';
 import { errorText } from '../lib/errorText';
@@ -28,13 +29,11 @@ export default function Delegations() {
     setLoading(true);
     setError(null);
     try {
-      const res = await authFetch(apiPath('/organization/delegations'));
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Failed to load delegations');
-      setRows(json.data.delegations || []);
-      setChecked(json.data.mailboxesChecked || 0);
-    } catch (e: any) {
-      setError(e.message);
+      const list = await loadDelegations();
+      setRows(list.delegations || []);
+      setChecked(list.mailboxesChecked || 0);
+    } catch (e: unknown) {
+      setError(messageOf(e, 'Failed to load delegations'));
     } finally {
       setLoading(false);
     }
@@ -53,7 +52,7 @@ export default function Delegations() {
         body: JSON.stringify({ mailbox: mailbox.trim(), delegateEmail: delegateEmail.trim() }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(errorText(json.error, 'Failed to add delegate'));
+      if (!res.ok) throw new Error(errorText(json.error, 'Failed to add delegate'));
       setMailbox('');
       setDelegateEmail('');
       await load();
@@ -81,7 +80,7 @@ export default function Delegations() {
         body: JSON.stringify({ mailbox: mb, delegateEmail: del }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(errorText(json.error, 'Failed to remove delegate'));
+      if (!res.ok) throw new Error(errorText(json.error, 'Failed to remove delegate'));
       await load();
     } catch (e: any) {
       setError(e.message);

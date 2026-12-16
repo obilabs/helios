@@ -81,8 +81,8 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
         throw new Error(data.error?.message || data.error || data.message || 'Setup failed');
       }
 
-      if (!data.success) {
-        throw new Error(data.error?.message || data.message || 'Setup failed');
+      if (data.error) {
+        throw new Error(data.error?.message || 'Setup failed');
       }
 
       // Validate response structure

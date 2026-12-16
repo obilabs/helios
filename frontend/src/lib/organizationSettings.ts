@@ -1,0 +1,56 @@
+import type { Organization } from '@obilabs/core';
+import { api } from '../config/api';
+
+/**
+ * Reads of the organization and settings routes, which answer in
+ * @obilabs/core's shapes: `{ data }` on success, `{ error: { code, message } }`
+ * on a refusal (api() throws an ApiError carrying the message).
+ */
+export const ORGANIZATION_BASE = '/api/v1/organization';
+
+/** The signed-in session's organization: core's organization item (organization.get). */
+export function loadOrganization(): Promise<Organization> {
+  return api<Organization>(`${ORGANIZATION_BASE}/current`);
+}
+
+export type DeletionDefault = 'keep' | 'suspend' | 'delete';
+
+export interface SyncSettings {
+  intervalSeconds: number;
+  autoSyncEnabled: boolean;
+  deletionDefault: DeletionDefault;
+  fieldOwnership?: Record<string, string>;
+}
+
+export function loadSyncSettings(): Promise<SyncSettings> {
+  return api<SyncSettings>(`${ORGANIZATION_BASE}/sync-settings`);
+}
+
+/** The deletion default of saved sync settings, or 'delete' (the product default). */
+export function deletionDefaultOf(settings: Partial<SyncSettings> | null | undefined): DeletionDefault {
+  const v = settings?.deletionDefault;
+  return v === 'keep' || v === 'suspend' || v === 'delete' ? v : 'delete';
+}
+
+export interface LicenseLimits {
+  google: number | null;
+  microsoft: number | null;
+}
+
+export function loadLicenseLimits(): Promise<LicenseLimits> {
+  return api<LicenseLimits>(`${ORGANIZATION_BASE}/license-limits`);
+}
+
+export interface DelegationList {
+  delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verificationStatus: string }> }>;
+  mailboxesChecked: number;
+  errors?: unknown[];
+}
+
+export function loadDelegations(): Promise<DelegationList> {
+  return api<DelegationList>(`${ORGANIZATION_BASE}/delegations`);
+}
+
+export function loadAdmins<T = Record<string, unknown>>(): Promise<T[]> {
+  return api<T[]>(`${ORGANIZATION_BASE}/admins`);
+}

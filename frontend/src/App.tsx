@@ -342,7 +342,7 @@ function AppContent() {
           const response = await fetch('/api/v1/organization/current');
           if (response.ok) {
             const data = await response.json();
-            if (data.success && data.data) {
+            if (data.data?.name) {
               setLoginOrgName(data.data.name);
             }
           }

@@ -29,6 +29,10 @@ import {
   validationErrorResponse
 } from '../utils/response.js';
 import { ErrorCode } from '../types/error-codes.js';
+import {
+  badRequest, conflict, fail, notFound, ok, serverError, unauthorized,
+} from '../lib/api-reply.js';
+import { ORGANIZATION_ITEM_COLUMNS, organizationItem } from '../lib/core-items.js';
 
 import { cacheService } from '../services/cache.service.js';
 import { loadSyncSettings, saveSyncSettings, validateSyncSettingsPatch, resolveDeletionAction, SyncSettingsError } from '../lib/sync-settings.js';
@@ -117,9 +121,6 @@ async function removeAdministrator(accountId: string): Promise<void> {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   type: object
  *                   properties:
@@ -143,14 +144,14 @@ router.get('/setup/status', async (req: Request, res: Response) => {
     const adminResult = await db.query("SELECT COUNT(*) as count FROM person_directory WHERE role = 'admin'");
     const adminCount = parseInt(adminResult.rows[0].count);
 
-    successResponse(res, {
+    ok(res, {
       isSetupComplete: orgCount > 0 && adminCount > 0,
       hasOrganization: orgCount > 0,
       hasAdmin: adminCount > 0
     });
   } catch (error) {
     logger.error('Failed to check setup status', error);
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to check setup status');
+    serverError(res, 'Failed to check setup status');
   }
 });
 
@@ -197,14 +198,11 @@ router.get('/setup/status', async (req: Request, res: Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 message:
- *                   type: string
  *                 data:
  *                   type: object
  *                   properties:
+ *                     message:
+ *                       type: string
  *                     organization:
  *                       type: object
  *                     admin:
@@ -234,15 +232,16 @@ router.post('/setup', async (req: Request, res: Response) => {
     // an installed system always answers 409, token or not).
     const alreadySetUp = await db.query('SELECT id FROM organizations LIMIT 1');
     if (alreadySetUp.rows.length > 0) {
-      return errorResponse(res, ErrorCode.CONFLICT, 'Organization already exists');
+      return conflict(res, 'Organization already exists');
     }
 
     // One-time setup token (services/setup-token.service.ts): printed to the
     // backend log at boot. Header X-Helios-Setup-Token or body `setupToken`.
     if (!setupTokenStore.verify(presentedSetupToken(req.headers, req.body))) {
-      return errorResponse(
+      return fail(
         res,
-        ErrorCode.FORBIDDEN,
+        403,
+        'forbidden',
         'A valid setup token is required. Find it in the backend logs: ' +
           "docker compose logs backend | grep 'setup token'"
       );
@@ -250,7 +249,7 @@ router.post('/setup', async (req: Request, res: Response) => {
 
     // Validate input
     if (!organizationName || !organizationDomain || !adminEmail || !adminPassword || !adminFirstName || !adminLastName) {
-      return validationErrorResponse(res, [{ message: 'All fields are required' }]);
+      return badRequest(res, 'All fields are required', [{ message: 'All fields are required' }]);
     }
 
     // PRINCIPLE: "Admin is bootstrapped once, then only granted — never self-served."
@@ -262,13 +261,13 @@ router.post('/setup', async (req: Request, res: Response) => {
     // never by re-opening a public page.
     const existingOrg = await db.query('SELECT id FROM organizations LIMIT 1');
     if (existingOrg.rows.length > 0) {
-      return errorResponse(res, ErrorCode.CONFLICT, 'Organization already exists');
+      return conflict(res, 'Organization already exists');
     }
 
     // Check if admin already exists
     const existingAdmin = await db.query('SELECT id FROM accounts WHERE lower(email) = lower($1)', [adminEmail]);
     if (existingAdmin.rows.length > 0) {
-      return errorResponse(res, ErrorCode.CONFLICT, 'Admin user already exists');
+      return conflict(res, 'Admin user already exists');
     }
 
     // One transaction: the organization, its first person, their account,
@@ -358,7 +357,7 @@ router.post('/setup', async (req: Request, res: Response) => {
       return { organization, admin };
     });
     if (!setup) {
-      return errorResponse(res, ErrorCode.CONFLICT, 'Organization already exists');
+      return conflict(res, 'Organization already exists');
     }
     const { organization, admin } = setup;
 
@@ -421,7 +420,7 @@ router.post('/setup', async (req: Request, res: Response) => {
       }
     });
 
-    successResponse(res, {
+    ok(res, {
       message: 'Organization setup completed successfully',
       organization: {
         id: organization.id,
@@ -439,7 +438,7 @@ router.post('/setup', async (req: Request, res: Response) => {
     });
   } catch (error) {
     logger.error('Failed to setup organization', error);
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to setup organization');
+    serverError(res, 'Failed to setup organization');
   }
 });
 
@@ -448,19 +447,18 @@ router.post('/setup', async (req: Request, res: Response) => {
  * /organization/current:
  *   get:
  *     summary: Get current organization
- *     description: Get details of the current organization.
+ *     description: |
+ *       Signed in: core's organization item (`organization.get`). Without a
+ *       session: only `{ data: { name } }`, for the sign-in page.
  *     tags: [Organization]
  *     responses:
  *       200:
- *         description: Organization details
+ *         description: "{ data: organization }"
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   $ref: '#/components/schemas/Organization'
  *       404:
@@ -475,28 +473,27 @@ router.get('/current', optionalAuth, async (req: Request, res: Response) => {
     // a session, so return ONLY the display name — no id, domain or dates.
     const organizationId = req.user?.organizationId;
     if (organizationId) {
+      // Core's organization item (organization.get).
       const result = await db.query(
-        `SELECT id, name, domain, (setup_completed_at IS NOT NULL) AS is_setup_complete, created_at
-         FROM organizations
-         WHERE id = $1`,
+        `SELECT ${ORGANIZATION_ITEM_COLUMNS} FROM organizations o WHERE o.id = $1`,
         [organizationId]
       );
       if (result.rows.length === 0) {
-        return notFoundResponse(res, 'Organization');
+        return notFound(res, 'Organization not found');
       }
-      return successResponse(res, result.rows[0]);
+      return ok(res, organizationItem(result.rows[0]));
     }
 
     const result = await db.query('SELECT name FROM organizations ORDER BY created_at ASC LIMIT 1');
 
     if (result.rows.length === 0) {
-      return notFoundResponse(res, 'Organization');
+      return notFound(res, 'Organization not found');
     }
 
-    successResponse(res, { name: result.rows[0].name });
+    ok(res, { name: result.rows[0].name });
   } catch (error) {
     logger.error('Failed to get organization', error);
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get organization');
+    serverError(res, 'Failed to get organization');
   }
 });
 
@@ -507,7 +504,7 @@ router.put('/settings', requirePermission('organization:write'), async (req: Req
 
     // Validate input
     if (!name && !domain) {
-      return validationErrorResponse(res, [{ field: 'name', message: 'At least one field (name or domain) is required' }]);
+      return badRequest(res, 'At least one field (name or domain) is required', [{ field: 'name', message: 'At least one field (name or domain) is required' }]);
     }
 
     // Build update query dynamically
@@ -528,19 +525,24 @@ router.put('/settings', requirePermission('organization:write'), async (req: Req
       `UPDATE organizations
        SET ${updates.join(', ')}, updated_at = NOW()
        WHERE id = $${paramIndex}
-       RETURNING id, name, domain, updated_at`,
+       RETURNING id`,
       [...values, req.user!.organizationId]
     );
 
     if (result.rows.length === 0) {
-      return notFoundResponse(res, 'Organization');
+      return notFound(res, 'Organization not found');
     }
 
     logger.info('Organization settings updated', { name, domain });
-    successResponse(res, result.rows[0]);
+    // Core's organization item (organization.update).
+    const item = await db.query(
+      `SELECT ${ORGANIZATION_ITEM_COLUMNS} FROM organizations o WHERE o.id = $1`,
+      [req.user!.organizationId]
+    );
+    ok(res, organizationItem(item.rows[0]));
   } catch (error) {
     logger.error('Failed to update organization settings', error);
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update organization settings');
+    serverError(res, 'Failed to update organization settings');
   }
 });
 
@@ -551,11 +553,11 @@ router.put('/settings', requirePermission('organization:write'), async (req: Req
 router.get('/field-drift', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
-    return res.json({ success: true, data: await fieldDriftService.listOpen(organizationId) });
+    if (!organizationId) return unauthorized(res, 'Organization ID not found');
+    return ok(res, await fieldDriftService.listOpen(organizationId));
   } catch (error: any) {
     logger.error('Failed to list field differences', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to list field differences' });
+    return serverError(res, 'Failed to list field differences');
   }
 });
 
@@ -569,10 +571,10 @@ router.post('/field-drift/:id/resolve', requirePermission('people:write'), async
   try {
     const organizationId = req.user?.organizationId;
     const adminId = req.user?.userId;
-    if (!organizationId || !adminId) return res.status(401).json({ success: false, error: 'Not authenticated' });
+    if (!organizationId || !adminId) return unauthorized(res, 'Not authenticated');
     const keep = req.body?.keep;
     if (keep !== 'helios' && keep !== 'google') {
-      return res.status(400).json({ success: false, error: "keep must be 'helios' or 'google'" });
+      return badRequest(res, "keep must be 'helios' or 'google'");
     }
     // The target rule for the person the difference is about.
     const drift = await db.query(
@@ -584,10 +586,10 @@ router.post('/field-drift/:id/resolve', requirePermission('people:write'), async
       if (!d.ok && d.status !== 404) return res.status(d.status ?? 403).json({ success: false, code: d.code, error: d.error });
     }
     await fieldDriftService.resolve(organizationId, req.params.id, keep, adminId);
-    return res.json({ success: true, message: keep === 'google' ? 'Kept the Google value' : 'Sent the Helios value to Google' });
+    return ok(res, { id: req.params.id, kept: keep, message: keep === 'google' ? 'Kept the Google value' : 'Sent the Helios value to Google' });
   } catch (error: any) {
     logger.warn('Could not resolve a field difference', { error: error.message });
-    return res.status(409).json({ success: false, error: error.message });
+    return conflict(res, error.message);
   }
 });
 
@@ -599,12 +601,12 @@ router.post('/field-drift/:id/resolve', requirePermission('people:write'), async
 router.get('/sync-settings', requirePermission('sync:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
+    if (!organizationId) return unauthorized(res, 'Organization ID not found');
     const settings = await loadSyncSettings(organizationId);
-    return res.json({ success: true, data: settings });
+    return ok(res, settings);
   } catch (error: any) {
     logger.error('Failed to load sync settings', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to load sync settings' });
+    return serverError(res, 'Failed to load sync settings');
   }
 });
 
@@ -617,20 +619,20 @@ router.get('/sync-settings', requirePermission('sync:read'), async (req: Request
 router.put('/sync-settings', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(401).json({ success: false, error: 'Organization ID not found' });
+    if (!organizationId) return unauthorized(res, 'Organization ID not found');
     let patch;
     try {
       patch = validateSyncSettingsPatch(req.body);
     } catch (e: any) {
-      return res.status(400).json({ success: false, error: e.message });
+      return badRequest(res, e.message);
     }
     const saved = await saveSyncSettings(organizationId, patch);
     await syncScheduler.scheduleFromSettings(organizationId);
     logger.info('Sync settings updated', { organizationId, ...saved });
-    return res.json({ success: true, data: saved, message: 'Sync settings saved' });
+    return ok(res, saved);
   } catch (error: any) {
     logger.error('Failed to save sync settings', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to save sync settings' });
+    return serverError(res, 'Failed to save sync settings');
   }
 });
 
@@ -2757,7 +2759,7 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID not found' });
+      return unauthorized(res, 'Organization ID not found');
     }
 
     // The outcome now comes from gw_credentials (migration 099), the way Microsoft's
@@ -2799,20 +2801,17 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
           }
         : null;
 
-    return res.json({
-      success: true,
-      data: {
-        google: shape(google.rows[0]),
-        microsoft: shape(microsoft.rows[0]),
-        // The schedule as it actually runs, so the stamp can say "every 15 minutes,
-        // next in 7" truthfully, or that automatic sync is off.
-        schedule: { ...(await loadSyncSettings(organizationId)), ...syncScheduler.getSchedule(organizationId) },
-        serverTime: new Date().toISOString(),
-      },
+    return ok(res, {
+      google: shape(google.rows[0]),
+      microsoft: shape(microsoft.rows[0]),
+      // The schedule as it actually runs, so the stamp can say "every 15 minutes,
+      // next in 7" truthfully, or that automatic sync is off.
+      schedule: { ...(await loadSyncSettings(organizationId)), ...syncScheduler.getSchedule(organizationId) },
+      serverTime: new Date().toISOString(),
     });
   } catch (error: any) {
     logger.error('Failed to read sync status', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to read sync status' });
+    return serverError(res, 'Failed to read sync status');
   }
 });
 
@@ -3743,10 +3742,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
       if (orgResult.rows.length > 0) {
         organizationId = orgResult.rows[0].id;
       } else {
-        return res.status(404).json({
-          success: false,
-          error: 'No organization found'
-        });
+        return notFound(res, 'No organization found');
       }
     }
 
@@ -3755,16 +3751,10 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
     // Use the sync-scheduler service to get platform-specific stats
     const stats = await syncScheduler.getOrganizationStats(organizationId as string);
 
-    res.json({
-      success: true,
-      data: stats
-    });
+    ok(res, stats);
   } catch (error: any) {
     logger.error('Failed to fetch organization stats', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch organization statistics'
-    });
+    serverError(res, 'Failed to fetch organization statistics');
   }
 });
 
@@ -3780,10 +3770,7 @@ router.get('/admins', requirePermission('roles:read'), async (req: Request, res:
       if (orgResult.rows.length > 0) {
         organizationId = orgResult.rows[0].id;
       } else {
-        return res.status(404).json({
-          success: false,
-          error: 'No organization found'
-        });
+        return notFound(res, 'No organization found');
       }
     }
 
@@ -3797,16 +3784,10 @@ router.get('/admins', requirePermission('roles:read'), async (req: Request, res:
       ORDER BY first_name, last_name, email
     `, [organizationId]);
 
-    res.json({
-      success: true,
-      data: adminsResult.rows
-    });
+    ok(res, adminsResult.rows);
   } catch (error: any) {
     logger.error('Failed to fetch admins', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch administrators'
-    });
+    serverError(res, 'Failed to fetch administrators');
   }
 });
 
@@ -3851,10 +3832,7 @@ router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTa
       [userId, organizationId]
     );
     if (target.rows.length > 0 && !target.rows[0].account_id) {
-      return res.status(400).json({
-        success: false,
-        error: 'This person has no Helios account, so cannot be an administrator.'
-      });
+      return badRequest(res, 'This person has no Helios account, so cannot be an administrator.');
     }
 
     const result = await db.inTransaction(async () => {
@@ -3884,10 +3862,7 @@ router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTa
     });
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
+      return notFound(res, 'User not found');
     }
 
     // The person's open sessions carry the old role; the next request reads the new one.
@@ -3910,17 +3885,10 @@ router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTa
       promotedBy: req.user?.userId
     });
 
-    res.json({
-      success: true,
-      data: result.rows[0],
-      message: 'User promoted to administrator successfully'
-    });
+    ok(res, result.rows[0]);
   } catch (error: any) {
     logger.error('Failed to promote user', safeErrorFields(error));
-    res.status(500).json({
-      success: false,
-      error: 'Failed to promote user'
-    });
+    serverError(res, 'Failed to promote user');
   }
 });
 
@@ -4062,10 +4030,7 @@ router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTar
     });
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
+      return notFound(res, 'User not found');
     }
 
     // The person's open sessions carry the old role; the next request reads
@@ -4077,17 +4042,10 @@ router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTar
       demotedBy: req.user?.userId
     });
 
-    res.json({
-      success: true,
-      data: result.rows[0],
-      message: 'Administrator demoted to regular user successfully'
-    });
+    ok(res, result.rows[0]);
   } catch (error: any) {
     logger.error('Failed to demote admin', safeErrorFields(error));
-    res.status(500).json({
-      success: false,
-      error: 'Failed to demote administrator'
-    });
+    serverError(res, 'Failed to demote administrator');
   }
 });
 
@@ -5011,7 +4969,7 @@ router.delete('/users/:userId/google-license', requirePermission('platform_licen
 router.get('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
+    if (!organizationId) return badRequest(res, 'Organization not found');
     const users = await db.query(
       `SELECT email FROM person_directory
         WHERE organization_id = $1 AND google_workspace_id IS NOT NULL
@@ -5028,10 +4986,10 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
         errors.push({ mailbox: u.email, error: r.error });
       }
     }
-    return res.json({ success: true, data: { delegations, mailboxesChecked: users.rows.length, errors } });
+    return ok(res, { delegations, mailboxesChecked: users.rows.length, errors });
   } catch (error: any) {
     logger.error('Failed to list org delegations', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to list delegations' });
+    return serverError(res, 'Failed to list delegations');
   }
 });
 
@@ -5041,7 +4999,7 @@ router.post('/delegations', requirePermission('mail_delegates:write'), async (re
     const organizationId = req.user?.organizationId;
     const { mailbox, delegateEmail } = req.body || {};
     if (!organizationId || !mailbox || !delegateEmail) {
-      return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
+      return badRequest(res, 'mailbox and delegateEmail are required');
     }
     // The target rule applies to the mailbox's person (a mailbox with no
     // person in Helios, such as a shared mailbox, is not protected here).
@@ -5050,11 +5008,11 @@ router.post('/delegations', requirePermission('mail_delegates:write'), async (re
       return res.status(mailboxCheck.status ?? 403).json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error });
     }
     const result = await changeMailDelegation(req, 'add', mailbox, delegateEmail);
-    if (!result.success) return res.status(400).json({ success: false, error: result.error });
-    return res.json({ success: true, data: { mailbox, delegateEmail } });
+    if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));
+    return ok(res, { mailbox, delegateEmail });
   } catch (error: any) {
     logger.error('Failed to add delegate', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to add delegate' });
+    return serverError(res, 'Failed to add delegate');
   }
 });
 
@@ -5064,7 +5022,7 @@ router.delete('/delegations', requirePermission('mail_delegates:write'), async (
     const organizationId = req.user?.organizationId;
     const { mailbox, delegateEmail } = req.body || {};
     if (!organizationId || !mailbox || !delegateEmail) {
-      return res.status(400).json({ success: false, error: 'mailbox and delegateEmail are required' });
+      return badRequest(res, 'mailbox and delegateEmail are required');
     }
     // The target rule applies to the mailbox's person (a mailbox with no
     // person in Helios, such as a shared mailbox, is not protected here).
@@ -5073,11 +5031,11 @@ router.delete('/delegations', requirePermission('mail_delegates:write'), async (
       return res.status(mailboxCheck.status ?? 403).json({ success: false, code: mailboxCheck.code, error: mailboxCheck.error });
     }
     const result = await changeMailDelegation(req, 'remove', mailbox, delegateEmail);
-    if (!result.success) return res.status(400).json({ success: false, error: result.error });
-    return res.json({ success: true, data: { mailbox, delegateEmail } });
+    if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));
+    return ok(res, { mailbox, delegateEmail });
   } catch (error: any) {
     logger.error('Failed to remove delegate', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to remove delegate' });
+    return serverError(res, 'Failed to remove delegate');
   }
 });
 
@@ -5090,7 +5048,7 @@ router.delete('/delegations', requirePermission('mail_delegates:write'), async (
 router.get('/license-limits', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
+    if (!organizationId) return badRequest(res, 'Organization not found');
     const result = await db.query(
       `SELECT value FROM organization_settings WHERE organization_id = $1 AND key = 'license_limits'`,
       [organizationId]
@@ -5099,10 +5057,10 @@ router.get('/license-limits', requirePermission('platform_licenses:read'), async
     if (result.rows[0]?.value) {
       try { limits = { ...limits, ...JSON.parse(result.rows[0].value) }; } catch { /* keep defaults */ }
     }
-    return res.json({ success: true, data: limits });
+    return ok(res, limits);
   } catch (error: any) {
     logger.error('Failed to get license limits', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to get license limits' });
+    return serverError(res, 'Failed to get license limits');
   }
 });
 
@@ -5112,7 +5070,7 @@ router.get('/license-limits', requirePermission('platform_licenses:read'), async
 router.put('/license-limits', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
+    if (!organizationId) return badRequest(res, 'Organization not found');
     const norm = (v: any): number | null => {
       if (v === null || v === undefined || v === '') return null;
       const n = Number(v);
@@ -5126,10 +5084,10 @@ router.put('/license-limits', requirePermission('settings:write'), async (req: R
        ON CONFLICT (organization_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
       [organizationId, value]
     );
-    return res.json({ success: true, data: JSON.parse(value) });
+    return ok(res, JSON.parse(value));
   } catch (error: any) {
     logger.error('Failed to set license limits', { error: error.message });
-    return res.status(500).json({ success: false, error: 'Failed to set license limits' });
+    return serverError(res, 'Failed to set license limits');
   }
 });
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Info } from 'lucide-react';
 import { authFetch } from '../config/api';
+import { loadAdmins } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import './Administrators.css';
 import { useToast } from '../contexts/ToastContext';
@@ -43,14 +44,7 @@ export function Administrators() {
 
   const fetchAdmins = async () => {
     try {
-      const response = await authFetch('/api/v1/organization/admins');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          setAdmins(data.data);
-        }
-      }
+      setAdmins(await loadAdmins<Admin>());
     } catch (err) {
       console.error('Failed to fetch admins:', err);
       setError('Failed to load administrators');

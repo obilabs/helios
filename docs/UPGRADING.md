@@ -181,6 +181,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   with any other name is refused with 400 `invalid_scope`, and a stored name
   that is not a permission grants nothing. API keys made before this need to
   be re-created.
+- **The organization and settings routes answer in the `@obilabs/core`
+  shapes.** `GET /api/v1/organization/current` (signed in) and
+  `PUT /api/v1/organization/settings` answer with core's organization item
+  (`domain`, `timezone`, `setup_completed_at`, ...; `is_setup_complete` is
+  gone, read `setup_completed_at`). Setup, field differences, sync settings and
+  status, stats, administrators, delegations and licence limits answer
+  `{ data }` with no `success` or `message` beside it, and their errors are
+  `{ error: { code, message } }`. Permission refusals are unchanged. The
+  `/organization/users` routes follow in a later release.
 - **The audit log moves onto `@obilabs/core`.** Every audit row is a row of
   core's append-only, hash-chained `audit_logs`, written through one database
   function (`helios_audit_write`). `activity_logs`, `security_audit_logs`, the
