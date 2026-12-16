@@ -8,7 +8,7 @@
  * part of them. Each router serves those from its `/details` route.
  */
 import type {
-  ApiKey, CostCenter, Department, Group, GroupMember, GroupRule, JobTitle, Location,
+  ApiKey, CostCenter, Department, Group, GroupMember, GroupRule, JobTitle, Location, Organization,
 } from '@obilabs/core';
 
 /** A timestamp column as core's ISO text (null stays null). */
@@ -229,5 +229,29 @@ export function apiKeyItem(row: any, isScope: (name: string) => boolean): ApiKey
     revoked_at: isoOrNull(row.revoked_at),
     revoked_by: row.revoked_by ?? null,
     revoked_reason: textOrNull(row.revoked_reason),
+  };
+}
+
+/** The organization's core columns, with its address site's name (FROM organizations o). */
+export const ORGANIZATION_ITEM_COLUMNS = `o.id, o.name, o.domain, o.website_url, o.logo_url, o.email, o.phone,
+  o.location_id, (SELECT l.name FROM locations l WHERE l.id = o.location_id) AS location_name,
+  o.timezone, o.setup_completed_at, o.created_at, o.updated_at`;
+
+/** The organization as core's item. */
+export function organizationItem(row: any): Organization {
+  return {
+    id: row.id,
+    name: row.name,
+    domain: textOrNull(row.domain),
+    website_url: textOrNull(row.website_url),
+    logo_url: textOrNull(row.logo_url),
+    email: textOrNull(row.email),
+    phone: textOrNull(row.phone),
+    location_id: row.location_id ?? null,
+    location_name: textOrNull(row.location_name),
+    timezone: String(row.timezone ?? 'UTC'),
+    setup_completed_at: isoOrNull(row.setup_completed_at),
+    created_at: iso(row.created_at),
+    updated_at: iso(row.updated_at),
   };
 }

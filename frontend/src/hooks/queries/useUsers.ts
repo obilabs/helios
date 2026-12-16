@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authFetch } from '../../config/api';
+import { deletionDefaultOf, loadSyncSettings } from '../../lib/organizationSettings';
 import { googleSetupUntil } from '../../lib/googleSetup';
 import { errorText } from '../../lib/errorText';
 
@@ -410,10 +411,7 @@ export function useDeletionDefault(): GoogleDeleteAction {
   const { data } = useQuery({
     queryKey: ['sync-settings', 'deletionDefault'],
     queryFn: async (): Promise<GoogleDeleteAction> => {
-      const res = await authFetch('/api/v1/organization/sync-settings');
-      const body = await res.json().catch(() => ({}));
-      const v = body?.data?.deletionDefault;
-      return v === 'keep' || v === 'suspend' || v === 'delete' ? v : 'delete';
+      return deletionDefaultOf(await loadSyncSettings().catch(() => null));
     },
     staleTime: 60_000,
   });

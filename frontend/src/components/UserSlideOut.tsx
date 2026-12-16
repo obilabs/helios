@@ -6,6 +6,7 @@ import { ClipboardList, Users, BarChart3, Settings, Trash2, CheckCircle, AlertTr
 import { UserSignatureStatus } from './signatures';
 import { useToast } from '../contexts/ToastContext';
 import { authFetch } from '../config/api';
+import { deletionDefaultOf, loadSyncSettings } from '../lib/organizationSettings';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { GoogleDeleteChoice } from './GoogleDeleteChoice';
 import { useDeletionDefault } from '../hooks/queries/useUsers';
@@ -94,9 +95,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   useEffect(() => { setGoogleAction(deletionDefault); }, [deletionDefault]);
   // Preselect the organization's saved default (Advanced settings), which nothing read before.
   useEffect(() => {
-    authFetch('/api/v1/organization/sync-settings')
-      .then((r) => r.json())
-      .then((d) => { if (d?.success && ['keep', 'suspend', 'delete'].includes(d.data?.deletionDefault)) setGoogleAction(d.data.deletionDefault); })
+    loadSyncSettings()
+      .then((settings) => { if (settings?.deletionDefault) setGoogleAction(deletionDefaultOf(settings)); })
       .catch(() => undefined);
   }, []);
   const [isEditing, setIsEditing] = useState(false);

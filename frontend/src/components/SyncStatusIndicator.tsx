@@ -101,7 +101,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
     try {
       const res = await authFetch('/api/v1/organization/sync-status');
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) {
+      if (res.ok && data.data) {
         setStatus(data.data);
         setError(null);
       }
@@ -148,7 +148,7 @@ export function SyncStatusIndicator({ isAdmin }: { isAdmin: boolean }) {
           const r2 = await authFetch('/api/v1/organization/sync-status');
           const d2 = await r2.json().catch(() => ({}));
           const ms = d2?.data?.microsoft;
-          if (d2?.success) setStatus(d2.data);
+          if (r2.ok && d2?.data) setStatus(d2.data);
           if (ms?.state === 'failed') { setError(errorText(ms.error, 'Microsoft 365 sync failed')); return; }
           if (ms?.lastSync && ms.lastSync !== before) return;
         }

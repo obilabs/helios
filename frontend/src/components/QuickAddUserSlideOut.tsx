@@ -136,7 +136,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         // Process org domain
         if (orgRes.status === 'fulfilled' && orgRes.value.ok) {
             const data = await orgRes.value.json();
-            if (data.success && data.data?.domain) {
+            if (data.data?.domain) {
                 setOrgDomain(data.data.domain);
             }
         }

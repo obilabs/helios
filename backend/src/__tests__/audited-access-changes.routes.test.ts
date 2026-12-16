@@ -440,7 +440,7 @@ describe('mail delegation changes are written to the audit log by name', () => {
     const res = await request(buildApp())[method]('/api/v1/organization/delegations').send(body);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toContain('could not be recorded in the audit log');
+    expect(res.body.error.message).toContain('could not be recorded in the audit log');
     expect(google.addGmailDelegate).not.toHaveBeenCalled();
     expect(google.removeGmailDelegate).not.toHaveBeenCalled();
     expect(sequence).toEqual([]);
