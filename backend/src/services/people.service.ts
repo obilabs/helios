@@ -85,9 +85,11 @@ export interface PersonCard {
 
 class PeopleService {
   /**
-   * Get paginated list of people for the directory
+   * One page of the directory. The route asks for one row more than it shows
+   * (LIMIT n+1) to know whether there is another page; `ou.id` breaks ties so
+   * pages never repeat or skip a person.
    */
-  async listPeople(options: PersonListOptions): Promise<{ people: PersonCard[]; total: number }> {
+  async listPeople(options: PersonListOptions): Promise<{ people: PersonCard[] }> {
     const {
       organizationId,
       search,
@@ -147,26 +149,17 @@ class PeopleService {
       const order = String(sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
       switch (sortBy) {
         case 'department':
-          orderBy = `ou.department ${order} NULLS LAST, ou.first_name ${order}`;
+          orderBy = `ou.department ${order} NULLS LAST, ou.first_name ${order}, ou.id ${order}`;
           break;
         case 'startDate':
-          orderBy = `ou.start_date ${order} NULLS LAST`;
+          orderBy = `ou.start_date ${order} NULLS LAST, ou.id ${order}`;
           break;
         case 'name':
         default:
-          orderBy = `ou.first_name ${order}, ou.last_name ${order}`;
+          orderBy = `ou.first_name ${order}, ou.last_name ${order}, ou.id ${order}`;
       }
 
       const whereClause = conditions.join(' AND ');
-
-      // Get total count
-      const countQuery = `
-        SELECT COUNT(*) as total
-        FROM person_directory ou
-        WHERE ${whereClause}
-      `;
-      const countResult = await db.query(countQuery, params);
-      const total = parseInt(countResult.rows[0].total, 10);
 
       // Get people with media flags
       const query = `
@@ -213,7 +206,7 @@ class PeopleService {
         isNewJoiner: row.is_new_joiner,
       }));
 
-      return { people, total };
+      return { people };
     } catch (error: any) {
       logger.error('Error listing people:', error);
       throw error;
@@ -385,9 +378,9 @@ class PeopleService {
   async searchPeople(
     organizationId: string,
     query: string,
-    options: { limit?: number; searchFields?: ('name' | 'skills' | 'interests')[] } = {}
+    options: { limit?: number; offset?: number; searchFields?: ('name' | 'skills' | 'interests')[] } = {}
   ): Promise<PersonCard[]> {
-    const { limit = 10, searchFields = ['name', 'skills', 'interests'] } = options;
+    const { limit = 10, offset = 0, searchFields = ['name', 'skills', 'interests'] } = options;
 
     try {
       // The People directory is the internal colleague finder: show staff and
@@ -435,9 +428,9 @@ class PeopleService {
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
         FROM person_directory ou
         WHERE ${whereClause}
-        ORDER BY ou.first_name, ou.last_name
-        LIMIT $3`,
-        [...params, limit]
+        ORDER BY ou.first_name, ou.last_name, ou.id
+        LIMIT $3 OFFSET $4`,
+        [...params, limit, offset]
       );
 
       return result.rows.map((row: any) => ({
@@ -466,11 +459,12 @@ class PeopleService {
   /**
    * Get new joiners (people who started in the last 30 days)
    */
-  async getNewJoiners(organizationId: string, limit = 10): Promise<PersonCard[]> {
+  async getNewJoiners(organizationId: string, limit = 10, offset = 0): Promise<PersonCard[]> {
     return this.listPeople({
       organizationId,
       newJoinersOnly: true,
       limit,
+      offset,
       sortBy: 'startDate',
       sortOrder: 'desc',
     }).then((result) => result.people);
@@ -515,34 +509,43 @@ class PeopleService {
   async findByExpertise(
     organizationId: string,
     topic: string,
-    limit = 10
+    limit = 10,
+    offset = 0
   ): Promise<PersonCard[]> {
     try {
       const result = await db.query(
-        `SELECT DISTINCT
+        // One row per person, at their best matching level. (SELECT DISTINCT
+        // with this ORDER BY is refused by Postgres: the CASE is not in the
+        // select list. The lateral pick also stops a person with two matching
+        // topics from showing twice.)
+        `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
           ou.job_title, ou.department, ou.location, ou.photo_url AS avatar_url,
-          ou.start_date, uet.skill_level,
+          ou.start_date, best.skill_level,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
           (SELECT COUNT(*) FROM user_interests ui WHERE ui.user_id = ou.id) as interest_count,
           (SELECT COUNT(*) FROM user_expertise_topics uet2 WHERE uet2.user_id = ou.id) as expertise_count,
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
         FROM person_directory ou
-        JOIN user_expertise_topics uet ON uet.user_id = ou.id
+        JOIN LATERAL (
+          SELECT uet.skill_level,
+                 CASE uet.skill_level
+                   WHEN 'expert' THEN 1
+                   WHEN 'advanced' THEN 2
+                   WHEN 'intermediate' THEN 3
+                   WHEN 'beginner' THEN 4
+                   ELSE 5
+                 END AS level_rank
+            FROM user_expertise_topics uet
+           WHERE uet.user_id = ou.id AND LOWER(uet.topic) LIKE LOWER($2)
+           ORDER BY level_rank
+           LIMIT 1
+        ) best ON true
         WHERE ou.organization_id = $1 AND ou.is_active = true AND ou.user_type IN ('staff','local')
-          AND LOWER(uet.topic) LIKE LOWER($2)
-        ORDER BY
-          CASE uet.skill_level
-            WHEN 'expert' THEN 1
-            WHEN 'advanced' THEN 2
-            WHEN 'intermediate' THEN 3
-            WHEN 'beginner' THEN 4
-            ELSE 5
-          END,
-          ou.first_name
-        LIMIT $3`,
-        [organizationId, `%${topic}%`, limit]
+        ORDER BY best.level_rank, ou.first_name, ou.id
+        LIMIT $3 OFFSET $4`,
+        [organizationId, `%${topic}%`, limit, offset]
       );
 
       return result.rows.map((row: any) => ({

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { authFetch, apiPath } from '../config/api';
+import { api } from '../config/api';
 
 /**
  * View modes available in the application
@@ -50,15 +50,8 @@ const ViewContext = createContext<ViewContextValue>({
  */
 async function fetchViewPreference(): Promise<ViewMode | null> {
   try {
-    const response = await authFetch(apiPath('/me/view-preference'));
-
-    if (!response.ok) return null;
-
-    const data = await response.json();
-    if (data.success && data.data?.viewPreference) {
-      return data.data.viewPreference as ViewMode;
-    }
-    return null;
+    const data = await api<{ viewPreference?: string }>('/api/v1/me/view-preference');
+    return data?.viewPreference ? (data.viewPreference as ViewMode) : null;
   } catch (error) {
     console.error('Failed to fetch view preference:', error);
     return null;
@@ -70,15 +63,8 @@ async function fetchViewPreference(): Promise<ViewMode | null> {
  */
 async function saveViewPreference(viewPreference: ViewMode, fromView?: ViewMode): Promise<boolean> {
   try {
-    const response = await authFetch(apiPath('/me/view-preference'), {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ viewPreference, fromView }),
-    });
-
-    return response.ok;
+    await api('/api/v1/me/view-preference', { method: 'PUT', json: { viewPreference, fromView } });
+    return true;
   } catch (error) {
     console.error('Failed to save view preference:', error);
     return false;

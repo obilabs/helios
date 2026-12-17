@@ -1,19 +1,9 @@
 // People Directory API service
 
-import { apiPath, authFetch } from '../config/api';
+import { api, apiPage } from '../config/api';
 
-interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  message?: string;
-  error?: string;
-  pagination?: {
-    total: number;
-    limit: number;
-    offset: number;
-    hasMore: boolean;
-  };
-}
+/** The /people routes answer core's `{ data }` and `{ data, next_cursor }` (config/api.ts). */
+const PEOPLE = '/api/v1/people';
 
 // Types for People Directory
 export interface PersonCard {
@@ -95,20 +85,31 @@ export interface ListPeopleParams {
   department?: string;
   location?: string;
   limit?: number;
-  offset?: number;
+  /** The `nextCursor` of the previous page. */
+  cursor?: string;
   sortBy?: 'name' | 'department' | 'startDate';
   sortOrder?: 'asc' | 'desc';
   newJoinersOnly?: boolean;
   hasMedia?: boolean;
 }
 
+/** The first page of a list path, or [] when the request fails. */
+async function firstPage(path: string, what: string): Promise<PersonCard[]> {
+  try {
+    return (await apiPage<PersonCard>(path)).data;
+  } catch (error) {
+    console.error(`Failed to ${what}:`, error);
+    return [];
+  }
+}
+
 class PeopleService {
   /**
-   * List people in the directory
+   * One page of the directory; `nextCursor` is null on the last page.
    */
   async listPeople(params: ListPeopleParams = {}): Promise<{
     people: PersonCard[];
-    pagination: { total: number; limit: number; offset: number; hasMore: boolean };
+    nextCursor: string | null;
   } | null> {
     try {
       const queryParams = new URLSearchParams();
@@ -116,27 +117,14 @@ class PeopleService {
       if (params.department) queryParams.set('department', params.department);
       if (params.location) queryParams.set('location', params.location);
       if (params.limit) queryParams.set('limit', params.limit.toString());
-      if (params.offset) queryParams.set('offset', params.offset.toString());
+      if (params.cursor) queryParams.set('cursor', params.cursor);
       if (params.sortBy) queryParams.set('sortBy', params.sortBy);
       if (params.sortOrder) queryParams.set('sortOrder', params.sortOrder);
       if (params.newJoinersOnly) queryParams.set('newJoinersOnly', 'true');
       if (params.hasMedia) queryParams.set('hasMedia', 'true');
 
-      const response = await authFetch(apiPath(`/people?${queryParams}`));
-
-      if (!response.ok) {
-        console.error('Failed to list people:', response.status);
-        return null;
-      }
-
-      const result: ApiResponse<PersonCard[]> = await response.json();
-      if (result.success && result.data && result.pagination) {
-        return {
-          people: result.data,
-          pagination: result.pagination,
-        };
-      }
-      return null;
+      const page = await apiPage<PersonCard>(`${PEOPLE}?${queryParams}`);
+      return { people: page.data, nextCursor: page.next_cursor };
     } catch (error) {
       console.error('Error listing people:', error);
       return null;
@@ -150,45 +138,18 @@ class PeopleService {
     query: string,
     options: { limit?: number; fields?: string[] } = {}
   ): Promise<PersonCard[]> {
-    try {
-      const queryParams = new URLSearchParams();
-      queryParams.set('q', query);
-      if (options.limit) queryParams.set('limit', options.limit.toString());
-      if (options.fields) queryParams.set('fields', options.fields.join(','));
-
-      const response = await authFetch(apiPath(`/people/search?${queryParams}`));
-
-      if (!response.ok) {
-        console.error('Failed to search people:', response.status);
-        return [];
-      }
-
-      const result: ApiResponse<PersonCard[]> = await response.json();
-      return result.success && result.data ? result.data : [];
-    } catch (error) {
-      console.error('Error searching people:', error);
-      return [];
-    }
+    const queryParams = new URLSearchParams();
+    queryParams.set('q', query);
+    if (options.limit) queryParams.set('limit', options.limit.toString());
+    if (options.fields) queryParams.set('fields', options.fields.join(','));
+    return firstPage(`${PEOPLE}/search?${queryParams}`, 'search people');
   }
 
   /**
    * Get new joiners (recently started)
    */
   async getNewJoiners(limit = 10): Promise<PersonCard[]> {
-    try {
-      const response = await authFetch(apiPath(`/people/new?limit=${limit}`));
-
-      if (!response.ok) {
-        console.error('Failed to get new joiners:', response.status);
-        return [];
-      }
-
-      const result: ApiResponse<PersonCard[]> = await response.json();
-      return result.success && result.data ? result.data : [];
-    } catch (error) {
-      console.error('Error getting new joiners:', error);
-      return [];
-    }
+    return firstPage(`${PEOPLE}/new?limit=${limit}`, 'get new joiners');
   }
 
   /**
@@ -196,15 +157,7 @@ class PeopleService {
    */
   async getFilterOptions(): Promise<FilterOptions | null> {
     try {
-      const response = await authFetch(apiPath('/people/filters'));
-
-      if (!response.ok) {
-        console.error('Failed to get filter options:', response.status);
-        return null;
-      }
-
-      const result: ApiResponse<FilterOptions> = await response.json();
-      return result.success && result.data ? result.data : null;
+      return await api<FilterOptions>(`${PEOPLE}/filters`);
     } catch (error) {
       console.error('Error getting filter options:', error);
       return null;
@@ -216,15 +169,7 @@ class PeopleService {
    */
   async getPersonProfile(personId: string): Promise<PersonProfile | null> {
     try {
-      const response = await authFetch(apiPath(`/people/${personId}`));
-
-      if (!response.ok) {
-        console.error('Failed to get person profile:', response.status);
-        return null;
-      }
-
-      const result: ApiResponse<PersonProfile> = await response.json();
-      return result.success && result.data ? result.data : null;
+      return await api<PersonProfile>(`${PEOPLE}/${encodeURIComponent(personId)}`);
     } catch (error) {
       console.error('Error getting person profile:', error);
       return null;
@@ -235,22 +180,7 @@ class PeopleService {
    * Find people by expertise topic
    */
   async findByExpertise(topic: string, limit = 10): Promise<PersonCard[]> {
-    try {
-      const response = await authFetch(
-        apiPath(`/people/by-skill/${encodeURIComponent(topic)}?limit=${limit}`)
-      );
-
-      if (!response.ok) {
-        console.error('Failed to find by expertise:', response.status);
-        return [];
-      }
-
-      const result: ApiResponse<PersonCard[]> = await response.json();
-      return result.success && result.data ? result.data : [];
-    } catch (error) {
-      console.error('Error finding by expertise:', error);
-      return [];
-    }
+    return firstPage(`${PEOPLE}/by-skill/${encodeURIComponent(topic)}?limit=${limit}`, 'find by expertise');
   }
 
   /**
@@ -261,15 +191,7 @@ class PeopleService {
     mediaType: 'voice_intro' | 'video_intro' | 'name_pronunciation'
   ): Promise<{ presignedUrl: string } | null> {
     try {
-      const response = await authFetch(apiPath(`/people/${personId}/media/${mediaType}`));
-
-      if (!response.ok) {
-        console.error('Failed to get person media:', response.status);
-        return null;
-      }
-
-      const result: ApiResponse<{ presignedUrl: string }> = await response.json();
-      return result.success && result.data ? result.data : null;
+      return await api<{ presignedUrl: string }>(`${PEOPLE}/${encodeURIComponent(personId)}/media/${mediaType}`);
     } catch (error) {
       console.error('Error getting person media:', error);
       return null;

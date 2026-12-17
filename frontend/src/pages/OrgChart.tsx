@@ -4,11 +4,10 @@ import { Users, Search, Download, Grid3x3, List, Network, Loader, AlertCircle, C
 import OrgChartTree from '../components/OrgChartTree';
 import OrgChartList from '../components/OrgChartList';
 import OrgChartCard from '../components/OrgChartCard';
-import { authFetch } from '../config/api';
+import { api } from '../config/api';
 import { countPeople } from '../lib/orgChartList';
 import './OrgChart.css';
 import { useToast } from '../contexts/ToastContext';
-import { errorText } from '../lib/errorText';
 import { orgChartUserLink } from '../lib/orgChartLinks';
 import { useIsAdminView } from '../contexts/ViewContext';
 
@@ -62,42 +61,22 @@ const OrgChart: React.FC = () => {
       setIsLoading(true);
       setError(null);
 
-      const response = await authFetch('/api/v1/organization/org-chart');
+      // A refusal throws ApiError with the server's message (config/api.ts).
+      const chart = await api<OrgChartData>('/api/v1/organization/org-chart');
+      setData(chart);
 
-      if (!response.ok) {
-        const contentType = response.headers.get('content-type');
-        if (contentType && contentType.includes('application/json')) {
-          const errorData = await response.json();
-          throw new Error(errorText(errorData.error, 'Failed to fetch organization chart'));
-        } else {
-          throw new Error(`Server error: ${response.status} ${response.statusText}`);
+      // Auto-expand first two levels
+      const nodesToExpand = new Set<string>();
+      const expandLevel = (node: OrgNode, level: number) => {
+        if (level < 2) {
+          nodesToExpand.add(node.userId);
+          node.directReports.forEach(child => expandLevel(child, level + 1));
         }
+      };
+      if (chart.root) {
+        expandLevel(chart.root, 0);
       }
-
-      const contentType = response.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) {
-        throw new Error('Server returned invalid response format. Please ensure the database migration for manager relationships has been run.');
-      }
-
-      const result = await response.json();
-      if (result.success && result.data) {
-        setData(result.data);
-
-        // Auto-expand first two levels
-        const nodesToExpand = new Set<string>();
-        const expandLevel = (node: OrgNode, level: number) => {
-          if (level < 2) {
-            nodesToExpand.add(node.userId);
-            node.directReports.forEach(child => expandLevel(child, level + 1));
-          }
-        };
-        if (result.data.root) {
-          expandLevel(result.data.root, 0);
-        }
-        setExpandedNodes(nodesToExpand);
-      } else {
-        throw new Error(errorText(result.error, 'Failed to load data'));
-      }
+      setExpandedNodes(nodesToExpand);
     } catch (err) {
       let errorMessage = 'An error occurred while loading the organization chart';
       if (err instanceof Error) {

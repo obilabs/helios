@@ -50,6 +50,8 @@ interface MediaUploadResult {
   mediaId?: string;
   presignedUrl?: string;
   error?: string;
+  /** The file broke a rule the person can fix (type, size, duration); `error` names it. */
+  invalid?: boolean;
 }
 
 interface MediaInfo {
@@ -114,7 +116,7 @@ class MediaUploadService {
       // Validate
       const validation = this.validateMedia(mediaType, buffer, mimeType, durationSeconds);
       if (!validation.valid) {
-        return { success: false, error: validation.error };
+        return { success: false, invalid: true, error: validation.error };
       }
 
       // Delete existing media of this type if it exists
@@ -135,7 +137,8 @@ class MediaUploadService {
       );
 
       if (!uploadResult.success) {
-        return { success: false, error: uploadResult.error };
+        logger.error('Failed to store media', { userId, mediaType, error: uploadResult.error });
+        return { success: false, error: 'The file could not be stored.' };
       }
 
       // Save to database
@@ -186,7 +189,7 @@ class MediaUploadService {
       };
     } catch (error: any) {
       logger.error('Failed to upload media:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: 'The file could not be stored.' };
     }
   }
 

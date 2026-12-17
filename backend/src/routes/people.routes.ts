@@ -3,6 +3,8 @@ import { requireAuth, requireEmployee } from '../middleware/auth.js';
 import { peopleService } from '../services/people.service.js';
 import { mediaUploadService } from '../services/media-upload.service.js';
 import { logger } from '../utils/logger.js';
+import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
 
 const router = express.Router();
 
@@ -44,14 +46,15 @@ router.use(requireEmployee);
  *         name: limit
  *         schema:
  *           type: integer
+ *           minimum: 1
+ *           maximum: 500
  *           default: 20
  *         description: Number of results to return
  *       - in: query
- *         name: offset
+ *         name: cursor
  *         schema:
- *           type: integer
- *           default: 0
- *         description: Number of results to skip
+ *           type: string
+ *         description: The `next_cursor` of the previous page
  *       - in: query
  *         name: sortBy
  *         schema:
@@ -74,29 +77,21 @@ router.use(requireEmployee);
  *         description: Only show new joiners (last 30 days)
  *     responses:
  *       200:
- *         description: List of people
+ *         description: One page of people (core list)
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
  *                     type: object
- *                 pagination:
- *                   type: object
- *                   properties:
- *                     total:
- *                       type: integer
- *                     limit:
- *                       type: integer
- *                     offset:
- *                       type: integer
- *                     hasMore:
- *                       type: boolean
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
+ *       400:
+ *         description: "`limit` or `cursor` not valid (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -105,15 +100,16 @@ router.get('/', async (req: express.Request, res: express.Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
+
+    const q = readListQuery(req, res, 20);
+    if (!q) return;
 
     const {
       search,
       department,
       location,
-      limit = '20',
-      offset = '0',
       sortBy = 'name',
       sortOrder = 'asc',
       newJoinersOnly = 'false',
@@ -125,27 +121,18 @@ router.get('/', async (req: express.Request, res: express.Response) => {
       search: search as string,
       department: department as string,
       location: location as string,
-      limit: parseInt(limit as string, 10),
-      offset: parseInt(offset as string, 10),
+      limit: q.limit + 1,
+      offset: q.offset,
       sortBy: sortBy as 'name' | 'department' | 'startDate',
       sortOrder: sortOrder as 'asc' | 'desc',
       newJoinersOnly: newJoinersOnly === 'true',
       hasMedia: hasMedia === 'true',
     });
 
-    res.json({
-      success: true,
-      data: result.people,
-      pagination: {
-        total: result.total,
-        limit: parseInt(limit as string, 10),
-        offset: parseInt(offset as string, 10),
-        hasMore: parseInt(offset as string, 10) + result.people.length < result.total,
-      },
-    });
+    return listReply(res, result.people, q);
   } catch (error: any) {
     logger.error('Error listing people:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The directory could not be read.');
   }
 });
 
@@ -170,8 +157,15 @@ router.get('/', async (req: express.Request, res: express.Response) => {
  *         name: limit
  *         schema:
  *           type: integer
+ *           minimum: 1
+ *           maximum: 500
  *           default: 10
  *         description: Maximum number of results
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: The `next_cursor` of the previous page
  *       - in: query
  *         name: fields
  *         schema:
@@ -185,12 +179,13 @@ router.get('/', async (req: express.Request, res: express.Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
  *       400:
- *         $ref: '#/components/responses/ValidationError'
+ *         description: "Query shorter than 2 characters (`query_too_short`), or `limit`/`cursor` not valid (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -199,17 +194,17 @@ router.get('/search', async (req: express.Request, res: express.Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
-    const { q, limit = '10', fields } = req.query;
+    const { q, fields } = req.query;
 
     if (!q || typeof q !== 'string' || q.trim().length < 2) {
-      return res.status(400).json({
-        success: false,
-        error: 'Search query must be at least 2 characters',
-      });
+      return fail(res, 400, 'query_too_short', 'Search query must be at least 2 characters');
     }
+
+    const page = readListQuery(req, res, 10);
+    if (!page) return;
 
     // Parse search fields
     let searchFields: ('name' | 'skills' | 'interests')[] = ['name', 'skills', 'interests'];
@@ -218,17 +213,15 @@ router.get('/search', async (req: express.Request, res: express.Response) => {
     }
 
     const people = await peopleService.searchPeople(organizationId, q.trim(), {
-      limit: parseInt(limit as string, 10),
+      limit: page.limit + 1,
+      offset: page.offset,
       searchFields,
     });
 
-    res.json({
-      success: true,
-      data: people,
-    });
+    return listReply(res, people, page);
   } catch (error: any) {
     logger.error('Error searching people:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The search could not be run.');
   }
 });
 
@@ -246,8 +239,15 @@ router.get('/search', async (req: express.Request, res: express.Response) => {
  *         name: limit
  *         schema:
  *           type: integer
+ *           minimum: 1
+ *           maximum: 500
  *           default: 10
  *         description: Maximum number of results
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: The `next_cursor` of the previous page
  *     responses:
  *       200:
  *         description: New joiners
@@ -256,10 +256,13 @@ router.get('/search', async (req: express.Request, res: express.Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
+ *       400:
+ *         description: "`limit` or `cursor` not valid (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -268,23 +271,18 @@ router.get('/new', async (req: express.Request, res: express.Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
-    const { limit = '10' } = req.query;
+    const q = readListQuery(req, res, 10);
+    if (!q) return;
 
-    const people = await peopleService.getNewJoiners(
-      organizationId,
-      parseInt(limit as string, 10)
-    );
+    const people = await peopleService.getNewJoiners(organizationId, q.limit + 1, q.offset);
 
-    res.json({
-      success: true,
-      data: people,
-    });
+    return listReply(res, people, q);
   } catch (error: any) {
     logger.error('Error getting new joiners:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The new joiners could not be read.');
   }
 });
 
@@ -297,18 +295,15 @@ router.get('/filters', async (req: express.Request, res: express.Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const filters = await peopleService.getFilterOptions(organizationId);
 
-    res.json({
-      success: true,
-      data: filters,
-    });
+    return ok(res, filters);
   } catch (error: any) {
     logger.error('Error getting filter options:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The filters could not be read.');
   }
 });
 
@@ -321,32 +316,24 @@ router.get('/by-skill/:topic', async (req: express.Request, res: express.Respons
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const { topic } = req.params;
-    const { limit = '10' } = req.query;
 
     if (!topic || topic.trim().length < 2) {
-      return res.status(400).json({
-        success: false,
-        error: 'Topic must be at least 2 characters',
-      });
+      return fail(res, 400, 'topic_too_short', 'Topic must be at least 2 characters');
     }
 
-    const people = await peopleService.findByExpertise(
-      organizationId,
-      topic.trim(),
-      parseInt(limit as string, 10)
-    );
+    const q = readListQuery(req, res, 10);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: people,
-    });
+    const people = await peopleService.findByExpertise(organizationId, topic.trim(), q.limit + 1, q.offset);
+
+    return listReply(res, people, q);
   } catch (error: any) {
     logger.error('Error finding people by skill:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The search could not be run.');
   }
 });
 
@@ -360,7 +347,7 @@ router.get('/:id', async (req: express.Request, res: express.Response) => {
     const viewerId = req.user?.userId;
 
     if (!organizationId || !viewerId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const { id } = req.params;
@@ -368,22 +355,19 @@ router.get('/:id', async (req: express.Request, res: express.Response) => {
     // Validate UUID format
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!uuidRegex.test(id)) {
-      return res.status(400).json({ success: false, error: 'Invalid person ID' });
+      return fail(res, 400, 'invalid_id', 'Invalid person ID');
     }
 
     const profile = await peopleService.getPersonProfile(id, viewerId, organizationId);
 
     if (!profile) {
-      return res.status(404).json({ success: false, error: 'Person not found' });
+      return notFound(res, 'Person not found');
     }
 
-    res.json({
-      success: true,
-      data: profile,
-    });
+    return ok(res, profile);
   } catch (error: any) {
     logger.error('Error getting person profile:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The profile could not be read.');
   }
 });
 
@@ -398,7 +382,7 @@ router.get('/:id/media/:type', async (req: express.Request, res: express.Respons
     const viewerId = req.user?.userId;
 
     if (!organizationId || !viewerId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const { id, type } = req.params;
@@ -406,23 +390,20 @@ router.get('/:id/media/:type', async (req: express.Request, res: express.Respons
     // Validate media type
     const validTypes = ['voice_intro', 'video_intro', 'name_pronunciation'];
     if (!validTypes.includes(type)) {
-      return res.status(400).json({ success: false, error: 'Invalid media type' });
+      return fail(res, 400, 'invalid_media_type', 'Invalid media type');
     }
 
     // Get media with presigned URL
     const media = await mediaUploadService.getMedia(id, type as any);
 
     if (!media) {
-      return res.status(404).json({ success: false, error: 'Media not found' });
+      return notFound(res, 'Media not found');
     }
 
-    res.json({
-      success: true,
-      data: media,
-    });
+    return ok(res, media);
   } catch (error: any) {
     logger.error('Error getting person media:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The media could not be read.');
   }
 });
 

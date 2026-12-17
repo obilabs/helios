@@ -1,13 +1,9 @@
 // Profile API service for My Profile page
 
-import { apiPath, authFetch } from '../config/api';
+import { api, apiAll } from '../config/api';
 
-interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  message?: string;
-  error?: string;
-}
+/** The /me routes answer core's `{ data }`; a refusal throws (config/api.ts). */
+const ME = '/api/v1/me';
 
 // Profile types
 export interface Profile {
@@ -106,21 +102,13 @@ export interface UserGroup {
   memberCount: number;
 }
 
-// Helper to get content-type headers (auth is handled by authFetch via cookies)
-function getJsonHeaders(): Record<string, string> {
-  return {
-    'Content-Type': 'application/json',
-  };
-}
-
-// Profile API functions
+// Profile API functions. Each keeps its old contract for the pages: null,
+// false or an empty value when the request fails, never a thrown error.
 export const profileService = {
   // Get current user's profile
   async getProfile(): Promise<ProfileData | null> {
     try {
-      const response = await authFetch(apiPath('/me/profile'));
-      const data: ApiResponse<ProfileData> = await response.json();
-      return data.success ? data.data! : null;
+      return await api<ProfileData>(`${ME}/profile`);
     } catch (error) {
       console.error('Failed to fetch profile:', error);
       return null;
@@ -130,13 +118,8 @@ export const profileService = {
   // Update profile
   async updateProfile(updates: Partial<Profile>): Promise<boolean> {
     try {
-      const response = await authFetch(apiPath('/me/profile'), {
-        method: 'PUT',
-        headers: getJsonHeaders(),
-        body: JSON.stringify(updates),
-      });
-      const data: ApiResponse<void> = await response.json();
-      return data.success;
+      await api(`${ME}/profile`, { method: 'PUT', json: updates });
+      return true;
     } catch (error) {
       console.error('Failed to update profile:', error);
       return false;
@@ -146,13 +129,7 @@ export const profileService = {
   // Fun Facts
   async addFunFact(emoji: string | null, content: string): Promise<FunFact | null> {
     try {
-      const response = await authFetch(apiPath('/me/fun-facts'), {
-        method: 'POST',
-        headers: getJsonHeaders(),
-        body: JSON.stringify({ emoji, content }),
-      });
-      const data: ApiResponse<FunFact> = await response.json();
-      return data.success ? data.data! : null;
+      return await api<FunFact>(`${ME}/fun-facts`, { method: 'POST', json: { emoji, content } });
     } catch (error) {
       console.error('Failed to add fun fact:', error);
       return null;
@@ -161,13 +138,8 @@ export const profileService = {
 
   async updateFunFact(id: string, emoji: string | null, content: string): Promise<boolean> {
     try {
-      const response = await authFetch(apiPath(`/me/fun-facts/${id}`), {
-        method: 'PUT',
-        headers: getJsonHeaders(),
-        body: JSON.stringify({ emoji, content }),
-      });
-      const data: ApiResponse<void> = await response.json();
-      return data.success;
+      await api(`${ME}/fun-facts/${encodeURIComponent(id)}`, { method: 'PUT', json: { emoji, content } });
+      return true;
     } catch (error) {
       console.error('Failed to update fun fact:', error);
       return false;
@@ -176,11 +148,8 @@ export const profileService = {
 
   async deleteFunFact(id: string): Promise<boolean> {
     try {
-      const response = await authFetch(apiPath(`/me/fun-facts/${id}`), {
-        method: 'DELETE',
-      });
-      const data: ApiResponse<void> = await response.json();
-      return data.success;
+      await api(`${ME}/fun-facts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return true;
     } catch (error) {
       console.error('Failed to delete fun fact:', error);
       return false;
@@ -190,13 +159,7 @@ export const profileService = {
   // Interests
   async addInterest(interest: string, category?: string): Promise<Interest | null> {
     try {
-      const response = await authFetch(apiPath('/me/interests'), {
-        method: 'POST',
-        headers: getJsonHeaders(),
-        body: JSON.stringify({ interest, category }),
-      });
-      const data: ApiResponse<Interest> = await response.json();
-      return data.success ? data.data! : null;
+      return await api<Interest>(`${ME}/interests`, { method: 'POST', json: { interest, category } });
     } catch (error) {
       console.error('Failed to add interest:', error);
       return null;
@@ -205,11 +168,8 @@ export const profileService = {
 
   async deleteInterest(id: string): Promise<boolean> {
     try {
-      const response = await authFetch(apiPath(`/me/interests/${id}`), {
-        method: 'DELETE',
-      });
-      const data: ApiResponse<void> = await response.json();
-      return data.success;
+      await api(`${ME}/interests/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return true;
     } catch (error) {
       console.error('Failed to delete interest:', error);
       return false;
@@ -219,13 +179,7 @@ export const profileService = {
   // Expertise Topics
   async addExpertise(topic: string, skillLevel?: string): Promise<ExpertiseTopic | null> {
     try {
-      const response = await authFetch(apiPath('/me/expertise'), {
-        method: 'POST',
-        headers: getJsonHeaders(),
-        body: JSON.stringify({ topic, skillLevel }),
-      });
-      const data: ApiResponse<ExpertiseTopic> = await response.json();
-      return data.success ? data.data! : null;
+      return await api<ExpertiseTopic>(`${ME}/expertise`, { method: 'POST', json: { topic, skillLevel } });
     } catch (error) {
       console.error('Failed to add expertise:', error);
       return null;
@@ -234,11 +188,8 @@ export const profileService = {
 
   async deleteExpertise(id: string): Promise<boolean> {
     try {
-      const response = await authFetch(apiPath(`/me/expertise/${id}`), {
-        method: 'DELETE',
-      });
-      const data: ApiResponse<void> = await response.json();
-      return data.success;
+      await api(`${ME}/expertise/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return true;
     } catch (error) {
       console.error('Failed to delete expertise:', error);
       return false;
@@ -248,9 +199,7 @@ export const profileService = {
   // Privacy Settings
   async getPrivacySettings(): Promise<Record<string, string>> {
     try {
-      const response = await authFetch(apiPath('/me/privacy'));
-      const data: ApiResponse<Record<string, string>> = await response.json();
-      return data.success ? data.data! : {};
+      return (await api<Record<string, string>>(`${ME}/privacy`)) ?? {};
     } catch (error) {
       console.error('Failed to fetch privacy settings:', error);
       return {};
@@ -259,13 +208,8 @@ export const profileService = {
 
   async updatePrivacySettings(settings: Record<string, string>): Promise<boolean> {
     try {
-      const response = await authFetch(apiPath('/me/privacy'), {
-        method: 'PUT',
-        headers: getJsonHeaders(),
-        body: JSON.stringify({ settings }),
-      });
-      const data: ApiResponse<void> = await response.json();
-      return data.success;
+      await api(`${ME}/privacy`, { method: 'PUT', json: { settings } });
+      return true;
     } catch (error) {
       console.error('Failed to update privacy settings:', error);
       return false;
@@ -275,9 +219,7 @@ export const profileService = {
   // Media
   async getMediaConstraints(): Promise<MediaConstraints | null> {
     try {
-      const response = await authFetch(apiPath('/me/media/constraints'));
-      const data: ApiResponse<MediaConstraints> = await response.json();
-      return data.success ? data.data! : null;
+      return await api<MediaConstraints>(`${ME}/media/constraints`);
     } catch (error) {
       console.error('Failed to fetch media constraints:', error);
       return null;
@@ -297,12 +239,10 @@ export const profileService = {
       }
 
       // Note: Don't set Content-Type for FormData - browser sets it with boundary
-      const response = await authFetch(apiPath(`/me/media/${mediaType}`), {
+      return await api<{ mediaId: string; presignedUrl: string }>(`${ME}/media/${mediaType}`, {
         method: 'POST',
         body: formData,
       });
-      const data: ApiResponse<{ mediaId: string; presignedUrl: string }> = await response.json();
-      return data.success ? data.data! : null;
     } catch (error) {
       console.error('Failed to upload media:', error);
       return null;
@@ -311,11 +251,8 @@ export const profileService = {
 
   async deleteMedia(mediaType: 'voice_intro' | 'video_intro' | 'name_pronunciation'): Promise<boolean> {
     try {
-      const response = await authFetch(apiPath(`/me/media/${mediaType}`), {
-        method: 'DELETE',
-      });
-      const data: ApiResponse<void> = await response.json();
-      return data.success;
+      await api(`${ME}/media/${mediaType}`, { method: 'DELETE' });
+      return true;
     } catch (error) {
       console.error('Failed to delete media:', error);
       return false;
@@ -325,21 +262,17 @@ export const profileService = {
   // Team
   async getTeam(): Promise<TeamData | null> {
     try {
-      const response = await authFetch(apiPath('/me/team'));
-      const data: ApiResponse<TeamData> = await response.json();
-      return data.success ? data.data! : null;
+      return await api<TeamData>(`${ME}/team`);
     } catch (error) {
       console.error('Failed to fetch team:', error);
       return null;
     }
   },
 
-  // Groups
+  // Groups: every page of the person's groups.
   async getMyGroups(): Promise<UserGroup[]> {
     try {
-      const response = await authFetch(apiPath('/me/groups'));
-      const data: ApiResponse<UserGroup[]> = await response.json();
-      return data.success ? data.data! : [];
+      return await apiAll<UserGroup>(`${ME}/groups`);
     } catch (error) {
       console.error('Failed to fetch groups:', error);
       return [];

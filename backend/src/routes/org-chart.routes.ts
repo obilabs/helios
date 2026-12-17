@@ -5,6 +5,7 @@ import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { updatePerson, PersonWriteError } from '../lib/person-store.js';
+import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 
 const router = Router();
 
@@ -27,8 +28,6 @@ const router = Router();
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -48,6 +47,13 @@ const router = Router();
  *                           description: Number of levels in the chart (1 for one person)
  *                         avgSpan:
  *                           type: number
+ *                     isEmpty:
+ *                       type: boolean
+ *                     message:
+ *                       type: string
+ *                       nullable: true
+ *       400:
+ *         description: The session has no organization (`no_organization`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -70,10 +76,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(400).json({
-        success: false,
-        error: 'Organization not found'
-      });
+      return fail(res, 400, 'no_organization', 'Organization not found');
     }
 
     // First, check if we have any users and if the function exists
@@ -95,22 +98,17 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       const user = singleUserResult.rows[0];
 
       if (!user) {
-        return res.json({
-          success: true,
-          data: {
-            root: null,
-            orphans: [],
-            stats: { totalUsers: 0, maxDepth: 0, avgSpan: 0 },
-            isEmpty: true,
-            message: 'No users found. Sync with Google Workspace or add users to see the org chart.'
-          }
+        return ok(res, {
+          root: null,
+          orphans: [],
+          stats: { totalUsers: 0, maxDepth: 0, avgSpan: 0 },
+          isEmpty: true,
+          message: 'No users found. Sync with Google Workspace or add users to see the org chart.'
         });
       }
 
       // Return single user as root
-      return res.json({
-        success: true,
-        data: {
+      return ok(res, {
           root: {
             userId: user.id,
             name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.email,
@@ -127,7 +125,6 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           stats: { totalUsers: 1, maxDepth: 1, avgSpan: 0 },
           isEmpty: false,
           message: userCount === 1 ? 'Only one user exists. Add more users or sync with Google Workspace to build your org chart.' : null
-        }
       });
     }
 
@@ -308,9 +305,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       totalReports: 0
     }));
 
-    return res.json({
-      success: true,
-      data: {
+    return ok(res, {
         root: tree.length === 1 ? tree[0] : {
           userId: 'root',
           name: 'Organization',
@@ -331,14 +326,10 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           maxDepth: levelCount(stats.total_users, stats.max_depth),
           avgSpan: parseFloat(stats.avg_span) || 0
         }
-      }
     });
   } catch (error) {
     console.error('Error fetching org chart:', error);
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to fetch organization chart'
-    });
+    return serverError(res, 'Failed to fetch organization chart');
   }
 });
 
@@ -374,9 +365,11 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *                 description: New manager ID (null to remove manager)
  *     responses:
  *       200:
- *         description: Manager updated
+ *         description: "Manager updated: `{ data: { id, email, first_name, last_name, reporting_manager_id } }`"
  *       400:
- *         description: Invalid request or circular reference
+ *         description: "Unknown or inactive person (`invalid_person`), a loop (`reports_to_loop`), the person as their own manager (`own_manager`), or no organization (`no_organization`)"
+ *       404:
+ *         description: User not found (`not_found`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
@@ -393,10 +386,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(400).json({
-        success: false,
-        error: 'Organization not found'
-      });
+      return fail(res, 400, 'no_organization', 'Organization not found');
     }
 
     // people:write and the target rule (the route's guards): a reporting line
@@ -421,10 +411,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
     ]);
 
     if (validationResult.rows.length !== usersToValidate.length) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid user or manager ID'
-      });
+      return fail(res, 400, 'invalid_person', 'Invalid user or manager ID');
     }
 
     // Update the manager relationship (the person store refuses a loop)
@@ -439,47 +426,29 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
       : { rows: [] as any[] };
 
     if (updateResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
+      return notFound(res, 'User not found');
     }
 
-    return res.json({
-      success: true,
-      data: updateResult.rows[0]
-    });
+    return ok(res, updateResult.rows[0]);
   } catch (error: any) {
     console.error('Error updating manager:', error);
 
     if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
-      return res.status(400).json({
-        success: false,
-        error: managerIdIsSelf(req)
-          ? 'A user cannot be their own manager'
-          : 'Cannot set manager: this would create a circular reporting structure'
-      });
+      return managerIdIsSelf(req)
+        ? fail(res, 400, 'own_manager', 'A user cannot be their own manager')
+        : fail(res, 400, 'reports_to_loop', 'Cannot set manager: this would create a circular reporting structure');
     }
 
     // Check for circular reference error from the database
     if (error.message?.includes('Circular manager reference')) {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot set manager: this would create a circular reporting structure'
-      });
+      return fail(res, 400, 'reports_to_loop', 'Cannot set manager: this would create a circular reporting structure');
     }
 
     if (error.message?.includes('cannot be their own manager')) {
-      return res.status(400).json({
-        success: false,
-        error: 'A user cannot be their own manager'
-      });
+      return fail(res, 400, 'own_manager', 'A user cannot be their own manager');
     }
 
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to update manager relationship'
-    });
+    return serverError(res, 'Failed to update manager relationship');
   }
 });
 
@@ -488,7 +457,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  * /api/v1/organization/users/{userId}/direct-reports:
  *   get:
  *     summary: Get direct reports
- *     description: Get list of users who report directly to the specified user.
+ *     description: The active people who report directly to the specified user; a core list (`limit` 1 to 500, default 100, and `cursor`).
  *     tags: [Organization Chart]
  *     security:
  *       - SessionCookie: []
@@ -499,16 +468,29 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: The `next_cursor` of the previous page
  *     responses:
  *       200:
- *         description: List of direct reports
+ *         description: One page of direct reports
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
  *                 data:
  *                   type: array
  *                   items:
@@ -524,6 +506,8 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  *                         type: string
  *                       directReportsCount:
  *                         type: integer
+ *       400:
+ *         description: "`limit` or `cursor` not valid (`invalid_request`), or no organization (`no_organization`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -533,11 +517,11 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(400).json({
-        success: false,
-        error: 'Organization not found'
-      });
+      return fail(res, 400, 'no_organization', 'Organization not found');
     }
+
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const query = `
       SELECT
@@ -553,10 +537,11 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
       WHERE organization_id = $1
         AND reports_to_id = $2
         AND is_active = true
-      ORDER BY last_name, first_name
+      ORDER BY last_name, first_name, id
+      LIMIT $3 OFFSET $4
     `;
 
-    const result = await db.query(query, [organizationId, userId]);
+    const result = await db.query(query, [organizationId, userId, q.limit + 1, q.offset]);
 
     const directReports = result.rows.map((user: any) => ({
       userId: user.user_id,
@@ -568,16 +553,10 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
       directReportsCount: parseInt(user.direct_reports_count) || 0
     }));
 
-    return res.json({
-      success: true,
-      data: directReports
-    });
+    return listReply(res, directReports, q);
   } catch (error) {
     console.error('Error fetching direct reports:', error);
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to fetch direct reports'
-    });
+    return serverError(res, 'Failed to fetch direct reports');
   }
 });
 
