@@ -7,6 +7,7 @@ import { CREATABLE_ROLES, ADMIN_ROLE_HINT, roleOptionsFor } from '../lib/userRol
 import './AddUser.css';
 import { loadDepartments, loadJobTitles, loadLocations } from '../lib/directoryLists';
 import { listGroupNames } from '../lib/groupLists';
+import { orgUnitChoices } from '../lib/orgUnitList';
 
 type ViewMode = 'single' | 'bulk' | 'csv';
 type PasswordMethod = 'email_link' | 'admin_set';
@@ -96,15 +97,7 @@ export function AddUser() {
     try {
       const orgId = JSON.parse(localStorage.getItem('helios_organization') || '{}').organizationId;
       if (orgId) {
-        const ouResponse = await authFetch(`/api/v1/google-workspace/org-units/${orgId}`);
-        if (ouResponse.ok) {
-          const ouData = await ouResponse.json();
-          const list = Array.isArray(ouData?.data) ? ouData.data : ouData?.data?.orgUnits;
-          if (Array.isArray(list)) {
-            const withRoot = list.some((o: any) => o.path === '/') ? list : [{ id: 'root', path: '/' }, ...list];
-            setGoogleOrgUnits(withRoot);
-          }
-        }
+        setGoogleOrgUnits(await orgUnitChoices(orgId));
       }
     } catch (error) {
       console.error('Error fetching Google org units:', error);

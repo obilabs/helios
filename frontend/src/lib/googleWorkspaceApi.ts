@@ -55,6 +55,39 @@ export const checkGooglePermissions = <T = any>(): Promise<T> =>
 export const listGoogleOrgUnits = <T = any>(organizationId: string): Promise<T[]> =>
   apiAll<T>(`${googleOrgUnitsPath(organizationId)}?limit=${PAGE}`);
 
+/** Read the organizational units from Google into Helios again. */
+export const syncGoogleOrgUnits = <T = any>(organizationId: string): Promise<T> =>
+  api<T>(`${GW}/sync-org-units`, { method: 'POST', json: { organizationId } });
+
+const id = encodeURIComponent;
+
+/** Every person in the last sync (Helios's copy), every page. */
+export const listCachedGoogleUsers = <T = any>(organizationId: string): Promise<T[]> =>
+  apiAll<T>(`${GW}/cached-users/${id(organizationId)}?limit=${PAGE}`);
+
+/** Every group in Google Workspace, every page. */
+export const listGoogleGroups = <T = any>(organizationId: string): Promise<T[]> =>
+  apiAll<T>(`${GW}/groups/${id(organizationId)}?limit=${PAGE}`);
+
+/** Every member of a group (its email or id), every page. */
+export const listGoogleGroupMembers = <T = any>(groupKey: string, organizationId: string): Promise<T[]> =>
+  apiAll<T>(`${GW}/groups/${id(groupKey)}/members?organizationId=${id(organizationId)}&limit=${PAGE}`);
+
+/** Every building, every page. */
+export const listGoogleBuildings = <T = any>(organizationId: string): Promise<T[]> =>
+  apiAll<T>(`${GW}/resources/buildings/${id(organizationId)}?limit=${PAGE}`);
+
+/** Every calendar resource (rooms, equipment), optionally in one building or of one type. */
+export const listGoogleCalendarResources = <T = any>(
+  organizationId: string,
+  filter: { buildingId?: string; resourceType?: string } = {},
+): Promise<T[]> => {
+  const query = [`limit=${PAGE}`];
+  if (filter.buildingId) query.push(`buildingId=${id(filter.buildingId)}`);
+  if (filter.resourceType) query.push(`resourceType=${id(filter.resourceType)}`);
+  return apiAll<T>(`${GW}/resources/calendars/${id(organizationId)}?${query.join('&')}`);
+};
+
 /** Create a person's account in Google Workspace (201). */
 export const createGoogleUser = (body: Record<string, unknown>) =>
   api(`${GW}/users`, { method: 'POST', json: body });
