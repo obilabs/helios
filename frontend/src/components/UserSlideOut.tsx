@@ -23,6 +23,7 @@ import { changedProfileFields, managerDisplay, managerLabel, managerOptions } fr
 import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
 import { errorText } from '../lib/errorText';
 import { createGoogleUser, listGoogleOrgUnits } from '../lib/googleWorkspaceApi';
+import { licenseOverview } from '../lib/microsoftApi';
 import { usePermissions } from '../contexts/PermissionsContext';
 import { BUILT_IN_ROLES, highestRole } from '../lib/userRoles';
 import { loadDepartments } from '../lib/directoryLists';
@@ -170,13 +171,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
           (licenses) => ({ licenses, error: null as string | null }),
           (e: unknown) => ({ licenses: [], error: messageOf(e, 'Could not read the licence from Google') }),
         ),
-        authFetch(`/api/v1/organization/licenses`),
+        // The choices: an unreadable overview leaves the list empty, as before.
+        licenseOverview().then((o) => o.licenses || [], () => []),
       ]);
       if (mine.error) setGLicenseError(mine.error);
       setGLicenses(mine.licenses);
-      const invData = await inv.json().catch(() => ({}));
-      const inventory = invData?.data?.licenses || invData?.licenses || (Array.isArray(invData?.data) ? invData.data : []);
-      const google = inventory.filter((l: any) => l.provider === 'google');
+      const google = inv.filter((l: any) => l.provider === 'google');
       setGInventory(google.map((l: any) => ({ skuId: l.skuId, displayName: l.displayName })));
     } catch (e: any) {
       setGLicenseError(e?.message || 'Could not read the licence');

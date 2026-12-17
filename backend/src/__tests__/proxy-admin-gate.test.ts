@@ -431,7 +431,7 @@ describe.each([
     const res = await request(buildApp(key)).get(GRAPH_USERS);
     if (expected === 'past-gate') {
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/Microsoft 365 not configured/);
+      expect(res.body.error.message).toMatch(/Microsoft 365 not configured/);
       return;
     }
     if (expected === 'key-refused') {

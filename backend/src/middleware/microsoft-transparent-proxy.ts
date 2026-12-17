@@ -27,7 +27,7 @@ import { encryptionService } from '../services/encryption.service.js';
 import { graphHttp } from '../testing/graph-replay.js';
 import { errorKind } from '../utils/log-safe.js';
 import { requireProxyAdmin } from './proxy-admin-gate.js';
-import { forbidden } from '../lib/api-reply.js';
+import { fail, forbidden, refuse } from '../lib/api-reply.js';
 
 /** Why an API key is refused on the Graph proxy. */
 export const GRAPH_KEY_REFUSED = 'The Microsoft Graph proxy takes a signed-in session, not an API key.';
@@ -242,10 +242,7 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
         duration: Date.now() - startTime
       });
 
-      return res.status(400).json({
-        success: false,
-        error: 'Microsoft 365 not configured for this organization'
-      });
+      return fail(res, 400, 'not_configured', 'Microsoft 365 not configured for this organization');
     }
 
     // 4.5 TARGET RULE: a change to an owner's or administrator's Microsoft
@@ -261,7 +258,7 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
         error: 'system-group',
         duration: Date.now() - startTime
       });
-      return res.status(409).json({ success: false, error: 'This is a system group (mail forwarding). Its members are managed by Helios.' });
+      return fail(res, 409, 'system_group', 'This is a system group (mail forwarding). Its members are managed by Helios.');
     }
     const rawQuery = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
     const refusedShape = proxyRefusedShape('microsoft', req.method, graphApiPath + rawQuery, req.body);
@@ -272,7 +269,7 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
         error: `refused-shape: ${refusedShape}`,
         duration: Date.now() - startTime
       });
-      return res.status(400).json({ success: false, error: refusedShape });
+      return fail(res, 400, 'refused_shape', refusedShape);
     }
     const pathTarget = proxyPathTarget('microsoft', req.method, graphApiPath, req.body);
     if (pathTarget) {
@@ -321,10 +318,10 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
     return res.status(graphResponse.status).json(graphResponse.data);
 
   } catch (error: any) {
+    // Fixed text: what Microsoft Graph or the token exchange said is kept in
+    // the audit row below, never in the log.
     logger.error('Microsoft Graph proxy request failed', {
-      error: error.message,
-      stack: error.stack,
-      path: req.path
+      organizationId: req.user?.organizationId
     });
 
     // Update audit log with error
@@ -339,16 +336,14 @@ microsoftTransparentProxyRouter.all('/api/v1/microsoft/graph/*', sessionOnly, re
       });
     }
 
-    // Return error response
+    // Return error response.
+    // Microsoft's own error body is passed through as Microsoft sent it (this
+    // is a transparent proxy); when there is none, Helios answers in core's
+    // shape with fixed text (the caught error is never sent).
     const statusCode = error.status || error.response?.status || 500;
-    const errorData = error.data || error.response?.data || {
-      error: {
-        code: statusCode,
-        message: error.message
-      }
-    };
-
-    return res.status(statusCode).json(errorData);
+    const upstreamBody = error.data || error.response?.data;
+    if (upstreamBody) return res.status(statusCode).json(upstreamBody);
+    return refuse(res, statusCode, 'The request to Microsoft 365 could not be completed.');
   }
 });
 
@@ -483,13 +478,11 @@ async function proxyToMicrosoftGraph(
     };
 
   } catch (error: any) {
+    // The method and status only: Microsoft's message and body go to the
+    // caller and the audit row, not the log.
     logger.error('Microsoft Graph API request failed', {
-      path: proxyRequest.path,
       method: proxyRequest.method,
-      error: error.message,
-      status: error.response?.status,
-      statusText: error.response?.statusText,
-      data: error.response?.data
+      status: error.response?.status
     });
 
     throw {
@@ -534,11 +527,10 @@ async function intelligentSync(params: {
       default:
         logger.debug('No sync handler for resource type', { resourceType });
     }
-  } catch (error: any) {
+  } catch {
     logger.error('Microsoft intelligent sync failed', {
       resourceType,
-      error: error.message,
-      path: params.path
+      organizationId: params.organizationId
     });
     // Don't throw - sync failures shouldn't break the proxy
   }
@@ -761,8 +753,8 @@ async function syncGroupResource(params: {
     if (uid) {
       try {
         await heliosMember(decodeURIComponent(addMember[1]), decodeURIComponent(uid), 'add');
-      } catch (e) {
-        logger.warn('proxy member-add mirror failed', { error: (e as Error).message });
+      } catch {
+        logger.warn('proxy member-add mirror failed', { organizationId: params.organizationId });
       }
     }
     return;
@@ -841,8 +833,8 @@ async function syncGroupResource(params: {
           WHERE organization_id = $1 AND ms_id = $2
         `, [params.organizationId, gMsId]);
         await heliosMember(gMsId, uMsId, 'remove');
-      } catch (e) {
-        logger.warn('proxy member-remove mirror failed', { error: (e as Error).message });
+      } catch {
+        logger.warn('proxy member-remove mirror failed', { organizationId: params.organizationId });
       }
       logger.info('Synced Microsoft group member removal', { group: gMsId, user: uMsId });
     } else if (/groups\/[^/?]+\/?(\?.*)?$/i.test(params.path)) {

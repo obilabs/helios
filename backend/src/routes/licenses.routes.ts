@@ -3,12 +3,16 @@ import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
-import {
-  successResponse,
-  errorResponse,
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
+import { fail, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+
+/**
+ * Licences across Google Workspace and Microsoft 365, on core's reply shapes
+ * (lib/api-reply.ts). The overview (`GET /`) is one object, `{ licenses,
+ * summary }`, built from two sources per call; the users of a Google licence
+ * are a list (`{ data, next_cursor }`). Errors from Google and from the
+ * database are never logged or sent.
+ */
 
 const router = Router();
 
@@ -43,9 +47,6 @@ interface LicenseInfo {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   type: object
  *                   properties:
@@ -88,7 +89,7 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization ID not found');
+      return fail(res, 401, 'unauthorized', 'Organization ID not found');
     }
 
     const licenses: LicenseInfo[] = [];
@@ -126,8 +127,8 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
             []
         });
       }
-    } catch (e: any) {
-      logger.debug('No Microsoft licenses table or error fetching', { error: e.message });
+    } catch {
+      logger.debug('No Microsoft licenses table or error fetching', { organizationId });
     }
 
     // Define standard Google Workspace license SKUs with defaults
@@ -207,9 +208,7 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
           }
         } else {
           // Fallback to static SKU list if Licensing API fails (scope not delegated)
-          logger.debug('Licensing API not available, using static SKU list', {
-            error: inventoryResult.error
-          });
+          logger.debug('Licensing API not available, using static SKU list', { organizationId });
           for (const sku of googleLicenseSKUs) {
             licenses.push({
               id: `gw-${sku.skuId}`,
@@ -225,15 +224,15 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
           }
         }
       }
-    } catch (e: any) {
-      logger.debug('No Google Workspace credentials or error checking', { error: e.message });
+    } catch {
+      logger.debug('No Google Workspace credentials or error checking', { organizationId });
     }
 
     // Calculate summary
     const googleLicenses = licenses.filter(l => l.provider === 'google');
     const microsoftLicenses = licenses.filter(l => l.provider === 'microsoft');
 
-    successResponse(res, {
+    ok(res, {
       licenses,
       summary: {
         totalLicenses: licenses.length,
@@ -241,9 +240,9 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
         microsoftLicenses: microsoftLicenses.length
       }
     });
-  } catch (error: any) {
-    logger.error('Failed to fetch licenses', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch licenses');
+  } catch {
+    logger.error('Failed to fetch licenses', { organizationId: req.user?.organizationId });
+    serverError(res, 'Failed to fetch licenses');
   }
 });
 
@@ -265,7 +264,7 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
  *         description: License ID
  *     responses:
  *       200:
- *         description: License details
+ *         description: "`{ data: license }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       404:
@@ -306,7 +305,7 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
 
       const licenseInfo = googleLicenseSKUs[skuId];
       if (licenseInfo) {
-        return successResponse(res, {
+        return ok(res, {
           id,
           provider: 'google',
           skuId,
@@ -317,7 +316,7 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
           availableUnits: -1
         });
       }
-      return errorResponse(res, ErrorCode.NOT_FOUND, 'License not found');
+      return notFound(res, 'License not found');
     }
 
     // Otherwise, it's a Microsoft license
@@ -337,11 +336,11 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
     `, [id, organizationId]);
 
     if (result.rows.length === 0) {
-      return errorResponse(res, ErrorCode.NOT_FOUND, 'License not found');
+      return notFound(res, 'License not found');
     }
 
     const row = result.rows[0];
-    successResponse(res, {
+    ok(res, {
       id: row.id,
       provider: 'microsoft',
       skuId: row.skuId,
@@ -352,9 +351,9 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
       servicePlans: row.servicePlans,
       rawData: row.rawData
     });
-  } catch (error: any) {
-    logger.error('Failed to fetch license', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch license');
+  } catch {
+    logger.error('Failed to fetch license', { organizationId: req.user?.organizationId });
+    serverError(res, 'Failed to fetch license');
   }
 });
 
@@ -382,7 +381,9 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
  *         description: SKU ID (e.g., Google-Apps-For-Business)
  *     responses:
  *       200:
- *         description: List of users with license
+ *         description: "`{ data: [...users], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       500:
@@ -394,25 +395,23 @@ router.get('/:productId/:skuId/users', requirePermission('platform_licenses:read
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization ID not found');
+      return fail(res, 401, 'unauthorized', 'Organization ID not found');
     }
 
-    // Get users from Google Licensing API
+    const q = readListQuery(req, res);
+    if (!q) return;
+
+    // Get users from Google Licensing API (every assignment; paged here)
     const result = await googleWorkspaceService.getLicenseUsers(organizationId, productId, skuId);
 
     if (!result.success) {
-      return errorResponse(res, ErrorCode.INTERNAL_ERROR, result.error || 'Failed to fetch license users');
+      return serverError(res, 'Failed to fetch license users');
     }
 
-    successResponse(res, {
-      productId,
-      skuId,
-      users: result.users || [],
-      count: result.users?.length || 0
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch license users', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to fetch license users');
+    pageOf(res, result.users || [], q);
+  } catch {
+    logger.error('Failed to fetch license users', { organizationId: req.user?.organizationId });
+    serverError(res, 'Failed to fetch license users');
   }
 });
 
