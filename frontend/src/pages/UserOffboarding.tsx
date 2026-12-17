@@ -29,7 +29,7 @@ import {
   Users,
   UserCheck,
 } from 'lucide-react';
-import { authFetch, messageOf } from '../config/api';
+import { apiAll, messageOf } from '../config/api';
 import { listTemplates, runOffboarding } from '../lib/lifecycleApi';
 import { reassignReports } from '../lib/userActions';
 import { loadPeople } from '../lib/people';
@@ -220,49 +220,45 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
 
   const fetchDirectReports = async (userId: string) => {
     setLoadingDirectReports(true);
+    let rows: any[];
     try {
-      const response = await authFetch(`/api/v1/organization/users/${userId}/direct-reports`);
-
-      if (!response.ok) {
-        // A failed lookup must NOT read as "no direct reports" (2026-09-08: a
-        // 500 here let an offboarding proceed with two reports left orphaned).
-        setDirectReportsFailed(true);
-        setError("Could not load this user's direct reports. Fix the lookup before offboarding; nobody may be left without a manager.");
-        setDirectReports([]);
-        return;
-      }
-      setDirectReportsFailed(false);
-
-      if (response.ok) {
-        const data = await response.json();
-        // Transform API response to match DirectReport interface
-        const reports = (data.data || []).map((r: any) => {
-          // Backend returns userId, name, title - need to transform
-          const nameParts = (r.name || '').split(' ');
-          return {
-            id: r.userId,
-            firstName: nameParts[0] || '',
-            lastName: nameParts.slice(1).join(' ') || '',
-            email: r.email,
-            jobTitle: r.title,
-            photoUrl: r.photoUrl,
-          };
-        });
-        setDirectReports(reports);
-
-        // Auto-suggest the departing user's manager as target
-        if (selectedUser?.managerId) {
-          setReassignment(prev => ({
-            ...prev,
-            targetManagerId: selectedUser.managerId,
-          }));
-        }
-      }
+      // Every page: a report left off the list would be left without a manager.
+      rows = await apiAll<any>(`/api/v1/organization/users/${encodeURIComponent(userId)}/direct-reports`);
     } catch (err) {
+      // A failed lookup must NOT read as "no direct reports" (2026-09-08: a
+      // 500 here let an offboarding proceed with two reports left orphaned).
       console.error('Error fetching direct reports:', err);
-    } finally {
+      setDirectReportsFailed(true);
+      setError("Could not load this user's direct reports. Fix the lookup before offboarding; nobody may be left without a manager.");
+      setDirectReports([]);
       setLoadingDirectReports(false);
+      return;
     }
+    setDirectReportsFailed(false);
+
+    // Transform API response to match DirectReport interface
+    const reports = rows.map((r: any) => {
+      // Backend returns userId, name, title - need to transform
+      const nameParts = (r.name || '').split(' ');
+      return {
+        id: r.userId,
+        firstName: nameParts[0] || '',
+        lastName: nameParts.slice(1).join(' ') || '',
+        email: r.email,
+        jobTitle: r.title,
+        photoUrl: r.photoUrl,
+      };
+    });
+    setDirectReports(reports);
+
+    // Auto-suggest the departing user's manager as target
+    if (selectedUser?.managerId) {
+      setReassignment(prev => ({
+        ...prev,
+        targetManagerId: selectedUser.managerId,
+      }));
+    }
+    setLoadingDirectReports(false);
   };
 
   // Pre-select default template

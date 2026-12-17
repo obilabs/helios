@@ -30,13 +30,8 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Pagination
-  const [pagination, setPagination] = useState({
-    total: 0,
-    limit: 20,
-    offset: 0,
-    hasMore: false,
-  });
+  // Pagination: the cursor of the next page, null on the last one.
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
 
   // Filters & search
   // ?search= opens the directory already searched (the org chart links here).
@@ -86,7 +81,7 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
       location: selectedLocation || undefined,
       sortBy,
       limit: 20,
-      offset: reset ? 0 : pagination.offset + pagination.limit,
+      cursor: reset ? undefined : nextCursor ?? undefined,
     });
 
     if (result) {
@@ -95,12 +90,12 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
       } else {
         setPeople((prev) => [...prev, ...result.people]);
       }
-      setPagination(result.pagination);
+      setNextCursor(result.nextCursor);
     }
 
     setLoading(false);
     setLoadingMore(false);
-  }, [searchQuery, selectedDepartment, selectedLocation, sortBy, pagination.offset, pagination.limit]);
+  }, [searchQuery, selectedDepartment, selectedLocation, sortBy, nextCursor]);
 
   // Load on filter/sort change
   useEffect(() => {
@@ -293,7 +288,7 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
           <>
             <div className="results-header">
               <span className="results-count">
-                {pagination.total} {pagination.total === 1 ? 'person' : 'people'}
+                {people.length}{nextCursor ? '+' : ''} {people.length === 1 && !nextCursor ? 'person' : 'people'}
               </span>
             </div>
 
@@ -327,7 +322,7 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
               </div>
             )}
 
-            {pagination.hasMore && (
+            {nextCursor && (
               <div className="load-more">
                 <button
                   onClick={() => loadPeople(false)}
@@ -340,7 +335,7 @@ export function People({ organizationId: _organizationId }: PeopleProps) {
                       Loading...
                     </>
                   ) : (
-                    `Load More (${pagination.total - people.length} remaining)`
+                    'Load More'
                   )}
                 </button>
               </div>

@@ -697,7 +697,7 @@ test.describe('Error Handling', () => {
       if (route.request().url().includes('/api/v1/people') && !route.request().url().includes('/api/v1/people/')) {
         route.fulfill({
           status: 500,
-          body: JSON.stringify({ success: false, error: 'Server error' }),
+          body: JSON.stringify({ error: { code: 'internal_error', message: 'Server error' } }),
         });
       } else {
         route.continue();

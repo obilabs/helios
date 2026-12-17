@@ -448,7 +448,7 @@ test.describe('Error Handling', () => {
     await page.route('**/api/v1/me/profile', route => {
       route.fulfill({
         status: 500,
-        body: JSON.stringify({ success: false, error: 'Server error' }),
+        body: JSON.stringify({ error: { code: 'internal_error', message: 'Server error' } }),
       });
     });
 
