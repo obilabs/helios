@@ -143,6 +143,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Google Workspace reads act as the admin saved in settings.**
+  `GET /api/v1/google-workspace/users` reads Google as the admin saved with
+  the service account, for the session's organization. It no longer reads
+  `organizationId`, `domain` or `adminEmail` from the query, so a call without
+  them is no longer 400 `fields_required`; with nothing saved it is 409
+  `not_configured`. `POST /api/v1/google-workspace/test-connection` accepts
+  `adminEmail` only in one of the workspace's verified domains; any other is
+  403 `impersonation_refused` (the code the Google proxy uses), and nothing is
+  sent to Google. `GET /api/v1/google-workspace/calendar/acl/{org}/{id}` is
+  removed: no screen used it. Read a calendar's sharing through the Google
+  proxy (`/api/v1/google/calendar/v3/calendars/{id}/acl`).
+
 - **The Google Workspace API answers in the `@obilabs/core` shapes**:
   `/api/v1/google-workspace/*`, `/api/v1/settings/google-sign-in`,
   `/api/v1/external-sharing/*`, `/api/v1/organization/relay/*`, and the
@@ -168,11 +180,11 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     /google-workspace/delegation-info` moved its fields into `data`.
   - `GET /google-workspace/users`, `/cached-users/{org}`, `/org-units/{org}`,
     `/groups/{org}`, `/groups/{id}/members`, `/resources/buildings/{org}`,
-    `/resources/calendars/{org}`, `/calendar/acl/{org}/{id}` and
+    `/resources/calendars/{org}` and
     `GET /organization/relay/rules` answer `{ "data": [...], "next_cursor" }`
     and take `limit` (1 to 500, default 100) and `cursor`. `count` and the
     wrapping objects (`users`, `orgUnits`, `groups`, `members`, `buildings`,
-    `resources`, `acl`) are gone. A `limit` outside 1 to 500, or a cursor
+    `resources`) are gone. A `limit` outside 1 to 500, or a cursor
     this server did not issue, is now 400 (before, it was ignored).
   - External sharing: scan answers `{ "data": { "shares", "summary" } }`,
     summary `{ "data": <summary> }`, a risk level `{ "data": { "shares",

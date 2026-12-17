@@ -87,9 +87,8 @@ jest.unstable_mockModule('jsonwebtoken', () => ({
 // NOTE: axios is deliberately NOT mocked — the replay harness intercepts the
 // two Google calls instead.
 
-const { default: transparentProxyRouter, __resetImpersonationDomainCache } = await import(
-  '../middleware/transparent-proxy.js'
-);
+const { default: transparentProxyRouter } = await import('../middleware/transparent-proxy.js');
+const { __resetImpersonationDomainCache } = await import('../lib/google-delegation-subject.js');
 const { useGoogleReplay, resetGoogleReplay } = await import('../testing/google-replay.js');
 
 // ---- fixtures / helpers ----
