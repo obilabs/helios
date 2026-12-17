@@ -12,6 +12,7 @@ import {
   listGoogleGroups,
   listGoogleOrgUnits,
 } from '../lib/googleWorkspaceApi';
+import { licenseOverview } from '../lib/microsoftApi';
 import * as google from '../lib/googleApiRequests';
 import { buildOffboardConfigPayload } from '../lib/offboardConfig';
 import './DeveloperConsole.css';
@@ -1454,41 +1455,37 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       addOutput('info', 'Fetching licenses...');
 
-      const data = await apiRequest('GET', '/api/v1/organization/licenses');
+      // A refusal throws and is printed by the catch below.
+      const overview = await licenseOverview();
+      let licenses = overview.licenses || [];
 
-      if (data.success && data.data?.licenses) {
-        let licenses = data.data.licenses;
-
-        if (provider !== 'all') {
-          licenses = licenses.filter((l: any) => l.provider === provider);
-        }
-
-        addOutput('info', '');
-        addOutput('info', 'Organization Licenses');
-        addOutput('info', '═'.repeat(90));
-        addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}TOTAL${' '.repeat(5)}USED${' '.repeat(6)}AVAILABLE`);
-        addOutput('info', '─'.repeat(90));
-
-        if (licenses.length === 0) {
-          addOutput('info', '  No licenses found');
-        } else {
-          for (const lic of licenses) {
-            const provider = lic.provider.padEnd(12);
-            const name = (lic.displayName || lic.skuId).substring(0, 38).padEnd(40);
-            const total = lic.totalUnits === -1 ? 'N/A'.padStart(8) : String(lic.totalUnits).padStart(8);
-            const used = lic.consumedUnits === -1 ? 'N/A'.padStart(8) : String(lic.consumedUnits).padStart(8);
-            const available = lic.availableUnits === -1 ? 'N/A'.padStart(10) : String(lic.availableUnits).padStart(10);
-            addOutput('info', `${provider}${name}${total}${used}${available}`);
-          }
-        }
-
-        addOutput('info', '');
-        addOutput('info', `Summary: ${data.data.summary.googleLicenses} Google, ${data.data.summary.microsoftLicenses} Microsoft`);
-        addOutput('info', 'Filter: --provider=google|microsoft');
-        addOutput('info', 'Note: Google license counts require Enterprise API access');
-      } else {
-        addOutput('error', 'Failed to fetch licenses');
+      if (provider !== 'all') {
+        licenses = licenses.filter((l: any) => l.provider === provider);
       }
+
+      addOutput('info', '');
+      addOutput('info', 'Organization Licenses');
+      addOutput('info', '═'.repeat(90));
+      addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}TOTAL${' '.repeat(5)}USED${' '.repeat(6)}AVAILABLE`);
+      addOutput('info', '─'.repeat(90));
+
+      if (licenses.length === 0) {
+        addOutput('info', '  No licenses found');
+      } else {
+        for (const lic of licenses) {
+          const provider = lic.provider.padEnd(12);
+          const name = (lic.displayName || lic.skuId).substring(0, 38).padEnd(40);
+          const total = lic.totalUnits === -1 ? 'N/A'.padStart(8) : String(lic.totalUnits).padStart(8);
+          const used = lic.consumedUnits === -1 ? 'N/A'.padStart(8) : String(lic.consumedUnits).padStart(8);
+          const available = lic.availableUnits === -1 ? 'N/A'.padStart(10) : String(lic.availableUnits).padStart(10);
+          addOutput('info', `${provider}${name}${total}${used}${available}`);
+        }
+      }
+
+      addOutput('info', '');
+      addOutput('info', `Summary: ${overview.summary.googleLicenses} Google, ${overview.summary.microsoftLicenses} Microsoft`);
+      addOutput('info', 'Filter: --provider=google|microsoft');
+      addOutput('info', 'Note: Google license counts require Enterprise API access');
     } catch (err) {
       addOutput('error', `Error: ${err instanceof Error ? err.message : 'Failed to fetch licenses'}`);
     }

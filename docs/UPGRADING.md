@@ -167,6 +167,51 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   domain plus those Google lists as verified (a domain added but not yet
   verified in Google Admin does not count), read again when Google Workspace
   is set up or disconnected.
+- **The Microsoft 365 API, the licence overview and workspaces answer in the
+  `@obilabs/core` shapes**: `/api/v1/microsoft/*`,
+  `/api/v1/organization/licenses/*`, `/api/v1/organization/workspaces/*`, and
+  the Microsoft Graph proxy's own refusals (`/api/v1/microsoft/graph/*`).
+  Statuses and who is refused do not change, except for list paging (below).
+  - One item or a write answers `{ "data": ... }`; `success`, `meta` and the
+    top-level `message` are gone. A refusal is `{ "error": { "code",
+    "message", "details"? } }`: `no_organization`, `validation_failed` (the
+    field in `details.fields`, never the value), `not_configured`,
+    `connection_failed` (Microsoft refused the credentials; the reason for
+    people in `message`), `group_not_manageable`, `not_found` and
+    `internal_error`. The old upper-case codes (`VALIDATION_ERROR`,
+    `NOT_FOUND`, `INTERNAL_ERROR`, `UNAUTHORIZED`) are gone.
+  - `POST /microsoft/test` answers `{ "data": { "message", "details" } }`;
+    `POST /microsoft/connect` `{ "data": { "connected": true, "details" } }`;
+    `POST /microsoft/sync` `{ "data": { "started": true } }` (the sync still
+    runs in the background); `DELETE /microsoft/disconnect` `{ "data": {
+    "disconnected": true } }`.
+  - Group and licence writes answer what changed: `{ "data": { "updated" |
+    "deleted": true, "id" } }`, `{ "data": { "added" | "removed": true,
+    "groupId", "userId" } }`, `{ "data": { "assigned": true, "userId",
+    "skuIds" } }`, `{ "data": { "removed": true, "userId", "skuId" } }`.
+    Creating a group still answers 200 with the group Microsoft created.
+    Adding a workspace member answers `{ "data": { "added": true,
+    "workspaceId", "userId", "role" } }`; creating a workspace is still 201.
+  - `GET /microsoft/users`, `/microsoft/groups`, `/microsoft/licenses`,
+    `/microsoft/users/{id}/licenses`,
+    `/organization/licenses/{productId}/{skuId}/users` and
+    `GET /organization/workspaces` answer `{ "data": [...], "next_cursor" }`
+    and take `limit` (1 to 500, default 100) and `cursor`. The licence users
+    reply no longer repeats `productId`, `skuId` and `count`. A `limit`
+    outside 1 to 500, or a cursor this server did not issue, is now 400
+    (before, it was ignored).
+  - `GET /organization/licenses` stays one object, `{ "data": { "licenses",
+    "summary" } }`; a group (`GET /microsoft/groups/{id}`) and a workspace
+    (`GET /organization/workspaces/{id}`) keep their members inside `data`.
+  - A server error answers fixed text. It no longer includes what Microsoft,
+    Google or the database said (for example "Failed to create group: ..."),
+    and those details are no longer written to the server log either.
+  - The Microsoft Graph proxy's refusals: `not_configured` (400),
+    `system_group` (409), `refused_shape` (400). Microsoft's own answers,
+    including its errors, still pass through as Microsoft sent them. When
+    Microsoft sent nothing (for example the token request failed), the proxy
+    answers in the core shape with fixed text instead of the caught error's
+    text.
 
 - **The Google Workspace API answers in the `@obilabs/core` shapes**:
   `/api/v1/google-workspace/*`, `/api/v1/settings/google-sign-in`,

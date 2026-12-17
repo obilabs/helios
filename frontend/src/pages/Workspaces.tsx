@@ -3,7 +3,7 @@ import { useEntityLabels } from '../contexts/LabelsContext';
 import { ENTITIES } from '../config/entities';
 import { Users, MessageSquare } from 'lucide-react';
 import './Pages.css';
-import { authFetch } from '../config/api';
+import { listWorkspaces } from '../lib/microsoftApi';
 
 interface Workspace {
   id: string;
@@ -29,11 +29,7 @@ export function Workspaces({ organizationId }: WorkspacesProps) {
   const fetchWorkspaces = async () => {
     try {
       setIsLoading(true);
-      const response = await authFetch(`/api/v1/organization/workspaces`);
-      const data = await response.json();
-      if (data.success) {
-        setWorkspaces(data.data || []);
-      }
+      setWorkspaces(await listWorkspaces<Workspace>());
     } catch (err) {
       console.error('Failed to fetch workspaces:', err);
     } finally {

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, Download, PlayCircle, ExternalLink, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { authFetch, apiPath, errorMessage } from '../config/api';
+import { API_BASE_URL, authFetch, messageOf } from '../config/api';
+import { MICROSOFT_MIGRATION_PLAN_CSV_PATH } from '../config/apiPaths';
+import { migrationPlan, migrationStatus, provisionMigration } from '../lib/microsoftApi';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './Migration.css';
 
@@ -127,13 +129,11 @@ export default function Migration() {
     setLoading(true);
     setError(null);
     try {
-      const res = await authFetch(apiPath('/microsoft/migration/plan'));
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(errorMessage(json, 'Failed to load migration plan'));
-      setPlan(json.data.plan);
-      setValidation(json.data.validation);
-    } catch (e: any) {
-      setError(e.message);
+      const data = await migrationPlan<{ plan: MigrationPlan; validation: PlanValidation }>();
+      setPlan(data.plan);
+      setValidation(data.validation);
+    } catch (e: unknown) {
+      setError(messageOf(e, 'Failed to load migration plan'));
     } finally {
       setLoading(false);
     }
@@ -141,9 +141,7 @@ export default function Migration() {
 
   const loadStatus = async () => {
     try {
-      const res = await authFetch(apiPath('/microsoft/migration/status'));
-      const json = await res.json();
-      if (res.ok && json.success) setStatus(json.data);
+      setStatus(await migrationStatus<MigrationStatus>());
     } catch {
       /* status is best-effort */
     }
@@ -171,13 +169,10 @@ export default function Migration() {
     setProvisioning(true);
     setProvisionResult(null);
     try {
-      const res = await authFetch(apiPath(`/microsoft/migration/provision${execute ? '?execute=true' : ''}`), { method: 'POST' });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(errorMessage(json, 'Provisioning failed'));
-      setProvisionResult(json.data);
+      setProvisionResult(await provisionMigration<ProvisionResult>(execute));
       if (execute) loadPlan(); // refresh: destinations now exist
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(messageOf(e, 'Provisioning failed'));
     } finally {
       setProvisioning(false);
     }
@@ -185,7 +180,8 @@ export default function Migration() {
 
   const downloadCsv = async () => {
     try {
-      const res = await authFetch(apiPath('/microsoft/migration/plan/csv'));
+      // A CSV file, not a `{ data }` reply.
+      const res = await authFetch(`${API_BASE_URL}${MICROSOFT_MIGRATION_PLAN_CSV_PATH}`);
       if (!res.ok) throw new Error('Failed to download CSV');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

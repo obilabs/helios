@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { authFetch } from '../config/api';
+import { microsoftStatus } from '../lib/microsoftApi';
 
 /**
  * Whether this organization has a Microsoft 365 tenant connected.
@@ -13,10 +13,9 @@ export function useMicrosoftConnected(): boolean {
   const { data } = useQuery({
     queryKey: ['integrations', 'microsoft-status'],
     queryFn: async (): Promise<boolean> => {
-      const response = await authFetch('/api/v1/microsoft/status');
-      if (!response.ok) return false;
-      const body = await response.json().catch(() => ({}));
-      return body?.success === true && body?.data?.isConfigured === true;
+      // A refusal (no settings:read) or a failure counts as not connected.
+      const status = await microsoftStatus().catch(() => null);
+      return status?.isConfigured === true;
     },
     staleTime: 5 * 60 * 1000,
     retry: false,

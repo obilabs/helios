@@ -8,6 +8,7 @@ import './AddUser.css';
 import { loadDepartments, loadJobTitles, loadLocations } from '../lib/directoryLists';
 import { listGroupNames } from '../lib/groupLists';
 import { orgUnitChoices } from '../lib/orgUnitList';
+import { licenseOverview } from '../lib/microsoftApi';
 
 type ViewMode = 'single' | 'bulk' | 'csv';
 type PasswordMethod = 'email_link' | 'admin_set';
@@ -119,11 +120,7 @@ export function AddUser() {
 
     // Fetch licenses
     try {
-      const licenseResponse = await authFetch('/api/v1/organization/licenses');
-      if (licenseResponse.ok) {
-        const data = await licenseResponse.json();
-        if (data.success) setLicenses(data.data?.licenses || []);
-      }
+      setLicenses((await licenseOverview()).licenses || []);
     } catch (error) {
       console.error('Error fetching licenses:', error);
     }
