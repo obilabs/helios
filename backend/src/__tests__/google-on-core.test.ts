@@ -193,7 +193,6 @@ const ROUTES: Array<[string, string, string, object?]> = [
   ['post', `${G}/setup`, 'admin:full', SETUP],
   ['post', `${G}/test-connection`, 'admin:full', { domain: 'example.com' }],
   ['post', `${G}/test-credentials`, 'admin:full', { serviceAccount: SA, domain: 'example.com', adminEmail: 'a@example.com' }],
-  ['get', `${G}/users`, 'people:read'],
   ['get', `${G}/delegation-info`, 'settings:read'],
   ['get', `${G}/permissions`, 'settings:read'],
   ['post', `${G}/permissions/check`, 'settings:write', {}],
@@ -272,9 +271,7 @@ const OUTCOMES: Case[] = [
   withCase('test connection: throws', 500, 'internal_error', throws(gws.testConnection), 'post', `${G}/test-connection`, { domain: 'example.com' }),
   withCase('test credentials: validation', 400, 'validation_failed', none, 'post', `${G}/test-credentials`, { domain: 'example.com' }),
   withCase('test credentials: invalid', 400, 'invalid_request', fails(gws.testConnectionWithCredentials, { success: false, error: 'invalid_grant' }), 'post', `${G}/test-credentials`, { serviceAccount: SA, domain: 'example.com', adminEmail: 'a@example.com' }),
-  withCase('users: not configured', 409, 'not_configured', noStoredSubject, 'get', `${G}/users`),
-  withCase('users: Google', 404, 'not_found', fails(gws.getUsers, { success: false, error: 'Domain not found' }), 'get', `${G}/users`),
-  withCase('users: throws', 500, 'internal_error', throws(gws.getUsers), 'get', `${G}/users`),
+  withCase('test connection: nothing stored', 409, 'not_configured', noStoredSubject, 'post', `${G}/test-connection`, { domain: 'example.com' }),
   withCase('delegation info: throws', 500, 'internal_error', () => gws.getDomainWideDelegationInfo.mockImplementation(() => { throw new Error(DB_TEXT); }), 'get', `${G}/delegation-info`),
   withCase('permissions: throws', 500, 'internal_error', throws(scopeLoad), 'get', `${G}/permissions`),
   withCase('permissions check: not connected', 409, 'not_connected', fails(scopeCheck, null), 'post', `${G}/permissions/check`, {}),
@@ -359,7 +356,7 @@ const OUTCOMES: Case[] = [
  * the status table above, which is the same on main.
  */
 const PAGING: Case[] = [
-  withCase('users: bad limit', 400, 'invalid_request', none, 'get', `${G}/users?limit=0`),
+  withCase('org units: bad limit', 400, 'invalid_request', none, 'get', `${G}/org-units/org-1?limit=0`),
   withCase('cached users: bad cursor', 400, 'invalid_request', none, 'get', `${G}/cached-users/org-1?cursor=nope`),
   withCase('relay rules: bad limit', 400, 'invalid_request', none, 'get', `${RL}/rules?limit=501`),
 ];
@@ -434,11 +431,11 @@ describe('Google routes: core reply shapes', () => {
   });
 
   it('live Google lists page in memory, by cursor', async () => {
-    const first = await send('get', `${G}/users?limit=2`, 'admin');
-    expect(first.body.data).toEqual([{ id: 'gu1' }, { id: 'gu2' }]);
+    const first = await send('get', `${G}/org-units/org-1?limit=1`, 'admin');
+    expect(first.body.data).toEqual([{ path: '/' }]);
     expect(first.body.next_cursor).toEqual(expect.any(String));
-    const second = await send('get', `${G}/users?limit=2&cursor=${first.body.next_cursor}`, 'admin');
-    expect(second.body).toEqual({ data: [{ id: 'gu3' }], next_cursor: null });
+    const second = await send('get', `${G}/org-units/org-1?limit=1&cursor=${first.body.next_cursor}`, 'admin');
+    expect(second.body).toEqual({ data: [{ path: '/a' }], next_cursor: null });
     for (const [path, rows] of [
       [`${G}/org-units/org-1`, [{ path: '/' }, { path: '/a' }]],
       [`${G}/groups/org-1`, [{ id: 'g1' }]],

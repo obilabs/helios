@@ -321,8 +321,9 @@ ORDER BY chain_seq DESC;
 These are convenience wrappers around common operations:
 
 ### User Operations
+To read users live from Google, use the proxy
+(`GET /api/v1/google/admin/directory/v1/users?customer=my_customer`).
 ```
-GET    /api/v1/google-workspace/users?organizationId={id}&domain={domain}
 GET    /api/v1/google-workspace/cached-users/{organizationId}
 POST   /api/v1/google-workspace/sync-now
 ```

@@ -3,10 +3,6 @@
 # its gap is closed (by a migration, or by deleting the code). Do not add lines
 # to make a new failure pass: fix the schema or the query instead.
 
-column organization_domains.created_by <- services/domain.service.ts
-column organization_domains.domain_type <- services/domain.service.ts
-column organization_domains.verification_method <- services/domain.service.ts
-column organization_domains.verification_status <- services/domain.service.ts
 table gw_group_members <- knowledge/tools/query-data.tool.ts
 table gw_module_status <- knowledge/tools/query-data.tool.ts
 table gw_synced_groups <- knowledge/tools/query-data.tool.ts

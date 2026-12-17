@@ -4,9 +4,13 @@
  * The subject comes from the organization's stored settings: the admin email
  * saved with the service account (`gw_credentials.admin_email`). A route that
  * lets the caller name an address (the proxy's `X-Impersonate-User`, the
- * connection test's `adminEmail`) may use it only when the address is in one
- * of this workspace's verified domains. Every Google route that builds a
- * token outside the proxy takes its subject from `delegationSubject` below.
+ * connection test's `adminEmail`, the mailbox of a mail delegation) may use it
+ * only when the address is in one of this workspace's verified domains.
+ *
+ * The admin-subject routes outside the proxy take their subject from
+ * `delegationSubject` below. Routes that act as one person (email settings,
+ * signatures, offboarding, Drive transfer, mail search) take the address from
+ * Helios' own rows for the organization, not from the request.
  */
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
@@ -21,10 +25,13 @@ import { googleWorkspaceService } from '../services/google-workspace.service.js'
  * foo.com but which also owns example.org) can be impersonated. It must still
  * REFUSE any address outside the tenant.
  *
- * The cache key includes the primary domain, so a rebind that changes the bound
- * workspace (new primary) uses a fresh key automatically — no stale allow-list
- * survives a rebind. On any live-lookup failure we fall back to the known-good
- * set (primary + Helios-tracked verified domains): fail-CLOSED, never fail-open.
+ * The list is the stored primary plus the domains Google reports as verified
+ * for the bound workspace, read with that workspace's own credentials. Nothing
+ * else is a source, so a rebind to another workspace cannot inherit the old
+ * one's domains: the live list comes from the new binding, and the cache entry
+ * is dropped when the binding is saved or removed
+ * (`forgetAllowedImpersonationDomains`). On a live-lookup failure only the
+ * primary is allowed: fail-CLOSED, never fail-open.
  */
 const impersonationDomainCache = new Map<string, { domains: Set<string>; expires: number }>();
 const IMPERSONATION_DOMAIN_TTL_MS = 10 * 60 * 1000;
@@ -42,38 +49,32 @@ export async function getAllowedImpersonationDomains(
   const domains = new Set<string>();
   if (primary) domains.add(primary);
 
-  // 1) Domains Helios already tracks as verified (DB-only, fast).
-  try {
-    const r = await db.query(
-      `SELECT LOWER(domain) AS domain FROM organization_domains
-        WHERE organization_id = $1 AND verification_status = 'verified'`,
-      [organizationId]
-    );
-    for (const row of r.rows) if (row.domain) domains.add(row.domain);
-  } catch {
-    // organization_domains is optional/may be empty — ignore and rely on 2.
-  }
-
-  // 2) Authoritative live tenant domain list (covers secondary/alias domains
-  //    not yet mirrored into organization_domains). Every domain it returns is
-  //    inside this customer's tenant, so allowing them is correct + secure.
+  // The live tenant domain list: every domain it returns is inside this
+  // customer's tenant. Google marks a domain that is added but not yet
+  // verified with verified:false; only verified ones count.
   try {
     const live = await googleWorkspaceService.listGoogleWorkspaceDomains(organizationId);
     if (live?.success && Array.isArray(live.domains)) {
       for (const d of live.domains as Array<{ domainName?: string; verified?: boolean }>) {
         const name = (d?.domainName || '').toLowerCase();
-        // Google marks unverified domains verified:false — do not trust those.
-        if (name && d?.verified !== false) domains.add(name);
+        if (name && d?.verified === true) domains.add(name);
       }
     }
   } catch {
-    logger.warn('Impersonation-domain live lookup failed; using tracked domains only', {
+    logger.warn('Impersonation-domain live lookup failed; using the primary domain only', {
       organizationId,
     });
   }
 
   impersonationDomainCache.set(cacheKey, { domains, expires: now + IMPERSONATION_DOMAIN_TTL_MS });
   return domains;
+}
+
+/** Drop an organization's cached allow-list (its Google binding was saved or removed). */
+export function forgetAllowedImpersonationDomains(organizationId: string): void {
+  for (const key of impersonationDomainCache.keys()) {
+    if (key.startsWith(`${organizationId}::`)) impersonationDomainCache.delete(key);
+  }
 }
 
 /** Test-only: clear the impersonation-domain allow-list cache between cases. */
@@ -124,21 +125,20 @@ export type SubjectDecision =
 
 /**
  * The subject to mint a token as. With no `requested` address it is the stored
- * admin email (or `admin@<stored domain>` when none was saved). A `requested`
- * address other than the stored one is used only when it is in one of this
- * workspace's verified domains; otherwise the answer is a refusal and no token
- * should be minted.
+ * admin email. A `requested` address other than the stored one is used only
+ * when it is in one of this workspace's verified domains; otherwise the answer
+ * is a refusal and no token should be minted. Setup always stores both the
+ * admin email and the domain, so a row missing either is not configured.
  */
 export async function delegationSubject(
   organizationId: string,
   requested?: string | null
 ): Promise<SubjectDecision> {
   const stored = await storedDelegationSettings(organizationId);
-  if (!stored || (!stored.adminEmail && !stored.domain)) {
+  if (!stored || !stored.adminEmail || !stored.domain) {
     return { refusal: { status: 409, code: 'not_configured', message: 'Google Workspace is not configured for this organization.' } };
   }
-  const domain = stored.domain || stored.adminEmail!.split('@').pop()!;
-  const configured = stored.adminEmail || `admin@${domain}`;
+  const { adminEmail: configured, domain } = stored;
   const asked = typeof requested === 'string' ? requested.trim() : '';
   if (!asked || asked.toLowerCase() === configured.toLowerCase()) {
     return { subject: configured, domain };

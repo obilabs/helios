@@ -89,6 +89,8 @@ const google = {
   removeUserFromGroup: ok(),
   addGmailDelegate: ok(),
   removeGmailDelegate: ok(),
+  // The workspace's verified domains, read by the delegation mailbox check.
+  listGoogleWorkspaceDomains: jest.fn<(...args: any[]) => Promise<any>>(async () => ({ success: true, domains: [{ domainName: 'corp.test', verified: true }] })),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
   googleWorkspaceService: google,
@@ -198,6 +200,8 @@ beforeEach(() => {
 
   mockQuery.mockReset();
   mockQuery.mockImplementation(async (text: string, params: any[] = []) => {
+    // The stored Google binding: corp.test, so the delegation mailbox is inside it.
+    if (text.includes('SELECT admin_email, domain FROM gw_credentials')) return { rows: [{ admin_email: 'admin@corp.test', domain: 'corp.test' }] };
     if (text.includes('INSERT INTO security_events')) {
       events.push({
         organizationId: params[0],

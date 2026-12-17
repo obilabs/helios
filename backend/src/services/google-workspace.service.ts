@@ -2869,11 +2869,7 @@ export class GoogleWorkspaceService {
 
       return { success: true };
     } catch (error: any) {
-      logger.error('Failed to add Gmail delegate', {
-        userEmail,
-        delegateEmail,
-        error: error.message
-      });
+      logger.error('Failed to add Gmail delegate', { organizationId });
 
       let errorMessage = error.message;
       if (error.message?.includes('quota')) {
@@ -2923,11 +2919,7 @@ export class GoogleWorkspaceService {
 
       return { success: true };
     } catch (error: any) {
-      logger.error('Failed to remove Gmail delegate', {
-        userEmail,
-        delegateEmail,
-        error: error.message
-      });
+      logger.error('Failed to remove Gmail delegate', { organizationId });
 
       let errorMessage = error.message;
       if (error.message?.includes('not found')) {

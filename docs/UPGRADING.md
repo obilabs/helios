@@ -143,17 +143,30 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
-- **Google Workspace reads act as the admin saved in settings.**
-  `GET /api/v1/google-workspace/users` reads Google as the admin saved with
-  the service account, for the session's organization. It no longer reads
-  `organizationId`, `domain` or `adminEmail` from the query, so a call without
-  them is no longer 400 `fields_required`; with nothing saved it is 409
-  `not_configured`. `POST /api/v1/google-workspace/test-connection` accepts
-  `adminEmail` only in one of the workspace's verified domains; any other is
-  403 `impersonation_refused` (the code the Google proxy uses), and nothing is
-  sent to Google. `GET /api/v1/google-workspace/calendar/acl/{org}/{id}` is
-  removed: no screen used it. Read a calendar's sharing through the Google
-  proxy (`/api/v1/google/calendar/v3/calendars/{id}/acl`).
+- **Google Workspace calls act as the admin saved in settings.**
+  `GET /api/v1/google-workspace/users` is removed: no screen used it. Helios'
+  synced copy is at `/cached-users/{org}`; a live read goes through the
+  Google proxy
+  (`/api/v1/google/admin/directory/v1/users?customer=my_customer`).
+  `POST /api/v1/google-workspace/test-connection` accepts `adminEmail` only
+  in one of the workspace's verified domains; any other is 403
+  `impersonation_refused` (the code the Google proxy uses), and nothing is
+  sent to Google. With no admin email or domain saved it is 409
+  `not_configured`; Helios no longer guesses `admin@<domain>`.
+  `GET /api/v1/google-workspace/calendar/acl/{org}/{id}` is removed: no
+  screen used it. Read a calendar's sharing through the Google proxy
+  (`/api/v1/google/calendar/v3/calendars/{id}/acl`).
+- **Mail delegation checks the mailbox's domain.** `POST` and `DELETE
+  /api/v1/organization/delegations` accept a `mailbox` only in one of the
+  workspace's verified domains; any other is 403 `impersonation_refused` and
+  nothing is sent to Google. An added `delegateEmail` outside those domains
+  is 400 `delegate_outside_workspace` (Gmail would refuse it anyway); in
+  `POST /api/v1/organization/users/{id}/email-settings` such a delegate is
+  reported as failed in `results.delegatesAdded` without asking Google.
+  Removing a delegate is not checked. A workspace's domains are the primary
+  domain plus those Google lists as verified (a domain added but not yet
+  verified in Google Admin does not count), read again when Google Workspace
+  is set up or disconnected.
 
 - **The Google Workspace API answers in the `@obilabs/core` shapes**:
   `/api/v1/google-workspace/*`, `/api/v1/settings/google-sign-in`,
@@ -178,7 +191,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     Disable, enable and disconnect answer `{ "data": { "disabled" |
     "enabled" | "disconnected": true, ... } }`. `GET
     /google-workspace/delegation-info` moved its fields into `data`.
-  - `GET /google-workspace/users`, `/cached-users/{org}`, `/org-units/{org}`,
+  - `GET /google-workspace/cached-users/{org}`, `/org-units/{org}`,
     `/groups/{org}`, `/groups/{id}/members`, `/resources/buildings/{org}`,
     `/resources/calendars/{org}` and
     `GET /organization/relay/rules` answer `{ "data": [...], "next_cursor" }`

@@ -243,15 +243,16 @@ describe('organization router guards', () => {
   it('the inline target-rule, admin:full and own-role refusals stay', () => {
     const kept = [
       "if (!d.ok && d.status !== 404) return refuseTarget(res, d);",
-      "return refuseTarget(res, mailboxCheck);",
+      "refuseTarget(res, mailboxCheck);",
       "return refusePermission(res, 'admin:full', 'Only administrators can promote users');",
       "return fail(res, 400, 'own_role', 'You cannot change your own role');",
       "return refusePermission(res, 'admin:full', 'Only administrators can demote users');",
       "return fail(res, 400, 'own_role', 'You cannot demote yourself');",
     ];
     for (const line of kept) expect([line, source.includes(line)]).toEqual([line, true]);
-    // The mailbox refusal is on both delegation writes.
-    expect(source.split('return refuseTarget(res, mailboxCheck);').length - 1).toBe(2);
+    // The mailbox refusal is on both delegation writes (one shared check).
+    expect(source.split('refuseTarget(res, mailboxCheck);').length - 1).toBe(1);
+    expect(source.split('await delegationTarget(req, res, ').length - 1).toBe(2);
     // No refusal in this router is left in the old shape.
     expect(source).not.toMatch(/json\(\{\s*success: false/);
   });
