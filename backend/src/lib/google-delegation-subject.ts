@@ -66,10 +66,9 @@ export async function getAllowedImpersonationDomains(
         if (name && d?.verified !== false) domains.add(name);
       }
     }
-  } catch (e) {
+  } catch {
     logger.warn('Impersonation-domain live lookup failed; using tracked domains only', {
       organizationId,
-      errorType: (e as Error)?.name ?? 'unknown',
     });
   }
 
