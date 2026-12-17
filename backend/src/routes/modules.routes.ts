@@ -8,6 +8,7 @@ import { googleWorkspaceSyncService } from '../services/google-workspace-sync.se
 import { logger } from '../utils/logger.js';
 import { encodeServiceAccountKey, decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { REQUIRED_SCOPES } from '../config/google-scopes.js';
+import { forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 
 const router = Router();
 
@@ -533,6 +534,8 @@ router.post('/google-workspace/configure', requirePermission('admin:full'), asyn
       // what the runtime clients actually mint JWTs for.
       REQUIRED_SCOPES
     ]);
+    // A new binding may be another workspace: its domains are read afresh.
+    forgetAllowedImpersonationDomains(organizationId);
 
     // Mark module as configured
     const moduleResult = await db.query(

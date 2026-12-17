@@ -21,6 +21,7 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
+import { delegationSubject, inWorkspaceDomains, storedDelegationSettings } from '../lib/google-delegation-subject.js';
 import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
@@ -4314,7 +4315,20 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
       }
 
       results.delegatesAdded = [];
+      // Gmail only accepts a delegate from the same organization: one outside
+      // this workspace's verified domains is refused without asking Google.
+      const stored = await storedDelegationSettings(organizationId);
       for (const delegateEmail of addDelegates) {
+        const inside = typeof delegateEmail === 'string' && Boolean(stored?.domain)
+          && await inWorkspaceDomains(organizationId, stored!.domain!, delegateEmail);
+        if (!inside) {
+          results.delegatesAdded.push({
+            email: delegateEmail,
+            success: false,
+            error: 'The delegate must belong to one of this organization\'s verified Workspace domains.',
+          });
+          continue;
+        }
         const result = await gwService.addGmailDelegate(organizationId, user.email, delegateEmail);
         results.delegatesAdded.push({
           email: delegateEmail,
@@ -4475,25 +4489,55 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
   }
 });
 
+/**
+ * The mailbox and delegate of a delegation change, checked before anything is
+ * sent to Google. Helios acts as the mailbox, so it must be in one of this
+ * workspace's verified domains (403 `impersonation_refused`). Gmail only
+ * accepts a delegate from the same organization, so an added delegate outside
+ * those domains is refused here too (400 `delegate_outside_workspace`).
+ * Removing a delegate is always allowed: it only takes access away.
+ */
+async function delegationTarget(
+  req: Request,
+  res: Response,
+  change: 'add' | 'remove'
+): Promise<{ mailbox: string; delegateEmail: string } | null> {
+  const organizationId = req.user?.organizationId;
+  const mailbox = typeof req.body?.mailbox === 'string' ? req.body.mailbox.trim() : '';
+  const delegateEmail = typeof req.body?.delegateEmail === 'string' ? req.body.delegateEmail.trim() : '';
+  if (!organizationId || !mailbox || !delegateEmail) {
+    badRequest(res, 'mailbox and delegateEmail are required');
+    return null;
+  }
+  // The target rule applies to the mailbox's person (a mailbox with no
+  // person in Helios, such as a shared mailbox, is not protected here).
+  const mailboxCheck = await checkTarget(req.user!.userId, mailbox);
+  if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
+    refuseTarget(res, mailboxCheck);
+    return null;
+  }
+  const who = await delegationSubject(organizationId, mailbox);
+  if (who.refusal) {
+    fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+    return null;
+  }
+  if (change === 'add' && !(await inWorkspaceDomains(organizationId, who.domain, delegateEmail))) {
+    fail(res, 400, 'delegate_outside_workspace', 'The delegate must belong to one of this organization\'s verified Workspace domains.');
+    return null;
+  }
+  return { mailbox: who.subject, delegateEmail };
+}
+
 /** POST /organization/delegations { mailbox, delegateEmail } — add a Gmail delegate. */
 router.post('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
-    const { mailbox, delegateEmail } = req.body || {};
-    if (!organizationId || !mailbox || !delegateEmail) {
-      return badRequest(res, 'mailbox and delegateEmail are required');
-    }
-    // The target rule applies to the mailbox's person (a mailbox with no
-    // person in Helios, such as a shared mailbox, is not protected here).
-    const mailboxCheck = await checkTarget(req.user!.userId, String(mailbox));
-    if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
-      return refuseTarget(res, mailboxCheck);
-    }
-    const result = await changeMailDelegation(req, 'add', mailbox, delegateEmail);
+    const target = await delegationTarget(req, res, 'add');
+    if (!target) return;
+    const result = await changeMailDelegation(req, 'add', target.mailbox, target.delegateEmail);
     if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));
-    return ok(res, { mailbox, delegateEmail });
-  } catch (error: any) {
-    logger.error('Failed to add delegate', { error: error.message });
+    return ok(res, target);
+  } catch {
+    logger.error('Failed to add delegate', { organizationId: req.user?.organizationId });
     return serverError(res, 'Failed to add delegate');
   }
 });
@@ -4501,22 +4545,13 @@ router.post('/delegations', requirePermission('mail_delegates:write'), async (re
 /** DELETE /organization/delegations { mailbox, delegateEmail } — remove a Gmail delegate. */
 router.delete('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
-    const { mailbox, delegateEmail } = req.body || {};
-    if (!organizationId || !mailbox || !delegateEmail) {
-      return badRequest(res, 'mailbox and delegateEmail are required');
-    }
-    // The target rule applies to the mailbox's person (a mailbox with no
-    // person in Helios, such as a shared mailbox, is not protected here).
-    const mailboxCheck = await checkTarget(req.user!.userId, String(mailbox));
-    if (!mailboxCheck.ok && mailboxCheck.status !== 404) {
-      return refuseTarget(res, mailboxCheck);
-    }
-    const result = await changeMailDelegation(req, 'remove', mailbox, delegateEmail);
+    const target = await delegationTarget(req, res, 'remove');
+    if (!target) return;
+    const result = await changeMailDelegation(req, 'remove', target.mailbox, target.delegateEmail);
     if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));
-    return ok(res, { mailbox, delegateEmail });
-  } catch (error: any) {
-    logger.error('Failed to remove delegate', { error: error.message });
+    return ok(res, target);
+  } catch {
+    logger.error('Failed to remove delegate', { organizationId: req.user?.organizationId });
     return serverError(res, 'Failed to remove delegate');
   }
 });

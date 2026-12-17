@@ -17,7 +17,7 @@ import { serviceFailure, serviceReply } from '../lib/service-reply.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 import { upsertPlatformAccount } from '../lib/person-store.js';
 import { disconnectPlatform, GOOGLE_DISCONNECTED } from '../lib/directory-link.js';
-import { delegationSubject } from '../lib/google-delegation-subject.js';
+import { delegationSubject, forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 
 const router = Router();
 
@@ -216,6 +216,8 @@ router.post('/setup', requirePermission('admin:full'), [
       credentials,
       adminEmail
     );
+    // A new binding may be another workspace: its domains are read afresh.
+    forgetAllowedImpersonationDomains(organizationId);
 
     if (result.success) {
       // AUDIT: storing/overwriting service-account credentials is a
@@ -357,8 +359,8 @@ router.post('/test-connection', requirePermission('admin:full'), [
     const result = await googleWorkspaceService.testConnection(organizationId, domain, who.subject);
 
     serviceReply(res, result, 'The connection test failed.');
-  } catch (error: any) {
-    logger.error('Google Workspace connection test failed', { error: error.message });
+  } catch {
+    logger.error('Google Workspace connection test failed', { organizationId: req.user?.organizationId });
     serverError(res, 'Internal server error during connection test');
   }
 });
@@ -389,59 +391,6 @@ router.post('/test-credentials', requirePermission('admin:full'), [
   } catch (error: any) {
     logger.error('Google Workspace credential test failed', { error: error.message });
     serverError(res, 'Internal server error during credential test');
-  }
-});
-
-/**
- * @openapi
- * /api/v1/google-workspace/users:
- *   get:
- *     summary: List the users in Google Workspace
- *     description: >-
- *       Reads every user from Google Workspace as the admin saved with the
- *       organization's service account. The organization is the session's;
- *       `domain` and `adminEmail` are no longer read from the query.
- *     tags: [Google Workspace]
- *     parameters:
- *       - in: query
- *         name: limit
- *         schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
- *       - in: query
- *         name: cursor
- *         schema: { type: string }
- *     responses:
- *       200:
- *         description: "`{ data: [...], next_cursor }`"
- *       400:
- *         description: A bad `limit` or `cursor` (`invalid_request`)
- *       409:
- *         description: Google Workspace is not configured (`not_configured`)
- */
-router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
-  try {
-    const organizationId = req.user!.organizationId as string;
-    const q = readListQuery(req, res);
-    if (!q) return;
-
-    const who = await delegationSubject(organizationId);
-    if (who.refusal) return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
-
-    logger.info('Fetching Google Workspace users via DWD', { organizationId, domain: who.domain });
-
-    // Every user, every page: one page was returned as if it were the list.
-    const result = await googleWorkspaceService.getUsers(
-      organizationId,
-      who.domain,
-      who.subject,
-      500,
-      { allPages: true }
-    );
-
-    if (!result.success) return serviceFailure(res, result, 'The users could not be read.');
-    pageOf(res, result.users ?? [], q);
-  } catch (error: any) {
-    logger.error('Failed to fetch Google Workspace users', { error: error.message });
-    serverError(res, 'Internal server error while fetching users');
   }
 });
 
@@ -1091,6 +1040,9 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
       [organizationId]
     );
     counts.migrationPlanReset = plan.rowCount || 0;
+
+    // The old workspace's domains no longer count for this organization.
+    forgetAllowedImpersonationDomains(organizationId);
 
     // 6. Optionally forget the stored workspace binding.
     if (clearCredentials) {

@@ -121,7 +121,6 @@ const ADMIN_ONLY_READS: string[] = [
   'security.routes.ts GET /oauth-apps',
   'security.routes.ts GET /oauth-apps/:clientId/users',
   'security-events.routes.ts GET /',
-  'google-workspace.routes.ts GET /users',
   'google-workspace.routes.ts GET /delegation-info',
   'google-workspace.routes.ts GET /organization-stats/:organizationId',
   'google-workspace.routes.ts GET /cached-users/:organizationId',

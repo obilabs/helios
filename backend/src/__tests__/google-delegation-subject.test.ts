@@ -67,6 +67,7 @@ jest.unstable_mockModule('../services/security-audit.service.js', () => ({
 jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackGroupChange: jest.fn(async () => undefined) } }));
 
 const { default: gwRoutes } = await import('../routes/google-workspace.routes.js');
+const subjectLib = await import('../lib/google-delegation-subject.js');
 
 function app(): Express {
   const a = express();
@@ -78,15 +79,23 @@ const G = '/api/v1/google-workspace';
 const get = (path: string, as: string) => request(app()).get(path).set('x-as', as);
 const post = (path: string, as: string, body: object) => request(app()).post(path).set('x-as', as).send(body);
 
+let stored: { admin_email: string; domain: string } | null;
+let tracked: string[];
+
 function answer(sql: string): { rows: any[] } {
   if (sql.includes('gw_credentials')) {
-    return { rows: [{ service_account_key: 'stored', admin_email: STORED_ADMIN, domain: ORG_DOMAIN }] };
+    return { rows: stored ? [{ service_account_key: 'stored', ...stored }] : [] };
   }
+  // A domain row Helios might hold; Google's own list is the only source.
+  if (sql.includes('organization_domains')) return { rows: tracked.map((domain) => ({ domain })) };
   return { rows: [] };
 }
 
 beforeEach(() => {
   minted.length = 0;
+  subjectLib.__resetImpersonationDomainCache();
+  stored = { admin_email: STORED_ADMIN, domain: ORG_DOMAIN };
+  tracked = [];
   for (const f of [query, usersList, domainsList, aclList]) f.mockReset();
   query.mockImplementation(async (sql: string) => answer(sql));
   usersList.mockResolvedValue({ data: { users: [{ id: 'gu1', primaryEmail: COLLEAGUE, name: {} }] } });
@@ -96,26 +105,12 @@ beforeEach(() => {
   aclList.mockResolvedValue({ data: { items: [{ id: `user:${COLLEAGUE}`, role: 'reader' }] } });
 });
 
-describe('GET /google-workspace/users', () => {
-  it('acts as the stored admin, never as an address in the query', async () => {
-    const res = await get(`${G}/users?adminEmail=${encodeURIComponent(OUTSIDER)}&domain=${OTHER_DOMAIN}`, 'reader');
-    expect(res.status).toBe(200);
-    expect(minted).not.toContain(OUTSIDER);
-    expect(minted.length).toBeGreaterThan(0);
-    expect(new Set(minted)).toEqual(new Set([STORED_ADMIN]));
-  });
-
-  it('a colleague named in the query is ignored as well', async () => {
-    const res = await get(`${G}/users?adminEmail=${encodeURIComponent(COLLEAGUE)}`, 'reader');
-    expect(res.status).toBe(200);
-    expect(new Set(minted)).toEqual(new Set([STORED_ADMIN]));
-  });
-
-  it('needs no domain or address: the organization is the session\'s', async () => {
-    const res = await get(`${G}/users`, 'reader');
-    expect(res.status).toBe(200);
-    expect(res.body.data.map((u: any) => u.id)).toEqual(['gu1']);
-    expect(new Set(minted)).toEqual(new Set([STORED_ADMIN]));
+describe('GET /google-workspace/users (removed)', () => {
+  it('is gone: no route, no token', async () => {
+    const res = await get(`${G}/users?adminEmail=${encodeURIComponent(OUTSIDER)}`, 'reader');
+    expect(res.status).toBe(404);
+    expect(minted).toEqual([]);
+    expect(usersList).not.toHaveBeenCalled();
   });
 });
 
@@ -153,5 +148,70 @@ describe('POST /google-workspace/test-connection', () => {
     const res = await post(`${G}/test-connection`, 'admin', { domain: ORG_DOMAIN });
     expect(res.status).toBe(200);
     expect(new Set(minted)).toEqual(new Set([STORED_ADMIN]));
+  });
+});
+
+describe('POST /google-workspace/test-connection: nothing to act as', () => {
+  it('with nothing stored: 409 not_configured, no token', async () => {
+    stored = null;
+    const res = await post(`${G}/test-connection`, 'admin', { domain: ORG_DOMAIN });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('not_configured');
+    expect(minted).toEqual([]);
+  });
+
+  it('with a domain but no admin email stored: 409 not_configured, no guessed admin@ address', async () => {
+    stored = { admin_email: '', domain: ORG_DOMAIN };
+    const res = await post(`${G}/test-connection`, 'admin', { domain: ORG_DOMAIN });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('not_configured');
+    expect(minted).toEqual([]);
+  });
+});
+
+describe('the workspace domain check', () => {
+  const inside = (address: string) => subjectLib.inWorkspaceDomains('org-1', ORG_DOMAIN, address);
+
+  it('refuses look-alikes: suffix, prefix, subdomain, trailing dot, no domain', async () => {
+    for (const address of [
+      `pat@evil-${ORG_DOMAIN}`,
+      `pat@${ORG_DOMAIN}.${OTHER_DOMAIN}`,
+      `pat@sub.${ORG_DOMAIN}`,
+      `pat@${ORG_DOMAIN}.`,
+      'pat',
+    ]) {
+      expect(await inside(address)).toBe(false);
+    }
+  });
+
+  it('accepts the primary in any case, and a verified alias domain', async () => {
+    expect(await inside(`Pat@${ORG_DOMAIN.toUpperCase()}`)).toBe(true);
+    expect(await inside(ALIAS_ADMIN)).toBe(true);
+  });
+
+  it('a domain Google lists without verified: true does not count', async () => {
+    domainsList.mockResolvedValue({
+      data: { domains: [{ domainName: ORG_DOMAIN, verified: true }, { domainName: ALIAS_DOMAIN }] },
+    });
+    expect(await inside(ALIAS_ADMIN)).toBe(false);
+  });
+
+  it('a domain row held in Helios does not count: only Google\'s list for the bound workspace does', async () => {
+    tracked = [OTHER_DOMAIN];
+    expect(await inside(OUTSIDER)).toBe(false);
+  });
+
+  it('when Google cannot be asked, only the primary counts', async () => {
+    domainsList.mockRejectedValue(new Error('unavailable'));
+    expect(await inside(ALIAS_ADMIN)).toBe(false);
+    expect(await inside(COLLEAGUE)).toBe(true);
+  });
+
+  it('after the binding is saved again, the old workspace\'s domains stop counting at once', async () => {
+    expect(await inside(ALIAS_ADMIN)).toBe(true);
+    // Same primary, different workspace list (the binding was saved again).
+    domainsList.mockResolvedValue({ data: { domains: [{ domainName: ORG_DOMAIN, verified: true }] } });
+    subjectLib.forgetAllowedImpersonationDomains('org-1');
+    expect(await inside(ALIAS_ADMIN)).toBe(false);
   });
 });
