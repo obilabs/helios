@@ -11,6 +11,7 @@ import { loginActivitySync } from '../services/login-activity-sync.service.js';
 import { geoipService } from '../services/geoip.service.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
+import { listReply, ok, readListQuery, serverError, unauthorized } from '../lib/api-reply.js';
 
 const router = Router();
 
@@ -48,10 +49,12 @@ router.get('/', requirePermission('security:read'), async (req: Request, res: Re
     // showed data to an admin and said 'connect Google Workspace' instead.
     const organizationId = req.user?.organizationId ?? req.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, message: 'No organization context' });
+      return unauthorized(res, 'No organization context');
     }
 
-    const { limit = '50', offset = '0', suspicious, country, email } = req.query;
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
+    const { suspicious, country, email } = req.query;
 
     let query = `
       SELECT
@@ -81,21 +84,15 @@ router.get('/', requirePermission('security:read'), async (req: Request, res: Re
       paramIndex++;
     }
 
-    query += ` ORDER BY login_timestamp DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-    params.push(parseInt(limit as string, 10), parseInt(offset as string, 10));
+    query += ` ORDER BY login_timestamp DESC, id DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    params.push(q.limit + 1, q.offset);
 
     const result = await db.query(query, params);
 
-    res.json({
-      success: true,
-      data: {
-        events: result.rows,
-        total: result.rows.length
-      }
-    });
+    return listReply(res, result.rows, q);
   } catch (error: any) {
     logger.error('Failed to fetch login activity', { error: error.message });
-    res.status(500).json({ success: false, message: 'Failed to fetch login activity' });
+    return serverError(res, 'Failed to fetch login activity');
   }
 });
 
@@ -111,7 +108,7 @@ router.get('/map', requirePermission('security:read'), async (req: Request, res:
     // showed data to an admin and said 'connect Google Workspace' instead.
     const organizationId = req.user?.organizationId ?? req.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, message: 'No organization context' });
+      return unauthorized(res, 'No organization context');
     }
 
     const { days = '7' } = req.query;
@@ -140,9 +137,7 @@ router.get('/map', requirePermission('security:read'), async (req: Request, res:
     // Get organization's expected countries (from user locations or settings)
     // For now, just return data. Later we can add "unexpected" flag.
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         countries: result.rows.map((row: any) => ({
           code: row.country_code,
           name: row.country_name,
@@ -157,11 +152,10 @@ router.get('/map', requirePermission('security:read'), async (req: Request, res:
           start: daysAgo.toISOString(),
           end: new Date().toISOString()
         }
-      }
     });
   } catch (error: any) {
     logger.error('Failed to fetch login map data', { error: error.message });
-    res.status(500).json({ success: false, message: 'Failed to fetch login map data' });
+    return serverError(res, 'Failed to fetch login map data');
   }
 });
 
@@ -177,7 +171,7 @@ router.get('/stats', requirePermission('security:read'), async (req: Request, re
     // showed data to an admin and said 'connect Google Workspace' instead.
     const organizationId = req.user?.organizationId ?? req.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, message: 'No organization context' });
+      return unauthorized(res, 'No organization context');
     }
 
     const today = new Date();
@@ -212,20 +206,17 @@ router.get('/stats', requirePermission('security:read'), async (req: Request, re
       )
     ]);
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         totalLogins7d: parseInt(totalResult.rows[0]?.count || '0', 10),
         suspiciousLogins7d: parseInt(suspiciousResult.rows[0]?.count || '0', 10),
         uniqueCountries7d: parseInt(countriesResult.rows[0]?.count || '0', 10),
         logins24h: parseInt(recentResult.rows[0]?.count || '0', 10),
         // Whether locations can be shown, why not, and the data credit to display.
         locations: geoipService.status()
-      }
     });
   } catch (error: any) {
     logger.error('Failed to fetch login stats', { error: error.message });
-    res.status(500).json({ success: false, message: 'Failed to fetch login stats' });
+    return serverError(res, 'Failed to fetch login stats');
   }
 });
 
@@ -241,38 +232,26 @@ router.post('/sync', requirePermission('security:write'), async (req: Request, r
     // showed data to an admin and said 'connect Google Workspace' instead.
     const organizationId = req.user?.organizationId ?? req.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, message: 'No organization context' });
+      return unauthorized(res, 'No organization context');
     }
 
     // Pull login activity from Google now (the refresh icon). The same service
     // runs on the sync schedule, at backend start and when Google is connected.
     const result = await loginActivitySync.pull(organizationId);
 
-    if (result.success && result.stored > 0) {
-      res.json({
-        success: true,
-        data: {
-          fetched: result.fetched,
-          stored: result.stored,
-          geoEnriched: result.geoEnriched,
-          errors: result.errors,
-          unread: result.unread
-        }
-      });
-    } else {
-      res.json({
-        success: result.success,
-        data: {
-          fetched: result.fetched,
-          stored: result.stored,
-          errors: result.errors,
-          unread: result.unread
-        }
-      });
-    }
+    // 200 either way, as before; `succeeded: false` says the pull did not
+    // complete, and the audit log reads it as a failure.
+    return ok(res, {
+      succeeded: result.success,
+      fetched: result.fetched,
+      stored: result.stored,
+      ...(result.success && result.stored > 0 ? { geoEnriched: result.geoEnriched } : {}),
+      errors: result.errors,
+      unread: result.unread
+    });
   } catch (error: any) {
     logger.error('Failed to sync login activity', { error: error.message });
-    res.status(500).json({ success: false, message: 'Failed to sync login activity' });
+    return serverError(res, 'Failed to sync login activity');
   }
 });
 
@@ -288,19 +267,16 @@ router.post('/enrich', requirePermission('security:write'), async (req: Request,
     // showed data to an admin and said 'connect Google Workspace' instead.
     const organizationId = req.user?.organizationId ?? req.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, message: 'No organization context' });
+      return unauthorized(res, 'No organization context');
     }
 
     const { limit = 100 } = req.body;
     const result = await geoipService.enrichLoginActivity(organizationId, limit);
 
-    res.json({
-      success: true,
-      data: result
-    });
+    return ok(res, result);
   } catch (error: any) {
     logger.error('Failed to enrich login activity', { error: error.message });
-    res.status(500).json({ success: false, message: 'Failed to enrich login activity' });
+    return serverError(res, 'Failed to enrich login activity');
   }
 });
 

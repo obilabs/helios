@@ -4,13 +4,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { PasswordSetupService } from '../services/password-setup.service.js';
-import {
-  successResponse,
-  errorResponse,
-  validationErrorResponse,
-  notFoundResponse
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { fail, notFound, ok } from '../lib/api-reply.js';
 import { setMustChangePassword } from '../lib/password-change-required.js';
 import { appUrl } from '../config/public-address.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
@@ -74,13 +68,13 @@ router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Respon
   const token = req.body?.token;
 
   if (typeof token !== 'string' || !token) {
-    return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Token is required');
+    return fail(res, 400, 'token_required', 'Token is required');
   }
 
   const verification = await PasswordSetupService.verifyToken(token);
 
   if (!verification.valid) {
-    return errorResponse(res, ErrorCode.VALIDATION_ERROR, verification.error || 'Invalid token');
+    return fail(res, 400, 'invalid_token', verification.error || 'Invalid token');
   }
 
   // Get user info for display (without sensitive data)
@@ -90,12 +84,12 @@ router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Respon
   );
 
   if (userResult.rows.length === 0) {
-    return notFoundResponse(res, 'User');
+    return notFound(res, 'User not found');
   }
 
   const user = userResult.rows[0];
 
-  return successResponse(res, {
+  return ok(res, {
     email: user.email,
     firstName: user.first_name,
     lastName: user.last_name
@@ -161,10 +155,13 @@ router.post('/setup-password',
   asyncHandler(async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-      return validationErrorResponse(res, errors.array().map(e => ({
-        field: (e as any).path || (e as any).param,
-        message: e.msg
-      })));
+      // Field names and the rule broken only: never the submitted values.
+      return fail(res, 400, 'validation_failed', 'Validation failed', {
+        fields: errors.array().map(e => ({
+          field: (e as any).path || (e as any).param,
+          message: e.msg
+        })),
+      });
     }
 
     const { token, password } = req.body;
@@ -173,7 +170,7 @@ router.post('/setup-password',
     const verification = await PasswordSetupService.verifyToken(token);
 
     if (!verification.valid) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, verification.error || 'Invalid or expired token');
+      return fail(res, 400, 'invalid_token', verification.error || 'Invalid or expired token');
     }
 
     const userId = verification.userId!;
@@ -181,9 +178,10 @@ router.post('/setup-password',
     // An account that signs in with Google never gets a Helios password.
     const provider = await pinnedProviderKey(userId);
     if (provider && provider !== 'credential') {
-      return errorResponse(
+      return fail(
         res,
-        ErrorCode.CONFLICT,
+        409,
+        'google_sign_in_account',
         'This account signs in with Google, so it has no Helios password to set.'
       );
     }
@@ -200,9 +198,10 @@ router.post('/setup-password',
     if (account?.google_workspace_id) {
       const g = await googleWorkspaceService.setUserPassword(account.organization_id, account.google_workspace_id, password);
       if (!g.success) {
-        return errorResponse(
+        return fail(
           res,
-          ErrorCode.VALIDATION_ERROR,
+          400,
+          'google_refused_password',
           `Google did not accept this password (${g.error}). Choose another one; nothing was changed.`
         );
       }
@@ -229,7 +228,7 @@ router.post('/setup-password',
 
     // No token and no session: choosing a password is not a sign-in. The
     // person signs in on the sign-in page, through the same gate as everyone.
-    return successResponse(res, {
+    return ok(res, {
       googlePasswordSet,
       message: googlePasswordSet
         ? 'Password set. It is also your Google password now.'
@@ -260,7 +259,7 @@ router.get('/methods', (_req: Request, res: Response) => {
   } catch {
     address = null;
   }
-  return successResponse(res, { google: googleSignInActive(), address });
+  return ok(res, { google: googleSignInActive(), address });
 });
 
 export default router;

@@ -14,6 +14,7 @@ import { db } from './database/connection.js';
 import { dbInitializer } from './database/init.js';
 import { CLIENT_IP_HEADER } from './config/public-address.js';
 import { notFound } from './lib/api-reply.js';
+import { twoFactorStatus } from './routes/two-factor-status.js';
 import userRoutes from './routes/user.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import GoogleWorkspaceRoutes from './routes/google-workspace.routes.js';
@@ -138,32 +139,8 @@ export function mountApi(app: Express): void {
   // =============================================================================
   // Custom 2FA Status Endpoint
   // =============================================================================
-  // Whether the current user has 2FA on. better-auth records that on the user
-  // (accounts.two_factor_enabled, mapped in lib/auth.ts); the
-  // two_factor row's own `enabled` column is never set by it.
-  app.get('/api/v1/auth/two-factor/status', async (req, res) => {
-    try {
-      // Get session from better-auth
-      const session = await auth.api.getSession({ headers: req.headers as any });
-
-      if (!session?.user?.id) {
-        return res.status(401).json({ success: false, error: 'Not authenticated' });
-      }
-
-      // Check if user has 2FA enabled
-      const result = await db.query(
-        'SELECT two_factor_enabled FROM accounts WHERE id = $1',
-        [session.user.id]
-      );
-
-      const enabled = result.rows[0]?.two_factor_enabled === true;
-
-      res.json({ success: true, enabled });
-    } catch (error: any) {
-      logger.error('Failed to check 2FA status', { error: error.message });
-      res.status(500).json({ success: false, error: 'Failed to check 2FA status' });
-    }
-  });
+  // Whether the current user has 2FA on (routes/two-factor-status.ts).
+  app.get('/api/v1/auth/two-factor/status', twoFactorStatus);
 
   // =============================================================================
   // API Routes
