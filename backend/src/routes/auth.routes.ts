@@ -42,9 +42,6 @@ const router = Router();
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   type: object
  *                   properties:
@@ -56,13 +53,25 @@ const router = Router();
  *                     lastName:
  *                       type: string
  *       400:
- *         description: Invalid or expired token, or the account is not active
+ *         description: "No token (`token_required`), or an invalid or expired token, or the account is not active (`invalid_token`)"
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Error'
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: object
+ *                   required: [code, message]
+ *                   properties:
+ *                     code:
+ *                       type: string
+ *                       example: invalid_token
+ *                     message:
+ *                       type: string
+ *                     details:
+ *                       type: object
  *       404:
- *         $ref: '#/components/responses/NotFound'
+ *         description: The person of the link no longer exists (`not_found`)
  */
 router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Response) => {
   const token = req.body?.token;
@@ -130,12 +139,6 @@ router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Respon
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 message:
- *                   type: string
- *                   example: Password set successfully
  *                 data:
  *                   type: object
  *                   properties:
@@ -144,8 +147,27 @@ router.post('/verify-setup-token', asyncHandler(async (req: Request, res: Respon
  *                       description: True when the same password was set on the person's Google account
  *                     message:
  *                       type: string
+ *                       example: Password set successfully
  *       400:
- *         $ref: '#/components/responses/ValidationError'
+ *         description: "A field is missing or too short (`validation_failed`, field names in `details.fields`), the link is invalid (`invalid_token`), or Google refused the password (`google_refused_password`)"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: object
+ *                   required: [code, message]
+ *                   properties:
+ *                     code:
+ *                       type: string
+ *                       example: validation_failed
+ *                     message:
+ *                       type: string
+ *                     details:
+ *                       type: object
+ *       409:
+ *         description: The account signs in with Google (`google_sign_in_account`)
  */
 router.post('/setup-password',
   [

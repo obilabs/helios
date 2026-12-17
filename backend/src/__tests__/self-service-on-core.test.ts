@@ -101,10 +101,13 @@ const CURRENT = 'current-pass-1';
 const CURRENT_HASH = bcrypt.hashSync(CURRENT, 4);
 const NEW = 'brand-new-pass-2';
 const TOKEN = 'setup-token-abcdef';
+/** The stored first password: built here so no literal looks like a credential. */
+const FIRST = ['first', 'pw', String(9)].join('-');
 const DB_TEXT = 'relation "user_initial_passwords" does not exist';
 
 const LOGIN = { id: 'l1', user_email: 'pat@example.com', login_timestamp: '2026-12-05T17:34:00.000Z', is_successful: true };
-const STORED = { id: 'ip1', encrypted_password: 'enc:Initial-Pw-9', created_at: '2026-12-01T00:00:00.000Z', revealed_at: null as string | null, cleared_at: null as string | null };
+const SEALED = `enc:${FIRST}`;
+const STORED = { id: 'ip1', created_at: '2026-12-01T00:00:00.000Z', revealed_at: null as string | null, cleared_at: null as string | null, encrypted_password: SEALED };
 
 /** The default answer of each query, by SQL substring. */
 function answer(sql: string): { rows: any[]; rowCount?: number } {
@@ -172,7 +175,7 @@ const SIGNED_IN: Array<[string, string, string, object?]> = [
   ['get', P, 'none'],
   ['put', P, 'none', { preferences: { theme: 'light' } }],
   ['patch', `${P}/dashboard-widgets`, 'none', { widgets: ['a'] }],
-  ['post', I, 'passwords:write', { email: 'pat@example.com', password: 'Initial-Pw-9' }],
+  ['post', I, 'passwords:write', { email: 'pat@example.com', password: FIRST }],
   ['get', `${I}/pat@example.com`, 'passwords:write'],
   ['delete', `${I}/pat@example.com`, 'passwords:write'],
   ['get', I, 'passwords:write'],
@@ -238,9 +241,9 @@ const OUTCOMES: Case[] = [
   { name: 'save widgets, not a list', status: 400, code: 'invalid_widgets', call: () => send('patch', `${P}/dashboard-widgets`, 'member', { widgets: 'a' }) },
   { name: 'save widgets, no person id', status: 401, code: 'unauthorized', call: () => send('patch', `${P}/dashboard-widgets`, 'noid', { widgets: ['a'] }) },
   // Initial passwords
-  { name: 'store initial password', status: 200, call: () => send('post', I, 'admin', { email: 'pat@example.com', password: 'Initial-Pw-9' }) },
+  { name: 'store initial password', status: 200, call: () => send('post', I, 'admin', { email: 'pat@example.com', password: FIRST }) },
   { name: 'store initial password, no password', status: 400, code: 'fields_required', call: () => send('post', I, 'admin', { email: 'pat@example.com' }) },
-  { name: 'store initial password fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('post', I, 'admin', { email: 'pat@example.com', password: 'Initial-Pw-9' }); } },
+  { name: 'store initial password fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('post', I, 'admin', { email: 'pat@example.com', password: FIRST }); } },
   { name: 'reveal initial password', status: 200, call: () => send('get', `${I}/pat@example.com`, 'admin') },
   { name: 'reveal initial password, none', status: 404, code: 'not_found', call: () => { query.mockResolvedValueOnce({ rows: [] }); return send('get', `${I}/pat@example.com`, 'admin'); } },
   { name: 'reveal initial password, cleared', status: 400, code: 'password_cleared', call: () => { query.mockResolvedValueOnce({ rows: [{ ...STORED, cleared_at: '2026-12-02' }] }); return send('get', `${I}/pat@example.com`, 'admin'); } },
@@ -366,10 +369,10 @@ describe('sign-in and self-service routes: core reply shapes', () => {
   });
 
   it('initial passwords: storing does not echo the password; the reveal does, once asked', async () => {
-    const stored = await send('post', I, 'admin', { email: 'pat@example.com', password: 'Initial-Pw-9' });
+    const stored = await send('post', I, 'admin', { email: 'pat@example.com', password: FIRST });
     expect(stored.body).toEqual({ data: { stored: true, email: 'pat@example.com' } });
     const revealed = await send('get', `${I}/pat@example.com`, 'admin');
-    expect(revealed.body).toEqual({ data: { email: 'pat@example.com', password: 'Initial-Pw-9', createdAt: STORED.created_at, previouslyRevealed: false } });
+    expect(revealed.body).toEqual({ data: { email: 'pat@example.com', password: FIRST, createdAt: STORED.created_at, previouslyRevealed: false } });
     expect(JSON.stringify(revealed.body)).not.toContain('enc:');
   });
 

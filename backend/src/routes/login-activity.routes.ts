@@ -39,7 +39,8 @@ router.use(authenticateToken);
 
 /**
  * GET /api/v1/login-activity
- * Get recent login activity
+ * Recent login activity, newest first: `{ data: [...], next_cursor }`.
+ * Query: limit (1-500, default 50), cursor, suspicious, country, email.
  */
 router.get('/', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
@@ -222,7 +223,7 @@ router.get('/stats', requirePermission('security:read'), async (req: Request, re
 
 /**
  * POST /api/v1/login-activity/sync
- * Manually trigger login activity sync
+ * Manually trigger login activity sync. Always 200: `{ data: { succeeded, ... } }`.
  */
 router.post('/sync', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {

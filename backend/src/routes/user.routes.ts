@@ -33,9 +33,9 @@ const router = Router();
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: User profile
+ *         description: "`{ data: { user: { id, email, firstName, lastName, role, createdAt } } }`"
  *       404:
- *         description: User not found
+ *         description: User not found (`not_found`)
  */
 router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
   try {
@@ -110,15 +110,17 @@ const changePasswordLimit = perUserLimit(
  *                 minLength: 8
  *     responses:
  *       200:
- *         description: Password changed
+ *         description: "Password changed; every session ended: `{ data: { signedOut: true, message } }`"
  *       400:
- *         description: Invalid input
+ *         description: Invalid input (`fields_required`, `password_too_short`, `same_password`)
  *       401:
- *         description: Current password incorrect
+ *         description: Current password incorrect (`wrong_password`)
  *       403:
- *         description: Cannot change another user's password
+ *         description: Cannot change another user's password (`own_password_only`)
  *       404:
- *         description: User not found
+ *         description: User not found (`not_found`)
+ *       409:
+ *         description: The account signs in with Google (`google_sign_in_account`)
  *       429:
  *         description: Too many refused attempts (5 per 15 minutes)
  */
