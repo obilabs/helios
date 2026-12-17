@@ -97,7 +97,7 @@ describe('Org Chart Routes', () => {
         .get('/api/org-chart')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data).toBeDefined();
       expect(response.body.data.root).toBeDefined();
       expect(response.body.data.stats).toBeDefined();
@@ -150,7 +150,7 @@ describe('Org Chart Routes', () => {
         .get('/api/org-chart')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data.orphans).toBeDefined();
       expect(response.body.data.orphans).toHaveLength(1);
       expect(response.body.data.orphans[0].name).toBe('Frank Thompson');
@@ -218,7 +218,7 @@ describe('Org Chart Routes', () => {
         .send({ managerId: 'manager-1' })
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data.reporting_manager_id).toBe('manager-1');
       expect(mockUpdatePerson).toHaveBeenCalledWith('user-1', { reports_to_id: 'manager-1' });
       const sql = mockQuery.mock.calls.map((c) => String(c[0])).join('\n');
@@ -239,8 +239,8 @@ describe('Org Chart Routes', () => {
         .send({ managerId: 'manager-1' })
         .expect(400);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toContain('circular');
+      expect(response.body.error.code).toEqual(expect.any(String));
+      expect(response.body.error.message).toContain('circular');
     });
 
     it('should reject if user tries to be their own manager', async () => {
@@ -257,8 +257,8 @@ describe('Org Chart Routes', () => {
         .send({ managerId: 'user-1' })
         .expect(400);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toContain('own manager');
+      expect(response.body.error.code).toEqual(expect.any(String));
+      expect(response.body.error.message).toContain('own manager');
     });
 
     it('should allow removing manager (setting to null)', async () => {
@@ -275,7 +275,7 @@ describe('Org Chart Routes', () => {
         .send({ managerId: null })
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(mockUpdatePerson).toHaveBeenCalledWith('user-1', { reports_to_id: null });
     });
   });
@@ -293,7 +293,7 @@ describe('Org Chart Routes', () => {
         .get('/api/users/manager-id/direct-reports')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data).toHaveLength(2);
       expect(response.body.data[0].name).toBe('Report One');
       expect(response.body.data[1].directReportsCount).toBe(2);
@@ -308,7 +308,7 @@ describe('Org Chart Routes', () => {
         .get('/api/users/user-with-no-reports/direct-reports')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data).toHaveLength(0);
     });
   });

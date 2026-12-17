@@ -6,6 +6,8 @@ import { logger } from '../utils/logger.js';
 import { mediaUploadService, MediaType, refreshProfileCompleteness } from '../services/media-upload.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { updatePerson, PersonWriteError, type PersonFields } from '../lib/person-store.js';
+import { created, fail, notFound, ok, readListQuery, listReply, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
 
 const router = express.Router();
 
@@ -53,8 +55,6 @@ const upload = multer({
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -87,13 +87,15 @@ const upload = multer({
  *                       type: object
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
+ *       404:
+ *         description: No active person for this session (`not_found`)
  */
 router.get('/profile', async (req: express.Request, res: express.Response) => {
   try {
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     // Get user profile with all editable fields
@@ -110,7 +112,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
     );
 
     if (userResult.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+      return notFound(res, 'User not found');
     }
 
     const user = userResult.rows[0];
@@ -176,9 +178,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
       };
     });
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         profile: {
           id: user.id,
           email: user.email,
@@ -221,11 +221,10 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
         })),
         media,
         visibility
-      }
     });
   } catch (error: any) {
     logger.error('Error fetching profile:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The profile could not be read.');
   }
 });
 
@@ -268,18 +267,9 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
  *                 type: string
  *     responses:
  *       200:
- *         description: Profile updated
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
+ *         description: "Profile updated: `{ data: { updated: true } }`"
  *       400:
- *         $ref: '#/components/responses/ValidationError'
+ *         description: "`validation_failed` (field names in `details.fields`) or `no_fields`; `{ error: { code, message, details? } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -289,7 +279,7 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!userId || !organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const {
@@ -316,7 +306,9 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
     if (professionalDesignation !== undefined) {
       const value = typeof professionalDesignation === 'string' ? professionalDesignation.trim() : '';
       if (value.length > 50) {
-        return res.status(400).json({ success: false, error: 'Professional designation must be 50 characters or fewer' });
+        return fail(res, 400, 'validation_failed', 'Professional designation must be 50 characters or fewer', {
+          fields: [{ field: 'professionalDesignation', message: 'Must be 50 characters or fewer' }],
+        });
       }
       fields.professional_designation = value || null;
     }
@@ -327,7 +319,7 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
     if (preferredLanguage !== undefined) fields.preferred_language = preferredLanguage;
 
     if (Object.keys(fields).length === 0) {
-      return res.status(400).json({ success: false, error: 'No fields to update' });
+      return fail(res, 400, 'no_fields', 'No fields to update');
     }
 
     // Always update profile_updated_at. A change to a field a signature
@@ -337,7 +329,7 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
       await updatePerson(userId, fields);
     } catch (error) {
       if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
-        return res.status(400).json({ success: false, error: error.message });
+        return fail(res, 400, 'reports_to_loop', 'This would create a circular reporting structure');
       }
       throw error;
     }
@@ -347,13 +339,10 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
 
     logger.info('Profile updated', { userId });
 
-    res.json({
-      success: true,
-      message: 'Profile updated successfully'
-    });
+    return ok(res, { updated: true });
   } catch (error: any) {
     logger.error('Error updating profile:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The profile could not be saved.');
   }
 });
 
@@ -370,11 +359,11 @@ router.post('/fun-facts', async (req: express.Request, res: express.Response) =>
     const { emoji, content } = req.body;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     if (!content || content.trim().length === 0) {
-      return res.status(400).json({ success: false, error: 'Content is required' });
+      return fail(res, 400, 'fields_required', 'Content is required');
     }
 
     // Get max display order
@@ -395,18 +384,15 @@ router.post('/fun-facts', async (req: express.Request, res: express.Response) =>
     // Update profile completeness
     await refreshProfileCompleteness(userId);
 
-    res.status(201).json({
-      success: true,
-      data: {
-        id: result.rows[0].id,
-        emoji: result.rows[0].emoji,
-        content: result.rows[0].content,
-        displayOrder: result.rows[0].display_order
-      }
+    return created(res, {
+      id: result.rows[0].id,
+      emoji: result.rows[0].emoji,
+      content: result.rows[0].content,
+      displayOrder: result.rows[0].display_order
     });
   } catch (error: any) {
     logger.error('Error adding fun fact:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The fun fact could not be added.');
   }
 });
 
@@ -420,7 +406,7 @@ router.put('/fun-facts/:id', async (req: express.Request, res: express.Response)
     const { emoji, content } = req.body;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const result = await db.query(
@@ -432,21 +418,18 @@ router.put('/fun-facts/:id', async (req: express.Request, res: express.Response)
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Fun fact not found' });
+      return notFound(res, 'Fun fact not found');
     }
 
-    res.json({
-      success: true,
-      data: {
-        id: result.rows[0].id,
-        emoji: result.rows[0].emoji,
-        content: result.rows[0].content,
-        displayOrder: result.rows[0].display_order
-      }
+    return ok(res, {
+      id: result.rows[0].id,
+      emoji: result.rows[0].emoji,
+      content: result.rows[0].content,
+      displayOrder: result.rows[0].display_order
     });
   } catch (error: any) {
     logger.error('Error updating fun fact:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The fun fact could not be saved.');
   }
 });
 
@@ -459,7 +442,7 @@ router.delete('/fun-facts/:id', async (req: express.Request, res: express.Respon
     const { id } = req.params;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const result = await db.query(
@@ -468,16 +451,16 @@ router.delete('/fun-facts/:id', async (req: express.Request, res: express.Respon
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Fun fact not found' });
+      return notFound(res, 'Fun fact not found');
     }
 
     // Update profile completeness
     await refreshProfileCompleteness(userId);
 
-    res.json({ success: true, message: 'Fun fact deleted' });
+    return ok(res, { deleted: true, id });
   } catch (error: any) {
     logger.error('Error deleting fun fact:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The fun fact could not be deleted.');
   }
 });
 
@@ -490,11 +473,11 @@ router.put('/fun-facts/reorder', async (req: express.Request, res: express.Respo
     const { order } = req.body; // Array of { id, displayOrder }
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     if (!Array.isArray(order)) {
-      return res.status(400).json({ success: false, error: 'Order must be an array' });
+      return fail(res, 400, 'invalid_order', 'Order must be an array');
     }
 
     // Update each fun fact's order
@@ -505,10 +488,10 @@ router.put('/fun-facts/reorder', async (req: express.Request, res: express.Respo
       );
     }
 
-    res.json({ success: true, message: 'Order updated' });
+    return ok(res, { reordered: true });
   } catch (error: any) {
     logger.error('Error reordering fun facts:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The order could not be saved.');
   }
 });
 
@@ -525,11 +508,11 @@ router.post('/interests', async (req: express.Request, res: express.Response) =>
     const { interest, category } = req.body;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     if (!interest || interest.trim().length === 0) {
-      return res.status(400).json({ success: false, error: 'Interest is required' });
+      return fail(res, 400, 'fields_required', 'Interest is required');
     }
 
     const normalizedInterest = interest.trim().toLowerCase();
@@ -543,23 +526,20 @@ router.post('/interests', async (req: express.Request, res: express.Response) =>
     );
 
     if (result.rows.length === 0) {
-      return res.status(409).json({ success: false, error: 'Interest already exists' });
+      return fail(res, 409, 'already_exists', 'Interest already exists');
     }
 
     // Update profile completeness
     await refreshProfileCompleteness(userId);
 
-    res.status(201).json({
-      success: true,
-      data: {
-        id: result.rows[0].id,
-        interest: result.rows[0].interest,
-        category: result.rows[0].category
-      }
+    return created(res, {
+      id: result.rows[0].id,
+      interest: result.rows[0].interest,
+      category: result.rows[0].category
     });
   } catch (error: any) {
     logger.error('Error adding interest:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The interest could not be added.');
   }
 });
 
@@ -572,7 +552,7 @@ router.delete('/interests/:id', async (req: express.Request, res: express.Respon
     const { id } = req.params;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const result = await db.query(
@@ -581,16 +561,16 @@ router.delete('/interests/:id', async (req: express.Request, res: express.Respon
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Interest not found' });
+      return notFound(res, 'Interest not found');
     }
 
     // Update profile completeness
     await refreshProfileCompleteness(userId);
 
-    res.json({ success: true, message: 'Interest deleted' });
+    return ok(res, { deleted: true, id });
   } catch (error: any) {
     logger.error('Error deleting interest:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The interest could not be deleted.');
   }
 });
 
@@ -607,11 +587,11 @@ router.post('/expertise', async (req: express.Request, res: express.Response) =>
     const { topic, skillLevel } = req.body;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     if (!topic || topic.trim().length === 0) {
-      return res.status(400).json({ success: false, error: 'Topic is required' });
+      return fail(res, 400, 'fields_required', 'Topic is required');
     }
 
     const normalizedTopic = topic.trim().toLowerCase();
@@ -625,23 +605,20 @@ router.post('/expertise', async (req: express.Request, res: express.Response) =>
     );
 
     if (result.rows.length === 0) {
-      return res.status(409).json({ success: false, error: 'Topic already exists' });
+      return fail(res, 409, 'already_exists', 'Topic already exists');
     }
 
     // Update profile completeness
     await refreshProfileCompleteness(userId);
 
-    res.status(201).json({
-      success: true,
-      data: {
-        id: result.rows[0].id,
-        topic: result.rows[0].topic,
-        skillLevel: result.rows[0].skill_level
-      }
+    return created(res, {
+      id: result.rows[0].id,
+      topic: result.rows[0].topic,
+      skillLevel: result.rows[0].skill_level
     });
   } catch (error: any) {
     logger.error('Error adding expertise topic:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The topic could not be added.');
   }
 });
 
@@ -654,7 +631,7 @@ router.delete('/expertise/:id', async (req: express.Request, res: express.Respon
     const { id } = req.params;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const result = await db.query(
@@ -663,16 +640,16 @@ router.delete('/expertise/:id', async (req: express.Request, res: express.Respon
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Expertise topic not found' });
+      return notFound(res, 'Expertise topic not found');
     }
 
     // Update profile completeness
     await refreshProfileCompleteness(userId);
 
-    res.json({ success: true, message: 'Expertise topic deleted' });
+    return ok(res, { deleted: true, id });
   } catch (error: any) {
     logger.error('Error deleting expertise topic:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The topic could not be deleted.');
   }
 });
 
@@ -688,7 +665,7 @@ router.get('/privacy', async (req: express.Request, res: express.Response) => {
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     // Initialize default settings if they don't exist
@@ -704,10 +681,10 @@ router.get('/privacy', async (req: express.Request, res: express.Response) => {
       settings[row.field_name] = row.visibility;
     });
 
-    res.json({ success: true, data: settings });
+    return ok(res, settings);
   } catch (error: any) {
     logger.error('Error fetching privacy settings:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The privacy settings could not be read.');
   }
 });
 
@@ -720,11 +697,11 @@ router.put('/privacy', async (req: express.Request, res: express.Response) => {
     const { settings } = req.body; // { fieldName: visibility }
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     if (!settings || typeof settings !== 'object') {
-      return res.status(400).json({ success: false, error: 'Settings must be an object' });
+      return fail(res, 400, 'invalid_settings', 'Settings must be an object');
     }
 
     const validVisibilities = ['everyone', 'team', 'manager', 'none'];
@@ -744,10 +721,10 @@ router.put('/privacy', async (req: express.Request, res: express.Response) => {
       );
     }
 
-    res.json({ success: true, message: 'Privacy settings updated' });
+    return ok(res, { updated: true });
   } catch (error: any) {
     logger.error('Error updating privacy settings:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The privacy settings could not be saved.');
   }
 });
 
@@ -772,8 +749,6 @@ router.put('/privacy', async (req: express.Request, res: express.Response) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -797,7 +772,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!userId || !organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     // Get current user's manager
@@ -869,17 +844,14 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
       avatarUrl: r.avatar_url
     }));
 
-    res.json({
-      success: true,
-      data: {
-        manager,
-        peers,
-        directReports
-      }
+    return ok(res, {
+      manager,
+      peers,
+      directReports
     });
   } catch (error: any) {
     logger.error('Error fetching team:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The team could not be read.');
   }
 });
 
@@ -891,10 +863,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
  * GET /api/v1/me/media/constraints - Get media upload constraints for client validation
  */
 router.get('/media/constraints', async (_req: express.Request, res: express.Response) => {
-  res.json({
-    success: true,
-    data: mediaUploadService.getMediaConstraints()
-  });
+  return ok(res, mediaUploadService.getMediaConstraints());
 });
 
 /**
@@ -905,15 +874,15 @@ router.get('/media', async (req: express.Request, res: express.Response) => {
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const media = await mediaUploadService.getAllMedia(userId);
 
-    res.json({ success: true, data: media });
+    return ok(res, media);
   } catch (error: any) {
     logger.error('Error fetching media:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The media could not be read.');
   }
 });
 
@@ -926,24 +895,24 @@ router.get('/media/:type', async (req: express.Request, res: express.Response) =
     const mediaType = req.params.type as MediaType;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const validTypes: MediaType[] = ['voice_intro', 'video_intro', 'name_pronunciation'];
     if (!validTypes.includes(mediaType)) {
-      return res.status(400).json({ success: false, error: 'Invalid media type' });
+      return fail(res, 400, 'invalid_media_type', 'Invalid media type');
     }
 
     const media = await mediaUploadService.getMedia(userId, mediaType);
 
     if (!media) {
-      return res.status(404).json({ success: false, error: 'Media not found' });
+      return notFound(res, 'Media not found');
     }
 
-    res.json({ success: true, data: media });
+    return ok(res, media);
   } catch (error: any) {
     logger.error('Error fetching media:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The media could not be read.');
   }
 });
 
@@ -957,16 +926,16 @@ router.post('/media/:type', upload.single('file'), async (req: express.Request, 
     const mediaType = req.params.type as MediaType;
 
     if (!userId || !organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const validTypes: MediaType[] = ['voice_intro', 'video_intro', 'name_pronunciation'];
     if (!validTypes.includes(mediaType)) {
-      return res.status(400).json({ success: false, error: 'Invalid media type' });
+      return fail(res, 400, 'invalid_media_type', 'Invalid media type');
     }
 
     if (!req.file) {
-      return res.status(400).json({ success: false, error: 'No file uploaded' });
+      return fail(res, 400, 'file_required', 'No file uploaded');
     }
 
     // Get duration from request body (client should calculate this)
@@ -983,19 +952,20 @@ router.post('/media/:type', upload.single('file'), async (req: express.Request, 
     });
 
     if (!result.success) {
-      return res.status(400).json({ success: false, error: result.error });
+      // A file the rules refuse names the rule; a storage failure is logged by
+      // the service and answered with fixed text (the same 400 as before).
+      return result.invalid
+        ? fail(res, 400, 'invalid_media', result.error || 'This file cannot be used.')
+        : fail(res, 400, 'upload_failed', 'The file could not be stored.');
     }
 
-    res.status(201).json({
-      success: true,
-      data: {
-        mediaId: result.mediaId,
-        presignedUrl: result.presignedUrl,
-      },
+    return created(res, {
+      mediaId: result.mediaId,
+      presignedUrl: result.presignedUrl,
     });
   } catch (error: any) {
     logger.error('Error uploading media:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The file could not be uploaded.');
   }
 });
 
@@ -1008,24 +978,24 @@ router.delete('/media/:type', async (req: express.Request, res: express.Response
     const mediaType = req.params.type as MediaType;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const validTypes: MediaType[] = ['voice_intro', 'video_intro', 'name_pronunciation'];
     if (!validTypes.includes(mediaType)) {
-      return res.status(400).json({ success: false, error: 'Invalid media type' });
+      return fail(res, 400, 'invalid_media_type', 'Invalid media type');
     }
 
     const success = await mediaUploadService.deleteMedia(userId, mediaType);
 
     if (!success) {
-      return res.status(500).json({ success: false, error: 'Failed to delete media' });
+      return serverError(res, 'Failed to delete media');
     }
 
-    res.json({ success: true, message: 'Media deleted' });
+    return ok(res, { deleted: true, mediaType });
   } catch (error: any) {
     logger.error('Error deleting media:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The media could not be deleted.');
   }
 });
 
@@ -1050,8 +1020,6 @@ router.delete('/media/:type', async (req: express.Request, res: express.Response
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -1066,7 +1034,7 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     const result = await db.query(
@@ -1075,21 +1043,16 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+      return notFound(res, 'User not found');
     }
 
     const preferences = result.rows[0].user_preferences || {};
     const viewPreference = preferences.viewPreference || 'admin'; // Default to admin
 
-    res.json({
-      success: true,
-      data: {
-        viewPreference
-      }
-    });
+    return ok(res, { viewPreference });
   } catch (error: any) {
     logger.error('Error fetching view preference:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The view preference could not be read.');
   }
 });
 
@@ -1124,17 +1087,13 @@ router.get('/view-preference', async (req: express.Request, res: express.Respons
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
  *                 data:
  *                   type: object
  *                   properties:
  *                     viewPreference:
  *                       type: string
  *       400:
- *         $ref: '#/components/responses/ValidationError'
+ *         description: "`invalid_view_preference`; `{ error: { code, message, details? } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -1146,15 +1105,12 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
     const { viewPreference, fromView } = req.body;
 
     if (!userId || !organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
 
     // Validate view preference
     if (!viewPreference || !['admin', 'user'].includes(viewPreference)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid view preference. Must be "admin" or "user"'
-      });
+      return fail(res, 400, 'invalid_view_preference', 'Invalid view preference. Must be "admin" or "user"');
     }
 
     // Get current preference to detect changes
@@ -1183,14 +1139,10 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
 
     logger.info('View preference updated', { userId, viewPreference, previousView });
 
-    res.json({
-      success: true,
-      message: 'View preference updated',
-      data: { viewPreference }
-    });
+    return ok(res, { viewPreference });
   } catch (error: any) {
     logger.error('Error updating view preference:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The view preference could not be saved.');
   }
 });
 
@@ -1203,10 +1155,23 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
  * /api/v1/me/groups:
  *   get:
  *     summary: Get my groups
- *     description: Get the groups that the current user belongs to.
+ *     description: The groups the current user belongs to, by name; a core list (`limit` 1 to 500, default 100, and `cursor`).
  *     tags: [My Profile]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: The `next_cursor` of the previous page
  *     responses:
  *       200:
  *         description: User's groups
@@ -1215,8 +1180,9 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
  *                 data:
  *                   type: array
  *                   items:
@@ -1234,6 +1200,8 @@ router.put('/view-preference', async (req: express.Request, res: express.Respons
  *                         type: string
  *                       memberCount:
  *                         type: integer
+ *       400:
+ *         description: "`limit` or `cursor` not valid (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -1243,8 +1211,11 @@ router.get('/groups', async (req: express.Request, res: express.Response) => {
     const organizationId = req.user?.organizationId;
 
     if (!userId || !organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res);
     }
+
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     // The groups the person is a member of.
     const result = await db.query(
@@ -1267,8 +1238,9 @@ router.get('/groups', async (req: express.Request, res: express.Response) => {
        LEFT JOIN helios_group_details d ON d.group_id = g.id
        LEFT JOIN helios_group_member_roles mr ON mr.group_id = gm.group_id AND mr.person_id = gm.person_id
        WHERE g.organization_id = $2
-       ORDER BY g.name ASC`,
-      [userId, organizationId]
+       ORDER BY g.name ASC, g.id ASC
+       LIMIT $3 OFFSET $4`,
+      [userId, organizationId, q.limit + 1, q.offset]
     );
 
     const groups = result.rows.map((row: any) => ({
@@ -1287,13 +1259,10 @@ router.get('/groups', async (req: express.Request, res: express.Response) => {
       memberCount: row.member_count,
     }));
 
-    res.json({
-      success: true,
-      data: groups
-    });
+    return listReply(res, groups, q);
   } catch (error: any) {
     logger.error('Error fetching user groups:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The groups could not be read.');
   }
 });
 

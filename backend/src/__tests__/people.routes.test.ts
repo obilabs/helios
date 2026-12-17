@@ -61,11 +61,6 @@ describe('People Routes', () => {
 
   describe('GET /api/people', () => {
     it('should list people in the directory', async () => {
-      // Mock count query
-      mockQuery.mockResolvedValueOnce({
-        rows: [{ total: '2' }],
-      });
-
       // Mock people list query
       mockQuery.mockResolvedValueOnce({
         rows: [
@@ -92,14 +87,13 @@ describe('People Routes', () => {
         .get('/api/people')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data).toHaveLength(1);
       expect(response.body.data[0].firstName).toBe('John');
-      expect(response.body.pagination).toBeDefined();
+      expect(response.body.next_cursor).toBeNull();
     });
 
     it('should filter people by department', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ total: '1' }] });
       mockQuery.mockResolvedValueOnce({
         rows: [
           {
@@ -121,7 +115,7 @@ describe('People Routes', () => {
         .get('/api/people?department=Sales')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data).toHaveLength(1);
       // Verify department filter was passed in query
       expect(mockQuery).toHaveBeenCalledWith(
@@ -131,7 +125,6 @@ describe('People Routes', () => {
     });
 
     it('should search people by name', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ total: '1' }] });
       mockQuery.mockResolvedValueOnce({
         rows: [
           {
@@ -152,7 +145,7 @@ describe('People Routes', () => {
         .get('/api/people?search=John')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Verify search filter was applied
       expect(mockQuery).toHaveBeenCalledWith(
         expect.stringContaining('LIKE LOWER($'),
@@ -168,7 +161,6 @@ describe('People Routes', () => {
       ['asc', 'ASC'],
       ["asc; DROP TABLE organization_users; --", 'ASC'],
     ])('sortOrder=%s sorts %s and nothing else reaches the SQL', async (sortOrder, keyword) => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ total: '0' }] });
       mockQuery.mockResolvedValueOnce({ rows: [] });
 
       await request(app)
@@ -176,14 +168,13 @@ describe('People Routes', () => {
         .expect(200);
 
       const listSql = mockQuery.mock.calls.map((c) => String(c[0])).find((sql) => sql.includes('ORDER BY'))!;
-      expect(listSql).toContain(`ou.first_name ${keyword}, ou.last_name ${keyword}`);
+      expect(listSql).toContain(`ou.first_name ${keyword}, ou.last_name ${keyword}, ou.id ${keyword}`);
       expect(listSql).not.toMatch(/DROP|--/);
     });
   });
 
   describe('GET /api/people/new', () => {
     it('should return recently joined people', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ total: '1' }] });
       mockQuery.mockResolvedValueOnce({
         rows: [
           {
@@ -205,7 +196,7 @@ describe('People Routes', () => {
         .get('/api/people/new')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // New joiners filter should be in the query
       expect(mockQuery).toHaveBeenCalledWith(
         expect.stringContaining('30 days'),
@@ -236,7 +227,7 @@ describe('People Routes', () => {
         .get('/api/people/filters')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data.departments).toEqual(['Engineering', 'Sales']);
       expect(response.body.data.locations).toEqual(['New York', 'Remote']);
     });
@@ -264,7 +255,7 @@ describe('People Routes', () => {
         .get('/api/people/search?q=React')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
     });
 
     it('should reject search queries under 2 characters', async () => {
@@ -272,8 +263,8 @@ describe('People Routes', () => {
         .get('/api/people/search?q=a')
         .expect(400);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toContain('at least 2 characters');
+      expect(response.body.error.code).toEqual(expect.any(String));
+      expect(response.body.error.message).toContain('at least 2 characters');
     });
   });
 
@@ -300,7 +291,7 @@ describe('People Routes', () => {
         .get('/api/people/by-skill/TypeScript')
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(mockQuery).toHaveBeenCalledWith(
         expect.stringContaining('user_expertise_topics'),
         expect.arrayContaining(['%TypeScript%'])
@@ -312,7 +303,7 @@ describe('People Routes', () => {
         .get('/api/people/by-skill/a')
         .expect(400);
 
-      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toEqual(expect.any(String));
     });
   });
 });
@@ -393,7 +384,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Self should see all fields even if visibility is 'none'
       // Note: This test verifies the query flow; actual filtering happens in service
     });
@@ -478,7 +469,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Manager should be able to see manager-only fields
     });
   });
@@ -554,7 +545,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Team member should see team-visible fields
     });
   });
@@ -613,7 +604,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Other user should NOT see restricted fields
     });
   });
@@ -671,7 +662,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Public fields should be visible
       expect(response.body.data).toBeDefined();
     });
@@ -683,8 +674,8 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         .get('/api/people/invalid-id')
         .expect(400);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toContain('Invalid person ID');
+      expect(response.body.error.code).toEqual(expect.any(String));
+      expect(response.body.error.message).toContain('Invalid person ID');
     });
 
     it('should return 404 for non-existent user', async () => {
@@ -694,8 +685,8 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(404);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toContain('not found');
+      expect(response.body.error.code).toEqual(expect.any(String));
+      expect(response.body.error.message).toContain('not found');
     });
   });
 });
@@ -755,7 +746,7 @@ describe('Privacy Settings Interaction', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Voice intro should be hidden based on visibility setting
     });
 
@@ -795,7 +786,7 @@ describe('Privacy Settings Interaction', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       expect(response.body.data.media.hasNamePronunciation).toBe(true);
     });
   });
@@ -835,7 +826,7 @@ describe('Privacy Settings Interaction', () => {
         .get(`/api/people/${testTargetUserId}`)
         .expect(200);
 
-      expect(response.body.success).toBe(true);
+      expect(response.body.data).toBeDefined();
       // Phone fields should be undefined when hidden
     });
   });
@@ -859,7 +850,7 @@ describe('People Routes - Error Handling', () => {
       .get('/api/people')
       .expect(500);
 
-    expect(response.body.success).toBe(false);
+    expect(response.body.error.code).toEqual(expect.any(String));
     expect(response.body.error).toBeDefined();
   });
 
