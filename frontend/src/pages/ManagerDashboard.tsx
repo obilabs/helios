@@ -17,10 +17,10 @@ import {
   User,
   Briefcase,
 } from 'lucide-react';
-import { API_URL } from '../config/api';
+import { messageOf } from '../config/api';
+import { managerDashboard, taskStep } from '../lib/lifecycleApi';
 import './ManagerDashboard.css';
 import { formatDateOnly, isPastDateOnly, daysUntilDateOnly } from '../utils/dateOnly';
-import { errorText } from '../lib/errorText';
 
 // Types
 interface TeamOnboarding {
@@ -87,22 +87,10 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
 
   const fetchDashboard = useCallback(async () => {
     try {
-      const response = await fetch(`${API_URL}/api/v1/lifecycle/dashboard/manager`, {
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch dashboard data');
-      }
-
-      const result = await response.json();
-      if (result.success) {
-        setData(result.data);
-      } else {
-        throw new Error(errorText(result.error, 'Failed to load dashboard'));
-      }
-    } catch (err: any) {
-      setError(err.message);
+      setData(await managerDashboard<ManagerDashboardData>());
+      setError(null);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to load dashboard'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -123,16 +111,8 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
 
   const handleCompleteTask = async (taskId: string) => {
     try {
-      const response = await fetch(`${API_URL}/api/v1/lifecycle/tasks/${taskId}/complete`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: '' }),
-      });
-
-      if (response.ok) {
-        fetchDashboard();
-      }
+      await taskStep(taskId, 'complete', { notes: '' });
+      fetchDashboard();
     } catch (err) {
       console.error('Failed to complete task:', err);
     }

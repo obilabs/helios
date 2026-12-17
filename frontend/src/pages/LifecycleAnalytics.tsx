@@ -23,7 +23,7 @@ import {
   Target,
   Activity,
 } from 'lucide-react';
-import { API_URL } from '../config/api';
+import { dashboardMetrics } from '../lib/lifecycleApi';
 import './LifecycleAnalytics.css';
 
 // Types
@@ -90,24 +90,18 @@ export default function LifecycleAnalytics({ onNavigate: _onNavigate }: Lifecycl
   const fetchAnalytics = useCallback(async () => {
     try {
       // Fetch dashboard metrics
-      const metricsResponse = await fetch(`${API_URL}/api/v1/lifecycle/dashboard/metrics`, {
-        credentials: 'include',
-      });
-
-      if (metricsResponse.ok) {
-        const metricsResult = await metricsResponse.json();
-        if (metricsResult.success) {
-          setMetrics({
-            avgOnboardingDays: metricsResult.data.avgOnboardingDays || 14,
-            avgOnboardingDaysTrend: -2,
-            taskCompletionRate: 85,
-            taskCompletionRateTrend: 5,
-            onTimeCompletionRate: 78,
-            onTimeCompletionRateTrend: 3,
-            totalOnboardingsThisMonth: metricsResult.data.completedThisMonth || 0,
-            totalOnboardingsLastMonth: Math.round((metricsResult.data.completedThisMonth || 0) * 0.9),
-          });
-        }
+      const figures = await dashboardMetrics<{ avgOnboardingDays: number | null; completedThisMonth: number }>().catch(() => null);
+      if (figures) {
+        setMetrics({
+          avgOnboardingDays: figures.avgOnboardingDays || 14,
+          avgOnboardingDaysTrend: -2,
+          taskCompletionRate: 85,
+          taskCompletionRateTrend: 5,
+          onTimeCompletionRate: 78,
+          onTimeCompletionRateTrend: 3,
+          totalOnboardingsThisMonth: figures.completedThisMonth || 0,
+          totalOnboardingsLastMonth: Math.round((figures.completedThisMonth || 0) * 0.9),
+        });
       }
 
       // Mock department stats (would come from analytics API)

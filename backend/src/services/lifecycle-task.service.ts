@@ -9,6 +9,7 @@ import { db } from '../database/connection.js';
 import { isAdminRole } from '../utils/roles.js';
 import { logger } from '../utils/logger.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
+import { LifecycleStepStateError } from '../lib/lifecycle-step-error.js';
 
 // Types
 export type AssigneeType = 'user' | 'manager' | 'hr' | 'it' | 'system';
@@ -252,7 +253,7 @@ class LifecycleTaskService {
       LEFT JOIN person_directory completer ON t.completed_by = completer.id
       LEFT JOIN user_requests r ON t.request_id = r.id
       WHERE ${whereClause}
-      ORDER BY t.due_date ASC NULLS LAST, t.sequence_order ASC
+      ORDER BY t.due_date ASC NULLS LAST, t.sequence_order ASC, t.id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `;
     values.push(limit, offset);
@@ -320,7 +321,7 @@ class LifecycleTaskService {
       FROM lifecycle_tasks t
       LEFT JOIN user_requests r ON t.request_id = r.id
       WHERE t.organization_id = $1 AND (${assigneeCondition})${statusCondition}
-      ORDER BY t.due_date ASC NULLS LAST, t.sequence_order ASC
+      ORDER BY t.due_date ASC NULLS LAST, t.sequence_order ASC, t.id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
       values
     );
@@ -339,13 +340,13 @@ class LifecycleTaskService {
   ): Promise<LifecycleTask | null> {
     const existing = await this.getTask(taskId, organizationId);
     if (!existing) {
-      throw new Error('Task not found');
+      throw new LifecycleStepStateError('task_not_found', 'Task not found');
     }
     if (existing.status === 'completed') {
-      throw new Error('Task is already completed');
+      throw new LifecycleStepStateError('invalid_state', 'Task is already completed', existing.status);
     }
     if (existing.status === 'blocked') {
-      throw new Error('Task is blocked by dependencies');
+      throw new LifecycleStepStateError('invalid_state', 'Task is blocked by dependencies', existing.status);
     }
 
     const result = await db.query(
@@ -397,10 +398,10 @@ class LifecycleTaskService {
   ): Promise<LifecycleTask | null> {
     const existing = await this.getTask(taskId, organizationId);
     if (!existing) {
-      throw new Error('Task not found');
+      throw new LifecycleStepStateError('task_not_found', 'Task not found');
     }
     if (['completed', 'skipped'].includes(existing.status)) {
-      throw new Error(`Cannot skip task with status: ${existing.status}`);
+      throw new LifecycleStepStateError('invalid_state', `Cannot skip task with status: ${existing.status}`, existing.status);
     }
 
     const result = await db.query(

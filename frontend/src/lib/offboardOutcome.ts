@@ -1,5 +1,8 @@
 /**
  * Reading the answer of POST /api/v1/lifecycle/offboard (pure, side-effect free).
+ * It takes `data`, as lib/lifecycleApi's runOffboarding returns it:
+ * `{ succeeded, stepsCompleted, stepsFailed, stepsSkipped, errors }`, or the
+ * scheduled action for a scheduled offboarding.
  *
  * The route answers 200 for a clean run and 207 for anything else, and 207 is
  * still "ok" to fetch. "Anything else" covers two different things:
@@ -40,25 +43,22 @@ const strings = (v: unknown): string[] =>
 /** The step name the server reports when it stops before the first step. */
 const PRE_RUN_STEP = 'validate_config';
 
-export function readOffboardAnswer(body: unknown): OffboardOutcome {
-  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const data = (b.data && typeof b.data === 'object' ? b.data : {}) as Record<string, unknown>;
+export function readOffboardAnswer(answer: unknown): OffboardOutcome {
+  const data = (answer && typeof answer === 'object' ? answer : {}) as Record<string, unknown>;
   const run: OffboardRun = {
     completed: strings(data.stepsCompleted),
     failed: strings(data.stepsFailed),
     skipped: strings(data.stepsSkipped),
-    errors: strings(b.errors),
+    errors: strings(data.errors),
   };
-  const said = b.success === false;
+  const said = data.succeeded === false;
   const nothingRan = run.completed.length === 0 && run.failed.every((s) => s === PRE_RUN_STEP);
   const refused = said && nothingRan;
   const reasons = run.errors.length > 0
     ? run.errors
-    : typeof b.error === 'string' && b.error.trim() !== ''
-      ? [b.error]
-      : refused
-        ? ['The server did not start this offboarding and gave no reason. Nothing was changed.']
-        : [];
+    : refused
+      ? ['The server did not start this offboarding and gave no reason. Nothing was changed.']
+      : [];
   return {
     refused,
     clean: !said && run.failed.length === 0,

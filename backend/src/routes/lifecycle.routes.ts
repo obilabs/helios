@@ -16,6 +16,7 @@ import { scheduledActionService } from '../services/scheduled-action.service.js'
 import { lifecycleLogService } from '../services/lifecycle-log.service.js';
 import { lifecycleRequestService, RequestStatus, RequestType } from '../services/lifecycle-request.service.js';
 import { LifecycleRequestStateError } from '../lib/lifecycle-request-error.js';
+import { LifecycleStepStateError } from '../lib/lifecycle-step-error.js';
 import { lifecycleTaskService, TaskStatus, AssigneeType } from '../services/lifecycle-task.service.js';
 import { timelineGeneratorService } from '../services/timeline-generator.service.js';
 import { authenticateToken } from '../middleware/auth.js';
@@ -41,9 +42,8 @@ import {
   unauthorized,
 } from '../lib/api-reply.js';
 
-// Templates, template previews and requests answer core's reply shapes
-// (lib/api-reply.ts). Runs, scheduled actions, tasks, logs and the dashboards
-// still answer `{ success, ... }` until they move.
+// Every lifecycle route answers core's reply shapes (lib/api-reply.ts):
+// `{ data }`, `{ data, next_cursor }` and `{ error: { code, message } }`.
 
 /** The session names no organization: 401, as before. */
 function noOrganization(res: Response): Response {
@@ -71,6 +71,65 @@ function requestStepFailure(res: Response, error: any, logLine: string, message:
     return fail(res, 400, error.code, error.message, error.status ? { status: error.status } : undefined);
   }
   return fail(res, 400, 'request_step_failed', message);
+}
+
+/**
+ * A step on a scheduled action or a task that failed. The status is the one
+ * the route always answered (400, or 500 for changing a scheduled action);
+ * a missing thing or a wrong state says so in its code and message, anything
+ * else gets a fixed message and the caught text goes to the log only.
+ */
+function stepFailure(res: Response, error: any, logLine: string, message: string, status = 400): Response {
+  logger.error(logLine, { error: error?.message });
+  if (error instanceof LifecycleStepStateError) {
+    return fail(res, status, error.code, error.message, error.status ? { status: error.status } : undefined);
+  }
+  return status >= 500 ? serverError(res, message) : fail(res, status, 'step_failed', message);
+}
+
+/**
+ * The answer of a run (onboard, offboard): `cleanStatus` when every step
+ * went, 207 when any did not or the run was refused before its first step.
+ * `succeeded`, the steps and the reasons (`errors`) are all in `data`.
+ */
+function runReply(
+  res: Response,
+  cleanStatus: 200 | 201,
+  result: { success: boolean; stepsCompleted: string[]; stepsFailed: string[]; stepsSkipped: string[]; errors: string[] },
+  extra: Record<string, unknown> = {},
+): Response {
+  return ok(res, {
+    succeeded: result.success,
+    ...extra,
+    stepsCompleted: result.stepsCompleted,
+    stepsFailed: result.stepsFailed,
+    stepsSkipped: result.stepsSkipped,
+    errors: result.errors ?? [],
+  }, result.success ? cleanStatus : 207);
+}
+
+const REQUEST_STATUSES: readonly string[] = ['pending', 'approved', 'rejected', 'in_progress', 'completed', 'cancelled'];
+const TASK_STATUSES: readonly string[] = ['pending', 'in_progress', 'completed', 'skipped', 'blocked'];
+
+/**
+ * The `status` filter: `status=a,b`, `status=a&status=b` or both, always a
+ * list (the services compare with `= ANY`). Undefined when none is given.
+ * A value that is not one of `allowed` answers 400 `invalid_status` and
+ * returns null, so the handler only has to return.
+ */
+function readStatuses(req: Request, res: Response, allowed: readonly string[]): string[] | undefined | null {
+  const value = req.query['status'];
+  const raw = Array.isArray(value) ? value : value === undefined ? [] : [value];
+  const parts = [...new Set(raw
+    .filter((v): v is string => typeof v === 'string')
+    .flatMap((v) => v.split(','))
+    .map((v) => v.trim())
+    .filter((v) => v !== ''))];
+  if (raw.some((v) => typeof v !== 'string') || parts.length > allowed.length || parts.some((v) => !allowed.includes(v))) {
+    fail(res, 400, 'invalid_status', `status must be one or more of: ${allowed.join(', ')}.`);
+    return null;
+  }
+  return parts.length === 0 ? undefined : parts;
 }
 
 /** Task counts and progress for one request: one calculation for every dashboard. */
@@ -478,9 +537,7 @@ router.delete('/offboarding-templates/:id', requirePermission('admin:full'), asy
 router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'passwords:write']), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const {
       templateId,
@@ -497,19 +554,13 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
 
     // Validate required fields
     if (!email || !firstName || !lastName) {
-      return res.status(400).json({
-        success: false,
-        error: 'Email, firstName, and lastName are required',
-      });
+      return badRequest(res, 'Email, firstName, and lastName are required.');
     }
 
     // If scheduledFor is provided, schedule the action
     if (scheduledFor) {
       if (Number.isNaN(new Date(scheduledFor).getTime())) {
-        return res.status(400).json({
-          success: false,
-          error: 'scheduledFor is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.',
-        });
+        return badRequest(res, 'scheduledFor is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.');
       }
       const action = await scheduledActionService.scheduleAction(
         organizationId,
@@ -526,11 +577,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
         req.user?.userId
       );
 
-      return res.status(201).json({
-        success: true,
-        data: action,
-        message: `Onboarding scheduled for ${scheduledFor}`,
-      });
+      return created(res, action);
     }
 
     // Execute immediately
@@ -578,23 +625,16 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
       );
     }
 
-    res.status(result.success ? 201 : 207).json({
-      success: result.success,
-      data: {
-        userId: result.userId,
-        googleUserId: result.googleUserId,
-        stepsCompleted: result.stepsCompleted,
-        stepsFailed: result.stepsFailed,
-        stepsSkipped: result.stepsSkipped,
-        // What happened to the welcome email, when one was asked for:
-        // { outcome: 'sent' | 'failed' | 'skipped', message }.
-        welcomeEmail: result.welcomeEmail,
-      },
-      errors: result.errors.length > 0 ? result.errors : undefined,
+    return runReply(res, 201, result, {
+      userId: result.userId,
+      googleUserId: result.googleUserId,
+      // What happened to the welcome email, when one was asked for:
+      // { outcome: 'sent' | 'queued' | 'failed' | 'skipped', message }.
+      welcomeEmail: result.welcomeEmail,
     });
   } catch (error: any) {
     logger.error('Error onboarding user', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The onboarding could not be run.');
   }
 });
 
@@ -638,9 +678,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
 router.post('/offboard', requirePermission('people:offboard'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const {
       userId,
@@ -667,10 +705,7 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
       people.add(String(d.personId));
     }
     if (people.size > 1) {
-      return res.status(400).json({
-        success: false, code: 'target_mismatch',
-        error: 'userId and config.userEmail name different people. Send one of them.',
-      });
+      return fail(res, 400, 'target_mismatch', 'userId and config.userEmail name different people. Send one of them.');
     }
 
     // Raw-config path (developer console `gw offboard`): a config assembled from
@@ -678,14 +713,9 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
     // path. Suspend stays the default and deletion stays opt-in + guarded inside
     // executeOffboardingFromConfig / executeOffboarding. Org-policy defaults are
     // resolved and merged there (per-offboard override wins).
-    if (config && typeof config === 'object' && !Array.isArray(config)) {
+    if (configObject) {
       const userEmail = config.userEmail || config.email;
-      if (!userEmail) {
-        return res.status(400).json({
-          success: false,
-          error: 'config.userEmail is required',
-        });
-      }
+      if (!userEmail) return badRequest(res, 'config.userEmail is required.');
 
       enrichAuditLog(req, { targetIdentifier: userEmail });
       const result = await userOffboardingService.executeOffboardingFromConfig(
@@ -697,24 +727,11 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
         }
       );
 
-      return res.status(result.success ? 200 : 207).json({
-        success: result.success,
-        data: {
-          stepsCompleted: result.stepsCompleted,
-          stepsFailed: result.stepsFailed,
-          stepsSkipped: result.stepsSkipped,
-        },
-        errors: result.errors.length > 0 ? result.errors : undefined,
-      });
+      return runReply(res, 200, result);
     }
 
     // Validate required fields
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'User ID is required',
-      });
-    }
+    if (!userId) return badRequest(res, 'User ID is required.');
 
     // The audit row names the person by address: the URL carries no id and
     // the request body only a user id, which nobody searches for.
@@ -724,10 +741,7 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
     // If scheduledFor is provided, schedule the action
     if (scheduledFor) {
       if (Number.isNaN(new Date(scheduledFor).getTime())) {
-        return res.status(400).json({
-          success: false,
-          error: 'scheduledFor is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.',
-        });
+        return badRequest(res, 'scheduledFor is not a valid date. Use an ISO date such as 2026-12-01T09:00:00Z.');
       }
       const action = await scheduledActionService.scheduleAction(
         organizationId,
@@ -741,46 +755,27 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
         req.user?.userId
       );
 
-      return res.status(201).json({
-        success: true,
-        data: action,
-        message: `Offboarding scheduled for ${scheduledFor}`,
-      });
+      return created(res, action);
     }
 
     // Execute immediately
-    let result;
-    if (templateId) {
-      result = await userOffboardingService.executeFromTemplate(
-        organizationId,
-        templateId,
-        userId,
-        {
-          triggeredBy: 'user',
-          triggeredByUserId: req.user?.userId,
-          lastDay: lastDay ? new Date(lastDay) : undefined,
-          configOverrides,
-        }
-      );
-    } else {
-      return res.status(400).json({
-        success: false,
-        error: 'Template ID is required for offboarding',
-      });
-    }
+    if (!templateId) return badRequest(res, 'Template ID is required for offboarding.');
+    const result = await userOffboardingService.executeFromTemplate(
+      organizationId,
+      templateId,
+      userId,
+      {
+        triggeredBy: 'user',
+        triggeredByUserId: req.user?.userId,
+        lastDay: lastDay ? new Date(lastDay) : undefined,
+        configOverrides,
+      }
+    );
 
-    res.status(result.success ? 200 : 207).json({
-      success: result.success,
-      data: {
-        stepsCompleted: result.stepsCompleted,
-        stepsFailed: result.stepsFailed,
-        stepsSkipped: result.stepsSkipped,
-      },
-      errors: result.errors.length > 0 ? result.errors : undefined,
-    });
+    return runReply(res, 200, result);
   } catch (error: any) {
     logger.error('Error offboarding user', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The offboarding could not be run.');
   }
 });
 
@@ -816,11 +811,11 @@ router.post('/offboard', requirePermission('people:offboard'), async (req: Reque
 router.get('/scheduled-actions', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
-    const { status, actionType, userId, fromDate, toDate, limit, offset } = req.query;
+    const { status, actionType, userId, fromDate, toDate } = req.query;
 
     const result = await scheduledActionService.getActions(organizationId, {
       status: status as any,
@@ -828,14 +823,14 @@ router.get('/scheduled-actions', requirePermission('lifecycle:read'), async (req
       userId: userId as string,
       fromDate: fromDate ? new Date(fromDate as string) : undefined,
       toDate: toDate ? new Date(toDate as string) : undefined,
-      limit: limit ? parseInt(limit as string, 10) : undefined,
-      offset: offset ? parseInt(offset as string, 10) : undefined,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
-    res.json({ success: true, data: result.actions, total: result.total });
+    return listReply(res, result.actions, q);
   } catch (error: any) {
     logger.error('Error listing scheduled actions', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The scheduled actions could not be read.');
   }
 });
 
@@ -854,16 +849,15 @@ router.get('/scheduled-actions', requirePermission('lifecycle:read'), async (req
 router.get('/scheduled-actions/pending-approval', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const actions = await scheduledActionService.getActionsPendingApproval(organizationId);
-
-    res.json({ success: true, data: actions });
+    return pageOf(res, actions, q);
   } catch (error: any) {
     logger.error('Error getting actions pending approval', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The actions waiting for approval could not be read.');
   }
 });
 
@@ -889,16 +883,14 @@ router.get('/scheduled-actions/pending-approval', requirePermission('lifecycle:r
  */
 router.get('/scheduled-actions/:id', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
-    const action = await scheduledActionService.getAction(req.params.id, req.user?.organizationId);
-
-    if (!action) {
-      return res.status(404).json({ success: false, error: 'Action not found' });
-    }
-
-    res.json({ success: true, data: action });
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
+    const action = await scheduledActionService.getAction(req.params.id, organizationId);
+    if (!action) return notFound(res, 'Action not found.');
+    return ok(res, action);
   } catch (error: any) {
     logger.error('Error getting scheduled action', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The scheduled action could not be read.');
   }
 });
 
@@ -924,16 +916,15 @@ router.get('/scheduled-actions/:id', requirePermission('lifecycle:read'), async 
  */
 router.put('/scheduled-actions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
-    const action = await scheduledActionService.updateAction(req.params.id, req.body, req.user?.organizationId);
-
-    if (!action) {
-      return res.status(404).json({ success: false, error: 'Action not found' });
-    }
-
-    res.json({ success: true, data: action });
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
+    const action = await scheduledActionService.updateAction(req.params.id, req.body, organizationId);
+    if (!action) return notFound(res, 'Action not found.');
+    return ok(res, action);
   } catch (error: any) {
-    logger.error('Error updating scheduled action', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    // A change to an action that is no longer pending was a 500 and stays one
+    // (statuses unchanged); its code and message now say why.
+    return stepFailure(res, error, 'Error updating scheduled action', 'The scheduled action could not be changed.', 500);
   }
 });
 
@@ -959,23 +950,20 @@ router.put('/scheduled-actions/:id', requirePermission('admin:full'), async (req
  */
 router.post('/scheduled-actions/:id/approve', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
     const { notes } = req.body;
 
     const action = await scheduledActionService.approveAction(
       req.params.id,
       req.user?.userId!,
       notes,
-      req.user?.organizationId
+      organizationId
     );
-
-    if (!action) {
-      return res.status(404).json({ success: false, error: 'Action not found' });
-    }
-
-    res.json({ success: true, data: action, message: 'Action approved' });
+    if (!action) return notFound(res, 'Action not found.');
+    return ok(res, action);
   } catch (error: any) {
-    logger.error('Error approving scheduled action', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return stepFailure(res, error, 'Error approving scheduled action', 'The scheduled action could not be approved.');
   }
 });
 
@@ -1014,27 +1002,21 @@ router.post('/scheduled-actions/:id/approve', requirePermission('admin:full'), a
  */
 router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
     const { reason } = req.body;
-
-    if (!reason) {
-      return res.status(400).json({ success: false, error: 'Rejection reason is required' });
-    }
+    if (!reason) return badRequest(res, 'Rejection reason is required.');
 
     const action = await scheduledActionService.rejectAction(
       req.params.id,
       req.user?.userId!,
       reason,
-      req.user?.organizationId
+      organizationId
     );
-
-    if (!action) {
-      return res.status(404).json({ success: false, error: 'Action not found' });
-    }
-
-    res.json({ success: true, data: action, message: 'Action rejected' });
+    if (!action) return notFound(res, 'Action not found.');
+    return ok(res, action);
   } catch (error: any) {
-    logger.error('Error rejecting scheduled action', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return stepFailure(res, error, 'Error rejecting scheduled action', 'The scheduled action could not be rejected.');
   }
 });
 
@@ -1060,23 +1042,20 @@ router.post('/scheduled-actions/:id/reject', requirePermission('admin:full'), as
  */
 router.delete('/scheduled-actions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
-    const { reason } = req.body;
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
+    const { reason } = req.body ?? {};
 
     const action = await scheduledActionService.cancelAction(
       req.params.id,
       req.user?.userId!,
       reason,
-      req.user?.organizationId
+      organizationId
     );
-
-    if (!action) {
-      return res.status(404).json({ success: false, error: 'Action not found' });
-    }
-
-    res.json({ success: true, data: action, message: 'Action cancelled' });
+    if (!action) return notFound(res, 'Action not found.');
+    return ok(res, action);
   } catch (error: any) {
-    logger.error('Error cancelling scheduled action', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return stepFailure(res, error, 'Error cancelling scheduled action', 'The scheduled action could not be cancelled.');
   }
 });
 
@@ -1112,39 +1091,39 @@ router.delete('/scheduled-actions/:id', requirePermission('admin:full'), async (
 router.get('/logs', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
-    const { userId, actionId, actionType, limit, offset } = req.query;
+    const { userId, actionId, actionType } = req.query;
 
     // If actionId provided, get logs for that action
     if (actionId) {
-      const logs = await lifecycleLogService.getLogsForAction(actionId as string);
-      return res.json({ success: true, data: logs });
+      const logs = await lifecycleLogService.getLogsForAction(actionId as string, organizationId);
+      return pageOf(res, logs, q);
     }
 
     // If userId provided, get logs for that user
     if (userId) {
       const result = await lifecycleLogService.getLogsForUser(organizationId, userId as string, {
         actionType: actionType as any,
-        limit: limit ? parseInt(limit as string, 10) : undefined,
-        offset: offset ? parseInt(offset as string, 10) : undefined,
+        limit: q.limit + 1,
+        offset: q.offset,
       });
-      return res.json({ success: true, data: result.logs, total: result.total });
+      return listReply(res, result.logs, q);
     }
 
     // Otherwise, return activity feed
     const result = await lifecycleLogService.getActivityFeed(organizationId, {
       actionType: actionType as any,
-      limit: limit ? parseInt(limit as string, 10) : undefined,
-      offset: offset ? parseInt(offset as string, 10) : undefined,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
-    res.json({ success: true, data: result.items, total: result.total });
+    return listReply(res, result.items, q);
   } catch (error: any) {
     logger.error('Error getting lifecycle logs', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The lifecycle log could not be read.');
   }
 });
 
@@ -1168,21 +1147,15 @@ router.get('/logs', requirePermission('lifecycle:read'), async (req: Request, re
 router.get('/logs/errors', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res, 10);
+    if (!q) return;
 
-    const { limit } = req.query;
-
-    const errors = await lifecycleLogService.getRecentErrors(
-      organizationId,
-      limit ? parseInt(limit as string, 10) : 10
-    );
-
-    res.json({ success: true, data: errors });
+    const errors = await lifecycleLogService.getRecentErrors(organizationId, q.limit + 1, q.offset);
+    return listReply(res, errors, q);
   } catch (error: any) {
     logger.error('Error getting lifecycle errors', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The lifecycle errors could not be read.');
   }
 });
 
@@ -1208,16 +1181,14 @@ router.get('/logs/errors', requirePermission('lifecycle:read'), async (req: Requ
  */
 router.get('/actions/:id/summary', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
-    const summary = await lifecycleLogService.getActionSummary(req.params.id);
-
-    if (!summary) {
-      return res.status(404).json({ success: false, error: 'Action not found' });
-    }
-
-    res.json({ success: true, data: summary });
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return noOrganization(res);
+    const summary = await lifecycleLogService.getActionSummary(req.params.id, organizationId);
+    if (!summary) return notFound(res, 'Action not found.');
+    return ok(res, summary);
   } catch (error: any) {
     logger.error('Error getting action summary', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The action summary could not be read.');
   }
 });
 
@@ -1256,11 +1227,14 @@ router.get('/requests', requirePermission('lifecycle:read'), async (req: Request
     if (!organizationId) return noOrganization(res);
     const q = readListQuery(req, res, 50);
     if (!q) return;
+    // The Active and Completed tabs send two statuses, `approved,in_progress`.
+    const statuses = readStatuses(req, res, REQUEST_STATUSES);
+    if (statuses === null) return;
 
-    const { status, request_type, search, requested_by, manager_id, from_date, to_date } = req.query;
+    const { request_type, search, requested_by, manager_id, from_date, to_date } = req.query;
 
     const result = await lifecycleRequestService.listRequests(organizationId, {
-      status: status as RequestStatus | RequestStatus[],
+      status: statuses as RequestStatus[] | undefined,
       request_type: request_type as RequestType,
       requested_by: requested_by as string,
       manager_id: manager_id as string,
@@ -1654,9 +1628,9 @@ router.delete('/requests/:id', requirePermission('admin:full'), async (req: Requ
 router.get('/tasks', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
     const {
       request_id,
@@ -1668,8 +1642,6 @@ router.get('/tasks', requirePermission('lifecycle:read'), async (req: Request, r
       overdue_only,
       due_before,
       due_after,
-      limit,
-      offset,
     } = req.query;
 
     const result = await lifecycleTaskService.listTasks(organizationId, {
@@ -1682,14 +1654,14 @@ router.get('/tasks', requirePermission('lifecycle:read'), async (req: Request, r
       overdue_only: overdue_only === 'true',
       due_before: due_before as string,
       due_after: due_after as string,
-      limit: limit ? parseInt(limit as string, 10) : undefined,
-      offset: offset ? parseInt(offset as string, 10) : undefined,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
-    res.json({ success: true, data: result.tasks, total: result.total });
+    return listReply(res, result.tasks, q);
   } catch (error: any) {
     logger.error('Error listing lifecycle tasks', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The tasks could not be read.');
   }
 });
 
@@ -1709,22 +1681,23 @@ router.get('/tasks/my', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    if (!organizationId || !userId) {
-      return res.status(401).json({ success: false, error: 'Authentication required' });
-    }
+    if (!organizationId || !userId) return unauthorized(res, 'Authentication required.');
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
-    const { status, limit, offset } = req.query;
+    const statuses = readStatuses(req, res, TASK_STATUSES);
+    if (statuses === null) return;
 
     const result = await lifecycleTaskService.getMyTasks(organizationId, userId, {
-      status: status ? (status as string).split(',') as TaskStatus[] : undefined,
-      limit: limit ? parseInt(limit as string, 10) : undefined,
-      offset: offset ? parseInt(offset as string, 10) : undefined,
+      status: statuses as TaskStatus[] | undefined,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
-    res.json({ success: true, data: result.tasks, total: result.total });
+    return listReply(res, result.tasks, q);
   } catch (error: any) {
     logger.error('Error getting my tasks', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'Your tasks could not be read.');
   }
 });
 
@@ -1743,9 +1716,7 @@ router.get('/tasks/my', async (req: Request, res: Response) => {
 router.get('/tasks/counts', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const { user_id } = req.query;
 
@@ -1754,10 +1725,10 @@ router.get('/tasks/counts', requirePermission('lifecycle:read'), async (req: Req
       user_id as string || req.user?.userId
     );
 
-    res.json({ success: true, data: counts });
+    return ok(res, counts);
   } catch (error: any) {
     logger.error('Error getting task counts', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The task counts could not be read.');
   }
 });
 
@@ -1776,16 +1747,15 @@ router.get('/tasks/counts', requirePermission('lifecycle:read'), async (req: Req
 router.get('/tasks/overdue', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const tasks = await lifecycleTaskService.getOverdueTasks(organizationId);
-
-    res.json({ success: true, data: tasks });
+    return pageOf(res, tasks, q);
   } catch (error: any) {
     logger.error('Error getting overdue tasks', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The overdue tasks could not be read.');
   }
 });
 
@@ -1817,13 +1787,13 @@ router.get('/tasks/overdue', requirePermission('lifecycle:read'), async (req: Re
 async function taskForCaller(req: Request, res: Response, permission: 'lifecycle:read' | 'lifecycle:write'): Promise<boolean> {
   const organizationId = req.user?.organizationId;
   if (!organizationId) {
-    res.status(401).json({ success: false, error: 'Organization ID required' });
+    noOrganization(res);
     return false;
   }
   if (sessionHolds(req.user, permission)) return true;
   const task = await lifecycleTaskService.getTask(req.params.id, organizationId);
   if (!task || task.assignee_id !== req.user?.userId) {
-    res.status(404).json({ success: false, error: 'Task not found' });
+    notFound(res, 'Task not found.');
     return false;
   }
   return true;
@@ -1832,21 +1802,14 @@ async function taskForCaller(req: Request, res: Response, permission: 'lifecycle
 router.get('/tasks/:id', async (req: Request, res: Response) => {
   try {
     if (!(await taskForCaller(req, res, 'lifecycle:read'))) return;
-    const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    const organizationId = req.user!.organizationId!;
 
     const task = await lifecycleTaskService.getTask(req.params.id, organizationId);
-
-    if (!task) {
-      return res.status(404).json({ success: false, error: 'Task not found' });
-    }
-
-    res.json({ success: true, data: task });
+    if (!task) return notFound(res, 'Task not found.');
+    return ok(res, task);
   } catch (error: any) {
     logger.error('Error getting lifecycle task', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The task could not be read.');
   }
 });
 
@@ -1883,12 +1846,9 @@ router.get('/tasks/:id', async (req: Request, res: Response) => {
 router.post('/tasks/:id/complete', async (req: Request, res: Response) => {
   try {
     if (!(await taskForCaller(req, res, 'lifecycle:write'))) return;
-    const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    const organizationId = req.user!.organizationId!;
 
-    const { notes } = req.body;
+    const { notes } = req.body ?? {};
 
     const task = await lifecycleTaskService.completeTask(
       req.params.id,
@@ -1896,15 +1856,10 @@ router.post('/tasks/:id/complete', async (req: Request, res: Response) => {
       req.user?.userId!,
       notes
     );
-
-    if (!task) {
-      return res.status(404).json({ success: false, error: 'Task not found' });
-    }
-
-    res.json({ success: true, data: task, message: 'Task completed' });
+    if (!task) return notFound(res, 'Task not found.');
+    return ok(res, task);
   } catch (error: any) {
-    logger.error('Error completing lifecycle task', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return stepFailure(res, error, 'Error completing lifecycle task', 'The task could not be completed.');
   }
 });
 
@@ -1941,12 +1896,9 @@ router.post('/tasks/:id/complete', async (req: Request, res: Response) => {
 router.post('/tasks/:id/skip', async (req: Request, res: Response) => {
   try {
     if (!(await taskForCaller(req, res, 'lifecycle:write'))) return;
-    const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    const organizationId = req.user!.organizationId!;
 
-    const { reason } = req.body;
+    const { reason } = req.body ?? {};
 
     const task = await lifecycleTaskService.skipTask(
       req.params.id,
@@ -1954,15 +1906,10 @@ router.post('/tasks/:id/skip', async (req: Request, res: Response) => {
       req.user?.userId!,
       reason
     );
-
-    if (!task) {
-      return res.status(404).json({ success: false, error: 'Task not found' });
-    }
-
-    res.json({ success: true, data: task, message: 'Task skipped' });
+    if (!task) return notFound(res, 'Task not found.');
+    return ok(res, task);
   } catch (error: any) {
-    logger.error('Error skipping lifecycle task', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return stepFailure(res, error, 'Error skipping lifecycle task', 'The task could not be skipped.');
   }
 });
 
@@ -1989,21 +1936,13 @@ router.post('/tasks/:id/skip', async (req: Request, res: Response) => {
 router.post('/tasks/:id/start', async (req: Request, res: Response) => {
   try {
     if (!(await taskForCaller(req, res, 'lifecycle:write'))) return;
-    const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    const organizationId = req.user!.organizationId!;
 
     const task = await lifecycleTaskService.startTask(req.params.id, organizationId);
-
-    if (!task) {
-      return res.status(404).json({ success: false, error: 'Task not found or not pending' });
-    }
-
-    res.json({ success: true, data: task, message: 'Task started' });
+    if (!task) return notFound(res, 'Task not found or not pending.');
+    return ok(res, task);
   } catch (error: any) {
-    logger.error('Error starting lifecycle task', { error: error.message });
-    res.status(400).json({ success: false, error: error.message });
+    return stepFailure(res, error, 'Error starting lifecycle task', 'The task could not be started.');
   }
 });
 
@@ -2027,9 +1966,7 @@ router.get('/dashboard/metrics', requirePermission('lifecycle:read'), async (req
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     // Get request counts
     const requestCounts = await lifecycleRequestService.getRequestCounts(organizationId);
@@ -2049,9 +1986,7 @@ router.get('/dashboard/metrics', requirePermission('lifecycle:read'), async (req
     // the screen to say nothing rather than invent a figure.
     const avgOnboardingDays: number | null = null;
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         pendingRequests: requestCounts.pending || 0,
         // An approved request is active: its tasks exist and its start date is
         // coming. Counting only in_progress showed 0 while Requests showed 2.
@@ -2060,11 +1995,10 @@ router.get('/dashboard/metrics', requirePermission('lifecycle:read'), async (req
         myTasksCount: taskCounts.pending + taskCounts.in_progress,
         completedThisMonth,
         avgOnboardingDays,
-      },
     });
   } catch (error: any) {
     logger.error('Error getting dashboard metrics', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The dashboard figures could not be read.');
   }
 });
 
@@ -2083,9 +2017,7 @@ router.get('/dashboard/metrics', requirePermission('lifecycle:read'), async (req
 router.get('/dashboard/active-onboardings', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     // Approved and in-progress requests (approved ones have tasks already)
     const { requests } = await lifecycleRequestService.listRequests(organizationId, {
@@ -2125,10 +2057,10 @@ router.get('/dashboard/active-onboardings', requirePermission('lifecycle:read'),
       })
     );
 
-    res.json({ success: true, data: { onboardings } });
+    return ok(res, { onboardings });
   } catch (error: any) {
     logger.error('Error getting active onboardings', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The active onboardings could not be read.');
   }
 });
 
@@ -2147,9 +2079,7 @@ router.get('/dashboard/active-onboardings', requirePermission('lifecycle:read'),
 router.get('/dashboard/attention', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const items: Array<{
       id: string;
@@ -2203,10 +2133,10 @@ router.get('/dashboard/attention', requirePermission('lifecycle:read'), async (r
       }
     }
 
-    res.json({ success: true, data: { items } });
+    return ok(res, { items });
   } catch (error: any) {
     logger.error('Error getting attention items', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The items needing attention could not be read.');
   }
 });
 
@@ -2226,9 +2156,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    if (!organizationId || !userId) {
-      return res.status(401).json({ success: false, error: 'Authentication required' });
-    }
+    if (!organizationId || !userId) return unauthorized(res, 'Authentication required.');
 
     // Get requests where current user is the manager
     const { requests: teamOnboardings, total: teamOnboardingsTotal } = await lifecycleRequestService.listRequests(organizationId, {
@@ -2271,9 +2199,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
       (t: any) => isBeforeToday(t.due_date) && t.status !== 'completed' && t.status !== 'skipped'
     );
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         teamOnboardings: {
           items: teamOnboardings.map((r: any) => ({
             id: r.id,
@@ -2315,11 +2241,10 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
           overdueTasksCount: overdueMyTasks.length,
           upcomingStartsCount: upcomingStarts.length,
         },
-      },
     });
   } catch (error: any) {
     logger.error('Error getting manager dashboard', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The manager dashboard could not be read.');
   }
 });
 
@@ -2339,19 +2264,18 @@ router.get('/dashboard/team-onboardings', async (req: Request, res: Response) =>
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    if (!organizationId || !userId) {
-      return res.status(401).json({ success: false, error: 'Authentication required' });
-    }
+    if (!organizationId || !userId) return unauthorized(res, 'Authentication required.');
 
-    const { limit, offset } = req.query;
+    const q = readListQuery(req, res, 20);
+    if (!q) return;
 
     // Get requests where current user is the manager
     const { requests } = await lifecycleRequestService.listRequests(organizationId, {
       manager_id: userId,
       status: ['approved', 'in_progress'] as RequestStatus[],
       request_type: 'onboard',
-      limit: limit ? parseInt(limit as string, 10) : 20,
-      offset: offset ? parseInt(offset as string, 10) : 0,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
     // Enrich with task data
@@ -2384,10 +2308,10 @@ router.get('/dashboard/team-onboardings', async (req: Request, res: Response) =>
       })
     );
 
-    res.json({ success: true, data: { onboardings } });
+    return listReply(res, onboardings, q);
   } catch (error: any) {
     logger.error('Error getting team onboardings', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The team onboardings could not be read.');
   }
 });
 
@@ -2407,9 +2331,7 @@ router.get('/dashboard', requirePermission('lifecycle:read'), async (req: Reques
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     // Get request counts
     const requestCounts = await lifecycleRequestService.getRequestCounts(organizationId);
@@ -2423,18 +2345,15 @@ router.get('/dashboard', requirePermission('lifecycle:read'), async (req: Reques
     // Get overdue tasks
     const overdueTasks = await lifecycleTaskService.getOverdueTasks(organizationId);
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         requests: requestCounts,
         activeOnboardings,
         tasks: taskCounts,
         overdueTasks: overdueTasks.slice(0, 5), // Top 5 overdue
-      },
     });
   } catch (error: any) {
     logger.error('Error getting lifecycle dashboard', { error: error.message });
-    res.status(500).json({ success: false, error: error.message });
+    return serverError(res, 'The lifecycle dashboard could not be read.');
   }
 });
 

@@ -1,15 +1,29 @@
 /**
- * Lifecycle templates and requests, on core's reply shapes: `{ data }`,
+ * Lifecycle templates, requests, runs, scheduled actions, logs, tasks and
+ * dashboards, on core's reply shapes: `{ data }`,
  * `{ data, next_cursor }` and `{ error: { code, message } }` (read by `api()`,
  * which throws ApiError on a refusal). The one place the screens call them.
  */
 import { api, apiAll, apiPage } from '../config/api';
 import {
+  LIFECYCLE_ACTIVE_ONBOARDINGS_PATH,
+  LIFECYCLE_ATTENTION_PATH,
+  LIFECYCLE_DASHBOARD_METRICS_PATH,
+  LIFECYCLE_DASHBOARD_PATH,
+  LIFECYCLE_LOGS_PATH,
+  LIFECYCLE_MANAGER_DASHBOARD_PATH,
+  LIFECYCLE_MY_TASKS_PATH,
+  LIFECYCLE_OFFBOARD_PATH,
+  LIFECYCLE_ONBOARD_PATH,
   LIFECYCLE_REQUEST_COUNTS_PATH,
   LIFECYCLE_REQUESTS_PATH,
+  LIFECYCLE_SCHEDULED_ACTIONS_PATH,
+  LIFECYCLE_TASKS_PATH,
   lifecycleRequestPath,
+  lifecycleTaskPath,
   offboardingTemplatesPath,
   onboardingTemplatesPath,
+  scheduledActionPath,
 } from '../config/apiPaths';
 
 export type TemplateKind = 'onboarding' | 'offboarding';
@@ -82,4 +96,98 @@ export function listAllRequests<T = any>(filter: Omit<RequestFilter, 'limit' | '
   const q = new URLSearchParams({ limit: String(PAGE) });
   for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== '') q.set(k, String(v));
   return apiAll<T>(`${LIFECYCLE_REQUESTS_PATH}?${q.toString()}`);
+}
+
+/** Query string of the set values, with the largest page. */
+function query(filter: Record<string, string | number | boolean | undefined>): string {
+  const q = new URLSearchParams({ limit: String(PAGE) });
+  for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== '') q.set(k, String(v));
+  return q.toString();
+}
+
+// ---------------------------------------------------------------------------
+// Runs. A run answers `{ data }` with what happened: 200/201 when every step
+// went, 207 when any did not or the server refused it before the first step
+// (`succeeded: false`, the reasons in `errors`). A scheduled run answers the
+// scheduled action instead.
+// ---------------------------------------------------------------------------
+
+export interface RunResult {
+  succeeded: boolean;
+  stepsCompleted: string[];
+  stepsFailed: string[];
+  stepsSkipped: string[];
+  errors: string[];
+  userId?: string;
+  googleUserId?: string;
+  welcomeEmail?: unknown;
+}
+
+export function runOnboarding<T = RunResult>(body: unknown): Promise<T> {
+  return api<T>(LIFECYCLE_ONBOARD_PATH, { method: 'POST', json: body });
+}
+
+export function runOffboarding<T = RunResult>(body: unknown): Promise<T> {
+  return api<T>(LIFECYCLE_OFFBOARD_PATH, { method: 'POST', json: body });
+}
+
+// Scheduled actions and their logs.
+
+export function listScheduledActions<T = any>(filter: { status?: string; actionType?: string } = {}): Promise<T[]> {
+  return apiAll<T>(`${LIFECYCLE_SCHEDULED_ACTIONS_PATH}?${query(filter)}`);
+}
+
+/** The steps logged for one action. */
+export function actionLogs<T = any>(actionId: string): Promise<T[]> {
+  return apiAll<T>(`${LIFECYCLE_LOGS_PATH}?${query({ actionId })}`);
+}
+
+export function approveScheduledAction<T = any>(id: string, notes?: string): Promise<T> {
+  return api<T>(scheduledActionPath(id, 'approve'), { method: 'POST', json: { notes } });
+}
+
+export function rejectScheduledAction<T = any>(id: string, reason: string): Promise<T> {
+  return api<T>(scheduledActionPath(id, 'reject'), { method: 'POST', json: { reason } });
+}
+
+export function cancelScheduledAction<T = any>(id: string, reason?: string): Promise<T> {
+  return api<T>(scheduledActionPath(id), { method: 'DELETE', json: { reason } });
+}
+
+// Tasks.
+
+/** Every task matching the filter (for example one request's), following the cursor. */
+export function listTasks<T = any>(filter: { request_id?: string; status?: string } = {}): Promise<T[]> {
+  return apiAll<T>(`${LIFECYCLE_TASKS_PATH}?${query(filter)}`);
+}
+
+/** The signed-in person's tasks; `status` is a comma list (default: pending and in progress). */
+export function myTasks<T = any>(status?: string): Promise<T[]> {
+  return apiAll<T>(`${LIFECYCLE_MY_TASKS_PATH}?${query({ status })}`);
+}
+
+export function taskStep<T = any>(id: string, step: 'complete' | 'skip' | 'start', body: Record<string, unknown> = {}): Promise<T> {
+  return api<T>(lifecycleTaskPath(id, step), { method: 'POST', json: body });
+}
+
+// Dashboards: each answers `{ data }` with its own object.
+
+export function lifecycleDashboard<T = any>(): Promise<T> {
+  return api<T>(LIFECYCLE_DASHBOARD_PATH);
+}
+
+export function dashboardMetrics<T = any>(): Promise<T> {
+  return api<T>(LIFECYCLE_DASHBOARD_METRICS_PATH);
+}
+
+export function activeOnboardings<T = any>(): Promise<{ onboardings: T[] }> {
+  return api<{ onboardings: T[] }>(LIFECYCLE_ACTIVE_ONBOARDINGS_PATH);
+}
+
+export function attentionItems<T = any>(): Promise<{ items: T[] }> {
+  return api<{ items: T[] }>(LIFECYCLE_ATTENTION_PATH);
+}
+
+export function managerDashboard<T = any>(): Promise<T> {
+  return api<T>(LIFECYCLE_MANAGER_DASHBOARD_PATH);
 }

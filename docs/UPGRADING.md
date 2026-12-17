@@ -143,6 +143,40 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The rest of the lifecycle API answers in the `@obilabs/core` shapes**:
+  `POST /api/v1/lifecycle/onboard` and `/offboard`, `/scheduled-actions`,
+  `/logs`, `/actions/{id}/summary`, `/tasks` and `/dashboard...`. Statuses and
+  who is refused do not change, except for list paging and the status filter
+  (below), and one refusal: a session with no organization is now refused 401
+  on `GET`, `PUT`, `DELETE /scheduled-actions/{id}`, its `/approve` and
+  `/reject`, and `GET /actions/{id}/summary`, like every other lifecycle
+  route. The logs and the summary of an action are read within the session's
+  organization only.
+  - A run answers `{ "data": { "succeeded", "stepsCompleted", "stepsFailed",
+    "stepsSkipped", "errors", ... } }`: 200 (offboard) or 201 (onboard) when
+    every step went, 207 when any did not or the run was refused before its
+    first step, as before. `success` and the top-level `errors` are gone; the
+    reasons are `data.errors`. A scheduled run answers the scheduled action
+    (201, no `message`). The audit log reads the new body, so a 207 is still
+    recorded as a failure or partial.
+  - Lists answer `{ "data": [...], "next_cursor" }` and take `limit` and
+    `cursor` instead of `offset`; `total` is gone. Defaults: scheduled
+    actions, logs and tasks 50, recent errors 10, team onboardings 20,
+    actions awaiting approval and overdue tasks 100. A `limit` outside 1 to
+    500, or not a number, is now 400 (it was accepted, or a 500).
+  - Steps on a scheduled action or task answer the item alone (no
+    `message`). One that is in the wrong state is `invalid_state` with
+    `details.status`, and a task removed meanwhile is `task_not_found`, both
+    with the statuses they had (400; changing a scheduled action that is no
+    longer pending stays 500).
+  - Dashboards answer `{ "data": {...} }` with the objects they had.
+  - A server error no longer echoes the database's text; it is logged.
+- **The lifecycle request list takes several statuses**, as a comma list
+  (`status=approved,in_progress`) or repeated. The Active and Completed tabs
+  of the Requests page sent a comma list, which matched no request. The
+  request list and `GET /lifecycle/tasks/my` refuse a status that is not one
+  of theirs with 400 `invalid_status` (it matched nothing, and on the request
+  list a comma list was one unknown value).
 - **The training records read (`GET /api/v1/training/v1/records`) treats a
   `limit` or `offset` that is not a whole number as absent** (limit 100, at
   most 500; offset 0). Such a value used to fail the read with 500
@@ -159,8 +193,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `/requests` and `/templates/{id}/preview-tasks`): `{ "data": ... }` for one
   item or a write, `{ "data": [...], "next_cursor" }` for a list, and
   `{ "error": { "code", "message", "details"? } }` for a refusal. Statuses
-  and who is refused do not change, with one exception: deleting a template
-  answers 204 with no body (it was 200 with a message).
+  and who is refused do not change, with two exceptions: deleting a template
+  answers 204 with no body (it was 200 with a message), and a requests `limit`
+  above 500 or not a number is 400 (it was accepted, or a 500).
   - Lists take `limit` (1 to 500; templates default to 100, requests to 50)
     and `cursor` (from `next_cursor`). The requests list no longer takes
     `offset` or answers `total`; `GET /lifecycle/requests/counts` has the
@@ -170,8 +205,6 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     or `invalid_state` (`details.status`); a bad template timeline is 400
     `invalid_timeline`.
   - A server error no longer echoes the database's text; it is logged.
-  - Runs, scheduled actions, tasks, logs and the lifecycle dashboards still
-    answer `{ success, data }` until they move.
 - **The MTP surface is matched case-insensitively**, as Express routes it: an
   API key refusal on `/api/v1/MTP/...` keeps the MTP body, and an MTP pairing
   key there is left to the MTP middleware. A pairing key on a path that only

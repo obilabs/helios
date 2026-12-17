@@ -106,7 +106,7 @@ run('The target rule through the routes (real database)', () => {
     it('userId and config.userEmail naming two different people is refused', async () => {
       const res = await request(await app('lifecycle.routes.js')).post('/r/offboard').set(as(ids.admin))
         .send({ userId: ids.member, config: { userEmail: email('second') } });
-      expect([res.status, res.body.code]).toEqual([400, 'target_mismatch']);
+      expect([res.status, res.body.error?.code]).toEqual([400, 'target_mismatch']);
       expect(await statusOf(ids.member)).toBe('active');
       expect(await statusOf(ids.second)).toBe('active');
     });

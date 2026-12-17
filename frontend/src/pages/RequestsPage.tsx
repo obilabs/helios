@@ -13,15 +13,16 @@ import {
   Trash2,
   PlayCircle,
 } from 'lucide-react';
-import { authFetchJson } from '../config/api';
 import {
   approveRequest,
   cancelRequest,
   createRequest,
   listAllRequests,
+  listTasks,
   listTemplates,
   rejectRequest,
   requestCounts,
+  taskStep,
 } from '../lib/lifecycleApi';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -767,12 +768,7 @@ const RequestDetailModal = ({
   useEffect(() => {
     const fetchTasks = async () => {
       try {
-        const response = await authFetchJson<{ success: boolean; data: any[] }>(
-          `/api/v1/lifecycle/tasks?request_id=${request.id}`
-        );
-        if (response.success) {
-          setTasks(response.data);
-        }
+        setTasks(await listTasks({ request_id: request.id }));
       } catch (error) {
         console.error('Error fetching tasks:', error);
       } finally {
@@ -784,13 +780,10 @@ const RequestDetailModal = ({
 
   const handleCompleteTask = async (taskId: string) => {
     try {
-      await authFetchJson(`/api/v1/lifecycle/tasks/${taskId}/complete`, { method: 'POST' });
+      await taskStep(taskId, 'complete');
       showToast('Task completed', 'success');
       // Refresh tasks
-      const response = await authFetchJson<{ success: boolean; data: any[] }>(
-        `/api/v1/lifecycle/tasks?request_id=${request.id}`
-      );
-      if (response.success) setTasks(response.data);
+      setTasks(await listTasks({ request_id: request.id }));
       onUpdate();
     } catch (error: any) {
       showToast(error.message || 'Failed to complete task', 'error');

@@ -25,9 +25,8 @@ import {
   Check,
 } from 'lucide-react';
 import './NewUserOnboarding.css';
-import { authFetch } from '../config/api';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
-import { listTemplates } from '../lib/lifecycleApi';
+import { listTemplates, runOnboarding } from '../lib/lifecycleApi';
 import { loadPeople } from '../lib/people';
 import { formatDateOnly } from '../utils/dateOnly';
 import {
@@ -36,7 +35,6 @@ import {
   welcomeEmailPlan,
   type WelcomeEmailOutcome,
 } from '../lib/welcomeEmailNotice';
-import { errorText } from '../lib/errorText';
 import { loadDepartments } from '../lib/directoryLists';
 import { listGroupNames } from '../lib/groupLists';
 
@@ -268,34 +266,24 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         scheduledFor: scheduledFor || undefined,
       };
 
-      const response = await authFetch('/api/v1/lifecycle/onboard', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(errorText(data.error, 'Failed to create user'));
-      }
+      // A refusal throws with the server's message. A run answers its steps;
+      // a scheduled onboarding answers the scheduled action.
+      const data = (await runOnboarding<Record<string, any>>(payload)) ?? {};
 
       // What happened to the welcome email, as the server reports it. Absent
       // for a scheduled onboarding (nothing has run yet).
-      setWelcomeEmail(readWelcomeEmailOutcome(data.data?.welcomeEmail));
+      setWelcomeEmail(readWelcomeEmailOutcome(data.welcomeEmail));
 
-      // The server answers 207 with success: false when some steps failed.
+      // The server answers 207 with succeeded: false when some steps failed.
       // That is still a 2xx, so it must be checked here or a partly failed
       // onboarding is shown as a success.
-      if (data.success === false) {
+      if (data.succeeded === false) {
         const list: string[] = Array.isArray(data.errors)
           ? data.errors
               .map((e: any) => (typeof e === 'string' ? e : e?.error || e?.message || e?.step))
               .filter(Boolean)
           : [];
-        if (data.data?.userId) {
+        if (data.userId) {
           // The person exists; show what did not finish on the result screen.
           setWarnings(list.length > 0 ? list : ['Some steps did not finish. Check the audit log.']);
           setSuccess(true);

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { HelpCircle, BookOpen, Trash2, X, PanelLeftOpen, PanelRightOpen, ExternalLink, Minimize2, Copy, Download, Check } from 'lucide-react';
 import { ConsoleHelpPanel } from '../components/ConsoleHelpPanel';
 import { authFetch } from '../config/api';
+import { runOffboarding } from '../lib/lifecycleApi';
 import * as google from '../lib/googleApiRequests';
 import { buildOffboardConfigPayload } from '../lib/offboardConfig';
 import './DeveloperConsole.css';
@@ -2797,12 +2798,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     addOutput('info', '');
 
     try {
-      const response = await apiRequest('POST', '/api/v1/lifecycle/offboard', { config });
-      const data = response?.data || {};
-      const completed: string[] = data.stepsCompleted || [];
-      const failed: string[] = data.stepsFailed || [];
-      const skipped: string[] = data.stepsSkipped || [];
-      const errors: string[] = response?.errors || [];
+      const data = await runOffboarding({ config });
+      const completed: string[] = data?.stepsCompleted || [];
+      const failed: string[] = data?.stepsFailed || [];
+      const skipped: string[] = data?.stepsSkipped || [];
+      const errors: string[] = data?.errors || [];
 
       addOutput('info', '='.repeat(60));
       if (completed.length > 0) {
@@ -2818,7 +2818,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('error', `   ${err}`);
       }
 
-      if (response?.success) {
+      if (data?.succeeded) {
         addOutput('success', `[OK]Offboarding complete for ${email} (audited).`);
       } else {
         addOutput('error', `[WARN]Offboarding finished with failures for ${email}. Review the audit log.`);

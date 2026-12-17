@@ -1,7 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../config/api';
 import {
+  actionLogs,
+  activeOnboardings,
   approveRequest,
+  approveScheduledAction,
+  attentionItems,
+  cancelScheduledAction,
+  dashboardMetrics,
+  lifecycleDashboard,
+  listScheduledActions,
+  listTasks,
+  managerDashboard,
+  myTasks,
+  rejectScheduledAction,
+  runOffboarding,
+  runOnboarding,
+  taskStep,
   cancelRequest,
   createRequest,
   deleteTemplate,
@@ -104,5 +119,77 @@ describe('lifecycle requests', () => {
     stub({ [`POST ${R}/r1/approve`]: { status: 400, body: { error: { code: 'invalid_state', message: 'Cannot approve request with status: approved', details: { status: 'approved' } } } } });
     const err = await approveRequest('r1').catch((e) => e);
     expect([err.code, err.message, err.details]).toEqual(['invalid_state', 'Cannot approve request with status: approved', { status: 'approved' }]);
+  });
+});
+
+const LC = '/api/v1/lifecycle';
+
+describe('lifecycle runs', () => {
+  it('a clean run and a partly failed run (207) both answer their data', async () => {
+    const run = { succeeded: false, stepsCompleted: ['suspend_account'], stepsFailed: ['transfer_drive'], stepsSkipped: [], errors: ['Drive transfer failed'] };
+    const calls = stub({
+      [`POST ${LC}/onboard`]: { status: 201, body: { data: { succeeded: true, userId: 'p1', stepsCompleted: ['create_account'], stepsFailed: [], stepsSkipped: [], errors: [] } } },
+      [`POST ${LC}/offboard`]: { status: 207, body: { data: run } },
+    });
+    expect((await runOnboarding({ email: 'a@b.c' })).userId).toBe('p1');
+    expect(await runOffboarding({ userId: 'u2', templateId: 't1' })).toEqual(run);
+    expect(calls.map((c) => c.body)).toEqual([{ email: 'a@b.c' }, { userId: 'u2', templateId: 't1' }]);
+  });
+
+  it('a target-rule refusal throws with its code', async () => {
+    stub({ [`POST ${LC}/offboard`]: { status: 403, body: { error: { code: 'owner_only', message: 'Only an owner can offboard an owner.' } } } });
+    const err = await runOffboarding({ userId: 'u2', templateId: 't1' }).catch((e) => e);
+    expect([err instanceof ApiError, err.status, err.code]).toEqual([true, 403, 'owner_only']);
+  });
+});
+
+describe('scheduled actions, tasks and dashboards', () => {
+  it('lists follow the cursor', async () => {
+    stub({
+      [`GET ${LC}/scheduled-actions?limit=500&status=pending`]: { body: { data: [{ id: 'a1' }], next_cursor: 'c2' } },
+      [`GET ${LC}/scheduled-actions?limit=500&status=pending&cursor=c2`]: { body: { data: [{ id: 'a2' }], next_cursor: null } },
+      [`GET ${LC}/logs?limit=500&actionId=a1`]: { body: { data: [{ id: 'l1' }], next_cursor: null } },
+      [`GET ${LC}/tasks?limit=500&request_id=r1`]: { body: { data: [{ id: 'k1' }], next_cursor: null } },
+      [`GET ${LC}/tasks/my?limit=500&status=pending%2Cin_progress`]: { body: { data: [{ id: 'k2' }], next_cursor: null } },
+    });
+    expect(await listScheduledActions({ status: 'pending' })).toEqual([{ id: 'a1' }, { id: 'a2' }]);
+    expect(await actionLogs('a1')).toEqual([{ id: 'l1' }]);
+    expect(await listTasks({ request_id: 'r1' })).toEqual([{ id: 'k1' }]);
+    expect(await myTasks('pending,in_progress')).toEqual([{ id: 'k2' }]);
+  });
+
+  it('steps send their body and answer the item', async () => {
+    const calls = stub({
+      [`POST ${LC}/scheduled-actions/a1/approve`]: { body: { data: { id: 'a1' } } },
+      [`POST ${LC}/scheduled-actions/a1/reject`]: { body: { data: { id: 'a1' } } },
+      [`DELETE ${LC}/scheduled-actions/a1`]: { body: { data: { id: 'a1', status: 'cancelled' } } },
+      [`POST ${LC}/tasks/k1/complete`]: { body: { data: { id: 'k1', status: 'completed' } } },
+    });
+    await approveScheduledAction('a1', 'ok');
+    await rejectScheduledAction('a1', 'No.');
+    expect(await cancelScheduledAction('a1', 'Moved')).toEqual({ id: 'a1', status: 'cancelled' });
+    expect(await taskStep('k1', 'complete', { notes: 'done' })).toEqual({ id: 'k1', status: 'completed' });
+    expect(calls.map((c) => c.body)).toEqual([{ notes: 'ok' }, { reason: 'No.' }, { reason: 'Moved' }, { notes: 'done' }]);
+  });
+
+  it('a task in the wrong state throws with the server\'s message', async () => {
+    stub({ [`POST ${LC}/tasks/k1/skip`]: { status: 400, body: { error: { code: 'invalid_state', message: 'Cannot skip task with status: completed', details: { status: 'completed' } } } } });
+    const err = await taskStep('k1', 'skip').catch((e) => e);
+    expect([err.code, err.message]).toEqual(['invalid_state', 'Cannot skip task with status: completed']);
+  });
+
+  it('dashboards answer their object', async () => {
+    stub({
+      [`GET ${LC}/dashboard`]: { body: { data: { tasks: { pending: 1 } } } },
+      [`GET ${LC}/dashboard/metrics`]: { body: { data: { pendingRequests: 2 } } },
+      [`GET ${LC}/dashboard/active-onboardings`]: { body: { data: { onboardings: [{ id: 'r1' }] } } },
+      [`GET ${LC}/dashboard/attention`]: { body: { data: { items: [] } } },
+      [`GET ${LC}/dashboard/manager`]: { body: { data: { metrics: { teamOnboardingsCount: 0 } } } },
+    });
+    expect(await lifecycleDashboard()).toEqual({ tasks: { pending: 1 } });
+    expect(await dashboardMetrics()).toEqual({ pendingRequests: 2 });
+    expect(await activeOnboardings()).toEqual({ onboardings: [{ id: 'r1' }] });
+    expect(await attentionItems()).toEqual({ items: [] });
+    expect(await managerDashboard()).toEqual({ metrics: { teamOnboardingsCount: 0 } });
   });
 });

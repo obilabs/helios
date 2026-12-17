@@ -30,14 +30,13 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { authFetch, messageOf } from '../config/api';
-import { listTemplates } from '../lib/lifecycleApi';
+import { listTemplates, runOffboarding } from '../lib/lifecycleApi';
 import { reassignReports } from '../lib/userActions';
 import { loadPeople } from '../lib/people';
 import './UserOffboarding.css';
 import { formatDateOnly } from '../utils/dateOnly';
 import { securityActionsLabel } from '../lib/offboardingSecurity';
 import { readOffboardAnswer, type OffboardRun } from '../lib/offboardOutcome';
-import { errorText } from '../lib/errorText';
 
 interface User {
   id: string;
@@ -438,18 +437,8 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         },
       };
 
-      const response = await authFetch('/api/v1/lifecycle/offboard', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(errorText(data.error, 'Failed to initiate offboarding'));
-      }
+      // A refusal (the target rule, a bad field) throws with the server's message.
+      const data = await runOffboarding<unknown>(payload);
 
       // The route answers 207 (still "ok" to fetch) when some steps failed.
       // On 2026-09-08 three steps failed and this screen said "Offboarding

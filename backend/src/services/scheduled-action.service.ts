@@ -12,6 +12,7 @@ import { suspendAccount, reinstateAccount } from '../lib/accounts.js';
 import { endSessions } from '../lib/session-gate.js';
 import { checkTarget } from '../lib/account-guard.js';
 import { lifecycleLogService } from './lifecycle-log.service.js';
+import { LifecycleStepStateError } from '../lib/lifecycle-step-error.js';
 import { userOnboardingService } from './user-onboarding.service.js';
 import { userOffboardingService } from './user-offboarding.service.js';
 import {
@@ -102,7 +103,7 @@ class ScheduledActionService {
     const dataQuery = `
       SELECT * FROM scheduled_user_actions
       WHERE ${whereClause}
-      ORDER BY scheduled_for ASC
+      ORDER BY scheduled_for ASC, id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `;
     values.push(limit, offset);
@@ -118,20 +119,14 @@ class ScheduledActionService {
   /**
    * Get a single scheduled action by ID.
    *
-   * Pass `organizationId` from every request-driven caller so an action from
-   * another organization resolves as not found. Only internal processors that
-   * already hold a trusted row may omit it.
+   * Always within one organization: an action from another organization
+   * resolves as not found.
    */
-  async getAction(id: string, organizationId?: string): Promise<ScheduledUserAction | null> {
-    const result = organizationId
-      ? await db.query(
-          'SELECT * FROM scheduled_user_actions WHERE id = $1 AND organization_id = $2',
-          [id, organizationId]
-        )
-      : await db.query(
-          'SELECT * FROM scheduled_user_actions WHERE id = $1',
-          [id]
-        );
+  async getAction(id: string, organizationId: string): Promise<ScheduledUserAction | null> {
+    const result = await db.query(
+      'SELECT * FROM scheduled_user_actions WHERE id = $1 AND organization_id = $2',
+      [id, organizationId]
+    );
 
     if (result.rows.length === 0) return null;
     return this.mapRowToAction(result.rows[0]);
@@ -308,14 +303,14 @@ class ScheduledActionService {
   async updateAction(
     id: string,
     dto: UpdateScheduledActionDTO,
-    organizationId?: string
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;
 
     // Can only update pending actions
     if (action.status !== 'pending') {
-      throw new Error('Can only update pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only update pending actions', action.status);
     }
 
     const updates: string[] = [];
@@ -379,22 +374,22 @@ class ScheduledActionService {
   async approveAction(
     id: string,
     approvedBy: string,
-    notes?: string,
-    organizationId?: string
+    notes: string | undefined,
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;
 
     if (action.status !== 'pending') {
-      throw new Error('Can only approve pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only approve pending actions', action.status);
     }
 
     if (!action.requiresApproval) {
-      throw new Error('This action does not require approval');
+      throw new LifecycleStepStateError('invalid_state', 'This action does not require approval', action.status);
     }
 
     if (action.approvedAt) {
-      throw new Error('Action has already been approved');
+      throw new LifecycleStepStateError('invalid_state', 'Action has already been approved', action.status);
     }
 
     const query = `
@@ -415,13 +410,13 @@ class ScheduledActionService {
     id: string,
     rejectedBy: string,
     reason: string,
-    organizationId?: string
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;
 
     if (action.status !== 'pending') {
-      throw new Error('Can only reject pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only reject pending actions', action.status);
     }
 
     const query = `
@@ -444,14 +439,14 @@ class ScheduledActionService {
   async cancelAction(
     id: string,
     cancelledBy: string,
-    reason?: string,
-    organizationId?: string
+    reason: string | undefined,
+    organizationId: string
   ): Promise<ScheduledUserAction | null> {
     const action = await this.getAction(id, organizationId);
     if (!action) return null;
 
     if (action.status !== 'pending') {
-      throw new Error('Can only cancel pending actions');
+      throw new LifecycleStepStateError('invalid_state', 'Can only cancel pending actions', action.status);
     }
 
     const query = `
