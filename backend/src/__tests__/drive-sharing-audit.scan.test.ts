@@ -124,7 +124,7 @@ const { driveSharingAuditService } = await import('../services/drive-sharing-aud
 function mockDatabase(users: Array<{ email: string; is_suspended: boolean }>) {
   mockQuery.mockImplementation(async (sql: string) => {
     if (sql.includes('service_account_key')) return { rows: [{ service_account_key: 'x' }] };
-    if (sql.includes('admin_email')) return { rows: [{ admin_email: ADMIN }] };
+    if (sql.includes('admin_email')) return { rows: [{ admin_email: ADMIN, domain: 'corp.test' }] };
     if (sql.includes('FROM organizations')) return { rows: [{ domain: 'corp.test' }] };
     if (sql.includes('gw_synced_users')) return { rows: users };
     return { rows: [] };
@@ -189,7 +189,7 @@ describe('external sharing scan', () => {
     mockQuery.mockImplementation(async (sql: string) => {
       if (sql.includes('service_account_key')) return { rows: [{ service_account_key: 'x' }] };
       if (sql.includes('FROM gw_credentials') && sql.includes('domain')) return { rows: [{ domain: 'corp.test', admin_email: ADMIN }] };
-      if (sql.includes('admin_email')) return { rows: [{ admin_email: ADMIN }] };
+      if (sql.includes('admin_email')) return { rows: [{ admin_email: ADMIN, domain: 'corp.test' }] };
       if (sql.includes('FROM organizations')) return { rows: [{ domain: 'old.test' }] };
       if (sql.includes('DISTINCT') && sql.includes('gw_synced_users')) return { rows: [{ domain: 'corp.test' }] };
       if (sql.includes('gw_synced_users')) return { rows: [{ email: ADMIN, is_suspended: false }, { email: 'staff@corp.test', is_suspended: false }] };

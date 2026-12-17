@@ -17,7 +17,6 @@
 import { JWT } from 'google-auth-library';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { googleWorkspaceService } from '../services/google-workspace.service.js';
 
 /**
  * Allowed impersonation domains per org, cached briefly.
@@ -67,6 +66,9 @@ export async function getAllowedImpersonationDomains(
   // verified with verified:false; only verified ones count.
   let liveOk = false;
   try {
+    // Loaded here, not at the top: the Google service builds its per-person
+    // clients with `userClient` below, so a top-level import would be a cycle.
+    const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
     const live = await googleWorkspaceService.listGoogleWorkspaceDomains(organizationId);
     if (live?.success && Array.isArray(live.domains)) {
       liveOk = true;
