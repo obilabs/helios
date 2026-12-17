@@ -464,37 +464,6 @@ router.delete('/fun-facts/:id', async (req: express.Request, res: express.Respon
   }
 });
 
-/**
- * PUT /api/v1/me/fun-facts/reorder - Reorder fun facts
- */
-router.put('/fun-facts/reorder', async (req: express.Request, res: express.Response) => {
-  try {
-    const userId = req.user?.userId;
-    const { order } = req.body; // Array of { id, displayOrder }
-
-    if (!userId) {
-      return refuseSignedOut(res);
-    }
-
-    if (!Array.isArray(order)) {
-      return fail(res, 400, 'invalid_order', 'Order must be an array');
-    }
-
-    // Update each fun fact's order
-    for (const item of order) {
-      await db.query(
-        `UPDATE user_fun_facts SET display_order = $1 WHERE id = $2 AND user_id = $3`,
-        [item.displayOrder, item.id, userId]
-      );
-    }
-
-    return ok(res, { reordered: true });
-  } catch (error: any) {
-    logger.error('Error reordering fun facts:', error);
-    return serverError(res, 'The order could not be saved.');
-  }
-});
-
 // =====================================================
 // INTERESTS ENDPOINTS
 // =====================================================
