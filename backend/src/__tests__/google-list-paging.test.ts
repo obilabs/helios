@@ -1,8 +1,8 @@
 /**
  * Google lists are read to the end (2026-12-15). Each read below used to take
  * the first page as the whole list: a user's groups past 200, buildings past
- * 100, rooms past 500 (with the type filter applied to that page only) and a
- * calendar's sharing entries past 100 were missing without a word. A page that
+ * 100 and rooms past 500 (with the type filter applied to that page only)
+ * were missing without a word. A page that
  * fails fails the read, with no partial list.
  *
  * Also: the connection tests no longer report a user count read from a sample
@@ -20,7 +20,6 @@ const fake = {
   groupsList: jest.fn() as ListFn,
   buildingsList: jest.fn() as ListFn,
   calendarsList: jest.fn() as ListFn,
-  aclList: jest.fn() as ListFn,
   usersList: jest.fn() as ListFn,
   domainsList: jest.fn() as ListFn,
 };
@@ -32,7 +31,6 @@ jest.unstable_mockModule('googleapis', () => ({
       domains: { list: fake.domainsList },
       resources: { buildings: { list: fake.buildingsList }, calendars: { list: fake.calendarsList } },
     })),
-    calendar: jest.fn(() => ({ acl: { list: fake.aclList } })),
   },
 }));
 jest.unstable_mockModule('google-auth-library', () => ({ JWT: jest.fn().mockImplementation(() => ({})) }));
@@ -108,22 +106,6 @@ describe('listCalendarResources', () => {
     const r = await googleWorkspaceService.listCalendarResources('org-1');
     expect(r.success).toBe(false);
     expect(r.resources).toBeUndefined();
-  });
-});
-
-describe('listCalendarAcl', () => {
-  it('reads every page', async () => {
-    twoPages(fake.aclList, 'items', [{ id: 'user:a@example.com', role: 'reader' }], [{ id: 'user:b@example.net', role: 'writer' }]);
-    const r = await googleWorkspaceService.listCalendarAcl('org-1', 'room@example.com');
-    expect(r.acl?.map((e) => e.id)).toEqual(['user:a@example.com', 'user:b@example.net']);
-    expect(fake.aclList.mock.calls[1][0]).toMatchObject({ calendarId: 'room@example.com', pageToken: 'page-2' });
-  });
-
-  it('a failed page fails the read', async () => {
-    secondPageFails(fake.aclList, 'items', [{ id: 'user:a@example.com' }]);
-    const r = await googleWorkspaceService.listCalendarAcl('org-1', 'room@example.com');
-    expect(r.success).toBe(false);
-    expect(r.acl).toBeUndefined();
   });
 });
 

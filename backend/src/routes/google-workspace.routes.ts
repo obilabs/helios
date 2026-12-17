@@ -17,6 +17,7 @@ import { serviceFailure, serviceReply } from '../lib/service-reply.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 import { upsertPlatformAccount } from '../lib/person-store.js';
 import { disconnectPlatform, GOOGLE_DISCONNECTED } from '../lib/directory-link.js';
+import { delegationSubject } from '../lib/google-delegation-subject.js';
 
 const router = Router();
 
@@ -107,7 +108,7 @@ router.param('organizationId', (req: Request, res: Response, next: NextFunction,
 /**
  * Replies are core's shapes (lib/api-reply.ts): `{ data }`; lists (users,
  * cached users, org units, groups, group members, buildings, calendar
- * resources, calendar sharing) `{ data: [...], next_cursor }` with `limit`
+ * resources) `{ data: [...], next_cursor }` with `limit`
  * (1 to 500, default 100) and `cursor`; errors `{ error: { code, message,
  * details? } }`. A Google service result keeps the status picked from its
  * error text (lib/service-reply.ts): 409 `not_configured`, 404 `not_found`,
@@ -332,6 +333,8 @@ router.post('/setup', requirePermission('admin:full'), [
  *                       type: object
  *       400:
  *         description: "A field is missing (`validation_failed`) or Google refused the request (`invalid_request`). `error.message` explains it for people."
+ *       403:
+ *         description: "`adminEmail` is not in one of this organization's verified Workspace domains (`impersonation_refused`); nothing is sent to Google"
  *       409:
  *         description: Google Workspace is not configured (`not_configured`)
  *       502:
@@ -344,23 +347,14 @@ router.post('/test-connection', requirePermission('admin:full'), [
 ], validateRequest, async (req: Request, res: Response) => {
   try {
     const { organizationId, domain } = req.body;
-    let { adminEmail } = req.body;
 
     logger.info('Testing Google Workspace DWD connection', { organizationId, domain });
 
-    // If adminEmail not provided, get it from the database
-    if (!adminEmail) {
-      const credResult = await db.query(
-        'SELECT admin_email FROM gw_credentials WHERE organization_id = $1',
-        [organizationId]
-      );
+    // The stored admin, or a named address inside this workspace's domains.
+    const who = await delegationSubject(organizationId, req.body.adminEmail);
+    if (who.refusal) return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
 
-      if (credResult.rows.length > 0) {
-        adminEmail = credResult.rows[0].admin_email;
-      }
-    }
-
-    const result = await googleWorkspaceService.testConnection(organizationId, domain, adminEmail);
+    const result = await googleWorkspaceService.testConnection(organizationId, domain, who.subject);
 
     serviceReply(res, result, 'The connection test failed.');
   } catch (error: any) {
@@ -399,26 +393,46 @@ router.post('/test-credentials', requirePermission('admin:full'), [
 });
 
 /**
- * GET /api/v1/google-workspace/users
- * Get Google Workspace users via Domain-Wide Delegation
+ * @openapi
+ * /api/v1/google-workspace/users:
+ *   get:
+ *     summary: List the users in Google Workspace
+ *     description: >-
+ *       Reads every user from Google Workspace as the admin saved with the
+ *       organization's service account. The organization is the session's;
+ *       `domain` and `adminEmail` are no longer read from the query.
+ *     tags: [Google Workspace]
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+ *       - in: query
+ *         name: cursor
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: "`{ data: [...], next_cursor }`"
+ *       400:
+ *         description: A bad `limit` or `cursor` (`invalid_request`)
+ *       409:
+ *         description: Google Workspace is not configured (`not_configured`)
  */
 router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
-    const { organizationId, domain, adminEmail } = req.query;
-
-    if (!organizationId || !domain) {
-      return fail(res, 400, 'fields_required', 'organizationId and domain are required');
-    }
+    const organizationId = req.user!.organizationId as string;
     const q = readListQuery(req, res);
     if (!q) return;
 
-    logger.info('Fetching Google Workspace users via DWD', { organizationId, domain });
+    const who = await delegationSubject(organizationId);
+    if (who.refusal) return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+
+    logger.info('Fetching Google Workspace users via DWD', { organizationId, domain: who.domain });
 
     // Every user, every page: one page was returned as if it were the list.
     const result = await googleWorkspaceService.getUsers(
-      organizationId as string,
-      domain as string,
-      adminEmail as string,
+      organizationId,
+      who.domain,
+      who.subject,
       500,
       { allPages: true }
     );
@@ -1397,51 +1411,6 @@ router.get('/resources/calendars/:organizationId', requirePermission('organizati
   } catch (error: any) {
     logger.error('Failed to list calendar resources', { error: error.message });
     serverError(res, 'Failed to list calendar resources');
-  }
-});
-
-/**
- * @openapi
- * /google-workspace/calendar/acl/{organizationId}/{calendarId}:
- *   get:
- *     summary: List calendar ACLs
- *     description: List access control entries for a calendar.
- *     tags: [Google Workspace]
- *     security:
- *       - SessionCookie: []
- *     parameters:
- *       - in: path
- *         name: organizationId
- *         required: true
- *         schema:
- *           type: string
- *           format: uuid
- *       - in: path
- *         name: calendarId
- *         required: true
- *         schema:
- *           type: string
- *         description: Calendar ID or 'primary'
- *     responses:
- *       200:
- *         description: List of ACL entries
- */
-router.get('/calendar/acl/:organizationId/:calendarId', requirePermission('organization:read'), async (req: Request, res: Response) => {
-  try {
-    const { organizationId, calendarId } = req.params;
-    const q = readListQuery(req, res);
-    if (!q) return;
-
-    const result = await googleWorkspaceService.listCalendarAcl(organizationId, calendarId);
-
-    if (!result.success) {
-      return fail(res, 400, 'google_refused', result.error || 'The calendar sharing could not be read.');
-    }
-
-    pageOf(res, result.acl || [], q);
-  } catch (error: any) {
-    logger.error('Failed to list calendar ACL', { error: error.message });
-    serverError(res, 'Failed to list calendar ACL');
   }
 });
 

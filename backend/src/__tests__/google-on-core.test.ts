@@ -22,7 +22,7 @@ const gws: Record<string, any> = {};
 for (const m of ['storeServiceAccountCredentials', 'getDomainWideDelegationInfo', 'testConnection', 'testConnectionWithCredentials',
   'getUsers', 'getOrgUnits', 'syncOrgUnits', 'getGroups', 'syncGroups', 'getGroupMembers', 'addGroupMember', 'removeGroupMember',
   'createGroup', 'recordCreatedGroup', 'updateGroup', 'markModuleEnabled', 'getSetupStatus', 'createUser', 'listBuildings',
-  'listCalendarResources', 'listCalendarAcl']) gws[m] = fn();
+  'listCalendarResources']) gws[m] = fn();
 const sched: Record<string, any> = {};
 for (const m of ['scheduleFromSettings', 'startTokenSync', 'manualSync', 'pullLoginActivity', 'getOrganizationStats', 'getCachedUsers']) sched[m] = fn();
 const scopeLoad = fn();
@@ -111,6 +111,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('service_account_key, admin_email, domain, is_valid')) return { rows: [{ service_account_key: 'k', admin_email: 'a@example.com', domain: 'example.com', is_valid: true }] };
   if (sql.includes('COUNT(*) as count FROM gw_synced_users')) return { rows: [{ count: '4' }] };
   if (sql.includes("slug = 'google_workspace'")) return { rows: [{ id: 'm-1' }] };
+  if (sql.includes('SELECT admin_email, domain FROM gw_credentials')) return { rows: [{ admin_email: 'a@example.com', domain: 'example.com' }] };
   if (sql.includes('SELECT domain, admin_email, is_valid FROM gw_credentials')) return { rows: [{ domain: 'example.com', admin_email: 'a@example.com', is_valid: true }] };
   if (sql.includes('FROM groups')) return { rows: [{ id: 'g-local', name: 'Team', email: 'team@example.com', is_system: false }] };
   if (sql.includes('FROM person_directory')) return { rows: [{ id: 'p-1' }] };
@@ -144,7 +145,6 @@ beforeEach(() => {
   gws.createUser.mockResolvedValue({ success: true, userId: 'gu9' });
   gws.listBuildings.mockResolvedValue({ success: true, buildings: [{ buildingId: 'b1' }] });
   gws.listCalendarResources.mockResolvedValue({ success: true, resources: [{ resourceId: 'r1' }] });
-  gws.listCalendarAcl.mockResolvedValue({ success: true, acl: [{ id: 'a1' }] });
   for (const m of ['scheduleFromSettings', 'startTokenSync']) sched[m].mockResolvedValue(undefined);
   sched.manualSync.mockResolvedValue({ success: true, message: 'Sync completed successfully', stats: { total_users: 3 } });
   sched.getOrganizationStats.mockResolvedValue({ google: { connected: true } });
@@ -193,7 +193,7 @@ const ROUTES: Array<[string, string, string, object?]> = [
   ['post', `${G}/setup`, 'admin:full', SETUP],
   ['post', `${G}/test-connection`, 'admin:full', { domain: 'example.com' }],
   ['post', `${G}/test-credentials`, 'admin:full', { serviceAccount: SA, domain: 'example.com', adminEmail: 'a@example.com' }],
-  ['get', `${G}/users?organizationId=org-1&domain=example.com`, 'people:read'],
+  ['get', `${G}/users`, 'people:read'],
   ['get', `${G}/delegation-info`, 'settings:read'],
   ['get', `${G}/permissions`, 'settings:read'],
   ['post', `${G}/permissions/check`, 'settings:write', {}],
@@ -216,7 +216,6 @@ const ROUTES: Array<[string, string, string, object?]> = [
   ['post', `${G}/users`, 'people:write', { email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee' }],
   ['get', `${G}/resources/buildings/org-1`, 'organization:read'],
   ['get', `${G}/resources/calendars/org-1`, 'organization:read'],
-  ['get', `${G}/calendar/acl/org-1/cal-1`, 'organization:read'],
   ['get', S, 'settings:read'],
   ['put', S, 'admin:full', { file: '{"web":{}}' }],
   ['delete', S, 'admin:full'],
@@ -251,6 +250,10 @@ const throws = (f: any) => (): void => { f.mockRejectedValue(new Error(DB_TEXT))
 const withCase = (name: string, status: number, code: string, setup: () => void, verb: string, path: string, body?: object, as = 'admin'): Case =>
   ({ name, status, code, call: () => { setup(); return send(verb, path, as, body); } });
 const none = (): void => undefined;
+/** No service account stored: the delegation subject cannot be read. */
+const noStoredSubject = (): void => {
+  query.mockImplementation(async (sql: string) => (sql.includes('SELECT admin_email, domain FROM gw_credentials') ? { rows: [] } : answer(sql)));
+};
 
 const OUTCOMES: Case[] = [
   // Session organization checks
@@ -269,9 +272,9 @@ const OUTCOMES: Case[] = [
   withCase('test connection: throws', 500, 'internal_error', throws(gws.testConnection), 'post', `${G}/test-connection`, { domain: 'example.com' }),
   withCase('test credentials: validation', 400, 'validation_failed', none, 'post', `${G}/test-credentials`, { domain: 'example.com' }),
   withCase('test credentials: invalid', 400, 'invalid_request', fails(gws.testConnectionWithCredentials, { success: false, error: 'invalid_grant' }), 'post', `${G}/test-credentials`, { serviceAccount: SA, domain: 'example.com', adminEmail: 'a@example.com' }),
-  withCase('users: params missing', 400, 'fields_required', none, 'get', `${G}/users`),
-  withCase('users: Google', 404, 'not_found', fails(gws.getUsers, { success: false, error: 'Domain not found' }), 'get', `${G}/users?organizationId=org-1&domain=example.com`),
-  withCase('users: throws', 500, 'internal_error', throws(gws.getUsers), 'get', `${G}/users?organizationId=org-1&domain=example.com`),
+  withCase('users: not configured', 409, 'not_configured', noStoredSubject, 'get', `${G}/users`),
+  withCase('users: Google', 404, 'not_found', fails(gws.getUsers, { success: false, error: 'Domain not found' }), 'get', `${G}/users`),
+  withCase('users: throws', 500, 'internal_error', throws(gws.getUsers), 'get', `${G}/users`),
   withCase('delegation info: throws', 500, 'internal_error', () => gws.getDomainWideDelegationInfo.mockImplementation(() => { throw new Error(DB_TEXT); }), 'get', `${G}/delegation-info`),
   withCase('permissions: throws', 500, 'internal_error', throws(scopeLoad), 'get', `${G}/permissions`),
   withCase('permissions check: not connected', 409, 'not_connected', fails(scopeCheck, null), 'post', `${G}/permissions/check`, {}),
@@ -312,8 +315,6 @@ const OUTCOMES: Case[] = [
   withCase('buildings: Google refuses', 400, 'google_refused', fails(gws.listBuildings, { success: false, error: 'Not Authorized' }), 'get', `${G}/resources/buildings/org-1`),
   withCase('buildings: throws', 500, 'internal_error', throws(gws.listBuildings), 'get', `${G}/resources/buildings/org-1`),
   withCase('calendars: Google refuses', 400, 'google_refused', fails(gws.listCalendarResources, { success: false, error: 'Not Authorized' }), 'get', `${G}/resources/calendars/org-1`),
-  withCase('calendar ACL: Google refuses', 400, 'google_refused', fails(gws.listCalendarAcl, { success: false, error: 'Not Found' }), 'get', `${G}/calendar/acl/org-1/cal-1`),
-  withCase('calendar ACL: throws', 500, 'internal_error', throws(gws.listCalendarAcl), 'get', `${G}/calendar/acl/org-1/cal-1`),
   // Sign in with Google
   withCase('sign-in settings: throws', 500, 'internal_error', throws(signInView), 'get', S),
   withCase('sign-in upload: no file', 400, 'file_required', none, 'put', S, {}),
@@ -358,7 +359,7 @@ const OUTCOMES: Case[] = [
  * the status table above, which is the same on main.
  */
 const PAGING: Case[] = [
-  withCase('users: bad limit', 400, 'invalid_request', none, 'get', `${G}/users?organizationId=org-1&domain=example.com&limit=0`),
+  withCase('users: bad limit', 400, 'invalid_request', none, 'get', `${G}/users?limit=0`),
   withCase('cached users: bad cursor', 400, 'invalid_request', none, 'get', `${G}/cached-users/org-1?cursor=nope`),
   withCase('relay rules: bad limit', 400, 'invalid_request', none, 'get', `${RL}/rules?limit=501`),
 ];
@@ -433,10 +434,10 @@ describe('Google routes: core reply shapes', () => {
   });
 
   it('live Google lists page in memory, by cursor', async () => {
-    const first = await send('get', `${G}/users?organizationId=org-1&domain=example.com&limit=2`, 'admin');
+    const first = await send('get', `${G}/users?limit=2`, 'admin');
     expect(first.body.data).toEqual([{ id: 'gu1' }, { id: 'gu2' }]);
     expect(first.body.next_cursor).toEqual(expect.any(String));
-    const second = await send('get', `${G}/users?organizationId=org-1&domain=example.com&limit=2&cursor=${first.body.next_cursor}`, 'admin');
+    const second = await send('get', `${G}/users?limit=2&cursor=${first.body.next_cursor}`, 'admin');
     expect(second.body).toEqual({ data: [{ id: 'gu3' }], next_cursor: null });
     for (const [path, rows] of [
       [`${G}/org-units/org-1`, [{ path: '/' }, { path: '/a' }]],
@@ -444,7 +445,6 @@ describe('Google routes: core reply shapes', () => {
       [`${G}/groups/g1/members?organizationId=org-1`, [{ email: 'pat@example.com' }]],
       [`${G}/resources/buildings/org-1`, [{ buildingId: 'b1' }]],
       [`${G}/resources/calendars/org-1`, [{ resourceId: 'r1' }]],
-      [`${G}/calendar/acl/org-1/cal-1`, [{ id: 'a1' }]],
     ] as const) {
       expect((await send('get', path, 'admin')).body).toEqual({ data: rows, next_cursor: null });
     }

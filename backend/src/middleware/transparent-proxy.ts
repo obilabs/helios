@@ -24,7 +24,7 @@ import { authenticateToken } from './auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { telemetryService } from '../services/telemetry.service.js';
 import { googleScopesForPath } from '../config/google-scopes.js';
-import { googleWorkspaceService } from '../services/google-workspace.service.js';
+import { inWorkspaceDomains } from '../lib/google-delegation-subject.js';
 // Record/replay seam for the two outbound Google calls below. In production
 // (and any test that does not opt in) this is a straight passthrough to axios —
 // no behavior change. Tests activate replay via useGoogleReplay(); setting
@@ -302,19 +302,11 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
     // as someone outside the tenant. A malformed target (no parseable domain) is
     // treated the same as a mismatch.
     if (impersonateSubject) {
-      const targetDomain = impersonateSubject.includes('@')
-        ? impersonateSubject.split('@').pop()!.toLowerCase()
-        : null;
       const orgId = req.user?.organizationId;
-      const allowedDomains = orgId
-        ? await getAllowedImpersonationDomains(orgId, googleCreds.domain || '')
-        : new Set<string>([(googleCreds.domain || '').toLowerCase()].filter(Boolean));
-
-      if (!targetDomain || allowedDomains.size === 0 || !allowedDomains.has(targetDomain)) {
+      if (!(await inWorkspaceDomains(orgId, googleCreds.domain || '', impersonateSubject))) {
         logger.warn('Cross-domain impersonation rejected', {
           organizationId: orgId,
           impersonateSubject,
-          allowedDomains: Array.from(allowedDomains),
         });
 
         await audit.done({
@@ -445,77 +437,6 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
 });
 
 // ===== HELPER FUNCTIONS =====
-
-
-/**
- * Allowed impersonation domains per org, cached briefly.
- *
- * The cross-domain guard must permit EVERY verified domain of the bound
- * workspace — not just the single primary stored in gw_credentials.domain — so
- * that a user on a SECONDARY/alias domain (e.g. a workspace whose primary is
- * foo.com but which also owns example.org) can be impersonated. It must still
- * REFUSE any address outside the tenant.
- *
- * The cache key includes the primary domain, so a rebind that changes the bound
- * workspace (new primary) uses a fresh key automatically — no stale allow-list
- * survives a rebind. On any live-lookup failure we fall back to the known-good
- * set (primary + Helios-tracked verified domains): fail-CLOSED, never fail-open.
- */
-const impersonationDomainCache = new Map<string, { domains: Set<string>; expires: number }>();
-const IMPERSONATION_DOMAIN_TTL_MS = 10 * 60 * 1000;
-
-async function getAllowedImpersonationDomains(
-  organizationId: string,
-  primaryDomain: string
-): Promise<Set<string>> {
-  const primary = (primaryDomain || '').toLowerCase();
-  const cacheKey = `${organizationId}::${primary}`;
-  const now = Date.now();
-  const cached = impersonationDomainCache.get(cacheKey);
-  if (cached && cached.expires > now) return cached.domains;
-
-  const domains = new Set<string>();
-  if (primary) domains.add(primary);
-
-  // 1) Domains Helios already tracks as verified (DB-only, fast).
-  try {
-    const r = await db.query(
-      `SELECT LOWER(domain) AS domain FROM organization_domains
-        WHERE organization_id = $1 AND verification_status = 'verified'`,
-      [organizationId]
-    );
-    for (const row of r.rows) if (row.domain) domains.add(row.domain);
-  } catch {
-    // organization_domains is optional/may be empty — ignore and rely on 2.
-  }
-
-  // 2) Authoritative live tenant domain list (covers secondary/alias domains
-  //    not yet mirrored into organization_domains). Every domain it returns is
-  //    inside this customer's tenant, so allowing them is correct + secure.
-  try {
-    const live = await googleWorkspaceService.listGoogleWorkspaceDomains(organizationId);
-    if (live?.success && Array.isArray(live.domains)) {
-      for (const d of live.domains as Array<{ domainName?: string; verified?: boolean }>) {
-        const name = (d?.domainName || '').toLowerCase();
-        // Google marks unverified domains verified:false — do not trust those.
-        if (name && d?.verified !== false) domains.add(name);
-      }
-    }
-  } catch (e) {
-    logger.warn('Impersonation-domain live lookup failed; using tracked domains only', {
-      organizationId,
-      error: (e as Error)?.message,
-    });
-  }
-
-  impersonationDomainCache.set(cacheKey, { domains, expires: now + IMPERSONATION_DOMAIN_TTL_MS });
-  return domains;
-}
-
-/** Test-only: clear the impersonation-domain allow-list cache between cases. */
-export function __resetImpersonationDomainCache(): void {
-  impersonationDomainCache.clear();
-}
 
 /**
  * Get Google Workspace credentials for organization

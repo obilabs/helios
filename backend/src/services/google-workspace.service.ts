@@ -4679,62 +4679,6 @@ export class GoogleWorkspaceService {
   }
 
   /**
-   * List calendar ACLs for a user's calendar
-   */
-  async listCalendarAcl(
-    organizationId: string,
-    calendarId: string
-  ): Promise<{
-    success: boolean;
-    acl?: any[];
-    error?: string;
-  }> {
-    try {
-      const credentials = await this.getCredentials(organizationId);
-      if (!credentials) {
-        return { success: false, error: 'No credentials found' };
-      }
-
-      const adminEmail = await this.getAdminEmail(organizationId);
-      if (!adminEmail) {
-        return { success: false, error: 'No admin email configured' };
-      }
-
-      // Create calendar client impersonating the user
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/calendar'],
-        subject: calendarId === 'primary' ? adminEmail : calendarId
-      });
-
-      const calendar = google.calendar({ version: 'v3', auth: jwtClient });
-
-      const entries = await readAllPages(async (pageToken) => {
-        const response = await calendar.acl.list({
-          calendarId: calendarId === 'primary' ? 'primary' : calendarId,
-          maxResults: 250,
-          pageToken
-        });
-        return { items: response.data.items, next: response.data.nextPageToken };
-      }, 'calendar sharing entries');
-
-      const acl = entries.map((entry: any) => ({
-        id: entry.id,
-        scope: entry.scope,
-        role: entry.role,
-        etag: entry.etag
-      }));
-
-      logger.info('Listed calendar ACL', { organizationId, calendarId, count: acl.length });
-      return { success: true, acl };
-    } catch (error: any) {
-      logger.error('Failed to list calendar ACL', { organizationId, calendarId, error: error.message });
-      return { success: false, error: error.message };
-    }
-  }
-
-  /**
    * Cancel/decline a user's FUTURE calendar events during offboarding.
    *
    * Impersonates the user (domain-wide delegation `subject = userEmail`) and pages

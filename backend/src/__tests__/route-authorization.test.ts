@@ -130,7 +130,6 @@ const ADMIN_ONLY_READS: string[] = [
   'google-workspace.routes.ts GET /groups/:groupId/members',
   'google-workspace.routes.ts GET /resources/buildings/:organizationId',
   'google-workspace.routes.ts GET /resources/calendars/:organizationId',
-  'google-workspace.routes.ts GET /calendar/acl/:organizationId/:calendarId',
   'organization.routes.ts GET /users/:userId/activity',
   'organization.routes.ts GET /users/:userId',
   'organization.routes.ts GET /users/:userId/groups',
