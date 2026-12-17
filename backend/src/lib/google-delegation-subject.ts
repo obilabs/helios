@@ -69,7 +69,7 @@ export async function getAllowedImpersonationDomains(
   } catch (e) {
     logger.warn('Impersonation-domain live lookup failed; using tracked domains only', {
       organizationId,
-      error: (e as Error)?.message,
+      errorType: (e as Error)?.name ?? 'unknown',
     });
   }
 
