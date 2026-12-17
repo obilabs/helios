@@ -85,14 +85,14 @@ export function LoginMapWidget() {
 
       if (mapResponse.ok) {
         const mapData = await mapResponse.json();
-        if (mapData.success) {
+        if (mapData?.data) {
           setData(mapData.data);
         }
       }
 
       if (statsResponse.ok) {
         const statsData = await statsResponse.json();
-        if (statsData.success) {
+        if (statsData?.data) {
           setStats(statsData.data);
         }
       }

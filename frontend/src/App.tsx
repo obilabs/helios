@@ -207,6 +207,7 @@ function AppContent() {
     let cancelled = false;
     authFetch('/api/v1/user/password-status')
       .then((r) => r.json())
+      // `{ data: { mustChangePassword } }`
       .then((d) => { if (!cancelled && d?.data?.mustChangePassword) setPasswordChangeRequired(true); })
       .catch(() => { /* the refused requests still open the form */ });
     return () => { cancelled = true; };

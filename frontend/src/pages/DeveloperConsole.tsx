@@ -1162,7 +1162,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const response = await authFetch(`/api/v1/initial-passwords/${encodeURIComponent(email)}`);
         if (response.ok) {
           const data = await response.json();
-          if (data.success && data.data) {
+          if (data?.data?.password) {
             entry = {
               password: data.data.password,
               createdAt: new Date(data.data.createdAt)
@@ -1502,7 +1502,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       const data = await apiRequest('GET', endpoint);
 
-      const logins = data.success ? loginEventsFromResponse(data) : null;
+      const logins = loginEventsFromResponse(data);
       if (logins) {
         addOutput('info', '');
         addOutput('info', 'Login Activity');
@@ -2439,7 +2439,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             const response = await authFetch(`/api/v1/initial-passwords/${encodeURIComponent(email)}`);
             if (response.ok) {
               const data = await response.json();
-              if (data.success && data.data) {
+              if (data?.data?.password) {
                 entry = {
                   password: data.data.password,
                   createdAt: new Date(data.data.createdAt)
@@ -5748,7 +5748,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             const response = await authFetch(`/api/v1/initial-passwords/${encodeURIComponent(email)}`);
             if (response.ok) {
               const data = await response.json();
-              if (data.success && data.data) {
+              if (data?.data?.password) {
                 entry = {
                   password: data.data.password,
                   createdAt: new Date(data.data.createdAt)

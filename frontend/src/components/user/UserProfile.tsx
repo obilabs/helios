@@ -65,7 +65,7 @@ const UserProfile: React.FC<UserProfileProps> = ({ userId: _userId }) => {
       const response = await authFetch('/api/v1/user/me');
 
       if (response.ok) {
-        const data = await response.json();
+        const { data } = await response.json();
         setUserData(data.user);
         setFormData({
           firstName: data.user.firstName,

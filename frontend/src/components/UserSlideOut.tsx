@@ -5,7 +5,7 @@ import { useTabPersistence } from '../hooks/useTabPersistence';
 import { ClipboardList, Users, BarChart3, Settings, Trash2, CheckCircle, AlertTriangle, FileText, PenTool, Link2, Lock, Mail, Forward, UserPlus, X, Loader2, ShieldCheck, AppWindow, Fingerprint, Info } from 'lucide-react';
 import { UserSignatureStatus } from './signatures';
 import { useToast } from '../contexts/ToastContext';
-import { ApiError, authFetch, messageOf } from '../config/api';
+import { api, ApiError, authFetch, messageOf } from '../config/api';
 import {
   assignGoogleLicense, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
   loadUserActivity, loadUserGroups, removeGoogleLicense as removeUserGoogleLicense, saveEmailSettings, sendPasswordReset,
@@ -602,23 +602,16 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setInitialPasswordLoading(true);
     setInitialPasswordError(null);
     try {
-      const response = await authFetch(`/api/v1/initial-passwords/${encodeURIComponent(user.email)}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          setInitialPassword({
-            password: data.data.password,
-            createdAt: data.data.createdAt
-          });
-        } else {
-          setInitialPasswordError('No initial password found');
-        }
-      } else {
-        const data = await response.json();
-        setInitialPasswordError(errorText(data.error, 'No initial password stored for this user'));
-      }
+      const data = await api<{ password: string; createdAt: string }>(
+        `/api/v1/initial-passwords/${encodeURIComponent(user.email)}`
+      );
+      setInitialPassword({ password: data.password, createdAt: data.createdAt });
     } catch (error: any) {
-      setInitialPasswordError('Failed to retrieve initial password');
+      setInitialPasswordError(
+        error instanceof ApiError && error.status < 500
+          ? messageOf(error, 'No initial password stored for this user')
+          : 'Failed to retrieve initial password'
+      );
     } finally {
       setInitialPasswordLoading(false);
     }

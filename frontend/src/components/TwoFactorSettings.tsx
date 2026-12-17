@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Eye, EyeOff, Fingerprint, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { authFetch } from '../config/api';
+import { api } from '../config/api';
 import {
   enable2FA,
   verify2FASetup,
@@ -68,10 +68,8 @@ export function TwoFactorSettings() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await authFetch('/api/v1/auth/two-factor/status');
-        const body = await res.json().catch(() => null);
-        if (!res.ok || !body?.success) throw new Error();
-        setEnabled(body.enabled === true);
+        const status = await api<{ enabled: boolean }>('/api/v1/auth/two-factor/status');
+        setEnabled(status?.enabled === true);
       } catch {
         setStatusError('Could not check whether two-factor sign-in is on. Reload the page to try again.');
       } finally {
