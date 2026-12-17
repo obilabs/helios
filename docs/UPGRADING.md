@@ -143,6 +143,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The sign-in and self-service API answers in the `@obilabs/core` shapes**:
+  `/api/v1/auth/verify-setup-token`, `/auth/setup-password`, `/auth/methods`,
+  `/auth/two-factor/status`, `/user/me`, `/user/change-password`,
+  `/user/password-status`, `/user-preferences`, `/initial-passwords` and
+  `/login-activity`. Statuses and who is refused do not change, except for
+  list paging (below). Cookies, the forced-password-change header and the
+  attempt limits are unchanged.
+  - One item or a write answers `{ "data": ... }`; `success` and the
+    top-level `message` are gone. A refusal is `{ "error": { "code",
+    "message", "details"? } }` with a stable code, for example
+    `invalid_token`, `token_required`, `validation_failed` (field names in
+    `details.fields`), `google_sign_in_account`, `google_refused_password`,
+    `wrong_password`, `same_password`, `password_too_short`,
+    `own_password_only`, `fields_required`, `password_cleared`,
+    `no_organization`, `invalid_preferences` and `invalid_widgets`.
+  - The 2FA status is `{ "data": { "enabled" } }` (it was a top-level
+    `enabled`). A password change is `{ "data": { "signedOut": true,
+    "message" } }`. A login sync is `{ "data": { "succeeded", "fetched",
+    "stored", "errors", "unread", ... } }`, still 200 when Google refused;
+    the audit log reads `succeeded: false` as a failure.
+  - `GET /login-activity` and `GET /initial-passwords` answer
+    `{ "data": [...], "next_cursor" }` and take `limit` and `cursor`
+    (login activity defaults to 50, initial passwords to 100; at most 500);
+    `offset` and `total` are gone. A `limit` outside 1 to 500, or not a
+    number, is now 400 (on login activity it was a 500).
+  - A server error no longer echoes the database's text (initial passwords
+    and preferences did); it is logged.
+
 - **The rest of the lifecycle API answers in the `@obilabs/core` shapes**:
   `POST /api/v1/lifecycle/onboard` and `/offboard`, `/scheduled-actions`,
   `/logs`, `/actions/{id}/summary`, `/tasks` and `/dashboard...`. Statuses and
