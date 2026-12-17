@@ -185,16 +185,16 @@ describe('google-workspace: organization scoping and honest status codes', () =>
     expect(res.status).toBe(403);
   });
 
-  it('a service success is 200; an upstream failure is 502 with the same body shape', async () => {
+  it('a service success is 200; an upstream failure is 502 in the error shape', async () => {
     gw.getGroups.mockResolvedValueOnce({ success: true, data: { groups: [] } });
     const ok = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Cookie', cookieFor('admin'));
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ success: true, data: { groups: [] } });
+    expect(ok.body).toEqual({ data: [], next_cursor: null });
 
     gw.getGroups.mockResolvedValueOnce({ success: false, error: 'Request had insufficient authentication scopes.' });
     const failed = await request(apps.gw).get(`/google-workspace/groups/${ORG}`).set('Cookie', cookieFor('admin'));
     expect(failed.status).toBe(502);
-    expect(failed.body).toEqual({ success: false, error: 'Request had insufficient authentication scopes.' });
+    expect(failed.body).toEqual({ error: { code: 'upstream_error', message: 'Request had insufficient authentication scopes.' } });
   });
 
   it('an unconfigured integration answers 409, not 200', async () => {
@@ -204,6 +204,6 @@ describe('google-workspace: organization scoping and honest status codes', () =>
       .set('Cookie', cookieFor('admin'))
       .send({ domain: 'corp.test', adminEmail: 'admin@corp.test' });
     expect(res.status).toBe(409);
-    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('not_configured');
   });
 });

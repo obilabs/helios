@@ -41,7 +41,7 @@ describe('sync failures are reported, not swallowed', () => {
 
   it('a failed manual sync does not answer 200', () => {
     const route = read('backend/src/routes/google-workspace.routes.ts');
-    expect(route).toMatch(/res\.status\(result\.success \? 200 : 502\)/);
+    expect(route).toMatch(/if \(!result\.success\) return fail\(res, 502, 'sync_failed'/);
     // The bug was `res.json(result)` with no status: success in the envelope, failure in the body.
     expect(route).not.toMatch(/const result = await syncScheduler\.manualSync\(organizationId\);\s*\n\s*res\.json\(result\);/);
   });

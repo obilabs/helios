@@ -16,7 +16,8 @@ import {
   FileText,
   AlertCircle
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { authFetch, messageOf } from '../../config/api';
+import { bulkRevokeExternalShares, externalSharingSummary, revokeExternalShare, scanExternalSharing } from '../../lib/googleWorkspaceApi';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import './ExternalSharingManager.css';
 import { errorText } from '../../lib/errorText';
@@ -81,15 +82,9 @@ export const ExternalSharingManager: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/v1/external-sharing/summary');
-      const data = await response.json();
-      if (data.success) {
-        setSummary(data.summary);
-      } else {
-        setError(errorText(data.error, 'Failed to fetch summary'));
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect to server');
+      setSummary(await externalSharingSummary());
+    } catch (err) {
+      setError(messageOf(err, 'Failed to fetch summary'));
     } finally {
       setLoading(false);
     }
@@ -99,21 +94,12 @@ export const ExternalSharingManager: React.FC = () => {
     setScanning(true);
     setError(null);
     try {
-      const response = await authFetch('/api/v1/external-sharing/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ maxFiles: 1000 })
-      });
-      const data = await response.json();
-      if (data.success) {
-        setShares(data.shares || []);
-        setSummary(data.summary);
-        setSelectedShares(new Set());
-      } else {
-        setError(errorText(data.error, 'Scan failed'));
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect to server');
+      const data = await scanExternalSharing<{ shares: ExternalShare[]; summary: any }>({ maxFiles: 1000 });
+      setShares(data.shares || []);
+      setSummary(data.summary);
+      setSelectedShares(new Set());
+    } catch (err) {
+      setError(messageOf(err, 'Scan failed'));
     } finally {
       setScanning(false);
     }
@@ -134,12 +120,7 @@ export const ExternalSharingManager: React.FC = () => {
       .map(s => ({ fileId: s.fileId, permissionId: s.permissionId, ownerEmail: s.sharedByEmail }));
 
     try {
-      const response = await authFetch('/api/v1/external-sharing/bulk-revoke', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shares: sharesToRevoke })
-      });
-      const data = await response.json();
+      const data = await bulkRevokeExternalShares<{ successCount: number; failureCount: number; results: any[] }>(sharesToRevoke);
 
       if (data.successCount > 0) {
         // Remove revoked shares from list
@@ -158,8 +139,8 @@ export const ExternalSharingManager: React.FC = () => {
       if (data.failureCount > 0) {
         setError(`${data.failureCount} revocation(s) failed. ${data.successCount} succeeded.`);
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to revoke access');
+    } catch (err) {
+      setError(messageOf(err, 'Failed to revoke access'));
     } finally {
       setRevoking(false);
     }
@@ -169,28 +150,19 @@ export const ExternalSharingManager: React.FC = () => {
     if (!shareToRevoke) return;
 
     try {
-      const response = await authFetch('/api/v1/external-sharing/revoke', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileId: shareToRevoke.fileId,
-          permissionId: shareToRevoke.permissionId,
-          ownerEmail: shareToRevoke.sharedByEmail
-        })
+      await revokeExternalShare({
+        fileId: shareToRevoke.fileId,
+        permissionId: shareToRevoke.permissionId,
+        ownerEmail: shareToRevoke.sharedByEmail
       });
-      const data = await response.json();
-      if (data.success) {
-        setShares(prev =>
-          prev.filter(s =>
-            !(s.fileId === shareToRevoke.fileId && s.permissionId === shareToRevoke.permissionId)
-          )
-        );
-        fetchSummary();
-      } else {
-        setError(errorText(data.error, 'Failed to revoke access'));
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to revoke access');
+      setShares(prev =>
+        prev.filter(s =>
+          !(s.fileId === shareToRevoke.fileId && s.permissionId === shareToRevoke.permissionId)
+        )
+      );
+      fetchSummary();
+    } catch (err) {
+      setError(messageOf(err, 'Failed to revoke access'));
     } finally {
       setShareToRevoke(null);
     }

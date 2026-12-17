@@ -23,7 +23,8 @@ import { LicenseLimitsSection } from './LicenseLimitsSection';
 import { useTabPersistence } from '../hooks/useTabPersistence';
 import { Package, Building2, Shield, Lock, Palette, Settings as SettingsIcon, Key, Search as SearchIcon, RefreshCw, BarChart3, Info, MoreVertical, Power, Database, Bot, ToggleLeft, Link, Book, Terminal, Mail } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { ApiError, authFetch, messageOf } from '../config/api';
+import { disableGoogleWorkspace, enableGoogleWorkspace, googleModuleStatus, syncGoogleNow, testGoogleConnection } from '../lib/googleWorkspaceApi';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
@@ -172,14 +173,16 @@ export function Settings({ organizationName, domain, organizationId, currentUser
       setIsLoadingStatus(true);
 
       // Fetch both Google and Microsoft status in parallel
-      const [gwResponse, msResponse] = await Promise.all([
-        authFetch(`/api/v1/google-workspace/module-status/${organizationId}`),
+      const [gwStatus, msResponse] = await Promise.all([
+        googleModuleStatus<ModuleStatus>(organizationId).catch((err) => {
+          console.error('Failed to fetch Google Workspace status:', err);
+          return null;
+        }),
         authFetch('/api/v1/microsoft/status')
       ]);
 
-      const gwData = await gwResponse.json();
-      if (gwData.success) {
-        setGoogleWorkspaceStatus(gwData.data);
+      if (gwStatus) {
+        setGoogleWorkspaceStatus(gwStatus);
       }
 
       const msData = await msResponse.json();
@@ -199,23 +202,16 @@ export function Settings({ organizationName, domain, organizationId, currentUser
   const enableGoogleWorkspaceFromStoredCredentials = async () => {
     try {
       setEnablingGoogle(true);
-      const response = await authFetch('/api/v1/google-workspace/enable', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ organizationId })
-      });
-      const data = await response.json();
-      if (data.success) {
-        await fetchModuleStatus();
-      } else if (response.status === 400) {
+      await enableGoogleWorkspace(organizationId);
+      await fetchModuleStatus();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 400) {
         // Credentials turned out to be missing — fall back to the setup wizard.
         setConfiguringModule('google-workspace');
         setShowModuleConfig(true);
       } else {
-        showError(`Failed to enable Google Workspace: ${errorText(data.error, 'Unknown error')}`);
+        showError(`Failed to enable Google Workspace: ${messageOf(error, 'Unknown error')}`);
       }
-    } catch (error: any) {
-      showError(`Failed to enable Google Workspace: ${error.message}`);
     } finally {
       setEnablingGoogle(false);
     }
@@ -407,34 +403,25 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                               <button
                                 className="btn btn-info"
                                 onClick={async () => {
+                                  let data: any;
                                   try {
-                                    const response = await authFetch('/api/v1/google-workspace/sync-now', {
-                                      method: 'POST',
-                                      headers: {
-                                        'Content-Type': 'application/json'
-                                      },
-                                      body: JSON.stringify({ organizationId })
-                                    });
-
-                                    const data = await response.json();
-                                    if (data.success) {
-                                      setGoogleActionResult({
-                                        ok: true,
-                                        title: 'Sync complete',
-                                        lines: [
-                                          `Total users: ${data.stats?.total_users || 0}`,
-                                          `Active: ${data.stats?.active_users || 0}`,
-                                          `Suspended: ${data.stats?.suspended_users || 0}`,
-                                          `Admins: ${data.stats?.admin_users || 0}`,
-                                        ],
-                                      });
-                                      await fetchModuleStatus();
-                                    } else {
-                                      setGoogleActionResult({ ok: false, title: 'Sync failed', lines: [String(data.message)] });
-                                    }
-                                  } catch (error: any) {
-                                    showError(`Sync failed: ${error.message}`);
+                                    data = await syncGoogleNow(organizationId);
+                                  } catch (syncError) {
+                                    // A failed sync is a 502 `sync_failed` naming the cause.
+                                    setGoogleActionResult({ ok: false, title: 'Sync failed', lines: [messageOf(syncError, 'Sync failed')] });
+                                    return;
                                   }
+                                  setGoogleActionResult({
+                                    ok: true,
+                                    title: 'Sync complete',
+                                    lines: [
+                                      `Total users: ${data?.stats?.total_users || 0}`,
+                                      `Active: ${data?.stats?.active_users || 0}`,
+                                      `Suspended: ${data?.stats?.suspended_users || 0}`,
+                                      `Admins: ${data?.stats?.admin_users || 0}`,
+                                    ],
+                                  });
+                                  await fetchModuleStatus();
                                 }}
                               >
                                 <RefreshCw size={14} /> Sync Now
@@ -443,29 +430,18 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                 className="btn btn-success"
                                 onClick={async () => {
                                   try {
-                                    const response = await authFetch('/api/v1/google-workspace/test-connection', {
-                                      method: 'POST',
-                                      headers: {
-                                        'Content-Type': 'application/json'
-                                      },
-                                      body: JSON.stringify({ organizationId, domain })
+                                    const data = await testGoogleConnection({ organizationId, domain });
+                                    setGoogleActionResult({
+                                      ok: true,
+                                      title: 'Connection successful',
+                                      lines: [
+                                        `Project: ${data?.details?.projectId}`,
+                                        `Domain: ${data?.details?.domain}`,
+                                      ],
                                     });
-
-                                    const data = await response.json();
-                                    if (data.success) {
-                                      setGoogleActionResult({
-                                        ok: true,
-                                        title: 'Connection successful',
-                                        lines: [
-                                          `Project: ${data.details?.projectId}`,
-                                          `Domain: ${data.details?.domain}`,
-                                        ],
-                                      });
-                                    } else {
-                                      setGoogleActionResult({ ok: false, title: 'Connection failed', lines: [typeof data.message === 'string' && data.message ? data.message : errorText(data.error, 'The connection test failed.')] });
-                                    }
-                                  } catch (error: any) {
-                                    setGoogleActionResult({ ok: false, title: 'Connection test failed', lines: [String(error.message)] });
+                                  } catch (error) {
+                                    // The refusal's message is the explanation written for people.
+                                    setGoogleActionResult({ ok: false, title: 'Connection failed', lines: [messageOf(error, 'The connection test failed.')] });
                                   }
                                 }}
                               >
@@ -1222,19 +1198,11 @@ export function Settings({ organizationName, domain, organizationId, currentUser
         confirmText="Disable"
         onConfirm={async () => {
           try {
-            const response = await authFetch(`/api/v1/google-workspace/disable/${organizationId}`, {
-              method: 'POST'
-            });
-
-            const data = await response.json();
-            if (data.success) {
-              showSuccess('Google Workspace has been disabled');
-              fetchModuleStatus();
-            } else {
-              showError(`Failed to disable: ${data.message}`);
-            }
+            await disableGoogleWorkspace(organizationId);
+            showSuccess('Google Workspace has been disabled');
+            fetchModuleStatus();
           } catch (error) {
-            showError('Error disabling Google Workspace');
+            showError(`Failed to disable: ${messageOf(error, 'Error disabling Google Workspace')}`);
             console.error(error);
           }
           setShowDisableGoogleConfirm(false);

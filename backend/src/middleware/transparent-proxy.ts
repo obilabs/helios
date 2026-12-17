@@ -14,6 +14,7 @@
 
 import { checkProxyTargets, proxyActor } from '../lib/account-guard.js';
 import { refuseTarget } from '../lib/refusals.js';
+import { fail, refuse } from '../lib/api-reply.js';
 import { openProxyAudit, type ProxyAudit } from '../lib/proxy-audit.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
@@ -275,11 +276,7 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
         duration: Date.now() - startTime
       });
 
-      return res.status(403).json({
-        success: false,
-        error: 'Relay request denied by authorization policy',
-        reason: relayVerdict.reason
-      });
+      return fail(res, 403, 'relay_denied', 'Relay request denied by authorization policy', { reason: relayVerdict.reason });
     }
 
     // 4. GET GOOGLE CREDENTIALS
@@ -293,10 +290,7 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
         duration: Date.now() - startTime
       });
 
-      return res.status(400).json({
-        success: false,
-        error: 'Google Workspace not configured for this organization'
-      });
+      return fail(res, 400, 'not_configured', 'Google Workspace not configured for this organization');
     }
 
     // 4.5 CROSS-DOMAIN IMPERSONATION GUARD (SECURITY)
@@ -330,11 +324,8 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
           duration: Date.now() - startTime
         });
 
-        return res.status(403).json({
-          success: false,
-          error: 'Cross-domain impersonation is not allowed',
-          reason: 'The impersonation target must belong to one of this organization\'s verified Workspace domains'
-        });
+        return fail(res, 403, 'impersonation_refused', 'Cross-domain impersonation is not allowed',
+          { reason: 'The impersonation target must belong to one of this organization\'s verified Workspace domains' });
       }
     }
 
@@ -353,7 +344,7 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
           error: 'system-group',
           duration: Date.now() - startTime
         });
-        return res.status(409).json({ success: false, error: 'This is a system group (mail forwarding). Its members are managed by Helios.' });
+        return fail(res, 409, 'system_group', 'This is a system group (mail forwarding). Its members are managed by Helios.');
       }
       const refusedShape = proxyRefusedShape('google', req.method, googleApiPath, req.body);
       if (refusedShape) {
@@ -363,7 +354,7 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
           error: `refused-shape: ${refusedShape}`,
           duration: Date.now() - startTime
         });
-        return res.status(400).json({ success: false, error: refusedShape });
+        return fail(res, 400, 'refused_shape', refusedShape);
       }
       const pathTarget = proxyPathTarget('google', req.method, googleApiPath, req.body);
       if (impersonateSubject || pathTarget) {
@@ -442,17 +433,14 @@ transparentProxyRouter.all('/api/v1/google/*', combinedAuth, requireAdministrato
     }
 
     // Return error response
-    // Handle both axios errors (error.response) and our custom thrown errors (error.data)
+    // Handle both axios errors (error.response) and our custom thrown errors (error.data).
+    // Google's own error body is passed through as Google sent it (this is a
+    // transparent proxy); when there is none, Helios answers in core's shape
+    // with fixed text (the caught error is logged above, never sent).
     const statusCode = error.status || error.response?.status || 500;
-    const errorData = error.data || error.response?.data || {
-      error: {
-        code: statusCode,
-        message: error.message,
-        status: 'INTERNAL_ERROR'
-      }
-    };
-
-    return res.status(statusCode).json(errorData);
+    const upstreamBody = error.data || error.response?.data;
+    if (upstreamBody) return res.status(statusCode).json(upstreamBody);
+    return refuse(res, statusCode, 'The request to Google Workspace could not be completed.');
   }
 });
 

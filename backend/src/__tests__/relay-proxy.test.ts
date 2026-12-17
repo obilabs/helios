@@ -193,8 +193,8 @@ describe('feature flag ON — deny paths never reach Google', () => {
   it('default-deny: no rules => 403, no token exchange, no forward', async () => {
     primeDb({ config: { relay_enabled: true, writes_enabled: false }, rules: [] });
     const res = await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(403);
-    expect(res.body.success).toBe(false);
-    expect(res.body.reason).toBe('default-deny');
+    expect(res.body.error.code).toBe('relay_denied');
+    expect(res.body.error.details.reason).toBe('default-deny');
     expect(mockAxiosPost).not.toHaveBeenCalled();
     expect(mockAxiosForward).not.toHaveBeenCalled();
     expect(mockSign).not.toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
   it('org never opted in (no relay_config row) => 403 relay-disabled', async () => {
     primeDb({ config: null, rules: [] });
     const res = await request(buildApp()).get('/api/v1/google/admin/directory/v1/users').expect(403);
-    expect(res.body.reason).toBe('relay-disabled');
+    expect(res.body.error.details.reason).toBe('relay-disabled');
     expect(mockAxiosForward).not.toHaveBeenCalled();
   });
 
@@ -215,7 +215,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
     const res = await request(buildApp())
       .delete('/api/v1/google/admin/directory/v1/users/x%40e.com')
       .expect(403);
-    expect(res.body.reason).toBe('delete-requires-explicit-rule');
+    expect(res.body.error.details.reason).toBe('delete-requires-explicit-rule');
     expect(mockAxiosForward).not.toHaveBeenCalled();
   });
 
@@ -248,7 +248,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
       .set('Content-Type', `multipart/mixed; boundary=${B}`)
       .send(body)
       .expect(403);
-    expect(res.body.reason).toBe('sub-denied');
+    expect(res.body.error.details.reason).toBe('sub-denied');
     expect(mockAxiosForward).not.toHaveBeenCalled();
   });
 
@@ -262,7 +262,7 @@ describe('feature flag ON — deny paths never reach Google', () => {
       .set('Content-Type', 'multipart/mixed; boundary=whatever')
       .send('garbage that is not multipart')
       .expect(403);
-    expect(res.body.reason).toBe('batch-unparseable');
+    expect(res.body.error.details.reason).toBe('batch-unparseable');
     expect(mockAxiosForward).not.toHaveBeenCalled();
   });
 });
@@ -361,7 +361,7 @@ describe('feature flag ON — the org unit and domain presets pass their request
     const res = await request(buildApp())
       .get('/api/v1/google/admin/directory/v1/customer/my_customer/flooberize')
       .expect(403);
-    expect(res.body.reason).toBe('default-deny');
+    expect(res.body.error.details.reason).toBe('default-deny');
     expect(mockAxiosForward).not.toHaveBeenCalled();
     expect(mockSign).not.toHaveBeenCalled();
   });
@@ -369,7 +369,7 @@ describe('feature flag ON — the org unit and domain presets pass their request
   it('users and groups are not opened by the org unit and domain rules', async () => {
     for (const path of ['users', 'groups', 'customer/my_customer/schemas', 'customer/my_customer/roles']) {
       const res = await request(buildApp()).get(`/api/v1/google/admin/directory/v1/${path}`).expect(403);
-      expect(res.body.reason).toBe('default-deny');
+      expect(res.body.error.details.reason).toBe('default-deny');
     }
     expect(mockAxiosForward).not.toHaveBeenCalled();
   });

@@ -306,7 +306,7 @@ describe.each([
       expect(outcome!.error).toBe(`access-denied: ${PROXY_ADMIN_REQUIRED}`);
     } else {
       expect(res.status).toBe(403);
-      expect(res.body.reason).toBe('ceiling-exceeded');
+      expect(res.body.error).toMatchObject({ code: 'relay_denied', details: { reason: 'ceiling-exceeded' } });
       expect(outcome!.error).toBe('relay-denied: ceiling-exceeded');
     }
   });

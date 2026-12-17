@@ -22,6 +22,7 @@ import { googleSetupSecondsLeft, GOOGLE_SETUP_REASON } from '../lib/googleSetup'
 import { changedProfileFields, managerDisplay, managerLabel, managerOptions } from '../lib/personProfile';
 import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
 import { errorText } from '../lib/errorText';
+import { createGoogleUser, listGoogleOrgUnits } from '../lib/googleWorkspaceApi';
 import { usePermissions } from '../contexts/PermissionsContext';
 import { BUILT_IN_ROLES, highestRole } from '../lib/userRoles';
 import { loadDepartments } from '../lib/directoryLists';
@@ -320,15 +321,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
     // Fetch organizational units from Google Workspace
     try {
-      const orgUnitsResponse = await authFetch(`/api/v1/google-workspace/org-units/${organizationId}`);
-      if (orgUnitsResponse.ok) {
-        const orgUnitsData = await orgUnitsResponse.json();
-        // The service wraps the list: { success, data: { orgUnits: [...] } }.
-        const list = Array.isArray(orgUnitsData?.data)
-          ? orgUnitsData.data
-          : orgUnitsData?.data?.orgUnits;
-        setAvailableOrgUnits(Array.isArray(list) ? list : []);
-      }
+      setAvailableOrgUnits(await listGoogleOrgUnits(organizationId));
     } catch (error) {
       console.error('Error fetching org units:', error);
     }
@@ -648,35 +641,19 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setShowCreateInGoogleConfirm(false);
     setIsCreatingInGoogle(true);
     try {
-      const response = await authFetch(
-        `/api/v1/google-workspace/users`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            heliosUserId: user.id,
-            email: user.email,
-            firstName: user.firstName,
-            lastName: user.lastName,
-            jobTitle: user.jobTitle,
-            department: user.department,
-            orgUnitPath: user.organizationalUnit || '/'
-          })
-        }
-      );
-
-      const data = await response.json();
-
-      if (response.ok && data.success) {
-        showSuccess('User created in Google Workspace successfully');
-        onUserUpdated?.();
-      } else {
-        showError(errorText(data.error, 'Failed to create user in Google Workspace'));
-      }
-    } catch (error: any) {
-      showError(error.message || 'Failed to create user in Google Workspace');
+      await createGoogleUser({
+        heliosUserId: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        jobTitle: user.jobTitle,
+        department: user.department,
+        orgUnitPath: user.organizationalUnit || '/'
+      });
+      showSuccess('User created in Google Workspace successfully');
+      onUserUpdated?.();
+    } catch (error) {
+      showError(messageOf(error, 'Failed to create user in Google Workspace'));
     } finally {
       setIsCreatingInGoogle(false);
     }

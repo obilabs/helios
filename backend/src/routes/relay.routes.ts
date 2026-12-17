@@ -39,8 +39,7 @@ import {
 import { RELAY_FEATURE_FLAG, relayState } from '../services/relay/enforce.js';
 import type { RelayConfig } from '../services/relay/policy.js';
 import { featureFlagsService } from '../services/feature-flags.service.js';
-import { successResponse, errorResponse, validationErrorResponse } from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { created, fail, listReply, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { logger } from '../utils/logger.js';
 
 const router = Router();
@@ -103,7 +102,8 @@ function relayConfigBody(config: RelayConfig, featureFlagEnabled: boolean) {
  *     tags: [API Relay]
  *     security: [{ SessionCookie: [] }]
  *     responses:
- *       200: { description: Relay config }
+ *       200: { description: "Relay config, `{ data }`" }
+ *       400: { description: "No organization on the session (`no_organization`)" }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
@@ -111,16 +111,16 @@ router.get('/config', requirePermission('admin:full'), async (req: Request, res:
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return fail(res, 400, 'no_organization', 'No organization context');
     }
     const [config, featureFlagEnabled] = await Promise.all([
       loadRelayConfig(organizationId),
       featureFlagsService.isEnabled(RELAY_FEATURE_FLAG),
     ]);
-    return successResponse(res, relayConfigBody(config, featureFlagEnabled));
+    return ok(res, relayConfigBody(config, featureFlagEnabled));
   } catch (error) {
     logger.error('Error loading relay config', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load relay config');
+    return serverError(res, 'Failed to load relay config');
   }
 });
 
@@ -137,7 +137,8 @@ router.get('/config', requirePermission('admin:full'), async (req: Request, res:
  *     tags: [API Relay]
  *     security: [{ SessionCookie: [] }]
  *     responses:
- *       200: { description: Updated relay config }
+ *       200: { description: "Updated relay config, `{ data }`" }
+ *       400: { description: "A toggle is not a boolean (`validation_failed`, `details.fields`)" }
  *       400: { $ref: '#/components/responses/ValidationError' }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
@@ -146,14 +147,14 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return fail(res, 400, 'no_organization', 'No organization context');
     }
 
     const { relay_enabled, writes_enabled, feature_flag_enabled } = req.body ?? {};
 
     for (const [field, value] of Object.entries({ relay_enabled, writes_enabled, feature_flag_enabled })) {
       if (value !== undefined && typeof value !== 'boolean') {
-        return validationErrorResponse(res, [{ field, message: 'Must be a boolean' }]);
+        return fail(res, 400, 'validation_failed', 'Validation failed', { fields: [{ field, message: 'Must be a boolean' }] });
       }
     }
 
@@ -182,10 +183,10 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
       feature_flag_enabled: featureFlagEnabled,
     });
 
-    return successResponse(res, relayConfigBody(next, featureFlagEnabled));
+    return ok(res, relayConfigBody(next, featureFlagEnabled));
   } catch (error) {
     logger.error('Error updating relay config', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to update relay config');
+    return serverError(res, 'Failed to update relay config');
   }
 });
 
@@ -197,7 +198,7 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
  *     tags: [API Relay]
  *     security: [{ SessionCookie: [] }]
  *     responses:
- *       200: { description: Array of relay rules }
+ *       200: { description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`" }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
@@ -205,13 +206,15 @@ router.get('/rules', requirePermission('admin:full'), async (req: Request, res: 
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return fail(res, 400, 'no_organization', 'No organization context');
     }
-    const rules = await listRelayRules(organizationId);
-    return successResponse(res, rules);
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const rules = await listRelayRules(organizationId, { limit: q.limit + 1, offset: q.offset });
+    return listReply(res, rules, q);
   } catch (error) {
     logger.error('Error listing relay rules', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to list relay rules');
+    return serverError(res, 'Failed to list relay rules');
   }
 });
 
@@ -227,7 +230,8 @@ router.get('/rules', requirePermission('admin:full'), async (req: Request, res: 
  *     tags: [API Relay]
  *     security: [{ SessionCookie: [] }]
  *     responses:
- *       201: { description: Created rule }
+ *       201: { description: "The created rule, `{ data }`" }
+ *       400: { description: "A field is invalid (`validation_failed`, `details.fields`)" }
  *       400: { $ref: '#/components/responses/ValidationError' }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
@@ -236,7 +240,7 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return fail(res, 400, 'no_organization', 'No organization context');
     }
 
     const {
@@ -285,7 +289,7 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
     }
 
     if (errors.length > 0) {
-      return validationErrorResponse(res, errors);
+      return fail(res, 400, 'validation_failed', 'Validation failed', { fields: errors });
     }
 
     const rule = await createRelayRule(
@@ -308,10 +312,10 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
       matchPattern: rule.matchPattern,
     });
 
-    return res.status(201).json({ success: true, data: rule });
+    return created(res, rule);
   } catch (error) {
     logger.error('Error creating relay rule', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to create relay rule');
+    return serverError(res, 'Failed to create relay rule');
   }
 });
 
@@ -328,7 +332,8 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
  *         required: true
  *         schema: { type: string }
  *     responses:
- *       200: { description: Rule deleted }
+ *       200: { description: "`{ data: { deleted: true, id } }`" }
+ *       404: { description: "No such rule (`not_found`)" }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  *       404: { $ref: '#/components/responses/NotFound' }
@@ -337,21 +342,21 @@ router.delete('/rules/:id', requirePermission('admin:full'), async (req: Request
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'No organization context');
+      return fail(res, 400, 'no_organization', 'No organization context');
     }
     const deleted = await deleteRelayRule(organizationId, req.params.id);
     if (!deleted) {
-      return errorResponse(res, ErrorCode.NOT_FOUND, 'Relay rule not found');
+      return fail(res, 404, 'not_found', 'Relay rule not found');
     }
     logger.info('Relay rule deleted', {
       organizationId,
       userId: req.user?.userId,
       ruleId: req.params.id,
     });
-    return successResponse(res, { message: 'Relay rule deleted' });
+    return ok(res, { deleted: true, id: req.params.id });
   } catch (error) {
     logger.error('Error deleting relay rule', { error });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to delete relay rule');
+    return serverError(res, 'Failed to delete relay rule');
   }
 });
 

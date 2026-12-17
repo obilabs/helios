@@ -17,16 +17,17 @@ import {
 } from '../services/google-sign-in-settings.service.js';
 import { securityAudit } from '../services/security-audit.service.js';
 import { logger } from '../utils/logger.js';
+import { fail, ok, serverError } from '../lib/api-reply.js';
 
 const router = Router();
 const MAX_FILE_CHARS = 20_000;
 
 router.get('/', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
-    return res.json({ success: true, data: await googleSignInView(req.user!.organizationId) });
+    return ok(res, await googleSignInView(req.user!.organizationId));
   } catch (error: any) {
     logger.error('Could not read Sign in with Google settings', { error: error?.message });
-    return res.status(500).json({ success: false, error: 'Could not read the Sign in with Google settings.' });
+    return serverError(res, 'Could not read the Sign in with Google settings.');
   }
 });
 
@@ -34,7 +35,7 @@ router.put('/', requirePermission('admin:full'), async (req: Request, res: Respo
   const organizationId = req.user!.organizationId;
   const file = req.body?.file;
   if (typeof file !== 'string' || !file.trim() || file.length > MAX_FILE_CHARS) {
-    return res.status(400).json({ success: false, error: 'Upload the JSON file Google offers to download after creating the client.' });
+    return fail(res, 400, 'file_required', 'Upload the JSON file Google offers to download after creating the client.');
   }
   try {
     const { warning, clientId } = await saveClientFile(organizationId, req.user?.userId, file);
@@ -47,13 +48,13 @@ router.put('/', requirePermission('admin:full'), async (req: Request, res: Respo
       outcome: 'success',
       changesAfter: { clientId, redirectUriListed: !warning },
     });
-    return res.json({ success: true, data: { ...(await googleSignInView(organizationId)), warning } });
+    return ok(res, { ...(await googleSignInView(organizationId)), warning });
   } catch (error: any) {
     if (error instanceof GoogleSignInSettingsError) {
-      return res.status(400).json({ success: false, error: error.message });
+      return fail(res, 400, 'invalid_client_file', error.message);
     }
     logger.error('Could not save Sign in with Google settings', { error: error?.message });
-    return res.status(500).json({ success: false, error: 'The client could not be saved; nothing was changed.' });
+    return serverError(res, 'The client could not be saved; nothing was changed.');
   }
 });
 
@@ -70,10 +71,10 @@ router.delete('/', requirePermission('admin:full'), async (req: Request, res: Re
       outcome: removed ? 'success' : 'failure',
       errorMessage: removed ? undefined : 'No client was saved in Settings',
     });
-    return res.json({ success: true, data: await googleSignInView(organizationId) });
+    return ok(res, await googleSignInView(organizationId));
   } catch (error: any) {
     logger.error('Could not remove Sign in with Google settings', { error: error?.message });
-    return res.status(500).json({ success: false, error: 'The client could not be removed.' });
+    return serverError(res, 'The client could not be removed.');
   }
 });
 

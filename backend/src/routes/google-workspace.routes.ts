@@ -12,7 +12,8 @@ import { authenticateToken } from '../middleware/auth.js';
 import { decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
-import { serviceResultResponse } from '../utils/response.js';
+import { created, fail, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { serviceFailure, serviceReply } from '../lib/service-reply.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 import { upsertPlatformAccount } from '../lib/person-store.js';
 import { disconnectPlatform, GOOGLE_DISCONNECTED } from '../lib/directory-link.js';
@@ -75,15 +76,15 @@ router.use(authenticateToken);
 router.use((req: Request, res: Response, next: NextFunction) => {
   const sessionOrg = req.user?.organizationId;
   if (!sessionOrg) {
-    return res.status(403).json({ success: false, error: 'No organization on this session' });
+    return fail(res, 403, 'no_organization', 'No organization on this session');
   }
   const queryOrg = req.query?.organizationId;
   if (queryOrg !== undefined && queryOrg !== sessionOrg) {
-    return res.status(403).json({ success: false, error: 'organizationId does not match your session' });
+    return fail(res, 403, 'organization_mismatch', 'organizationId does not match your session');
   }
   if (req.body && typeof req.body === 'object') {
     if (req.body.organizationId && req.body.organizationId !== sessionOrg) {
-      return res.status(403).json({ success: false, error: 'organizationId does not match your session' });
+      return fail(res, 403, 'organization_mismatch', 'organizationId does not match your session');
     }
     if (!req.body.organizationId) req.body.organizationId = sessionOrg;
   }
@@ -98,23 +99,30 @@ router.use((req: Request, res: Response, next: NextFunction) => {
  */
 router.param('organizationId', (req: Request, res: Response, next: NextFunction, value: string) => {
   if (!req.user?.organizationId || value !== req.user.organizationId) {
-    return res.status(403).json({ success: false, error: 'organizationId does not match your session' });
+    return fail(res, 403, 'organization_mismatch', 'organizationId does not match your session');
   }
   return next();
 });
 
 /**
- * Validation middleware — returns a readable `error` string so the UI can show
- * the reason instead of a generic failure.
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`; lists (users,
+ * cached users, org units, groups, group members, buildings, calendar
+ * resources, calendar sharing) `{ data: [...], next_cursor }` with `limit`
+ * (1 to 500, default 100) and `cursor`; errors `{ error: { code, message,
+ * details? } }`. A Google service result keeps the status picked from its
+ * error text (lib/service-reply.ts): 409 `not_configured`, 404 `not_found`,
+ * 400 `invalid_request`, otherwise 502 `upstream_error`.
+ *
+ * Validation middleware: 400 `validation_failed`, the rules broken as the
+ * message so the UI can show the reason, and the field names in
+ * `details.fields`. Never the submitted values (one is a private key).
  */
 const validateRequest = (req: Request, res: Response, next: NextFunction) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     const list = errors.array();
-    return res.status(400).json({
-      success: false,
-      error: list.map((e: any) => e.msg).join('; '),
-      errors: list,
+    return fail(res, 400, 'validation_failed', list.map((e: any) => e.msg).join('; '), {
+      fields: list.map((e: any) => ({ field: e.path ?? e.param, message: e.msg })),
     });
   }
   return next();
@@ -164,16 +172,17 @@ const validateRequest = (req: Request, res: Response, next: NextFunction) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
- *                 delegationInfo:
+ *                 data:
  *                   type: object
- *                 syncTriggered:
- *                   type: boolean
+ *                   properties:
+ *                     message:
+ *                       type: string
+ *                     delegationInfo:
+ *                       type: object
+ *                     syncTriggered:
+ *                       type: boolean
  *       400:
- *         $ref: '#/components/responses/ValidationError'
+ *         description: "A field is missing (`validation_failed`, field names in `details.fields`), the organization is unknown (`organization_not_found`) or the credentials were not stored (`setup_failed`). Body: `{ error: { code, message, details? } }`."
  */
 router.post('/setup', requirePermission('admin:full'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
@@ -197,10 +206,7 @@ router.post('/setup', requirePermission('admin:full'), [
     );
 
     if (orgResult.rows.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Organization not found'
-      });
+      return fail(res, 400, 'organization_not_found', 'Organization not found');
     }
 
     const result = await googleWorkspaceService.storeServiceAccountCredentials(
@@ -272,24 +278,17 @@ router.post('/setup', requirePermission('admin:full'), [
         googleScopeGrants.check(organizationId).catch((): void => undefined);
       });
 
-      res.json({
-        success: true,
+      ok(res, {
         message: result.message,
         delegationInfo: googleWorkspaceService.getDomainWideDelegationInfo(),
         syncTriggered: true
       });
     } else {
-      res.status(400).json({
-        success: false,
-        error: result.message
-      });
+      fail(res, 400, 'setup_failed', result.message || 'The credentials could not be stored.');
     }
   } catch (error: any) {
     logger.error('Google Workspace setup failed', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error during setup'
-    });
+    serverError(res, 'Internal server error during setup');
   }
 });
 
@@ -318,18 +317,25 @@ router.post('/setup', requirePermission('admin:full'), [
  *                 format: email
  *     responses:
  *       200:
- *         description: Connection test result
+ *         description: The connection works
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     message:
+ *                       type: string
+ *                     details:
+ *                       type: object
  *       400:
- *         $ref: '#/components/responses/ValidationError'
+ *         description: "A field is missing (`validation_failed`) or Google refused the request (`invalid_request`). `error.message` explains it for people."
+ *       409:
+ *         description: Google Workspace is not configured (`not_configured`)
+ *       502:
+ *         description: Google refused the connection (`upstream_error`)
  */
 router.post('/test-connection', requirePermission('admin:full'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
@@ -356,13 +362,10 @@ router.post('/test-connection', requirePermission('admin:full'), [
 
     const result = await googleWorkspaceService.testConnection(organizationId, domain, adminEmail);
 
-    serviceResultResponse(res, result);
+    serviceReply(res, result, 'The connection test failed.');
   } catch (error: any) {
     logger.error('Google Workspace connection test failed', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error during connection test'
-    });
+    serverError(res, 'Internal server error during connection test');
   }
 });
 
@@ -388,13 +391,10 @@ router.post('/test-credentials', requirePermission('admin:full'), [
       adminEmail
     );
 
-    serviceResultResponse(res, result);
+    serviceReply(res, result, 'The credential test failed.');
   } catch (error: any) {
     logger.error('Google Workspace credential test failed', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error during credential test'
-    });
+    serverError(res, 'Internal server error during credential test');
   }
 });
 
@@ -407,11 +407,10 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
     const { organizationId, domain, adminEmail } = req.query;
 
     if (!organizationId || !domain) {
-      return res.status(400).json({
-        success: false,
-        error: 'organizationId and domain are required'
-      });
+      return fail(res, 400, 'fields_required', 'organizationId and domain are required');
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     logger.info('Fetching Google Workspace users via DWD', { organizationId, domain });
 
@@ -424,13 +423,11 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
       { allPages: true }
     );
 
-    serviceResultResponse(res, result);
+    if (!result.success) return serviceFailure(res, result, 'The users could not be read.');
+    pageOf(res, result.users ?? [], q);
   } catch (error: any) {
     logger.error('Failed to fetch Google Workspace users', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error while fetching users'
-    });
+    serverError(res, 'Internal server error while fetching users');
   }
 });
 
@@ -442,16 +439,10 @@ router.get('/delegation-info', requirePermission('settings:read'), async (req: R
   try {
     const info = googleWorkspaceService.getDomainWideDelegationInfo();
 
-    res.json({
-      success: true,
-      ...info
-    });
+    ok(res, info);
   } catch (error: any) {
     logger.error('Failed to get delegation info', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error'
-    });
+    serverError(res, 'Internal server error');
   }
 });
 
@@ -463,11 +454,11 @@ router.get('/delegation-info', requirePermission('settings:read'), async (req: R
 router.get('/permissions', requirePermission('settings:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
-    res.json({ success: true, data: await googleScopeGrants.load(organizationId) });
+    if (!organizationId) return fail(res, 400, 'no_organization', 'Organization not found');
+    ok(res, await googleScopeGrants.load(organizationId));
   } catch (error: any) {
     logger.error('Failed to load Google permissions', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to load Google permissions' });
+    serverError(res, 'Failed to load Google permissions');
   }
 });
 
@@ -478,13 +469,13 @@ router.get('/permissions', requirePermission('settings:read'), async (req: Reque
 router.post('/permissions/check', requirePermission('settings:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) return res.status(400).json({ success: false, error: 'Organization not found' });
+    if (!organizationId) return fail(res, 400, 'no_organization', 'Organization not found');
     const status = await googleScopeGrants.check(organizationId);
-    if (!status) return res.status(409).json({ success: false, error: 'Google Workspace is not connected, or the check could not run' });
-    res.json({ success: true, data: status });
+    if (!status) return fail(res, 409, 'not_connected', 'Google Workspace is not connected, or the check could not run');
+    ok(res, status);
   } catch (error: any) {
     logger.error('Google permission check failed', { error: error.message });
-    res.status(500).json({ success: false, error: 'Google permission check failed' });
+    serverError(res, 'Google permission check failed');
   }
 });
 
@@ -505,13 +496,11 @@ router.post('/sync-now', requirePermission('sync:write'), [
     // A failed sync answered 200 with success:false in the body, so every caller that
     // checked only the status code read it as success (2026-09-13). 502: Helios is
     // fine, the platform upstream refused.
-    res.status(result.success ? 200 : 502).json(result);
+    if (!result.success) return fail(res, 502, 'sync_failed', result.message || 'Sync failed');
+    ok(res, { message: result.message, stats: result.stats ?? null });
   } catch (error: any) {
     logger.error('Manual sync failed', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Manual sync failed'
-    });
+    serverError(res, 'Manual sync failed');
   }
 });
 
@@ -525,16 +514,10 @@ router.get('/organization-stats/:organizationId', requirePermission('people:read
 
     const stats = await syncScheduler.getOrganizationStats(organizationId);
 
-    res.json({
-      success: true,
-      data: stats
-    });
+    ok(res, stats);
   } catch (error: any) {
     logger.error('Failed to get organization stats', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get organization stats'
-    });
+    serverError(res, 'Failed to get organization stats');
   }
 });
 
@@ -545,22 +528,15 @@ router.get('/organization-stats/:organizationId', requirePermission('people:read
 router.get('/cached-users/:organizationId', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    const users = await syncScheduler.getCachedUsers(organizationId);
+    const users = await syncScheduler.getCachedUsers(organizationId, { limit: q.limit + 1, offset: q.offset });
 
-    res.json({
-      success: true,
-      data: {
-        users,
-        count: users.length
-      }
-    });
+    listReply(res, users, q);
   } catch (error: any) {
     logger.error('Failed to get cached users', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get cached users'
-    });
+    serverError(res, 'Failed to get cached users');
   }
 });
 
@@ -571,18 +547,18 @@ router.get('/cached-users/:organizationId', requirePermission('people:read'), as
 router.get('/org-units/:organizationId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     logger.info('Fetching Google Workspace organizational units', { organizationId });
 
     const result = await googleWorkspaceService.getOrgUnits(organizationId);
 
-    serviceResultResponse(res, result);
+    if (!result?.success) return serviceFailure(res, result, 'The organizational units could not be read.');
+    pageOf(res, result.data?.orgUnits ?? [], q);
   } catch (error: any) {
     logger.error('Failed to fetch org units', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch organizational units'
-    });
+    serverError(res, 'Failed to fetch organizational units');
   }
 });
 
@@ -600,13 +576,10 @@ router.post('/sync-org-units', requirePermission('sync:write'), [
 
     const result = await googleWorkspaceService.syncOrgUnits(organizationId);
 
-    serviceResultResponse(res, result);
+    serviceReply(res, result, 'The organizational units could not be synced.');
   } catch (error: any) {
     logger.error('Org units sync failed', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to sync organizational units'
-    });
+    serverError(res, 'Failed to sync organizational units');
   }
 });
 
@@ -674,9 +647,7 @@ router.get('/module-status/:organizationId', requirePermission('settings:read'),
       }
     }
 
-    res.json({
-      success: true,
-      data: {
+    ok(res, {
         isEnabled: moduleRow?.is_enabled === true,
         isConfigured: moduleRow?.is_configured === true || hasCredentials,
         hasCredentials,
@@ -685,14 +656,10 @@ router.get('/module-status/:organizationId', requirePermission('settings:read'),
         syncStatus: moduleRow?.sync_status || null,
         configuration,
         updatedAt: moduleRow?.updated_at || null
-      }
     });
   } catch (error: any) {
     logger.error('Failed to get module status', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get module status'
-    });
+    serverError(res, 'Failed to get module status');
   }
 });
 
@@ -703,18 +670,18 @@ router.get('/module-status/:organizationId', requirePermission('settings:read'),
 router.get('/groups/:organizationId', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     logger.info('Fetching Google Workspace groups', { organizationId });
 
     const result = await googleWorkspaceService.getGroups(organizationId);
 
-    serviceResultResponse(res, result);
+    if (!result?.success) return serviceFailure(res, result, 'The groups could not be read.');
+    pageOf(res, result.data?.groups ?? [], q);
   } catch (error: any) {
     logger.error('Failed to fetch groups', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch groups'
-    });
+    serverError(res, 'Failed to fetch groups');
   }
 });
 
@@ -732,13 +699,10 @@ router.post('/sync-groups', requirePermission('sync:write'), [
 
     const result = await googleWorkspaceService.syncGroups(organizationId);
 
-    serviceResultResponse(res, result);
+    serviceReply(res, result, 'The groups could not be synced.');
   } catch (error: any) {
     logger.error('Groups sync failed', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to sync groups'
-    });
+    serverError(res, 'Failed to sync groups');
   }
 });
 
@@ -752,11 +716,10 @@ router.get('/groups/:groupId/members', requirePermission('groups:read'), async (
     const { organizationId } = req.query;
 
     if (!organizationId) {
-      return res.status(400).json({
-        success: false,
-        error: 'organizationId is required'
-      });
+      return fail(res, 400, 'fields_required', 'organizationId is required');
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     logger.info('Fetching group members', { groupId, organizationId });
 
@@ -765,13 +728,11 @@ router.get('/groups/:groupId/members', requirePermission('groups:read'), async (
       groupId
     );
 
-    serviceResultResponse(res, result);
+    if (!result?.success) return serviceFailure(res, result, 'The group members could not be read.');
+    pageOf(res, result.data?.members ?? [], q);
   } catch (error: any) {
     logger.error('Failed to fetch group members', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch group members'
-    });
+    serverError(res, 'Failed to fetch group members');
   }
 });
 
@@ -819,7 +780,7 @@ async function changeGoogleMember(
 ): Promise<void> {
   const group = await heliosGoogleGroup(organizationId, googleGroupKey);
   if (group?.is_system) {
-    res.status(409).json({ success: false, error: 'This is a system group (mail forwarding). Its members are managed by Helios.' });
+    fail(res, 409, 'system_group', 'This is a system group (mail forwarding). Its members are managed by Helios.');
     return;
   }
   const audit = await beginAudit(req, {
@@ -830,14 +791,14 @@ async function changeGoogleMember(
     changesBefore: { googleGroup: googleGroupKey, memberEmail, ...(role ? { role } : {}) },
   });
   if (!audit) {
-    res.status(500).json({ success: false, error: AUDIT_REFUSAL });
+    serverError(res, AUDIT_REFUSAL);
     return;
   }
 
   const result = await callGoogle();
   if (!result?.success) {
     await audit.done('failure', { errorMessage: result?.error || 'Google Workspace did not accept the change' });
-    serviceResultResponse(res, result);
+    serviceFailure(res, result, 'Google Workspace did not accept the change');
     return;
   }
 
@@ -847,7 +808,7 @@ async function changeGoogleMember(
   } catch (error: any) {
     logger.warn('Group member changed in Google but not in Helios; the next sync brings it', { error: error?.message });
     await audit.done('partial', { errorMessage: 'Changed in Google Workspace; Helios\'s copy follows at the next sync' });
-    serviceResultResponse(res, result);
+    serviceReply(res, result, 'Google Workspace did not accept the change');
     return;
   }
   if (!wrote) {
@@ -855,7 +816,7 @@ async function changeGoogleMember(
       changesAfter: { memberEmail, ...(role ? { role } : {}), heliosCopy: group ? 'unchanged' : 'group not in Helios yet' },
     });
   }
-  serviceResultResponse(res, result);
+  serviceReply(res, result, 'Google Workspace did not accept the change');
 }
 
 /**
@@ -878,7 +839,7 @@ router.post('/groups/:groupId/members', requirePermission('groups:write'), guard
   } catch (error: any) {
     logger.error('Failed to add group member', { error: error.message });
     if (!res.headersSent) {
-      res.status(500).json({ success: false, error: 'Failed to add member to group' });
+      serverError(res, 'Failed to add member to group');
     }
   }
 });
@@ -893,10 +854,7 @@ router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups
     const { organizationId } = req.query;
 
     if (!organizationId) {
-      return res.status(400).json({
-        success: false,
-        error: 'organizationId is required'
-      });
+      return fail(res, 400, 'fields_required', 'organizationId is required');
     }
 
     logger.info('Removing member from group', { groupId, memberEmail });
@@ -906,7 +864,7 @@ router.delete('/groups/:groupId/members/:memberEmail', requirePermission('groups
   } catch (error: any) {
     logger.error('Failed to remove group member', { error: error.message });
     if (!res.headersSent) {
-      res.status(500).json({ success: false, error: 'Failed to remove member from group' });
+      serverError(res, 'Failed to remove member from group');
     }
   }
 });
@@ -963,13 +921,10 @@ router.post('/groups', requirePermission('groups:write'), [
       await activityTracker.trackGroupChange(organizationId, (result as any)?.data?.group?.id || email, actor.actorId || '', actor.actorEmail || '', 'created', { groupName: name, email });
     }
 
-    serviceResultResponse(res, result);
+    serviceReply(res, result, 'Failed to create group');
   } catch (error: any) {
     logger.error('Failed to create group', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to create group'
-    });
+    serverError(res, 'Failed to create group');
   }
 });
 
@@ -1012,13 +967,10 @@ router.patch('/groups/:groupId', requirePermission('groups:write'), [
       });
     }
 
-    serviceResultResponse(res, result);
+    serviceReply(res, result, 'Failed to update group');
   } catch (error: any) {
     logger.error('Failed to update group', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update group'
-    });
+    serverError(res, 'Failed to update group');
   }
 });
 
@@ -1038,10 +990,7 @@ router.post('/disable/:organizationId', requirePermission('admin:full'), async (
     );
 
     if (moduleResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Google Workspace module not found'
-      });
+      return fail(res, 404, 'not_found', 'Google Workspace module not found');
     }
 
     const moduleId = moduleResult.rows[0].id;
@@ -1056,16 +1005,10 @@ router.post('/disable/:organizationId', requirePermission('admin:full'), async (
 
     logger.info('Google Workspace module disabled', { organizationId });
 
-    res.json({
-      success: true,
-      message: 'Google Workspace module has been disabled'
-    });
+    ok(res, { disabled: true });
   } catch (error: any) {
     logger.error('Failed to disable Google Workspace module', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to disable Google Workspace module'
-    });
+    serverError(res, 'Failed to disable Google Workspace module');
   }
 });
 
@@ -1150,18 +1093,10 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
       counts,
     });
 
-    return res.json({
-      success: true,
-      message: 'Google Workspace disconnected and directory cache cleared',
-      clearedCredentials: clearCredentials,
-      counts,
-    });
+    return ok(res, { disconnected: true, clearedCredentials: clearCredentials, counts });
   } catch (error: any) {
     logger.error('Failed to disconnect Google Workspace', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to disconnect Google Workspace',
-    });
+    return serverError(res, 'Failed to disconnect Google Workspace');
   }
 });
 
@@ -1185,10 +1120,7 @@ router.post('/enable', requirePermission('admin:full'), [
 
     if (credResult.rows.length === 0) {
       // No stored credentials — the caller must run the full setup wizard.
-      return res.status(400).json({
-        success: false,
-        error: 'No stored Google Workspace credentials. Run setup first.'
-      });
+      return fail(res, 400, 'not_configured', 'No stored Google Workspace credentials. Run setup first.');
     }
 
     const cred = credResult.rows[0];
@@ -1206,17 +1138,10 @@ router.post('/enable', requirePermission('admin:full'), [
       logger.error('Re-enable sync error', { organizationId, error: err.message });
     });
 
-    return res.json({
-      success: true,
-      message: 'Google Workspace module enabled',
-      syncTriggered: true
-    });
+    return ok(res, { enabled: true, syncTriggered: true });
   } catch (error: any) {
     logger.error('Failed to enable Google Workspace module', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to enable Google Workspace module'
-    });
+    return serverError(res, 'Failed to enable Google Workspace module');
   }
 });
 
@@ -1269,10 +1194,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
   try {
     const organizationId = (req as any).user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return fail(res, 401, 'unauthorized', 'Organization ID not found');
     }
 
     const {
@@ -1288,19 +1210,13 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 
     // Validate required fields
     if (!email || !firstName || !lastName) {
-      return res.status(400).json({
-        success: false,
-        error: 'Email, first name, and last name are required'
-      });
+      return fail(res, 400, 'fields_required', 'Email, first name, and last name are required');
     }
 
     // Check if Google Workspace is enabled
     const gwStatus = await googleWorkspaceService.getSetupStatus(organizationId);
     if (!gwStatus.isConfigured) {
-      return res.status(400).json({
-        success: false,
-        error: 'Google Workspace integration is not enabled'
-      });
+      return fail(res, 400, 'not_configured', 'Google Workspace integration is not enabled');
     }
 
     // Generate a temporary password
@@ -1321,10 +1237,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     });
 
     if (!gwResult.success) {
-      return res.status(400).json({
-        success: false,
-        error: gwResult.error || 'Failed to create user in Google Workspace'
-      });
+      return fail(res, 400, 'google_refused', gwResult.error || 'Failed to create user in Google Workspace');
     }
 
     // If a Helios user ID was provided, link the Google Workspace user
@@ -1377,23 +1290,16 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       },
     });
 
-    res.status(201).json({
-      success: true,
-      message: 'User created in Google Workspace successfully',
-      data: {
-        googleWorkspaceId: gwResult.userId,
-        email,
-        firstName,
-        lastName,
-        linkedToHeliosUser: !!heliosUserId
-      }
+    created(res, {
+      googleWorkspaceId: gwResult.userId,
+      email,
+      firstName,
+      lastName,
+      linkedToHeliosUser: !!heliosUserId
     });
   } catch (error: any) {
     logger.error('Failed to create Google Workspace user', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to create user in Google Workspace'
-    });
+    serverError(res, 'Failed to create user in Google Workspace');
   }
 });
 
@@ -1424,28 +1330,19 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 router.get('/resources/buildings/:organizationId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const result = await googleWorkspaceService.listBuildings(organizationId);
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error
-      });
+      return fail(res, 400, 'google_refused', result.error || 'The buildings could not be read.');
     }
 
-    res.json({
-      success: true,
-      data: {
-        buildings: result.buildings || []
-      }
-    });
+    pageOf(res, result.buildings || [], q);
   } catch (error: any) {
     logger.error('Failed to list buildings', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to list buildings'
-    });
+    serverError(res, 'Failed to list buildings');
   }
 });
 
@@ -1483,6 +1380,8 @@ router.get('/resources/buildings/:organizationId', requirePermission('organizati
 router.get('/resources/calendars/:organizationId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId } = req.params;
+    const q = readListQuery(req, res);
+    if (!q) return;
     const { buildingId, resourceType } = req.query;
 
     const result = await googleWorkspaceService.listCalendarResources(organizationId, {
@@ -1491,24 +1390,13 @@ router.get('/resources/calendars/:organizationId', requirePermission('organizati
     });
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error
-      });
+      return fail(res, 400, 'google_refused', result.error || 'The calendar resources could not be read.');
     }
 
-    res.json({
-      success: true,
-      data: {
-        resources: result.resources || []
-      }
-    });
+    pageOf(res, result.resources || [], q);
   } catch (error: any) {
     logger.error('Failed to list calendar resources', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to list calendar resources'
-    });
+    serverError(res, 'Failed to list calendar resources');
   }
 });
 
@@ -1541,28 +1429,19 @@ router.get('/resources/calendars/:organizationId', requirePermission('organizati
 router.get('/calendar/acl/:organizationId/:calendarId', requirePermission('organization:read'), async (req: Request, res: Response) => {
   try {
     const { organizationId, calendarId } = req.params;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const result = await googleWorkspaceService.listCalendarAcl(organizationId, calendarId);
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error
-      });
+      return fail(res, 400, 'google_refused', result.error || 'The calendar sharing could not be read.');
     }
 
-    res.json({
-      success: true,
-      data: {
-        acl: result.acl || []
-      }
-    });
+    pageOf(res, result.acl || [], q);
   } catch (error: any) {
     logger.error('Failed to list calendar ACL', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to list calendar ACL'
-    });
+    serverError(res, 'Failed to list calendar ACL');
   }
 });
 

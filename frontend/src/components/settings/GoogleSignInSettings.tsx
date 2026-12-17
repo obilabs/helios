@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LogIn, ExternalLink, Copy, Check, Upload, Trash2, AlertTriangle, Loader2 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { googleSignInSettings, removeGoogleSignInClient, saveGoogleSignInClient } from '../../lib/googleWorkspaceApi';
 import { consoleLinks, signInSourceText, type GoogleSignInView } from '../../lib/googleSignIn';
 import './GoogleSignInSettings.css';
-import { errorText } from '../../lib/errorText';
 
 /**
  * Settings > Security > Sign in with Google (D-084). The admin creates an OAuth
@@ -23,12 +23,9 @@ export function GoogleSignInSettings() {
 
   const load = useCallback(async () => {
     try {
-      const res = await authFetch('/api/v1/settings/google-sign-in');
-      const data = await res.json();
-      if (data.success) setView(data.data);
-      else setMessage({ kind: 'error', text: errorText(data.error, 'Could not load the Sign in with Google settings.') });
-    } catch {
-      setMessage({ kind: 'error', text: 'Could not load the Sign in with Google settings.' });
+      setView(await googleSignInSettings<GoogleSignInView>());
+    } catch (err) {
+      setMessage({ kind: 'error', text: messageOf(err, 'Could not load the Sign in with Google settings.') });
     }
   }, []);
 
@@ -39,23 +36,20 @@ export function GoogleSignInSettings() {
     setMessage(null);
     setFileName(file.name);
     try {
-      const text = await file.text();
-      const res = await authFetch('/api/v1/settings/google-sign-in', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file: text }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setView(data.data);
-        setMessage(data.data.warning
-          ? { kind: 'warning', text: data.data.warning }
-          : { kind: 'ok', text: `Saved ${file.name}. Sign in with Google is on: the sign-in page now shows the Google button.` });
-      } else {
-        setMessage({ kind: 'error', text: errorText(data.error, 'The file could not be saved.') });
+      let text: string;
+      try {
+        text = await file.text();
+      } catch {
+        setMessage({ kind: 'error', text: 'The file could not be read or saved.' });
+        return;
       }
-    } catch {
-      setMessage({ kind: 'error', text: 'The file could not be read or saved.' });
+      const saved = await saveGoogleSignInClient<GoogleSignInView & { warning?: string | null }>(text);
+      setView(saved);
+      setMessage(saved.warning
+        ? { kind: 'warning', text: saved.warning }
+        : { kind: 'ok', text: `Saved ${file.name}. Sign in with Google is on: the sign-in page now shows the Google button.` });
+    } catch (err) {
+      setMessage({ kind: 'error', text: messageOf(err, 'The file could not be saved.') });
     } finally {
       setBusy(false);
       if (fileInput.current) fileInput.current.value = '';
@@ -66,14 +60,11 @@ export function GoogleSignInSettings() {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await authFetch('/api/v1/settings/google-sign-in', { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setView(data.data);
-        setMessage({ kind: 'ok', text: data.data.on ? 'Removed from Settings. The client in the server settings is still in use.' : 'Removed. Sign in with Google is off; passwords still work.' });
-      } else {
-        setMessage({ kind: 'error', text: errorText(data.error, 'The client could not be removed.') });
-      }
+      const after = await removeGoogleSignInClient<GoogleSignInView>();
+      setView(after);
+      setMessage({ kind: 'ok', text: after.on ? 'Removed from Settings. The client in the server settings is still in use.' : 'Removed. Sign in with Google is off; passwords still work.' });
+    } catch (err) {
+      setMessage({ kind: 'error', text: messageOf(err, 'The client could not be removed.') });
     } finally {
       setBusy(false);
     }
