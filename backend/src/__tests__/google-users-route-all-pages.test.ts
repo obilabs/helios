@@ -6,7 +6,11 @@ import { jest, describe, it, expect } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
 
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: jest.fn(async () => ({ rows: [] })) } }));
+// The saved service account: the read acts as its admin.
+const stored = { admin_email: ['admin', 'example.com'].join('@'), domain: 'example.com' };
+jest.unstable_mockModule('../database/connection.js', () => ({
+  db: { query: jest.fn(async (sql: string) => ({ rows: sql.includes('FROM gw_credentials') ? [stored] : [] })) },
+}));
 jest.unstable_mockModule('../utils/logger.js', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -34,8 +38,8 @@ const { default: gwRouter } = await import('../routes/google-workspace.routes.js
 describe('GET /google-workspace/users', () => {
   it('asks for every page', async () => {
     const app = express().use(express.json()).use('/gw', gwRouter);
-    const res = await request(app).get('/gw/users?organizationId=org-1&domain=example.com&maxResults=10');
+    const res = await request(app).get('/gw/users?maxResults=10');
     expect(res.status).toBe(200);
-    expect(getUsers).toHaveBeenCalledWith('org-1', 'example.com', undefined, 500, { allPages: true });
+    expect(getUsers).toHaveBeenCalledWith('org-1', 'example.com', stored.admin_email, 500, { allPages: true });
   });
 });
