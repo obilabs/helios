@@ -40,17 +40,17 @@ beforeEach(() => {
 });
 
 describe('GET /api/v1/login-activity', () => {
-  it('answers with the events in data.events', async () => {
+  it('answers core\'s list shape: the events in data, and next_cursor', async () => {
     const res = await request(app()).get('/api/v1/login-activity');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, data: { events: [ROW], total: 1 } });
+    expect(res.body).toEqual({ data: [ROW], next_cursor: null });
   });
 
   it('lists everyone when no person is named', async () => {
     await request(app()).get('/api/v1/login-activity?limit=10');
     const [text, params] = mockQuery.mock.calls[0];
     expect(text).not.toContain('user_email) =');
-    expect(params).toEqual([ORG_ID, 10, 0]);
+    expect(params).toEqual([ORG_ID, 11, 0]);
   });
 
   it('lists one person\'s logins when email is given, whatever its letter case', async () => {
@@ -58,7 +58,7 @@ describe('GET /api/v1/login-activity', () => {
     const [text, params] = mockQuery.mock.calls[0];
     expect(text).toContain('AND lower(user_email) = lower($2)');
     expect(text).toContain('LIMIT $3 OFFSET $4');
-    expect(params).toEqual([ORG_ID, 'Pat@Example.com', 10, 0]);
+    expect(params).toEqual([ORG_ID, 'Pat@Example.com', 11, 0]);
   });
 
   it('keeps the country filter and the person filter apart', async () => {
@@ -66,6 +66,6 @@ describe('GET /api/v1/login-activity', () => {
     const [text, params] = mockQuery.mock.calls[0];
     expect(text).toContain('AND country_code = $2');
     expect(text).toContain('AND lower(user_email) = lower($3)');
-    expect(params).toEqual([ORG_ID, 'CA', 'pat@example.com', 50, 0]);
+    expect(params).toEqual([ORG_ID, 'CA', 'pat@example.com', 51, 0]);
   });
 });

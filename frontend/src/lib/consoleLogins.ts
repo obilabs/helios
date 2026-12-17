@@ -1,10 +1,11 @@
 /**
  * `list logins` in the console: reading the login-activity answer.
  *
- * GET /api/v1/login-activity answers `{ success, data: { events: [...], total } }`.
- * The console read `data` itself as the list, so the command stopped with
- * "is not iterable" before printing anything; it also looked for the time under
- * names the API does not use.
+ * GET /api/v1/login-activity answers core's list shape, `{ data: [...], next_cursor }`
+ * (it answered `{ success, data: { events: [...], total } }` before; both are read).
+ * The console once read `data` itself as the list of the old shape, so the
+ * command stopped with "is not iterable" before printing anything; it also
+ * looked for the time under names the API does not use.
  */
 
 /** One login as GET /api/v1/login-activity returns it. */

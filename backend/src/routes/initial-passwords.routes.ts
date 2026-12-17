@@ -1,17 +1,17 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import { guardKnownTarget } from '../lib/account-guard.js';
-import { Router } from 'express';
+import { Router, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import {
-  successResponse,
-  errorResponse,
-  notFoundResponse
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { encryptInitialPassword as encrypt, decryptInitialPassword as decrypt } from '../lib/initial-password-store.js';
 
 const router = Router();
+
+/** No organization on the session: 400, as these routes always answered. */
+function noOrganization(res: Response): Response {
+  return fail(res, 400, 'no_organization', 'Organization ID required');
+}
 
 // Encryption lives in lib/initial-password-store.ts (shared with onboarding).
 
@@ -25,7 +25,7 @@ router.post('/', requirePermission('passwords:write'), guardKnownTarget((r) => r
     const { email, password } = req.body;
 
     if (!organizationId || !email || !password) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Email and password required');
+      return fail(res, 400, 'fields_required', 'Email and password required');
     }
 
     const encryptedPassword = encrypt(password);
@@ -47,11 +47,11 @@ router.post('/', requirePermission('passwords:write'), guardKnownTarget((r) => r
 
     logger.info('Initial password stored', { organizationId, email, createdBy: userId });
 
-    return successResponse(res, { stored: true, email });
+    return ok(res, { stored: true, email });
 
   } catch (error: any) {
     logger.error('Failed to store initial password', { error: error.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, error.message);
+    return serverError(res, 'The initial password could not be stored.');
   }
 });
 
@@ -65,7 +65,7 @@ router.get('/:email', requirePermission('passwords:write'), guardKnownTarget((r)
     const { email } = req.params;
 
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Organization ID required');
+      return noOrganization(res);
     }
 
     const result = await db.query(`
@@ -75,14 +75,14 @@ router.get('/:email', requirePermission('passwords:write'), guardKnownTarget((r)
     `, [organizationId, email.toLowerCase()]);
 
     if (result.rows.length === 0) {
-      return notFoundResponse(res, 'Initial password');
+      return notFound(res, 'Initial password not found');
     }
 
     const record = result.rows[0];
 
     // Check if already cleared
     if (record.cleared_at) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Initial password has been cleared (user likely changed their password)');
+      return fail(res, 400, 'password_cleared', 'Initial password has been cleared (user likely changed their password)');
     }
 
     // Decrypt and return
@@ -97,7 +97,8 @@ router.get('/:email', requirePermission('passwords:write'), guardKnownTarget((r)
 
     logger.info('Initial password revealed', { organizationId, email, revealedBy: userId });
 
-    return successResponse(res, {
+    // The reveal itself: the one reply that carries the stored password.
+    return ok(res, {
       email,
       password,
       createdAt: record.created_at,
@@ -106,7 +107,7 @@ router.get('/:email', requirePermission('passwords:write'), guardKnownTarget((r)
 
   } catch (error: any) {
     logger.error('Failed to reveal initial password', { error: error.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, error.message);
+    return serverError(res, 'The initial password could not be read.');
   }
 });
 
@@ -120,7 +121,7 @@ router.delete('/:email', requirePermission('passwords:write'), guardKnownTarget(
     const { email } = req.params;
 
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Organization ID required');
+      return noOrganization(res);
     }
 
     // Soft delete - mark as cleared but keep record for audit
@@ -132,16 +133,16 @@ router.delete('/:email', requirePermission('passwords:write'), guardKnownTarget(
     `, [organizationId, email.toLowerCase(), userId]);
 
     if (result.rows.length === 0) {
-      return notFoundResponse(res, 'Initial password');
+      return notFound(res, 'Initial password not found');
     }
 
     logger.info('Initial password cleared', { organizationId, email, clearedBy: userId });
 
-    return successResponse(res, { cleared: true, email });
+    return ok(res, { cleared: true, email });
 
   } catch (error: any) {
     logger.error('Failed to clear initial password', { error: error.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, error.message);
+    return serverError(res, 'The initial password could not be cleared.');
   }
 });
 
@@ -154,7 +155,7 @@ router.get('/', requirePermission('passwords:write'), async (req, res) => {
     const { includeCleared } = req.query;
 
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Organization ID required');
+      return noOrganization(res);
     }
 
     let query = `
@@ -171,18 +172,17 @@ router.get('/', requirePermission('passwords:write'), async (req, res) => {
       query += ` AND cleared_at IS NULL`;
     }
 
-    query += ` ORDER BY created_at DESC`;
+    const q = readListQuery(req, res);
+    if (!q) return;
+    query += ` ORDER BY created_at DESC, user_email ASC LIMIT $2 OFFSET $3`;
 
-    const result = await db.query(query, [organizationId]);
+    const result = await db.query(query, [organizationId, q.limit + 1, q.offset]);
 
-    return successResponse(res, {
-      passwords: result.rows,
-      total: result.rows.length
-    });
+    return listReply(res, result.rows, q);
 
   } catch (error: any) {
     logger.error('Failed to list initial passwords', { error: error.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, error.message);
+    return serverError(res, 'The initial passwords could not be listed.');
   }
 });
 
@@ -195,7 +195,7 @@ router.delete('/', requirePermission('passwords:write'), async (req, res) => {
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.VALIDATION_ERROR, 'Organization ID required');
+      return noOrganization(res);
     }
 
     const result = await db.query(`
@@ -206,11 +206,11 @@ router.delete('/', requirePermission('passwords:write'), async (req, res) => {
 
     logger.info('All initial passwords cleared', { organizationId, clearedBy: userId, count: result.rowCount });
 
-    return successResponse(res, { cleared: true, count: result.rowCount });
+    return ok(res, { cleared: true, count: result.rowCount });
 
   } catch (error: any) {
     logger.error('Failed to clear all initial passwords', { error: error.message });
-    return errorResponse(res, ErrorCode.INTERNAL_ERROR, error.message);
+    return serverError(res, 'The initial passwords could not be cleared.');
   }
 });
 

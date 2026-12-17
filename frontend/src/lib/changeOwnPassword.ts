@@ -34,12 +34,14 @@ export async function changeOwnPassword(
       // The route checks the id matches the signed-in user.
       body: JSON.stringify({ userId: signedInUserId(), currentPassword, newPassword }),
     });
-    const data = await response.json().catch(() => ({}));
-    if (data.success) {
+    const body = await response.json().catch(() => ({}));
+    // `{ data: { signedOut: true } }` on success; `{ error: { code, message } }`
+    // when refused (the attempt limit's 429 still has the older body; both read).
+    if (response.ok && body?.data?.signedOut) {
       signInAgain();
       return { ok: true };
     }
-    return { ok: false, error: errorText(data.error, 'Could not change the password') };
+    return { ok: false, error: errorText(body?.error, 'Could not change the password') };
   } catch {
     return { ok: false, error: 'Could not reach Helios. Try again.' };
   }

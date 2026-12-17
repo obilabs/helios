@@ -4,14 +4,14 @@ import './SetupPassword.css';
 import { signOut } from '../lib/auth-client';
 import { setupTokenFromAddress, setupAddressWithFragment } from '../lib/setupLink';
 
+/** `{ data: {...} }` when the link is good, `{ error: { code, message } }` when not. */
 interface VerificationResult {
-  success: boolean;
   data?: {
     email: string;
     firstName: string;
     lastName: string;
   };
-  error?: string;
+  error?: unknown;
 }
 
 /**
@@ -72,7 +72,7 @@ export function SetupPassword() {
 
       const data: VerificationResult = await response.json();
 
-      if (!response.ok || !data.success) {
+      if (!response.ok || !data.data) {
         setTokenError(errorText(data.error, 'Invalid or expired token'));
         return;
       }
@@ -119,8 +119,8 @@ export function SetupPassword() {
 
       const data = await response.json();
 
-      if (!response.ok || !data.success) {
-        setError(errorText(data.error, 'Failed to set password'));
+      if (!response.ok || !data?.data) {
+        setError(errorText(data?.error, 'Failed to set password'));
         return;
       }
 

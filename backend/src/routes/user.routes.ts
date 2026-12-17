@@ -10,6 +10,8 @@ import { passwordHash, pinnedProviderKey, setPasswordHash } from '../lib/account
 import { mustChangePassword, setMustChangePassword } from '../lib/password-change-required.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
+import { fail, notFound, ok, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
 
 const router = Router();
 
@@ -31,9 +33,9 @@ const router = Router();
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: User profile
+ *         description: "`{ data: { user: { id, email, firstName, lastName, role, createdAt } } }`"
  *       404:
- *         description: User not found
+ *         description: User not found (`not_found`)
  */
 router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
   try {
@@ -41,10 +43,7 @@ router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required'
-      });
+      return refuseSignedOut(res, 'Authentication required');
     }
 
     const result = await db.query(
@@ -55,17 +54,12 @@ router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
+      return notFound(res, 'User not found');
     }
 
     const user = result.rows[0];
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         user: {
           id: user.id,
           email: user.email,
@@ -74,14 +68,10 @@ router.get('/me', authenticateToken, asyncHandler(async (req, res) => {
           role: user.role,
           createdAt: user.created_at
         }
-      }
     });
   } catch (error) {
     logger.error('Failed to get user info', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve user information'
-    });
+    return serverError(res, 'Failed to retrieve user information');
   }
 }));
 
@@ -120,15 +110,17 @@ const changePasswordLimit = perUserLimit(
  *                 minLength: 8
  *     responses:
  *       200:
- *         description: Password changed
+ *         description: "Password changed; every session ended: `{ data: { signedOut: true, message } }`"
  *       400:
- *         description: Invalid input
+ *         description: Invalid input (`fields_required`, `password_too_short`, `same_password`)
  *       401:
- *         description: Current password incorrect
+ *         description: Current password incorrect (`wrong_password`)
  *       403:
- *         description: Cannot change another user's password
+ *         description: Cannot change another user's password (`own_password_only`)
  *       404:
- *         description: User not found
+ *         description: User not found (`not_found`)
+ *       409:
+ *         description: The account signs in with Google (`google_sign_in_account`)
  *       429:
  *         description: Too many refused attempts (5 per 15 minutes)
  */
@@ -138,57 +130,36 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
 
     // Validate inputs
     if (!userId || !currentPassword || !newPassword) {
-      return res.status(400).json({
-        success: false,
-        error: 'All fields are required'
-      });
+      return fail(res, 400, 'fields_required', 'All fields are required');
     }
 
     if (newPassword.length < 8) {
-      return res.status(400).json({
-        success: false,
-        error: 'New password must be at least 8 characters'
-      });
+      return fail(res, 400, 'password_too_short', 'New password must be at least 8 characters');
     }
 
     // Verify the user ID matches the authenticated user
     if (req.user?.userId !== userId) {
-      return res.status(403).json({
-        success: false,
-        error: 'You can only change your own password'
-      });
+      return fail(res, 403, 'own_password_only', 'You can only change your own password');
     }
 
     // An account that signs in with Google never has a Helios password.
     const provider = await pinnedProviderKey(userId);
     if (!provider) {
-      return res.status(404).json({
-        success: false,
-        error: 'User not found'
-      });
+      return notFound(res, 'User not found');
     }
     if (provider !== 'credential') {
-      return res.status(409).json({
-        success: false,
-        error: 'This account signs in with Google and has no Helios password to change'
-      });
+      return fail(res, 409, 'google_sign_in_account', 'This account signs in with Google and has no Helios password to change');
     }
 
     // Verify current password
     const storedHash = await passwordHash(userId);
     const isPasswordValid = storedHash ? await bcrypt.compare(currentPassword, storedHash) : false;
     if (!isPasswordValid) {
-      return res.status(401).json({
-        success: false,
-        error: 'Current password is incorrect'
-      });
+      return fail(res, 401, 'wrong_password', 'Current password is incorrect');
     }
 
     if (newPassword === currentPassword) {
-      return res.status(400).json({
-        success: false,
-        error: 'Choose a password different from the current one'
-      });
+      return fail(res, 400, 'same_password', 'Choose a password different from the current one');
     }
 
     // Hash new password
@@ -222,17 +193,13 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
 
     logger.info('Password changed successfully', { userId, endedSessions });
 
-    res.json({
-      success: true,
-      message: 'Password changed. Sign in again with the new password.',
+    return ok(res, {
       signedOut: true,
+      message: 'Password changed. Sign in again with the new password.',
     });
   } catch (error) {
     logger.error('Failed to change password', safeErrorFields(error));
-    res.status(500).json({
-      success: false,
-      error: 'Failed to change password'
-    });
+    return serverError(res, 'Failed to change password');
   }
 }));
 
@@ -242,7 +209,7 @@ router.post('/change-password', authenticateToken, changePasswordLimit, asyncHan
  * Allowed while a change is required, so the screen can ask for one.
  */
 router.get('/password-status', authenticateToken, asyncHandler(async (req, res) => {
-  res.json({ success: true, data: { mustChangePassword: await mustChangePassword(req.user?.userId) } });
+  return ok(res, { mustChangePassword: await mustChangePassword(req.user?.userId) });
 }));
 
 export default router;

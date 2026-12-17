@@ -127,7 +127,7 @@ describe('after a password change', () => {
     const res = await change('u-1', CURRENT);
 
     expect(res.status).toBe(200);
-    expect(res.body.signedOut).toBe(true);
+    expect(res.body.data.signedOut).toBe(true);
     expect(calls(/SELECT id FROM auth_sessions WHERE token/)).toEqual([]);
     expect(ended()).toEqual([[expect.stringContaining('core_live_session_ids($1::uuid, $2)'), ['u-1', null]]]);
     expect(calls(/DELETE FROM auth_sessions/)).toEqual([]);

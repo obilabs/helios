@@ -2,6 +2,9 @@ import express from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { updatePerson } from '../lib/person-store.js';
+import { logger } from '../utils/logger.js';
+import { fail, notFound, ok, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
 
 const router = express.Router();
 
@@ -32,7 +35,7 @@ router.get('/', requireAuth, async (req: express.Request, res: express.Response)
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res, 'Unauthorized');
     }
 
     const result = await db.query(
@@ -41,15 +44,15 @@ router.get('/', requireAuth, async (req: express.Request, res: express.Response)
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+      return notFound(res, 'User not found');
     }
 
     const preferences = result.rows[0].user_preferences || {};
 
-    res.json({ success: true, data: preferences });
+    return ok(res, preferences);
   } catch (error: any) {
-    console.error('Error fetching user preferences:', error);
-    res.status(500).json({ success: false, error: error.message });
+    logger.error('Failed to read user preferences', { error: error?.message });
+    return serverError(res, 'Failed to read preferences');
   }
 });
 
@@ -87,31 +90,24 @@ router.put('/', requireAuth, async (req: express.Request, res: express.Response)
     const { preferences } = req.body;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res, 'Unauthorized');
     }
 
     if (!preferences || typeof preferences !== 'object') {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid preferences object'
-      });
+      return fail(res, 400, 'invalid_preferences', 'Invalid preferences object');
     }
 
     // Update user preferences
     const found = await updatePerson(userId, { user_preferences: preferences });
 
     if (!found) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+      return notFound(res, 'User not found');
     }
 
-    res.json({
-      success: true,
-      data: JSON.parse(JSON.stringify(preferences)),
-      message: 'Preferences saved successfully'
-    });
+    return ok(res, JSON.parse(JSON.stringify(preferences)));
   } catch (error: any) {
-    console.error('Error updating user preferences:', error);
-    res.status(500).json({ success: false, error: error.message });
+    logger.error('Failed to save user preferences', { error: error?.message });
+    return serverError(res, 'Failed to save preferences');
   }
 });
 
@@ -148,14 +144,11 @@ router.patch('/dashboard-widgets', requireAuth, async (req: express.Request, res
     const { widgets } = req.body;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return refuseSignedOut(res, 'Unauthorized');
     }
 
     if (!Array.isArray(widgets)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Widgets must be an array'
-      });
+      return fail(res, 400, 'invalid_widgets', 'Widgets must be an array');
     }
 
     // Get current preferences
@@ -175,14 +168,10 @@ router.patch('/dashboard-widgets', requireAuth, async (req: express.Request, res
     // Save back
     await updatePerson(userId, { user_preferences: updatedPreferences });
 
-    res.json({
-      success: true,
-      data: JSON.parse(JSON.stringify(updatedPreferences)),
-      message: 'Dashboard widgets updated successfully'
-    });
+    return ok(res, JSON.parse(JSON.stringify(updatedPreferences)));
   } catch (error: any) {
-    console.error('Error updating dashboard widgets:', error);
-    res.status(500).json({ success: false, error: error.message });
+    logger.error('Failed to save dashboard widgets', { error: error?.message });
+    return serverError(res, 'Failed to save dashboard widgets');
   }
 });
 

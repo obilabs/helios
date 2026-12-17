@@ -22,7 +22,7 @@ const read = (...p: string[]) => readFileSync(join(...p), 'utf8');
 
 describe('two-factor status is read where better-auth writes it', () => {
   it.each([
-    ['api-mount.ts'],
+    ['routes/two-factor-status.ts'],
     ['services/oauth-token-sync.service.ts'],
   ])('%s reads accounts.two_factor_enabled, not two_factor.enabled', (file) => {
     const code = read(SRC, file);
