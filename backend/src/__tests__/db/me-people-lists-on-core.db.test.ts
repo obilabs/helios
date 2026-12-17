@@ -103,10 +103,10 @@ run('Me, people and org chart lists (real database)', () => {
     // A second matching topic: the person is still listed once, at their best level.
     await db.query('INSERT INTO user_expertise_topics (user_id, topic, skill_level) VALUES ($1, $2, $3)', [twins[1], `postgres-${tag}-tuning`, 'advanced']);
 
-    // The viewer is in three groups of A, two with the same name; one group in B.
+    // The viewer is in three groups of A (names are unique per organization); one group in B.
     const group = async (org: string, name: string) =>
       (await db.query('INSERT INTO groups (organization_id, name) VALUES ($1, $2) RETURNING id', [org, name])).rows[0].id as string;
-    const groupsA = [await group(orgA, 'Alpha'), await group(orgA, 'Alpha'), await group(orgA, 'Beta')];
+    const groupsA = [await group(orgA, 'Gamma'), await group(orgA, 'Alpha'), await group(orgA, 'Beta')];
     for (const g of groupsA) await db.query('INSERT INTO group_members (group_id, person_id) VALUES ($1, $2)', [g, viewer]);
     const groupB = await group(orgB, 'Alpha');
     await db.query('INSERT INTO group_members (group_id, person_id) VALUES ($1, $2)', [groupB, outsider]);
@@ -161,11 +161,10 @@ run('Me, people and org chart lists (real database)', () => {
     expect(rows.map((r) => r.id)).toEqual([...[twins[0], twins[2]].sort(), twins[1]]);
   });
 
-  it('my groups: each once, by name then id; none of B', async () => {
+  it('my groups: each once, by name; none of B', async () => {
     const rows = await all('/api/v1/me/groups', 1);
-    expect(rows.map((r) => r.name)).toEqual(['Alpha', 'Alpha', 'Beta']);
+    expect(rows.map((r) => r.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
     expect(new Set(rows.map((r) => r.id)).size).toBe(3);
-    expect(rows[0].id < rows[1].id).toBe(true);
     expect(rows.every((r) => r.memberCount === 1)).toBe(true);
     // The same session in B is in no group there.
     expect(await all('/api/v1/me/groups', 5, 'B')).toEqual([]);
