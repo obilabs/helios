@@ -70,3 +70,29 @@ export const RELAY_CONFIG_PATH = '/api/v1/organization/relay/config';
 export const RELAY_RULES_PATH = '/api/v1/organization/relay/rules';
 export const relayRulePath = (id: string): string =>
   `/api/v1/organization/relay/rules/${encodeURIComponent(id)}`;
+
+/** Microsoft 365 connection, Helios's copy of the tenant, group changes and migration (read them through lib/microsoftApi). */
+export const MICROSOFT_STATUS_PATH = '/api/v1/microsoft/status';
+export const MICROSOFT_TEST_PATH = '/api/v1/microsoft/test';
+export const MICROSOFT_CONNECT_PATH = '/api/v1/microsoft/connect';
+export const MICROSOFT_SYNC_PATH = '/api/v1/microsoft/sync';
+export const MICROSOFT_USERS_PATH = '/api/v1/microsoft/users';
+export const MICROSOFT_GROUPS_PATH = '/api/v1/microsoft/groups';
+export const microsoftGroupPath = (id: string): string =>
+  `/api/v1/microsoft/groups/${encodeURIComponent(id)}`;
+export const microsoftGroupMembersPath = (id: string): string =>
+  `/api/v1/microsoft/groups/${encodeURIComponent(id)}/members`;
+export const microsoftGroupMemberPath = (id: string, userId: string): string =>
+  `/api/v1/microsoft/groups/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`;
+export const MICROSOFT_MIGRATION_PLAN_PATH = '/api/v1/microsoft/migration/plan';
+export const MICROSOFT_MIGRATION_PLAN_CSV_PATH = '/api/v1/microsoft/migration/plan/csv';
+export const MICROSOFT_MIGRATION_STATUS_PATH = '/api/v1/microsoft/migration/status';
+export const MICROSOFT_MIGRATION_PROVISION_PATH = '/api/v1/microsoft/migration/provision';
+
+/** Licences across Google Workspace and Microsoft 365 (read them through lib/microsoftApi). */
+export const LICENSES_PATH = '/api/v1/organization/licenses';
+export const licenseUsersPath = (productId: string, skuId: string): string =>
+  `/api/v1/organization/licenses/${encodeURIComponent(productId)}/${encodeURIComponent(skuId)}/users`;
+
+/** Workspaces (spaces). */
+export const WORKSPACES_PATH = '/api/v1/organization/workspaces';

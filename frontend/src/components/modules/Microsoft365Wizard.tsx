@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Check, CheckCircle, AlertTriangle, ExternalLink, Eye, EyeOff } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { connectMicrosoft, microsoftStatus, testMicrosoftConnection } from '../../lib/microsoftApi';
 import './GoogleWorkspaceWizard.css'; // Reuse the same styles
 
 interface Microsoft365WizardProps {
@@ -28,10 +29,8 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
   useEffect(() => {
     const checkExistingConfig = async () => {
       try {
-        const response = await authFetch('/api/v1/microsoft/status');
-        const result = await response.json();
-
-        if (result.success && result.data.isConfigured) {
+        const status = await microsoftStatus();
+        if (status.isConfigured) {
           setExistingConfig(true);
         }
       } catch (err) {
@@ -55,30 +54,13 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
     setTestDetails(null);
 
     try {
-      const response = await authFetch('/api/v1/microsoft/test', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          tenantId,
-          clientId,
-          clientSecret
-        })
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        setTestStatus('success');
-        setTestDetails(result.data.details);
-      } else {
-        setTestStatus('error');
-        setError(result.error?.message || result.message || 'Connection test failed');
-      }
+      const result = await testMicrosoftConnection<{ displayName?: string }>({ tenantId, clientId, clientSecret });
+      setTestStatus('success');
+      setTestDetails(result.details ?? null);
     } catch (err) {
+      // A refusal carries the reason for people (`connection_failed`).
       setTestStatus('error');
-      setError('Failed to test connection. Please check your settings.');
+      setError(messageOf(err, 'Failed to test connection. Please check your settings.'));
     }
   };
 
@@ -94,27 +76,10 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
     setShowOverwriteDialog(false);
 
     try {
-      const response = await authFetch('/api/v1/microsoft/connect', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          tenantId,
-          clientId,
-          clientSecret
-        })
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        onSuccess();
-      } else {
-        setError(result.error?.message || result.message || 'Failed to save configuration');
-      }
+      await connectMicrosoft({ tenantId, clientId, clientSecret });
+      onSuccess();
     } catch (err) {
-      setError('Failed to save configuration. Please try again.');
+      setError(messageOf(err, 'Failed to save configuration. Please try again.'));
     } finally {
       setIsLoading(false);
     }

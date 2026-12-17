@@ -4,7 +4,13 @@ import { Router, Request, Response } from 'express';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
+import { created, fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 
+/**
+ * Workspaces (spaces), on core's reply shapes (lib/api-reply.ts): the list is
+ * `{ data, next_cursor }`, a workspace with its members `{ data: { workspace,
+ * members } }`, errors `{ error: { code, message } }` with fixed text.
+ */
 const router = Router();
 
 /**
@@ -28,19 +34,20 @@ router.use(authenticateToken);
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: List of workspaces
+ *         description: "`{ data: [...], next_cursor }`, by name; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`), or no organization (`no_organization`)"
  */
 router.get('/', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found',
-      });
+      fail(res, 400, 'no_organization', 'Organization ID not found');
       return;
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const result = await db.query(
       `SELECT
@@ -59,21 +66,15 @@ router.get('/', requirePermission('groups:read'), async (req: Request, res: Resp
         metadata
       FROM workspaces
       WHERE organization_id = $1 AND is_active = true
-      ORDER BY name ASC`,
-      [organizationId]
+      ORDER BY name ASC, id
+      LIMIT $2 OFFSET $3`,
+      [organizationId, q.limit + 1, q.offset]
     );
 
-    res.json({
-      success: true,
-      data: result.rows,
-    });
-  } catch (error: any) {
-    logger.error('Failed to list workspaces', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to list workspaces',
-      message: error.message,
-    });
+    listReply(res, result.rows, q);
+  } catch {
+    logger.error('Failed to list workspaces', { organizationId: req.user?.organizationId });
+    serverError(res, 'Failed to list workspaces');
   }
 });
 
@@ -94,9 +95,9 @@ router.get('/', requirePermission('groups:read'), async (req: Request, res: Resp
  *           type: string
  *     responses:
  *       200:
- *         description: Workspace details
+ *         description: "`{ data: { workspace, members } }`"
  *       404:
- *         description: Workspace not found
+ *         description: "Workspace not found (`not_found`)"
  */
 router.get('/:id', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -110,10 +111,7 @@ router.get('/:id', requirePermission('groups:read'), async (req: Request, res: R
     );
 
     if (workspaceResult.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'Workspace not found',
-      });
+      notFound(res, 'Workspace not found');
       return;
     }
 
@@ -135,20 +133,13 @@ router.get('/:id', requirePermission('groups:read'), async (req: Request, res: R
       [id]
     );
 
-    res.json({
-      success: true,
-      data: {
-        workspace: workspaceResult.rows[0],
-        members: membersResult.rows,
-      },
+    ok(res, {
+      workspace: workspaceResult.rows[0],
+      members: membersResult.rows,
     });
-  } catch (error: any) {
-    logger.error('Failed to get workspace', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get workspace',
-      message: error.message,
-    });
+  } catch {
+    logger.error('Failed to get workspace', { organizationId: req.user?.organizationId });
+    serverError(res, 'Failed to get workspace');
   }
 });
 
@@ -178,9 +169,9 @@ router.get('/:id', requirePermission('groups:read'), async (req: Request, res: R
  *                 type: string
  *     responses:
  *       201:
- *         description: Workspace created
+ *         description: "`{ data: workspace }`"
  *       400:
- *         description: Name required
+ *         description: "Name missing (`validation_failed`)"
  */
 router.post('/', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -189,9 +180,8 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
     const { name, description, workspaceType } = req.body;
 
     if (!name) {
-      res.status(400).json({
-        success: false,
-        error: 'Workspace name is required',
+      fail(res, 400, 'validation_failed', 'Workspace name is required', {
+        fields: [{ field: 'name', message: 'Workspace name is required' }],
       });
       return;
     }
@@ -215,18 +205,10 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
       organizationId,
     });
 
-    res.status(201).json({
-      success: true,
-      data: result.rows[0],
-      message: 'Workspace created successfully',
-    });
-  } catch (error: any) {
-    logger.error('Failed to create workspace', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to create workspace',
-      message: error.message,
-    });
+    created(res, result.rows[0]);
+  } catch {
+    logger.error('Failed to create workspace', { organizationId: req.user?.organizationId });
+    serverError(res, 'Failed to create workspace');
   }
 });
 
@@ -259,9 +241,9 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
  *                 type: string
  *     responses:
  *       200:
- *         description: Member added
+ *         description: "`{ data: { added: true, workspaceId, userId, role } }`"
  *       404:
- *         description: Workspace not found
+ *         description: "Workspace not found (`not_found`)"
  */
 router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget((r) => r.body?.userId), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -276,10 +258,7 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
     );
 
     if (workspaceCheck.rows.length === 0) {
-      res.status(404).json({
-        success: false,
-        error: 'Workspace not found',
-      });
+      notFound(res, 'Workspace not found');
       return;
     }
 
@@ -291,17 +270,10 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
       [id, userId, role || 'member']
     );
 
-    res.json({
-      success: true,
-      message: 'Member added to workspace',
-    });
-  } catch (error: any) {
-    logger.error('Failed to add workspace member', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to add member',
-      message: error.message,
-    });
+    ok(res, { added: true, workspaceId: id, userId, role: role || 'member' });
+  } catch {
+    logger.error('Failed to add workspace member', { organizationId: req.user?.organizationId });
+    serverError(res, 'Failed to add member');
   }
 });
 

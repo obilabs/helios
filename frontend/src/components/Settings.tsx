@@ -25,6 +25,7 @@ import { Package, Building2, Shield, Lock, Palette, Settings as SettingsIcon, Ke
 import type { LucideIcon } from 'lucide-react';
 import { ApiError, authFetch, messageOf } from '../config/api';
 import { disableGoogleWorkspace, enableGoogleWorkspace, googleModuleStatus, syncGoogleNow, testGoogleConnection } from '../lib/googleWorkspaceApi';
+import { microsoftStatus as loadMicrosoftStatus, startMicrosoftSync } from '../lib/microsoftApi';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { errorText } from '../lib/errorText';
@@ -173,21 +174,23 @@ export function Settings({ organizationName, domain, organizationId, currentUser
       setIsLoadingStatus(true);
 
       // Fetch both Google and Microsoft status in parallel
-      const [gwStatus, msResponse] = await Promise.all([
+      const [gwStatus, msStatus] = await Promise.all([
         googleModuleStatus<ModuleStatus>(organizationId).catch((err) => {
           console.error('Failed to fetch Google Workspace status:', err);
           return null;
         }),
-        authFetch('/api/v1/microsoft/status')
+        loadMicrosoftStatus().catch((err) => {
+          console.error('Failed to fetch Microsoft 365 status:', err);
+          return null;
+        }),
       ]);
 
       if (gwStatus) {
         setGoogleWorkspaceStatus(gwStatus);
       }
 
-      const msData = await msResponse.json();
-      if (msData.success) {
-        setMicrosoftStatus(msData.data);
+      if (msStatus) {
+        setMicrosoftStatus(msStatus);
       }
     } catch (error) {
       console.error('Failed to fetch module status:', error);
@@ -591,19 +594,11 @@ export function Settings({ organizationName, domain, organizationId, currentUser
                                 className="btn btn-info"
                                 onClick={async () => {
                                   try {
-                                    const response = await authFetch('/api/v1/microsoft/sync', {
-                                      method: 'POST'
-                                    });
-
-                                    const data = await response.json();
-                                    if (data.success) {
-                                      showSuccess('Sync started! Check back in a few moments.');
-                                      setTimeout(() => fetchModuleStatus(), 3000);
-                                    } else {
-                                      showError(`Sync failed: ${data.message || data.error?.message}`);
-                                    }
-                                  } catch (error: any) {
-                                    showError(`Sync failed: ${error.message}`);
+                                    await startMicrosoftSync();
+                                    showSuccess('Sync started! Check back in a few moments.');
+                                    setTimeout(() => fetchModuleStatus(), 3000);
+                                  } catch (error: unknown) {
+                                    showError(`Sync failed: ${messageOf(error, 'the sync could not be started')}`);
                                   }
                                 }}
                               >

@@ -4,14 +4,21 @@ import { useTabPersistence } from '../hooks/useTabPersistence';
 import { PlatformIcon } from './ui/PlatformIcon';
 import { TreeSelect } from './ui/TreeSelect';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { api, authFetch, messageOf } from '../config/api';
+import { api, messageOf } from '../config/api';
 import { searchPersonItems } from '../lib/people';
 import { GROUPS_BASE, loadGroup, loadGroupMembers, loadGroupRules } from '../lib/groupLists';
 import './GroupSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { useToast } from '../contexts/ToastContext';
 import { loadDepartments } from '../lib/directoryLists';
-import { errorText } from '../lib/errorText';
+import {
+  addMicrosoftGroupMember,
+  deleteMicrosoftGroup,
+  listMicrosoftUsers,
+  microsoftGroup,
+  removeMicrosoftGroupMember,
+  updateMicrosoftGroup,
+} from '../lib/microsoftApi';
 
 // Dynamic group types
 type DynamicGroupField = 'department' | 'location' | 'job_title' | 'reports_to' | 'org_unit_path' | 'employee_type' | 'user_type' | 'email' | 'cost_center';
@@ -206,11 +213,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
       // Microsoft 365 groups live in a separate table/id-space and are served by
       // the /microsoft endpoints — the access-groups route would 404 for them.
       if (isMicrosoft) {
-        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}`);
-        if (!response.ok) throw new Error('Failed to fetch group details');
-        const data = await response.json();
-        if (!data.success) throw new Error(data.error?.message || data.error ||'Failed to fetch group details');
-        const g = data.data;
+        const g = await microsoftGroup(groupId);
         const isUnified = Array.isArray(g.group_types) && g.group_types.includes('Unified');
         const mapped: Group = {
           id: g.id, name: g.display_name, external_source: 'microsoft_365',
@@ -253,13 +256,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     setIsSaving(true);
     try {
       if (isMicrosoft) {
-        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ displayName: editedGroup.name, description: editedGroup.description }),
-        });
-        const data = await response.json();
-        if (!data.success) throw new Error(errorText(data.error, 'Failed to update group'));
+        await updateMicrosoftGroup(groupId, { displayName: editedGroup.name, description: editedGroup.description });
       } else {
         await api(`${GROUPS_BASE}/${groupId}`, {
           method: 'PUT',
@@ -299,23 +296,16 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
           .map((p) => ({ id: p.id, firstName: p.first_name ?? '', lastName: p.last_name ?? '', email: p.email ?? '' })) as any);
         return;
       }
-      const response = await authFetch(`/api/v1/microsoft/users?search=${encodeURIComponent(query)}`);
-
-      if (response.ok) {
-        const data = await response.json();
-        const memberIds = new Set(members.map(m => m.user_id));
-        let rows = (data.data || []);
-        if (isMicrosoft) {
-          const q = query.toLowerCase();
-          rows = rows
-            .filter((u: any) => `${u.display_name || ''} ${u.email || ''} ${u.upn || ''}`.toLowerCase().includes(q))
-            .map((u: any) => {
-              const [first, ...rest] = String(u.display_name || u.email || '').split(' ');
-              return { id: u.id, first_name: first || '', last_name: rest.join(' '), email: u.email || u.upn || '' };
-            });
-        }
-        setAvailableUsers(rows.filter((u: any) => !memberIds.has(u.id)));
-      }
+      // Every user in the last sync (every page), matched here.
+      const memberIds = new Set(members.map(m => m.user_id));
+      const q = query.toLowerCase();
+      const rows = (await listMicrosoftUsers())
+        .filter((u) => `${u.display_name || ''} ${u.email || ''} ${u.upn || ''}`.toLowerCase().includes(q))
+        .map((u) => {
+          const [first, ...rest] = String(u.display_name || u.email || '').split(' ');
+          return { id: u.id, first_name: first || '', last_name: rest.join(' '), email: u.email || u.upn || '' };
+        });
+      setAvailableUsers(rows.filter((u) => !memberIds.has(u.id)));
     } catch (err) {
       console.error('Error searching users:', err);
     } finally {
@@ -336,13 +326,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     setAddingUserId(userId);
     try {
       if (isMicrosoft) {
-        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}/members`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId }),
-        });
-        const data = await response.json();
-        if (!data.success) throw new Error(errorText(data.error, 'Failed to add member'));
+        await addMicrosoftGroupMember(groupId, userId);
       } else {
         await api(`${GROUPS_BASE}/${groupId}/members`, { method: 'POST', json: { userId, memberType: 'member' } });
       }
@@ -366,9 +350,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
     try {
       if (isMicrosoft) {
-        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}/members/${memberToRemove.userId}`, { method: 'DELETE' });
-        const data = await response.json();
-        if (!data.success) throw new Error(errorText(data.error, 'Failed to remove member'));
+        await removeMicrosoftGroupMember(groupId, memberToRemove.userId);
       } else {
         // 204 when removed.
         await api(`${GROUPS_BASE}/${groupId}/members/${memberToRemove.userId}`, { method: 'DELETE' });
@@ -385,9 +367,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     setIsDeleting(true);
     try {
       if (isMicrosoft) {
-        const response = await authFetch(`/api/v1/microsoft/groups/${groupId}`, { method: 'DELETE' });
-        const data = await response.json();
-        if (!data.success) throw new Error(errorText(data.error, 'Failed to delete group'));
+        await deleteMicrosoftGroup(groupId);
       } else {
         // 204 when deleted.
         await api(`${GROUPS_BASE}/${groupId}`, { method: 'DELETE' });

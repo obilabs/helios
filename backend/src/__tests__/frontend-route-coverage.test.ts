@@ -182,7 +182,7 @@ function normalise(raw: string): string | null {
  * transparent cloud proxies (generic passthrough with no declared route table),
  * better-auth's own handler, health and first-run setup.
  */
-const SERVED_ELSEWHERE = [/^\/docs/, /^\/t\//, /^\/google\//, /^\/microsoft\//, /^\/auth\//, /^\/health/, /^\/setup/];
+const SERVED_ELSEWHERE = [/^\/docs/, /^\/t\//, /^\/google\//, /^\/microsoft\/graph\//, /^\/auth\//, /^\/health/, /^\/setup/];
 
 function shortPath(file: string): string {
   const marker = `frontend${/\\/.test(file) ? '\\' : '/'}`;

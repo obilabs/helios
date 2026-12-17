@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, UserPlus, Loader2, CheckCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { authFetch } from '../config/api';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
+import { licenseOverview } from '../lib/microsoftApi';
 import { createPersonWithOutcome, loadPeople } from '../lib/people';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT } from '../lib/userRoles';
 import './QuickAddUserSlideOut.css';
@@ -102,7 +103,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             // Managers are people in the organization: staff or local. Asking for every type
             // offered guests and contacts, several with no name, as possible managers.
             loadPeople(PEOPLE_PICKER_QUERY),
-            authFetch('/api/v1/organization/licenses'),
+            licenseOverview(),
             authFetch('/api/v1/dashboard/stats'),
             authFetch('/api/v1/organization/current')
         ]);
@@ -117,10 +118,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         if (mgrRes.status === 'fulfilled') setManagers(mgrRes.value as any);
 
         // Process licenses
-        if (licRes.status === 'fulfilled' && licRes.value.ok) {
-            const data = await licRes.value.json();
-            if (data.success) setLicenses(data.data?.licenses || []);
-        }
+        if (licRes.status === 'fulfilled') setLicenses(licRes.value.licenses || []);
 
         // Process integration status
         if (statsRes.status === 'fulfilled' && statsRes.value.ok) {
