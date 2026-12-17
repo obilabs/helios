@@ -143,6 +143,40 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **My Profile, the People directory and the org chart answer in the
+  `@obilabs/core` shapes**: `/api/v1/me/*`, `/api/v1/people/*`,
+  `/api/v1/organization/org-chart`, `/organization/users/{id}/manager` and
+  `/organization/users/{id}/direct-reports`. Statuses and who is refused do
+  not change, except for list paging (below); who may see what is unchanged
+  (the org chart and direct reports are still open to every signed-in
+  account, /me and /people to employees, setting a manager needs
+  `people:write`).
+  - One item or a write answers `{ "data": ... }`; `success` and the
+    top-level `message` are gone. A profile save, a privacy save and a
+    reorder answer `{ "data": { "updated" | "reordered": true } }`; a delete
+    answers `{ "data": { "deleted": true, "id" } }` (media: `mediaType`).
+    A refusal is `{ "error": { "code", "message", "details"? } }`, for
+    example `no_fields`, `validation_failed` (field names in
+    `details.fields`), `fields_required`, `already_exists`,
+    `invalid_media_type`, `file_required`, `invalid_media`, `upload_failed`,
+    `invalid_view_preference`, `invalid_settings`, `query_too_short`,
+    `topic_too_short`, `invalid_id`, `no_organization`, `invalid_person`,
+    `reports_to_loop` and `own_manager`.
+  - `GET /people`, `/people/search`, `/people/new`, `/people/by-skill/{topic}`,
+    `/me/groups` and `/organization/users/{id}/direct-reports` answer
+    `{ "data": [...], "next_cursor" }` and take `limit` and `cursor` (the
+    directory defaults to 20, search, new joiners and by skill to 10, the
+    others to 100; at most 500). `offset`, `pagination` and `total` are gone,
+    so the People page shows how many are loaded and a "Load More" button.
+    A `limit` outside 1 to 500, or not a number, is now 400 (before, a
+    non-number was a 500 and there was no upper bound).
+  - `GET /people/by-skill/{topic}` lists each person once, at their best
+    matching level (its old query, `SELECT DISTINCT` ordered by an
+    expression outside the select list, is one Postgres refuses).
+  - A server error no longer echoes the database's text, and a failed media
+    upload no longer echoes the storage service's error (still 400, now
+    `upload_failed` with fixed text); both are logged.
+
 - **The sign-in and self-service API answers in the `@obilabs/core` shapes**:
   `/api/v1/auth/verify-setup-token`, `/auth/setup-password`, `/auth/methods`,
   `/auth/two-factor/status`, `/user/me`, `/user/change-password`,
