@@ -143,6 +143,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A person's media follows their profile settings**:
+  `GET /api/v1/people/{id}/media/{type}` answers only for an active person
+  in your organization, and a voice or video intro only when that person's
+  visibility setting for it lets you see it (the same rule that sets
+  `hasVoiceIntro` and `hasVideoIntro` on their profile; you always see your
+  own). Otherwise it is 404 `not_found`, as when there is no media. An id
+  that is not a UUID is 400 `invalid_id` there and on
+  `/organization/users/{id}/direct-reports` (before, 404 and 500).
+  `PUT /api/v1/me/fun-facts/reorder` is removed: no screen used it, and
+  `PUT /me/fun-facts/{id}` answered its requests.
+
 - **My Profile, the People directory and the org chart answer in the
   `@obilabs/core` shapes**: `/api/v1/me/*`, `/api/v1/people/*`,
   `/api/v1/organization/org-chart`, `/organization/users/{id}/manager` and
@@ -152,8 +163,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   account, /me and /people to employees, setting a manager needs
   `people:write`).
   - One item or a write answers `{ "data": ... }`; `success` and the
-    top-level `message` are gone. A profile save, a privacy save and a
-    reorder answer `{ "data": { "updated" | "reordered": true } }`; a delete
+    top-level `message` are gone. A profile save and a privacy save
+    answer `{ "data": { "updated": true } }`; a delete
     answers `{ "data": { "deleted": true, "id" } }` (media: `mediaType`).
     A refusal is `{ "error": { "code", "message", "details"? } }`, for
     example `no_fields`, `validation_failed` (field names in

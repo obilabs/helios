@@ -24,7 +24,7 @@ const updatePerson = fn();
 const refreshProfileCompleteness = fn();
 const trackViewSwitch = fn();
 const media = { getMedia: fn(), getAllMedia: fn(), uploadMedia: fn(), deleteMedia: fn(), getMediaConstraints: fn() };
-const people = { listPeople: fn(), searchPeople: fn(), getNewJoiners: fn(), getFilterOptions: fn(), getPersonProfile: fn(), findByExpertise: fn() };
+const people = { listPeople: fn(), searchPeople: fn(), getNewJoiners: fn(), getFilterOptions: fn(), getPersonProfile: fn(), findByExpertise: fn(), canViewPersonMedia: fn() };
 
 class PersonWriteError extends Error {
   constructor(public readonly code: string, message: string) {
@@ -136,6 +136,7 @@ beforeEach(() => {
   people.getFilterOptions.mockResolvedValue({ departments: ['Eng'], locations: [] });
   people.getPersonProfile.mockResolvedValue({ ...CARD, funFacts: [], interests: [], expertiseTopics: [] });
   people.findByExpertise.mockResolvedValue([CARD]);
+  people.canViewPersonMedia.mockResolvedValue(true);
 });
 
 const send = (verb: string, path: string, as?: string, body?: object, file?: boolean) => {
@@ -159,7 +160,6 @@ const ROUTES: Array<[string, string, string, object?, boolean?]> = [
   ['post', `${M}/fun-facts`, 'employee', { content: 'Keeps bees' }],
   ['put', `${M}/fun-facts/f1`, 'employee', { content: 'Keeps wasps' }],
   ['delete', `${M}/fun-facts/f1`, 'employee'],
-  ['put', `${M}/fun-facts/reorder`, 'employee', { order: [] }],
   ['post', `${M}/interests`, 'employee', { interest: 'Cycling' }],
   ['delete', `${M}/interests/i1`, 'employee'],
   ['post', `${M}/expertise`, 'employee', { topic: 'Postgres' }],
