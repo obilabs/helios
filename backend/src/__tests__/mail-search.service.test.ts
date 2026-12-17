@@ -87,7 +87,7 @@ function fakeGoogle(opts: {
     credentials: jest.fn(async () => ({ creds: { client_email: 'sa@example.test', private_key: 'k' }, adminEmail: 'admin@example.test' })),
     scopeGranted: jest.fn(async () => opts.granted ?? true),
     mailboxes: jest.fn(async () => { order.push('google:mailboxes'); return Object.keys(boxes); }),
-    mailbox: jest.fn((_c: any, address: string) => ({
+    mailbox: jest.fn(async (_org: string, _c: any, address: string) => ({
       async list(q: string) {
         calls.list.push(`${address}|${q}`);
         const b = boxes[address];

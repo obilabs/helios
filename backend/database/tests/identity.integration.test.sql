@@ -336,11 +336,15 @@ BEGIN
     RAISE EXCEPTION '4c: a second row for the same Google id was allowed';
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
-  -- 4e. a domain added while Google is a sign-in provider gets its rule
-  INSERT INTO organization_domains (organization_id, domain) VALUES (org, 'Added.Identity-Test.example');
+  -- 4e. the Google rule is for the organization's domain, and only that one
+  PERFORM helios_ensure_google_provider(org);
   IF NOT EXISTS (SELECT 1 FROM sign_in_domains d JOIN sign_in_providers p ON p.id = d.provider_id
-                  WHERE d.organization_id = org AND d.domain = 'added.identity-test.example' AND p.provider_key = 'google') THEN
-    RAISE EXCEPTION '4e: the added domain has no Google rule';
+                  WHERE d.organization_id = org AND d.domain = 'identity-test.example' AND p.provider_key = 'google') THEN
+    RAISE EXCEPTION '4e: the organization''s domain has no Google rule';
+  END IF;
+  IF EXISTS (SELECT 1 FROM sign_in_domains d JOIN sign_in_providers p ON p.id = d.provider_id
+              WHERE d.organization_id = org AND p.provider_key = 'google' AND d.domain <> 'identity-test.example') THEN
+    RAISE EXCEPTION '4e: Google has a rule for a domain that is not the organization''s';
   END IF;
   RAISE NOTICE 'identity 4 passed (Google sign-in links follow platform accounts)';
 END $$;

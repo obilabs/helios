@@ -17,6 +17,7 @@
  *   happens (D-072 tier 1). If that write fails, the act is refused.
  */
 import { JWT } from 'google-auth-library';
+import { userClient } from '../lib/google-delegation-subject.js';
 import { google } from 'googleapis';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
@@ -133,7 +134,8 @@ export interface GoogleAccess {
   scopeGranted(creds: Creds, adminEmail: string): Promise<boolean>;
   /** Primary addresses of mailboxes to search: active, not suspended or archived. */
   mailboxes(creds: Creds, adminEmail: string): Promise<string[]>;
-  mailbox(creds: Creds, address: string): MailboxClient;
+  /** A client acting as one mailbox; refused (no token) outside the workspace's domains. */
+  mailbox(organizationId: string, creds: Creds, address: string): Promise<MailboxClient>;
 }
 
 function header(headers: any[] | undefined, name: string): string | null {
@@ -185,8 +187,8 @@ export const googleAccess: GoogleAccess = {
     return out;
   },
 
-  mailbox(creds, address) {
-    const auth = new JWT({ email: creds.client_email, key: creds.private_key, scopes: [MAIL_SEARCH_SCOPE], subject: address });
+  async mailbox(organizationId, creds, address) {
+    const auth = await userClient(organizationId, creds, address, [MAIL_SEARCH_SCOPE]);
     const gmail = google.gmail({ version: 'v1', auth });
     return {
       async list(query, max) {
@@ -338,7 +340,7 @@ export class MailSearchService {
       const boxes = await this.google.mailboxes(creds, adminEmail);
       await pool(boxes, CONCURRENCY, async (address) => {
         try {
-          const box = this.google.mailbox(creds, address);
+          const box = await this.google.mailbox(organizationId, creds, address);
           const { ids, more } = await box.list(query, MAX_MATCHES_PER_MAILBOX);
           if (more) truncated = true;
           for (const id of ids) {
@@ -452,7 +454,7 @@ export class MailSearchService {
     const failures: Array<{ id: string; mailbox: string; error: string }> = [];
     await pool(rows, CONCURRENCY, async (r) => {
       try {
-        const box = this.google.mailbox(creds, r.mailbox);
+        const box = await this.google.mailbox(organizationId, creds, r.mailbox);
         if (kind === 'trash') {
           await box.trash(r.gmailMessageId);
           await db.query(

@@ -891,7 +891,8 @@ describe('UserOffboardingService', () => {
           return { rows: [{ service_account_key: SA_KEY_JSON }] };
         }
         if (typeof text === 'string' && text.includes('admin_email')) {
-          return { rows: [{ admin_email: 'admin@obilabs.dev' }] };
+          // The stored binding: admin email and domain (both NOT NULL).
+          return { rows: [{ admin_email: 'admin@obilabs.dev', domain: 'obilabs.dev' }] };
         }
         if (typeof text === 'string' && text.includes('FROM person_directory')) {
           return { rows: [{ email: 'successor@obilabs.dev' }] };

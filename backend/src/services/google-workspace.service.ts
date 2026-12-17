@@ -1,5 +1,6 @@
 import { google } from 'googleapis';
 import { JWT } from 'google-auth-library';
+import { userClient } from '../lib/google-delegation-subject.js';
 import { skuHasVault, skuName } from '../config/google-license-skus.js';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
@@ -575,7 +576,7 @@ export class GoogleWorkspaceService {
 
       // Get admin email from credentials table
       const credResult = await db.query(
-        'SELECT admin_email, domain FROM gw_credentials WHERE organization_id = $1',
+        'SELECT admin_email FROM gw_credentials WHERE organization_id = $1',
         [organizationId]
       );
 
@@ -586,8 +587,11 @@ export class GoogleWorkspaceService {
         };
       }
 
-      const { admin_email, domain } = credResult.rows[0];
-      const adminEmail = admin_email || `admin@${domain}`;
+      // The admin saved with the service account; never a guessed address.
+      const adminEmail = credResult.rows[0].admin_email;
+      if (!adminEmail) {
+        return { success: false, error: 'Google Workspace is not configured for this organization.' };
+      }
 
       const adminClient = this.createAdminClient(credentials, adminEmail);
 
@@ -599,15 +603,12 @@ export class GoogleWorkspaceService {
         domains: response.data.domains || []
       };
 
-    } catch (error: any) {
-      logger.error('Failed to list Google Workspace domains', {
-        organizationId,
-        error: error.message
-      });
+    } catch {
+      logger.error('Failed to list Google Workspace domains', { organizationId });
 
       return {
         success: false,
-        error: error.message || 'Failed to retrieve Google Workspace domains'
+        error: 'Failed to retrieve Google Workspace domains'
       };
     }
   }
@@ -2707,12 +2708,7 @@ export class GoogleWorkspaceService {
       }
 
       // For email forwarding, we need to impersonate the user being forwarded
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.sharing'],
-        subject: userEmail // Impersonate the user whose email is being forwarded
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.sharing']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -2786,12 +2782,7 @@ export class GoogleWorkspaceService {
       }
 
       // Impersonate the user to set their vacation responder
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.basic'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.basic']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -2846,12 +2837,7 @@ export class GoogleWorkspaceService {
       }
 
       // Impersonate the user to add delegate
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.sharing'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.sharing']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -2898,12 +2884,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Google Workspace not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.sharing'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.sharing']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -2943,12 +2924,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Google Workspace not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.basic'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.basic']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -2992,12 +2968,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Google Workspace not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.basic'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.basic']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -3054,12 +3025,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Google Workspace not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.sharing'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.sharing']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -3094,12 +3060,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Google Workspace not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.basic'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.basic']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -3193,12 +3154,7 @@ export class GoogleWorkspaceService {
       }
 
       // For specific files, use Drive API with user impersonation
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/drive'],
-        subject: fromUserEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, fromUserEmail, ['https://www.googleapis.com/auth/drive']);
 
       const drive = google.drive({ version: 'v3', auth: jwtClient });
 
@@ -3368,12 +3324,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Google Workspace credentials not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.basic'],
-        subject: userEmail, // Impersonate the user
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.basic']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -3421,12 +3372,7 @@ export class GoogleWorkspaceService {
         return { success: false, error: 'Google Workspace credentials not configured' };
       }
 
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.basic'],
-        subject: userEmail, // Impersonate the user
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/gmail.settings.basic']);
 
       const gmail = google.gmail({ version: 'v1', auth: jwtClient });
 
@@ -4709,12 +4655,7 @@ export class GoogleWorkspaceService {
 
       // Calendar events live in the departing user's own calendar, so impersonate
       // that user directly (not the admin).
-      const jwtClient = new JWT({
-        email: credentials.client_email,
-        key: credentials.private_key,
-        scopes: ['https://www.googleapis.com/auth/calendar'],
-        subject: userEmail
-      });
+      const jwtClient = await userClient(organizationId, credentials, userEmail, ['https://www.googleapis.com/auth/calendar']);
 
       const calendar = google.calendar({ version: 'v3', auth: jwtClient });
 

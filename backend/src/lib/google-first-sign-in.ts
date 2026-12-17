@@ -7,8 +7,8 @@
  * as Helios's directory sync recorded it (platform_accounts, source
  * google_workspace, external_id = sub). It is allowed only when that Google
  * account is
- *   - in this organization, and the ID token's hosted domain is one of the
- *     organization's domains,
+ *   - in this organization, and the ID token's hosted domain is the
+ *     organization's domain (organizations.domain),
  *   - a person's own account (not a shared mailbox, service or resource),
  *   - active in Google Workspace (not suspended or deleted), and
  *   - the account of a person who is not deleted in Helios.
@@ -55,12 +55,10 @@ export async function accountForGoogleSignIn(
   const hostedDomain = String(claims.hd).trim().toLowerCase();
 
   return db.inTransaction(async () => {
-    // The ID token's hosted domain is one of this organization's domains.
+    // The ID token's hosted domain is the organization's domain
+    // (organizations.domain), the same domain that has the Google sign-in rule.
     const ours = await db.query(
-      `SELECT 1 FROM organizations WHERE id = $1 AND lower(domain) = $2
-       UNION ALL
-       SELECT 1 FROM organization_domains WHERE organization_id = $1 AND lower(domain) = $2
-       LIMIT 1`,
+      `SELECT 1 FROM organizations WHERE id = $1 AND lower(domain) = $2`,
       [organizationId, hostedDomain],
     );
     if (!ours.rows.length) return { refused: 'profile' as const };

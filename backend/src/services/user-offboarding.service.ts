@@ -7,6 +7,7 @@
 
 import { google } from 'googleapis';
 import { JWT } from 'google-auth-library';
+import { userClient } from '../lib/google-delegation-subject.js';
 import { db } from '../database/connection.js';
 import { timelineForStorage, timelineFromRow } from '../lib/template-timeline.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
@@ -1873,7 +1874,7 @@ class UserOffboardingService {
       throw new Error('No forwarding address available');
     }
 
-    const gmail = this.createGmailClient(credentials, config.userEmail);
+    const gmail = await this.createGmailClient(organizationId, credentials, config.userEmail);
 
     // 1. Register the forwarding address on the departing user's mailbox.
     //    Google answers 409 "already exists" when it is already registered;
@@ -1927,7 +1928,7 @@ class UserOffboardingService {
     const credentials = await this.getCredentials(organizationId);
     if (!credentials) throw new Error('Google Workspace not configured');
 
-    const gmail = this.createGmailClient(credentials, config.userEmail);
+    const gmail = await this.createGmailClient(organizationId, credentials, config.userEmail);
 
     try {
       await gmail.users.settings.delegates.create({
@@ -2484,16 +2485,12 @@ class UserOffboardingService {
    * Mints BOTH gmail settings scopes: `.basic` (forwarding / vacation) and
    * `.sharing` (delegation), so one client serves forwarding + delegation.
    */
-  private createGmailClient(credentials: ServiceAccountCredentials, subjectEmail: string) {
-    const jwtClient = new JWT({
-      email: credentials.client_email,
-      key: credentials.private_key,
-      scopes: [
-        'https://www.googleapis.com/auth/gmail.settings.basic',
-        'https://www.googleapis.com/auth/gmail.settings.sharing',
-      ],
-      subject: subjectEmail,
-    });
+  private async createGmailClient(organizationId: string, credentials: ServiceAccountCredentials, subjectEmail: string) {
+    // Refused (no token) unless the mailbox is in the workspace's domains.
+    const jwtClient = await userClient(organizationId, credentials, subjectEmail, [
+      'https://www.googleapis.com/auth/gmail.settings.basic',
+      'https://www.googleapis.com/auth/gmail.settings.sharing',
+    ]);
 
     return google.gmail({ version: 'v1', auth: jwtClient });
   }

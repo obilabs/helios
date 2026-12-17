@@ -112,7 +112,7 @@ jobs:
                 'groups','group_members','group_rules','helios_group_details','helios_group_member_roles',
                 'helios_group_rule_options',
                 -- Tables the running code queries (each was once missing on a fresh install).
-                'organization_domains','public_assets','onboarding_requests','relay_config','relay_rules',
+                'public_assets','onboarding_requests','relay_config','relay_rules',
                 'group_scenarios','group_scenario_builtin_state','app_access_events','app_access_pull_state',
                 'app_access_policy_state','google_scope_grants','google_api_status','login_activity','login_activity_pull_state',
                 'helios_audit_reviews','helios_erased_people','training_requirements','training_completions',
@@ -123,11 +123,12 @@ jobs:
               RAISE EXCEPTION 'schema is missing table(s): %', missing;
             END IF;
 
-            -- The tables the core replaced must not come back.
+            -- The tables the core replaced, and removed ones, must not come back.
             SELECT string_agg(t, ', ') INTO missing
               FROM unnest(ARRAY['organization_users','contacts','access_groups','access_group_members',
                                 'dynamic_group_rules','activity_logs','security_audit_logs',
-                                'bulk_operation_audit','audit_logs_unified','signature_permission_audit']) AS t
+                                'bulk_operation_audit','audit_logs_unified','signature_permission_audit',
+                                'organization_domains']) AS t
              WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema still has replaced table(s): %', missing;

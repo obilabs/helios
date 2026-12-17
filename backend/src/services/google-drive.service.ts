@@ -1,5 +1,6 @@
 import { google, drive_v3 } from 'googleapis';
 import { JWT } from 'google-auth-library';
+import { userClient } from '../lib/google-delegation-subject.js';
 import { Readable } from 'stream';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { logger } from '../utils/logger.js';
@@ -83,9 +84,8 @@ export class GoogleDriveService {
    * omitted the client acts AS the org admin — the original behavior every
    * existing caller relies on. Callers may pass a specific user (e.g. the TARGET
    * mailbox during an M365 -> Google migration) so uploaded files land in, and
-   * are owned by, that user's own My Drive rather than the admin's. The proxy /
-   * migration layer is responsible for validating the subject belongs to the
-   * org's own domain before calling this.
+   * are owned by, that user's own My Drive rather than the admin's. A given
+   * subject outside the workspace's verified domains is refused (no token).
    */
   async getDriveClient(organizationId: string, subject?: string): Promise<drive_v3.Drive | null> {
     const credentials = await this.getCredentials(organizationId);
@@ -94,8 +94,14 @@ export class GoogleDriveService {
       return null;
     }
 
-    // Explicit subject wins; otherwise fall back to the org admin (default).
-    const impersonationSubject = subject || (await this.getAdminEmail(organizationId));
+    // Explicit subject wins, checked like every per-person client.
+    if (subject) {
+      const auth = await userClient(organizationId, credentials, subject, GoogleDriveService.SCOPES);
+      return google.drive({ version: 'v3', auth });
+    }
+
+    // Otherwise the org admin (default).
+    const impersonationSubject = await this.getAdminEmail(organizationId);
     if (!impersonationSubject) {
       logger.error('No impersonation subject found (no admin email)', { organizationId });
       return null;

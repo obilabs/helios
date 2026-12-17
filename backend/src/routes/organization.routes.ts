@@ -21,7 +21,7 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
-import { delegationSubject, inWorkspaceDomains, storedDelegationSettings } from '../lib/google-delegation-subject.js';
+import { delegationSubject, inWorkspaceDomains, personSubject } from '../lib/google-delegation-subject.js';
 import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
@@ -4101,6 +4101,10 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
  *         description: Email settings retrieved successfully
  *       404:
  *         $ref: '#/components/responses/NotFound'
+ *       403:
+ *         description: The person's address is not in one of the workspace's verified domains (impersonation_refused)
+ *       409:
+ *         description: Google Workspace is not configured (not_configured)
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
@@ -4125,6 +4129,10 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
 
     const user = userResult.rows[0];
 
+    // Reading these settings acts as this person in Google.
+    const who = await personSubject(organizationId, user.email);
+    if (who.refusal) return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+
     // Get email settings from Google Workspace
     const googleWorkspaceService = await import('../services/google-workspace.service.js');
     const gwService = new googleWorkspaceService.GoogleWorkspaceService();
@@ -4132,7 +4140,7 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
     const settingsResult = await gwService.getEmailSettings(organizationId, user.email);
 
     if (!settingsResult.success) {
-      logger.warn('Email settings not read from Google Workspace', { userId, error: settingsResult.error });
+      logger.warn('Email settings not read from Google Workspace', { organizationId });
       return serverError(res, 'Failed to retrieve email settings');
     }
 
@@ -4212,6 +4220,10 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
  *         $ref: '#/components/responses/ValidationError'
  *       404:
  *         $ref: '#/components/responses/NotFound'
+ *       403:
+ *         description: The person's address is not in one of the workspace's verified domains (impersonation_refused)
+ *       409:
+ *         description: Google Workspace is not configured (not_configured)
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
@@ -4236,6 +4248,12 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
     }
 
     const user = userResult.rows[0];
+
+    // Every change here acts as this person in Google, so their address must
+    // be in one of the workspace's verified domains (the Google service
+    // refuses it too, before any token is minted).
+    const who = await personSubject(organizationId, user.email);
+    if (who.refusal) return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
 
     // Recorded before anything changes in Gmail; refused when it cannot be.
     // Forwarding and delegates decide who can read this mailbox, so their
@@ -4317,10 +4335,9 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
       results.delegatesAdded = [];
       // Gmail only accepts a delegate from the same organization: one outside
       // this workspace's verified domains is refused without asking Google.
-      const stored = await storedDelegationSettings(organizationId);
       for (const delegateEmail of addDelegates) {
-        const inside = typeof delegateEmail === 'string' && Boolean(stored?.domain)
-          && await inWorkspaceDomains(organizationId, stored!.domain!, delegateEmail);
+        const inside = typeof delegateEmail === 'string'
+          && await inWorkspaceDomains(organizationId, who.domain, delegateEmail);
         if (!inside) {
           results.delegatesAdded.push({
             email: delegateEmail,

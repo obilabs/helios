@@ -123,13 +123,30 @@ run('Sign in with Google on a real database', () => {
     expect(await accountForGoogleSignIn(org, foreign)).toEqual({ refused: 'profile' });
   });
 
-  it('a domain added after Google sign-in was switched on signs in with Google too', async () => {
-    // However the domain is added (a trigger on organization_domains gives it the rule).
-    await db.query('INSERT INTO organization_domains (organization_id, domain) VALUES ($1, $2)', [org, addedDomain]);
+  it('the hosted domain must be the organization\'s own domain (organizations.domain); no other domain table is read', async () => {
+    // Nothing besides organizations.domain names the organization's domains.
+    const table = await db.query(`SELECT to_regclass('public.organization_domains') AS t`);
+    expect(table.rows[0].t).toBeNull();
+    const seed = await db.query(`SELECT pg_get_functiondef('helios_ensure_google_provider(uuid)'::regprocedure) AS def`);
+    expect(seed.rows[0].def).not.toMatch(/organization_domains/);
+
+    // The Google rule is for the organization's domain only.
+    const rules = await db.query(
+      `SELECT d.domain FROM sign_in_domains d JOIN sign_in_providers p ON p.id = d.provider_id
+        WHERE d.organization_id = $1 AND p.provider_key = 'google' ORDER BY d.domain`, [org]);
+    expect(rules.rows).toEqual([{ domain }]);
+
+    // A synced person on another domain is refused at the hosted-domain check,
+    // before an account is made.
     const kim = await syncedPerson(`kim@${addedDomain}`);
-    expect(await accountForGoogleSignIn(org, claims(kim.sub, `kim@${addedDomain}`)))
-      .toEqual({ account: expect.objectContaining({ accountId: kim.personId }) });
-    expect(await pinnedProviderKey(kim.personId)).toBe('google');
+    expect(await accountForGoogleSignIn(org, claims(kim.sub, `kim@${addedDomain}`))).toEqual({ refused: 'profile' });
+    const made = await db.query('SELECT count(*)::int AS n FROM accounts WHERE id = $1', [kim.personId]);
+    expect(made.rows[0].n).toBe(0);
+
+    // The primary domain still signs in, in any case.
+    const upper = await syncedPerson(`upper@${domain}`);
+    expect(await accountForGoogleSignIn(org, { ...claims(upper.sub, `upper@${domain}`), hd: domain.toUpperCase() }))
+      .toEqual({ account: expect.objectContaining({ accountId: upper.personId }) });
   });
 
   it('an account an administrator made for an organization address signs in with Google, invited or not, with no password to change', async () => {

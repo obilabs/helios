@@ -629,9 +629,7 @@ BEGIN
   ON CONFLICT (organization_id, provider_key) DO NOTHING;
   INSERT INTO sign_in_domains (organization_id, domain, audience, provider_id, default_role_id)
   SELECT DISTINCT p_organization_id, d.domain, 'internal', p.id, core_member_role(p_organization_id)
-    FROM (SELECT lower(domain) AS domain FROM organizations WHERE id = p_organization_id AND domain IS NOT NULL
-          UNION
-          SELECT lower(domain) FROM organization_domains WHERE organization_id = p_organization_id) d
+    FROM (SELECT lower(domain) AS domain FROM organizations WHERE id = p_organization_id AND domain IS NOT NULL) d
     JOIN sign_in_providers p ON p.organization_id = p_organization_id AND p.provider_key = 'google'
    WHERE core_member_role(p_organization_id) IS NOT NULL
      AND NOT core_is_personal_email_domain(d.domain)
@@ -736,21 +734,6 @@ BEGIN
   END LOOP;
   UPDATE groups SET last_evaluated_at = now() WHERE id = p_group;
   RETURN QUERY SELECT v_added, v_removed, COALESCE(array_length(v_match, 1), 0) - v_added;
-END $$;
-
---
--- Name: helios_google_domain_rule(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.helios_google_domain_rule() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  -- A domain added while Google is a sign-in provider gets its rule too.
-  IF EXISTS (SELECT 1 FROM sign_in_providers WHERE organization_id = NEW.organization_id AND provider_key = 'google') THEN
-    PERFORM helios_ensure_google_provider(NEW.organization_id);
-  END IF;
-  RETURN NULL;
 END $$;
 
 --
@@ -3546,22 +3529,6 @@ CREATE VIEW public.org_chart_members AS
   WHERE (is_active AND (deleted_at IS NULL) AND (person_type = 'staff'::text) AND (account_purpose = 'person'::text));
 
 --
--- Name: organization_domains; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.organization_domains (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    domain character varying(255) NOT NULL,
-    is_primary boolean DEFAULT false,
-    is_verified boolean DEFAULT false,
-    verification_token character varying(255),
-    verified_at timestamp without time zone,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
-);
-
---
 -- Name: organization_settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5261,20 +5228,6 @@ ALTER TABLE ONLY public.onboarding_templates
     ADD CONSTRAINT onboarding_templates_pkey PRIMARY KEY (id);
 
 --
--- Name: organization_domains organization_domains_domain_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_domains
-    ADD CONSTRAINT organization_domains_domain_key UNIQUE (domain);
-
---
--- Name: organization_domains organization_domains_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_domains
-    ADD CONSTRAINT organization_domains_pkey PRIMARY KEY (id);
-
---
 -- Name: organization_modules organization_modules_organization_id_module_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6234,18 +6187,6 @@ CREATE UNIQUE INDEX idx_onboarding_templates_one_default ON public.onboarding_te
 CREATE INDEX idx_onboarding_templates_org ON public.onboarding_templates USING btree (organization_id);
 
 --
--- Name: idx_org_domains_domain; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_org_domains_domain ON public.organization_domains USING btree (domain);
-
---
--- Name: idx_org_domains_org_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_org_domains_org_id ON public.organization_domains USING btree (organization_id);
-
---
 -- Name: idx_org_modules_org_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6959,12 +6900,6 @@ CREATE TRIGGER onboarding_requests_updated_at BEFORE UPDATE ON public.onboarding
 --
 
 CREATE TRIGGER onboarding_templates_updated_at BEFORE UPDATE ON public.onboarding_templates FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
-
---
--- Name: organization_domains organization_domains_google_rule; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER organization_domains_google_rule AFTER INSERT OR UPDATE OF domain ON public.organization_domains FOR EACH ROW EXECUTE FUNCTION public.helios_google_domain_rule();
 
 --
 -- Name: platform_accounts platform_accounts_follow; Type: TRIGGER; Schema: public; Owner: -
@@ -7732,13 +7667,6 @@ ALTER TABLE ONLY public.onboarding_templates
 
 ALTER TABLE ONLY public.onboarding_templates
     ADD CONSTRAINT onboarding_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: organization_domains organization_domains_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_domains
-    ADD CONSTRAINT organization_domains_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: organization_modules organization_modules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

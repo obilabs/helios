@@ -1,5 +1,6 @@
 import { google, drive_v3 } from 'googleapis';
 import { JWT } from 'google-auth-library';
+import { userClient } from '../lib/google-delegation-subject.js';
 import { logger } from '../utils/logger.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { db } from '../database/connection.js';
@@ -183,6 +184,19 @@ export class DriveSharingAuditService {
       subject: adminEmail,
     });
 
+    return google.drive({ version: 'v3', auth: jwtClient });
+  }
+
+  /**
+   * Drive client acting as one account of this organization. Refused (no
+   * token minted) unless the address is in the workspace's verified domains.
+   */
+  private async createUserDriveClient(
+    organizationId: string,
+    credentials: ServiceAccountCredentials,
+    email: string
+  ): Promise<drive_v3.Drive> {
+    const jwtClient = await userClient(organizationId, credentials, email, DriveSharingAuditService.SCOPES);
     return google.drive({ version: 'v3', auth: jwtClient });
   }
 
@@ -391,7 +405,7 @@ export class DriveSharingAuditService {
             continue;
           }
           try {
-            const drive = this.createDriveClient(credentials, email);
+            const drive = await this.createUserDriveClient(organizationId, credentials, email);
             const complete = await scanListing(drive, {
               q: "'me' in owners and trashed = false",
               corpora: 'user',
@@ -515,7 +529,7 @@ export class DriveSharingAuditService {
         if (!internalDomains.has(DriveSharingAuditService.domainOf(owner))) {
           return { success: false, error: 'The file owner is not an account in this organization' };
         }
-        drive = this.createDriveClient(credentials, owner);
+        drive = await this.createUserDriveClient(organizationId, credentials, owner);
       } else {
         drive = await this.getDriveClient(organizationId);
       }
