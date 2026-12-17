@@ -57,7 +57,8 @@ describe('GET /risk/:level', () => {
     scanAnswers(true, [{ email: 'b@example.com', reason: 'File limit reached before this account' }]);
     const res = await request(app()).get('/api/v1/external-sharing/risk/high');
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, count: 2, truncated: true });
-    expect(res.body.accountsNotScanned).toHaveLength(1);
+    expect(res.body.data).toMatchObject({ truncated: true });
+    expect(res.body.data.shares).toHaveLength(2);
+    expect(res.body.data.accountsNotScanned).toHaveLength(1);
   });
 });

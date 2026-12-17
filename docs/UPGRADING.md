@@ -143,6 +143,51 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The Google Workspace API answers in the `@obilabs/core` shapes**:
+  `/api/v1/google-workspace/*`, `/api/v1/settings/google-sign-in`,
+  `/api/v1/external-sharing/*`, `/api/v1/organization/relay/*`, and the
+  Google API proxy's own refusals (`/api/v1/google/*`). Statuses and who is
+  refused do not change, except for list paging (below).
+  - One item or a write answers `{ "data": ... }`; `success` and the
+    top-level `message` are gone. A refusal is `{ "error": { "code",
+    "message", "details"? } }`, for example `validation_failed` (field names
+    in `details.fields`, never the values), `no_organization`,
+    `organization_mismatch`, `organization_not_found`, `setup_failed`,
+    `fields_required`, `not_configured`, `not_connected`, `sync_failed`,
+    `system_group`, `google_refused`, `file_required`,
+    `invalid_client_file`, `scan_failed`, `invalid_risk_level`,
+    `lookup_failed`, `revoke_failed` and `too_many_shares`.
+  - A Google Workspace result keeps the status it had: 409
+    `not_configured`, 404 `not_found`, 400 `invalid_request`, otherwise 502
+    `upstream_error`. The message is the explanation written for people
+    (the connection tests no longer send the raw cause beside it).
+  - `POST /google-workspace/sync-now` answers `{ "data": { "message",
+    "stats" } }`, or 502 `sync_failed` naming the cause, as before.
+    Disable, enable and disconnect answer `{ "data": { "disabled" |
+    "enabled" | "disconnected": true, ... } }`. `GET
+    /google-workspace/delegation-info` moved its fields into `data`.
+  - `GET /google-workspace/users`, `/cached-users/{org}`, `/org-units/{org}`,
+    `/groups/{org}`, `/groups/{id}/members`, `/resources/buildings/{org}`,
+    `/resources/calendars/{org}`, `/calendar/acl/{org}/{id}` and
+    `GET /organization/relay/rules` answer `{ "data": [...], "next_cursor" }`
+    and take `limit` (1 to 500, default 100) and `cursor`. `count` and the
+    wrapping objects (`users`, `orgUnits`, `groups`, `members`, `buildings`,
+    `resources`, `acl`) are gone. A `limit` outside 1 to 500, or a cursor
+    this server did not issue, is now 400 (before, it was ignored).
+  - External sharing: scan answers `{ "data": { "shares", "summary" } }`,
+    summary `{ "data": <summary> }`, a risk level `{ "data": { "shares",
+    "truncated", "accountsNotScanned" } }` (one scan's findings, not a paged
+    list; `count` is gone), a revoke `{ "data": { "revoked": true, "fileId",
+    "permissionId" } }`. A bulk revoke is still always 200: `{ "data": {
+    "succeeded", "successCount", "failureCount", "results" } }`.
+  - The Google proxy's refusals: `relay_denied` (403, the reason in
+    `details.reason`), `not_configured` (400), `impersonation_refused` (403),
+    `system_group` (409), `refused_shape` (400). Google's own answers,
+    including its errors, still pass through as Google sent them. When Google
+    sent nothing (for example the token request failed), the proxy answers
+    in the core shape with fixed text instead of the caught error's text.
+  - A server error no longer echoes anything caught; it is logged.
+
 - **A person's media follows their profile settings**:
   `GET /api/v1/people/{id}/media/{type}` answers only for an active person
   in your organization, and a voice or video intro only when that person's

@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Check, CheckCircle, FileUp, AlertTriangle, Copy, ExternalLink, HelpCircle } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { googleDelegationInfo, googleModuleStatus, setupGoogleWorkspace, testGoogleCredentials } from '../../lib/googleWorkspaceApi';
 import { HelpWidget } from '../ai/HelpWidget';
 import { PermissionPicker } from './PermissionPicker';
 import { defaultSelection, delegationLink, enableApisLink, selectedApis, selectedScopes, selectionSummary, type PermissionFeature } from './googlePermissions';
 import './GoogleWorkspaceWizard.css';
-import { errorText } from '../../lib/errorText';
 
 interface DelegationInfo {
   /** Every permission Helios can use, grouped by the feature that needs it. */
@@ -53,8 +53,7 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
   // Load the canonical scope list from the backend so the setup screen always
   // shows exactly what the code requests (see backend config/google-scopes.ts).
   useEffect(() => {
-    authFetch('/api/v1/google-workspace/delegation-info')
-      .then((r) => (r.ok ? r.json() : null))
+    googleDelegationInfo()
       .then((d) => {
         if (Array.isArray(d?.features) && d.features.length > 0) {
           setDelegationInfo({ features: d.features });
@@ -85,19 +84,18 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
         const organizationId = parsedOrgData?.organizationId || parsedOrgData?.id;
 
         if (organizationId) {
-          const response = await authFetch(`/api/v1/google-workspace/module-status/${organizationId}`);
-          const result = await response.json();
+          const status = await googleModuleStatus(organizationId);
 
           // Show a Google Workspace domain only when one is already stored. The
           // organization's primary domain can differ from it, so it is not used.
-          const storedDomain = result.success ? result.data?.configuration?.domain : undefined;
+          const storedDomain = status?.configuration?.domain;
           if (typeof storedDomain === 'string' && storedDomain) {
             setDomain((current) => current || storedDomain);
           }
 
           // Stored credentials (even for a disabled module) mean saving will
           // overwrite an existing configuration — warn before doing so.
-          if (result.success && (result.data.hasCredentials || (result.data.isEnabled && result.data.configuration))) {
+          if (status && (status.hasCredentials || (status.isEnabled && status.configuration))) {
             setExistingConfig(true);
           }
         }
@@ -155,30 +153,12 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
     setError('');
 
     try {
-      const response = await authFetch('/api/v1/google-workspace/test-credentials', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          serviceAccount: serviceAccountData,
-          adminEmail,
-          domain
-        })
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        setTestStatus('success');
-      } else {
-        setTestStatus('error');
-        // `message` is the explanation written for people; `error` is the raw cause.
-        setError(typeof result.message === 'string' && result.message ? result.message : errorText(result.error, 'Connection test failed'));
-      }
+      await testGoogleCredentials({ serviceAccount: serviceAccountData, adminEmail, domain });
+      setTestStatus('success');
     } catch (err) {
       setTestStatus('error');
-      setError('Failed to test connection. Please check your settings.');
+      // The refusal's message is the explanation written for people.
+      setError(messageOf(err, 'Failed to test connection. Please check your settings.'));
     }
   };
 
@@ -197,32 +177,19 @@ const GoogleWorkspaceWizard: React.FC<GoogleWorkspaceWizardProps> = ({
       const orgData = localStorage.getItem('helios_organization');
       const parsedOrgData = orgData ? JSON.parse(orgData) : {};
 
-      const response = await authFetch('/api/v1/google-workspace/setup', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          credentials: serviceAccountData,
-          adminEmail,
-          domain,
-          organizationId: parsedOrgData.organizationId || parsedOrgData.id || null,
-          organizationName: parsedOrgData.organizationName || parsedOrgData.name || ''
-        })
+      await setupGoogleWorkspace({
+        credentials: serviceAccountData,
+        adminEmail,
+        domain,
+        organizationId: parsedOrgData.organizationId || parsedOrgData.id || null,
+        organizationName: parsedOrgData.organizationName || parsedOrgData.name || ''
       });
-
-      const result = await response.json();
-
-      if (result.success) {
-        // Show an explicit success screen instead of silently closing the
-        // modal, so the admin gets confirmation that the module is now enabled
-        // and the initial sync has started.
-        setSetupComplete(true);
-      } else {
-        setError(errorText(result.error, 'Failed to save configuration'));
-      }
+      // Show an explicit success screen instead of silently closing the
+      // modal, so the admin gets confirmation that the module is now enabled
+      // and the initial sync has started.
+      setSetupComplete(true);
     } catch (err) {
-      setError('Failed to save configuration. Please try again.');
+      setError(messageOf(err, 'Failed to save configuration. Please try again.'));
     } finally {
       setIsLoading(false);
     }

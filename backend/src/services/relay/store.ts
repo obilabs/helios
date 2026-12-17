@@ -185,14 +185,18 @@ export interface CreateRelayRuleInput {
 }
 
 /** List an organization's relay rules (deny rules first, then newest allows). */
-export async function listRelayRules(organizationId: string): Promise<StoredRelayRule[]> {
+export async function listRelayRules(
+  organizationId: string,
+  page: { limit: number; offset: number },
+): Promise<StoredRelayRule[]> {
   const result = await db.query(
     `SELECT id, effect, match_pattern, subject_allow_privileged, subject_org_units,
             expires_at, group_id, created_by, created_at
        FROM relay_rules
       WHERE organization_id = $1
-      ORDER BY effect DESC, created_at DESC`,
-    [organizationId],
+      ORDER BY effect DESC, created_at DESC, id
+      LIMIT $2 OFFSET $3`,
+    [organizationId, page.limit, page.offset],
   );
   return result.rows.map((row: StoredRelayRuleRow) => rowToStoredRule(row));
 }

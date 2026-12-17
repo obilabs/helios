@@ -4,7 +4,8 @@ import { PermissionsProvider } from './contexts/PermissionsContext';
 import { can, canUseAdminConsole } from './lib/permissions';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
-import { authFetch, PASSWORD_CHANGE_EVENT } from './config/api'
+import { authFetch, messageOf, PASSWORD_CHANGE_EVENT } from './config/api'
+import { syncGoogleNow } from './lib/googleWorkspaceApi'
 import { searchPersonItems } from './lib/people'
 import { signOut, getSession } from './lib/auth-client'
 import './App.css'
@@ -679,35 +680,21 @@ function AppContent() {
     try {
       setSyncLoading(true);
 
-      // Start sync in background
-      const response = await authFetch('/api/v1/google-workspace/sync-now', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ organizationId: config.organizationId })
-      });
+      // A failed sync throws (502 `sync_failed`, naming the cause).
+      await syncGoogleNow(config.organizationId);
 
-      const data = await response.json();
+      // Poll for updates every 3 seconds
+      const pollInterval = setInterval(async () => {
+        await fetchOrganizationStats(config.organizationId);
+      }, 3000);
 
-      if (data.success) {
-        // Show toast notification instead of blocking
-        console.log('Sync started in background');
-
-        // Poll for updates every 3 seconds
-        const pollInterval = setInterval(async () => {
-          await fetchOrganizationStats(config.organizationId);
-        }, 3000);
-
-        // Stop polling after 30 seconds
-        setTimeout(() => {
-          clearInterval(pollInterval);
-          setSyncLoading(false);
-        }, 30000);
-      } else {
-        showError(`Sync failed: ${data.message}`);
+      // Stop polling after 30 seconds
+      setTimeout(() => {
+        clearInterval(pollInterval);
         setSyncLoading(false);
-      }
-    } catch (err: any) {
-      showError(`Sync failed: ${err.message}`);
+      }, 30000);
+    } catch (err) {
+      showError(`Sync failed: ${messageOf(err, 'Sync failed')}`);
       setSyncLoading(false);
     }
   };

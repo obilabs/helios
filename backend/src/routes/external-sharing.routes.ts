@@ -5,6 +5,7 @@ import { driveSharingAuditService, type RiskLevel, type ExternalShare, type Revo
 import { logger } from '../utils/logger.js';
 import { randomUUID } from 'crypto';
 import type { Request } from 'express';
+import { fail, ok, serverError } from '../lib/api-reply.js';
 
 const router = Router();
 
@@ -55,14 +56,17 @@ router.use(authenticateToken);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 shares:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/ExternalShare'
- *                 summary:
- *                   $ref: '#/components/schemas/AuditSummary'
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     shares:
+ *                       type: array
+ *                       items:
+ *                         $ref: '#/components/schemas/ExternalShare'
+ *                     summary:
+ *                       $ref: '#/components/schemas/AuditSummary'
+ *       400:
+ *         description: The scan could not run (`scan_failed`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
@@ -90,23 +94,13 @@ router.post('/scan', requirePermission('security:write'), async (req, res) => {
     });
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error,
-      });
+      return fail(res, 400, 'scan_failed', result.error || 'The scan could not run.');
     }
 
-    return res.json({
-      success: true,
-      shares: result.shares,
-      summary: result.summary,
-    });
+    return ok(res, { shares: result.shares ?? [], summary: result.summary });
   } catch (error: any) {
     logger.error('Scan request failed', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to scan for external sharing',
-    });
+    return serverError(res, 'Failed to scan for external sharing');
   }
 });
 
@@ -127,9 +121,7 @@ router.post('/scan', requirePermission('security:write'), async (req, res) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 summary:
+ *                 data:
  *                   $ref: '#/components/schemas/AuditSummary'
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
@@ -144,22 +136,13 @@ router.get('/summary', requirePermission('security:read'), async (req, res) => {
     });
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error,
-      });
+      return fail(res, 400, 'scan_failed', result.error || 'The scan could not run.');
     }
 
-    return res.json({
-      success: true,
-      summary: result.summary,
-    });
+    return ok(res, result.summary);
   } catch (error: any) {
     logger.error('Summary request failed', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to get external sharing summary',
-    });
+    return serverError(res, 'Failed to get external sharing summary');
   }
 });
 
@@ -194,19 +177,23 @@ router.get('/summary', requirePermission('security:read'), async (req, res) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 shares:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/ExternalShare'
- *                 truncated:
- *                   type: boolean
- *                   description: The scan stopped at its file limit; shares past it are not listed
- *                 accountsNotScanned:
- *                   type: array
- *                   items:
- *                     type: object
+ *                 data:
+ *                   type: object
+ *                   description: One scan's findings (the scan runs on each call), not a paged list
+ *                   properties:
+ *                     shares:
+ *                       type: array
+ *                       items:
+ *                         $ref: '#/components/schemas/ExternalShare'
+ *                     truncated:
+ *                       type: boolean
+ *                       description: The scan stopped at its file limit; shares past it are not listed
+ *                     accountsNotScanned:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *       400:
+ *         description: Unknown risk level (`invalid_risk_level`) or the scan could not run (`scan_failed`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -217,35 +204,25 @@ router.get('/risk/:level', requirePermission('security:read'), async (req, res) 
     const limit = parseInt(req.query.limit as string) || 100;
 
     if (!['high', 'medium', 'low'].includes(level)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid risk level. Must be high, medium, or low.',
-      });
+      return fail(res, 400, 'invalid_risk_level', 'Invalid risk level. Must be high, medium, or low.');
     }
 
     const result = await driveSharingAuditService.getSharesByRiskLevel(organizationId, level, limit);
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error,
-      });
+      return fail(res, 400, 'scan_failed', result.error || 'The scan could not run.');
     }
 
-    return res.json({
-      success: true,
-      shares: result.shares,
-      count: result.shares?.length || 0,
-      // The scan reads at most 500 files: say when it stopped short.
+    // One scan's findings, not a paged list: the scan runs again on every call
+    // and reads at most 500 files, so it says when it stopped short.
+    return ok(res, {
+      shares: result.shares ?? [],
       truncated: !!result.truncated,
       accountsNotScanned: result.accountsNotScanned ?? [],
     });
   } catch (error: any) {
     logger.error('Risk level query failed', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to get shares by risk level',
-    });
+    return serverError(res, 'Failed to get shares by risk level');
   }
 });
 
@@ -273,10 +250,10 @@ router.get('/risk/:level', requirePermission('security:read'), async (req, res) 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 file:
+ *                 data:
  *                   type: object
+ *       400:
+ *         description: The file could not be read (`lookup_failed`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       404:
@@ -290,23 +267,14 @@ router.get('/file/:fileId', requirePermission('security:read'), async (req, res)
     const result = await driveSharingAuditService.getFileSharing(organizationId, fileId);
 
     if (!result.success) {
-      const status = result.error?.includes('not found') ? 404 : 400;
-      return res.status(status).json({
-        success: false,
-        error: result.error,
-      });
+      const notFound = !!result.error?.includes('not found');
+      return fail(res, notFound ? 404 : 400, notFound ? 'not_found' : 'lookup_failed', result.error || 'The file could not be read.');
     }
 
-    return res.json({
-      success: true,
-      file: result.file,
-    });
+    return ok(res, result.file);
   } catch (error: any) {
     logger.error('Get file sharing failed', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to get file sharing details',
-    });
+    return serverError(res, 'Failed to get file sharing details');
   }
 });
 
@@ -343,12 +311,19 @@ router.get('/file/:fileId', requirePermission('security:read'), async (req, res)
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     revoked:
+ *                       type: boolean
+ *                     fileId:
+ *                       type: string
+ *                     permissionId:
+ *                       type: string
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       400:
- *         $ref: '#/components/responses/ValidationError'
+ *         description: An id is missing (`fields_required`) or Google refused (`revoke_failed`)
  */
 router.post('/revoke', requirePermission('security:write'), async (req, res) => {
   try {
@@ -356,10 +331,7 @@ router.post('/revoke', requirePermission('security:write'), async (req, res) => 
     const { fileId, permissionId, ownerEmail } = req.body;
 
     if (!fileId || !permissionId) {
-      return res.status(400).json({
-        success: false,
-        error: 'fileId and permissionId are required',
-      });
+      return fail(res, 400, 'fields_required', 'fileId and permissionId are required');
     }
 
     logger.info('Revoking external access', {
@@ -378,22 +350,13 @@ router.post('/revoke', requirePermission('security:write'), async (req, res) => 
     );
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error,
-      });
+      return fail(res, 400, 'revoke_failed', result.error || 'The access could not be revoked.');
     }
 
-    return res.json({
-      success: true,
-      message: 'External access revoked successfully',
-    });
+    return ok(res, { revoked: true, fileId, permissionId });
   } catch (error: any) {
     logger.error('Revoke access failed', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to revoke external access',
-    });
+    return serverError(res, 'Failed to revoke external access');
   }
 });
 
@@ -435,14 +398,18 @@ router.post('/revoke', requirePermission('security:write'), async (req, res) => 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 successCount:
- *                   type: number
- *                 failureCount:
- *                   type: number
- *                 results:
- *                   type: array
+ *                 data:
+ *                   type: object
+ *                   description: Always 200; `succeeded` is false when any share was not revoked
+ *                   properties:
+ *                     succeeded:
+ *                       type: boolean
+ *                     successCount:
+ *                       type: number
+ *                     failureCount:
+ *                       type: number
+ *                     results:
+ *                       type: array
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -452,28 +419,19 @@ router.post('/bulk-revoke', requirePermission('security:write'), async (req, res
     const { shares } = req.body;
 
     if (!shares || !Array.isArray(shares) || shares.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'shares array is required and must not be empty',
-      });
+      return fail(res, 400, 'fields_required', 'shares array is required and must not be empty');
     }
 
     // Validate all shares have required fields
     for (const share of shares) {
       if (!share.fileId || !share.permissionId) {
-        return res.status(400).json({
-          success: false,
-          error: 'Each share must have fileId and permissionId',
-        });
+        return fail(res, 400, 'fields_required', 'Each share must have fileId and permissionId');
       }
     }
 
     // Limit bulk operations
     if (shares.length > 100) {
-      return res.status(400).json({
-        success: false,
-        error: 'Maximum 100 shares can be revoked at once',
-      });
+      return fail(res, 400, 'too_many_shares', 'Maximum 100 shares can be revoked at once');
     }
 
     logger.info('Bulk revoking external access', {
@@ -484,18 +442,17 @@ router.post('/bulk-revoke', requirePermission('security:write'), async (req, res
 
     const result = await driveSharingAuditService.bulkRevokeAccess(organizationId, shares, revokeActor(req));
 
-    return res.json({
-      success: result.success,
+    // Always 200, as before: `succeeded` is false when any share was not
+    // revoked (the audit log reads it), and each result says which.
+    return ok(res, {
+      succeeded: result.success,
       successCount: result.successCount,
       failureCount: result.failureCount,
       results: result.results,
     });
   } catch (error: any) {
     logger.error('Bulk revoke failed', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to bulk revoke external access',
-    });
+    return serverError(res, 'Failed to bulk revoke external access');
   }
 });
 
@@ -542,10 +499,7 @@ router.post('/export', requirePermission('security:read'), async (req, res) => {
     });
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error,
-      });
+      return fail(res, 400, 'scan_failed', result.error || 'The scan could not run.');
     }
 
     let shares = result.shares || [];
@@ -564,10 +518,7 @@ router.post('/export', requirePermission('security:read'), async (req, res) => {
     return res.send(csv);
   } catch (error: any) {
     logger.error('Export failed', { error: error.message });
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to export sharing report',
-    });
+    return serverError(res, 'Failed to export sharing report');
   }
 });
 

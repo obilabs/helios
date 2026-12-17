@@ -1,28 +1,12 @@
 import { useState, useEffect } from 'react';
-import { googleWorkspaceService } from '../services/google-workspace.service';
 import { Building2, MapPin, User, FolderTree, Pencil, Check, AlertTriangle, FileEdit, Loader, RefreshCw, ChevronRight, ChevronDown } from 'lucide-react';
 import { useEntityLabels } from '../contexts/LabelsContext';
 import { ENTITIES } from '../config/entities';
 import './Pages.css';
-import { errorText } from '../lib/errorText';
+import { messageOf } from '../config/api';
+import { loadOrgUnitRows, syncOrgUnits as syncOrgUnitsFromGoogle, type OrgUnitRow } from '../lib/orgUnitList';
 
-interface OrgUnit {
-  id: string;
-  name: string;
-  path: string;
-  parentPath: string | null;
-  userCount: number;
-  childCount: number;
-  platform: string;
-  description: string;
-  syncStatus?: 'synced' | 'modified' | 'manual' | 'conflict';
-  lastSynced?: string;
-  location?: {
-    name?: string;
-    city?: string;
-    country?: string;
-  };
-}
+type OrgUnit = OrgUnitRow;
 
 interface OrgUnitsProps {
   organizationId: string;
@@ -51,38 +35,18 @@ export function OrgUnits({ organizationId, customLabel }: OrgUnitsProps) {
       setIsLoading(true);
       setSyncError(null);
 
-      const result = await googleWorkspaceService.getOrgUnits(organizationId);
+      const formattedOrgUnits = await loadOrgUnitRows(organizationId);
+      setOrgUnits(formattedOrgUnits);
+      setLastSyncTime(new Date().toISOString());
 
-      if (result.success && result.data?.orgUnits) {
-        const formattedOrgUnits = result.data.orgUnits.map((unit: any) => ({
-          id: unit.orgUnitId || unit.id,
-          name: unit.name,
-          path: unit.orgUnitPath || unit.path,
-          parentPath: unit.parentOrgUnitPath || unit.parentPath || '/',
-          userCount: unit.userCount || 0,
-          childCount: unit.childCount || 0,
-          platform: 'google_workspace',
-          description: unit.description || '',
-          syncStatus: 'synced' as const,
-          lastSynced: unit.lastSynced || new Date().toISOString()
-        }));
-        setOrgUnits(formattedOrgUnits);
-        setLastSyncTime(new Date().toISOString());
-
-        // Expand root units by default
-        const rootUnits = formattedOrgUnits.filter((u: OrgUnit) => !u.parentPath || u.parentPath === '/');
-        if (rootUnits.length > 0) {
-          setExpandedUnits(new Set(rootUnits.map((u: OrgUnit) => u.id)));
-        }
-      } else {
-        setOrgUnits([]);
-        if (result.error) {
-          setSyncError(errorText(result.error, 'Failed to load organizational units'));
-        }
+      // Expand root units by default
+      const rootUnits = formattedOrgUnits.filter((u: OrgUnit) => !u.parentPath || u.parentPath === '/');
+      if (rootUnits.length > 0) {
+        setExpandedUnits(new Set(rootUnits.map((u: OrgUnit) => u.id)));
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Failed to fetch org units:', error);
-      setSyncError('Failed to load organizational units');
+      setSyncError(messageOf(error, 'Failed to load organizational units'));
       setOrgUnits([]);
     } finally {
       setIsLoading(false);
@@ -94,16 +58,11 @@ export function OrgUnits({ organizationId, customLabel }: OrgUnitsProps) {
       setIsSyncing(true);
       setSyncError(null);
 
-      const result = await googleWorkspaceService.syncOrgUnits(organizationId);
-
-      if (result.success) {
-        await fetchOrgUnits();
-      } else {
-        setSyncError(errorText(result.error, 'Failed to sync organizational units'));
-      }
-    } catch (error: any) {
+      await syncOrgUnitsFromGoogle(organizationId);
+      await fetchOrgUnits();
+    } catch (error) {
       console.error('Sync failed:', error);
-      setSyncError('Failed to sync with Google Workspace');
+      setSyncError(messageOf(error, 'Failed to sync with Google Workspace'));
     } finally {
       setIsSyncing(false);
     }

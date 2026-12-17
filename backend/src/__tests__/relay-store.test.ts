@@ -130,7 +130,7 @@ describe('listRelayRules', () => {
         },
       ],
     });
-    const rules = await listRelayRules(ORG);
+    const rules = await listRelayRules(ORG, { limit: 11, offset: 20 });
     expect(rules[0]).toMatchObject({
       id: 'r1',
       effect: 'deny',
@@ -141,7 +141,7 @@ describe('listRelayRules', () => {
     });
     const [sql, params] = mockQuery.mock.calls[0]!;
     expect(sql).toContain('WHERE organization_id = $1');
-    expect(params).toEqual([ORG]);
+    expect(params).toEqual([ORG, 11, 20]);
   });
 });
 

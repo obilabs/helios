@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, AlertCircle, Trash2, Plus, ShieldCheck, Loader2 } from 'lucide-react';
 import { ToggleSwitch } from '@/components/ui';
-import { authFetch } from '../../config/api';
+import { messageOf, type ApiError } from '../../config/api';
+import { createRelayRule, deleteRelayRule, listRelayRules, relayConfig, saveRelayConfig } from '../../lib/googleWorkspaceApi';
 import { relayStatus } from './relayStatus';
 import './RelayAccessSettings.css';
 
@@ -70,18 +71,11 @@ export function RelayAccessSettings() {
     try {
       setLoading(true);
       setError(null);
-      const [cfgRes, rulesRes] = await Promise.all([
-        authFetch('/api/v1/organization/relay/config'),
-        authFetch('/api/v1/organization/relay/rules'),
-      ]);
-      if (!cfgRes.ok) throw new Error('Failed to load relay config');
-      if (!rulesRes.ok) throw new Error('Failed to load relay rules');
-      const cfg = await cfgRes.json();
-      const rl = await rulesRes.json();
-      setConfig(cfg.data);
-      setRules(rl.data ?? []);
+      const [cfg, rl] = await Promise.all([relayConfig<RelayConfig>(), listRelayRules<RelayRule>()]);
+      setConfig(cfg);
+      setRules(rl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load relay settings');
+      setError(messageOf(err, 'Failed to load relay settings'));
     } finally {
       setLoading(false);
     }
@@ -99,16 +93,9 @@ export function RelayAccessSettings() {
       if (field === 'feature_flag_enabled') body.feature_flag_enabled = value;
       if (field === 'relay_enabled') body.relay_enabled = value;
       if (field === 'writes_enabled') body.writes_enabled = value;
-      const res = await authFetch('/api/v1/organization/relay/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error('Failed to update relay config');
-      const data = await res.json();
-      setConfig(data.data);
+      setConfig(await saveRelayConfig<RelayConfig>(body));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update relay config');
+      setError(messageOf(err, 'Failed to update relay config'));
     } finally {
       setSavingToggle(null);
     }
@@ -132,19 +119,15 @@ export function RelayAccessSettings() {
       if (ous.length > 0) payload.subject_org_units = ous;
       if (expiresAt) payload.expires_at = new Date(expiresAt).toISOString();
 
-      const response = await authFetch('/api/v1/organization/relay/rules', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        const msg =
-          data?.error?.details?.[0]?.message || data?.error?.message || 'Failed to add rule';
-        throw new Error(msg);
+      let created: RelayRule;
+      try {
+        created = await createRelayRule<RelayRule>(payload);
+      } catch (err) {
+        // A refused rule names the field it broke: show that rule first.
+        const details = (err as ApiError).details as { fields?: Array<{ message?: string }> } | undefined;
+        throw new Error(details?.fields?.[0]?.message || messageOf(err, 'Failed to add rule'));
       }
-      const created = await response.json();
-      setRules((prev) => [created.data, ...prev]);
+      setRules((prev) => [created, ...prev]);
       // Reset optional fields but keep effect/resource/method for quick repeats.
       setAllowPrivileged(false);
       setOrgUnits('');
@@ -160,8 +143,7 @@ export function RelayAccessSettings() {
     try {
       setDeletingId(id);
       setError(null);
-      const res = await authFetch(`/api/v1/organization/relay/rules/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete rule');
+      await deleteRelayRule(id);
       setRules((prev) => prev.filter((r) => r.id !== id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete rule');

@@ -761,7 +761,8 @@ export class SyncSchedulerService {
   /**
    * Get cached users for an organization
    */
-  async getCachedUsers(organizationId: string): Promise<any[]> {
+  /** One page of the cached Google users, by name, ties broken by id. */
+  async getCachedUsers(organizationId: string, page: { limit: number; offset: number }): Promise<any[]> {
     const result = await db.query(
       `SELECT
         id,
@@ -780,8 +781,9 @@ export class SyncSchedulerService {
         last_sync_at
        FROM gw_synced_users
        WHERE organization_id = $1
-       ORDER BY full_name`,
-      [organizationId]
+       ORDER BY full_name, id
+       LIMIT $2 OFFSET $3`,
+      [organizationId, page.limit, page.offset]
     );
 
     return result.rows;

@@ -53,3 +53,20 @@ export const LIFECYCLE_DASHBOARD_METRICS_PATH = '/api/v1/lifecycle/dashboard/met
 export const LIFECYCLE_ACTIVE_ONBOARDINGS_PATH = '/api/v1/lifecycle/dashboard/active-onboardings';
 export const LIFECYCLE_ATTENTION_PATH = '/api/v1/lifecycle/dashboard/attention';
 export const LIFECYCLE_MANAGER_DASHBOARD_PATH = '/api/v1/lifecycle/dashboard/manager';
+
+/** Google Workspace connection, sync, groups and permissions (read them through lib/googleWorkspaceApi). */
+export const googleModuleStatusPath = (organizationId: string): string =>
+  `/api/v1/google-workspace/module-status/${encodeURIComponent(organizationId)}`;
+export const googleDisablePath = (organizationId: string): string =>
+  `/api/v1/google-workspace/disable/${encodeURIComponent(organizationId)}`;
+export const googleOrgUnitsPath = (organizationId: string): string =>
+  `/api/v1/google-workspace/org-units/${encodeURIComponent(organizationId)}`;
+
+/** Settings > Security > Sign in with Google. */
+export const GOOGLE_SIGN_IN_SETTINGS_PATH = '/api/v1/settings/google-sign-in';
+
+/** API relay settings. */
+export const RELAY_CONFIG_PATH = '/api/v1/organization/relay/config';
+export const RELAY_RULES_PATH = '/api/v1/organization/relay/rules';
+export const relayRulePath = (id: string): string =>
+  `/api/v1/organization/relay/rules/${encodeURIComponent(id)}`;

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Copy, Check, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { checkGooglePermissions, googlePermissions } from '../../lib/googleWorkspaceApi';
 import { grantStatusText, isOff, permissionSummary, shortScope, type PermissionStatus } from './googlePermissions';
 import './GooglePermissions.css';
-import { errorText } from '../../lib/errorText';
 
 const DWD_URL = 'https://admin.google.com/ac/owl/domainwidedelegation';
 
@@ -20,12 +20,10 @@ export function GooglePermissionsPanel() {
 
   const load = async () => {
     try {
-      const res = await authFetch('/api/v1/google-workspace/permissions');
-      const body = await res.json();
-      if (res.ok && body.success) { setStatus(body.data); setError(null); }
-      else setError(errorText(body.error, 'Could not load the permissions'));
-    } catch {
-      setError('Could not load the permissions');
+      setStatus(await googlePermissions<PermissionStatus>());
+      setError(null);
+    } catch (err) {
+      setError(messageOf(err, 'Could not load the permissions'));
     }
   };
 
@@ -34,12 +32,10 @@ export function GooglePermissionsPanel() {
   const check = async () => {
     setChecking(true);
     try {
-      const res = await authFetch('/api/v1/google-workspace/permissions/check', { method: 'POST' });
-      const body = await res.json();
-      if (res.ok && body.success) { setStatus(body.data); setError(null); }
-      else setError(errorText(body.error, 'The check did not run'));
-    } catch {
-      setError('The check did not run');
+      setStatus(await checkGooglePermissions<PermissionStatus>());
+      setError(null);
+    } catch (err) {
+      setError(messageOf(err, 'The check did not run'));
     } finally {
       setChecking(false);
     }

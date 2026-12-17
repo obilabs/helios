@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, authFetch, messageOf } from '../../config/api';
 import { GROUPS_BASE, loadGroups } from '../../lib/groupLists';
 import { errorText } from '../../lib/errorText';
+import { createGoogleGroup, syncGoogleGroups } from '../../lib/googleWorkspaceApi';
 
 export interface Group {
   id: string;
@@ -88,38 +89,12 @@ async function fetchGroups(): Promise<Group[]> {
 
 // Create a new group
 async function createGroup(data: CreateGroupData): Promise<Group> {
-  const response = await authFetch('/api/v1/google-workspace/groups', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(data)
-  });
-
-  const result = await response.json();
-
-  if (!result.success) {
-    throw new Error(errorText(result.error, 'Failed to create group'));
-  }
-
-  return result.data;
+  return createGoogleGroup<Group>(data as unknown as Record<string, unknown>);
 }
 
 // Sync groups from Google Workspace
 async function syncGroups(organizationId: string): Promise<void> {
-  const response = await authFetch('/api/v1/google-workspace/sync-groups', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ organizationId })
-  });
-
-  const result = await response.json();
-
-  if (!result.success) {
-    throw new Error(errorText(result.error, 'Failed to sync groups'));
-  }
+  await syncGoogleGroups(organizationId);
 }
 
 // Delete a group

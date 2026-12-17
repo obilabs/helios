@@ -296,7 +296,7 @@ describe('GET /rules', () => {
     expect(res.body.data[0]).toMatchObject({ id: 'r1', matchPattern: 'admin.directory.users:GET' });
     const select = mockQuery.mock.calls.find(([t]) => t.includes('FROM relay_rules'));
     expect(select![0]).toContain('organization_id = $1');
-    expect(select![1]).toEqual([ORG]);
+    expect(select![1]).toEqual([ORG, 101, 0]);
   });
 });
 

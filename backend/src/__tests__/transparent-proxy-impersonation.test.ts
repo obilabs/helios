@@ -217,7 +217,7 @@ describe('cross-domain impersonation guard', () => {
       .set('X-Impersonate-User', 'bob@evil.com')
       .expect(403);
 
-    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('impersonation_refused');
     // No token was ever minted => nothing was forwarded to Google.
     expect(mockSign).not.toHaveBeenCalled();
   });
@@ -228,7 +228,7 @@ describe('cross-domain impersonation guard', () => {
       .set('X-Impersonate-User', 'not-an-email')
       .expect(403);
 
-    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('impersonation_refused');
     expect(mockSign).not.toHaveBeenCalled();
   });
 
@@ -277,7 +277,7 @@ describe('cross-domain impersonation guard', () => {
       .get(vacationPath('sam@secondary.test'))
       .set('X-Impersonate-User', 'sam@secondary.test')
       .expect(403);
-    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('impersonation_refused');
     expect(mockSign).not.toHaveBeenCalled();
   });
 });
