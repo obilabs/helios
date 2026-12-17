@@ -1,5 +1,6 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import express, { Express } from 'express';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
@@ -290,7 +291,7 @@ describe('Org Chart Routes', () => {
       });
 
       const response = await request(app)
-        .get('/api/users/manager-id/direct-reports')
+        .get(`/api/users/${randomUUID()}/direct-reports`)
         .expect(200);
 
       expect(response.body.data).toBeDefined();
@@ -305,11 +306,18 @@ describe('Org Chart Routes', () => {
       });
 
       const response = await request(app)
-        .get('/api/users/user-with-no-reports/direct-reports')
+        .get(`/api/users/${randomUUID()}/direct-reports`)
         .expect(200);
 
       expect(response.body.data).toBeDefined();
       expect(response.body.data).toHaveLength(0);
+    });
+
+    it('answers 400 invalid_id for an id that is not a UUID, without a query', async () => {
+      const response = await request(app).get('/api/users/not-an-id/direct-reports').expect(400);
+
+      expect(response.body).toEqual({ error: { code: 'invalid_id', message: 'Invalid user ID' } });
+      expect(mockQuery).not.toHaveBeenCalled();
     });
   });
 });

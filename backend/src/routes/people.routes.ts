@@ -3,7 +3,7 @@ import { requireAuth, requireEmployee } from '../middleware/auth.js';
 import { peopleService } from '../services/people.service.js';
 import { mediaUploadService } from '../services/media-upload.service.js';
 import { logger } from '../utils/logger.js';
-import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 
 const router = express.Router();
@@ -352,9 +352,7 @@ router.get('/:id', async (req: express.Request, res: express.Response) => {
 
     const { id } = req.params;
 
-    // Validate UUID format
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(id)) {
+    if (!isUuid(id)) {
       return fail(res, 400, 'invalid_id', 'Invalid person ID');
     }
 
@@ -374,7 +372,12 @@ router.get('/:id', async (req: express.Request, res: express.Response) => {
 /**
  * GET /api/v1/people/:id/media/:type
  * Get a person's media (voice intro, video intro, name pronunciation)
- * Returns presigned URL for playback
+ * Returns presigned URL for playback.
+ *
+ * The person must be an active member of the caller's organization, and
+ * their visibility setting for that media must let the caller see it (as on
+ * the profile, where it sets hasVoiceIntro / hasVideoIntro). Otherwise the
+ * answer is 404, the same as no media.
  */
 router.get('/:id/media/:type', async (req: express.Request, res: express.Response) => {
   try {
@@ -387,10 +390,18 @@ router.get('/:id/media/:type', async (req: express.Request, res: express.Respons
 
     const { id, type } = req.params;
 
+    if (!isUuid(id)) {
+      return fail(res, 400, 'invalid_id', 'Invalid person ID');
+    }
+
     // Validate media type
     const validTypes = ['voice_intro', 'video_intro', 'name_pronunciation'];
     if (!validTypes.includes(type)) {
       return fail(res, 400, 'invalid_media_type', 'Invalid media type');
+    }
+
+    if (!(await peopleService.canViewPersonMedia(id, viewerId, organizationId, type as any))) {
+      return notFound(res, 'Media not found');
     }
 
     // Get media with presigned URL

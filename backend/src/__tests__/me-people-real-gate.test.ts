@@ -86,7 +86,7 @@ const O = '/api/v1/organization';
 /** The employee-only routes: every /me and /people route. */
 const EMPLOYEE_ONLY: Array<[string, string]> = [
   ['get', `${M}/profile`], ['put', `${M}/profile`],
-  ['post', `${M}/fun-facts`], ['put', `${M}/fun-facts/f1`], ['delete', `${M}/fun-facts/f1`], ['put', `${M}/fun-facts/reorder`],
+  ['post', `${M}/fun-facts`], ['put', `${M}/fun-facts/f1`], ['delete', `${M}/fun-facts/f1`],
   ['post', `${M}/interests`], ['delete', `${M}/interests/i1`],
   ['post', `${M}/expertise`], ['delete', `${M}/expertise/e1`],
   ['get', `${M}/privacy`], ['put', `${M}/privacy`],

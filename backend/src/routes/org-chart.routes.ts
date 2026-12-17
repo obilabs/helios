@@ -5,7 +5,7 @@ import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { updatePerson, PersonWriteError } from '../lib/person-store.js';
-import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 
 const router = Router();
 
@@ -507,7 +507,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  *                       directReportsCount:
  *                         type: integer
  *       400:
- *         description: "`limit` or `cursor` not valid (`invalid_request`), or no organization (`no_organization`)"
+ *         description: "`limit` or `cursor` not valid (`invalid_request`), the user id is not a UUID (`invalid_id`), or no organization (`no_organization`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -518,6 +518,10 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
 
     if (!organizationId) {
       return fail(res, 400, 'no_organization', 'Organization not found');
+    }
+
+    if (!isUuid(userId)) {
+      return fail(res, 400, 'invalid_id', 'Invalid user ID');
     }
 
     const q = readListQuery(req, res);

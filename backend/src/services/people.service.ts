@@ -572,6 +572,37 @@ class PeopleService {
   }
 
   /**
+   * Whether the viewer may play this person's media. The person must be an
+   * active member of the organization; voice and video intros also follow the
+   * person's visibility setting for them, exactly as getPersonProfile applies
+   * it to hasVoiceIntro / hasVideoIntro (the person always sees their own).
+   * Name pronunciation has no setting: the profile always shows it.
+   */
+  async canViewPersonMedia(
+    personId: string,
+    viewerId: string,
+    organizationId: string,
+    mediaType: 'voice_intro' | 'video_intro' | 'name_pronunciation'
+  ): Promise<boolean> {
+    const person = await db.query(
+      `SELECT 1 FROM person_directory WHERE id = $1 AND organization_id = $2 AND is_active = true`,
+      [personId, organizationId]
+    );
+    if (person.rows.length === 0) {
+      return false;
+    }
+    if (mediaType === 'name_pronunciation') {
+      return true;
+    }
+    const setting = await db.query(
+      `SELECT visibility FROM user_field_visibility WHERE user_id = $1 AND field_name = $2`,
+      [personId, mediaType]
+    );
+    const relationship = await this.getRelationship(viewerId, personId);
+    return this.canViewField(setting.rows[0]?.visibility, relationship);
+  }
+
+  /**
    * Determine the relationship between two users for privacy filtering
    */
   private async getRelationship(

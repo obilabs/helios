@@ -109,6 +109,14 @@ export const conflict = (res: Response, message: string, details?: unknown) =>
 export const serverError = (res: Response, message = 'Something went wrong.') =>
   fail(res, 500, 'internal_error', message);
 
+/**
+ * Whether a path id is a UUID. Check it before it reaches SQL: Postgres
+ * refuses a non-UUID for a uuid column, which would otherwise be a 500.
+ */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
 // ---------------------------------------------------------------------------
 // Lists: `limit` and `cursor` (core listQuery), `next_cursor` in the reply.
 // ---------------------------------------------------------------------------
