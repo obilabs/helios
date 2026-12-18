@@ -52,6 +52,7 @@ const { default: assignmentRoutes } = await import('../../routes/signature-assig
 const { default: syncRoutes } = await import('../../routes/signature-sync.routes.js');
 const { default: campaignRoutes } = await import('../../routes/signature-campaigns.routes.js');
 const { default: mediaRoutes } = await import('../../routes/media-files.routes.js');
+const { mediaAssetStorageService } = await import('../../services/media-asset-storage.service.js');
 
 function app(): Express {
   const a = express();
@@ -282,6 +283,20 @@ run('signature and media follow-ups (real database)', () => {
     const ok = await call('post', '/api/v1/media-files/upload').field('folderId', folder.rows[0].id).attach('file', PNG, 'logo.png');
     expect(ok.status).toBe(201);
     expect(drive.uploadFile).toHaveBeenCalledWith(orgA, expect.any(Buffer), 'logo.png', 'image/png', 'driveFolderOld0001');
+  });
+
+  it('MinIO auto-configure never replaces storage that is set up, even when it answers', async () => {
+    s3.initialize.mockResolvedValue(undefined);
+    s3.listFiles.mockResolvedValue([]);
+    const switched = await mediaAssetStorageService.autoConfigureMinio(orgA);
+    expect(switched).toBe(false);
+    const settings = await db.query(
+      'SELECT storage_backend, drive_shared_drive_id, is_configured FROM media_asset_settings WHERE organization_id = $1',
+      [orgA],
+    );
+    expect(settings.rows).toEqual([
+      { storage_backend: 'google_drive', drive_shared_drive_id: 'assetsSharedDrive01', is_configured: true },
+    ]);
   });
 
   it('MinIO: the first upload sets storage up, as opening Media Files does', async () => {

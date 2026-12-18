@@ -470,9 +470,30 @@ export class MediaAssetStorageService {
       logger.debug('MinIO not available for auto-config', { organizationId });
       return false;
     }
-    logger.info('MinIO detected, auto-configuring as default storage', { organizationId });
-    const saved = await this.updateSettings(organizationId, { storageBackend: 'minio', isConfigured: true });
-    return saved.success;
+    // Only an organization with no configured storage is switched to MinIO,
+    // decided by the database row itself: a settings read that failed (and so
+    // looked unconfigured) never overwrites storage someone has set up.
+    try {
+      const result = await db.query(
+        `INSERT INTO media_asset_settings (organization_id, storage_backend, is_configured)
+         VALUES ($1, 'minio', true)
+         ON CONFLICT (organization_id) DO UPDATE SET
+           storage_backend = 'minio',
+           is_configured = true,
+           updated_at = NOW()
+         WHERE media_asset_settings.is_configured IS NOT TRUE
+         RETURNING organization_id`,
+        [organizationId]
+      );
+      const configured = (result.rows?.length ?? 0) > 0;
+      if (configured) {
+        logger.info('MinIO detected, auto-configured as default storage', { organizationId });
+      }
+      return configured;
+    } catch {
+      logger.error('Failed to auto-configure MinIO storage', { organizationId });
+      return false;
+    }
   }
 
   async isConfigured(organizationId: string): Promise<boolean> {
