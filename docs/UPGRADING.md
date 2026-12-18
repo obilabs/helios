@@ -143,6 +143,44 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Media library: unused routes removed, and `/a/` serves only images from
+  the assets location.**
+  - Removed (no screen called them): `POST /api/v1/media-files` (register a
+    file by its storage path), `GET` and `PUT /api/v1/media-files/{id}`,
+    `PUT /api/v1/media-files/settings`, `DELETE /api/v1/media-files/folders/{id}`,
+    `GET /api/v1/tracking/my-stats/summary` and
+    `GET /api/v1/admin/tracking/user/{id}/stats`. Each now answers 404. Files
+    are added with `POST /api/v1/media-files/upload`. `GET /media-files/settings`
+    now needs only `settings:read` (before, `signatures:read` was also checked).
+  - `/a/{token}` serves PNG, JPEG, GIF and WebP only, and decides the type
+    from the file itself, not from the stored type. Anything else answers 404.
+    SVG and icon files are no longer accepted for upload or served; the
+    default upload list is PNG, JPEG, GIF and WebP, and an upload is checked
+    against its content as well as its declared type.
+  - `/a/{token}` serves a file only from the assets location: for Google
+    Drive, the Helios Assets Shared Drive or the assets root folder (checked
+    against Drive before the file is read); for MinIO, the media uploads in
+    the public bucket. Every answer carries `X-Content-Type-Options: nosniff`
+    and a restrictive `Content-Security-Policy`; images also carry
+    `Content-Disposition: inline`.
+  - Google Drive uploads made without a folder now go to the Helios Assets
+    Shared Drive. Before, such an upload could land in the connected admin's
+    own My Drive, and its link now answers 404. To restore one, move the file
+    (do not copy it) into the Helios Assets Shared Drive in Google Drive.
+  - An upload is refused with 409 `not_configured` until media storage is set
+    up (Media Files, storage setup): Google Drive needs the Helios Assets
+    Shared Drive or an assets root folder, MinIO needs its setup finished.
+    Nothing is stored. Before, such an upload was stored where its link never
+    worked.
+  - A MinIO upload's stored name now ends in `.png`, `.jpg`, `.gif` or `.webp`,
+    from the file's type, not from the uploaded file name. Earlier MinIO
+    uploads took that ending from the file name (the text after its last dot,
+    or the whole name when it had no dot); where it held a space or a
+    character other than a plain letter, digit, hyphen or underscore, `/a/`
+    no longer serves the file and its link answers 404. Upload such a file again and use the new link.
+  - Uploads now record who made them (`createdBy`); before, it was always empty.
+  - The asset cache starts empty after the upgrade (new key prefix); the first
+    request for each image reads it from storage again.
 - **A domain change that would leave no administrator able to sign in is
   refused.** `PUT /api/v1/organization/settings` answers 409
   `would_lock_out_admins` when, with the new domain, no active owner or

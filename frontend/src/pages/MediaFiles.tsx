@@ -25,6 +25,7 @@ import { messageOf } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { usePermissions } from '../contexts/PermissionsContext';
+import { MEDIA_IMAGE_ACCEPT } from '../lib/mediaImageTypes';
 import {
   createMediaFolder,
   deleteMediaFile,
@@ -1014,7 +1015,7 @@ function UploadModal({
             <input
               id="file-input"
               type="file"
-              accept="image/*,.pdf,.svg"
+              accept={MEDIA_IMAGE_ACCEPT}
               onChange={handleFileSelect}
               style={{ display: 'none' }}
               disabled={isUploading}

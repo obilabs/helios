@@ -21,14 +21,14 @@ const fn = () => jest.fn<(...a: any[]) => any>();
 
 const query = fn();
 const storage: Record<string, any> = {};
-for (const m of ['getSettings', 'updateSettings', 'uploadFile', 'deleteFile', 'getFile', 'createFolder', 'getStatus', 'setupStorage']) storage[m] = fn();
+for (const m of ['getSettings', 'updateSettings', 'uploadFile', 'deleteFile', 'getAssetFile', 'createFolder', 'getStatus', 'setupStorage']) storage[m] = fn();
 const cache: Record<string, any> = {};
 for (const m of ['get', 'set', 'invalidate', 'getStats']) cache[m] = fn();
 const drive = { testConnection: fn() };
 const mine: Record<string, any> = {};
-for (const m of ['getMyStats', 'getDailyStats', 'getQuickSummary']) mine[m] = fn();
+for (const m of ['getMyStats', 'getDailyStats']) mine[m] = fn();
 const admin: Record<string, any> = {};
-for (const m of ['getOrganizationStats', 'getUserStats', 'getEngagementTrend', 'getOrgPeakHours', 'getOrgDeviceStats', 'getInactiveTrackedUsers']) admin[m] = fn();
+for (const m of ['getOrganizationStats', 'getEngagementTrend', 'getOrgPeakHours', 'getOrgDeviceStats', 'getInactiveTrackedUsers']) admin[m] = fn();
 const pixels = { recordEvent: fn(), recordUserEvent: fn() };
 const logged = { debug: fn(), info: fn(), warn: fn(), error: fn() };
 
@@ -50,7 +50,7 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({ authenticateToken: au
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../services/media-asset-storage.service.js', () => ({
   mediaAssetStorageService: storage,
-  DEFAULT_ALLOWED_MIME_TYPES: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/x-icon'],
+  DEFAULT_ALLOWED_MIME_TYPES: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
 }));
 jest.unstable_mockModule('../services/media-asset-cache.service.js', () => ({ mediaAssetCacheService: cache }));
 jest.unstable_mockModule('../services/google-drive.service.js', () => ({ googleDriveService: drive }));
@@ -92,6 +92,8 @@ const ASSET = asset(ID);
 const urlOf = (a: Record<string, any>) => expect.stringMatching(new RegExp(`/a/${a.accessToken}/${a.filename}$`));
 const FOLDER: Record<string, any> = { id: FOLDER_ID, organizationId: 'org-1', name: 'Logos', path: '/logos', parentId: null, driveFolderId: null };
 const SETTINGS = { organizationId: 'org-1', storageBackend: 'google_drive', maxFileSizeMb: 1, allowedMimeTypes: ['image/png'], isConfigured: true };
+/** Storage set up with an assets location; an upload is refused without one. */
+const READY = { organizationId: 'org-1', storageBackend: 'google_drive', isConfigured: true, driveRootFolderId: 'assets-root' };
 const STORAGE_STATUS = { isConfigured: true, backend: 'google_drive', canUpload: true };
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 
@@ -126,14 +128,14 @@ beforeEach(() => {
   for (const f of [query, ...Object.values(storage), ...Object.values(cache), drive.testConnection, ...Object.values(mine),
     ...Object.values(admin), pixels.recordEvent, pixels.recordUserEvent, ...Object.values(logged)]) f.mockReset();
   query.mockImplementation(async (sql: string) => answer(sql));
-  storage.getSettings.mockResolvedValue(null);
+  storage.getSettings.mockResolvedValue(READY);
   storage.updateSettings.mockResolvedValue({ success: true });
   storage.uploadFile.mockResolvedValue({ success: true, result: { storagePath: 'drive-file' } });
   storage.deleteFile.mockResolvedValue({ success: true });
   storage.createFolder.mockResolvedValue({ success: true, folderId: 'drive-folder' });
   storage.getStatus.mockResolvedValue(STORAGE_STATUS);
   storage.setupStorage.mockResolvedValue({ success: true });
-  storage.getFile.mockResolvedValue({ success: true, data: PNG });
+  storage.getAssetFile.mockResolvedValue({ status: 'ok', data: PNG });
   cache.get.mockResolvedValue(null);
   cache.set.mockResolvedValue(undefined);
   cache.invalidate.mockResolvedValue(undefined);
@@ -141,9 +143,7 @@ beforeEach(() => {
   drive.testConnection.mockResolvedValue({ success: true });
   mine.getMyStats.mockResolvedValue({ today: { opens: 1, unique: 1 } });
   mine.getDailyStats.mockResolvedValue([{ date: '2026-12-03', opens: 1 }, { date: '2026-12-02', opens: 2 }, { date: '2026-12-01', opens: 3 }]);
-  mine.getQuickSummary.mockResolvedValue({ todayOpens: 1 });
   admin.getOrganizationStats.mockResolvedValue({ summary: { totalOpens: 4 } });
-  admin.getUserStats.mockResolvedValue({ today: { opens: 2, unique: 1 } });
   admin.getEngagementTrend.mockResolvedValue({ trend: { opens: 10 } });
   admin.getOrgPeakHours.mockResolvedValue([{ hour: 9, day: 'Monday', avgOpens: 5 }, { hour: 10, day: 'Monday', avgOpens: 4 }]);
   admin.getOrgDeviceStats.mockResolvedValue({ desktop: 1, mobile: 2, tablet: 0, total: 3 });
@@ -172,25 +172,18 @@ const T = '/api/v1/tracking';
 const AT = '/api/v1/admin/tracking';
 const ST = '/api/v1/settings/tracking';
 const PNG_FILE = { buffer: PNG, name: 'logo.png', type: 'image/png' };
-const NEW_ASSET = { name: 'Logo', filename: 'logo.png', mimeType: 'image/png', storagePath: 'drive-file' };
 
 /** [verb, path, permission, body, file] for every moved route that a permission guards. */
 const ROUTES: Array<[string, string, string, object?, typeof PNG_FILE?]> = [
   ['get', M, 'signatures:read'],
-  ['get', `${M}/${ID}`, 'signatures:read'],
-  ['post', M, 'signatures:write', NEW_ASSET],
-  ['put', `${M}/${ID}`, 'signatures:write', { name: 'Renamed' }],
   ['delete', `${M}/${ID}`, 'signatures:delete'],
   ['post', `${M}/upload`, 'signatures:write', {}, PNG_FILE],
   ['get', `${M}/folders`, 'signatures:read'],
   ['post', `${M}/folders`, 'signatures:write', { name: 'Logos' }],
-  ['delete', `${M}/folders/${FOLDER_ID}`, 'signatures:delete'],
   ['get', `${M}/settings`, 'settings:read'],
-  ['put', `${M}/settings`, 'settings:write', { maxFileSizeMb: 5 }],
   ['get', `${M}/status`, 'signatures:read'],
   ['post', `${M}/setup`, 'admin:full', { backend: 'google_drive' }],
   ['get', `${AT}/organization-stats`, 'signatures:read'],
-  ['get', `${AT}/user/p1/stats`, 'signatures:read'],
   ['get', `${AT}/trend`, 'signatures:read'],
   ['get', `${AT}/peak-hours`, 'signatures:read'],
   ['get', `${AT}/devices`, 'signatures:read'],
@@ -200,7 +193,7 @@ const ROUTES: Array<[string, string, string, object?, typeof PNG_FILE?]> = [
 ];
 
 /** The caller's own figures: any signed-in person. */
-const OWN = [`${T}/my-stats`, `${T}/my-stats/daily`, `${T}/my-stats/summary`];
+const OWN = [`${T}/my-stats`, `${T}/my-stats/daily`];
 
 /** No session: 401. A member holds no permission: 403 `forbidden` naming the route's permission. */
 const REFUSALS: Case[] = [
@@ -211,7 +204,7 @@ const REFUSALS: Case[] = [
   ...OWN.map((path) => ({ name: `get ${path}: no session`, status: 401, code: 'unauthorized', call: () => send('get', path) })),
 ];
 
-const created201 = new Set([`post ${M}`, `post ${M}/upload`, `post ${M}/folders`]);
+const created201 = new Set([`post ${M}/upload`, `post ${M}/folders`]);
 const SUCCESSES: Case[] = [
   ...ROUTES.map(([verb, path, _p, body, file]) => ({
     name: `${verb} ${path}: admin`, status: created201.has(`${verb} ${path}`) ? 201 : 200, call: () => send(verb, path, 'admin', body, file),
@@ -233,13 +226,6 @@ const withCase = (name: string, status: number, code: string, setup: () => void,
 const OUTCOMES: Case[] = [
   // Assets
   withCase('assets: throws', 500, 'internal_error', dbThrows, 'get', M),
-  withCase('asset: not found', 404, 'not_found', sqlAnswers('FROM media_assets WHERE id = $1 AND organization_id = $2', []), 'get', `${M}/${ID}`),
-  withCase('asset: throws', 500, 'internal_error', dbThrows, 'get', `${M}/${ID}`),
-  withCase('register: missing fields', 400, 'validation_failed', none, 'post', M, { name: 'Logo' }),
-  withCase('register: throws', 500, 'internal_error', dbThrows, 'post', M, NEW_ASSET),
-  withCase('update: nothing to change', 400, 'validation_failed', none, 'put', `${M}/${ID}`, { other: 1 }),
-  withCase('update: not found', 404, 'not_found', sqlAnswers('UPDATE media_assets', []), 'put', `${M}/${ID}`, { name: 'Renamed' }),
-  withCase('update: throws', 500, 'internal_error', dbThrows, 'put', `${M}/${ID}`, { name: 'Renamed' }),
   withCase('delete: not found', 404, 'not_found', sqlAnswers('SELECT storage_type, storage_path, access_token', []), 'delete', `${M}/${ID}`),
   withCase('delete: throws', 500, 'internal_error', dbThrows, 'delete', `${M}/${ID}`),
   withCase('delete: storage throws', 500, 'internal_error', throws(storage.deleteFile, STORAGE_TEXT), 'delete', `${M}/${ID}?deleteFile=true`),
@@ -248,6 +234,7 @@ const OUTCOMES: Case[] = [
   withCase('upload: type not allowed', 400, 'file_type_not_allowed', none, 'post', `${M}/upload`, {}, { buffer: PNG, name: 'notes.txt', type: 'text/plain' }),
   withCase('upload: too large', 400, 'file_too_large', resolves(storage.getSettings, SETTINGS), 'post', `${M}/upload`, {},
     { buffer: Buffer.alloc(1024 * 1024 + 1), name: 'big.png', type: 'image/png' }),
+  withCase('upload: storage not set up', 409, 'not_configured', resolves(storage.getSettings, null), 'post', `${M}/upload`, {}, PNG_FILE),
   withCase('upload: storage refused', 500, 'internal_error', resolves(storage.uploadFile, { success: false, error: STORAGE_TEXT }), 'post', `${M}/upload`, {}, PNG_FILE),
   withCase('upload: storage throws', 500, 'internal_error', throws(storage.uploadFile, STORAGE_TEXT), 'post', `${M}/upload`, {}, PNG_FILE),
   withCase('upload: throws', 500, 'internal_error', dbThrows, 'post', `${M}/upload`, {}, PNG_FILE),
@@ -256,24 +243,16 @@ const OUTCOMES: Case[] = [
   withCase('new folder: no name', 400, 'validation_failed', none, 'post', `${M}/folders`, {}),
   withCase('new folder: exists', 409, 'folder_exists', sqlAnswers('SELECT id FROM media_asset_folders WHERE organization_id = $1 AND path', [{ id: FOLDER_ID }]), 'post', `${M}/folders`, { name: 'Logos' }),
   withCase('new folder: throws', 500, 'internal_error', dbThrows, 'post', `${M}/folders`, { name: 'Logos' }),
-  withCase('delete folder: not found', 404, 'not_found', sqlAnswers('SELECT id, path FROM media_asset_folders WHERE id = $1', []), 'delete', `${M}/folders/${FOLDER_ID}`),
-  withCase('delete folder: has subfolders', 400, 'folder_not_empty', sqlAnswers('COUNT(*) as count FROM media_asset_folders WHERE parent_id', [{ count: '1' }]), 'delete', `${M}/folders/${FOLDER_ID}`),
-  withCase('delete folder: has assets', 400, 'folder_not_empty', sqlAnswers('COUNT(*) as count FROM media_assets WHERE folder_id', [{ count: '2' }]), 'delete', `${M}/folders/${FOLDER_ID}`),
-  withCase('delete folder: throws', 500, 'internal_error', dbThrows, 'delete', `${M}/folders/${FOLDER_ID}`),
   // Settings, status, setup
   withCase('settings: stored', 200, '', resolves(storage.getSettings, SETTINGS), 'get', `${M}/settings`),
   withCase('settings: throws', 500, 'internal_error', throws(storage.getSettings), 'get', `${M}/settings`),
-  withCase('save settings: refused', 500, 'internal_error', resolves(storage.updateSettings, { success: false, error: DB_TEXT }), 'put', `${M}/settings`, { maxFileSizeMb: 5 }),
-  withCase('save settings: throws', 500, 'internal_error', throws(storage.updateSettings), 'put', `${M}/settings`, { maxFileSizeMb: 5 }),
   withCase('status: throws', 500, 'internal_error', throws(storage.getStatus), 'get', `${M}/status`),
   withCase('setup: refused', 500, 'internal_error', resolves(storage.setupStorage, { success: false, error: GOOGLE_TEXT }), 'post', `${M}/setup`, {}),
   withCase('setup: throws', 500, 'internal_error', throws(storage.setupStorage, GOOGLE_TEXT), 'post', `${M}/setup`, {}),
   // Tracking figures
   withCase('my stats: throws', 500, 'internal_error', throws(mine.getMyStats), 'get', `${T}/my-stats`),
   withCase('my daily: throws', 500, 'internal_error', throws(mine.getDailyStats), 'get', `${T}/my-stats/daily`),
-  withCase('my summary: throws', 500, 'internal_error', throws(mine.getQuickSummary), 'get', `${T}/my-stats/summary`),
   withCase('organization stats: throws', 500, 'internal_error', throws(admin.getOrganizationStats), 'get', `${AT}/organization-stats`),
-  withCase('person stats: throws', 500, 'internal_error', throws(admin.getUserStats), 'get', `${AT}/user/p1/stats`),
   withCase('trend: throws', 500, 'internal_error', throws(admin.getEngagementTrend), 'get', `${AT}/trend`),
   withCase('peak hours: throws', 500, 'internal_error', throws(admin.getOrgPeakHours), 'get', `${AT}/peak-hours`),
   withCase('devices: throws', 500, 'internal_error', throws(admin.getOrgDeviceStats), 'get', `${AT}/devices`),
@@ -333,19 +312,30 @@ describe('media and tracking routes: core reply shapes', () => {
   });
 
   it('a member is refused with the route\'s own permission named', async () => {
-    // GET and PUT /:id are declared before /settings and pass a path that is not an
-    // asset id on, so their guard runs first there (as on main): the refusal names it.
-    const firstGuard: Record<string, string> = { [`get ${M}/settings`]: 'signatures:read', [`put ${M}/settings`]: 'signatures:write' };
+    // No route with an id in its path is declared before /settings any more, so
+    // each route's own guard answers.
     for (const [verb, path, perm, body, file] of ROUTES) {
       const res = await send(verb, path, 'member', body, file);
-      const named = firstGuard[`${verb} ${path}`] ?? perm;
-      expect({ path, permission: res.body.error?.details?.permission }).toEqual({ path, permission: named });
+      expect({ path, permission: res.body.error?.details?.permission }).toEqual({ path, permission: perm });
     }
+  });
+
+  it('routes no screen calls are gone: register by storage path, read or rename one file, save storage settings, delete a folder, the summary and one person\'s figures', async () => {
+    for (const [verb, path, body] of [
+      ['post', M, { name: 'Logo', filename: 'logo.png', mimeType: 'text/html', storagePath: 'any-file', storageType: 'google_drive' }],
+      ['get', `${M}/${ID}`], ['put', `${M}/${ID}`, { name: 'Renamed' }], ['put', `${M}/settings`, { allowedMimeTypes: ['image/svg+xml'] }],
+      ['delete', `${M}/folders/${FOLDER_ID}`], ['get', `${T}/my-stats/summary`], ['get', `${AT}/user/p1/stats`],
+    ] as Array<[string, string, object?]>) {
+      const res = await send(verb, path, 'admin', body);
+      expect([verb, path, res.status]).toEqual([verb, path, 404]);
+    }
+    expect(query.mock.calls.some((c) => String(c[0]).includes('INSERT INTO media_assets'))).toBe(false);
+    expect(storage.updateSettings).not.toHaveBeenCalled();
   });
 
   it('a server error sends fixed text and logs the organization only, never what was caught', async () => {
     const serverErrors = OUTCOMES.filter((o) => o.status === 500);
-    expect(serverErrors.length).toBeGreaterThan(25);
+    expect(serverErrors.length).toBeGreaterThan(15);
     for (const c of serverErrors) {
       for (const f of Object.values(logged)) f.mockClear();
       const res = await c.call();
@@ -362,11 +352,6 @@ describe('media and tracking routes: core reply shapes', () => {
   });
 
   it('a validation refusal names the field and the rule, never the value', async () => {
-    const res = await send('post', M, 'admin', { name: 'Logo', filename: 'secret-ish.png' });
-    const message = 'Missing required fields: name, filename, mimeType, storagePath';
-    expect(res.body).toEqual({ error: { code: 'validation_failed', message, details: { fields: [
-      { field: 'mimeType', message }, { field: 'storagePath', message },
-    ] } } });
     const retention = await send('put', ST, 'admin', { retentionDays: 3 });
     expect(retention.body).toEqual({ error: { code: 'validation_failed', message: 'Retention days must be between 7 and 365',
       details: { fields: [{ field: 'retentionDays', message: 'Retention days must be between 7 and 365' }] } } });
@@ -384,10 +369,7 @@ describe('media and tracking routes: core reply shapes', () => {
     expect(next.status).toBe(200);
   });
 
-  it('assets: reads and writes answer the asset with its public URL; delete answers what it deleted', async () => {
-    expect((await send('get', `${M}/${ID}`, 'admin')).body).toEqual({ data: { ...ASSET, publicUrl: urlOf(ASSET) } });
-    expect((await send('post', M, 'admin', NEW_ASSET)).body).toEqual({ data: { ...ASSET, publicUrl: urlOf(ASSET) } });
-    expect((await send('put', `${M}/${ID}`, 'admin', { name: 'Renamed' })).body).toEqual({ data: { ...ASSET, name: 'Renamed', publicUrl: urlOf(ASSET) } });
+  it('assets: delete answers what it deleted', async () => {
     expect((await send('delete', `${M}/${ID}?deleteFile=true`, 'admin')).body).toEqual({ data: { deleted: true, id: ID } });
     expect(storage.deleteFile).toHaveBeenCalledWith('org-1', 'drive-file', 'google_drive');
     expect(cache.invalidate).toHaveBeenCalledWith('tok');
@@ -397,38 +379,45 @@ describe('media and tracking routes: core reply shapes', () => {
     const res = await send('post', `${M}/upload`, 'admin', { name: 'Brand logo' }, PNG_FILE);
     expect([res.status, res.body]).toEqual([201, { data: { ...ASSET, publicUrl: urlOf(ASSET) } }]);
     expect(storage.uploadFile).toHaveBeenCalledWith('org-1', expect.any(Buffer), 'logo.png', 'image/png', undefined);
+    // The uploader is recorded (the session's userId).
+    const insert = query.mock.calls.find((c) => String(c[0]).includes('INSERT INTO media_assets'))!;
+    expect(insert[1].at(-1)).toBe('u-admin');
 
     const type = await send('post', `${M}/upload`, 'admin', {}, { buffer: PNG, name: 'notes.txt', type: 'text/plain' });
     expect(type.body.error).toMatchObject({ code: 'file_type_not_allowed', details: { allowed_types: expect.arrayContaining(['image/png']) } });
     expect(type.body.error.message).toMatch(/^File type not allowed\. Allowed types: image\/png/);
 
+    // The type is read from the bytes: a page or script named and declared as an image, or an SVG, is refused.
+    for (const file of [
+      { buffer: Buffer.from('<html><script>1</script></html>'), name: 'logo.png', type: 'image/png' },
+      { buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), name: 'logo.svg', type: 'image/svg+xml' },
+    ]) {
+      const refusedType = await send('post', `${M}/upload`, 'admin', {}, file);
+      expect([file.type, refusedType.status, refusedType.body.error?.code]).toEqual([file.type, 400, 'file_type_not_allowed']);
+    }
+    expect(storage.uploadFile).toHaveBeenCalledTimes(1);
+
     storage.getSettings.mockResolvedValue(SETTINGS);
     const big = await send('post', `${M}/upload`, 'admin', {}, { buffer: Buffer.alloc(1024 * 1024 + 1), name: 'big.png', type: 'image/png' });
     expect(big.body).toEqual({ error: { code: 'file_too_large', message: 'File too large. Maximum size: 1MB', details: { max_size_mb: 1 } } });
 
-    storage.getSettings.mockResolvedValue(null);
+    storage.getSettings.mockResolvedValue(READY);
     storage.uploadFile.mockResolvedValue({ success: false, error: STORAGE_TEXT });
     const refused = await send('post', `${M}/upload`, 'admin', {}, PNG_FILE);
     expect(refused.body).toEqual({ error: { code: 'internal_error', message: 'Failed to upload file to storage' } });
   });
 
-  it('folders: the whole tree in `{ data }`; new and deleted folders', async () => {
+  it('folders: the whole tree in `{ data }`; a new folder', async () => {
     const tree = await send('get', `${M}/folders`, 'admin');
     expect(tree.body).toEqual({ data: [{ id: FOLDER_ID, name: 'Logos', path: '/logos', driveFolderId: null, children: [
       { id: '55555555-5555-4555-8555-555555555555', name: 'Small', path: '/logos/small', driveFolderId: null, children: [] },
     ] }] });
     expect((await send('post', `${M}/folders`, 'admin', { name: 'Logos' })).body).toEqual({ data: FOLDER });
-    expect((await send('delete', `${M}/folders/${FOLDER_ID}`, 'admin')).body).toEqual({ data: { deleted: true, id: FOLDER_ID } });
-    sqlAnswers('COUNT(*) as count FROM media_assets WHERE folder_id', [{ count: '2' }])();
-    expect((await send('delete', `${M}/folders/${FOLDER_ID}`, 'admin')).body).toEqual({ error: {
-      code: 'folder_not_empty', message: 'Cannot delete folder with assets', details: { contains: 'assets' },
-    } });
   });
 
   it('settings, status and setup answer `{ data }`; a failed setup says what to check, in fixed text', async () => {
+    storage.getSettings.mockResolvedValue(null);
     expect((await send('get', `${M}/settings`, 'admin')).body).toEqual({ data: expect.objectContaining({ organizationId: 'org-1', isConfigured: false, maxFileSizeMb: 10 }) });
-    storage.getSettings.mockResolvedValue(SETTINGS);
-    expect((await send('put', `${M}/settings`, 'admin', { maxFileSizeMb: 1 })).body).toEqual({ data: SETTINGS });
     expect((await send('get', `${M}/status`, 'admin')).body).toEqual({ data: {
       isConfigured: true, storageBackend: 'google_drive', hasGoogleWorkspace: false, hasDriveAccess: true,
       sharedDriveName: undefined, folderCount: 1, assetCount: 3,
@@ -448,11 +437,9 @@ describe('media and tracking routes: core reply shapes', () => {
     expect(mine.getDailyStats).toHaveBeenCalledWith('u-member', 7);
     expect((await send('get', `${T}/my-stats/daily?days=7&limit=2&cursor=${daily.body.next_cursor}`, 'member')).body)
       .toEqual({ data: [{ date: '2026-12-01', opens: 3 }], next_cursor: null });
-    expect((await send('get', `${T}/my-stats/summary`, 'member')).body).toEqual({ data: { todayOpens: 1 } });
 
     expect((await send('get', `${AT}/organization-stats?days=400`, 'admin')).body).toEqual({ data: { summary: { totalOpens: 4 } } });
     expect(admin.getOrganizationStats).toHaveBeenCalledWith('org-1', 365);
-    expect((await send('get', `${AT}/user/p1/stats`, 'admin')).body).toEqual({ data: { today: { opens: 2, unique: 1 } } });
     expect((await send('get', `${AT}/trend`, 'admin')).body).toEqual({ data: { trend: { opens: 10 } } });
     expect(admin.getEngagementTrend).toHaveBeenCalledWith('org-1', 7);
     expect((await send('get', `${AT}/peak-hours?days=3`, 'admin')).body).toEqual({ data: [

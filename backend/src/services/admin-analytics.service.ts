@@ -7,7 +7,6 @@
 
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { UserAnalytics, userAnalyticsService } from './user-analytics.service.js';
 
 export interface TopPerformer {
   userId: string;
@@ -84,13 +83,6 @@ class AdminAnalyticsService {
         dailyStats: [],
       };
     }
-  }
-
-  /**
-   * Get stats for a specific user (admin view - same as user view but accessible by admin)
-   */
-  async getUserStats(userId: string): Promise<UserAnalytics> {
-    return userAnalyticsService.getMyStats(userId);
   }
 
   /**

@@ -44,6 +44,7 @@ import {
   uploadMediaFile,
 } from '../../lib/signaturesApi';
 import './CampaignEditor.css';
+import { MEDIA_IMAGE_ACCEPT } from '../../lib/mediaImageTypes';
 
 interface SignatureTemplate {
   id: string;
@@ -622,7 +623,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
                   <label className="banner-upload">
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={MEDIA_IMAGE_ACCEPT}
                       onChange={handleBannerUpload}
                       disabled={uploadingBanner}
                     />

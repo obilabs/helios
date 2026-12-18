@@ -73,7 +73,7 @@ describe('MediaAssetCacheService', () => {
       const result = await service.get(testToken);
 
       expect(result).toBeNull();
-      expect(mockRedisClient.get).toHaveBeenCalledWith(`asset:${testToken}`);
+      expect(mockRedisClient.get).toHaveBeenCalledWith(`asset:v2:${testToken}`);
     });
 
     it('should return cached asset on cache hit', async () => {
@@ -109,7 +109,7 @@ describe('MediaAssetCacheService', () => {
       await service.set(testToken, testData, testMimeType);
 
       expect(mockRedisClient.setEx).toHaveBeenCalledWith(
-        `asset:${testToken}`,
+        `asset:v2:${testToken}`,
         3600, // Default TTL
         expect.any(String)
       );
@@ -128,7 +128,7 @@ describe('MediaAssetCacheService', () => {
       await service.set(testToken, testData, testMimeType, customTTL);
 
       expect(mockRedisClient.setEx).toHaveBeenCalledWith(
-        `asset:${testToken}`,
+        `asset:v2:${testToken}`,
         customTTL,
         expect.any(String)
       );
@@ -156,7 +156,7 @@ describe('MediaAssetCacheService', () => {
 
       await service.invalidate(testToken);
 
-      expect(mockRedisClient.del).toHaveBeenCalledWith(`asset:${testToken}`);
+      expect(mockRedisClient.del).toHaveBeenCalledWith(`asset:v2:${testToken}`);
     });
 
     it('should handle Redis errors gracefully', async () => {
@@ -174,7 +174,7 @@ describe('MediaAssetCacheService', () => {
       const result = await service.has(testToken);
 
       expect(result).toBe(true);
-      expect(mockRedisClient.exists).toHaveBeenCalledWith(`asset:${testToken}`);
+      expect(mockRedisClient.exists).toHaveBeenCalledWith(`asset:v2:${testToken}`);
     });
 
     it('should return false when asset is not cached', async () => {
@@ -201,7 +201,7 @@ describe('MediaAssetCacheService', () => {
       const result = await service.getTTL(testToken);
 
       expect(result).toBe(1800);
-      expect(mockRedisClient.ttl).toHaveBeenCalledWith(`asset:${testToken}`);
+      expect(mockRedisClient.ttl).toHaveBeenCalledWith(`asset:v2:${testToken}`);
     });
 
     it('should return -1 for non-existent key', async () => {
@@ -224,9 +224,9 @@ describe('MediaAssetCacheService', () => {
   describe('getStats', () => {
     it('should return cache statistics', async () => {
       mockRedisClient.keys.mockResolvedValueOnce([
-        'asset:token1',
-        'asset:token2',
-        'asset:token3',
+        'asset:v2:token1',
+        'asset:v2:token2',
+        'asset:v2:token3',
       ]);
       mockRedisClient.info.mockResolvedValueOnce('used_memory:1048576\nother_info:value');
 
@@ -274,12 +274,12 @@ describe('MediaAssetCacheService', () => {
   });
 
   describe('key building', () => {
-    it('should use correct key prefix', async () => {
+    it('uses the v2 key prefix (entries from before the serving checks are never read)', async () => {
       mockRedisClient.get.mockResolvedValueOnce(null);
 
       await service.get('my-token');
 
-      expect(mockRedisClient.get).toHaveBeenCalledWith('asset:my-token');
+      expect(mockRedisClient.get).toHaveBeenCalledWith('asset:v2:my-token');
     });
   });
 });

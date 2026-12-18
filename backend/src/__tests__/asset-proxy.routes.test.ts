@@ -1,4 +1,4 @@
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import request from 'supertest';
 import express, { Express } from 'express';
 
@@ -11,14 +11,13 @@ jest.unstable_mockModule('../database/connection.js', () => ({
 }));
 
 // Mock logger
-jest.unstable_mockModule('../utils/logger.js', () => ({
-  logger: {
-    info: jest.fn(),
-    error: jest.fn(),
-    warn: jest.fn(),
-    debug: jest.fn(),
-  },
-}));
+const mockLogger = {
+  info: jest.fn(),
+  error: jest.fn(),
+  warn: jest.fn(),
+  debug: jest.fn(),
+};
+jest.unstable_mockModule('../utils/logger.js', () => ({ logger: mockLogger }));
 
 // Mock cache service
 const mockCacheService = {
@@ -34,7 +33,7 @@ jest.unstable_mockModule('../services/media-asset-cache.service.js', () => ({
 
 // Mock storage service
 const mockStorageService = {
-  getFile: jest.fn<(...args: any[]) => Promise<any>>(),
+  getAssetFile: jest.fn<(...args: any[]) => Promise<any>>(),
   getSettings: jest.fn<(...args: any[]) => Promise<any>>(),
 };
 
@@ -45,6 +44,14 @@ jest.unstable_mockModule('../services/media-asset-storage.service.js', () => ({
 // Import routes after mocking
 const { default: assetProxyRoutes } = await import('../routes/asset-proxy.routes.js');
 
+/** The first bytes of each served type. */
+const IMAGES: Record<string, Buffer> = {
+  'image/png': Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('png body')]),
+  'image/jpeg': Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.from('jpeg body')]),
+  'image/gif': Buffer.from('GIF89a gif body'),
+  'image/webp': Buffer.concat([Buffer.from('RIFF'), Buffer.from([0, 0, 0, 0]), Buffer.from('WEBPVP8 body')]),
+};
+
 describe('Asset Proxy Routes', () => {
   let app: Express;
 
@@ -52,7 +59,7 @@ describe('Asset Proxy Routes', () => {
     id: 'asset-uuid-123',
     organizationId: 'org-uuid',
     storageType: 'google_drive',
-    storagePath: 'file-id-123',
+    storagePath: 'file-id-1234567890',
     name: 'Test Image',
     filename: 'test-image.png',
     mimeType: 'image/png',
@@ -68,7 +75,7 @@ describe('Asset Proxy Routes', () => {
     updatedAt: new Date(),
   };
 
-  const testFileContent = Buffer.from('PNG binary content here...');
+  const testFileContent = IMAGES['image/png'];
 
   beforeEach(() => {
     app = express();
@@ -77,23 +84,14 @@ describe('Asset Proxy Routes', () => {
 
     mockQuery.mockReset();
     jest.clearAllMocks();
-
-    // Default mock implementations
-    mockCacheService.getStats.mockResolvedValue({
-      connected: true,
-      keyCount: 10,
-    });
-  });
-
-  afterEach(() => {
-    jest.clearAllMocks();
+    mockCacheService.get.mockResolvedValue(null);
+    mockCacheService.getStats.mockResolvedValue({ connected: true, keyCount: 10 });
+    mockStorageService.getSettings.mockResolvedValue({ cacheTtlSeconds: 3600 });
   });
 
   describe('GET /a/_health', () => {
     it('should return health status', async () => {
-      const response = await request(app)
-        .get('/a/_health')
-        .expect(200);
+      const response = await request(app).get('/a/_health').expect(200);
 
       expect(response.body.success).toBe(true);
       expect(response.body.service).toBe('asset-proxy');
@@ -103,147 +101,93 @@ describe('Asset Proxy Routes', () => {
 
   describe('GET /a/:token', () => {
     it('should return 404 for non-existent asset', async () => {
-      mockCacheService.get.mockResolvedValueOnce(null);
-      mockQuery.mockResolvedValueOnce({ rows: [] }); // No asset found
+      mockQuery.mockResolvedValueOnce({ rows: [] });
 
-      const response = await request(app)
-        .get('/a/non-existent-token')
-        .expect(404);
+      const response = await request(app).get('/a/non-existent-token').expect(404);
 
       expect(response.body.success).toBe(false);
       expect(response.body.error).toBe('Asset not found');
+      expect(mockStorageService.getAssetFile).not.toHaveBeenCalled();
     });
 
     it('should serve asset from cache on cache hit', async () => {
-      mockCacheService.get.mockResolvedValueOnce({
-        data: testFileContent,
-        mimeType: 'image/png',
-        cachedAt: new Date(),
-      });
+      mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
+      mockQuery.mockResolvedValueOnce({ rows: [] }); // access stats
+      mockCacheService.get.mockResolvedValueOnce({ data: testFileContent, mimeType: 'image/png', cachedAt: new Date() });
 
-      // Mock getAssetByToken for access stats
-      mockQuery.mockResolvedValueOnce({
-        rows: [testAsset],
-      });
-
-      // Mock access stats update
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(200);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(200);
 
       expect(response.headers['content-type']).toBe('image/png');
       expect(response.headers['x-cache']).toBe('HIT');
       expect(response.headers['cache-control']).toBe('public, max-age=3600');
       expect(response.body).toEqual(testFileContent);
+      expect(mockStorageService.getAssetFile).not.toHaveBeenCalled();
     });
 
-    it('should fetch from storage on cache miss', async () => {
-      mockCacheService.get.mockResolvedValueOnce(null);
-
-      // Mock getAssetByToken
-      mockQuery.mockResolvedValueOnce({
-        rows: [testAsset],
-      });
-
-      // Mock getFile from storage
-      mockStorageService.getFile.mockResolvedValueOnce({
-        success: true,
-        data: testFileContent,
-        mimeType: 'image/png',
-      });
-
-      // Mock getSettings for cache TTL
-      mockStorageService.getSettings.mockResolvedValueOnce({
-        cacheTtlSeconds: 3600,
-      });
-
-      // Mock access stats update
+    it('should fetch from storage on cache miss, and cache the type read from the file', async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
       mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockStorageService.getAssetFile.mockResolvedValueOnce({ status: 'ok', data: testFileContent });
 
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(200);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(200);
 
       expect(response.headers['content-type']).toBe('image/png');
       expect(response.headers['x-cache']).toBe('MISS');
       expect(response.body).toEqual(testFileContent);
-
-      // Verify cache was updated
-      expect(mockCacheService.set).toHaveBeenCalledWith(
-        testAsset.accessToken,
-        testFileContent,
-        'image/png',
-        3600
-      );
+      expect(mockStorageService.getAssetFile).toHaveBeenCalledWith('org-uuid', 'file-id-1234567890', 'google_drive');
+      expect(mockCacheService.set).toHaveBeenCalledWith(testAsset.accessToken, testFileContent, 'image/png', 3600);
     });
 
     it('should return 403 for non-public assets', async () => {
-      mockCacheService.get.mockResolvedValueOnce(null);
+      mockQuery.mockResolvedValueOnce({ rows: [{ ...testAsset, isPublic: false }] });
 
-      const privateAsset = { ...testAsset, isPublic: false };
-      mockQuery.mockResolvedValueOnce({
-        rows: [privateAsset],
-      });
-
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(403);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(403);
 
       expect(response.body.success).toBe(false);
       expect(response.body.error).toBe('Access denied');
     });
 
+    it('should return 404 when storage says the file is outside the assets location', async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
+      mockStorageService.getAssetFile.mockResolvedValueOnce({ status: 'outside' });
+
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(404);
+
+      expect(response.body).toEqual({ success: false, error: 'Asset not found' });
+      expect(mockCacheService.set).not.toHaveBeenCalled();
+    });
+
     it('should return 503 when storage is unavailable', async () => {
-      mockCacheService.get.mockResolvedValueOnce(null);
+      mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
+      mockStorageService.getAssetFile.mockResolvedValueOnce({ status: 'unavailable' });
 
-      mockQuery.mockResolvedValueOnce({
-        rows: [testAsset],
-      });
-
-      mockStorageService.getFile.mockResolvedValueOnce({
-        success: false,
-        error: 'Google Drive API error',
-      });
-
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(503);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(503);
 
       expect(response.body.success).toBe(false);
       expect(response.body.error).toBe('Storage temporarily unavailable');
     });
 
-    it('should handle server errors gracefully', async () => {
+    it('should handle server errors gracefully, logging fixed text only', async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
       mockCacheService.get.mockRejectedValueOnce(new Error('Unexpected error'));
 
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(500);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(500);
 
       expect(response.body.success).toBe(false);
       expect(response.body.error).toBe('Internal server error');
+      const logged = JSON.stringify(Object.values(mockLogger).flatMap((f) => (f as jest.Mock).mock.calls));
+      expect(logged).not.toContain('Unexpected error');
+      expect(logged).not.toContain(testAsset.accessToken);
     });
   });
 
   describe('GET /a/:token/:filename', () => {
     it('should serve asset with filename in URL', async () => {
-      mockCacheService.get.mockResolvedValueOnce({
-        data: testFileContent,
-        mimeType: 'image/png',
-        cachedAt: new Date(),
-      });
-
-      mockQuery.mockResolvedValueOnce({
-        rows: [testAsset],
-      });
-
+      mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
       mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockCacheService.get.mockResolvedValueOnce({ data: testFileContent, mimeType: 'image/png', cachedAt: new Date() });
 
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}/custom-name.png`)
-        .expect(200);
+      const response = await request(app).get(`/a/${testAsset.accessToken}/custom-name.png`).expect(200);
 
       expect(response.headers['content-type']).toBe('image/png');
       expect(response.body).toEqual(testFileContent);
@@ -252,149 +196,84 @@ describe('Asset Proxy Routes', () => {
 
   describe('Rate Limiting', () => {
     it('should allow requests within rate limit', async () => {
-      mockCacheService.get.mockResolvedValue({
-        data: testFileContent,
-        mimeType: 'image/png',
-        cachedAt: new Date(),
-      });
-
+      mockCacheService.get.mockResolvedValue({ data: testFileContent, mimeType: 'image/png', cachedAt: new Date() });
       mockQuery.mockResolvedValue({ rows: [testAsset] });
 
-      // Make several requests - all should succeed
       for (let i = 0; i < 5; i++) {
-        await request(app)
-          .get(`/a/${testAsset.accessToken}`)
-          .expect(200);
+        await request(app).get(`/a/${testAsset.accessToken}`).expect(200);
       }
     });
-
-    // Note: Testing rate limit exceeded requires more requests than practical in a unit test
-    // In production, this would be tested with integration tests
   });
 
   describe('Access Tracking', () => {
     it('should increment access count asynchronously', async () => {
-      mockCacheService.get.mockResolvedValueOnce({
-        data: testFileContent,
-        mimeType: 'image/png',
-        cachedAt: new Date(),
-      });
-
       mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
-      mockQuery.mockResolvedValueOnce({ rows: [] }); // Access stats update
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockCacheService.get.mockResolvedValueOnce({ data: testFileContent, mimeType: 'image/png', cachedAt: new Date() });
 
-      await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(200);
+      await request(app).get(`/a/${testAsset.accessToken}`).expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
-      // Wait a bit for async update
-      await new Promise(resolve => setTimeout(resolve, 50));
-
-      // Verify access stats update was called
-      expect(mockQuery).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE media_assets'),
-        [testAsset.id]
-      );
+      expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('UPDATE media_assets'), [testAsset.id]);
     });
   });
 
   describe('Content Headers', () => {
-    it('should set correct Content-Type header', async () => {
-      const jpegAsset = { ...testAsset, mimeType: 'image/jpeg' };
-      const jpegContent = Buffer.from('JPEG content');
-
-      mockCacheService.get.mockResolvedValueOnce({
-        data: jpegContent,
-        mimeType: 'image/jpeg',
-        cachedAt: new Date(),
-      });
-
-      mockQuery.mockResolvedValueOnce({ rows: [jpegAsset] });
-      mockQuery.mockResolvedValueOnce({ rows: [] });
-
-      const response = await request(app)
-        .get(`/a/${jpegAsset.accessToken}`)
-        .expect(200);
-
-      expect(response.headers['content-type']).toBe('image/jpeg');
-    });
-
     it('should set Content-Length header', async () => {
-      mockCacheService.get.mockResolvedValueOnce({
-        data: testFileContent,
-        mimeType: 'image/png',
-        cachedAt: new Date(),
-      });
-
       mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
       mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockCacheService.get.mockResolvedValueOnce({ data: testFileContent, mimeType: 'image/png', cachedAt: new Date() });
 
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(200);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(200);
 
       expect(response.headers['content-length']).toBe(testFileContent.length.toString());
     });
 
-    it('should set Cache-Control header', async () => {
-      mockCacheService.get.mockResolvedValueOnce(null);
-
+    it('should set Cache-Control header from the organization settings', async () => {
       mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
-
-      mockStorageService.getFile.mockResolvedValueOnce({
-        success: true,
-        data: testFileContent,
-        mimeType: 'image/png',
-      });
-
-      mockStorageService.getSettings.mockResolvedValueOnce({
-        cacheTtlSeconds: 7200, // 2 hours
-      });
-
       mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockStorageService.getAssetFile.mockResolvedValueOnce({ status: 'ok', data: testFileContent });
+      mockStorageService.getSettings.mockResolvedValueOnce({ cacheTtlSeconds: 7200 });
 
-      const response = await request(app)
-        .get(`/a/${testAsset.accessToken}`)
-        .expect(200);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(200);
 
       expect(response.headers['cache-control']).toBe('public, max-age=7200');
     });
   });
 
-  describe('Different File Types', () => {
-    const fileTypes = [
-      { mime: 'image/png', extension: 'png' },
-      { mime: 'image/jpeg', extension: 'jpg' },
-      { mime: 'image/gif', extension: 'gif' },
-      { mime: 'image/webp', extension: 'webp' },
-      { mime: 'image/svg+xml', extension: 'svg' },
-      { mime: 'video/mp4', extension: 'mp4' },
-      { mime: 'application/pdf', extension: 'pdf' },
-    ];
+  describe('File types: the type is read from the file, never the stored column', () => {
+    it.each(Object.entries(IMAGES))('serves %s', async (mime, data) => {
+      // The stored column says something else: it is not used.
+      mockQuery.mockResolvedValueOnce({ rows: [{ ...testAsset, mimeType: 'application/octet-stream' }] });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockStorageService.getAssetFile.mockResolvedValueOnce({ status: 'ok', data });
 
-    fileTypes.forEach(({ mime, extension }) => {
-      it(`should serve ${extension} files correctly`, async () => {
-        const asset = {
-          ...testAsset,
-          mimeType: mime,
-          filename: `test.${extension}`,
-        };
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(200);
 
-        mockCacheService.get.mockResolvedValueOnce({
-          data: Buffer.from(`${extension} content`),
-          mimeType: mime,
-          cachedAt: new Date(),
-        });
+      expect(response.headers['content-type']).toBe(mime);
+    });
 
-        mockQuery.mockResolvedValueOnce({ rows: [asset] });
-        mockQuery.mockResolvedValueOnce({ rows: [] });
+    it.each([
+      ['text/html', Buffer.from('<html><script>alert(1)</script></html>')],
+      ['text/javascript', Buffer.from('fetch("/api/v1/me")')],
+      ['image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>')],
+      ['application/pdf', Buffer.from('%PDF-1.7')],
+      ['video/mp4', Buffer.from('....ftypmp42')],
+    ])('refuses a %s file, whatever the stored column says', async (mime, data) => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ ...testAsset, mimeType: mime }] });
+      mockStorageService.getAssetFile.mockResolvedValueOnce({ status: 'ok', data });
 
-        const response = await request(app)
-          .get(`/a/${asset.accessToken}`)
-          .expect(200);
+      const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(404);
 
-        expect(response.headers['content-type']).toBe(mime);
-      });
+      expect(response.headers['content-type']).toMatch(/^application\/json/);
+      expect(mockCacheService.set).not.toHaveBeenCalled();
+    });
+
+    it('refuses a cached entry that is not a served image', async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [testAsset] });
+      mockCacheService.get.mockResolvedValueOnce({ data: Buffer.from('<html></html>'), mimeType: 'image/png', cachedAt: new Date() });
+
+      await request(app).get(`/a/${testAsset.accessToken}`).expect(404);
     });
   });
 });

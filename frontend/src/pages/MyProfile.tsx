@@ -15,6 +15,7 @@ import { MediaRecorderComponent } from '../components/MediaRecorder';
 import { AssetPickerModal } from '../components/AssetPickerModal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './MyProfile.css';
+import { MEDIA_IMAGE_TYPES } from '../lib/mediaImageTypes';
 
 interface MyProfileProps {
   organizationId: string; // Reserved for future org-specific settings
@@ -799,7 +800,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
         onClose={() => setShowPhotoPicker(false)}
         onSelect={handlePhotoSelect}
         title="Choose Profile Photo"
-        acceptedTypes={['image/*']}
+        acceptedTypes={[...MEDIA_IMAGE_TYPES]}
         category="profiles"
         canUpload={isAdmin}
       />

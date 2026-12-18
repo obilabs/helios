@@ -3,6 +3,7 @@ import { X, Loader2, Image, Upload, Copy, Check, Search, FolderOpen, File } from
 import { messageOf } from '../config/api';
 import { listMediaFiles, listMediaFolders, uploadMediaFile } from '../lib/signaturesApi';
 import './AssetPickerModal.css';
+import { MEDIA_IMAGE_ACCEPT } from '../lib/mediaImageTypes';
 
 interface Asset {
   id: string;
@@ -187,7 +188,7 @@ export function AssetPickerModal({
             <input
               type="file"
               id="asset-upload"
-              accept={acceptedTypes?.join(',') || 'image/*'}
+              accept={acceptedTypes?.join(',') || MEDIA_IMAGE_ACCEPT}
               onChange={e => handleUpload(e.target.files)}
               disabled={uploading}
             />

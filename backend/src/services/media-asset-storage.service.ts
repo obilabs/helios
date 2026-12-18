@@ -2,21 +2,33 @@ import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
 import { googleDriveService } from './google-drive.service.js';
 import { s3Service } from './s3.service.js';
+import { IMAGE_EXTENSIONS, SERVABLE_IMAGE_TYPES, isServableImageType } from '../lib/asset-images.js';
 import type {
   StorageBackend,
   StorageUploadResult,
   MediaAssetSettings,
 } from '../types/media-assets.js';
 
-/** File types an organization may upload when it has not chosen its own list. */
-export const DEFAULT_ALLOWED_MIME_TYPES: readonly string[] = [
-  'image/png',
-  'image/jpeg',
-  'image/gif',
-  'image/webp',
-  'image/svg+xml',
-  'image/x-icon',
-];
+/**
+ * File types an organization may upload when it has not chosen its own list:
+ * every type the asset proxy serves (lib/asset-images.ts).
+ */
+export const DEFAULT_ALLOWED_MIME_TYPES: readonly string[] = [...SERVABLE_IMAGE_TYPES];
+
+/** A Drive file id: letters, digits, '-' and '_'. */
+const DRIVE_FILE_ID = /^[A-Za-z0-9_-]{10,200}$/;
+
+/**
+ * True when `key` is a media library object of `organizationId` in the public
+ * bucket: `<organization id>/public/...` (s3.service generateFileKey), plain
+ * path characters only.
+ */
+export function isAssetObjectKey(organizationId: string, key: string): boolean {
+  const prefix = `${organizationId}/public/`;
+  return key.startsWith(prefix)
+    && /^[A-Za-z0-9._/-]+$/.test(key)
+    && !key.split('/').some((part) => part === '' || part === '.' || part === '..');
+}
 
 /**
  * Media Asset Storage Service
@@ -175,22 +187,12 @@ export class MediaAssetStorageService {
     folderId?: string,
     settings?: MediaAssetSettings | null
   ): Promise<{ success: boolean; result?: StorageUploadResult; error?: string }> {
-    // Determine the parent folder
-    let parentFolderId = folderId;
-
-    // If no folder specified but we have settings, try to get the Drive folder ID
-    if (!parentFolderId && settings) {
-      // Look up the folder in our database to get the Drive folder ID
-      const folderResult = await db.query(
-        `SELECT drive_folder_id FROM media_asset_folders
-         WHERE organization_id = $1 AND id = $2`,
-        [organizationId, folderId]
-      );
-      if (folderResult.rows.length > 0 && folderResult.rows[0].drive_folder_id) {
-        parentFolderId = folderResult.rows[0].drive_folder_id;
-      } else if (settings.driveRootFolderId) {
-        parentFolderId = settings.driveRootFolderId;
-      }
+    // The chosen folder, else the assets root folder, else the assets Shared
+    // Drive: never the admin's own My Drive (the asset proxy serves only files
+    // inside the assets location). With no assets location, nothing is written.
+    const parentFolderId = folderId || settings?.driveRootFolderId || settings?.driveSharedDriveId || undefined;
+    if (!parentFolderId) {
+      return { success: false, error: 'not_configured' };
     }
 
     // Upload to Google Drive
@@ -207,6 +209,12 @@ export class MediaAssetStorageService {
     mimeType: string,
     folderId?: string
   ): Promise<{ success: boolean; result?: StorageUploadResult; error?: string }> {
+    // The stored key's extension comes from the file's type, never the
+    // browser's file name (which may have no extension, or characters a key
+    // the asset proxy serves must not hold).
+    if (!isServableImageType(mimeType)) {
+      return { success: false, error: 'not_an_image' };
+    }
     try {
       // Upload to MinIO via S3 service (public bucket for assets)
       const uploadResult = await s3Service.uploadFile(
@@ -214,7 +222,7 @@ export class MediaAssetStorageService {
         {
           organizationId,
           category: 'public',
-          originalName: filename,
+          originalName: `upload.${IMAGE_EXTENSIONS[mimeType]}`,
           mimeType,
           size: file.length,
         },
@@ -225,7 +233,7 @@ export class MediaAssetStorageService {
         return { success: false, error: uploadResult.error };
       }
 
-      logger.info('File uploaded to MinIO', { organizationId, filename, key: uploadResult.key });
+      logger.info('A media file was uploaded to MinIO', { organizationId });
 
       return {
         success: true,
@@ -234,70 +242,45 @@ export class MediaAssetStorageService {
           webViewLink: uploadResult.url,
         },
       };
-    } catch (error: any) {
-      logger.error('Failed to upload file to MinIO', { organizationId, filename, error: error.message });
-      return { success: false, error: error.message };
+    } catch {
+      logger.error('A media file was not uploaded to MinIO', { organizationId });
+      return { success: false, error: 'upload_failed' };
     }
   }
 
   /**
-   * Get a file from storage
+   * Read a media library file for the public asset proxy, only from inside the
+   * organization's assets location:
+   * - Google Drive: on the assets Shared Drive or under the assets root folder
+   *   (checked from Drive's own metadata before the content is read);
+   * - MinIO: the public bucket, under `<organization id>/public/`.
+   * Anything else is `outside`, and nothing is fetched when the path alone
+   * shows it. Failures are logged with fixed text and the organization id only.
    */
-  async getFile(
+  async getAssetFile(
     organizationId: string,
     storagePath: string,
-    storageType: StorageBackend = 'google_drive'
-  ): Promise<{ success: boolean; data?: Buffer; mimeType?: string; error?: string }> {
+    storageType: StorageBackend
+  ): Promise<{ status: 'ok'; data: Buffer } | { status: 'outside' } | { status: 'unavailable' }> {
     if (storageType === 'google_drive') {
-      return googleDriveService.downloadFile(organizationId, storagePath);
-    } else if (storageType === 'minio') {
-      return this.getFileFromMinIO(organizationId, storagePath);
-    } else {
-      return { success: false, error: `Unsupported storage type: ${storageType}` };
+      if (!DRIVE_FILE_ID.test(storagePath)) return { status: 'outside' };
+      const settings = await this.getSettings(organizationId);
+      return googleDriveService.downloadAssetFile(organizationId, storagePath, {
+        sharedDriveId: settings?.driveSharedDriveId,
+        rootFolderId: settings?.driveRootFolderId,
+      });
     }
-  }
-
-  /**
-   * Get file from MinIO
-   */
-  private async getFileFromMinIO(
-    organizationId: string,
-    storagePath: string
-  ): Promise<{ success: boolean; data?: Buffer; mimeType?: string; error?: string }> {
-    try {
-      // Download from MinIO via S3 service (public bucket for assets)
-      const data = await s3Service.downloadFile(storagePath, true);
-
-      if (!data) {
-        return { success: false, error: 'File not found in MinIO storage' };
+    if (storageType === 'minio') {
+      if (!isAssetObjectKey(organizationId, storagePath)) return { status: 'outside' };
+      try {
+        const data = await s3Service.downloadFile(storagePath, true);
+        return data ? { status: 'ok', data } : { status: 'unavailable' };
+      } catch {
+        logger.error('A media file was not read from MinIO', { organizationId });
+        return { status: 'unavailable' };
       }
-
-      // Determine mime type from extension
-      const extension = storagePath.split('.').pop()?.toLowerCase() || '';
-      const mimeTypes: Record<string, string> = {
-        'png': 'image/png',
-        'jpg': 'image/jpeg',
-        'jpeg': 'image/jpeg',
-        'gif': 'image/gif',
-        'webp': 'image/webp',
-        'svg': 'image/svg+xml',
-        'mp4': 'video/mp4',
-        'webm': 'video/webm',
-        'pdf': 'application/pdf',
-      };
-      const mimeType = mimeTypes[extension] || 'application/octet-stream';
-
-      logger.debug('File downloaded from MinIO', { organizationId, storagePath, size: data.length });
-
-      return {
-        success: true,
-        data,
-        mimeType,
-      };
-    } catch (error: any) {
-      logger.error('Failed to get file from MinIO', { organizationId, storagePath, error: error.message });
-      return { success: false, error: error.message };
     }
+    return { status: 'outside' };
   }
 
   /**

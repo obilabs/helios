@@ -4,7 +4,7 @@
  * HELIOS_DB_TESTS=1 and DB_* name that database.
  *
  *   GET    /api/v1/media-files                        paged in the query, newest first, ties by id
- *   GET    /api/v1/media-files/:id, POST, PUT, DELETE  the shared column list
+ *   DELETE /api/v1/media-files/:id                    inside the organization
  *   POST   /api/v1/media-files/upload                  the shared column list (storage stood in for)
  *   GET    /api/v1/media-files/folders                 ordered by path, then id
  *   GET    /api/v1/media-files/status                  counts
@@ -43,7 +43,8 @@ jest.unstable_mockModule('../../middleware/auth.js', () => ({ authenticateToken:
 jest.unstable_mockModule('../../services/media-asset-storage.service.js', () => ({
   DEFAULT_ALLOWED_MIME_TYPES: ['image/png'],
   mediaAssetStorageService: {
-    getSettings: async (): Promise<null> => null,
+    // Set up, with an assets location (an upload is refused without one).
+    getSettings: async () => ({ storageBackend: 'google_drive', isConfigured: true, driveRootFolderId: 'assets-root' }),
     getStatus: async () => ({ isConfigured: true, backend: 'google_drive', canUpload: true }),
     uploadFile: async () => ({ success: true, result: { storagePath: `uploaded-${tag}` } }),
     deleteFile: async () => ({ success: true }),
@@ -232,27 +233,16 @@ run('media library and tracking SQL (real database)', () => {
     expect(b.body.data.map((r: any) => r.name)).toEqual([`Other ${tag}`]);
   });
 
-  it('assets: read, register, rename, upload and delete with the shared columns', async () => {
-    const one = await get(`/api/v1/media-files/${olderAsset}`);
-    expect([one.status, one.body.data.id, one.body.data.name]).toEqual([200, olderAsset, `Older banner ${tag}`]);
-    expect((await get(`/api/v1/media-files/${olderAsset}`, 'B')).status).toBe(404);
-
-    const made = await call('post', '/api/v1/media-files').send({ name: `Registered ${tag}`, filename: 'r.png', mimeType: 'image/png', storagePath: `reg-${tag}` });
-    expect([made.status, made.body.data.name, made.body.data.isPublic]).toEqual([201, `Registered ${tag}`, true]);
-    const renamed = await call('put', `/api/v1/media-files/${made.body.data.id}`).send({ name: `Renamed ${tag}`, folderId: ids.folders[1] });
-    expect([renamed.status, renamed.body.data.name, renamed.body.data.folderId]).toEqual([200, `Renamed ${tag}`, ids.folders[1]]);
-    expect((await call('put', `/api/v1/media-files/${made.body.data.id}`, 'B').send({ name: 'x' })).status).toBe(404);
-
+  it('assets: upload and delete with the shared columns', async () => {
     const uploaded = await call('post', '/api/v1/media-files/upload')
-      .attach('file', Buffer.from('89504e47', 'hex'), { filename: 'up.png', contentType: 'image/png' }).field('name', `Uploaded ${tag}`);
+      .attach('file', Buffer.from('89504e470d0a1a0a', 'hex'), { filename: 'up.png', contentType: 'image/png' }).field('name', `Uploaded ${tag}`);
     expect([uploaded.status, uploaded.body.data.name, uploaded.body.data.storagePath, uploaded.body.data.sizeBytes])
-      .toEqual([201, `Uploaded ${tag}`, `uploaded-${tag}`, '4']);
+      .toEqual([201, `Uploaded ${tag}`, `uploaded-${tag}`, '8']);
 
-    for (const id of [made.body.data.id, uploaded.body.data.id]) {
-      expect((await call('delete', `/api/v1/media-files/${id}`, 'B')).status).toBe(404);
-      expect((await call('delete', `/api/v1/media-files/${id}`)).body).toEqual({ data: { deleted: true, id } });
-      expect((await get(`/api/v1/media-files/${id}`)).status).toBe(404);
-    }
+    const id = uploaded.body.data.id;
+    expect((await call('delete', `/api/v1/media-files/${id}`, 'B')).status).toBe(404);
+    expect((await call('delete', `/api/v1/media-files/${id}`)).body).toEqual({ data: { deleted: true, id } });
+    expect((await db.query('SELECT id FROM media_assets WHERE id = $1', [id])).rows).toEqual([]);
   });
 
   it('folders: the tree by path; counts in the status; inside the organization', async () => {

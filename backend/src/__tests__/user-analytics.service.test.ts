@@ -182,51 +182,6 @@ describe('UserAnalyticsService', () => {
     });
   });
 
-  describe('getQuickSummary', () => {
-    const userId = 'user-123';
-
-    it('should return summary statistics', async () => {
-      // Total opens
-      mockQuery.mockResolvedValueOnce({ rows: [{ total: '500' }] } as any);
-      // Average daily
-      mockQuery.mockResolvedValueOnce({ rows: [{ avg_daily: '16.67' }] } as any);
-      // Most active day
-      mockQuery.mockResolvedValueOnce({ rows: [{ day_name: 'Tuesday  ', count: '100' }] } as any);
-      // Most active hour
-      mockQuery.mockResolvedValueOnce({ rows: [{ hour: '10', count: '50' }] } as any);
-
-      const result = await userAnalyticsService.getQuickSummary(userId);
-
-      expect(result.totalOpens).toBe(500);
-      expect(result.avgDailyOpens).toBeCloseTo(16.67);
-      expect(result.mostActiveDay).toBe('Tuesday');
-      expect(result.mostActiveHour).toBe(10);
-    });
-
-    it('should return default values on error', async () => {
-      mockQuery.mockRejectedValueOnce(new Error('DB error'));
-
-      const result = await userAnalyticsService.getQuickSummary(userId);
-
-      expect(result.totalOpens).toBe(0);
-      expect(result.avgDailyOpens).toBe(0);
-      expect(result.mostActiveDay).toBeNull();
-      expect(result.mostActiveHour).toBeNull();
-    });
-
-    it('should handle null results for day and hour', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ total: '0' }] } as any);
-      mockQuery.mockResolvedValueOnce({ rows: [{ avg_daily: null }] } as any);
-      mockQuery.mockResolvedValueOnce({ rows: [] } as any);
-      mockQuery.mockResolvedValueOnce({ rows: [] } as any);
-
-      const result = await userAnalyticsService.getQuickSummary(userId);
-
-      expect(result.mostActiveDay).toBeNull();
-      expect(result.mostActiveHour).toBeNull();
-    });
-  });
-
   describe('trend calculation', () => {
     // Testing the trend calculation logic through getMyStats
 

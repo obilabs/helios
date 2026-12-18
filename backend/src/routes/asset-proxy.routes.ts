@@ -3,6 +3,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { mediaAssetCacheService } from '../services/media-asset-cache.service.js';
 import { mediaAssetStorageService } from '../services/media-asset-storage.service.js';
+import { ASSET_RESPONSE_HEADERS, sniffImageType } from '../lib/asset-images.js';
 import type { MediaAsset, StorageBackend } from '../types/media-assets.js';
 
 const router = Router();
@@ -127,8 +128,8 @@ async function getAssetByToken(accessToken: string): Promise<MediaAsset | null> 
     }
 
     return result.rows[0] as MediaAsset;
-  } catch (error) {
-    logger.error('Failed to get asset by token', { accessToken, error });
+  } catch {
+    logger.error('An asset was not read from the database');
     return null;
   }
 }
@@ -145,9 +146,9 @@ async function updateAccessStats(assetId: string): Promise<void> {
        WHERE id = $1`,
       [assetId]
     );
-  } catch (error) {
+  } catch {
     // Log but don't fail the request
-    logger.warn('Failed to update asset access stats', { assetId, error });
+    logger.warn('Asset access figures were not updated');
   }
 }
 
@@ -158,8 +159,10 @@ async function updateAccessStats(assetId: string): Promise<void> {
  *     summary: Get public asset by token
  *     description: |
  *       Public asset proxy endpoint - no authentication required.
- *       Serves media assets with proper Content-Type and caching headers.
- *       Assets are cached in Redis for improved performance.
+ *       Serves a media library image (PNG, JPEG, GIF or WebP) from inside the
+ *       organization's assets location. The type is read from the file itself.
+ *       Every answer carries `X-Content-Type-Options: nosniff` and a
+ *       restrictive `Content-Security-Policy`. Assets are cached in Redis.
  *     tags: [Asset Proxy]
  *     parameters:
  *       - in: path
@@ -199,7 +202,7 @@ async function updateAccessStats(assetId: string): Promise<void> {
  *                   type: string
  *                   example: Access denied
  *       404:
- *         description: Asset not found
+ *         description: Asset not found, outside the assets location, or not a served image type
  *         content:
  *           application/json:
  *             schema:
@@ -252,93 +255,86 @@ async function updateAccessStats(assetId: string): Promise<void> {
  *       503:
  *         description: Storage temporarily unavailable
  */
+/** Not found: an unknown token, a file outside the assets location, or not a served image. */
+function notFound(res: Response) {
+  return res.status(404).json({ success: false, error: 'Asset not found' });
+}
+
+/** An image answer: the type read from the bytes, shown inline, never run. */
+function sendImage(res: Response, data: Buffer, type: string, maxAge: number, cache: 'HIT' | 'MISS') {
+  res.set({
+    'Content-Type': type,
+    'Content-Length': data.length.toString(),
+    'Content-Disposition': 'inline',
+    'Cache-Control': `public, max-age=${maxAge}`,
+    'X-Cache': cache,
+  });
+  return res.send(data);
+}
+
 router.get(
   ['/:token', '/:token/:filename'],
   rateLimit,
   async (req: Request, res: Response) => {
     const { token } = req.params;
+    res.set(ASSET_RESPONSE_HEADERS);
 
     try {
-      // Try cache first
-      const cached = await mediaAssetCacheService.get(token);
-      if (cached) {
-        // Update stats asynchronously
-        const asset = await getAssetByToken(token);
-        if (asset) {
-          updateAccessStats(asset.id); // Don't await
-        }
-
-        // Serve from cache
-        res.set({
-          'Content-Type': cached.mimeType,
-          'Content-Length': cached.data.length.toString(),
-          'Cache-Control': 'public, max-age=3600',
-          'X-Cache': 'HIT',
-        });
-        return res.send(cached.data);
-      }
-
-      // Cache miss - get asset metadata from database
       const asset = await getAssetByToken(token);
-
       if (!asset) {
-        logger.debug('Asset not found', { token });
-        return res.status(404).json({
-          success: false,
-          error: 'Asset not found',
-        });
+        return notFound(res);
       }
 
-      // Check if asset is public
       if (!asset.isPublic) {
-        logger.debug('Asset is not public', { token, assetId: asset.id });
         return res.status(403).json({
           success: false,
           error: 'Access denied',
         });
       }
 
-      // Get file from storage
-      const fileResult = await mediaAssetStorageService.getFile(
+      // A cache entry was written only after the location and type checks below.
+      const cached = await mediaAssetCacheService.get(token);
+      if (cached) {
+        const type = sniffImageType(cached.data);
+        if (!type) return notFound(res);
+        updateAccessStats(asset.id); // Don't await
+        return sendImage(res, cached.data, type, 3600, 'HIT');
+      }
+
+      const file = await mediaAssetStorageService.getAssetFile(
         asset.organizationId,
         asset.storagePath,
         asset.storageType as StorageBackend
       );
 
-      if (!fileResult.success || !fileResult.data) {
-        logger.error('Failed to retrieve asset from storage', {
-          token,
-          assetId: asset.id,
-          error: fileResult.error,
-        });
+      if (file.status === 'outside') {
+        logger.warn('An asset outside the assets location was not served', { organizationId: asset.organizationId });
+        return notFound(res);
+      }
+      if (file.status !== 'ok') {
         return res.status(503).json({
           success: false,
           error: 'Storage temporarily unavailable',
         });
       }
 
-      // Cache the file for future requests
-      // Get cache TTL from organization settings
+      // The type is what the file is, never the stored column.
+      const type = sniffImageType(file.data);
+      if (!type) {
+        logger.warn('An asset that is not a served image type was not served', { organizationId: asset.organizationId });
+        return notFound(res);
+      }
+
       const settings = await mediaAssetStorageService.getSettings(asset.organizationId);
       const cacheTTL = settings?.cacheTtlSeconds || 3600;
 
       // Cache asynchronously (don't wait)
-      mediaAssetCacheService.set(token, fileResult.data, asset.mimeType, cacheTTL);
-
-      // Update access stats asynchronously
+      mediaAssetCacheService.set(token, file.data, type, cacheTTL);
       updateAccessStats(asset.id);
 
-      // Serve the file
-      res.set({
-        'Content-Type': asset.mimeType,
-        'Content-Length': fileResult.data.length.toString(),
-        'Cache-Control': `public, max-age=${cacheTTL}`,
-        'X-Cache': 'MISS',
-      });
-
-      return res.send(fileResult.data);
-    } catch (error: any) {
-      logger.error('Asset proxy error', { token, error: error.message });
+      return sendImage(res, file.data, type, cacheTTL, 'MISS');
+    } catch {
+      logger.error('The asset proxy failed');
       return res.status(500).json({
         success: false,
         error: 'Internal server error',
