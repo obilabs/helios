@@ -21,7 +21,7 @@ const fn = () => jest.fn<(...a: any[]) => any>();
 
 const query = fn();
 const storage: Record<string, any> = {};
-for (const m of ['getSettings', 'updateSettings', 'uploadFile', 'deleteFile', 'getAssetFile', 'createFolder', 'getStatus', 'setupStorage']) storage[m] = fn();
+for (const m of ['getSettings', 'updateSettings', 'uploadFile', 'deleteFile', 'getAssetFile', 'createFolder', 'getStatus', 'setupStorage', 'autoConfigureMinio']) storage[m] = fn();
 const cache: Record<string, any> = {};
 for (const m of ['get', 'set', 'invalidate', 'getStats']) cache[m] = fn();
 const drive = { testConnection: fn() };
@@ -135,6 +135,7 @@ beforeEach(() => {
   storage.createFolder.mockResolvedValue({ success: true, folderId: 'drive-folder' });
   storage.getStatus.mockResolvedValue(STORAGE_STATUS);
   storage.setupStorage.mockResolvedValue({ success: true });
+  storage.autoConfigureMinio.mockResolvedValue(false);
   storage.getAssetFile.mockResolvedValue({ status: 'ok', data: PNG });
   cache.get.mockResolvedValue(null);
   cache.set.mockResolvedValue(undefined);

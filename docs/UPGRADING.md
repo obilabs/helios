@@ -143,6 +143,42 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Signatures, media and tracking: follow-up fixes.**
+  - A campaign change that the campaign's state or fields do not allow now
+    answers 400 or 409 with a code instead of 500: `validation_failed` (an end
+    date before the start, or a template not in the organization; `details`
+    names the field), `invalid_status` (for example launching a finished
+    campaign), `campaign_active` (delete an active campaign: cancel it first),
+    `campaign_ended` (resume a campaign whose end date has passed) and
+    `assignment_exists`. A 500 now means a real failure only.
+  - `DELETE /api/v1/signatures/campaigns/{id}/assignments/{assignmentId}`
+    removes the assignment only when it belongs to that campaign; otherwise
+    404.
+  - A signature, campaign, assignment, template or person id in a path that is
+    not a UUID answers 400 `invalid_id` (before, 500), and so does a `folderId`
+    that is not a UUID on the media file list and upload.
+  - `GET /api/v1/signatures/v2/assignments/targets` is removed (it was never
+    reachable); `GET /api/v1/signatures/v2/assignments/targets/{type}` stays.
+  - Why a person's signature was not synced is now one of a few fixed
+    sentences, in the deployment list, the person panel and the `sync_failed`
+    refusal. A reason stored by an earlier build is shown as "The signature
+    could not be synced."; the next sync replaces it.
+  - `POST /api/v1/signatures/sync/retry` now queues everyone whose last sync
+    failed or ended in error, however many (before, the first 1000 marked
+    failed, and none in error).
+  - Email tracking figures that cannot be read answer 500 and the screen says
+    so; before, a failed read showed zeros.
+  - With no media storage set up, the first upload (from Media Files, the
+    asset picker or a campaign banner) sets up MinIO when it is available, as
+    opening Media Files does; before, it answered 409 until Media Files was
+    opened. Google Drive set up without an assets location still answers 409.
+  - An upload into a folder that is not in the media storage location answers
+    409 `folder_outside_storage`; nothing is stored. Creating a folder on
+    Google Drive storage works again (it answered 500).
+  - Every `/a/` answer, including the health check and the rate limit's 429,
+    carries the asset headers.
+  - In the campaign editor, pressing Save or Launch again after a failed step
+    updates the campaign already created instead of creating a second one.
 - **Automation, bulk operations, group scenarios and data quality answer the core reply shapes**:
   `/api/v1/automation/*`, `/api/v1/bulk/*`, `/api/v1/group-scenarios/*` and
   `/api/v1/organization/data-quality/*`. Statuses and who is refused do not

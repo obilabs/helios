@@ -207,6 +207,11 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
   // Banner upload
   const [uploadingBanner, setUploadingBanner] = useState(false);
 
+  // The campaign's id once it exists: the one being edited, or the one the
+  // first Save or Launch created. A retry after a later step failed (an
+  // assignment, the launch) updates that campaign instead of creating another.
+  const [savedId, setSavedId] = useState<string | null>(campaign?.id ?? null);
+
   useEffect(() => {
     fetchTemplates();
     if (isEditing && campaign?.id) {
@@ -353,6 +358,24 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     setCurrentStep(prev => Math.max(prev - 1, 0));
   };
 
+  /**
+   * Save the campaign (created once, then updated) and add the assignments not
+   * added yet, marking each as added so a retry does not send it again.
+   * Answers the campaign's id.
+   */
+  const persistCampaign = async (fields: Record<string, unknown>): Promise<string> => {
+    const saved = await saveCampaign(fields, savedId);
+    setSavedId(saved.id);
+
+    for (const assignment of assignments) {
+      if (!assignment.id) {
+        const added = await addCampaignAssignment<{ id: string }>(saved.id, assignment);
+        setAssignments(prev => prev.map(a => (a === assignment ? { ...a, id: added.id } : a)));
+      }
+    }
+    return saved.id;
+  };
+
   const handleSaveDraft = async () => {
     if (!formData.name.trim()) {
       setError('Campaign name is required');
@@ -363,15 +386,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     setError(null);
 
     try {
-      const saved = await saveCampaign({ ...formData, status: 'draft' }, isEditing ? campaign.id : null);
-
-      // Save assignments
-      for (const assignment of assignments) {
-        if (!assignment.id) {
-          await addCampaignAssignment(saved.id, assignment);
-        }
-      }
-
+      await persistCampaign({ ...formData, status: 'draft' });
       onSave();
     } catch (err) {
       setError(messageOf(err, 'Failed to save campaign'));
@@ -393,18 +408,9 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     setError(null);
 
     try {
-      // First save the campaign
-      const saved = await saveCampaign({ ...formData }, isEditing ? campaign.id : null);
-
-      // Save assignments
-      for (const assignment of assignments) {
-        if (!assignment.id) {
-          await addCampaignAssignment(saved.id, assignment);
-        }
-      }
-
-      // Launch the campaign
-      await runCampaignAction(saved.id, 'launch');
+      // Save the campaign and its assignments, then launch it
+      const id = await persistCampaign({ ...formData });
+      await runCampaignAction(id, 'launch');
       onSave();
     } catch (err) {
       setError(messageOf(err, 'Failed to launch campaign'));

@@ -137,7 +137,7 @@ describe('session routes guarded by requirePermission', () => {
       'feature-flags.routes.ts': 3,
       'initial-passwords.routes.ts': 5,
       'modules.routes.ts': 6,
-      'signature-assignments.routes.ts': 10,
+      'signature-assignments.routes.ts': 9,
       'signature-campaigns.routes.ts': 16,
       'signature-sync.routes.ts': 7,
       'signatures.routes.ts': 13,

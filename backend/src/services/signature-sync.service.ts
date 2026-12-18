@@ -15,6 +15,7 @@ import { googleWorkspaceService } from './google-workspace.service.js';
 import { signatureTemplateService } from './signature-template.service.js';
 import { signatureAssignmentService } from './signature-assignment.service.js';
 import crypto from 'crypto';
+import { SYNC_ERROR, servedSyncError } from '../lib/signature-sync-errors.js';
 
 type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipped';
 
@@ -60,6 +61,7 @@ class SignatureSyncService {
    */
   async syncUserSignature(userId: string): Promise<SyncResult> {
     let userEmail = '';
+    let organizationId: string | undefined;
 
     try {
       // Get user info
@@ -76,13 +78,13 @@ class SignatureSyncService {
           userId,
           userEmail: '',
           status: 'skipped',
-          error: 'User not found or inactive',
+          error: SYNC_ERROR.notFound,
         };
       }
 
       const user = userResult.rows[0];
       userEmail = user.email;
-      const organizationId = user.organization_id;
+      organizationId = user.organization_id as string;
 
       // Update status to syncing
       await this.updateUserSyncStatus(userId, organizationId, {
@@ -108,7 +110,7 @@ class SignatureSyncService {
             const newStatus: SyncStatus = attempts >= this.MAX_RETRIES ? 'failed' : 'pending';
             await this.updateUserSyncStatus(userId, organizationId, {
               syncStatus: newStatus,
-              syncError: `Could not remove the signature from Gmail: ${removal.error || 'unknown error'}`,
+              syncError: SYNC_ERROR.removeFailed,
               syncAttempts: attempts,
             });
             return {
@@ -116,13 +118,13 @@ class SignatureSyncService {
               userId,
               userEmail,
               status: newStatus,
-              error: removal.error,
+              error: SYNC_ERROR.removeFailed,
             };
           }
-          logger.info('Removed the deployed signature from Gmail', { userId, userEmail });
+          logger.info('Removed the deployed signature from Gmail', { organizationId });
           await this.updateUserSyncStatus(userId, organizationId, {
             syncStatus: 'skipped',
-            syncError: 'No signature template assigned',
+            syncError: SYNC_ERROR.noAssignment,
             currentTemplateId: null,
             assignmentId: null,
             assignmentSource: null,
@@ -142,7 +144,7 @@ class SignatureSyncService {
         // No signature assigned and none of ours in Gmail - skip
         await this.updateUserSyncStatus(userId, organizationId, {
           syncStatus: 'skipped',
-          syncError: 'No signature template assigned',
+          syncError: SYNC_ERROR.noAssignment,
           currentTemplateId: null,
           assignmentId: null,
           assignmentSource: null,
@@ -162,7 +164,7 @@ class SignatureSyncService {
       if (!template) {
         await this.updateUserSyncStatus(userId, organizationId, {
           syncStatus: 'error',
-          syncError: 'Template not found',
+          syncError: SYNC_ERROR.noTemplate,
         });
 
         return {
@@ -170,7 +172,7 @@ class SignatureSyncService {
           userId,
           userEmail,
           status: 'error',
-          error: 'Template not found',
+          error: SYNC_ERROR.noTemplate,
         };
       }
 
@@ -200,17 +202,17 @@ class SignatureSyncService {
         );
         renderedHtml = renderResult.html;
         hasUserTracking = renderResult.hasUserTracking;
-      } catch (renderError: any) {
+      } catch {
         await this.updateUserSyncStatus(userId, organizationId, {
           syncStatus: 'error',
-          syncError: renderError.message || 'Failed to render template',
+          syncError: SYNC_ERROR.renderFailed,
         });
         return {
           success: false,
           userId,
           userEmail,
           status: 'error',
-          error: renderError.message || 'Failed to render template',
+          error: SYNC_ERROR.renderFailed,
         };
       }
 
@@ -242,7 +244,7 @@ class SignatureSyncService {
 
         await this.updateUserSyncStatus(userId, organizationId, {
           syncStatus: newStatus,
-          syncError: deployResult.error || 'Deployment failed',
+          syncError: SYNC_ERROR.deployFailed,
           syncAttempts: attempts,
         });
 
@@ -251,7 +253,7 @@ class SignatureSyncService {
           userId,
           userEmail,
           status: newStatus,
-          error: deployResult.error,
+          error: SYNC_ERROR.deployFailed,
         };
       }
 
@@ -271,12 +273,7 @@ class SignatureSyncService {
         googleSignatureHash: signatureHash,
       });
 
-      logger.info('User signature synced successfully', {
-        userId,
-        userEmail,
-        templateId: effectiveSignature.templateId,
-        hasUserTracking,
-      });
+      logger.info('User signature synced successfully', { organizationId, hasUserTracking });
 
       return {
         success: true,
@@ -284,12 +281,9 @@ class SignatureSyncService {
         userEmail,
         status: 'synced',
       };
-    } catch (error: any) {
-      logger.error('Error syncing user signature', {
-        userId,
-        userEmail,
-        error: error.message,
-      });
+    } catch {
+      // What was caught stays out of the log, the stored status and the result.
+      logger.error('A signature sync failed', { organizationId });
 
       // Try to update status
       try {
@@ -300,7 +294,7 @@ class SignatureSyncService {
         if (userResult.rows.length > 0) {
           await this.updateUserSyncStatus(userId, userResult.rows[0].organization_id, {
             syncStatus: 'error',
-            syncError: error.message,
+            syncError: SYNC_ERROR.failed,
           });
         }
       } catch (_e) {
@@ -312,7 +306,7 @@ class SignatureSyncService {
         userId,
         userEmail,
         status: 'error',
-        error: error.message,
+        error: SYNC_ERROR.failed,
       };
     }
   }
@@ -365,7 +359,7 @@ class SignatureSyncService {
               userId: batch[idx].id,
               userEmail: batch[idx].email,
               status: 'error',
-              error: result.reason?.message || 'Unknown error',
+              error: SYNC_ERROR.failed,
             });
           }
         }
@@ -396,11 +390,8 @@ class SignatureSyncService {
         skippedCount,
         results,
       };
-    } catch (error: any) {
-      logger.error('Error syncing organization signatures', {
-        organizationId,
-        error: error.message,
-      });
+    } catch (error) {
+      logger.error('An organization signature sync failed', { organizationId });
 
       throw error;
     }
@@ -455,7 +446,7 @@ class SignatureSyncService {
               userId: batch[idx].id,
               userEmail: batch[idx].email,
               status: 'error',
-              error: result.reason?.message || 'Unknown error',
+              error: SYNC_ERROR.failed,
             });
           }
         }
@@ -478,11 +469,8 @@ class SignatureSyncService {
         skippedCount,
         results,
       };
-    } catch (error: any) {
-      logger.error('Error force syncing users', {
-        organizationId,
-        error: error.message,
-      });
+    } catch (error) {
+      logger.error('A forced signature sync failed', { organizationId });
       throw error;
     }
   }
@@ -608,7 +596,7 @@ class SignatureSyncService {
         templateName: row.template_name,
         assignmentSource: row.assignment_source,
         syncStatus: row.sync_status || 'pending',
-        syncError: row.sync_error,
+        syncError: servedSyncError(row.sync_error),
         syncAttempts: row.sync_attempts || 0,
         lastSyncedAt: row.last_synced_at,
         lastSyncAttemptAt: row.last_sync_attempt_at,
@@ -638,7 +626,7 @@ class SignatureSyncService {
       renderedHtml: row.rendered_html,
       lastSyncedAt: row.last_synced_at,
       syncStatus: row.sync_status,
-      syncError: row.sync_error,
+      syncError: servedSyncError(row.sync_error),
       syncAttempts: row.sync_attempts,
       lastSyncAttemptAt: row.last_sync_attempt_at,
       googleSignatureHash: row.google_signature_hash,
@@ -657,6 +645,26 @@ class SignatureSyncService {
        WHERE user_id = ANY($1)`,
       [userIds]
     );
+  }
+
+  /**
+   * Queue every active person of the organization whose last sync failed
+   * (`failed` or `error`) for the next sync, in one statement, so a retry
+   * reaches all of them however many there are. Answers how many were queued.
+   */
+  async markFailedPending(organizationId: string): Promise<number> {
+    const result = await db.query(
+      `UPDATE user_signature_status uss
+       SET sync_status = 'pending', updated_at = NOW()
+       FROM person_directory ou
+       WHERE ou.id = uss.user_id
+         AND ou.organization_id = $1
+         AND ou.is_active = true
+         AND uss.organization_id = $1
+         AND uss.sync_status IN ('failed', 'error')`,
+      [organizationId]
+    );
+    return result.rowCount ?? 0;
   }
 
   // =====================================================

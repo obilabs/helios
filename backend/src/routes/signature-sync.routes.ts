@@ -8,8 +8,10 @@
  * `{ error: { code, message, details? } }` with the codes in
  * lib/signature-replies.ts, plus:
  *
- *   400 sync_failed   one person's signature was not deployed; the message says why,
- *                     `details` names the person and the sync status
+ *   400 sync_failed   one person's signature was not deployed; the message says why
+ *                     in fixed text (lib/signature-sync-errors.ts), `details` names the
+ *                     person and the sync status
+ *   400 invalid_id    the person id in the path is not a UUID
  */
 
 import { guardKnownTarget } from '../lib/account-guard.js';
@@ -17,8 +19,9 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { signatureSyncService } from '../services/signature-sync.service.js';
 import { logger } from '../utils/logger.js';
+import { SYNC_ERROR, servedSyncError } from '../lib/signature-sync-errors.js';
 import { fail, listReply, ok, readListQuery, serverError } from '../lib/api-reply.js';
-import { noOrganization, orgOf, otherOrganization } from '../lib/signature-replies.js';
+import { noOrganization, orgOf, otherOrganization, refuseBadId } from '../lib/signature-replies.js';
 
 const router = Router();
 
@@ -139,6 +142,7 @@ router.get('/users', requirePermission('signatures:read'), async (req: Request, 
 router.get('/users/:userId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
+    if (refuseBadId(res, userId, 'person')) return;
 
     const status = await signatureSyncService.getUserSyncStatus(userId);
 
@@ -250,11 +254,13 @@ router.post('/deploy/all', requirePermission('signatures:write'), async (req: Re
 router.post('/users/:userId', requirePermission('signatures:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
+    if (refuseBadId(res, userId, 'person')) return;
 
     const result = await signatureSyncService.syncUserSignature(userId);
 
     if (!result.success) {
-      return fail(res, 400, 'sync_failed', result.error || 'Sync failed', {
+      // Fixed text only: never what Google or the database said.
+      return fail(res, 400, 'sync_failed', servedSyncError(result.error) ?? SYNC_ERROR.failed, {
         userId: result.userId,
         userEmail: result.userEmail,
         status: result.status,
@@ -287,25 +293,18 @@ router.post('/retry', requirePermission('signatures:write'), async (req: Request
       return noOrganization(res);
     }
 
-    // Get failed users and reset them to pending
-    const failedResult = await signatureSyncService.getUserSyncStatuses(organizationId, {
-      status: 'failed',
-      limit: 1000,
-    });
+    // Everyone whose last sync failed or ended in error, however many: queued in one statement.
+    const retried = await signatureSyncService.markFailedPending(organizationId);
 
-    if (failedResult.users.length === 0) {
+    if (retried === 0) {
       return ok(res, { retried: 0, successCount: 0, failureCount: 0 });
     }
-
-    // Mark them as pending
-    const userIds = failedResult.users.map(u => u.id);
-    await signatureSyncService.markUsersPending(userIds);
 
     // Run sync
     const result = await signatureSyncService.syncOrganizationSignatures(organizationId);
 
     return ok(res, {
-      retried: failedResult.users.length,
+      retried,
       successCount: result.successCount,
       failureCount: result.failureCount,
     });

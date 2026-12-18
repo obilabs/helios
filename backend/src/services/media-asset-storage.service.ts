@@ -190,9 +190,18 @@ export class MediaAssetStorageService {
     // The chosen folder, else the assets root folder, else the assets Shared
     // Drive: never the admin's own My Drive (the asset proxy serves only files
     // inside the assets location). With no assets location, nothing is written.
-    const parentFolderId = folderId || settings?.driveRootFolderId || settings?.driveSharedDriveId || undefined;
+    const location = { sharedDriveId: settings?.driveSharedDriveId, rootFolderId: settings?.driveRootFolderId };
+    const parentFolderId = folderId || location.rootFolderId || location.sharedDriveId || undefined;
     if (!parentFolderId) {
       return { success: false, error: 'not_configured' };
+    }
+
+    // A chosen folder has to be inside the assets location too (a folder made
+    // on an earlier Shared Drive, or outside it, would give a link that never works).
+    if (folderId) {
+      const where = await googleDriveService.assetLocationOf(organizationId, folderId, location);
+      if (where.status === 'outside') return { success: false, error: 'folder_outside' };
+      if (where.status !== 'inside') return { success: false, error: 'upload_failed' };
     }
 
     // Upload to Google Drive
@@ -322,20 +331,21 @@ export class MediaAssetStorageService {
     const backend = settings?.storageBackend || 'google_drive';
 
     if (backend === 'google_drive') {
-      // Get Drive folder ID for parent if specified
-      let driveParentId = parentFolderId;
-
+      // `parentFolderId` is a media_asset_folders id: its Drive folder is the
+      // parent. Without one, the assets root folder or the assets Shared Drive;
+      // never the admin's own My Drive.
+      let driveParentId: string | undefined;
       if (parentFolderId) {
         const folderResult = await db.query(
           `SELECT drive_folder_id FROM media_asset_folders
            WHERE organization_id = $1 AND id = $2`,
           [organizationId, parentFolderId]
         );
-        if (folderResult.rows.length > 0 && folderResult.rows[0].drive_folder_id) {
-          driveParentId = folderResult.rows[0].drive_folder_id;
-        }
-      } else if (settings?.driveSharedDriveId) {
-        driveParentId = settings.driveSharedDriveId;
+        driveParentId = folderResult.rows[0]?.drive_folder_id || undefined;
+      }
+      driveParentId = driveParentId || settings?.driveRootFolderId || settings?.driveSharedDriveId || undefined;
+      if (!driveParentId) {
+        return { success: false, error: 'not_configured' };
       }
 
       return googleDriveService.createFolder(organizationId, name, driveParentId);
@@ -445,6 +455,47 @@ export class MediaAssetStorageService {
   /**
    * Check if storage is configured for an organization
    */
+  /**
+   * With no storage set up, use MinIO when it answers: the first visit to
+   * Media Files (`getStatus`) and the first upload from anywhere both do this,
+   * so an upload from the asset picker or a campaign banner works first time.
+   * Answers true when MinIO is now the configured storage. Only for an
+   * organization with no configured storage; a configured one is left as it is.
+   */
+  async autoConfigureMinio(organizationId: string): Promise<boolean> {
+    try {
+      await s3Service.initialize();
+      await s3Service.listFiles(`${organizationId}/`, true);
+    } catch {
+      logger.debug('MinIO not available for auto-config', { organizationId });
+      return false;
+    }
+    // Only an organization with no configured storage is switched to MinIO,
+    // decided by the database row itself: a settings read that failed (and so
+    // looked unconfigured) never overwrites storage someone has set up.
+    try {
+      const result = await db.query(
+        `INSERT INTO media_asset_settings (organization_id, storage_backend, is_configured)
+         VALUES ($1, 'minio', true)
+         ON CONFLICT (organization_id) DO UPDATE SET
+           storage_backend = 'minio',
+           is_configured = true,
+           updated_at = NOW()
+         WHERE media_asset_settings.is_configured IS NOT TRUE
+         RETURNING organization_id`,
+        [organizationId]
+      );
+      const configured = (result.rows?.length ?? 0) > 0;
+      if (configured) {
+        logger.info('MinIO detected, auto-configured as default storage', { organizationId });
+      }
+      return configured;
+    } catch {
+      logger.error('Failed to auto-configure MinIO storage', { organizationId });
+      return false;
+    }
+  }
+
   async isConfigured(organizationId: string): Promise<boolean> {
     const settings = await this.getSettings(organizationId);
     return settings?.isConfigured ?? false;
@@ -465,26 +516,14 @@ export class MediaAssetStorageService {
 
     // Auto-configure MinIO if no storage is set up
     if (!settings || !settings.isConfigured) {
-      try {
-        // Check if MinIO is available
-        await s3Service.initialize();
-        await s3Service.listFiles(`${organizationId}/`, true);
-
-        // MinIO is available - auto-configure it
-        logger.info('MinIO detected, auto-configuring as default storage', { organizationId });
-        await this.updateSettings(organizationId, {
-          storageBackend: 'minio',
-          isConfigured: true,
-        });
-
+      if (await this.autoConfigureMinio(organizationId)) {
         return {
           isConfigured: true,
           backend: 'minio',
           canUpload: true,
         };
-      } catch (error: any) {
+      } else {
         // MinIO not available, return unconfigured status
-        logger.debug('MinIO not available for auto-config', { organizationId, error: error.message });
         return {
           isConfigured: false,
           backend: 'minio', // Default to MinIO (not Google Drive)
