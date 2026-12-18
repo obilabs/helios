@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { ENTITIES, DEFAULT_LABELS } from '../config/entities';
 import type { EntityName } from '../config/entities';
-import { authFetch } from '../config/api';
+import { api, ApiError, messageOf } from '../config/api';
 
 /**
  * Label set (singular + plural)
@@ -78,31 +78,17 @@ export const LabelsProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       setIsLoading(true);
       setError(null);
 
-      const response = await authFetch('/api/v1/organization/labels/with-availability');
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          // Not authenticated - use defaults
-          setLabels(DEFAULT_LABELS);
-          setIsLoading(false);
-          return;
-        }
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-
-      if (data.success && data.data) {
-        setLabels(data.data.labels || DEFAULT_LABELS);
-        setAvailability(data.data.availability || {});
-      } else {
-        setLabels(DEFAULT_LABELS);
-      }
-
+      const data = await api<{ labels?: Labels; availability?: { [key: string]: EntityAvailability } }>(
+        '/api/v1/organization/labels/with-availability',
+      );
+      setLabels(data?.labels || DEFAULT_LABELS);
+      setAvailability(data?.availability || {});
       setIsLoading(false);
-    } catch (err: any) {
-      console.error('Failed to fetch labels:', err);
-      setError(err.message);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        // Signed out uses the defaults quietly; anything else is reported.
+        setError(messageOf(err, 'Could not load the organization\'s labels.'));
+      }
       setLabels(DEFAULT_LABELS); // Fallback to defaults on error
       setIsLoading(false);
     }

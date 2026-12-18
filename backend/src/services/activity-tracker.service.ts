@@ -422,7 +422,9 @@ class ActivityTrackerService {
     limit: number = 50,
     offset: number = 0
   ): Promise<ActivityEvent[]> {
-    const cacheKey = cacheService.keys.recentActivity(organizationId);
+    // One cache entry per page: a page asked for with another limit or offset
+    // must not be answered from this one.
+    const cacheKey = `${cacheService.keys.recentActivity(organizationId)}:${limit}:${offset}`;
 
     return cacheService.remember(cacheKey, async () => {
       const result = await db.query(`
@@ -443,7 +445,7 @@ class ActivityTrackerService {
           created_at as "timestamp"
         FROM security_events
         WHERE organization_id = $1
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id
         LIMIT $2 OFFSET $3
       `, [organizationId, limit, offset]);
 

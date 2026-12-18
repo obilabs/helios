@@ -6,15 +6,21 @@ import { logger } from '../utils/logger.js';
 import { cacheService } from '../services/cache.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { oauthTokenSyncService } from '../services/oauth-token-sync.service.js';
-import {
-  successResponse,
-  errorResponse,
-  validationErrorResponse
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { fail, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
 router.use(authenticateToken);
+
+/**
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the activity and
+ * alert lists as `{ data, next_cursor }`, and `{ error: { code, message,
+ * details? } }`. The widget layout is one reply (`{ data: [...] }`): it is
+ * written whole by PUT /widgets and read whole. A failure is logged with fixed
+ * text and the organization id only, and a server error sends fixed text.
+ */
+const noOrganization = (res: Response) => fail(res, 400, 'no_organization', 'Organization ID not found');
+const noUser = (res: Response) => fail(res, 400, 'no_user', 'User ID not found');
 
 /**
  * @openapi
@@ -36,9 +42,6 @@ router.use(authenticateToken);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   type: object
  *                   properties:
@@ -83,7 +86,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
 
@@ -176,8 +179,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
             lastSync: r.last_sync || null,
           };
         }
-      } catch (err) {
-        logger.debug('Failed to get Microsoft 365 stats for dashboard', { error: (err as Error).message });
+      } catch {
+        logger.debug('Failed to get Microsoft 365 stats for dashboard', { organizationId });
       }
 
       // Get last sync time if Google Workspace is configured
@@ -204,8 +207,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
           [organizationId]
         );
         if (ll.rows[0]?.value) licenseLimits = { ...licenseLimits, ...JSON.parse(ll.rows[0].value) };
-      } catch (err) {
-        logger.debug('Failed to read license_limits for dashboard', { error: (err as Error).message });
+      } catch {
+        logger.debug('Failed to read license_limits for dashboard', { organizationId });
       }
 
       // Google: assigned seats = users with a Google account (matches the
@@ -260,8 +263,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
               ? { used: tightest.used, total: tightest.total, providerTotal: tightest.total, reportDate, skuName: tightest.name, skus }
               : { used: 0, total: null, providerTotal: null, reportDate, skus };
           }
-        } catch (err) {
-          logger.debug('Failed to aggregate ms_licenses for dashboard', { error: (err as Error).message });
+        } catch {
+          logger.debug('Failed to aggregate ms_licenses for dashboard', { organizationId });
         }
       }
 
@@ -280,8 +283,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
           percentage: unified2FAData.summary.percentage,
           bySource: unified2FAData.summary.bySource
         };
-      } catch (err) {
-        logger.warn('Failed to get 2FA stats for dashboard', { organizationId, error: (err as Error).message });
+      } catch {
+        logger.warn('Failed to get 2FA stats for dashboard', { organizationId });
       }
 
       let oauthAppsStats = null;
@@ -302,8 +305,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
               }))
             };
           }
-        } catch (err) {
-          logger.warn('Failed to get OAuth apps stats for dashboard', { organizationId, error: (err as Error).message });
+        } catch {
+          logger.warn('Failed to get OAuth apps stats for dashboard', { organizationId });
         }
       }
 
@@ -318,8 +321,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
         try {
           const r = await db.query(sql, params);
           return parseInt(r.rows[0]?.count) || 0;
-        } catch (err) {
-          logger.warn(`Failed to count ${label} for dashboard`, { organizationId, error: (err as Error).message });
+        } catch {
+          logger.warn(`Failed to count ${label} for dashboard`, { organizationId });
           return null;
         }
       };
@@ -358,9 +361,9 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
           if (row && (row.sync_status === 'failed' || row.sync_status === 'error')) {
             syncErrors.push({ platform, error: row.sync_error || null, at: row.last_sync_at || null });
           }
-        } catch (err) {
+        } catch {
           syncErrorsKnown = false;
-          logger.warn('Failed to read sync status for dashboard', { organizationId, platform, error: (err as Error).message });
+          logger.warn('Failed to read sync status for dashboard', { organizationId });
         }
       }
 
@@ -416,10 +419,10 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
       };
     }, 60); // Cache for 1 minute
 
-    successResponse(res, stats);
-  } catch (error: any) {
-    logger.error('Failed to get dashboard stats', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get dashboard statistics');
+    ok(res, stats);
+  } catch {
+    logger.error('Failed to get dashboard stats', orgOf(req));
+    serverError(res, 'Failed to get dashboard statistics');
   }
 });
 
@@ -440,8 +443,6 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -466,16 +467,20 @@ router.get('/activity', requirePermission('audit:read'), async (req: Request, re
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
 
-    const activity = await activityTracker.getRecentActivity(organizationId, 10);
+    // Ten by default, as before; paged in the query, newest first.
+    const q = readListQuery(req, res, 10);
+    if (!q) return;
 
-    successResponse(res, activity);
-  } catch (error: any) {
-    logger.error('Failed to get activity', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get activity');
+    const activity = await activityTracker.getRecentActivity(organizationId, q.limit + 1, q.offset);
+
+    listReply(res, activity, q);
+  } catch {
+    logger.error('Failed to get activity', orgOf(req));
+    serverError(res, 'Failed to get activity');
   }
 });
 
@@ -498,8 +503,6 @@ router.get('/activity', requirePermission('audit:read'), async (req: Request, re
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -526,9 +529,12 @@ router.get('/alerts', requirePermission('security:read'), async (req: Request, r
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
+
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const alerts = [];
 
@@ -591,10 +597,11 @@ router.get('/alerts', requirePermission('security:read'), async (req: Request, r
       });
     }
 
-    successResponse(res, alerts);
-  } catch (error: any) {
-    logger.error('Failed to get alerts', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get alerts');
+    // At most three, worked out here: paged in memory.
+    pageOf(res, alerts, q);
+  } catch {
+    logger.error('Failed to get alerts', orgOf(req));
+    serverError(res, 'Failed to get alerts');
   }
 });
 
@@ -615,8 +622,6 @@ router.get('/alerts', requirePermission('security:read'), async (req: Request, r
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -638,7 +643,7 @@ router.get('/widgets', async (req: Request, res: Response): Promise<void> => {
     const userId = req.user?.userId;
 
     if (!userId) {
-      validationErrorResponse(res, [{ field: 'userId', message: 'User ID not found' }]);
+      noUser(res);
       return;
     }
 
@@ -663,10 +668,10 @@ router.get('/widgets', async (req: Request, res: Response): Promise<void> => {
       }));
     }, 300); // Cache for 5 minutes
 
-    successResponse(res, widgets);
-  } catch (error: any) {
-    logger.error('Failed to get widgets', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get widget preferences');
+    ok(res, widgets);
+  } catch {
+    logger.error('Failed to get widgets', orgOf(req));
+    serverError(res, 'Failed to get widget preferences');
   }
 });
 
@@ -705,8 +710,6 @@ router.get('/widgets', async (req: Request, res: Response): Promise<void> => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 message:
  *                   type: string
  *       400:
@@ -720,12 +723,14 @@ router.put('/widgets', async (req: Request, res: Response): Promise<void> => {
     const widgets = req.body.widgets;
 
     if (!userId) {
-      validationErrorResponse(res, [{ field: 'userId', message: 'User ID not found' }]);
+      noUser(res);
       return;
     }
 
     if (!Array.isArray(widgets)) {
-      validationErrorResponse(res, [{ field: 'widgets', message: 'Invalid widget data' }]);
+      fail(res, 400, 'validation_failed', 'Validation failed', {
+        fields: [{ field: 'widgets', message: 'Invalid widget data' }],
+      });
       return;
     }
 
@@ -747,10 +752,10 @@ router.put('/widgets', async (req: Request, res: Response): Promise<void> => {
     // Clear cache
     await cacheService.del(cacheService.keys.dashboardWidgets(userId));
 
-    successResponse(res, { message: 'Widget preferences saved' });
-  } catch (error: any) {
-    logger.error('Failed to save widgets', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to save widget preferences');
+    ok(res, { updated: true });
+  } catch {
+    logger.error('Failed to save widgets', orgOf(req));
+    serverError(res, 'Failed to save widget preferences');
   }
 });
 

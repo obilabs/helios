@@ -23,7 +23,7 @@ import {
   Target,
   Loader2,
 } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { api, apiAll, messageOf } from '../config/api';
 import { myTasks, taskStep } from '../lib/lifecycleApi';
 
 /** Every status of the person's own tasks, so progress counts the finished ones. */
@@ -52,7 +52,7 @@ interface TrainingItem {
   estimated_duration_minutes: number;
   is_mandatory: boolean;
   status: 'not_started' | 'in_progress' | 'completed';
-  progress_percentage: number;
+  progress_percent: number;
   started_at?: string;
   completed_at?: string;
   score?: number;
@@ -99,33 +99,35 @@ const UserOnboardingPortal: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'training'>('overview');
   const [selectedTraining, setSelectedTraining] = useState<TrainingItem | null>(null);
+  /** Why the tasks or the training could not be read: never shown as "nothing assigned". */
+  const [tasksError, setTasksError] = useState<string | null>(null);
+  const [trainingError, setTrainingError] = useState<string | null>(null);
+  /** A step that failed (complete a task, start or finish training). */
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const fetchOnboardingData = useCallback(async () => {
-    try {
-      setLoading(true);
-
-      // Fetch tasks assigned to current user
-      // The signed-in person's own tasks, finished ones too (it asked for every
-      // task in the organization and read a key the reply never had).
-      const mine = await myTasks<OnboardingTask>(MY_TASK_STATUSES).catch(() => null);
-      if (mine) setTasks(mine);
-
-      // Fetch training progress for current user
-      const trainingResponse = await authFetch('/api/v1/training/my-progress');
-      if (trainingResponse.ok) {
-        const trainingData = await trainingResponse.json();
-        if (trainingData.success) {
-          setTraining(trainingData.data.items || []);
-        }
-      }
-
-      // Calculate progress
-      calculateProgress();
-    } catch (error) {
-      console.error('Error fetching onboarding data:', error);
-    } finally {
-      setLoading(false);
+    setLoading(true);
+    // The signed-in person's own tasks, finished ones too, and their own
+    // training. Each is read on its own: one failing does not hide the other.
+    const [mine, assigned] = await Promise.allSettled([
+      myTasks<OnboardingTask>(MY_TASK_STATUSES),
+      apiAll<TrainingItem>('/api/v1/training/my-progress?limit=500'),
+    ]);
+    if (mine.status === 'fulfilled') {
+      setTasks(mine.value);
+      setTasksError(null);
+    } else {
+      setTasks([]);
+      setTasksError(messageOf(mine.reason, 'The server did not answer.'));
     }
+    if (assigned.status === 'fulfilled') {
+      setTraining(assigned.value);
+      setTrainingError(null);
+    } else {
+      setTraining([]);
+      setTrainingError(messageOf(assigned.reason, 'The server did not answer.'));
+    }
+    setLoading(false);
   }, []);
 
   const calculateProgress = useCallback(() => {
@@ -160,46 +162,41 @@ const UserOnboardingPortal: React.FC = () => {
         )
       );
     } catch (error) {
-      console.error('Error completing task:', error);
+      setActionError(`The task was not completed: ${messageOf(error, 'the server did not answer.')}`);
     }
   };
 
   const handleStartTraining = async (item: TrainingItem) => {
     try {
-      await authFetch(`/api/v1/training/progress/${item.id}/start`, {
-        method: 'POST',
-      });
+      // The progress routes take the training item (content) id, not the progress row's id.
+      await api(`/api/v1/training/progress/${item.content_id}/start`, { method: 'POST' });
 
       setTraining(prev =>
         prev.map(t =>
-          t.id === item.id ? { ...t, status: 'in_progress' as const, started_at: new Date().toISOString() } : t
+          t.content_id === item.content_id ? { ...t, status: 'in_progress' as const, started_at: new Date().toISOString() } : t
         )
       );
 
       setSelectedTraining(item);
     } catch (error) {
-      console.error('Error starting training:', error);
+      setActionError(`"${item.title}" could not be started: ${messageOf(error, 'the server did not answer.')}`);
     }
   };
 
-  const handleCompleteTraining = async (progressId: string) => {
+  const handleCompleteTraining = async (contentId: string) => {
     try {
-      const response = await authFetch(`/api/v1/training/progress/${progressId}/complete`, {
-        method: 'POST',
-      });
-
-      if (response.ok) {
-        setTraining(prev =>
-          prev.map(t =>
-            t.id === progressId
-              ? { ...t, status: 'completed' as const, completed_at: new Date().toISOString(), progress_percentage: 100 }
-              : t
-          )
-        );
-        setSelectedTraining(null);
-      }
+      await api(`/api/v1/training/progress/${contentId}/complete`, { method: 'POST' });
+      setTraining(prev =>
+        prev.map(t =>
+          t.content_id === contentId
+            ? { ...t, status: 'completed' as const, completed_at: new Date().toISOString(), progress_percent: 100 }
+            : t
+        )
+      );
+      setSelectedTraining(null);
     } catch (error) {
-      console.error('Error completing training:', error);
+      setActionError(`The training was not marked complete: ${messageOf(error, 'the server did not answer.')}`);
+      setSelectedTraining(null);
     }
   };
 
@@ -217,6 +214,9 @@ const UserOnboardingPortal: React.FC = () => {
 
   const getPendingTasks = () => tasks.filter(t => t.status === 'pending' || t.status === 'in_progress');
   const getPendingTraining = () => training.filter(t => t.status !== 'completed');
+
+  /** Something did not load: no overall percentage or "all done" is shown. */
+  const partial = Boolean(tasksError || trainingError);
 
   if (loading) {
     return (
@@ -245,27 +245,50 @@ const UserOnboardingPortal: React.FC = () => {
             />
             <path
               className="circle"
-              strokeDasharray={`${progress.overallProgress}, 100`}
+              strokeDasharray={`${partial ? 0 : progress.overallProgress}, 100`}
               d="M18 2.0845
                 a 15.9155 15.9155 0 0 1 0 31.831
                 a 15.9155 15.9155 0 0 1 0 -31.831"
             />
           </svg>
           <div className="progress-text">
-            <span className="percentage">{progress.overallProgress}%</span>
-            <span className="label">Complete</span>
+            <span className="percentage">{partial ? '-' : `${progress.overallProgress}%`}</span>
+            <span className="label">{partial ? 'Not loaded' : 'Complete'}</span>
           </div>
         </div>
       </div>
 
       {/* Quick Stats */}
+      {(tasksError || trainingError || actionError) && (
+        <div className="load-errors">
+          {tasksError && (
+            <div className="load-error" role="alert">
+              <AlertCircle size={16} />
+              <span>Your tasks could not be loaded: {tasksError}</span>
+            </div>
+          )}
+          {trainingError && (
+            <div className="load-error" role="alert">
+              <AlertCircle size={16} />
+              <span>Your training could not be loaded: {trainingError}</span>
+            </div>
+          )}
+          {actionError && (
+            <div className="load-error" role="alert">
+              <AlertCircle size={16} />
+              <span>{actionError}</span>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="stats-row">
         <div className="stat-card">
           <div className="stat-icon tasks">
             <Target size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{progress.tasksCompleted}/{progress.tasksTotal}</span>
+            <span className="stat-value">{tasksError ? '-' : `${progress.tasksCompleted}/${progress.tasksTotal}`}</span>
             <span className="stat-label">Tasks Completed</span>
           </div>
         </div>
@@ -274,7 +297,7 @@ const UserOnboardingPortal: React.FC = () => {
             <Award size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{progress.trainingCompleted}/{progress.trainingTotal}</span>
+            <span className="stat-value">{trainingError ? '-' : `${progress.trainingCompleted}/${progress.trainingTotal}`}</span>
             <span className="stat-label">Training Completed</span>
           </div>
         </div>
@@ -283,7 +306,7 @@ const UserOnboardingPortal: React.FC = () => {
             <Clock size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{getPendingTasks().length + getPendingTraining().length}</span>
+            <span className="stat-value">{partial ? '-' : getPendingTasks().length + getPendingTraining().length}</span>
             <span className="stat-label">Items Remaining</span>
           </div>
         </div>
@@ -367,7 +390,7 @@ const UserOnboardingPortal: React.FC = () => {
                   </div>
                 ))}
 
-                {getPendingTasks().length === 0 && getPendingTraining().length === 0 && (
+                {!partial && getPendingTasks().length === 0 && getPendingTraining().length === 0 && (
                   <div className="empty-state">
                     <CheckCircle2 size={48} />
                     <h3>All Done!</h3>
@@ -411,7 +434,12 @@ const UserOnboardingPortal: React.FC = () => {
 
         {activeTab === 'tasks' && (
           <div className="tasks-content">
-            {tasks.length === 0 ? (
+            {tasksError ? (
+              <div className="load-error" role="alert">
+                <AlertCircle size={16} />
+                <span>Your tasks could not be loaded: {tasksError}</span>
+              </div>
+            ) : tasks.length === 0 ? (
               <div className="empty-state">
                 <Target size={48} />
                 <h3>No Tasks Assigned</h3>
@@ -478,7 +506,12 @@ const UserOnboardingPortal: React.FC = () => {
 
         {activeTab === 'training' && (
           <div className="training-content">
-            {training.length === 0 ? (
+            {trainingError ? (
+              <div className="load-error" role="alert">
+                <AlertCircle size={16} />
+                <span>Your training could not be loaded: {trainingError}</span>
+              </div>
+            ) : training.length === 0 ? (
               <div className="empty-state">
                 <Award size={48} />
                 <h3>No Training Assigned</h3>
@@ -497,7 +530,7 @@ const UserOnboardingPortal: React.FC = () => {
                           key={item.id}
                           item={item}
                           onStart={() => handleStartTraining(item)}
-                          onComplete={() => handleCompleteTraining(item.id)}
+                          onComplete={() => handleCompleteTraining(item.content_id)}
                         />
                       ))}
                   </div>
@@ -514,7 +547,7 @@ const UserOnboardingPortal: React.FC = () => {
                           key={item.id}
                           item={item}
                           onStart={() => handleStartTraining(item)}
-                          onComplete={() => handleCompleteTraining(item.id)}
+                          onComplete={() => handleCompleteTraining(item.content_id)}
                         />
                       ))}
                   </div>
@@ -531,7 +564,7 @@ const UserOnboardingPortal: React.FC = () => {
                           key={item.id}
                           item={item}
                           onStart={() => handleStartTraining(item)}
-                          onComplete={() => handleCompleteTraining(item.id)}
+                          onComplete={() => handleCompleteTraining(item.content_id)}
                         />
                       ))}
                   </div>
@@ -546,7 +579,7 @@ const UserOnboardingPortal: React.FC = () => {
       {selectedTraining && (
         <TrainingViewer
           item={selectedTraining}
-          onComplete={() => handleCompleteTraining(selectedTraining.id)}
+          onComplete={() => handleCompleteTraining(selectedTraining.content_id)}
           onClose={() => setSelectedTraining(null)}
         />
       )}
@@ -586,7 +619,7 @@ const TrainingCard: React.FC<TrainingCardProps> = ({ item, onStart, onComplete: 
         </div>
         {item.status === 'in_progress' && (
           <div className="progress-bar">
-            <div className="progress-fill" style={{ width: `${item.progress_percentage}%` }} />
+            <div className="progress-fill" style={{ width: `${item.progress_percent ?? 0}%` }} />
           </div>
         )}
       </div>

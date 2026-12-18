@@ -27,7 +27,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { ToggleSwitch } from '@/components/ui';
-import { authFetch } from '../../config/api';
+import { api, apiAll, messageOf } from '../../config/api';
 
 type AIRole = 'viewer' | 'operator' | 'admin';
 import './AISettings.css';
@@ -145,6 +145,10 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
   const [showPrimaryKey, setShowPrimaryKey] = useState(false);
   const [showFallbackKey, setShowFallbackKey] = useState(false);
   const [usageStats, setUsageStats] = useState<UsageStats | null>(null);
+  /** The saved configuration could not be read: the form is not shown, so it cannot overwrite it with blanks. */
+  const [configError, setConfigError] = useState<string | null>(null);
+  /** The usage figures could not be read: said, rather than shown as none. */
+  const [usageError, setUsageError] = useState<string | null>(null);
 
   // Form state
   const [isEnabled, setIsEnabled] = useState(false);
@@ -186,12 +190,11 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
   const loadDefaultPrompt = async (): Promise<string> => {
     if (defaultPrompt) return defaultPrompt;
     try {
-      const response = await authFetch('/api/v1/ai/default-prompt');
-      const data = await response.json();
-      const prompt = data?.data?.prompt || '';
-      setDefaultPrompt(prompt);
-      return prompt;
-    } catch {
+      const { prompt } = await api<{ prompt: string }>('/api/v1/ai/default-prompt');
+      setDefaultPrompt(prompt || '');
+      return prompt || '';
+    } catch (err) {
+      setError(`The built-in prompt could not be loaded: ${messageOf(err, 'the server did not answer.')}`);
       return '';
     }
   };
@@ -227,11 +230,9 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
   const fetchConfig = async () => {
     try {
       setIsLoading(true);
-      const response = await authFetch('/api/v1/ai/config');
-
-      const data = await response.json();
-      if (data.success && data.data.isConfigured) {
-        const config: AIConfig = data.data;
+      setConfigError(null);
+      const config = await api<AIConfig & { isConfigured?: boolean }>('/api/v1/ai/config');
+      if (config?.isConfigured) {
         setIsEnabled(config.isEnabled);
         setPrimaryEndpointUrl(config.primaryEndpointUrl);
         setPrimaryModel(config.primaryModel);
@@ -268,7 +269,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
         setAiRole(config.aiRole || 'viewer');
       }
     } catch (err) {
-      console.error('Failed to fetch AI config:', err);
+      setConfigError(messageOf(err, 'The server did not answer.'));
     } finally {
       setIsLoading(false);
     }
@@ -276,14 +277,11 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
 
   const fetchUsage = async () => {
     try {
-      const response = await authFetch('/api/v1/ai/usage?days=30');
-
-      const data = await response.json();
-      if (data.success) {
-        setUsageStats(data.data);
-      }
+      setUsageStats(await api<UsageStats>('/api/v1/ai/usage?days=30'));
+      setUsageError(null);
     } catch (err) {
-      console.error('Failed to fetch AI usage:', err);
+      setUsageStats(null);
+      setUsageError(messageOf(err, 'The server did not answer.'));
     }
   };
 
@@ -296,20 +294,15 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
       const apiKey = type === 'primary' ? primaryApiKey : fallbackApiKey;
       const model = type === 'primary' ? primaryModel : fallbackModel;
 
-      const response = await authFetch('/api/v1/ai/test-connection', {
+      const result = await api<TestResult>('/api/v1/ai/test-connection', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ endpoint, apiKey: apiKey || undefined, model })
+        json: { endpoint, apiKey: apiKey || undefined, model }
       });
-
-      const data = await response.json();
-      setTestResult({ type, result: data.data || data });
-    } catch (err: any) {
+      setTestResult({ type, result });
+    } catch (err) {
       setTestResult({
         type,
-        result: { success: false, message: 'Test failed', error: err.message }
+        result: { success: false, message: 'Test failed', error: messageOf(err, 'The server did not answer.') }
       });
     } finally {
       setIsTesting(null);
@@ -363,32 +356,20 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
         config.toolCallModel = null;
       }
 
-      const response = await authFetch('/api/v1/ai/config', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(config)
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        setSuccessMessage('AI configuration saved successfully');
-        // Clear API key fields after save (they're now stored)
-        setPrimaryApiKey('');
-        setFallbackApiKey('');
-        setHasPrimaryApiKey(true);
-        if (enableFallback) {
-          setHasFallbackApiKey(true);
-        }
-        // Notify parent that config was saved (to refresh AI status)
-        onConfigSaved?.();
-        setTimeout(() => setSuccessMessage(null), 3000);
-      } else {
-        setError(data.message || 'Failed to save configuration');
+      await api('/api/v1/ai/config', { method: 'PUT', json: config });
+      setSuccessMessage('AI configuration saved successfully');
+      // Clear API key fields after save (they're now stored)
+      setPrimaryApiKey('');
+      setFallbackApiKey('');
+      setHasPrimaryApiKey(true);
+      if (enableFallback) {
+        setHasFallbackApiKey(true);
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to save configuration');
+      // Notify parent that config was saved (to refresh AI status)
+      onConfigSaved?.();
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to save configuration'));
     } finally {
       setIsSaving(false);
     }
@@ -404,19 +385,13 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
     setModelsError(null);
     try {
       // Pass the endpoint URL from the form, not the saved config
-      const response = await authFetch(`/api/v1/ai/models?endpoint=${encodeURIComponent(primaryEndpointUrl)}`);
-
-      const data = await response.json();
-      if (data.success) {
-        setAvailableModels(data.data.models);
-        if (data.data.models.length === 0) {
-          setModelsError('No models found. Make sure Ollama is running and has models installed.');
-        }
-      } else {
-        setModelsError(data.message || 'Failed to discover models');
+      const models = await apiAll<OllamaModel>(`/api/v1/ai/models?endpoint=${encodeURIComponent(primaryEndpointUrl)}&limit=500`);
+      setAvailableModels(models);
+      if (models.length === 0) {
+        setModelsError('No models found. Make sure Ollama is running and has models installed.');
       }
-    } catch (err: any) {
-      setModelsError(err.message || 'Failed to connect to Ollama');
+    } catch (err) {
+      setModelsError(messageOf(err, 'Failed to connect to Ollama'));
     } finally {
       setLoadingModels(false);
     }
@@ -428,33 +403,19 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
     setTestingTools(true);
     setToolTestResult(null);
     try {
-      const response = await authFetch('/api/v1/ai/test-tools', {
+      setToolTestResult(await api<ToolTestResult>('/api/v1/ai/test-tools', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
+        json: {
           endpoint: primaryEndpointUrl,
           apiKey: primaryApiKey || undefined,
           model: primaryModel
-        })
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        setToolTestResult(data.data);
-      } else {
-        setToolTestResult({
-          supportsTools: false,
-          testResult: 'error',
-          details: data.message || 'Test failed'
-        });
-      }
-    } catch (err: any) {
+        }
+      }));
+    } catch (err) {
       setToolTestResult({
         supportsTools: false,
         testResult: 'error',
-        details: err.message || 'Test failed'
+        details: messageOf(err, 'Test failed')
       });
     } finally {
       setTestingTools(false);
@@ -477,6 +438,18 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
       <div className="ai-settings-loading">
         <Loader2 className="spin" size={24} />
         <span>Loading AI configuration...</span>
+      </div>
+    );
+  }
+
+  if (configError) {
+    return (
+      <div className="ai-settings">
+        <div className="ai-settings-error" role="alert">
+          <XCircle size={16} />
+          <span>The AI configuration could not be loaded: {configError}</span>
+          <button type="button" className="view-usage-btn" onClick={fetchConfig}>Retry</button>
+        </div>
       </div>
     );
   }
@@ -1134,6 +1107,13 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
           </div>
         </div>
       </div>
+
+      {usageError && (
+        <div className="ai-settings-error" role="alert">
+          <XCircle size={16} />
+          <span>The usage figures could not be loaded: {usageError}</span>
+        </div>
+      )}
 
       {usageStats && usageStats.totalRequests > 0 && (
         <div className="ai-settings-section">

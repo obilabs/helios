@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, UserPlus, Loader2, CheckCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { api, authFetch } from '../config/api';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
 import { licenseOverview } from '../lib/microsoftApi';
 import { createPersonWithOutcome, loadPeople } from '../lib/people';
@@ -104,7 +104,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             // offered guests and contacts, several with no name, as possible managers.
             loadPeople(PEOPLE_PICKER_QUERY),
             licenseOverview(),
-            authFetch('/api/v1/dashboard/stats'),
+            api<{ google?: { connected?: boolean }; microsoft?: { connected?: boolean } }>('/api/v1/dashboard/stats'),
             authFetch('/api/v1/organization/current')
         ]);
 
@@ -121,12 +121,9 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         if (licRes.status === 'fulfilled') setLicenses(licRes.value.licenses || []);
 
         // Process integration status
-        if (statsRes.status === 'fulfilled' && statsRes.value.ok) {
-            const data = await statsRes.value.json();
-            if (data.success) {
-                setGoogleEnabled(data.data?.google?.connected || false);
-                setMicrosoftEnabled(data.data?.microsoft?.connected || false);
-            }
+        if (statsRes.status === 'fulfilled') {
+            setGoogleEnabled(statsRes.value?.google?.connected || false);
+            setMicrosoftEnabled(statsRes.value?.microsoft?.connected || false);
         }
 
         // Process org domain

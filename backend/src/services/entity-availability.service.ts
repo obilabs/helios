@@ -99,10 +99,7 @@ export async function getAvailableEntities(
 
     return entities;
   } catch (error: any) {
-    logger.error('Failed to fetch available entities', {
-      organizationId,
-      error: error.message,
-    });
+    logger.error('Failed to fetch available entities', { organizationId });
     throw error;
   }
 }
@@ -148,10 +145,7 @@ export async function getAvailableEntitiesDetailed(
 
     return availability;
   } catch (error: any) {
-    logger.error('Failed to fetch detailed entity availability', {
-      organizationId,
-      error: error.message,
-    });
+    logger.error('Failed to fetch detailed entity availability', { organizationId });
     throw error;
   }
 }
@@ -170,11 +164,7 @@ export async function isEntityAvailable(
   try {
     return (await resolveEntityProviders(organizationId)).has(canonicalName);
   } catch (error: any) {
-    logger.error('Failed to check entity availability', {
-      organizationId,
-      canonicalName,
-      error: error.message,
-    });
+    logger.error('Failed to check entity availability', { organizationId });
     throw error;
   }
 }
@@ -249,11 +239,7 @@ export async function validateEntityAccess(
       ),
     };
   } catch (error: any) {
-    logger.error('Failed to validate entity access', {
-      organizationId,
-      canonicalName,
-      error: error.message,
-    });
+    logger.error('Failed to validate entity access', { organizationId });
     throw error;
   }
 }

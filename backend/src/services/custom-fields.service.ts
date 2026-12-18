@@ -2,6 +2,12 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { updatePerson } from '../lib/person-store.js';
 
+/** One page of a list: `limit` rows from `offset` (the route asks for one more than it shows). */
+export interface FieldPage {
+  limit: number;
+  offset: number;
+}
+
 export interface CustomFieldDefinition {
   id: string;
   fieldKey: string;
@@ -36,7 +42,7 @@ class CustomFieldsService {
   /**
    * Get all custom field definitions for an organization
    */
-  async getFieldDefinitions(organizationId: string): Promise<CustomFieldDefinition[]> {
+  async getFieldDefinitions(organizationId: string, page: FieldPage): Promise<CustomFieldDefinition[]> {
     try {
       const result = await db.query(`
         SELECT
@@ -62,12 +68,14 @@ class CustomFieldsService {
           image_dimensions as "imageDimensions"
         FROM custom_field_definitions
         WHERE organization_id = $1 AND is_active = true
-        ORDER BY display_order, field_label
-      `, [organizationId]);
+        ORDER BY display_order, field_label, id
+        LIMIT $2 OFFSET $3
+      `, [organizationId, page.limit, page.offset]);
 
       return result.rows;
-    } catch (error: any) {
-      logger.error('Failed to get field definitions', { organizationId, error: error.message });
+    } catch (error) {
+      // Fixed text and the organization id only: never what the database said.
+      logger.error('Failed to get field definitions', { organizationId });
       throw error;
     }
   }
@@ -75,7 +83,7 @@ class CustomFieldsService {
   /**
    * Get custom field definitions by category
    */
-  async getFieldsByCategory(organizationId: string, category: string): Promise<CustomFieldDefinition[]> {
+  async getFieldsByCategory(organizationId: string, category: string, page: FieldPage): Promise<CustomFieldDefinition[]> {
     try {
       const result = await db.query(`
         SELECT
@@ -98,12 +106,13 @@ class CustomFieldsService {
           icon_name as "iconName"
         FROM custom_field_definitions
         WHERE organization_id = $1 AND field_category = $2 AND is_active = true
-        ORDER BY display_order, field_label
-      `, [organizationId, category]);
+        ORDER BY display_order, field_label, id
+        LIMIT $3 OFFSET $4
+      `, [organizationId, category, page.limit, page.offset]);
 
       return result.rows;
-    } catch (error: any) {
-      logger.error('Failed to get fields by category', { organizationId, category, error: error.message });
+    } catch (error) {
+      logger.error('Failed to get fields by category', { organizationId });
       throw error;
     }
   }
@@ -111,7 +120,7 @@ class CustomFieldsService {
   /**
    * Get signature-enabled custom fields
    */
-  async getSignatureFields(organizationId: string): Promise<CustomFieldDefinition[]> {
+  async getSignatureFields(organizationId: string, page: FieldPage): Promise<CustomFieldDefinition[]> {
     try {
       const result = await db.query(`
         SELECT
@@ -129,12 +138,13 @@ class CustomFieldsService {
           image_dimensions as "imageDimensions"
         FROM custom_field_definitions
         WHERE organization_id = $1 AND is_used_in_signatures = true AND is_active = true
-        ORDER BY display_order, field_label
-      `, [organizationId]);
+        ORDER BY display_order, field_label, id
+        LIMIT $2 OFFSET $3
+      `, [organizationId, page.limit, page.offset]);
 
       return result.rows;
-    } catch (error: any) {
-      logger.error('Failed to get signature fields', { organizationId, error: error.message });
+    } catch (error) {
+      logger.error('Failed to get signature fields', { organizationId });
       throw error;
     }
   }
@@ -211,12 +221,8 @@ class CustomFieldsService {
       });
 
       return this.mapFieldDefinition(result.rows[0]);
-    } catch (error: any) {
-      logger.error('Failed to upsert field definition', {
-        organizationId,
-        fieldKey: fieldData.fieldKey,
-        error: error.message
-      });
+    } catch (error) {
+      logger.error('Failed to upsert field definition', { organizationId });
       throw error;
     }
   }
@@ -239,12 +245,8 @@ class CustomFieldsService {
 
       logger.info('Custom field definition deleted', { organizationId, fieldKey });
       return true;
-    } catch (error: any) {
-      logger.error('Failed to delete field definition', {
-        organizationId,
-        fieldKey,
-        error: error.message
-      });
+    } catch (error) {
+      logger.error('Failed to delete field definition', { organizationId });
       throw error;
     }
   }
@@ -265,8 +267,8 @@ class CustomFieldsService {
       }
 
       return result.rows[0].custom_fields || {};
-    } catch (error: any) {
-      logger.error('Failed to get user field values', { userId, error: error.message });
+    } catch (error) {
+      logger.error('Failed to get user field values');
       throw error;
     }
   }
@@ -294,11 +296,8 @@ class CustomFieldsService {
         userId,
         fieldCount: Object.keys(fieldValues).length
       });
-    } catch (error: any) {
-      logger.error('Failed to update user field values', {
-        userId,
-        error: error.message
-      });
+    } catch (error) {
+      logger.error('Failed to update user field values');
       throw error;
     }
   }
@@ -314,11 +313,8 @@ class CustomFieldsService {
       );
 
       logger.info('Default custom fields initialized', { organizationId });
-    } catch (error: any) {
-      logger.error('Failed to initialize default fields', {
-        organizationId,
-        error: error.message
-      });
+    } catch (error) {
+      logger.error('Failed to initialize default fields', { organizationId });
       throw error;
     }
   }
@@ -326,7 +322,7 @@ class CustomFieldsService {
   /**
    * Get available default fields that can be enabled
    */
-  async getAvailableDefaultFields(): Promise<any[]> {
+  async getAvailableDefaultFields(page: FieldPage): Promise<any[]> {
     try {
       const result = await db.query(`
         SELECT
@@ -339,12 +335,13 @@ class CustomFieldsService {
           help_text as "helpText",
           icon_name as "iconName"
         FROM default_custom_fields
-        ORDER BY display_order, field_label
-      `);
+        ORDER BY display_order, field_label, id
+        LIMIT $1 OFFSET $2
+      `, [page.limit, page.offset]);
 
       return result.rows;
-    } catch (error: any) {
-      logger.error('Failed to get default fields', { error: error.message });
+    } catch (error) {
+      logger.error('Failed to get default fields');
       throw error;
     }
   }
