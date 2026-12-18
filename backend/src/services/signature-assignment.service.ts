@@ -71,6 +71,8 @@ class SignatureAssignmentService {
       assignmentType?: AssignmentType;
       isActive?: boolean;
       includeDetails?: boolean;
+      /** One page: `limit` rows from `offset` (the route asks for one more than it sends). */
+      page?: { limit: number; offset: number };
     } = {}
   ): Promise<SignatureAssignment[]> {
     const values: unknown[] = [organizationId];
@@ -127,7 +129,12 @@ class SignatureAssignmentService {
       paramIndex++;
     }
 
-    query += ` ORDER BY sa.priority ASC, sa.created_at DESC`;
+    // The id breaks ties, so pages neither overlap nor skip a row.
+    query += ` ORDER BY sa.priority ASC, sa.created_at DESC, sa.id`;
+    if (options.page) {
+      query += ` LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      values.push(options.page.limit, options.page.offset);
+    }
 
     const result = await db.query(query, values);
 
@@ -346,12 +353,22 @@ class SignatureAssignmentService {
    * Get effective signatures for all users in an organization
    */
   async getAllEffectiveSignatures(
-    organizationId: string
+    organizationId: string,
+    page?: { limit: number; offset: number }
   ): Promise<UserEffectiveSignature[]> {
-    const result = await db.query(
-      `SELECT * FROM user_effective_signatures WHERE organization_id = $1`,
-      [organizationId]
-    );
+    // Overlapping campaigns can give a person more than one row, so the
+    // assignment and template break ties to keep pages stable.
+    const result = page
+      ? await db.query(
+        `SELECT * FROM user_effective_signatures WHERE organization_id = $1
+         ORDER BY user_id, assignment_id NULLS LAST, template_id NULLS LAST LIMIT $2 OFFSET $3`,
+        [organizationId, page.limit, page.offset]
+      )
+      : await db.query(
+        `SELECT * FROM user_effective_signatures WHERE organization_id = $1
+         ORDER BY user_id, assignment_id NULLS LAST, template_id NULLS LAST`,
+        [organizationId]
+      );
 
     return result.rows.map((row: EffectiveSignatureRow) => ({
       userId: row.user_id,

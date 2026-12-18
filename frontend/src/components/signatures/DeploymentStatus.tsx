@@ -20,10 +20,10 @@ import {
   Loader2,
   RotateCcw
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { deployAllSignatures, deployPendingSignatures, retryFailedSignatures, signatureSyncSummary } from '../../lib/signaturesApi';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './DeploymentStatus.css';
-import { errorText } from '../../lib/errorText';
 
 interface SyncSummary {
   totalUsers: number;
@@ -63,17 +63,9 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
 
   const fetchSummary = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/signatures/sync/status');
-      const data = await response.json();
-
-      if (data.success) {
-        setSummary(data.data);
-      } else {
-        setError(errorText(data.error, 'Failed to fetch sync status'));
-      }
+      setSummary(await signatureSyncSummary<SyncSummary>());
     } catch (err) {
-      console.error('Error fetching sync status:', err);
-      setError('Failed to connect to server');
+      setError(messageOf(err, 'Failed to fetch sync status'));
     } finally {
       setLoading(false);
     }
@@ -92,25 +84,16 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     setLastDeployResult(null);
 
     try {
-      const response = await authFetch('/api/v1/signatures/sync/deploy', {
-        method: 'POST',
+      const result = await deployPendingSignatures();
+      setLastDeployResult({
+        synced: result.successCount,
+        failed: result.failureCount,
+        skipped: result.skippedCount,
       });
-      const data = await response.json();
-
-      if (data.success) {
-        setLastDeployResult({
-          synced: data.data.successCount,
-          failed: data.data.failureCount,
-          skipped: data.data.skippedCount,
-        });
-        await fetchSummary();
-        onSyncComplete?.();
-      } else {
-        setError(errorText(data.error, 'Deployment failed'));
-      }
+      await fetchSummary();
+      onSyncComplete?.();
     } catch (err) {
-      console.error('Error deploying signatures:', err);
-      setError('Failed to deploy signatures');
+      setError(messageOf(err, 'Failed to deploy signatures'));
     } finally {
       setDeploying(false);
     }
@@ -127,25 +110,16 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     setLastDeployResult(null);
 
     try {
-      const response = await authFetch('/api/v1/signatures/sync/deploy/all', {
-        method: 'POST',
+      const result = await deployAllSignatures();
+      setLastDeployResult({
+        synced: result.successCount,
+        failed: result.failureCount,
+        skipped: result.skippedCount,
       });
-      const data = await response.json();
-
-      if (data.success) {
-        setLastDeployResult({
-          synced: data.data.successCount,
-          failed: data.data.failureCount,
-          skipped: data.data.skippedCount,
-        });
-        await fetchSummary();
-        onSyncComplete?.();
-      } else {
-        setError(errorText(data.error, 'Force resync failed'));
-      }
+      await fetchSummary();
+      onSyncComplete?.();
     } catch (err) {
-      console.error('Error force resyncing signatures:', err);
-      setError('Failed to force resync signatures');
+      setError(messageOf(err, 'Failed to force resync signatures'));
     } finally {
       setForceSyncing(false);
     }
@@ -156,25 +130,16 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     setError(null);
 
     try {
-      const response = await authFetch('/api/v1/signatures/sync/retry', {
-        method: 'POST',
+      const result = await retryFailedSignatures();
+      setLastDeployResult({
+        synced: result.successCount,
+        failed: result.failureCount,
+        skipped: 0,
       });
-      const data = await response.json();
-
-      if (data.success) {
-        setLastDeployResult({
-          synced: data.data.successCount,
-          failed: data.data.failureCount,
-          skipped: data.data.skippedCount,
-        });
-        await fetchSummary();
-        onSyncComplete?.();
-      } else {
-        setError(errorText(data.error, 'Retry failed'));
-      }
+      await fetchSummary();
+      onSyncComplete?.();
     } catch (err) {
-      console.error('Error retrying failed signatures:', err);
-      setError('Failed to retry');
+      setError(messageOf(err, 'Failed to retry'));
     } finally {
       setDeploying(false);
     }

@@ -21,10 +21,17 @@ import {
   Check,
   X
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './AssignmentManager.css';
-import { errorText } from '../../lib/errorText';
+import {
+  createAssignment,
+  deleteAssignment,
+  listAssignmentTargets,
+  listTemplateAssignments,
+  previewAssignment,
+  updateAssignment,
+} from '../../lib/signaturesApi';
 
 type AssignmentType = 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization';
 
@@ -143,16 +150,9 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch(`/api/v1/signatures/v2/assignments?template_id=${templateId}&include_details=true`);
-      const data = await response.json();
-      if (data.success) {
-        setAssignments(data.data || []);
-      } else {
-        setError(errorText(data.error, 'Failed to fetch assignments'));
-      }
+      setAssignments(await listTemplateAssignments<Assignment>(templateId));
     } catch (err) {
-      console.error('Error fetching assignments:', err);
-      setError('Failed to connect to server');
+      setError(messageOf(err, 'Failed to fetch assignments'));
     } finally {
       setLoading(false);
     }
@@ -166,13 +166,9 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     setLoadingTargets(true);
     setAvailableTargets([]);
     try {
-      const response = await authFetch(`/api/v1/signatures/v2/assignments/targets/${type}`);
-      const data = await response.json();
-      if (data.success) {
-        setAvailableTargets(data.data || []);
-      }
+      setAvailableTargets(await listAssignmentTargets<AssignmentTarget>(type));
     } catch (err) {
-      console.error('Error fetching targets:', err);
+      setError(messageOf(err, 'Failed to load the targets'));
     } finally {
       setLoadingTargets(false);
     }
@@ -197,23 +193,14 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     setLoadingPreview(true);
     setShowPreview(true);
     try {
-      const response = await authFetch('/api/v1/signatures/v2/assignments/preview', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          assignment_type: selectedType,
-          target_id: selectedTarget?.id,
-          target_value: selectedType === 'ou' ? selectedTarget?.id : undefined,
-        }),
+      const preview = await previewAssignment<{userId: string; email: string; firstName: string; lastName: string; department?: string}>({
+        assignment_type: selectedType,
+        target_id: selectedTarget?.id,
+        target_value: selectedType === 'ou' ? selectedTarget?.id : undefined,
       });
-      const data = await response.json();
-      if (data.success) {
-        setPreviewUsers(data.data?.users || []);
-      }
+      setPreviewUsers(preview.users || []);
     } catch (err) {
-      console.error('Error previewing assignment:', err);
+      setError(messageOf(err, 'Failed to preview the assignment'));
     } finally {
       setLoadingPreview(false);
     }
@@ -246,27 +233,15 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     }
 
     try {
-      const response = await authFetch('/api/v1/signatures/v2/assignments', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(assignmentData),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setShowNewForm(false);
-        setSelectedType(null);
-        setSelectedTarget(null);
-        setShowPreview(false);
-        fetchAssignments();
-        onAssignmentChange?.();
-      } else {
-        setError(errorText(data.error, 'Failed to create assignment'));
-      }
+      await createAssignment({ ...assignmentData });
+      setShowNewForm(false);
+      setSelectedType(null);
+      setSelectedTarget(null);
+      setShowPreview(false);
+      fetchAssignments();
+      onAssignmentChange?.();
     } catch (err) {
-      console.error('Error creating assignment:', err);
-      setError('Failed to create assignment');
+      setError(messageOf(err, 'Failed to create assignment'));
     } finally {
       setSaving(false);
     }
@@ -280,39 +255,22 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     if (!assignmentToDelete) return;
 
     try {
-      const response = await authFetch(`/api/v1/signatures/v2/assignments/${assignmentToDelete}`, {
-        method: 'DELETE',
-      });
-      const data = await response.json();
-      if (data.success) {
-        fetchAssignments();
-        onAssignmentChange?.();
-      } else {
-        setError(errorText(data.error, 'Failed to delete assignment'));
-      }
+      await deleteAssignment(assignmentToDelete);
+      fetchAssignments();
+      onAssignmentChange?.();
     } catch (err) {
-      console.error('Error deleting assignment:', err);
-      setError('Failed to delete assignment');
+      setError(messageOf(err, 'Failed to delete assignment'));
     }
     setAssignmentToDelete(null);
   };
 
   const handleToggleActive = async (assignment: Assignment) => {
     try {
-      const response = await authFetch(`/api/v1/signatures/v2/assignments/${assignment.id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ is_active: !assignment.isActive }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        fetchAssignments();
-        onAssignmentChange?.();
-      }
+      await updateAssignment(assignment.id, { is_active: !assignment.isActive });
+      fetchAssignments();
+      onAssignmentChange?.();
     } catch (err) {
-      console.error('Error toggling assignment:', err);
+      setError(messageOf(err, 'Failed to change the assignment'));
     }
   };
 

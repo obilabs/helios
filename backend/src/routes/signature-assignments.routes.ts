@@ -3,15 +3,21 @@
  *
  * Routes for managing signature template assignments to users, groups, departments, etc.
  * Uses the signature_assignments table (migration 044).
+ *
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`,
+ * `{ data, next_cursor }` for the lists (the assignments, every effective
+ * signature, the targets of a type and the target types), and
+ * `{ error: { code, message, details? } }` with the codes in
+ * lib/signature-replies.ts.
  */
 
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { requireAuth } from '../middleware/auth.js';
 import { signatureAssignmentService } from '../services/signature-assignment.service.js';
 import { AssignmentType } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
-import { logSafe } from '../utils/log-safe.js';
+import { created, listReply, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { invalid, noOrganization, orgOf, otherOrganization } from '../lib/signature-replies.js';
 
 const router = Router();
 
@@ -55,7 +61,9 @@ const router = Router();
  *           type: boolean
  *     responses:
  *       200:
- *         description: List of assignments
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -63,8 +71,10 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const {
       template_id,
@@ -80,19 +90,14 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
         assignmentType: assignment_type as AssignmentType,
         isActive: is_active === undefined ? undefined : is_active === 'true',
         includeDetails: include_details === 'true',
+        page: { limit: q.limit + 1, offset: q.offset },
       }
     );
 
-    return res.json({
-      success: true,
-      data: assignments,
-    });
-  } catch (error: any) {
-    console.error('Error listing assignments:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to list assignments',
-    });
+    return listReply(res, assignments, q);
+  } catch {
+    logger.error('Failed to list signature assignments', orgOf(req));
+    return serverError(res, 'Failed to list assignments');
   }
 });
 
@@ -112,9 +117,11 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  *           type: string
  *     responses:
  *       200:
- *         description: Assignment details
+ *         description: "`{ data: assignment }`"
+ *       403:
+ *         description: "Another organization's assignment (`forbidden`)"
  *       404:
- *         description: Assignment not found
+ *         description: "Assignment not found (`not_found`)"
  */
 router.get('/:id', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -123,30 +130,18 @@ router.get('/:id', requirePermission('signatures:read'), async (req: Request, re
     const assignment = await signatureAssignmentService.getAssignment(id);
 
     if (!assignment) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found',
-      });
+      return notFound(res, 'Assignment not found');
     }
 
     // Verify organization ownership
     if (assignment.organizationId !== req.user?.organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
-    return res.json({
-      success: true,
-      data: assignment,
-    });
-  } catch (error: any) {
-    console.error('Error getting assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get assignment',
-    });
+    return ok(res, assignment);
+  } catch {
+    logger.error('Failed to read a signature assignment', orgOf(req));
+    return serverError(res, 'Failed to get assignment');
   }
 });
 
@@ -183,9 +178,9 @@ router.get('/:id', requirePermission('signatures:read'), async (req: Request, re
  *                 type: boolean
  *     responses:
  *       201:
- *         description: Assignment created
+ *         description: "`{ data: assignment }`"
  *       400:
- *         description: Missing required fields
+ *         description: "A required field is missing or not allowed (`validation_failed`)"
  */
 router.post('/', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -193,7 +188,7 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const {
@@ -207,19 +202,13 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
 
     // Validate required fields
     if (!template_id || !assignment_type) {
-      return res.status(400).json({
-        success: false,
-        error: 'template_id and assignment_type are required',
-      });
+      return invalid(res, template_id ? 'assignment_type' : 'template_id', 'template_id and assignment_type are required');
     }
 
     // Validate assignment_type
     const validTypes: AssignmentType[] = ['user', 'group', 'dynamic_group', 'department', 'ou', 'organization'];
     if (!validTypes.includes(assignment_type)) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid assignment_type. Must be one of: ${validTypes.join(', ')}`,
-      });
+      return invalid(res, 'assignment_type', `Invalid assignment_type. Must be one of: ${validTypes.join(', ')}`);
     }
 
     const assignment = await signatureAssignmentService.createAssignment(
@@ -235,17 +224,10 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
       userId
     );
 
-    return res.status(201).json({
-      success: true,
-      message: 'Assignment created successfully',
-      data: assignment,
-    });
-  } catch (error: any) {
-    logger.error('Error creating assignment', { error: logSafe(error) });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to create assignment',
-    });
+    return created(res, assignment);
+  } catch {
+    logger.error('Failed to create a signature assignment', orgOf(req));
+    return serverError(res, 'Failed to create assignment');
   }
 });
 
@@ -275,9 +257,9 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
  *                 type: boolean
  *     responses:
  *       200:
- *         description: Assignment updated
+ *         description: "`{ data: assignment }`"
  *       404:
- *         description: Assignment not found
+ *         description: "Assignment not found (`not_found`)"
  */
 router.put('/:id', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -287,17 +269,11 @@ router.put('/:id', requirePermission('signatures:write'), async (req: Request, r
     // Verify ownership before update
     const existing = await signatureAssignmentService.getAssignment(id);
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found',
-      });
+      return notFound(res, 'Assignment not found');
     }
 
     if (existing.organizationId !== req.user?.organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
     const assignment = await signatureAssignmentService.updateAssignment(id, {
@@ -305,17 +281,10 @@ router.put('/:id', requirePermission('signatures:write'), async (req: Request, r
       isActive: is_active,
     });
 
-    return res.json({
-      success: true,
-      message: 'Assignment updated successfully',
-      data: assignment,
-    });
-  } catch (error: any) {
-    console.error('Error updating assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to update assignment',
-    });
+    return ok(res, assignment);
+  } catch {
+    logger.error('Failed to update a signature assignment', orgOf(req));
+    return serverError(res, 'Failed to update assignment');
   }
 });
 
@@ -335,9 +304,9 @@ router.put('/:id', requirePermission('signatures:write'), async (req: Request, r
  *           type: string
  *     responses:
  *       200:
- *         description: Assignment deleted
+ *         description: "`{ data: { deleted: true, id } }`"
  *       404:
- *         description: Assignment not found
+ *         description: "Assignment not found (`not_found`)"
  */
 router.delete('/:id', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
@@ -346,38 +315,24 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
     // Verify ownership before delete
     const existing = await signatureAssignmentService.getAssignment(id);
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found',
-      });
+      return notFound(res, 'Assignment not found');
     }
 
     if (existing.organizationId !== req.user?.organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
     const deleted = await signatureAssignmentService.deleteAssignment(id);
 
     if (!deleted) {
-      return res.status(500).json({
-        success: false,
-        error: 'Failed to delete assignment',
-      });
+      logger.error('A signature assignment was not deleted', orgOf(req));
+      return serverError(res, 'Failed to delete assignment');
     }
 
-    return res.json({
-      success: true,
-      message: 'Assignment deleted successfully',
-    });
-  } catch (error: any) {
-    console.error('Error deleting assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to delete assignment',
-    });
+    return ok(res, { deleted: true, id });
+  } catch {
+    logger.error('Failed to delete a signature assignment', orgOf(req));
+    return serverError(res, 'Failed to delete assignment');
   }
 });
 
@@ -402,7 +357,7 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  *           type: string
  *     responses:
  *       200:
- *         description: Effective signature
+ *         description: "`{ data: effectiveSignature }`, or `{ data: null }` when no assignment reaches the person"
  */
 router.get('/user/:userId/effective', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -410,37 +365,25 @@ router.get('/user/:userId/effective', requirePermission('signatures:read'), asyn
     const { userId } = req.params;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const effective = await signatureAssignmentService.getEffectiveSignature(userId);
 
+    // No assignment reaches this person: `{ data: null }`.
     if (!effective) {
-      return res.json({
-        success: true,
-        data: null,
-        message: 'No signature assignment for this user',
-      });
+      return ok(res, null);
     }
 
     // Verify user is in the same organization
     if (effective.organizationId !== organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
-    return res.json({
-      success: true,
-      data: effective,
-    });
-  } catch (error: any) {
-    console.error('Error getting effective signature:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get effective signature',
-    });
+    return ok(res, effective);
+  } catch {
+    logger.error('Failed to read an effective signature', orgOf(req));
+    return serverError(res, 'Failed to get effective signature');
   }
 });
 
@@ -455,30 +398,27 @@ router.get('/user/:userId/effective', requirePermission('signatures:read'), asyn
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: List of effective signatures
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
  */
 router.get('/effective/all', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const effectiveSignatures = await signatureAssignmentService.getAllEffectiveSignatures(
-      organizationId
+      organizationId,
+      { limit: q.limit + 1, offset: q.offset }
     );
 
-    return res.json({
-      success: true,
-      data: effectiveSignatures,
-    });
-  } catch (error: any) {
-    console.error('Error getting effective signatures:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get effective signatures',
-    });
+    return listReply(res, effectiveSignatures, q);
+  } catch {
+    logger.error('Failed to list effective signatures', orgOf(req));
+    return serverError(res, 'Failed to get effective signatures');
   }
 });
 
@@ -512,23 +452,20 @@ router.get('/effective/all', requirePermission('signatures:read'), async (req: R
  *                 type: string
  *     responses:
  *       200:
- *         description: Affected users preview
+ *         description: "`{ data: { users, count } }`"
  */
 router.post('/preview', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const { assignment_type, target_id, target_value } = req.body;
 
     if (!assignment_type) {
-      return res.status(400).json({
-        success: false,
-        error: 'assignment_type is required',
-      });
+      return invalid(res, 'assignment_type', 'assignment_type is required');
     }
 
     const affectedUsers = await signatureAssignmentService.previewAffectedUsers(
@@ -538,19 +475,10 @@ router.post('/preview', requirePermission('signatures:read'), async (req: Reques
       target_value
     );
 
-    return res.json({
-      success: true,
-      data: {
-        users: affectedUsers,
-        count: affectedUsers.length,
-      },
-    });
-  } catch (error: any) {
-    console.error('Error previewing assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to preview assignment',
-    });
+    return ok(res, { users: affectedUsers, count: affectedUsers.length });
+  } catch {
+    logger.error('Failed to preview a signature assignment', orgOf(req));
+    return serverError(res, 'Failed to preview assignment');
   }
 });
 
@@ -576,9 +504,9 @@ router.post('/preview', requirePermission('signatures:read'), async (req: Reques
  *           enum: [user, group, dynamic_group, department, ou, organization]
  *     responses:
  *       200:
- *         description: Available targets
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
  *       400:
- *         description: Invalid target type
+ *         description: "Unknown type (`validation_failed`), or bad `limit` or `cursor` (`invalid_request`)"
  */
 router.get('/targets/:type', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -586,32 +514,25 @@ router.get('/targets/:type', requirePermission('signatures:read'), async (req: R
     const { type } = req.params;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const validTypes: AssignmentType[] = ['user', 'group', 'dynamic_group', 'department', 'ou', 'organization'];
     if (!validTypes.includes(type as AssignmentType)) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid target type. Must be one of: ${validTypes.join(', ')}`,
-      });
+      return invalid(res, 'type', `Invalid target type. Must be one of: ${validTypes.join(', ')}`);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const targets = await signatureAssignmentService.getAvailableTargets(
       organizationId,
       type as AssignmentType
     );
 
-    return res.json({
-      success: true,
-      data: targets,
-    });
-  } catch (error: any) {
-    console.error('Error getting targets:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get targets',
-    });
+    return pageOf(res, targets, q);
+  } catch {
+    logger.error('Failed to list signature assignment targets', orgOf(req));
+    return serverError(res, 'Failed to get targets');
   }
 });
 
@@ -626,15 +547,17 @@ router.get('/targets/:type', requirePermission('signatures:read'), async (req: R
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Target types with counts
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
  */
 router.get('/targets', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     // Get counts for each type
     const types: { type: AssignmentType; label: string; description: string }[] = [
@@ -656,16 +579,10 @@ router.get('/targets', requirePermission('signatures:read'), async (req: Request
       })
     );
 
-    return res.json({
-      success: true,
-      data: result,
-    });
-  } catch (error: any) {
-    console.error('Error getting target types:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get target types',
-    });
+    return pageOf(res, result, q);
+  } catch {
+    logger.error('Failed to list signature assignment target types', orgOf(req));
+    return serverError(res, 'Failed to get target types');
   }
 });
 

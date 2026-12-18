@@ -58,8 +58,8 @@ describe('POST /campaigns/:id/launch', () => {
 
     expect(res.status).toBe(200);
     expect(markUsersPending).toHaveBeenCalledWith(['u1', 'u2']);
-    expect(res.body.queuedUsers).toBe(2);
-    expect(res.body.message).toMatch(/2 user signature\(s\) queued/);
+    expect(res.body.data.queuedUsers).toBe(2);
+    expect(res.body.data.campaign.status).toBe('active');
   });
 
   it('queues nobody and says so when the start date has not arrived', async () => {
@@ -70,7 +70,7 @@ describe('POST /campaigns/:id/launch', () => {
     expect(res.status).toBe(200);
     expect(getCampaignAffectedUsers).not.toHaveBeenCalled();
     expect(markUsersPending).not.toHaveBeenCalled();
-    expect(res.body.message).toMatch(/scheduled/i);
+    expect(res.body.data).toMatchObject({ campaign: { status: 'scheduled' }, queuedUsers: 0 });
   });
 
   it('answers 404 for a campaign of another organization', async () => {

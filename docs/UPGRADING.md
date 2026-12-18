@@ -143,6 +143,43 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The signatures API answers in the `@obilabs/core` shapes**:
+  `/api/v1/signatures/*`, including `/signatures/v2/assignments/*`,
+  `/signatures/sync/*` and `/signatures/campaigns/*`. Statuses and who is
+  refused do not change, except for list paging (below). Media files and
+  email tracking move in a later change.
+  - One item or a write answers `{ "data": ... }`; `success`, the top-level
+    `message` and `pagination` are gone. A refusal is `{ "error": { "code",
+    "message", "details"? } }`: `unauthorized` (a session with no
+    organization), `forbidden`, `validation_failed` (the field in
+    `details.fields`, never the value), `not_found`, `name_taken` (a template
+    name already used), `template_in_use` (`details.usage_count`),
+    `template_in_campaign` (`details.campaign_count`), `sync_failed` (one
+    person's signature was not deployed; `details` names the person and the
+    status), `not_deleted` and `internal_error`.
+  - Deletes answer `{ "data": { "deleted": true, "id" } }`. Creating a
+    template, a first template assignment, an assignment rule, a campaign or
+    a campaign assignment still answers 201 with the row.
+  - `POST /signatures/campaigns/{id}/launch` answers `{ "data": { "campaign",
+    "queuedUsers" } }`; pause, resume and cancel answer the campaign.
+    `GET /signatures/v2/assignments/user/{id}/effective` and
+    `GET /signatures/sync/users/{id}` answer `{ "data": null }` when there is
+    nothing yet. Deploy and retry answer the counts only.
+  - `GET /signatures/templates`, `/signatures/merge-fields/list`,
+    `/signatures/assignments`, `/signatures/v2/assignments`,
+    `/signatures/v2/assignments/effective/all`,
+    `/signatures/v2/assignments/targets/{type}`, `/signatures/sync/users`,
+    `/signatures/campaigns`, and a campaign's `assignments`,
+    `affected-users`, `opens-by-day` and `geo-distribution` answer
+    `{ "data": [...], "next_cursor" }` and take `limit` (1 to 500, default
+    100) and `cursor`. `page` and `per_page` are gone, and so are the totals.
+    A `limit` outside 1 to 500, or a cursor this server did not issue, is now
+    400 (before, it was ignored).
+  - A server error answers fixed text. It no longer includes what Google or
+    the database said, and those details are no longer written to the server
+    log. A campaign change its state does not allow is still 500; its message
+    now says what to check (for example, only a draft or scheduled campaign
+    can be launched).
 - **Google Workspace calls act as the admin saved in settings.**
   `GET /api/v1/google-workspace/users` is removed: no screen used it. Helios'
   synced copy is at `/cached-users/{org}`; a live read goes through the

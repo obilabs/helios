@@ -13,6 +13,31 @@ export const PEOPLE_PATH = '/api/v1/organization/users';
 /** Active people who can be picked as a manager or a preview user (a query for lib/people). */
 export const PEOPLE_PICKER_QUERY = 'status=active&userType=staff&purpose=person';
 
+/** Signatures: templates, assignments, deployment and campaigns (read them through lib/signaturesApi). */
+export const SIGNATURE_TEMPLATES_PATH = '/api/v1/signatures/templates';
+export const SIGNATURE_TEMPLATE_PREVIEW_PATH = '/api/v1/signatures/templates/preview';
+export const signatureTemplatePath = (id: string): string =>
+  `/api/v1/signatures/templates/${encodeURIComponent(id)}`;
+export const SIGNATURE_MERGE_FIELDS_LIST_PATH = '/api/v1/signatures/merge-fields/list';
+export const signaturePersonPath = (userId: string): string =>
+  `/api/v1/signatures/users/${encodeURIComponent(userId)}`;
+export const SIGNATURE_ASSIGNMENTS_PATH = '/api/v1/signatures/v2/assignments';
+export const SIGNATURE_ASSIGNMENT_PREVIEW_PATH = '/api/v1/signatures/v2/assignments/preview';
+export const signatureAssignmentPath = (id: string): string =>
+  `/api/v1/signatures/v2/assignments/${encodeURIComponent(id)}`;
+export const signatureTargetsPath = (type: string): string =>
+  `/api/v1/signatures/v2/assignments/targets/${encodeURIComponent(type)}`;
+export const signatureEffectivePath = (userId: string): string =>
+  `/api/v1/signatures/v2/assignments/user/${encodeURIComponent(userId)}/effective`;
+export const SIGNATURE_SYNC_STATUS_PATH = '/api/v1/signatures/sync/status';
+export const SIGNATURE_DEPLOY_PATH = '/api/v1/signatures/sync/deploy';
+export const SIGNATURE_DEPLOY_ALL_PATH = '/api/v1/signatures/sync/deploy/all';
+export const SIGNATURE_RETRY_PATH = '/api/v1/signatures/sync/retry';
+export const SIGNATURE_CAMPAIGNS_PATH = '/api/v1/signatures/campaigns';
+/** One campaign; its actions and lists are below it (`${signatureCampaignPath(id)}/launch`). */
+export const signatureCampaignPath = (id: string): string =>
+  `/api/v1/signatures/campaigns/${encodeURIComponent(id)}`;
+
 /** Re-sync one person's email signature to Gmail. */
 export const signatureResyncPath = (userId: string): string =>
   `/api/v1/signatures/sync/users/${encodeURIComponent(userId)}`;

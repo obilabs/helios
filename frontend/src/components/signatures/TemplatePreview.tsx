@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, ChevronDown, RefreshCw, Eye, Code, AlertCircle, Activity, Info } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { previewSignatureTemplate } from '../../lib/signaturesApi';
 import './TemplatePreview.css';
 import { PEOPLE_PICKER_QUERY } from '../../config/apiPaths';
 import { searchPersonItems } from '../../lib/people';
@@ -77,33 +77,15 @@ const TemplatePreview: React.FC<TemplatePreviewProps> = ({
     setError(null);
 
     try {
-      const response = await authFetch('/api/v1/signatures/templates/preview', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          html_content: htmlContent,
-          user_id: selectedUserId === 'sample' ? null : selectedUserId,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setRenderedHtml(data.data.html || htmlContent);
-        setRenderedText(data.data.plainText || plainTextContent || '');
-        setTrackingEnabled(data.data.trackingEnabled || false);
-        setTrackingInfo(data.data.trackingInfo || null);
-      } else {
-        // If API fails, show original content
-        setRenderedHtml(htmlContent);
-        setRenderedText(plainTextContent || '');
-        setTrackingEnabled(false);
-        setTrackingInfo(null);
-      }
-    } catch (err) {
-      console.error('Error rendering preview:', err);
+      const rendered = await previewSignatureTemplate<{ html?: string; plainText?: string; trackingEnabled?: boolean; trackingInfo?: TrackingInfo | null }>(
+        htmlContent,
+        selectedUserId === 'sample' ? undefined : selectedUserId,
+      );
+      setRenderedHtml(rendered.html || htmlContent);
+      setRenderedText(rendered.plainText || plainTextContent || '');
+      setTrackingEnabled(rendered.trackingEnabled || false);
+      setTrackingInfo(rendered.trackingInfo || null);
+    } catch {
       // Show original content on error
       setRenderedHtml(htmlContent);
       setRenderedText(plainTextContent || '');

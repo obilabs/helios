@@ -25,10 +25,9 @@ import {
   Loader2,
   Eye
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { ApiError, messageOf } from '../../config/api';
 import './UserSignatureStatus.css';
-import { signatureResyncPath } from '../../config/apiPaths';
-import { errorText } from '../../lib/errorText';
+import { effectiveSignature as effectiveSignature_, personSignature, resyncPersonSignature } from '../../lib/signaturesApi';
 
 type AssignmentSource = 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization' | null;
 type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipped';
@@ -103,36 +102,32 @@ const UserSignatureStatus: React.FC<UserSignatureStatusProps> = ({
     setError(null);
     try {
       // Fetch effective signature assignment
-      const effectiveRes = await authFetch(`/api/v1/signatures/v2/assignments/user/${userId}/effective`);
-      const effectiveData = await effectiveRes.json();
+      setEffectiveSignature(await effectiveSignature_<EffectiveSignature>(userId));
 
-      if (effectiveData.success) {
-        setEffectiveSignature(effectiveData.data);
-      }
+      // What the last sync deployed; a 404 means nothing has been deployed yet.
+      const deployed = await personSignature<Record<string, any>>(userId).catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      });
 
-      // Also fetch user signature status from the v1 API
-      const statusRes = await authFetch(`/api/v1/signatures/users/${userId}`);
-      const statusData = await statusRes.json();
-
-      if (statusData.success && statusData.data) {
+      if (deployed) {
         setSignatureStatus({
-          id: statusData.data.id,
-          userId: statusData.data.user_id,
-          currentTemplateId: statusData.data.current_template_id,
-          templateName: statusData.data.template_name,
-          templateHtml: statusData.data.template_html,
-          assignmentSource: statusData.data.assignment_source,
-          syncStatus: statusData.data.sync_status || 'pending',
-          lastSyncedAt: statusData.data.last_synced_at,
-          lastSyncAttemptAt: statusData.data.last_sync_attempt_at,
-          syncError: statusData.data.sync_error,
-          syncAttempts: statusData.data.sync_attempts || 0,
-          renderedHtml: statusData.data.rendered_html,
+          id: deployed.id,
+          userId: deployed.user_id,
+          currentTemplateId: deployed.current_template_id,
+          templateName: deployed.template_name,
+          templateHtml: deployed.template_html,
+          assignmentSource: deployed.assignment_source,
+          syncStatus: deployed.sync_status || 'pending',
+          lastSyncedAt: deployed.last_synced_at,
+          lastSyncAttemptAt: deployed.last_sync_attempt_at,
+          syncError: deployed.sync_error,
+          syncAttempts: deployed.sync_attempts || 0,
+          renderedHtml: deployed.rendered_html,
         });
       }
     } catch (err) {
-      console.error('Error fetching signature status:', err);
-      setError('Failed to load signature status');
+      setError(messageOf(err, 'Failed to load signature status'));
     } finally {
       setLoading(false);
     }
@@ -146,20 +141,11 @@ const UserSignatureStatus: React.FC<UserSignatureStatusProps> = ({
     setSyncing(true);
     setError(null);
     try {
-      const response = await authFetch(signatureResyncPath(userId), {
-        method: 'POST',
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        await fetchStatus();
-        onSyncComplete?.();
-      } else {
-        setError(errorText(data.error, 'Sync failed'));
-      }
+      await resyncPersonSignature(userId);
+      await fetchStatus();
+      onSyncComplete?.();
     } catch (err) {
-      console.error('Error syncing signature:', err);
-      setError('Failed to sync signature');
+      setError(messageOf(err, 'Failed to sync signature'));
     } finally {
       setSyncing(false);
     }

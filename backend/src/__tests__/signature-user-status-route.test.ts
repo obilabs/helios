@@ -71,6 +71,6 @@ describe('GET /signatures/users/:userId', () => {
     query.mockResolvedValue({ rows: [] });
     const res = await request(app()).get('/signatures/users/u-2');
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ success: false, error: 'User signature not found' });
+    expect(res.body).toEqual({ error: { code: 'not_found', message: 'User signature not found' } });
   });
 });

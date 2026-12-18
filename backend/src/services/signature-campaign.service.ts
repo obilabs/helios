@@ -156,6 +156,8 @@ class SignatureCampaignService {
       status?: CampaignStatus | CampaignStatus[];
       templateId?: string;
       includeDetails?: boolean;
+      /** One page: `limit` rows from `offset` (the route asks for one more than it sends). */
+      page?: { limit: number; offset: number };
     } = {}
   ): Promise<SignatureCampaign[] | CampaignWithDetails[]> {
     const values: unknown[] = [organizationId];
@@ -205,7 +207,12 @@ class SignatureCampaignService {
       paramIndex++;
     }
 
-    query += ` ORDER BY sc.start_date DESC, sc.created_at DESC`;
+    // The id breaks ties, so pages neither overlap nor skip a row.
+    query += ` ORDER BY sc.start_date DESC, sc.created_at DESC, sc.id`;
+    if (options.page) {
+      query += ` LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      values.push(options.page.limit, options.page.offset);
+    }
 
     const result = await db.query(query, values);
 
@@ -629,11 +636,19 @@ class SignatureCampaignService {
   /**
    * Get assignments for a campaign
    */
-  async getCampaignAssignments(campaignId: string): Promise<CampaignAssignment[]> {
-    const result = await db.query(
-      'SELECT * FROM campaign_assignments WHERE campaign_id = $1',
-      [campaignId]
-    );
+  async getCampaignAssignments(
+    campaignId: string,
+    page?: { limit: number; offset: number }
+  ): Promise<CampaignAssignment[]> {
+    const result = page
+      ? await db.query(
+        'SELECT * FROM campaign_assignments WHERE campaign_id = $1 ORDER BY created_at, id LIMIT $2 OFFSET $3',
+        [campaignId, page.limit, page.offset]
+      )
+      : await db.query(
+        'SELECT * FROM campaign_assignments WHERE campaign_id = $1 ORDER BY created_at, id',
+        [campaignId]
+      );
 
     return result.rows.map((row: {
       id: string;

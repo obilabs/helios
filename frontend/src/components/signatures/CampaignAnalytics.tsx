@@ -27,7 +27,8 @@ import {
   AlertCircle,
   Mail,
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { campaignGeoDistribution, campaignOpensByDay, campaignStats, getCampaign } from '../../lib/signaturesApi';
 import './CampaignAnalytics.css';
 
 interface CampaignStats {
@@ -104,48 +105,29 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
 
     try {
       // Fetch campaign details and analytics in parallel
-      const [campaignRes, statsRes, opensRes, geoRes] = await Promise.all([
-        authFetch(`/api/v1/signatures/campaigns/${campaignId}?include_details=true`),
-        authFetch(`/api/v1/signatures/campaigns/${campaignId}/stats`),
-        authFetch(`/api/v1/signatures/campaigns/${campaignId}/opens-by-day${getDateRangeParams()}`),
-        authFetch(`/api/v1/signatures/campaigns/${campaignId}/geo-distribution`),
-      ]);
-
       const [campaignData, statsData, opensData, geoData] = await Promise.all([
-        campaignRes.json(),
-        statsRes.json(),
-        opensRes.json(),
-        geoRes.json(),
+        getCampaign<Campaign>(campaignId),
+        campaignStats<CampaignStats>(campaignId),
+        campaignOpensByDay<DailyOpens>(campaignId, getDateRange()),
+        campaignGeoDistribution<GeoDistribution>(campaignId),
       ]);
 
-      if (campaignData.success) {
-        setCampaign(campaignData.data);
-      }
-
-      if (statsData.success) {
-        setStats(statsData.data);
-      }
-
-      if (opensData.success) {
-        setDailyOpens(opensData.data || []);
-      }
-
-      if (geoData.success) {
-        setGeoDistribution(geoData.data || []);
-      }
+      setCampaign(campaignData);
+      setStats(statsData);
+      setDailyOpens(opensData);
+      setGeoDistribution(geoData);
 
       // Mock top performers for now (would need backend endpoint)
       _setTopPerformers([]);
 
     } catch (err) {
-      console.error('Error fetching analytics:', err);
-      setError('Failed to load analytics data');
+      setError(messageOf(err, 'Failed to load analytics data'));
     } finally {
       setLoading(false);
     }
   }, [campaignId, dateRange]);
 
-  const getDateRangeParams = () => {
+  const getDateRange = (): { start_date?: string; end_date?: string } => {
     const now = new Date();
     let startDate: Date;
 
@@ -160,12 +142,12 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
         startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
         break;
       case 'all':
-        return '';
+        return {};
       default:
         startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     }
 
-    return `?start_date=${startDate.toISOString()}&end_date=${now.toISOString()}`;
+    return { start_date: startDate.toISOString(), end_date: now.toISOString() };
   };
 
   useEffect(() => {
@@ -180,10 +162,9 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
 
   const handleExport = async () => {
     try {
-      const response = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/stats`);
-
-      const data = await response.json();
-      if (data.success) {
+      // Read again so the export is current; the CSV is built from the figures on screen, as before.
+      await campaignStats(campaignId);
+      {
         // Create CSV content
         const csvContent = [
           ['Metric', 'Value'],
