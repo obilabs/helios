@@ -21,7 +21,11 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { auditRequestId, beginAudit, closeAuditOnFinish, AUDIT_REFUSAL } from '../lib/audited-change.js';
 import { changeMailDelegation } from '../lib/mail-delegation.js';
-import { delegationSubject, inWorkspaceDomains, personSubject } from '../lib/google-delegation-subject.js';
+import {
+  delegationSubject, forgetAllowedImpersonationDomains, inWorkspaceDomains, personSubject, type SubjectRefusal,
+} from '../lib/google-delegation-subject.js';
+import { checkOrganizationDomain, replaceGoogleDomainRule } from '../lib/organization-domain.js';
+import { auditActorOf } from '../lib/audit-actor.js';
 import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
@@ -501,10 +505,45 @@ router.get('/current', optionalAuth, async (req: Request, res: Response) => {
 router.put('/settings', requirePermission('organization:write'), async (req: Request, res: Response) => {
   try {
     const { name, domain } = req.body;
+    const organizationId = req.user!.organizationId;
 
     // Validate input
     if (!name && !domain) {
       return badRequest(res, 'At least one field (name or domain) is required', [{ field: 'name', message: 'At least one field (name or domain) is required' }]);
+    }
+
+    // The domain decides who may sign in with Google: a plain, lower-case
+    // domain name only (no address, scheme or path).
+    let newDomain: string | undefined;
+    if (domain !== undefined && domain !== null && domain !== '') {
+      const checked = checkOrganizationDomain(domain);
+      if (checked.message !== undefined) {
+        return fail(res, 400, 'validation_failed', checked.message, {
+          fields: [{ field: 'domain', message: checked.message }],
+        });
+      }
+      newDomain = checked.domain;
+    }
+
+    const current = await db.query('SELECT domain FROM organizations WHERE id = $1', [organizationId]);
+    if (current.rows.length === 0) {
+      return notFound(res, 'Organization not found');
+    }
+    const oldDomain: string | null = current.rows[0].domain ?? null;
+    const domainChanged = newDomain !== undefined && newDomain !== oldDomain;
+
+    // A domain change is recorded first (old and new), and refused when it cannot be.
+    let audit: Awaited<ReturnType<typeof beginAudit>> = null;
+    if (domainChanged) {
+      audit = await beginAudit(req, {
+        action: 'settings.organization_domain.update',
+        targetType: 'organization',
+        targetId: organizationId,
+        targetIdentifier: newDomain!,
+        changesBefore: { domain: oldDomain },
+      });
+      if (!audit) return serverError(res, AUDIT_REFUSAL);
+      closeAuditOnFinish(res, audit);
     }
 
     // Build update query dynamically
@@ -516,28 +555,41 @@ router.put('/settings', requirePermission('organization:write'), async (req: Req
       updates.push(`name = $${paramIndex++}`);
       values.push(name);
     }
-    if (domain) {
+    if (domainChanged) {
       updates.push(`domain = $${paramIndex++}`);
-      values.push(domain);
+      values.push(newDomain);
     }
 
-    const result = await db.query(
-      `UPDATE organizations
-       SET ${updates.join(', ')}, updated_at = NOW()
-       WHERE id = $${paramIndex}
-       RETURNING id`,
-      [...values, req.user!.organizationId]
-    );
+    // The update and the Google sign-in rule change together: the old
+    // domain's rule goes and the new domain's is seeded, or neither happens.
+    const updated = await db.inTransaction(async () => {
+      if (updates.length === 0) return true;
+      const result = await db.query(
+        `UPDATE organizations
+         SET ${updates.join(', ')}, updated_at = NOW()
+         WHERE id = $${paramIndex}
+         RETURNING id`,
+        [...values, organizationId]
+      );
+      if (result.rows.length === 0) return false;
+      if (domainChanged) await replaceGoogleDomainRule(organizationId, oldDomain);
+      return true;
+    });
 
-    if (result.rows.length === 0) {
+    if (!updated) {
       return notFound(res, 'Organization not found');
     }
 
-    logger.info('Organization settings updated', { name, domain });
+    if (domainChanged) {
+      forgetAllowedImpersonationDomains(organizationId);
+      await audit!.done('success', { changesAfter: { domain: newDomain } });
+    }
+
+    logger.info('Organization settings updated', { organizationId, domainChanged });
     // Core's organization item (organization.update).
     const item = await db.query(
       `SELECT ${ORGANIZATION_ITEM_COLUMNS} FROM organizations o WHERE o.id = $1`,
-      [req.user!.organizationId]
+      [organizationId]
     );
     ok(res, organizationItem(item.rows[0]));
   } catch (error) {
@@ -4080,6 +4132,42 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
 });
 
 /**
+ * An email-settings request refused before Google is asked (the person's
+ * address is outside the workspace's verified domains, empty or malformed, or
+ * Google Workspace is not configured) leaves one audit row: the person as the
+ * target and the refusal's code. Best-effort: the request is refused anyway.
+ */
+async function recordRefusedEmailSettings(
+  req: Request,
+  action: 'settings.email.read' | 'settings.email.update',
+  person: { id: string; email: string | null },
+  refusal: SubjectRefusal,
+): Promise<void> {
+  const actor = auditActorOf(req);
+  try {
+    await securityAudit.log({
+      organizationId: req.user!.organizationId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      actorEmail: actor.actorEmail,
+      context: actor.context,
+      actorIp: req.ip || undefined,
+      actorUserAgent: req.get('User-Agent') || undefined,
+      action,
+      outcome: refusal.status === 403 ? 'blocked' : 'failure',
+      targetType: 'person',
+      targetId: person.id,
+      targetIdentifier: person.email || '(no address)',
+      errorCode: refusal.code,
+      errorMessage: refusal.message,
+      requestId: auditRequestId(req),
+    });
+  } catch {
+    // The row is best-effort; the request is refused either way.
+  }
+}
+
+/**
  * @openapi
  * /organization/users/{userId}/email-settings:
  *   get:
@@ -4131,7 +4219,10 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
 
     // Reading these settings acts as this person in Google.
     const who = await personSubject(organizationId, user.email);
-    if (who.refusal) return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+    if (who.refusal) {
+      await recordRefusedEmailSettings(req, 'settings.email.read', user, who.refusal);
+      return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+    }
 
     // Get email settings from Google Workspace
     const googleWorkspaceService = await import('../services/google-workspace.service.js');
@@ -4253,7 +4344,10 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
     // be in one of the workspace's verified domains (the Google service
     // refuses it too, before any token is minted).
     const who = await personSubject(organizationId, user.email);
-    if (who.refusal) return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+    if (who.refusal) {
+      await recordRefusedEmailSettings(req, 'settings.email.update', user, who.refusal);
+      return fail(res, who.refusal.status, who.refusal.code, who.refusal.message);
+    }
 
     // Recorded before anything changes in Gmail; refused when it cannot be.
     // Forwarding and delegates decide who can read this mailbox, so their

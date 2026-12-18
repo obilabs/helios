@@ -101,6 +101,8 @@ const { userOffboardingService } = await import('../services/user-offboarding.se
 const { googleAccess } = await import('../services/mail-search.service.js');
 const { driveSharingAuditService } = await import('../services/drive-sharing-audit.service.js');
 const { googleDriveService } = await import('../services/google-drive.service.js');
+const { securityAudit } = await import('../services/security-audit.service.js');
+const auditLog = securityAudit.log as unknown as jest.Mock<(...a: any[]) => any>;
 
 function app(): Express {
   const a = express();
@@ -114,6 +116,10 @@ const SETTINGS = `/api/v1/organization/users/${PERSON_ID}/email-settings`;
 let personEmail: string;
 /** organizations.domain (the Drive audit counts it as one of the organization's own). */
 let orgDomain: string;
+/** The directory's Google accounts (gw_synced_users). */
+let syncedUsers: Array<{ email: string; is_suspended: boolean }>;
+/** Whether Google Workspace is connected (a gw_credentials row). */
+let connected: boolean;
 
 beforeEach(() => {
   minted.length = 0;
@@ -121,11 +127,15 @@ beforeEach(() => {
   __resetImpersonationDomainCache();
   personEmail = PAT;
   orgDomain = ORG_DOMAIN;
-  for (const f of [query, domainsList]) f.mockReset();
+  syncedUsers = [];
+  connected = true;
+  for (const f of [query, domainsList, auditLog]) f.mockReset();
   query.mockImplementation(async (sql: string) => {
     if (sql.includes('FROM gw_credentials')) {
+      if (!connected) return { rows: [] };
       return { rows: [{ service_account_key: 'stored', admin_email: STORED_ADMIN, domain: ORG_DOMAIN }] };
     }
+    if (sql.includes('FROM gw_synced_users') && sql.includes('is_suspended')) return { rows: syncedUsers };
     if (sql.includes('FROM person_directory')) {
       return { rows: [{ id: PERSON_ID, email: personEmail, first_name: 'Pat', last_name: 'Lee' }] };
     }
@@ -191,6 +201,55 @@ describe('email settings for a person whose stored address is outside the worksp
     expect(res.status).toBe(200);
     expect(res.body.data.results.forwarding.success).toBe(true);
     expect(personSubjects()).toEqual([PAT]);
+  });
+});
+
+describe('a refused email-settings request is recorded in the audit log', () => {
+  const refusedRow = () => auditLog.mock.calls.map((c) => c[0]).find((e: any) => e?.action?.startsWith('settings.email.'));
+
+  it('GET for an address outside the workspace: one blocked row naming the person and the code', async () => {
+    personEmail = OUTSIDE;
+    const res = await request(app()).get(SETTINGS);
+    expect(res.status).toBe(403);
+    expect(refusedRow()).toMatchObject({
+      organizationId: ORG_ID,
+      action: 'settings.email.read',
+      outcome: 'blocked',
+      targetType: 'person',
+      targetId: PERSON_ID,
+      targetIdentifier: OUTSIDE,
+      errorCode: 'impersonation_refused',
+    });
+  });
+
+  it('POST for an address outside the workspace: a blocked settings.email.update row', async () => {
+    personEmail = OUTSIDE;
+    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: false } });
+    expect(res.status).toBe(403);
+    expect(refusedRow()).toMatchObject({ action: 'settings.email.update', outcome: 'blocked', targetId: PERSON_ID, errorCode: 'impersonation_refused' });
+  });
+
+  it('an empty or malformed address is recorded too (it logged nothing before)', async () => {
+    for (const who of ['', TWO_AT, 'no-at-sign']) {
+      auditLog.mockReset();
+      personEmail = who;
+      const res = await request(app()).get(SETTINGS);
+      expect(res.status).toBe(403);
+      expect(refusedRow()).toMatchObject({ action: 'settings.email.read', outcome: 'blocked', targetId: PERSON_ID, errorCode: 'impersonation_refused' });
+    }
+  });
+
+  it('Google Workspace not configured: a failure row with not_configured', async () => {
+    connected = false;
+    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: false } });
+    expect(res.status).toBe(409);
+    expect(refusedRow()).toMatchObject({ action: 'settings.email.update', outcome: 'failure', errorCode: 'not_configured' });
+  });
+
+  it('control: a request for a person in the workspace writes no refusal row', async () => {
+    const res = await request(app()).get(SETTINGS);
+    expect(res.status).toBe(200);
+    expect(refusedRow()).toBeUndefined();
   });
 });
 
@@ -267,6 +326,22 @@ describe('the other per-person clients', () => {
     expect(r.success).toBe(false);
     expect(minted).not.toContain(OUTSIDE);
     expect(userCalls).toEqual([]);
+  });
+
+  it('Drive sharing scan: an account on Helios\' own (outside) domain is not scanned as itself, no token', async () => {
+    // organizations.domain is editable in Helios and makes the scan list the
+    // account; the per-account client still refuses it.
+    orgDomain = OTHER_DOMAIN;
+    syncedUsers = [
+      { email: OUTSIDE, is_suspended: false },
+      { email: PAT, is_suspended: false },
+    ];
+    const r = await driveSharingAuditService.scanForExternalSharing(ORG_ID);
+    expect(r.success).toBe(true);
+    expect(minted).not.toContain(OUTSIDE);
+    expect(r.summary?.accountsNotScanned?.map((a: { email: string }) => a.email)).toContain(OUTSIDE);
+    // Control: the account inside the workspace is scanned as itself.
+    expect(personSubjects()).toEqual([PAT]);
   });
 
   it('Drive upload as a given user: an outside subject is refused, no token', async () => {

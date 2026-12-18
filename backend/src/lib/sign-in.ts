@@ -76,11 +76,13 @@ export function roughLocation(headers: Headers | null | undefined): string | nul
 
 /**
  * Google as a core sign-in provider, when Sign in with Google is on: the
- * `social_google` provider row (key 'google'), and for each organization
- * domain an internal rule that pins NEW accounts of that domain to Google
- * with member as the default role (helios_ensure_google_provider in
- * init.sql; a domain added later gets its rule from a trigger). A domain that
- * has a rule keeps it; a personal-email domain never gets one. Accounts that
+ * `social_google` provider row (key 'google'), and for the organization's
+ * domain (organizations.domain) an internal rule that pins NEW accounts of
+ * that domain to Google with member as the default role
+ * (helios_ensure_google_provider in init.sql). The seed only inserts; when
+ * the domain is changed in Settings, the old domain's rule is removed and the
+ * new one seeded in the same transaction (lib/organization-domain.ts). A
+ * personal-email domain never gets one. Accounts that
  * exist keep their pin (a password account, the setup owner's included, stays
  * on password). Running it again changes nothing. Called at first-run setup,
  * at start-up and when the client is saved in Settings (lib/auth.ts reloadAuth).

@@ -186,7 +186,8 @@ const G = '/api/v1/google-workspace';
 const S = '/api/v1/settings/google-sign-in';
 const X = '/api/v1/external-sharing';
 const RL = '/api/v1/organization/relay';
-const SETUP = { domain: 'example.com', credentials: SA };
+// Setup names the admin Helios acts as; there is no guessed admin@<domain>.
+const SETUP = { domain: 'example.com', adminEmail: 'it-admin@example.com', credentials: SA };
 
 /** [verb, path, permission, body] for every moved route. */
 const ROUTES: Array<[string, string, string, object?]> = [
@@ -406,7 +407,7 @@ describe('Google routes: core reply shapes', () => {
   });
 
   it('validation names the field and the rule, never the value', async () => {
-    const res = await send('post', `${G}/setup`, 'admin', { domain: 'example.com', credentials: { ...SA, private_key: '' } });
+    const res = await send('post', `${G}/setup`, 'admin', { ...SETUP, credentials: { ...SA, private_key: '' } });
     expect(res.status).toBe(400);
     expect(res.body.error.message).toBe('Private key is required');
     expect(res.body.error.details).toEqual({ fields: [{ field: 'credentials.private_key', message: 'Private key is required' }] });
