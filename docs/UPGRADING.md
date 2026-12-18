@@ -159,6 +159,36 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   is 409 `conflict`. People already signed in under the old domain stay signed
   in until their session ends or is ended; new Google sign-ins from the old
   domain are refused at once.
+- **The media library and email tracking API answer in the `@obilabs/core`
+  shapes**: `/api/v1/media-files/*`, `/api/v1/tracking/my-stats*`,
+  `/api/v1/admin/tracking/*` and `/api/v1/settings/tracking`. Statuses and
+  who is refused do not change, except for list paging (below). The public
+  addresses in sent mail, the asset links under `/a/` and the tracking pixel
+  under `/api/t/`, do not change at all.
+  - One item or a write answers `{ "data": ... }`; `success` and the
+    top-level `message` are gone. A refusal is `{ "error": { "code",
+    "message", "details"? } }`: `forbidden`, `validation_failed` (the field
+    in `details.fields`, never the value), `not_found`, `file_type_not_allowed`
+    (`details.allowed_types`), `file_too_large` (`details.max_size_mb`),
+    `folder_exists`, `folder_not_empty` (`details.contains` is `subfolders` or
+    `assets`) and `internal_error`. The tracking settings code
+    `VALIDATION_ERROR` is now `validation_failed`, and `INTERNAL_ERROR` is
+    `internal_error`.
+  - Deleting a file or a folder answers `{ "data": { "deleted": true, "id" } }`.
+    Registering or uploading a file and creating a folder still answer 201.
+    `GET /media-files/folders` answers the whole folder tree as `{ "data": [...] }`.
+  - `GET /media-files`, `/tracking/my-stats/daily`,
+    `/admin/tracking/peak-hours` and `/admin/tracking/inactive-users` answer
+    `{ "data": [...], "next_cursor" }` and take `limit` (1 to 500, default
+    100) and `cursor`. On `/media-files`, `offset` and the totals are gone,
+    and the default page is 100 files (it was 50). Inactive people are no
+    longer cut at 50. A `limit` outside 1 to 500, or a cursor this server
+    did not issue, is now 400 (before, it was ignored).
+  - A server error answers fixed text. A failed upload, settings save or
+    storage setup no longer includes what storage, Google or the database
+    said, and these routes no longer write those details to the server log.
+  - The Media Files page now creates a new folder inside the selected folder
+    (before, every new folder was made at the top).
 - **The organization's domain is checked when it is changed.** `PUT
   /api/v1/organization/settings` accepts `domain` only as a plain domain name
   (`example.com`): it is trimmed and lower-cased, and an address, a link
@@ -185,7 +215,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `/api/v1/signatures/*`, including `/signatures/v2/assignments/*`,
   `/signatures/sync/*` and `/signatures/campaigns/*`. Statuses and who is
   refused do not change, except for list paging (below). Media files and
-  email tracking move in a later change.
+  email tracking follow in the entry above.
   - One item or a write answers `{ "data": ... }`; `success`, the top-level
     `message` and `pagination` are gone. A refusal is `{ "error": { "code",
     "message", "details"? } }`: `unauthorized` (a session with no

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { X, Loader2, Image, Upload, Copy, Check, Search, FolderOpen, File } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { messageOf } from '../config/api';
+import { listMediaFiles, listMediaFolders, uploadMediaFile } from '../lib/signaturesApi';
 import './AssetPickerModal.css';
 
 interface Asset {
@@ -37,8 +38,6 @@ interface AssetPickerModalProps {
   canUpload?: boolean;
 }
 
-const API_BASE = '/api/v1';
-
 export function AssetPickerModal({
   isOpen,
   onClose,
@@ -68,25 +67,7 @@ export function AssetPickerModal({
       setLoading(true);
       setError(null);
 
-      const params = new URLSearchParams();
-      if (selectedFolder) params.append('folderId', selectedFolder);
-      if (category) params.append('category', category);
-      if (searchQuery) params.append('search', searchQuery);
-
-      const response = await authFetch(`${API_BASE}/media-files?${params}`);
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch assets');
-      }
-
-      const data = await response.json();
-      // API returns { data: { assets: [...], total, limit, offset } }
-      let assetList = data.data?.assets || data.data || [];
-
-      // Ensure assetList is an array
-      if (!Array.isArray(assetList)) {
-        assetList = [];
-      }
+      let assetList = await listMediaFiles<Asset>({ folderId: selectedFolder, category, search: searchQuery });
 
       // Filter by accepted types if specified
       if (acceptedTypes && acceptedTypes.length > 0) {
@@ -96,8 +77,8 @@ export function AssetPickerModal({
       }
 
       setAssets(assetList);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to fetch assets'));
       setAssets([]);
     } finally {
       setLoading(false);
@@ -107,12 +88,7 @@ export function AssetPickerModal({
   // Fetch folders
   const fetchFolders = useCallback(async () => {
     try {
-      const response = await authFetch(`${API_BASE}/media-files/folders`);
-
-      if (response.ok) {
-        const data = await response.json();
-        setFolders(data.data || []);
-      }
+      setFolders(await listMediaFolders<Folder>());
     } catch (err) {
       console.error('Failed to fetch folders:', err);
     }
@@ -131,29 +107,13 @@ export function AssetPickerModal({
 
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append('file', files[0]);
-      if (selectedFolder) {
-        formData.append('folderId', selectedFolder);
-      }
-      if (category) {
-        formData.append('category', category);
-      }
-
-      const response = await authFetch(`${API_BASE}/media-files/upload`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!response.ok) {
-        throw new Error('Upload failed');
-      }
+      await uploadMediaFile(files[0], { folderId: selectedFolder, category });
 
       // Refresh assets list
       await fetchAssets();
       setShowUpload(false);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(messageOf(err, 'Upload failed'));
     } finally {
       setUploading(false);
     }
