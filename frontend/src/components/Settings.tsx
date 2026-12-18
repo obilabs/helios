@@ -251,7 +251,9 @@ export function Settings({ organizationName, domain, organizationId, currentUser
         }
         window.location.reload();
       } else {
-        console.error('Failed to save organization settings');
+        // A refused domain says why (validation_failed names the field).
+        const data = await response.json().catch(() => ({}));
+        showError(`Organization settings not saved: ${errorText(data.error, String(response.status))}`);
       }
     } catch (error) {
       console.error('Failed to save organization settings:', error);
