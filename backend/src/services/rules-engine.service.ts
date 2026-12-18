@@ -271,7 +271,9 @@ class RulesEngineService {
   /**
    * List all named conditions for an organization
    */
-  async listNamedConditions(organizationId: string): Promise<NamedCondition[]> {
+  async listNamedConditions(organizationId: string, page?: { limit: number; offset: number }): Promise<NamedCondition[]> {
+    // Ties broken by id so pages never repeat or skip a row.
+    const paging = page ? ' LIMIT $2 OFFSET $3' : '';
     const result = await db.query(
       `SELECT
         id,
@@ -288,8 +290,8 @@ class RulesEngineService {
         updated_at as "updatedAt"
       FROM named_conditions
       WHERE organization_id = $1
-      ORDER BY display_name ASC`,
-      [organizationId]
+      ORDER BY display_name ASC, id${paging}`,
+      page ? [organizationId, page.limit, page.offset] : [organizationId]
     );
 
     return result.rows;
@@ -527,7 +529,12 @@ class RulesEngineService {
   /**
    * Get rules that use a named condition
    */
-  async getConditionUsage(organizationId: string, conditionId: string): Promise<AutomationRule[]> {
+  async getConditionUsage(
+    organizationId: string,
+    conditionId: string,
+    page?: { limit: number; offset: number }
+  ): Promise<AutomationRule[]> {
+    const paging = page ? ' LIMIT $3 OFFSET $4' : '';
     const result = await db.query(
       `SELECT
         id,
@@ -549,8 +556,8 @@ class RulesEngineService {
         updated_at as "updatedAt"
       FROM automation_rules
       WHERE organization_id = $1 AND $2 = ANY(references_conditions)
-      ORDER BY name ASC`,
-      [organizationId, conditionId]
+      ORDER BY name ASC, id${paging}`,
+      page ? [organizationId, conditionId, page.limit, page.offset] : [organizationId, conditionId]
     );
 
     return result.rows;
@@ -565,7 +572,8 @@ class RulesEngineService {
    */
   async listRules(
     organizationId: string,
-    filters?: { ruleType?: RuleType; isEnabled?: boolean }
+    filters?: { ruleType?: RuleType; isEnabled?: boolean },
+    page?: { limit: number; offset: number }
   ): Promise<AutomationRule[]> {
     let query = `SELECT
       id,
@@ -600,7 +608,13 @@ class RulesEngineService {
       query += ` AND is_enabled = $${params.length}`;
     }
 
-    query += ` ORDER BY priority DESC, name ASC`;
+    // Ties broken by id so pages never repeat or skip a row.
+    query += ` ORDER BY priority DESC, name ASC, id`;
+
+    if (page) {
+      params.push(page.limit, page.offset);
+      query += ` LIMIT $${params.length - 1} OFFSET $${params.length}`;
+    }
 
     const result = await db.query(query, params);
     return result.rows;

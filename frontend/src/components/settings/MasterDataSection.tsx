@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Building, MapPin, DollarSign, AlertTriangle, ChevronRight, ChevronDown, Plus, Edit2, Trash2, Users, RefreshCw, X } from 'lucide-react';
-import { api, authFetch, messageOf } from '../../config/api';
+import { api, messageOf } from '../../config/api';
+import { listDataQualityOrphans } from '../../lib/automationApi';
 import { loadCostCenters, loadDepartments, loadLocations } from '../../lib/directoryLists';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './MasterDataSection.css';
@@ -209,11 +210,12 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     setCostCenters(rows.map((c) => ({ ...c, is_active: c.isActive, user_count: c.userCount })));
   };
 
+  // Every orphaned value, read to the end; a refused or failed read is said, not hidden.
   const fetchQualityIssues = async () => {
-    const response = await authFetch('/api/v1/organization/data-quality/orphans');
-    const data = await response.json();
-    if (data.success) {
-      setQualityIssues(data.data);
+    try {
+      setQualityIssues(await listDataQualityOrphans<DataQualityIssue>());
+    } catch (error) {
+      showError(messageOf(error, 'The data quality issues could not be loaded.'));
     }
   };
 

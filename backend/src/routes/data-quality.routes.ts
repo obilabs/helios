@@ -4,8 +4,28 @@ import { body, validationResult } from 'express-validator';
 import { dataQualityService } from '../services/data-quality.service.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { fail, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
+import { invalid, orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
+
+/**
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the orphan list
+ * as `{ data, next_cursor }`, and `{ error: { code, message, details? } }`.
+ * A validation refusal names the field and the rule in `details.fields`,
+ * never the value sent. A failure is logged with fixed text and the
+ * organization id only.
+ */
+const noOrganization = (res: Response) => refuseSignedOut(res, 'Organization ID not found');
+
+/** 400 `validation_failed` from express-validator's result: field and rule, never the value. */
+function validationRefusal(req: Request, res: Response): Response | null {
+  const errors = validationResult(req);
+  if (errors.isEmpty()) return null;
+  const fields = errors.array().map((e: any) => ({ field: String(e.path ?? e.param ?? ''), message: String(e.msg) }));
+  return fail(res, 400, 'validation_failed', 'Validation failed', { fields });
+}
 
 /**
  * @openapi
@@ -19,13 +39,24 @@ const router = Router();
  * /api/v1/organization/data-quality/orphans:
  *   get:
  *     summary: Get all orphaned values
- *     description: Get all orphaned values (combined from departments, locations, cost centers).
+ *     description: Get all orphaned values (combined from departments, locations, cost centers), as `{ data, next_cursor }`.
  *     tags: [Data Quality]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
- *         description: List of orphaned values
+ *         description: "{ data: [orphan], next_cursor }"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -34,11 +65,11 @@ router.get('/orphans', requirePermission('people:read'), async (req: Request, re
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return noOrganization(res);
     }
+
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const [deptQuality, locQuality, ccQuality] = await Promise.all([
       dataQualityService.getDepartmentQuality(organizationId),
@@ -53,16 +84,10 @@ router.get('/orphans', requirePermission('people:read'), async (req: Request, re
       ...ccQuality.orphaned.map(o => ({ ...o, field: 'cost_center' }))
     ];
 
-    res.json({
-      success: true,
-      data: orphans
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch orphaned values', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch orphaned values'
-    });
+    return pageOf(res, orphans, q);
+  } catch {
+    logger.error('Failed to fetch orphaned values', orgOf(req));
+    return serverError(res, 'Failed to fetch orphaned values');
   }
 });
 
@@ -86,24 +111,15 @@ router.get('/report', requirePermission('people:read'), async (req: Request, res
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return noOrganization(res);
     }
 
     const report = await dataQualityService.getDataQualityReport(organizationId);
 
-    res.json({
-      success: true,
-      data: report
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch data quality report', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch data quality report'
-    });
+    return ok(res, report);
+  } catch {
+    logger.error('Failed to fetch data quality report', orgOf(req));
+    return serverError(res, 'Failed to fetch data quality report');
   }
 });
 
@@ -127,24 +143,15 @@ router.get('/departments', requirePermission('people:read'), async (req: Request
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return noOrganization(res);
     }
 
     const quality = await dataQualityService.getDepartmentQuality(organizationId);
 
-    res.json({
-      success: true,
-      data: quality
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch department quality', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch department quality'
-    });
+    return ok(res, quality);
+  } catch {
+    logger.error('Failed to fetch department quality', orgOf(req));
+    return serverError(res, 'Failed to fetch department quality');
   }
 });
 
@@ -168,24 +175,15 @@ router.get('/locations', requirePermission('people:read'), async (req: Request, 
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return noOrganization(res);
     }
 
     const quality = await dataQualityService.getLocationQuality(organizationId);
 
-    res.json({
-      success: true,
-      data: quality
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch location quality', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch location quality'
-    });
+    return ok(res, quality);
+  } catch {
+    logger.error('Failed to fetch location quality', orgOf(req));
+    return serverError(res, 'Failed to fetch location quality');
   }
 });
 
@@ -209,24 +207,15 @@ router.get('/cost-centers', requirePermission('people:read'), async (req: Reques
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return noOrganization(res);
     }
 
     const quality = await dataQualityService.getCostCenterQuality(organizationId);
 
-    res.json({
-      success: true,
-      data: quality
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch cost center quality', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch cost center quality'
-    });
+    return ok(res, quality);
+  } catch {
+    logger.error('Failed to fetch cost center quality', orgOf(req));
+    return serverError(res, 'Failed to fetch cost center quality');
   }
 });
 
@@ -250,24 +239,15 @@ router.get('/managers', requirePermission('people:read'), async (req: Request, r
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      return noOrganization(res);
     }
 
     const quality = await dataQualityService.getManagerQuality(organizationId);
 
-    res.json({
-      success: true,
-      data: quality
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch manager quality', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch manager quality'
-    });
+    return ok(res, quality);
+  } catch {
+    logger.error('Failed to fetch manager quality', orgOf(req));
+    return serverError(res, 'Failed to fetch manager quality');
   }
 });
 
@@ -304,11 +284,13 @@ router.get('/managers', requirePermission('people:read'), async (req: Request, r
  *                 format: uuid
  *     responses:
  *       200:
- *         description: Orphan resolved
+ *         description: Orphan resolved (`{ data: { affected } }`)
  *       400:
- *         description: Invalid request
+ *         description: Invalid request (`validation_failed`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
+ *       501:
+ *         description: Cost center resolution is not implemented (`not_implemented`)
  */
 // A bulk change: it rewrites the field on everyone holding the value,
 // administrators and owners included, so it is admin:full.
@@ -318,33 +300,20 @@ router.post('/resolve-orphan', requirePermission('admin:full'), [
     body('resolution').isIn(['map', 'create', 'ignore']).withMessage('Invalid resolution type'),
     body('targetId').optional().isUUID().withMessage('Target ID must be a valid UUID'),
   ], async (req: Request, res: Response) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        error: 'Validation failed',
-        details: errors.array()
-      });
-    }
+    if (validationRefusal(req, res)) return;
 
     try {
       const organizationId = req.user?.organizationId;
 
       if (!organizationId) {
-        return res.status(401).json({
-          success: false,
-          error: 'Organization ID not found'
-        });
+        return noOrganization(res);
       }
 
       const { entityType, orphanedValue, resolution, targetId } = req.body;
 
       // Validate that targetId is provided when resolution is 'map'
       if (resolution === 'map' && !targetId) {
-        return res.status(400).json({
-          success: false,
-          error: 'Target ID is required when mapping to existing entity'
-        });
+        return invalid(res, 'targetId', 'Target ID is required when mapping to existing entity');
       }
 
       let result: { affected: number };
@@ -368,28 +337,15 @@ router.post('/resolve-orphan', requirePermission('admin:full'), [
           break;
         case 'cost_center':
           // TODO: Implement cost center resolution
-          return res.status(501).json({
-            success: false,
-            error: 'Cost center resolution not yet implemented'
-          });
+          return fail(res, 501, 'not_implemented', 'Cost center resolution not yet implemented');
         default:
-          return res.status(400).json({
-            success: false,
-            error: 'Invalid entity type'
-          });
+          return invalid(res, 'entityType', 'Invalid entity type');
       }
 
-      res.json({
-        success: true,
-        message: `Successfully resolved orphan. ${result.affected} users updated.`,
-        data: result
-      });
-    } catch (error: any) {
-      logger.error('Failed to resolve orphan', { error: error.message });
-      res.status(500).json({
-        success: false,
-        error: 'Failed to resolve orphan'
-      });
+      return ok(res, result);
+    } catch {
+      logger.error('Failed to resolve orphan', orgOf(req));
+      return serverError(res, 'Failed to resolve orphan');
     }
   }
 );
@@ -417,49 +373,32 @@ router.post('/resolve-orphan', requirePermission('admin:full'), [
  *                 enum: [departments, locations, cost_centers]
  *     responses:
  *       200:
- *         description: Data imported
+ *         description: Data imported (`{ data: { imported, ... } }`)
  *       400:
- *         description: Invalid entity type
+ *         description: Invalid entity type (`validation_failed`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.post('/auto-import', requirePermission('admin:full'), [
     body('entityType').isIn(['departments', 'locations', 'cost_centers']).withMessage('Invalid entity type'),
   ], async (req: Request, res: Response) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        error: 'Validation failed',
-        details: errors.array()
-      });
-    }
+    if (validationRefusal(req, res)) return;
 
     try {
       const organizationId = req.user?.organizationId;
 
       if (!organizationId) {
-        return res.status(401).json({
-          success: false,
-          error: 'Organization ID not found'
-        });
+        return noOrganization(res);
       }
 
       const { entityType } = req.body;
 
       const result = await dataQualityService.autoImportMasterData(organizationId, entityType);
 
-      res.json({
-        success: true,
-        message: `Successfully imported ${result.imported} ${entityType}`,
-        data: result
-      });
-    } catch (error: any) {
-      logger.error('Failed to auto-import master data', { error: error.message });
-      res.status(500).json({
-        success: false,
-        error: 'Failed to auto-import master data'
-      });
+      return ok(res, result);
+    } catch {
+      logger.error('Failed to auto-import master data', orgOf(req));
+      return serverError(res, 'Failed to auto-import master data');
     }
   }
 );

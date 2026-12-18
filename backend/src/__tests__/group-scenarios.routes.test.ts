@@ -4,7 +4,7 @@
  * Pins down the contract a client relies on, especially the status codes that
  * keep a partial result from reading as success:
  *   - admin only (403 for a non-admin), and 404 while the preview flag is off;
- *   - 201 only for a verified create; 207 with success:false for mismatch/partial;
+ *   - 201 only for a verified create; 207 (outcome mismatch/partial) otherwise;
  *   - 409 when the Groups Settings scope is not authorised (nothing created);
  *   - built-ins: disable via PATCH, DELETE refused with 409.
  *
@@ -118,7 +118,8 @@ describe('group scenarios routes', () => {
   it('404 while the preview flag is off', async () => {
     flagOn = false;
     const res = await request(app).get('/api/v1/group-scenarios').expect(404);
-    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('not_found');
+    expect(res.body.success).toBeUndefined();
   });
 
   it('lists built-ins with explainer and drill-in', async () => {
@@ -140,7 +141,7 @@ describe('group scenarios routes', () => {
       .post('/api/v1/group-scenarios/public-contact-inbox/groups')
       .send({ email: 'hello@example.com', name: 'Hello' })
       .expect(201);
-    expect(res.body.success).toBe(true);
+    expect(res.body.success).toBeUndefined();
     expect(res.body.data.outcome).toBe('verified');
     expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'group.create', outcome: 'success' }));
     // And an event for the Security Events page, naming the group.
@@ -150,14 +151,15 @@ describe('group scenarios routes', () => {
     );
   });
 
-  it('207 with success:false when the read-back differs', async () => {
+  it('207 with the mismatch outcome when the read-back differs', async () => {
     ignoreDefaultSender = true;
     const res = await request(app)
       .post('/api/v1/group-scenarios/public-contact-inbox/groups')
       .send({ email: 'hello@example.com', name: 'Hello' })
       .expect(207);
-    expect(res.body.success).toBe(false);
-    expect(res.body.error.code).toBe('GROUP_SETTINGS_MISMATCH');
+    expect(res.body.success).toBeUndefined();
+    expect(res.body.error).toBeUndefined();
+    expect(res.body.data.outcome).toBe('mismatch');
     expect(res.body.data.mismatches).toEqual([{ area: 'settings', field: 'defaultSender', expected: 'DEFAULT_SELF', actual: null }]);
     expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'partial' }));
   });
@@ -168,7 +170,7 @@ describe('group scenarios routes', () => {
       .post('/api/v1/group-scenarios/public-contact-inbox/groups')
       .send({ email: 'hello@example.com', name: 'Hello' })
       .expect(409);
-    expect(res.body.error.code).toBe('SETTINGS_SCOPE_NOT_AUTHORISED');
+    expect(res.body.error.code).toBe('settings_scope_not_authorised');
     expect(created).toEqual([]);
     expect(trackGroupChange).not.toHaveBeenCalled();
   });
@@ -182,7 +184,7 @@ describe('group scenarios routes', () => {
     const patched = await request(app).patch('/api/v1/group-scenarios/announcement-list').send({ disabled: true }).expect(200);
     expect(patched.body.data.disabled).toBe(true);
     const del = await request(app).delete('/api/v1/group-scenarios/announcement-list').expect(409);
-    expect(del.body.error.code).toBe('BUILTIN_NOT_DELETABLE');
+    expect(del.body.error.code).toBe('builtin_not_deletable');
     await request(app).patch('/api/v1/group-scenarios/announcement-list').send({ settings: {} }).expect(400);
   });
 });

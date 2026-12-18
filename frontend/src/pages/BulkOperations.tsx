@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import './BulkOperations.css';
 import { errorText } from '../lib/errorText';
+import { ApiError } from '../config/api';
 
 interface BulkOperationsProps {
   organizationId: string;
@@ -394,14 +395,17 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
     try {
       const result = await bulkOperationsService.uploadCSV(selectedFile, selectedOperation);
 
-      if (result.success) {
-        setValidatedData(result.data || []);
-        showSuccess(`CSV validated. ${result.meta?.validRows} rows are valid and ready to import.`);
+      if (result.valid) {
+        setValidatedData(result.rows);
+        showSuccess(`CSV validated. ${result.meta.validRows} rows are valid and ready to import.`);
       } else {
-        setValidationErrors(result.errors || []);
-        showError(`CSV validation failed with ${result.errors?.length} errors. Fix them and validate again.`);
+        setValidationErrors(result.errors);
+        showError(`CSV validation failed with ${result.errors.length} errors. Fix them and validate again.`);
       }
     } catch (error: any) {
+      // A file that could not be read as CSV names its problems in details.errors.
+      const parseErrors = error instanceof ApiError ? (error.details as { errors?: unknown } | undefined)?.errors : undefined;
+      if (Array.isArray(parseErrors)) setValidationErrors(parseErrors as ValidationError[]);
       showError(`Error: ${error.message}`);
     } finally {
       setIsValidating(false);

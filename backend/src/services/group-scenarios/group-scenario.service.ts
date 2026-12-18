@@ -234,7 +234,7 @@ export class GroupScenarioService {
   async list(organizationId: string): Promise<ScenarioView[]> {
     const [state, custom] = await Promise.all([
       this.deps.db.query('SELECT builtin_key, is_disabled FROM group_scenario_builtin_state WHERE organization_id = $1', [organizationId]),
-      this.deps.db.query('SELECT * FROM group_scenarios WHERE organization_id = $1 ORDER BY name', [organizationId]),
+      this.deps.db.query('SELECT * FROM group_scenarios WHERE organization_id = $1 ORDER BY name, id', [organizationId]),
     ]);
     const disabled = new Map<string, boolean>(state.rows.map((r: any) => [r.builtin_key, r.is_disabled === true]));
     const builtins = BUILTIN_GROUP_SCENARIOS.map((s) => toView(s, 'builtin', disabled.get(s.key) === true, null));

@@ -650,6 +650,20 @@
   font-size: 13px;
 }
 
+/* A list that could not be read: the rest of the page still works. */
+.rules-engine-page .load-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-error-border);
+  border-radius: 8px;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+  font-size: 13px;
+}
+
 /* Editor Placeholder */
 .rules-engine-page .editor-placeholder {
   display: flex;
