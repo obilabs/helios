@@ -216,9 +216,12 @@ export class GoogleWorkspaceService {
         }
       }
 
-      // Store in gw_credentials table
-      // Use the provided admin email for impersonation, not the service account email
-      const adminEmailToUse = adminEmail || `admin@${domain}`;
+      // Store in gw_credentials table. Helios acts as the admin named here
+      // (domain-wide delegation); never a guessed address.
+      const adminEmailToUse = (adminEmail || '').trim();
+      if (!adminEmailToUse) {
+        return { success: false, message: 'The admin email to act as is required.' };
+      }
 
       await db.query(`
         INSERT INTO gw_credentials (organization_id, service_account_key, admin_email, domain, is_valid, last_validated_at, created_at, updated_at)
@@ -409,8 +412,11 @@ export class GoogleWorkspaceService {
       if (credRow.rows.length === 0) {
         return { success: false, error: 'No Google Workspace credentials for this organization.' };
       }
-      const { admin_email, domain } = credRow.rows[0];
-      const adminEmail = admin_email || `admin@${domain}`;
+      // The admin saved with the service account; never a guessed address.
+      const adminEmail = credRow.rows[0].admin_email;
+      if (!adminEmail) {
+        return { success: false, error: 'Google Workspace is not configured for this organization.' };
+      }
       const vault = this.createVaultClient(credentials, adminEmail);
 
       const matterName = opts.matterName || `Offboarding hold - ${userEmail}`;
@@ -496,8 +502,12 @@ export class GoogleWorkspaceService {
         };
       }
 
-      // Use provided admin email or construct from domain
-      const testAdminEmail = adminEmail || `admin@${domain}`;
+      // The admin the caller checked (the stored one, or an address in the
+      // workspace's domains); never a guessed address.
+      const testAdminEmail = adminEmail || (await this.getAdminEmail(organizationId));
+      if (!testAdminEmail) {
+        return { success: false, message: 'Google Workspace is not configured for this organization.', error: 'not_configured' };
+      }
 
       // Create admin client with Domain-Wide Delegation
       const adminClient = this.createAdminClient(credentials, testAdminEmail);
@@ -633,10 +643,12 @@ export class GoogleWorkspaceService {
         };
       }
 
-      // Impersonate the admin the workspace was connected with. The old
-      // fallback guessed admin@<domain>, which usually does not exist and
-      // fails the token exchange with invalid_grant.
-      const testAdminEmail = adminEmail || (await this.getAdminEmail(organizationId)) || `admin@${domain}`;
+      // Impersonate the admin the workspace was connected with; never a
+      // guessed address.
+      const testAdminEmail = adminEmail || (await this.getAdminEmail(organizationId));
+      if (!testAdminEmail) {
+        return { success: false, error: 'Google Workspace is not configured for this organization.' };
+      }
       const adminClient = this.createAdminClient(credentials, testAdminEmail);
 
       // Get users with Domain-Wide Delegation

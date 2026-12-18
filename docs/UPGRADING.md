@@ -143,6 +143,28 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The organization's domain is checked when it is changed.** `PUT
+  /api/v1/organization/settings` accepts `domain` only as a plain domain name
+  (`example.com`): it is trimmed and lower-cased, and an address, a link
+  (`https://...` or a path) or anything else that is not a domain name is 400
+  `validation_failed` with `domain` in `details.fields`. A change is recorded
+  in the audit log (`settings.organization_domain.update`, old and new value).
+  Google sign-in matches the organization's domain, so a change now also
+  replaces the Google sign-in rule: the old domain's rule is removed and the
+  new domain's is added in the same save (before, the old rule stayed and the
+  new one waited for a restart). Saving the same domain again changes nothing.
+- **Google Workspace setup needs the admin email.** `POST
+  /api/v1/google-workspace/setup` without `adminEmail` is 400
+  `validation_failed`; Helios no longer stores a guessed `admin@<domain>`.
+  With no admin saved, Vault preservation and the directory read fail as not
+  configured instead of acting as a guessed address.
+- **A refused email-settings request is in the audit log.** `GET` and `POST
+  /api/v1/organization/users/{id}/email-settings` refused because the
+  person's address is outside the workspace's domains, empty or malformed
+  (403 `impersonation_refused`), or because Google Workspace is not
+  configured (409 `not_configured`), now write one audit row
+  (`settings.email.read` or `settings.email.update`, outcome blocked or
+  failure) with the person as the target.
 - **The signatures API answers in the `@obilabs/core` shapes**:
   `/api/v1/signatures/*`, including `/signatures/v2/assignments/*`,
   `/signatures/sync/*` and `/signatures/campaigns/*`. Statuses and who is

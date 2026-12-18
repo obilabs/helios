@@ -144,7 +144,7 @@ const validateRequest = (req: Request, res: Response, next: NextFunction) => {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [organizationId, domain, credentials]
+ *             required: [organizationId, domain, adminEmail, credentials]
  *             properties:
  *               organizationId:
  *                 type: string
@@ -189,7 +189,7 @@ router.post('/setup', requirePermission('admin:full'), [
   body('organizationId').notEmpty().withMessage('Organization ID is required'),
   body('domain').notEmpty().withMessage('Domain is required'),
   body('organizationName').optional().notEmpty().withMessage('Organization name required if provided'),
-  body('adminEmail').optional().isEmail().withMessage('Valid admin email required if provided'),
+  body('adminEmail').isEmail().withMessage('The admin email to act as is required'),
   body('credentials').isObject().withMessage('Service account credentials are required'),
   body('credentials.client_email').isEmail().withMessage('Valid service account email is required'),
   body('credentials.private_key').notEmpty().withMessage('Private key is required'),

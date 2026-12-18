@@ -571,8 +571,8 @@ export async function reloadAuth(): Promise<void> {
   const { config } = await effectiveGoogleSignIn();
   currentGoogleSignIn = config;
   auth = createAuth(config);
-  // Google as the organization's sign-in provider, with a rule for each of
-  // its domains, whenever Sign in with Google is on: at start-up and when the
+  // Google as the organization's sign-in provider, with a rule for the
+  // organization's domain, whenever Sign in with Google is on: at start-up and when the
   // client is saved in Settings (not only at first-run setup). Idempotent.
   if (config) {
     try {
