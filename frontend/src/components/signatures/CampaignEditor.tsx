@@ -33,7 +33,7 @@ import {
   Search,
   Info
 } from 'lucide-react';
-import { authFetch, messageOf } from '../../config/api';
+import { messageOf } from '../../config/api';
 import {
   addCampaignAssignment,
   listAssignmentTargets,
@@ -41,10 +41,9 @@ import {
   listSignatureTemplates,
   runCampaignAction,
   saveCampaign,
+  uploadMediaFile,
 } from '../../lib/signaturesApi';
 import './CampaignEditor.css';
-import { ASSET_UPLOAD_PATH } from '../../config/apiPaths';
-import { errorText } from '../../lib/errorText';
 
 interface SignatureTemplate {
   id: string;
@@ -299,24 +298,10 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     setError(null);
 
     try {
-      const formDataUpload = new FormData();
-      formDataUpload.append('file', file);
-      formDataUpload.append('category', 'campaign-banner');
-
-      const response = await authFetch(ASSET_UPLOAD_PATH, {
-        method: 'POST',
-        body: formDataUpload,
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        setFormData(prev => ({ ...prev, banner_url: data.data.publicUrl }));
-      } else {
-        setError(errorText(data.error, 'Failed to upload banner'));
-      }
+      const uploaded = await uploadMediaFile<{ publicUrl: string }>(file, { category: 'campaign-banner' });
+      setFormData(prev => ({ ...prev, banner_url: uploaded.publicUrl }));
     } catch (err) {
-      console.error('Error uploading banner:', err);
-      setError('Failed to upload banner');
+      setError(messageOf(err, 'Failed to upload banner'));
     } finally {
       setUploadingBanner(false);
     }

@@ -12,7 +12,8 @@ import {
   BarChart2
 } from 'lucide-react';
 import { ToggleSwitch } from '@/components/ui';
-import { apiPath, authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { saveTrackingSettings, trackingSettings } from '../../lib/signaturesApi';
 import './TrackingSettings.css';
 
 interface TrackingSettingsData {
@@ -43,20 +44,12 @@ export const TrackingSettings: React.FC = () => {
       setLoading(true);
       setError(null);
 
-      const res = await authFetch(apiPath('/settings/tracking'));
-
-      if (!res.ok) {
-        throw new Error('Failed to fetch tracking settings');
-      }
-
-      const data = await res.json();
-      if (data.success) {
-        setSettings(data.data);
-        setOriginalSettings(data.data);
-        setHasChanges(false);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to load settings');
+      const stored = await trackingSettings<TrackingSettingsData>();
+      setSettings(stored);
+      setOriginalSettings(stored);
+      setHasChanges(false);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to load settings'));
     } finally {
       setLoading(false);
     }
@@ -79,29 +72,14 @@ export const TrackingSettings: React.FC = () => {
       setError(null);
       setSuccess(null);
 
-      const res = await authFetch(apiPath('/settings/tracking'), {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(settings),
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.error?.message || 'Failed to save settings');
-      }
-
-      const data = await res.json();
-      if (data.success) {
-        setSettings(data.data);
-        setOriginalSettings(data.data);
-        setHasChanges(false);
-        setSuccess('Settings saved successfully');
-        setTimeout(() => setSuccess(null), 3000);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to save settings');
+      const saved = await saveTrackingSettings<TrackingSettingsData>({ ...settings });
+      setSettings(saved);
+      setOriginalSettings(saved);
+      setHasChanges(false);
+      setSuccess('Settings saved successfully');
+      setTimeout(() => setSuccess(null), 3000);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to save settings'));
     } finally {
       setSaving(false);
     }

@@ -21,10 +21,20 @@ import {
   File,
 } from 'lucide-react';
 import './MediaFiles.css';
-import { authFetch } from '../config/api';
+import { messageOf } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
-import { errorText } from '../lib/errorText';
+import { usePermissions } from '../contexts/PermissionsContext';
+import {
+  createMediaFolder,
+  deleteMediaFile,
+  listMediaFiles,
+  listMediaFolders,
+  loadMediaStorage,
+  mediaFolderPathOf,
+  setupMediaStorage,
+  uploadMediaFile,
+} from '../lib/signaturesApi';
 
 interface MediaFilesProps {
   organizationId: string;
@@ -84,6 +94,8 @@ type ViewTab = 'overview' | 'assets' | 'settings';
 
 export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps) {
   const { showSuccess, showError } = useToast();
+  // The storage settings need settings:read; the page itself only signatures:read.
+  const canReadSettings = usePermissions().can('settings:read');
   const [activeTab, setActiveTab] = useState<ViewTab>('overview');
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -117,95 +129,47 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
   // Delete confirmation state
   const [assetToDelete, setAssetToDelete] = useState<MediaAsset | null>(null);
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const response = await authFetch('/api/v1/media-files/status');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setStatus(data.data);
-        }
-      }
-    } catch (err: any) {
-      console.error('Failed to fetch status:', err);
-    }
-  }, []);
-
-  const fetchSettings = useCallback(async () => {
-    try {
-      const response = await authFetch('/api/v1/media-files/settings');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setSettings(data.data);
-        }
-      }
-    } catch (err: any) {
-      console.error('Failed to fetch settings:', err);
-    }
-  }, []);
+  /** Status and (when allowed) settings. Only a failed status read throws. */
+  const fetchStorage = useCallback(async () => {
+    const loaded = await loadMediaStorage<SetupStatus, Settings>(canReadSettings);
+    setStatus(loaded.status);
+    setSettings(loaded.settings);
+    if (loaded.settingsError) showError(loaded.settingsError);
+  }, [canReadSettings, showError]);
 
   const fetchAssets = useCallback(async (folderId?: string | null) => {
     try {
       setAssetsLoading(true);
-      let url = '/api/v1/media-files';
-      const params = new URLSearchParams();
-      if (folderId) {
-        params.append('folderId', folderId);
-      }
-      if (searchQuery) {
-        params.append('search', searchQuery);
-      }
-      if (params.toString()) {
-        url += `?${params.toString()}`;
-      }
-
-      const response = await authFetch(url);
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setAssets(data.data.assets || []);
-        }
-      }
-    } catch (err: any) {
-      console.error('Failed to fetch assets:', err);
+      setAssets(await listMediaFiles<MediaAsset>({ folderId, search: searchQuery }));
+    } catch (err) {
+      showError(messageOf(err, 'Failed to load files'));
     } finally {
       setAssetsLoading(false);
     }
-  }, [searchQuery]);
+  }, [searchQuery, showError]);
 
   const fetchFolders = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/media-files/folders');
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setFolders(data.data || []);
-        }
-      }
-    } catch (err: any) {
-      console.error('Failed to fetch folders:', err);
+      setFolders(await listMediaFolders<FolderTreeNode>());
+    } catch (err) {
+      showError(messageOf(err, 'Failed to load folders'));
     }
-  }, []);
+  }, [showError]);
 
   useEffect(() => {
     const loadData = async () => {
       setIsLoading(true);
       setError(null);
       try {
-        await Promise.all([fetchStatus(), fetchSettings()]);
-      } catch (err: any) {
-        setError(err.message);
+        await fetchStorage();
+      } catch (err) {
+        setError(messageOf(err, 'Failed to load media storage'));
       } finally {
         setIsLoading(false);
       }
     };
     loadData();
-  }, [fetchStatus, fetchSettings]);
+  }, [fetchStorage]);
 
   useEffect(() => {
     if (status?.isConfigured && activeTab === 'assets') {
@@ -219,27 +183,14 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
     setSetupError(null);
 
     try {
-      const response = await authFetch('/api/v1/media-files/setup', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ backend: 'google_drive' }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(errorText(data.error, 'Failed to setup storage'));
-      }
+      await setupMediaStorage('google_drive');
 
       // Refresh status
-      await fetchStatus();
-      await fetchSettings();
+      await fetchStorage();
       setShowSetupWizard(false);
       setSetupStep(1);
-    } catch (err: any) {
-      setSetupError(err.message);
+    } catch (err) {
+      setSetupError(messageOf(err, 'Failed to set up storage'));
     } finally {
       setIsSettingUp(false);
     }
@@ -250,28 +201,14 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
 
     setCreatingFolder(true);
     try {
-      const response = await authFetch('/api/v1/media-files/folders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: newFolderName.trim(),
-          parentPath: selectedFolder || undefined,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(errorText(data.error, 'Failed to create folder'));
-      }
+      // Inside the selected folder: the server takes the parent by its path.
+      await createMediaFolder(newFolderName.trim(), mediaFolderPathOf(folders, selectedFolder));
 
       setNewFolderName('');
       setShowNewFolderModal(false);
       await fetchFolders();
-    } catch (err: any) {
-      showError(`Error: ${err.message}`);
+    } catch (err) {
+      showError(`Error: ${messageOf(err, 'Failed to create folder')}`);
     } finally {
       setCreatingFolder(false);
     }
@@ -285,19 +222,12 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
     if (!assetToDelete) return;
 
     try {
-      const response = await authFetch(`/api/v1/media-files/${assetToDelete.id}?deleteFile=true`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(errorText(data.error, 'Failed to delete asset'));
-      }
+      await deleteMediaFile(assetToDelete.id);
 
       await fetchAssets(selectedFolder);
       setSelectedAsset(null);
-    } catch (err: any) {
-      showError(`Error: ${err.message}`);
+    } catch (err) {
+      showError(`Error: ${messageOf(err, 'Failed to delete asset')}`);
     } finally {
       setAssetToDelete(null);
     }
@@ -384,13 +314,15 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
           <FolderOpen size={16} />
           <span>Files</span>
         </button>
-        <button
-          className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
-          onClick={() => setActiveTab('settings')}
-        >
-          <Settings size={16} />
-          <span>Settings</span>
-        </button>
+        {canReadSettings && (
+          <button
+            className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+          >
+            <Settings size={16} />
+            <span>Settings</span>
+          </button>
+        )}
       </div>
 
       {/* Overview Tab */}
@@ -686,7 +618,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
       )}
 
       {/* Settings Tab */}
-      {activeTab === 'settings' && (
+      {activeTab === 'settings' && canReadSettings && (
         <div className="tab-content settings-tab">
           <div className="settings-card">
             <h3>Storage Configuration</h3>
@@ -1030,27 +962,10 @@ function UploadModal({
     setError(null);
 
     try {
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-      formData.append('name', name || selectedFile.name);
-      if (selectedFolder) {
-        formData.append('folderId', selectedFolder);
-      }
-
-      const response = await authFetch('/api/v1/media-files/upload', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(errorText(data.error, 'Upload failed'));
-      }
-
+      await uploadMediaFile(selectedFile, { name: name || selectedFile.name, folderId: selectedFolder });
       onUploadComplete();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(messageOf(err, 'Upload failed'));
     } finally {
       setIsUploading(false);
     }

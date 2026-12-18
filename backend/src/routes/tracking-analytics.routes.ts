@@ -12,6 +12,15 @@ import { userAnalyticsService } from '../services/user-analytics.service.js';
 import { adminAnalyticsService } from '../services/admin-analytics.service.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { fail, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { orgOf } from '../lib/signature-replies.js';
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the daily figures,
+ * peak hours and inactive people as `{ data, next_cursor }`, and
+ * `{ error: { code, message, details? } }`. A failure is logged with fixed
+ * text and the organization id only.
+ */
 
 const router = Router();
 
@@ -39,9 +48,6 @@ const router = Router();
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   type: object
  *                   properties:
@@ -99,19 +105,11 @@ const router = Router();
  */
 router.get('/tracking/my-stats', authenticateToken, async (req, res) => {
   try {
-    const userId = req.user!.userId;
-    const stats = await userAnalyticsService.getMyStats(userId);
-
-    res.json({
-      success: true,
-      data: stats,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get user stats', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve statistics' },
-    });
+    const stats = await userAnalyticsService.getMyStats(req.user!.userId);
+    return ok(res, stats);
+  } catch {
+    logger.error('Failed to read own tracking figures', orgOf(req));
+    return serverError(res, 'Failed to retrieve statistics');
   }
 });
 
@@ -135,6 +133,17 @@ router.get('/tracking/my-stats', authenticateToken, async (req, res) => {
  *           maximum: 365
  *           default: 30
  *         description: Number of days to retrieve
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
  *         description: Daily stats retrieved successfully
@@ -143,9 +152,6 @@ router.get('/tracking/my-stats', authenticateToken, async (req, res) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
  *                 data:
  *                   type: array
  *                   items:
@@ -164,26 +170,24 @@ router.get('/tracking/my-stats', authenticateToken, async (req, res) => {
  *                         type: integer
  *                       tablet:
  *                         type: integer
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
+  const q = readListQuery(req, res);
+  if (!q) return;
   try {
-    const userId = req.user!.userId;
     const days = Math.min(365, Math.max(1, parseInt(req.query.days as string, 10) || 30));
-
-    const dailyStats = await userAnalyticsService.getDailyStats(userId, days);
-
-    res.json({
-      success: true,
-      data: dailyStats,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get daily stats', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve daily statistics' },
-    });
+    const dailyStats = await userAnalyticsService.getDailyStats(req.user!.userId, days);
+    return pageOf(res, dailyStats, q);
+  } catch {
+    logger.error('Failed to read own daily tracking figures', orgOf(req));
+    return serverError(res, 'Failed to retrieve daily statistics');
   }
 });
 
@@ -206,8 +210,6 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -226,19 +228,11 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
  */
 router.get('/tracking/my-stats/summary', authenticateToken, async (req, res) => {
   try {
-    const userId = req.user!.userId;
-    const summary = await userAnalyticsService.getQuickSummary(userId);
-
-    res.json({
-      success: true,
-      data: summary,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get summary stats', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve summary' },
-    });
+    const summary = await userAnalyticsService.getQuickSummary(req.user!.userId);
+    return ok(res, summary);
+  } catch {
+    logger.error('Failed to read own tracking summary', orgOf(req));
+    return serverError(res, 'Failed to retrieve summary');
   }
 });
 
@@ -275,8 +269,6 @@ router.get('/tracking/my-stats/summary', authenticateToken, async (req, res) => 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -342,21 +334,12 @@ router.get('/tracking/my-stats/summary', authenticateToken, async (req, res) => 
  */
 router.get('/admin/tracking/organization-stats', requirePermission('signatures:read'), async (req, res) => {
   try {
-    const organizationId = req.user!.organizationId;
     const days = Math.min(365, Math.max(1, parseInt(req.query.days as string, 10) || 30));
-
-    const stats = await adminAnalyticsService.getOrganizationStats(organizationId, days);
-
-    res.json({
-      success: true,
-      data: stats,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get organization stats', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve organization statistics' },
-    });
+    const stats = await adminAnalyticsService.getOrganizationStats(req.user!.organizationId, days);
+    return ok(res, stats);
+  } catch {
+    logger.error('Failed to read organization tracking figures', orgOf(req));
+    return serverError(res, 'Failed to retrieve organization statistics');
   }
 });
 
@@ -387,8 +370,6 @@ router.get('/admin/tracking/organization-stats', requirePermission('signatures:r
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   $ref: '#/components/schemas/UserAnalytics'
  *       401:
@@ -400,19 +381,11 @@ router.get('/admin/tracking/organization-stats', requirePermission('signatures:r
  */
 router.get('/admin/tracking/user/:userId/stats', requirePermission('signatures:read'), async (req, res) => {
   try {
-    const { userId } = req.params;
-    const stats = await adminAnalyticsService.getUserStats(userId);
-
-    res.json({
-      success: true,
-      data: stats,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get user stats', { userId: req.params.userId, error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve user statistics' },
-    });
+    const stats = await adminAnalyticsService.getUserStats(req.params.userId);
+    return ok(res, stats);
+  } catch {
+    logger.error('Failed to read tracking figures for one person', orgOf(req));
+    return serverError(res, 'Failed to retrieve user statistics');
   }
 });
 
@@ -444,8 +417,6 @@ router.get('/admin/tracking/user/:userId/stats', requirePermission('signatures:r
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -484,21 +455,12 @@ router.get('/admin/tracking/user/:userId/stats', requirePermission('signatures:r
  */
 router.get('/admin/tracking/trend', requirePermission('signatures:read'), async (req, res) => {
   try {
-    const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(1, parseInt(req.query.days as string, 10) || 7));
-
-    const trend = await adminAnalyticsService.getEngagementTrend(organizationId, days);
-
-    res.json({
-      success: true,
-      data: trend,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get engagement trend', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve trend data' },
-    });
+    const trend = await adminAnalyticsService.getEngagementTrend(req.user!.organizationId, days);
+    return ok(res, trend);
+  } catch {
+    logger.error('Failed to read the engagement trend', orgOf(req));
+    return serverError(res, 'Failed to retrieve trend data');
   }
 });
 
@@ -522,6 +484,17 @@ router.get('/admin/tracking/trend', requirePermission('signatures:read'), async 
  *           maximum: 90
  *           default: 30
  *         description: Analysis period in days
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
  *         description: Peak hours retrieved successfully
@@ -530,8 +503,6 @@ router.get('/admin/tracking/trend', requirePermission('signatures:read'), async 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -543,28 +514,26 @@ router.get('/admin/tracking/trend', requirePermission('signatures:read'), async 
  *                         type: string
  *                       avgOpens:
  *                         type: integer
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
 router.get('/admin/tracking/peak-hours', requirePermission('signatures:read'), async (req, res) => {
+  const q = readListQuery(req, res);
+  if (!q) return;
   try {
-    const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(7, parseInt(req.query.days as string, 10) || 30));
-
-    const peakHours = await adminAnalyticsService.getOrgPeakHours(organizationId, days);
-
-    res.json({
-      success: true,
-      data: peakHours,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get peak hours', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve peak hours' },
-    });
+    const peakHours = await adminAnalyticsService.getOrgPeakHours(req.user!.organizationId, days);
+    return pageOf(res, peakHours, q);
+  } catch {
+    logger.error('Failed to read peak hours', orgOf(req));
+    return serverError(res, 'Failed to retrieve peak hours');
   }
 });
 
@@ -593,8 +562,6 @@ router.get('/admin/tracking/peak-hours', requirePermission('signatures:read'), a
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -613,21 +580,12 @@ router.get('/admin/tracking/peak-hours', requirePermission('signatures:read'), a
  */
 router.get('/admin/tracking/devices', requirePermission('signatures:read'), async (req, res) => {
   try {
-    const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(1, parseInt(req.query.days as string, 10) || 30));
-
-    const deviceStats = await adminAnalyticsService.getOrgDeviceStats(organizationId, days);
-
-    res.json({
-      success: true,
-      data: deviceStats,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get device stats', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve device statistics' },
-    });
+    const deviceStats = await adminAnalyticsService.getOrgDeviceStats(req.user!.organizationId, days);
+    return ok(res, deviceStats);
+  } catch {
+    logger.error('Failed to read device figures', orgOf(req));
+    return serverError(res, 'Failed to retrieve device statistics');
   }
 });
 
@@ -650,6 +608,17 @@ router.get('/admin/tracking/devices', requirePermission('signatures:read'), asyn
  *           minimum: 7
  *           maximum: 90
  *           default: 30
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
  *         description: Inactive users retrieved successfully
@@ -658,8 +627,6 @@ router.get('/admin/tracking/devices', requirePermission('signatures:read'), asyn
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -675,28 +642,28 @@ router.get('/admin/tracking/devices', requirePermission('signatures:read'), asyn
  *                         type: string
  *                         format: date-time
  *                         nullable: true
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
 router.get('/admin/tracking/inactive-users', requirePermission('signatures:read'), async (req, res) => {
+  const q = readListQuery(req, res);
+  if (!q) return;
   try {
-    const organizationId = req.user!.organizationId;
     const days = Math.min(90, Math.max(7, parseInt(req.query.days as string, 10) || 30));
-
-    const inactiveUsers = await adminAnalyticsService.getInactiveTrackedUsers(organizationId, days);
-
-    res.json({
-      success: true,
-      data: inactiveUsers,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get inactive users', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve inactive users' },
-    });
+    // Paged in the query: one row more than the page says whether there is another.
+    const inactiveUsers = await adminAnalyticsService.getInactiveTrackedUsers(req.user!.organizationId, days,
+      { limit: q.limit + 1, offset: q.offset });
+    return listReply(res, inactiveUsers, q);
+  } catch {
+    logger.error('Failed to read inactive tracked people', orgOf(req));
+    return serverError(res, 'Failed to retrieve inactive users');
   }
 });
 
@@ -728,6 +695,40 @@ const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
   excludeBots: true,
 };
 
+/** The organization's tracking settings: what is stored, the defaults for the rest. */
+async function readTrackingSettings(organizationId: string): Promise<TrackingSettings> {
+  const result = await db.query(
+    `SELECT key, value FROM organization_settings
+     WHERE organization_id = $1
+     AND key = ANY($2)`,
+    [organizationId, TRACKING_SETTINGS_KEYS]
+  );
+
+  const settings: TrackingSettings = { ...DEFAULT_TRACKING_SETTINGS };
+
+  result.rows.forEach((row: { key: string; value: string }) => {
+    switch (row.key) {
+      case 'tracking_user_enabled':
+        settings.userTrackingEnabled = row.value === 'true';
+        break;
+      case 'tracking_campaign_enabled':
+        settings.campaignTrackingEnabled = row.value === 'true';
+        break;
+      case 'tracking_retention_days':
+        settings.retentionDays = parseInt(row.value, 10) || DEFAULT_TRACKING_SETTINGS.retentionDays;
+        break;
+      case 'tracking_show_user_dashboard':
+        settings.showUserDashboard = row.value === 'true';
+        break;
+      case 'tracking_exclude_bots':
+        settings.excludeBots = row.value === 'true';
+        break;
+    }
+  });
+
+  return settings;
+}
+
 /**
  * @openapi
  * /api/v1/settings/tracking:
@@ -747,8 +748,6 @@ const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -774,49 +773,10 @@ const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
  */
 router.get('/settings/tracking', requirePermission('settings:read'), async (req, res) => {
   try {
-    const organizationId = req.user!.organizationId;
-
-    // Get all tracking settings from the database
-    const result = await db.query(
-      `SELECT key, value FROM organization_settings
-       WHERE organization_id = $1
-       AND key = ANY($2)`,
-      [organizationId, TRACKING_SETTINGS_KEYS]
-    );
-
-    // Build settings object with defaults
-    const settings: TrackingSettings = { ...DEFAULT_TRACKING_SETTINGS };
-
-    result.rows.forEach((row: { key: string; value: string }) => {
-      switch (row.key) {
-        case 'tracking_user_enabled':
-          settings.userTrackingEnabled = row.value === 'true';
-          break;
-        case 'tracking_campaign_enabled':
-          settings.campaignTrackingEnabled = row.value === 'true';
-          break;
-        case 'tracking_retention_days':
-          settings.retentionDays = parseInt(row.value, 10) || DEFAULT_TRACKING_SETTINGS.retentionDays;
-          break;
-        case 'tracking_show_user_dashboard':
-          settings.showUserDashboard = row.value === 'true';
-          break;
-        case 'tracking_exclude_bots':
-          settings.excludeBots = row.value === 'true';
-          break;
-      }
-    });
-
-    res.json({
-      success: true,
-      data: settings,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get tracking settings', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve tracking settings' },
-    });
+    return ok(res, await readTrackingSettings(req.user!.organizationId));
+  } catch {
+    logger.error('Failed to read tracking settings', orgOf(req));
+    return serverError(res, 'Failed to retrieve tracking settings');
   }
 });
 
@@ -863,8 +823,6 @@ router.get('/settings/tracking', requirePermission('settings:read'), async (req,
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -878,10 +836,8 @@ router.get('/settings/tracking', requirePermission('settings:read'), async (req,
  *                       type: boolean
  *                     excludeBots:
  *                       type: boolean
- *                 message:
- *                   type: string
  *       400:
- *         description: Invalid settings provided
+ *         description: "Invalid settings (`validation_failed`; a bad retention period names `retentionDays` in `details.fields`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
@@ -896,19 +852,14 @@ router.put('/settings/tracking', requirePermission('settings:write'), async (req
       retentionDays,
       showUserDashboard,
       excludeBots,
-    } = req.body;
+    } = req.body ?? {};
 
     // Validate retention days if provided
     if (retentionDays !== undefined) {
       const days = parseInt(retentionDays, 10);
       if (isNaN(days) || days < 7 || days > 365) {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'VALIDATION_ERROR',
-            message: 'Retention days must be between 7 and 365',
-          },
-        });
+        const message = 'Retention days must be between 7 and 365';
+        return fail(res, 400, 'validation_failed', message, { fields: [{ field: 'retentionDays', message }] });
       }
     }
 
@@ -932,13 +883,7 @@ router.put('/settings/tracking', requirePermission('settings:write'), async (req
     }
 
     if (updates.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'No valid settings provided to update',
-        },
-      });
+      return fail(res, 400, 'validation_failed', 'No valid settings provided to update');
     }
 
     // Upsert each setting
@@ -952,49 +897,13 @@ router.put('/settings/tracking', requirePermission('settings:write'), async (req
       );
     }
 
-    // Fetch and return the updated settings
-    const result = await db.query(
-      `SELECT key, value FROM organization_settings
-       WHERE organization_id = $1
-       AND key = ANY($2)`,
-      [organizationId, TRACKING_SETTINGS_KEYS]
-    );
-
-    const settings: TrackingSettings = { ...DEFAULT_TRACKING_SETTINGS };
-
-    result.rows.forEach((row: { key: string; value: string }) => {
-      switch (row.key) {
-        case 'tracking_user_enabled':
-          settings.userTrackingEnabled = row.value === 'true';
-          break;
-        case 'tracking_campaign_enabled':
-          settings.campaignTrackingEnabled = row.value === 'true';
-          break;
-        case 'tracking_retention_days':
-          settings.retentionDays = parseInt(row.value, 10) || DEFAULT_TRACKING_SETTINGS.retentionDays;
-          break;
-        case 'tracking_show_user_dashboard':
-          settings.showUserDashboard = row.value === 'true';
-          break;
-        case 'tracking_exclude_bots':
-          settings.excludeBots = row.value === 'true';
-          break;
-      }
-    });
-
     logger.info('Updated tracking settings', { organizationId, updates: updates.map((u) => u.key) });
 
-    res.json({
-      success: true,
-      data: settings,
-      message: 'Tracking settings updated successfully',
-    });
-  } catch (error: any) {
-    logger.error('Failed to update tracking settings', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to update tracking settings' },
-    });
+    // The settings as stored now.
+    return ok(res, await readTrackingSettings(organizationId));
+  } catch {
+    logger.error('Failed to update tracking settings', orgOf(req));
+    return serverError(res, 'Failed to update tracking settings');
   }
 });
 

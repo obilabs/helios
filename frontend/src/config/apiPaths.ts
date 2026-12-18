@@ -42,8 +42,19 @@ export const signatureCampaignPath = (id: string): string =>
 export const signatureResyncPath = (userId: string): string =>
   `/api/v1/signatures/sync/users/${encodeURIComponent(userId)}`;
 
-/** Upload a file to the media library; answers `{ success, data: { publicUrl, ... } }`. */
-export const ASSET_UPLOAD_PATH = '/api/v1/media-files/upload';
+/** The media library: files, folders, storage settings and setup (read them through lib/signaturesApi). */
+export const MEDIA_FILES_PATH = '/api/v1/media-files';
+export const mediaFilePath = (id: string): string => `/api/v1/media-files/${encodeURIComponent(id)}`;
+export const MEDIA_UPLOAD_PATH = '/api/v1/media-files/upload';
+export const MEDIA_FOLDERS_PATH = '/api/v1/media-files/folders';
+export const MEDIA_SETTINGS_PATH = '/api/v1/media-files/settings';
+export const MEDIA_STATUS_PATH = '/api/v1/media-files/status';
+export const MEDIA_SETUP_PATH = '/api/v1/media-files/setup';
+
+/** Signature open tracking: the person's own figures and the organization's settings (read them through lib/signaturesApi). */
+export const TRACKING_MY_STATS_PATH = '/api/v1/tracking/my-stats';
+export const TRACKING_MY_DAILY_PATH = '/api/v1/tracking/my-stats/daily';
+export const TRACKING_SETTINGS_PATH = '/api/v1/settings/tracking';
 
 /** Lifecycle templates (read them through lib/lifecycleApi). */
 export const onboardingTemplatesPath = (id?: string): string =>

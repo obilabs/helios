@@ -335,7 +335,7 @@ class AdminAnalyticsService {
          AND ste.tracking_type = 'user'
          AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2
          GROUP BY EXTRACT(DOW FROM ste.timestamp), EXTRACT(HOUR FROM ste.timestamp)
-         ORDER BY open_count DESC
+         ORDER BY open_count DESC, day_of_week, hour
          LIMIT 10`,
         [organizationId, days]
       );
@@ -392,7 +392,8 @@ class AdminAnalyticsService {
    */
   async getInactiveTrackedUsers(
     organizationId: string,
-    days: number = 30
+    days: number = 30,
+    page: { limit: number; offset: number } = { limit: 50, offset: 0 }
   ): Promise<Array<{ userId: string; name: string; email: string; lastActivity: Date | null }>> {
     try {
       const result = await db.query(
@@ -415,9 +416,9 @@ class AdminAnalyticsService {
            AND ste.tracking_type = 'user'
            AND ste.timestamp >= NOW() - INTERVAL '1 day' * $2
          )
-         ORDER BY last_activity NULLS LAST
-         LIMIT 50`,
-        [organizationId, days]
+         ORDER BY last_activity NULLS LAST, ou.id
+         LIMIT $3 OFFSET $4`,
+        [organizationId, days, page.limit, page.offset]
       );
 
       return result.rows.map((row: any) => ({
