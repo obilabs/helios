@@ -356,15 +356,17 @@ class SignatureAssignmentService {
     organizationId: string,
     page?: { limit: number; offset: number }
   ): Promise<UserEffectiveSignature[]> {
-    // One row per person, so the person's id orders the pages.
+    // Overlapping campaigns can give a person more than one row, so the
+    // assignment and template break ties to keep pages stable.
     const result = page
       ? await db.query(
         `SELECT * FROM user_effective_signatures WHERE organization_id = $1
-         ORDER BY user_id LIMIT $2 OFFSET $3`,
+         ORDER BY user_id, assignment_id NULLS LAST, template_id NULLS LAST LIMIT $2 OFFSET $3`,
         [organizationId, page.limit, page.offset]
       )
       : await db.query(
-        `SELECT * FROM user_effective_signatures WHERE organization_id = $1 ORDER BY user_id`,
+        `SELECT * FROM user_effective_signatures WHERE organization_id = $1
+         ORDER BY user_id, assignment_id NULLS LAST, template_id NULLS LAST`,
         [organizationId]
       );
 
