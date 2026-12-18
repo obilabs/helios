@@ -143,6 +143,22 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A domain change that would leave no administrator able to sign in is
+  refused.** `PUT /api/v1/organization/settings` answers 409
+  `would_lock_out_admins` when, with the new domain, no active owner or
+  administrator could sign in: each one signs in with Google and has no Google
+  Workspace address on the new domain (Google sign-in admits only the
+  organization's domain). Give an owner or administrator a password first, or
+  check the domain. A personal email service (`gmail.com`, `outlook.com`,
+  `yahoo.com`, `icloud.com`, `proton.me` and the others in core's list) is
+  refused as the organization's domain with 400 `validation_failed`; a name
+  with non-Latin letters is entered in its `xn--` form. Only the Google
+  sign-in rule Helios added for the old domain is replaced; a rule an
+  administrator made for it stays. Two saves at the same moment now run one
+  after the other; a save whose domain was changed by another save in between
+  is 409 `conflict`. People already signed in under the old domain stay signed
+  in until their session ends or is ended; new Google sign-ins from the old
+  domain are refused at once.
 - **The organization's domain is checked when it is changed.** `PUT
   /api/v1/organization/settings` accepts `domain` only as a plain domain name
   (`example.com`): it is trimmed and lower-cased, and an address, a link

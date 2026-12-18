@@ -53,7 +53,7 @@ run('Organization domain changes (real database)', () => {
 
   beforeAll(async () => {
     const { syncBuiltInRoles } = await import('../../lib/role-store.js');
-    const { bootstrapOwner, createAccount } = await import('../../lib/accounts.js');
+    const { bootstrapOwner, createAccount, setPasswordHash } = await import('../../lib/accounts.js');
     await db.query(`INSERT INTO organizations (id, name, domain) VALUES ($1, 'Org domain test', $2)`, [org, oldDomain]);
     await db.query('SELECT core_create_built_in_roles($1)', [org]);
     await syncBuiltInRoles(db, org);
@@ -63,6 +63,9 @@ run('Organization domain changes (real database)', () => {
        VALUES ($1, $2, 'staff', 'Owner', 'Test', $3)`, [owner, org, `owner@${oldDomain}`]);
     await createAccount({ personId: owner, organizationId: org, email: `owner@${oldDomain}`, status: 'active' });
     await bootstrapOwner(owner, org);
+    // The owner signs in with a password: a domain change never locks them out.
+    // Not a real hash; only its presence counts.
+    await setPasswordHash(owner, ['placeholder', randomUUID()].join('-'));
     // Sign in with Google set up: the provider and the rule for the current domain.
     await db.query('SELECT helios_ensure_google_provider($1)', [org]);
 

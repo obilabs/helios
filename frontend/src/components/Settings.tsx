@@ -257,6 +257,7 @@ export function Settings({ organizationName, domain, organizationId, currentUser
       }
     } catch (error) {
       console.error('Failed to save organization settings:', error);
+      showError(`Organization settings not saved: ${messageOf(error, 'the server could not be reached')}`);
     } finally {
       setSavingOrg(false);
     }
