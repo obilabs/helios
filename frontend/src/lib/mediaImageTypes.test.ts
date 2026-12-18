@@ -24,8 +24,9 @@ describe('media upload pickers offer only the accepted image types', () => {
     expect(source).not.toMatch(/image\/svg|accept="[^"]*\.(svg|pdf)/);
   });
 
-  it('the Media Files page offers no wildcard, SVG or PDF', () => {
+  it('the Media Files page takes its types from the shared list', () => {
     const source = read('../pages/MediaFiles.tsx');
-    expect(source).not.toMatch(/accept="[^"]*(image\/\*|\.svg|\.pdf)/);
+    expect(source).toContain('accept={MEDIA_IMAGE_ACCEPT}');
+    expect(source).not.toMatch(/accept="/);
   });
 });
