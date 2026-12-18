@@ -622,7 +622,7 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
                   <label className="banner-upload">
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/png,image/jpeg,image/gif,image/webp"
                       onChange={handleBannerUpload}
                       disabled={uploadingBanner}
                     />

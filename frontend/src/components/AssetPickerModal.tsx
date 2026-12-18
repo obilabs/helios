@@ -187,7 +187,7 @@ export function AssetPickerModal({
             <input
               type="file"
               id="asset-upload"
-              accept={acceptedTypes?.join(',') || 'image/*'}
+              accept={acceptedTypes?.join(',') || 'image/png,image/jpeg,image/gif,image/webp'}
               onChange={e => handleUpload(e.target.files)}
               disabled={uploading}
             />

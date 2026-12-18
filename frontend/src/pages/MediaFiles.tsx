@@ -1014,7 +1014,7 @@ function UploadModal({
             <input
               id="file-input"
               type="file"
-              accept="image/*,.pdf,.svg"
+              accept="image/png,image/jpeg,image/gif,image/webp"
               onChange={handleFileSelect}
               style={{ display: 'none' }}
               disabled={isUploading}
