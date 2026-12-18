@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Mail, TrendingUp, TrendingDown, Minus, RefreshCw, Clock, AlertCircle } from 'lucide-react';
-import { apiPath, authFetch } from '../../config/api';
+import { messageOf } from '../../config/api';
+import { myDailyTracking, myTrackingStats } from '../../lib/signaturesApi';
 import './EmailEngagementWidget.css';
 
 interface DailyStats {
@@ -34,28 +35,14 @@ export const EmailEngagementWidget: React.FC<EmailEngagementWidgetProps> = ({ cl
       setError(null);
 
       // Fetch both stats and daily data in parallel
-      const [statsRes, dailyRes] = await Promise.all([
-        authFetch(apiPath('/tracking/my-stats')),
-        authFetch(apiPath('/tracking/my-stats/daily?days=7')),
+      const [own, daily] = await Promise.all([
+        myTrackingStats<UserStats>(),
+        myDailyTracking<DailyStats>(7),
       ]);
-
-      if (!statsRes.ok || !dailyRes.ok) {
-        throw new Error('Failed to fetch engagement data');
-      }
-
-      const [statsData, dailyData] = await Promise.all([
-        statsRes.json(),
-        dailyRes.json(),
-      ]);
-
-      if (statsData.success) {
-        setStats(statsData.data);
-      }
-      if (dailyData.success) {
-        setDailyStats(dailyData.data || []);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to load engagement data');
+      setStats(own);
+      setDailyStats(daily);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to load engagement data'));
     } finally {
       setLoading(false);
     }
