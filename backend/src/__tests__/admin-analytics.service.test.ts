@@ -134,27 +134,6 @@ describe('AdminAnalyticsService', () => {
     });
   });
 
-  describe('getUserStats', () => {
-    it('should delegate to userAnalyticsService', async () => {
-      const userId = 'user-123';
-      const mockStats = {
-        today: { opens: 10, unique: 5 },
-        thisWeek: { opens: 50, unique: 25 },
-        thisMonth: { opens: 200, unique: 100 },
-        trend: { direction: 'up' as const, percentage: 25 },
-        peakHours: [] as Array<{ hour: number; day: string; avgOpens: number }>,
-        byDevice: { desktop: 50, mobile: 40, tablet: 10 },
-      };
-
-      mockGetMyStats.mockResolvedValueOnce(mockStats);
-
-      const result = await adminAnalyticsService.getUserStats(userId);
-
-      expect(mockGetMyStats).toHaveBeenCalledWith(userId);
-      expect(result).toEqual(mockStats);
-    });
-  });
-
   describe('getEngagementTrend', () => {
     const organizationId = 'org-123';
 

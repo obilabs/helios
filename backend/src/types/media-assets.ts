@@ -72,28 +72,9 @@ export interface MediaAssetSettings {
 // API Request/Response Types
 // ============================================================================
 
-// Create Asset
-export interface CreateMediaAssetRequest {
-  name: string;
-  filename: string;
-  mimeType: string;
-  sizeBytes?: number;
-  folderId?: string;
-  category?: AssetCategory;
-  storagePath: string; // Drive file ID or MinIO path
-  storageType?: StorageBackend;
-}
-
 // Upload Asset (multipart form data)
 export interface UploadMediaAssetRequest {
   name: string;
-  folderId?: string;
-  category?: AssetCategory;
-}
-
-// Update Asset
-export interface UpdateMediaAssetRequest {
-  name?: string;
   folderId?: string;
   category?: AssetCategory;
 }
@@ -133,14 +114,6 @@ export interface FolderTreeNode {
   path: string;
   driveFolderId: string | null;
   children: FolderTreeNode[];
-}
-
-// Asset Settings Update
-export interface UpdateMediaAssetSettingsRequest {
-  storageBackend?: StorageBackend;
-  cacheTtlSeconds?: number;
-  maxFileSizeMb?: number;
-  allowedMimeTypes?: string[];
 }
 
 // Setup Status
@@ -248,16 +221,6 @@ export interface AssetAccessEvent {
 // ============================================================================
 // Validation Constants
 // ============================================================================
-
-export const ALLOWED_MIME_TYPES = [
-  'image/png',
-  'image/jpeg',
-  'image/gif',
-  'image/webp',
-  'image/svg+xml',
-  'image/x-icon',
-  'image/vnd.microsoft.icon',
-] as const;
 
 export const DEFAULT_CACHE_TTL_SECONDS = 3600; // 1 hour
 export const DEFAULT_MAX_FILE_SIZE_MB = 10;

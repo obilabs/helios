@@ -191,51 +191,6 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
   }
 });
 
-/**
- * @openapi
- * /api/v1/tracking/my-stats/summary:
- *   get:
- *     summary: Get quick summary of user's engagement
- *     description: |
- *       Returns a quick summary suitable for dashboard widgets.
- *       Includes total opens, average daily opens, most active day and hour.
- *     tags: [Tracking Analytics]
- *     security:
- *       - SessionCookie: []
- *     responses:
- *       200:
- *         description: Summary retrieved successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 data:
- *                   type: object
- *                   properties:
- *                     totalOpens:
- *                       type: integer
- *                     avgDailyOpens:
- *                       type: number
- *                     mostActiveDay:
- *                       type: string
- *                       nullable: true
- *                     mostActiveHour:
- *                       type: integer
- *                       nullable: true
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- */
-router.get('/tracking/my-stats/summary', authenticateToken, async (req, res) => {
-  try {
-    const summary = await userAnalyticsService.getQuickSummary(req.user!.userId);
-    return ok(res, summary);
-  } catch {
-    logger.error('Failed to read own tracking summary', orgOf(req));
-    return serverError(res, 'Failed to retrieve summary');
-  }
-});
-
 // ============================================================================
 // Admin Endpoints (for viewing organization-wide stats)
 // ============================================================================
@@ -340,52 +295,6 @@ router.get('/admin/tracking/organization-stats', requirePermission('signatures:r
   } catch {
     logger.error('Failed to read organization tracking figures', orgOf(req));
     return serverError(res, 'Failed to retrieve organization statistics');
-  }
-});
-
-/**
- * @openapi
- * /api/v1/admin/tracking/user/{userId}/stats:
- *   get:
- *     summary: Get engagement statistics for a specific user
- *     description: |
- *       Returns detailed engagement analytics for a specific user.
- *       Requires admin role.
- *     tags: [Tracking Analytics]
- *     security:
- *       - SessionCookie: []
- *     parameters:
- *       - in: path
- *         name: userId
- *         required: true
- *         schema:
- *           type: string
- *           format: uuid
- *         description: User ID to retrieve stats for
- *     responses:
- *       200:
- *         description: User stats retrieved successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 data:
- *                   $ref: '#/components/schemas/UserAnalytics'
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- *       403:
- *         $ref: '#/components/responses/Forbidden'
- *       404:
- *         $ref: '#/components/responses/NotFound'
- */
-router.get('/admin/tracking/user/:userId/stats', requirePermission('signatures:read'), async (req, res) => {
-  try {
-    const stats = await adminAnalyticsService.getUserStats(req.params.userId);
-    return ok(res, stats);
-  } catch {
-    logger.error('Failed to read tracking figures for one person', orgOf(req));
-    return serverError(res, 'Failed to retrieve user statistics');
   }
 });
 

@@ -25,7 +25,7 @@ const mockGoogleDriveService = {
   testConnection: jest.fn<(...args: any[]) => Promise<any>>(),
   setupAssetsDrive: jest.fn<(...args: any[]) => Promise<any>>(),
   uploadFile: jest.fn<(...args: any[]) => Promise<any>>(),
-  downloadFile: jest.fn<(...args: any[]) => Promise<any>>(),
+  downloadAssetFile: jest.fn<(...args: any[]) => Promise<any>>(),
   deleteFile: jest.fn<(...args: any[]) => Promise<any>>(),
   createFolder: jest.fn<(...args: any[]) => Promise<any>>(),
 };
@@ -47,7 +47,7 @@ jest.unstable_mockModule('../services/s3.service.js', () => ({
 }));
 
 // Import service after mocking
-const { MediaAssetStorageService, DEFAULT_ALLOWED_MIME_TYPES } = await import(
+const { MediaAssetStorageService, DEFAULT_ALLOWED_MIME_TYPES, isAssetObjectKey } = await import(
   '../services/media-asset-storage.service.js'
 );
 
@@ -93,6 +93,7 @@ describe('MediaAssetStorageService', () => {
 
       expect(result?.allowedMimeTypes).toEqual(DEFAULT_ALLOWED_MIME_TYPES);
       expect(result?.allowedMimeTypes).toContain('image/png');
+      expect(result?.allowedMimeTypes).toEqual(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
     });
 
     it('keeps a list the organization chose', async () => {
@@ -219,6 +220,17 @@ describe('MediaAssetStorageService', () => {
       expect((result.result as any)?.fileId).toBe('file-123');
     });
 
+    it('puts a Drive upload with no folder on the assets Shared Drive, never the admin\'s My Drive', async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [{ organization_id: testOrgId, storage_backend: 'google_drive', drive_shared_drive_id: 'assets-drive', is_configured: true }],
+      });
+      mockGoogleDriveService.uploadFile.mockResolvedValueOnce({ success: true, result: { storagePath: 'f' } });
+
+      await service.uploadFile(testOrgId, testFile, testFilename, testMimeType);
+
+      expect(mockGoogleDriveService.uploadFile).toHaveBeenCalledWith(testOrgId, testFile, testFilename, testMimeType, 'assets-drive');
+    });
+
     it('should return error for unsupported storage backend', async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [{
@@ -262,38 +274,54 @@ describe('MediaAssetStorageService', () => {
     });
   });
 
-  describe('getFile', () => {
-    const storagePath = 'file-123';
+  describe('getAssetFile', () => {
+    const orgId = '11111111-1111-4111-8111-111111111111';
+    const png = Buffer.from('89504e470d0a1a0a', 'hex');
 
-    it('should retrieve file from Google Drive', async () => {
-      const fileContent = Buffer.from('file content');
-
-      mockGoogleDriveService.downloadFile.mockResolvedValueOnce({
-        success: true,
-        data: fileContent,
-        mimeType: 'image/png',
+    it('Drive: passes the configured assets location to the Drive read', async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [{ organization_id: orgId, storage_backend: 'google_drive', drive_shared_drive_id: 'assets-drive', drive_root_folder_id: null }],
       });
+      mockGoogleDriveService.downloadAssetFile.mockResolvedValueOnce({ status: 'ok', data: png });
 
-      const result = await service.getFile(testOrgId, storagePath, 'google_drive');
+      const result = await service.getAssetFile(orgId, 'driveFileId000001', 'google_drive');
 
-      expect(result.success).toBe(true);
-      expect(result.data).toEqual(fileContent);
-      expect(result.mimeType).toBe('image/png');
+      expect(result).toEqual({ status: 'ok', data: png });
+      expect(mockGoogleDriveService.downloadAssetFile).toHaveBeenCalledWith(orgId, 'driveFileId000001', { sharedDriveId: 'assets-drive', rootFolderId: null });
     });
 
-    it('should attempt to get file from MinIO', async () => {
-      const result = await service.getFile(testOrgId, storagePath, 'minio');
-
-      // MinIO is now implemented - test returns actual result
-      // May return "File not found" or success depending on mocking
-      expect(result.success === true || result.error !== undefined).toBe(true);
+    it('Drive: a path that is not a file id is outside, with nothing read', async () => {
+      expect(await service.getAssetFile(orgId, 'a/b?c', 'google_drive')).toEqual({ status: 'outside' });
+      expect(mockGoogleDriveService.downloadAssetFile).not.toHaveBeenCalled();
+      expect(mockQuery).not.toHaveBeenCalled();
     });
 
-    it('should return error for unsupported storage type', async () => {
-      const result = await service.getFile(testOrgId, storagePath, 'unknown' as any);
+    it('MinIO: reads a media upload from the public bucket', async () => {
+      const key = `${orgId}/public/2026/12/1_ab.png`;
+      mockS3Service.downloadFile.mockResolvedValueOnce(png);
+      expect(await service.getAssetFile(orgId, key, 'minio')).toEqual({ status: 'ok', data: png });
+      expect(mockS3Service.downloadFile).toHaveBeenCalledWith(key, true);
+    });
 
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Unsupported storage type');
+    it('MinIO: any other key is outside, with nothing read', async () => {
+      expect(await service.getAssetFile(orgId, `${orgId}/profile/x.png`, 'minio')).toEqual({ status: 'outside' });
+      expect(mockS3Service.downloadFile).not.toHaveBeenCalled();
+    });
+
+    it('an unknown storage type is outside', async () => {
+      expect(await service.getAssetFile(orgId, 'x', 'unknown' as any)).toEqual({ status: 'outside' });
+    });
+
+    it.each([
+      ['11111111-1111-4111-8111-111111111111/public/2026/12/1_ab.png', true],
+      ['11111111-1111-4111-8111-111111111111/public/a.png', true],
+      ['22222222-2222-4222-8222-222222222222/public/a.png', false],
+      ['11111111-1111-4111-8111-111111111111/profile/a.png', false],
+      ['11111111-1111-4111-8111-111111111111/public/../profile/a.png', false],
+      ['11111111-1111-4111-8111-111111111111/public//a.png', false],
+      ['11111111-1111-4111-8111-111111111111/public/a b.png', false],
+    ])('isAssetObjectKey(%s) is %s', (key, expected) => {
+      expect(isAssetObjectKey('11111111-1111-4111-8111-111111111111', key)).toBe(expected);
     });
   });
 

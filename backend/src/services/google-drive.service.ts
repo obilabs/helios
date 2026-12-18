@@ -296,59 +296,66 @@ export class GoogleDriveService {
   }
 
   /**
-   * Download a file from Google Drive
+   * Download a media library file, only when it is inside the assets location:
+   * on the assets Shared Drive, or under the assets root folder. The file's
+   * metadata is read first, as the organization's stored admin subject; a
+   * file anywhere else is answered `outside` and its content is never read.
+   * Failures are logged with fixed text and the organization id only.
    */
-  async downloadFile(
+  async downloadAssetFile(
     organizationId: string,
-    fileId: string
-  ): Promise<{ success: boolean; data?: Buffer; mimeType?: string; error?: string }> {
+    fileId: string,
+    location: { sharedDriveId?: string | null; rootFolderId?: string | null }
+  ): Promise<{ status: 'ok'; data: Buffer } | { status: 'outside' } | { status: 'unavailable' }> {
+    if (!location.sharedDriveId && !location.rootFolderId) return { status: 'outside' };
     try {
       const drive = await this.getDriveClient(organizationId);
       if (!drive) {
-        return { success: false, error: 'No credentials configured' };
+        logger.error('Drive is not connected for a media file', { organizationId });
+        return { status: 'unavailable' };
       }
 
-      // First get file metadata to check size and type
       const metadata = await drive.files.get({
         fileId,
         supportsAllDrives: true,
-        fields: 'id, name, mimeType, size',
+        fields: 'id, driveId, parents, trashed',
       });
+      const file = metadata.data;
+      if (!file || file.trashed) return { status: 'outside' };
 
-      // Download the file content
+      let inside = !!location.sharedDriveId && file.driveId === location.sharedDriveId;
+      if (!inside && location.rootFolderId) {
+        inside = await this.isUnderFolder(drive, file.parents ?? [], location.rootFolderId);
+      }
+      if (!inside) return { status: 'outside' };
+
       const response = await drive.files.get(
-        {
-          fileId,
-          alt: 'media',
-          supportsAllDrives: true,
-        },
+        { fileId, alt: 'media', supportsAllDrives: true },
         { responseType: 'arraybuffer' }
       );
-
-      const buffer = Buffer.from(response.data as ArrayBuffer);
-
-      logger.debug('Downloaded file from Drive', {
-        organizationId,
-        fileId,
-        size: buffer.length,
-        mimeType: metadata.data.mimeType,
-      });
-
-      return {
-        success: true,
-        data: buffer,
-        mimeType: metadata.data.mimeType || 'application/octet-stream',
-      };
+      return { status: 'ok', data: Buffer.from(response.data as ArrayBuffer) };
     } catch (error: any) {
-      logger.error('Failed to download file', { organizationId, fileId, error: error.message });
-
-      // Handle specific errors
-      if (error.code === 404) {
-        return { success: false, error: 'File not found in Drive' };
-      }
-
-      return { success: false, error: error.message };
+      // A file the admin cannot see is the same as one outside the location.
+      if (error?.code === 404) return { status: 'outside' };
+      logger.error('A media file was not read from Drive', { organizationId });
+      return { status: 'unavailable' };
     }
+  }
+
+  /** True when one of `parents`, or a folder above them (a few levels up), is `folderId`. */
+  private async isUnderFolder(drive: drive_v3.Drive, parents: string[], folderId: string): Promise<boolean> {
+    const MAX_DEPTH = 8;
+    let level = parents;
+    for (let depth = 0; depth < MAX_DEPTH && level.length > 0; depth++) {
+      if (level.includes(folderId)) return true;
+      const next: string[] = [];
+      for (const parent of level) {
+        const res = await drive.files.get({ fileId: parent, supportsAllDrives: true, fields: 'id, parents' });
+        next.push(...(res.data.parents ?? []));
+      }
+      level = next;
+    }
+    return false;
   }
 
   /**

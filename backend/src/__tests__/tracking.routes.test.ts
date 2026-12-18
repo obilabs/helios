@@ -323,6 +323,5 @@ describe('Tracking Analytics Routes', () => {
     it.todo('should require authentication for /api/tracking/my-stats');
     it.todo('should require authentication for /api/tracking/my-stats/daily');
     it.todo('should require admin role for /api/admin/tracking/organization-stats');
-    it.todo('should require admin role for /api/admin/tracking/user/:userId/stats');
   });
 });

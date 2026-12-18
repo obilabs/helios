@@ -22,7 +22,9 @@ export class MediaAssetCacheService implements IAssetCacheService {
   private readonly port = parseInt(process.env.REDIS_PORT || '6379', 10);
   private readonly defaultTTL = 3600; // 1 hour
   private readonly maxCacheableSizeBytes = 5 * 1024 * 1024; // 5MB
-  private readonly keyPrefix = 'asset:';
+  // v2: entries are written only after the asset proxy has checked the file's
+  // location and type; entries from before that check are never read.
+  private readonly keyPrefix = 'asset:v2:';
 
   constructor() {
     this.connect();
@@ -91,7 +93,7 @@ export class MediaAssetCacheService implements IAssetCacheService {
       // Get the cached data (stored as JSON with base64-encoded content)
       const cached = await this.client.get(key);
       if (!cached) {
-        logger.debug('Asset cache miss', { accessToken });
+        logger.debug('Asset cache miss');
         return null;
       }
 
@@ -99,19 +101,15 @@ export class MediaAssetCacheService implements IAssetCacheService {
       const entry = JSON.parse(cached);
       const data = Buffer.from(entry.data, 'base64');
 
-      logger.debug('Asset cache hit', {
-        accessToken,
-        size: data.length,
-        mimeType: entry.mimeType,
-      });
+      logger.debug('Asset cache hit', { size: data.length });
 
       return {
         data,
         mimeType: entry.mimeType,
         cachedAt: new Date(entry.cachedAt),
       };
-    } catch (error: any) {
-      logger.error('Asset cache get error', { accessToken, error: error.message });
+    } catch {
+      logger.error('Asset cache get error');
       return null;
     }
   }
@@ -132,7 +130,6 @@ export class MediaAssetCacheService implements IAssetCacheService {
     // Don't cache files larger than the limit
     if (data.length > this.maxCacheableSizeBytes) {
       logger.debug('Asset too large to cache', {
-        accessToken,
         size: data.length,
         maxSize: this.maxCacheableSizeBytes,
       });
@@ -151,14 +148,9 @@ export class MediaAssetCacheService implements IAssetCacheService {
 
       await this.client.setEx(key, ttlSeconds, entry);
 
-      logger.debug('Asset cached', {
-        accessToken,
-        size: data.length,
-        mimeType,
-        ttlSeconds,
-      });
-    } catch (error: any) {
-      logger.error('Asset cache set error', { accessToken, error: error.message });
+      logger.debug('Asset cached', { size: data.length, ttlSeconds });
+    } catch {
+      logger.error('Asset cache set error');
     }
   }
 
@@ -174,9 +166,9 @@ export class MediaAssetCacheService implements IAssetCacheService {
       const key = this.buildKey(accessToken);
       await this.client.del(key);
 
-      logger.debug('Asset cache invalidated', { accessToken });
-    } catch (error: any) {
-      logger.error('Asset cache invalidate error', { accessToken, error: error.message });
+      logger.debug('Asset cache invalidated');
+    } catch {
+      logger.error('Asset cache invalidate error');
     }
   }
 
