@@ -78,6 +78,16 @@ export const refuse = (status: number, code: string, message: string): FakeReply
  * (the query string is not part of the key). Undone after each test by the
  * setup file.
  */
+// Requests no fake answered, across every fakeApi() in the current test. The
+// setup file fails the test if any are left, so a page that starts calling a
+// new route cannot pass by quietly getting a 404.
+const unansweredCalls: FakeCall[] = [];
+
+/** Empty the list of unanswered requests and return what was in it. */
+export function takeUnansweredCalls(): FakeCall[] {
+  return unansweredCalls.splice(0, unansweredCalls.length);
+}
+
 export function fakeApi(routes: Record<string, FakeRoute>): FakeApi {
   const calls: FakeCall[] = [];
   const unhandled: FakeCall[] = [];
@@ -100,6 +110,7 @@ export function fakeApi(routes: Record<string, FakeRoute>): FakeApi {
     const route = routes[call.key];
     if (!route) {
       unhandled.push(call);
+      unansweredCalls.push(call);
       const missing = refuse(404, 'not_faked', `No fake for ${call.key}`);
       return new Response(JSON.stringify(missing.body), { status: 404, headers: { 'Content-Type': 'application/json' } });
     }

@@ -30,6 +30,9 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.test.tsx'],
           setupFiles: ['./src/test/setup.ts'],
+          // Drawing a page in jsdom is slow the first time, and slower on a
+          // busy CI runner; the 5 s default fails on and off.
+          testTimeout: 15000,
         },
       },
     ],

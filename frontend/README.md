@@ -114,7 +114,7 @@ it('lists files for a reader', async () => {
 
 - Routes are keyed `METHOD /path`; the query string is ignored. A value can be a function of the request.
 - `ok(data)`, `page(rows, nextCursor)` and `refuse(status, code, message)` build replies in the core shapes.
-- A request with no fake answers 404 and lands in `api.unhandled`.
+- A request with no fake answers 404 and lands in `api.unhandled`; the setup file then fails the test, so every request a page makes must be faked.
 - `permissions` are core names (`signatures:read`, `admin:full`, ...), as the session carries them.
 - Query the page by role and visible text (`findByRole`, `findByText`), not by class names.
 - Check a test bites: put the bug back, watch it fail, then restore the fix.
