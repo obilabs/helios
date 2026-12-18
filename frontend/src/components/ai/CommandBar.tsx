@@ -14,7 +14,7 @@ import {
   ArrowRight,
   Command
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { api, messageOf } from '../../config/api';
 import './CommandBar.css';
 
 interface QuickAction {
@@ -127,29 +127,19 @@ export function CommandBar({ isOpen, onClose, onNavigate, aiEnabled = false }: C
     setResponse(null);
 
     try {
-      const res = await authFetch('/api/v1/ai/chat', {
+      const reply = await api<{ sessionId: string; message: string }>('/api/v1/ai/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
+        json: {
           message: query,
           sessionId: sessionId,
           pageContext: window.location.pathname
-        })
+        }
       });
-
-      const data = await res.json();
-
-      if (data.success) {
-        setResponse(data.data.message);
-        setSessionId(data.data.sessionId);
-        saveRecentQuery(query);
-      } else {
-        setError(data.message || 'Failed to get response');
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect to AI assistant');
+      setResponse(reply.message);
+      setSessionId(reply.sessionId);
+      saveRecentQuery(query);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to connect to AI assistant'));
     } finally {
       setIsLoading(false);
     }

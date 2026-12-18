@@ -2,12 +2,26 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { sessionHolds } from '../utils/roles.js';
 import { checkTarget } from '../lib/account-guard.js';
-import { refuseTarget } from '../lib/refusals.js';
+import { refusePermission, refuseTarget } from '../lib/refusals.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { customFieldsService } from '../services/custom-fields.service.js';
 import { logger } from '../utils/logger.js';
+import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
+
+/**
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the field lists
+ * as `{ data, next_cursor }` (paged in the query, ties broken by id), and
+ * `{ error: { code, message, details? } }`. A user id in the path that is not
+ * a UUID is 400 `invalid_id`, after the permission check. A failure is logged
+ * with fixed text and the organization id only, and a server error sends
+ * fixed text.
+ */
+const noOrganization = (res: Response, message = 'Organization ID not found') =>
+  fail(res, 400, 'no_organization', message);
+const invalidId = (res: Response) => fail(res, 400, 'invalid_id', 'Invalid user ID');
 
 /**
  * @openapi
@@ -24,7 +38,7 @@ router.use(authenticateToken);
  * /api/v1/organization/custom-fields/definitions:
  *   get:
  *     summary: Get custom field definitions
- *     description: Get all custom field definitions for the organization.
+ *     description: Get all custom field definitions for the organization, as `{ data, next_cursor }` (`limit` 1 to 500, default 100, and `cursor`).
  *     tags: [Custom Fields]
  *     security:
  *       - SessionCookie: []
@@ -37,27 +51,18 @@ router.use(authenticateToken);
 router.get('/definitions', async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      noOrganization(res);
       return;
     }
 
-    const fields = await customFieldsService.getFieldDefinitions(organizationId);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: fields
-    });
-  } catch (error: any) {
-    logger.error('Failed to get custom field definitions', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get custom field definitions'
-    });
+    listReply(res, await customFieldsService.getFieldDefinitions(organizationId, { limit: q.limit + 1, offset: q.offset }), q);
+  } catch {
+    logger.error('Failed to get custom field definitions', orgOf(req));
+    serverError(res, 'Failed to get custom field definitions');
   }
 });
 
@@ -66,7 +71,7 @@ router.get('/definitions', async (req: Request, res: Response): Promise<void> =>
  * /api/v1/organization/custom-fields/definitions/category/{category}:
  *   get:
  *     summary: Get fields by category
- *     description: Get custom field definitions filtered by category.
+ *     description: Get custom field definitions filtered by category, as `{ data, next_cursor }`.
  *     tags: [Custom Fields]
  *     security:
  *       - SessionCookie: []
@@ -89,25 +94,17 @@ router.get('/definitions/category/:category', async (req: Request, res: Response
     const { category } = req.params;
 
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      noOrganization(res);
       return;
     }
 
-    const fields = await customFieldsService.getFieldsByCategory(organizationId, category);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: fields
-    });
-  } catch (error: any) {
-    logger.error('Failed to get fields by category', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get fields by category'
-    });
+    listReply(res, await customFieldsService.getFieldsByCategory(organizationId, category, { limit: q.limit + 1, offset: q.offset }), q);
+  } catch {
+    logger.error('Failed to get fields by category', orgOf(req));
+    serverError(res, 'Failed to get fields by category');
   }
 });
 
@@ -116,7 +113,7 @@ router.get('/definitions/category/:category', async (req: Request, res: Response
  * /api/v1/organization/custom-fields/signature-fields:
  *   get:
  *     summary: Get signature fields
- *     description: Get fields that can be used in email signatures.
+ *     description: Get fields that can be used in email signatures, as `{ data, next_cursor }`.
  *     tags: [Custom Fields]
  *     security:
  *       - SessionCookie: []
@@ -129,27 +126,18 @@ router.get('/definitions/category/:category', async (req: Request, res: Response
 router.get('/signature-fields', requirePermission('signatures:read'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      noOrganization(res);
       return;
     }
 
-    const fields = await customFieldsService.getSignatureFields(organizationId);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: fields
-    });
-  } catch (error: any) {
-    logger.error('Failed to get signature fields', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get signature fields'
-    });
+    listReply(res, await customFieldsService.getSignatureFields(organizationId, { limit: q.limit + 1, offset: q.offset }), q);
+  } catch {
+    logger.error('Failed to get signature fields', orgOf(req));
+    serverError(res, 'Failed to get signature fields');
   }
 });
 
@@ -158,7 +146,7 @@ router.get('/signature-fields', requirePermission('signatures:read'), async (req
  * /api/v1/organization/custom-fields/available-defaults:
  *   get:
  *     summary: Get available default fields
- *     description: Get available default fields that can be enabled.
+ *     description: Get available default fields that can be enabled, as `{ data, next_cursor }`.
  *     tags: [Custom Fields]
  *     security:
  *       - SessionCookie: []
@@ -170,18 +158,13 @@ router.get('/signature-fields', requirePermission('signatures:read'), async (req
  */
 router.get('/available-defaults', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
   try {
-    const fields = await customFieldsService.getAvailableDefaultFields();
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: fields
-    });
-  } catch (error: any) {
-    logger.error('Failed to get available default fields', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get available default fields'
-    });
+    listReply(res, await customFieldsService.getAvailableDefaultFields({ limit: q.limit + 1, offset: q.offset }), q);
+  } catch {
+    logger.error('Failed to get available default fields', orgOf(req));
+    serverError(res, 'Failed to get available default fields');
   }
 });
 
@@ -228,49 +211,32 @@ router.post('/definitions', requirePermission('settings:write'), async (req: Req
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization or user ID not found'
-      });
+      noOrganization(res, 'Organization or user ID not found');
       return;
     }
 
     // Field definitions are organization settings (settings:write).
     if (!sessionHolds(req.user, 'settings:write')) {
-      res.status(403).json({
-        success: false,
-        error: 'Only administrators can manage custom field definitions'
-      });
+      refusePermission(res, 'settings:write', 'Only administrators can manage custom field definitions');
       return;
     }
 
-    const fieldData = req.body;
+    const fieldData = req.body ?? {};
 
     if (!fieldData.fieldKey || !fieldData.fieldLabel) {
-      res.status(400).json({
-        success: false,
-        error: 'Field key and label are required'
+      fail(res, 400, 'validation_failed', 'Field key and label are required', {
+        fields: [
+          ...(fieldData.fieldKey ? [] : [{ field: 'fieldKey', message: 'Field key is required' }]),
+          ...(fieldData.fieldLabel ? [] : [{ field: 'fieldLabel', message: 'Field label is required' }]),
+        ],
       });
       return;
     }
 
-    const field = await customFieldsService.upsertFieldDefinition(
-      organizationId,
-      fieldData,
-      userId
-    );
-
-    res.json({
-      success: true,
-      data: field,
-      message: 'Custom field definition saved successfully'
-    });
-  } catch (error: any) {
-    logger.error('Failed to save custom field definition', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to save custom field definition'
-    });
+    ok(res, await customFieldsService.upsertFieldDefinition(organizationId, fieldData, userId));
+  } catch {
+    logger.error('Failed to save custom field definition', orgOf(req));
+    serverError(res, 'Failed to save custom field definition');
   }
 });
 
@@ -306,42 +272,27 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
     const { fieldKey } = req.params;
 
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found'
-      });
+      noOrganization(res);
       return;
     }
 
     // Only admins can delete field definitions
     if (!sessionHolds(req.user, 'settings:write')) {
-      res.status(403).json({
-        success: false,
-        error: 'Only administrators can delete custom field definitions'
-      });
+      refusePermission(res, 'settings:write', 'Only administrators can delete custom field definitions');
       return;
     }
 
     const deleted = await customFieldsService.deleteFieldDefinition(organizationId, fieldKey);
 
     if (!deleted) {
-      res.status(404).json({
-        success: false,
-        error: 'Custom field definition not found'
-      });
+      notFound(res, 'Custom field definition not found');
       return;
     }
 
-    res.json({
-      success: true,
-      message: 'Custom field definition deleted successfully'
-    });
-  } catch (error: any) {
-    logger.error('Failed to delete custom field definition', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to delete custom field definition'
-    });
+    ok(res, { deleted: true, fieldKey });
+  } catch {
+    logger.error('Failed to delete custom field definition', orgOf(req));
+    serverError(res, 'Failed to delete custom field definition');
   }
 });
 
@@ -377,25 +328,19 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
 
     // Your own fields, or anyone's with people:read.
     if (userId !== requestingUserId && !sessionHolds(req.user, 'people:read')) {
-      res.status(403).json({
-        success: false,
-        error: 'Insufficient permissions to view user custom fields'
-      });
+      refusePermission(res, 'people:read', 'Insufficient permissions to view user custom fields');
       return;
     }
 
-    const fieldValues = await customFieldsService.getUserFieldValues(userId);
+    if (!isUuid(userId)) {
+      invalidId(res);
+      return;
+    }
 
-    res.json({
-      success: true,
-      data: fieldValues
-    });
-  } catch (error: any) {
-    logger.error('Failed to get user custom field values', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get user custom field values'
-    });
+    ok(res, await customFieldsService.getUserFieldValues(userId));
+  } catch {
+    logger.error('Failed to get user custom field values', orgOf(req));
+    serverError(res, 'Failed to get user custom field values');
   }
 });
 
@@ -441,10 +386,11 @@ router.put('/user/:userId', async (req: Request, res: Response): Promise<void> =
     // rule (lib/account-guard.ts).
     if (userId !== requestingUserId) {
       if (!sessionHolds(req.user, 'people:write')) {
-        res.status(403).json({
-          success: false,
-          error: 'Insufficient permissions to update user custom fields'
-        });
+        refusePermission(res, 'people:write', 'Insufficient permissions to update user custom fields');
+        return;
+      }
+      if (!isUuid(userId)) {
+        invalidId(res);
         return;
       }
       const d = await checkTarget(requestingUserId!, userId);
@@ -456,16 +402,10 @@ router.put('/user/:userId', async (req: Request, res: Response): Promise<void> =
 
     await customFieldsService.updateUserFieldValues(userId, fieldValues);
 
-    res.json({
-      success: true,
-      message: 'Custom field values updated successfully'
-    });
-  } catch (error: any) {
-    logger.error('Failed to update user custom field values', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update custom field values'
-    });
+    ok(res, { updated: true, userId });
+  } catch {
+    logger.error('Failed to update user custom field values', orgOf(req));
+    serverError(res, 'Failed to update custom field values');
   }
 });
 
@@ -492,34 +432,22 @@ router.post('/initialize-defaults', requirePermission('settings:write'), async (
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization or user ID not found'
-      });
+      noOrganization(res, 'Organization or user ID not found');
       return;
     }
 
     // Field definitions are organization settings (settings:write).
     if (!sessionHolds(req.user, 'settings:write')) {
-      res.status(403).json({
-        success: false,
-        error: 'Only administrators can initialize default fields'
-      });
+      refusePermission(res, 'settings:write', 'Only administrators can initialize default fields');
       return;
     }
 
     await customFieldsService.initializeDefaultFields(organizationId, userId);
 
-    res.json({
-      success: true,
-      message: 'Default custom fields initialized successfully'
-    });
-  } catch (error: any) {
-    logger.error('Failed to initialize default fields', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to initialize default fields'
-    });
+    ok(res, { initialized: true });
+  } catch {
+    logger.error('Failed to initialize default fields', orgOf(req));
+    serverError(res, 'Failed to initialize default fields');
   }
 });
 

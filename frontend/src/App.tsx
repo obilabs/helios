@@ -4,7 +4,7 @@ import { PermissionsProvider } from './contexts/PermissionsContext';
 import { can, canUseAdminConsole } from './lib/permissions';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom'
 import { QueryProvider } from './providers/QueryProvider'
-import { authFetch, messageOf, PASSWORD_CHANGE_EVENT } from './config/api'
+import { api, ApiError, authFetch, messageOf, PASSWORD_CHANGE_EVENT } from './config/api'
 import { syncGoogleNow } from './lib/googleWorkspaceApi'
 import { searchPersonItems } from './lib/people'
 import { signOut, getSession } from './lib/auth-client'
@@ -81,7 +81,6 @@ import { FeatureNotEnabled } from './components/FeatureNotEnabled'
 import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
-import { errorText } from './lib/errorText';
 import { listGroupNames } from './lib/groupLists';
 
 // Loading fallback for lazy-loaded components
@@ -439,13 +438,12 @@ function AppContent() {
       return;
     }
     try {
-      const response = await authFetch('/api/v1/ai/status');
-      const data = await response.json();
-      if (data.success) {
-        setAiEnabled(data.data.available);
-      }
+      const status = await api<{ available: boolean }>('/api/v1/ai/status');
+      setAiEnabled(status.available === true);
     } catch {
-      // Ignore errors
+      // No assistant button when its status cannot be read (a reader without
+      // ai:write is refused here); nothing else on the page depends on it.
+      setAiEnabled(false);
     }
   };
 
@@ -554,32 +552,19 @@ function AppContent() {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
 
-      const response = await authFetch('/api/v1/dashboard/stats', {
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      // Organization stats are for the admin Home only; a regular user gets 403.
-      if (response.status === 403) {
-        setStats(null);
-        return;
-      }
-      if (!response.ok) {
-        console.error('Failed to fetch dashboard stats: HTTP', response.status);
-        setStatsError(`Failed to load stats (HTTP ${response.status})`);
-        return;
-      }
-
-      const data = await response.json();
-
-      if (data.success) {
-        setStats(data.data);
+      try {
+        setStats(await api('/api/v1/dashboard/stats', { signal: controller.signal }));
         setStatsError(null);
-      } else {
-        setStatsError(errorText(data.error, 'Failed to load dashboard stats'));
+      } finally {
+        clearTimeout(timeoutId);
       }
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
+      if (err instanceof ApiError && err.status === 403) {
+        // Organization stats are for the admin Home only; a regular user is refused.
+        setStats(null);
+      } else if (err instanceof ApiError) {
+        setStatsError(messageOf(err, 'Failed to load dashboard stats'));
+      } else if (err instanceof Error && err.name === 'AbortError') {
         console.error('Dashboard stats request timed out');
         setStatsError('Request timed out. Please refresh the page.');
       } else {
@@ -600,24 +585,16 @@ function AppContent() {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
 
-      const response = await authFetch('/api/v1/dashboard/widgets', {
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        console.error('Failed to load dashboard widgets: HTTP', response.status);
-        // Use defaults on HTTP error
-        const defaultWidgets = getEnabledWidgets();
-        setVisibleWidgets(defaultWidgets.map(w => w.id));
-        return;
+      let saved: Array<{ widgetId: WidgetId; position: number; isVisible?: boolean }>;
+      try {
+        saved = await api('/api/v1/dashboard/widgets', { signal: controller.signal });
+      } finally {
+        clearTimeout(timeoutId);
       }
 
-      const data = await response.json();
-
-      if (data.success && data.data && data.data.length > 0) {
+      if (Array.isArray(saved) && saved.length > 0) {
         // Map widget data to widget IDs, filtering visible ones
-        const widgetIds = data.data
+        const widgetIds = saved
           .filter((w: any) => w.isVisible !== false)
           .sort((a: any, b: any) => a.position - b.position)
           .map((w: any) => w.widgetId);
@@ -632,7 +609,7 @@ function AppContent() {
         console.error('Dashboard widgets request timed out');
         setWidgetsError('Request timed out. Using default widgets.');
       } else {
-        console.error('Failed to load dashboard widgets:', err);
+        setWidgetsError(`${messageOf(err, 'Could not load your dashboard layout.')} Using default widgets.`);
       }
       // On error, use defaults
       const defaultWidgets = getEnabledWidgets();
@@ -653,24 +630,10 @@ function AppContent() {
         config: {}
       }));
 
-      const response = await authFetch('/api/v1/dashboard/widgets', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ widgets: widgetData })
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setVisibleWidgets(widgets);
-      } else {
-        showError('Failed to save widget preferences');
-      }
+      await api('/api/v1/dashboard/widgets', { method: 'PUT', json: { widgets: widgetData } });
+      setVisibleWidgets(widgets);
     } catch (err) {
-      console.error('Failed to save widget preferences:', err);
-      showError('Failed to save widget preferences');
+      showError(`Failed to save widget preferences: ${messageOf(err, 'the server did not answer')}`);
     }
   };
 
@@ -1157,17 +1120,26 @@ function AppContent() {
               {/* License-limit banners (near / at / over available seats) */}
               <LicenseBanner google={stats?.google} microsoft={stats?.microsoft} />
 
+              {/* The saved layout could not be read: say so, and still draw the default widgets below. */}
+              {widgetsError && !widgetsLoading && (
+                <div role="alert" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', color: '#d97706', background: '#fef3c7', borderRadius: '8px' }}>
+                  <AlertCircle size={16} style={{ display: 'inline-block', marginRight: '0.5rem', verticalAlign: 'middle' }} />
+                  {widgetsError}
+                  <button
+                    onClick={() => loadUserPreferences()}
+                    style={{ marginLeft: '1rem', padding: '4px 12px', fontSize: '13px', background: 'white', border: '1px solid #d97706', borderRadius: '4px', cursor: 'pointer' }}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
               {/* Dashboard Widget Grid */}
               <div className="dashboard-widget-grid">
                 {widgetsLoading || statsLoading ? (
                   <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
                     <RefreshCw size={20} className="animate-spin" style={{ display: 'inline-block', marginRight: '0.5rem' }} />
                     Loading dashboard...
-                  </div>
-                ) : widgetsError ? (
-                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#ef4444' }}>
-                    <AlertCircle size={20} style={{ display: 'inline-block', marginRight: '0.5rem', verticalAlign: 'middle' }} />
-                    {widgetsError}
                   </div>
                 ) : statsError ? (
                   <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#d97706', background: '#fef3c7', borderRadius: '8px' }}>

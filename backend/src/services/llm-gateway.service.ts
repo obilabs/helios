@@ -210,7 +210,7 @@ class LLMGatewayService {
         aiRole: row.ai_role || 'viewer'
       };
     } catch (error) {
-      logger.error('Error getting AI config:', error);
+      logger.error('Error getting AI config');
       throw error;
     }
   }
@@ -297,7 +297,7 @@ class LLMGatewayService {
         ]
       );
     } catch (error) {
-      logger.error('Error saving AI config:', error);
+      logger.error('Error saving AI config');
       throw error;
     }
   }
@@ -475,7 +475,7 @@ class LLMGatewayService {
         ]
       );
     } catch (error) {
-      logger.error('Error logging AI usage:', error);
+      logger.error('Error logging AI usage');
       // Don't throw - logging failure shouldn't break the main request
     }
   }
@@ -580,7 +580,7 @@ class LLMGatewayService {
         const latencyMs = Date.now() - startTime;
         lastError = error;
 
-        logger.warn(`LLM endpoint ${endpoint.type} failed:`, error.message);
+        logger.warn('An LLM endpoint failed', { organizationId });
 
         // Log failed attempt
         await this.logUsage(
@@ -683,11 +683,8 @@ class LLMGatewayService {
         rawText = 'Unable to read response';
       }
 
-      logger.warn('Failed to parse LLM response as JSON', {
-        error: parseError.message,
-        rawText: rawText.substring(0, 500),
-        model
-      });
+      // Fixed text: never the model server's own words.
+      logger.warn('Failed to parse LLM response as JSON');
 
       // Check if it looks like the model tried to output tool calls as text
       if (rawText.includes('function') || rawText.includes('tool_call') ||
@@ -807,7 +804,7 @@ class LLMGatewayService {
         }))
       };
     } catch (error) {
-      logger.error('Error getting usage stats:', error);
+      logger.error('Error getting usage stats');
       throw error;
     }
   }
@@ -848,7 +845,7 @@ class LLMGatewayService {
         ]
       );
     } catch (error) {
-      logger.error('Error saving chat message:', error);
+      logger.error('Error saving chat message');
       // Don't throw - history save failure shouldn't break chat
     }
   }
@@ -893,7 +890,7 @@ class LLMGatewayService {
         name: row.tool_name || undefined
       }));
     } catch (error) {
-      logger.error('Error getting chat history:', error);
+      logger.error('Error getting chat history');
       return [];
     }
   }
@@ -985,7 +982,7 @@ class LLMGatewayService {
         estimatedToolSupport: this.estimateToolSupport(m.name)
       }));
     } catch (error: any) {
-      logger.error('Failed to list Ollama models', { endpoint: baseUrl, error: error.message });
+      logger.error('Failed to list Ollama models');
       throw new Error(`Failed to list models from ${baseUrl}: ${error.message}`);
     }
   }

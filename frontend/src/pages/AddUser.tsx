@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Upload, UserPlus, Users, FileSpreadsheet, Trash2, AlertCircle, CheckCircle, X, User, Mail, Key, Save, Loader, Plus } from 'lucide-react';
-import { authFetch, messageOf } from '../config/api';
+import { api, messageOf } from '../config/api';
 import { createPersonWithOutcome, isPartiallyApplied, loadPeople, loadPerson, updatePerson } from '../lib/people';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT, roleOptionsFor } from '../lib/userRoles';
 import './AddUser.css';
@@ -127,14 +127,9 @@ export function AddUser() {
 
     // Check integration status
     try {
-      const statsResponse = await authFetch('/api/v1/dashboard/stats');
-      if (statsResponse.ok) {
-        const data = await statsResponse.json();
-        if (data.success) {
-          setGoogleEnabled(data.data?.google?.connected || false);
-          setMicrosoftEnabled(data.data?.microsoft?.connected || false);
-        }
-      }
+      const stats = await api<{ google?: { connected?: boolean }; microsoft?: { connected?: boolean } }>('/api/v1/dashboard/stats');
+      setGoogleEnabled(stats?.google?.connected || false);
+      setMicrosoftEnabled(stats?.microsoft?.connected || false);
     } catch (error) {
       console.error('Error fetching integration status:', error);
     }

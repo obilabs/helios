@@ -182,7 +182,7 @@ class TrainingService {
   async listContent(
     organizationId: string,
     options: ListContentOptions = {}
-  ): Promise<{ content: TrainingContent[]; total: number }> {
+  ): Promise<TrainingContent[]> {
     const { content_type, category, is_active, is_mandatory, search, limit = 50, offset = 0 } = options;
 
     let whereClause = 'organization_id = $1';
@@ -219,22 +219,18 @@ class TrainingService {
       paramIndex++;
     }
 
-    const countResult = await db.query(
-      `SELECT COUNT(*) FROM training_content WHERE ${whereClause}`,
-      values
-    );
-    const total = parseInt(countResult.rows[0].count, 10);
-
+    // Newest first; content made at the same moment keeps one order (id)
+    // from page to page.
     values.push(limit, offset);
     const result = await db.query(
       `SELECT * FROM training_content
        WHERE ${whereClause}
-       ORDER BY created_at DESC
+       ORDER BY created_at DESC, id
        LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
       values
     );
 
-    return { content: result.rows, total };
+    return result.rows;
   }
 
   /**
@@ -356,13 +352,22 @@ class TrainingService {
   /**
    * Get quiz questions
    */
-  async getQuizQuestions(contentId: string): Promise<QuizQuestion[]> {
-    const result = await db.query(
-      `SELECT * FROM training_quiz_questions
-       WHERE content_id = $1
-       ORDER BY sequence_order ASC`,
-      [contentId]
-    );
+  async getQuizQuestions(contentId: string, page?: { limit: number; offset: number }): Promise<QuizQuestion[]> {
+    // In quiz order; questions with the same place keep one order (id).
+    const result = page
+      ? await db.query(
+        `SELECT * FROM training_quiz_questions
+         WHERE content_id = $1
+         ORDER BY sequence_order ASC, id
+         LIMIT $2 OFFSET $3`,
+        [contentId, page.limit, page.offset]
+      )
+      : await db.query(
+        `SELECT * FROM training_quiz_questions
+         WHERE content_id = $1
+         ORDER BY sequence_order ASC, id`,
+        [contentId]
+      );
     return result.rows;
   }
 
@@ -492,10 +497,11 @@ class TrainingService {
   async getUserAllProgress(
     organizationId: string,
     userId: string,
-    options: { status?: ProgressStatus; requestId?: string } = {}
+    options: { status?: ProgressStatus; requestId?: string } = {},
+    page: { limit: number; offset: number } = { limit: 100, offset: 0 }
   ): Promise<UserProgress[]> {
     let whereClause = 'p.organization_id = $1 AND p.user_id = $2';
-    const values: (string)[] = [organizationId, userId];
+    const values: (string | number)[] = [organizationId, userId];
     let paramIndex = 3;
 
     if (options.status) {
@@ -507,15 +513,21 @@ class TrainingService {
     if (options.requestId) {
       whereClause += ` AND p.request_id = $${paramIndex}`;
       values.push(options.requestId);
+      paramIndex++;
     }
 
+    // Soonest due first, then by title; ties keep one order (id) between pages.
+    // The description, link and "required" flag are what the person's own
+    // training screen shows on each card.
+    values.push(page.limit, page.offset);
     const result = await db.query(
-      `SELECT p.*, c.title, c.content_type, c.estimated_duration_minutes,
+      `SELECT p.*, c.title, c.description, c.url, c.is_mandatory, c.content_type, c.estimated_duration_minutes,
               c.requires_acknowledgment, c.requires_signature, c.passing_score
        FROM user_training_progress p
        JOIN training_content c ON p.content_id = c.id
        WHERE ${whereClause}
-       ORDER BY p.due_date ASC NULLS LAST, c.title ASC`,
+       ORDER BY p.due_date ASC NULLS LAST, c.title ASC, p.id
+       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
       values
     );
     return result.rows;
