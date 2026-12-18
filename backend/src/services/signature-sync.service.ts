@@ -537,17 +537,11 @@ class SignatureSyncService {
     options: {
       status?: SyncStatus;
       search?: string;
-      page?: number;
       limit?: number;
+      offset?: number;
     } = {}
-  ): Promise<{
-    users: any[];
-    total: number;
-    page: number;
-    limit: number;
-  }> {
-    const { status, search, page = 1, limit = 50 } = options;
-    const offset = (page - 1) * limit;
+  ): Promise<{ users: any[] }> {
+    const { status, search, limit = 50, offset = 0 } = options;
     const values: any[] = [organizationId];
     let paramIndex = 2;
 
@@ -583,16 +577,8 @@ class SignatureSyncService {
       paramIndex++;
     }
 
-    // Count total
-    const countQuery = query.replace(
-      /SELECT[\s\S]*?FROM/,
-      'SELECT COUNT(*)::integer AS count FROM'
-    );
-    const countResult = await db.query(countQuery, values);
-    const total = countResult.rows[0]?.count || 0;
-
-    // Add pagination
-    query += ` ORDER BY ou.last_name, ou.first_name LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    // The id breaks ties (two people with the same name), so pages neither overlap nor skip.
+    query += ` ORDER BY ou.last_name, ou.first_name, ou.id LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
     values.push(limit, offset);
 
     const result = await db.query(query, values);
@@ -627,9 +613,6 @@ class SignatureSyncService {
         lastSyncedAt: row.last_synced_at,
         lastSyncAttemptAt: row.last_sync_attempt_at,
       })),
-      total,
-      page,
-      limit,
     };
   }
 

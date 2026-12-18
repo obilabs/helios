@@ -24,11 +24,20 @@ import {
 } from 'lucide-react';
 import './Signatures.css';
 import { TemplateEditor, TemplatePreview, CampaignEditor, CampaignAnalytics, DeploymentStatus, AssignmentManager } from '../components/signatures';
-import { authFetch } from '../config/api';
+import { messageOf } from '../config/api';
+import {
+  campaignActionMessage,
+  deleteCampaign,
+  deleteSignatureTemplate,
+  deployPendingSignatures,
+  listCampaigns,
+  listSignatureTemplates,
+  runCampaignAction as sendCampaignAction,
+  saveSignatureTemplate,
+} from '../lib/signaturesApi';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
 import { usePermissions } from '../contexts/PermissionsContext';
-import { errorText } from '../lib/errorText';
 import { toCampaignView, campaignDates, campaignAudience, campaignActions, campaignStatusLabel, type CampaignView } from '../lib/campaignView';
 
 
@@ -115,16 +124,9 @@ const Signatures: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/v1/signatures/templates');
-      const data = await response.json();
-      if (data.success) {
-        setTemplates(data.data || []);
-      } else {
-        setError(errorText(data.error, 'Failed to fetch templates'));
-      }
+      setTemplates(await listSignatureTemplates<SignatureTemplate>());
     } catch (err) {
-      console.error('Error fetching templates:', err);
-      setError('Failed to connect to server');
+      setError(messageOf(err, 'Failed to fetch templates'));
     } finally {
       setLoading(false);
     }
@@ -134,16 +136,10 @@ const Signatures: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await authFetch('/api/v1/signatures/campaigns?include_details=true');
-      const data = await response.json();
-      if (data.success) {
-        setCampaigns((data.data || []).map(toCampaignView));
-      } else {
-        setError(errorText(data.error, 'Failed to fetch campaigns'));
-      }
+      const rows = await listCampaigns();
+      setCampaigns(rows.map(toCampaignView));
     } catch (err) {
-      console.error('Error fetching campaigns:', err);
-      setError('Failed to connect to server');
+      setError(messageOf(err, 'Failed to fetch campaigns'));
     } finally {
       setLoading(false);
     }
@@ -201,30 +197,11 @@ const Signatures: React.FC = () => {
     setError(null);
 
     try {
-      const url = selectedTemplate
-        ? `/api/v1/signatures/templates/${selectedTemplate.id}`
-        : '/api/v1/signatures/templates';
-      const method = selectedTemplate ? 'PUT' : 'POST';
-
-      const response = await authFetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        closeTemplateEditor();
-        fetchTemplates();
-      } else {
-        setError(errorText(data.error, 'Failed to save template'));
-      }
+      await saveSignatureTemplate({ ...formData }, selectedTemplate?.id);
+      closeTemplateEditor();
+      fetchTemplates();
     } catch (err) {
-      console.error('Error saving template:', err);
-      setError('Failed to save template');
+      setError(messageOf(err, 'Failed to save template'));
     } finally {
       setSaving(false);
     }
@@ -238,18 +215,10 @@ const Signatures: React.FC = () => {
     if (!templateToDelete) return;
 
     try {
-      const response = await authFetch(`/api/v1/signatures/templates/${templateToDelete}`, {
-        method: 'DELETE',
-      });
-      const data = await response.json();
-      if (data.success) {
-        fetchTemplates();
-      } else {
-        setError(errorText(data.error, 'Failed to delete template'));
-      }
+      await deleteSignatureTemplate(templateToDelete);
+      fetchTemplates();
     } catch (err) {
-      console.error('Error deleting template:', err);
-      setError('Failed to delete template');
+      setError(messageOf(err, 'Failed to delete template'));
     } finally {
       setTemplateToDelete(null);
     }
@@ -270,19 +239,10 @@ const Signatures: React.FC = () => {
 
   const handleSetDefault = async (templateId: string) => {
     try {
-      const response = await authFetch(`/api/v1/signatures/templates/${templateId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ is_default: true }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        fetchTemplates();
-      }
+      await saveSignatureTemplate({ is_default: true }, templateId);
+      fetchTemplates();
     } catch (err) {
-      console.error('Error setting default template:', err);
+      showError(messageOf(err, 'Could not make it the default template'));
     }
   };
 
@@ -292,17 +252,11 @@ const Signatures: React.FC = () => {
   const runCampaignAction = async (campaignId: string, action: 'launch' | 'pause' | 'resume' | 'cancel') => {
     const failed = `Could not ${action} the campaign`;
     try {
-      const response = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/${action}`, { method: 'POST' });
-      const data = await response.json();
-      if (data.success) {
-        showSuccess(typeof data.message === 'string' && data.message ? data.message : 'Campaign updated');
-        fetchCampaigns();
-      } else {
-        showError(errorText(data.error, failed));
-      }
+      const result = await sendCampaignAction(campaignId, action);
+      showSuccess(campaignActionMessage(action, result));
+      fetchCampaigns();
     } catch (err) {
-      console.error('Error updating campaign:', err);
-      showError(failed);
+      showError(messageOf(err, failed));
     }
   };
 
@@ -315,17 +269,11 @@ const Signatures: React.FC = () => {
       return;
     }
     try {
-      const response = await authFetch(`/api/v1/signatures/campaigns/${campaign.id}`, { method: 'DELETE' });
-      const data = await response.json();
-      if (data.success) {
-        showSuccess('Campaign deleted');
-        fetchCampaigns();
-      } else {
-        showError(errorText(data.error, 'Could not delete the campaign'));
-      }
+      await deleteCampaign(campaign.id);
+      showSuccess('Campaign deleted');
+      fetchCampaigns();
     } catch (err) {
-      console.error('Error deleting campaign:', err);
-      showError('Could not delete the campaign');
+      showError(messageOf(err, 'Could not delete the campaign'));
     }
   };
 
@@ -333,20 +281,11 @@ const Signatures: React.FC = () => {
     try {
       // The sync router has no POST '/'; the header button 404'd until
       // 2026-09-08. Same endpoint as the Overview "Deploy Pending" action.
-      const response = await authFetch('/api/v1/signatures/sync/deploy', {
-        method: 'POST',
-      });
-      const data = await response.json();
-      if (data.success) {
-        const r = data.data || {};
-        showSuccess(`Signature sync finished: ${r.successCount ?? 0} deployed, ${r.failureCount ?? 0} failed, ${r.skippedCount ?? 0} skipped`);
-        fetchTemplates();
-      } else {
-        showError(errorText(data.error, 'Sync not available'));
-      }
+      const r = await deployPendingSignatures();
+      showSuccess(`Signature sync finished: ${r.successCount ?? 0} deployed, ${r.failureCount ?? 0} failed, ${r.skippedCount ?? 0} skipped`);
+      fetchTemplates();
     } catch (err) {
-      console.error('Error initiating sync:', err);
-      showError('Failed to initiate sync');
+      showError(messageOf(err, 'Failed to initiate sync'));
     }
   };
 

@@ -1,18 +1,26 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
-import { requireAuth } from '../middleware/auth.js';
 import { signatureTemplateService } from '../services/signature-template.service.js';
 import { MERGE_FIELDS } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
-import { logSafe } from '../utils/log-safe.js';
+import { created, fail, listReply, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { invalid, orgOf } from '../lib/signature-replies.js';
 
+/**
+ * Signature templates, merge fields, the older template assignments and one
+ * person's deployed signature.
+ *
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`,
+ * `{ data, next_cursor }` for the lists, and
+ * `{ error: { code, message, details? } }`. Codes beyond the shared ones in
+ * lib/signature-replies.ts:
+ *
+ *   400 name_taken            another template has this name
+ *   400 template_in_use       the template is someone's signature now (`details.usage_count`)
+ *   400 template_in_campaign  an active or scheduled campaign uses it (`details.campaign_count`)
+ */
 const router = Router();
-
-// =====================================================
-// TEMPLATE TYPES
-// =====================================================
-
 
 // =====================================================
 // MERGE FIELDS
@@ -29,40 +37,16 @@ const router = Router();
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Merge fields grouped by category
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: object
- *                   additionalProperties:
- *                     type: array
- *                     items:
- *                       type: object
- *                       properties:
- *                         field:
- *                           type: string
- *                         label:
- *                           type: string
- *                         example:
- *                           type: string
+ *         description: "`{ data: { <category>: [{ key, label, example }] } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/merge-fields', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
-    const grouped = signatureTemplateService.getAvailableMergeFields();
-    return res.json({ success: true, data: grouped });
-  } catch (error: any) {
-    console.error('Error getting merge fields:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get merge fields',
-    });
+    return ok(res, signatureTemplateService.getAvailableMergeFields());
+  } catch {
+    logger.error('Failed to read merge fields', orgOf(req));
+    return serverError(res, 'Failed to get merge fields');
   }
 });
 
@@ -71,43 +55,26 @@ router.get('/merge-fields', requirePermission('signatures:read'), async (req: Re
  * /api/v1/signatures/merge-fields/list:
  *   get:
  *     summary: Get flat list of merge fields
- *     description: Returns all available merge fields as a flat list
+ *     description: Returns all available merge fields as one list.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Flat list of merge fields
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       field:
- *                         type: string
- *                       label:
- *                         type: string
- *                       category:
- *                         type: string
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/merge-fields/list', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
-    return res.json({ success: true, data: MERGE_FIELDS });
-  } catch (error: any) {
-    console.error('Error getting merge fields list:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get merge fields list',
-    });
+    const q = readListQuery(req, res);
+    if (!q) return;
+    return pageOf(res, MERGE_FIELDS, q);
+  } catch {
+    logger.error('Failed to read the merge field list', orgOf(req));
+    return serverError(res, 'Failed to get merge fields list');
   }
 });
 
@@ -131,32 +98,11 @@ router.get('/merge-fields/list', requirePermission('signatures:read'), async (re
  *             properties:
  *               html_content:
  *                 type: string
- *                 description: HTML content containing merge fields to validate
  *     responses:
  *       200:
- *         description: Validation results
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: object
- *                   properties:
- *                     mergeFields:
- *                       type: array
- *                       items:
- *                         type: string
- *                     invalidFields:
- *                       type: array
- *                       items:
- *                         type: string
- *                     isValid:
- *                       type: boolean
+ *         description: "`{ data: { mergeFields, invalidFields, isValid } }`"
  *       400:
- *         description: Missing html_content
+ *         description: "No html_content (`validation_failed`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -165,29 +111,16 @@ router.post('/templates/validate', requirePermission('signatures:write'), async 
     const { html_content } = req.body;
 
     if (!html_content) {
-      return res.status(400).json({
-        success: false,
-        error: 'html_content is required',
-      });
+      return invalid(res, 'html_content', 'html_content is required');
     }
 
     const mergeFields = signatureTemplateService.extractMergeFields(html_content);
     const invalidFields = signatureTemplateService.validateMergeFields(mergeFields);
 
-    return res.json({
-      success: true,
-      data: {
-        mergeFields,
-        invalidFields,
-        isValid: invalidFields.length === 0,
-      },
-    });
-  } catch (error: any) {
-    console.error('Error validating template:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to validate template',
-    });
+    return ok(res, { mergeFields, invalidFields, isValid: invalidFields.length === 0 });
+  } catch {
+    logger.error('Failed to validate a signature template', orgOf(req));
+    return serverError(res, 'Failed to validate template');
   }
 });
 
@@ -196,7 +129,7 @@ router.post('/templates/validate', requirePermission('signatures:write'), async 
  * /api/v1/signatures/templates/preview:
  *   post:
  *     summary: Preview rendered template
- *     description: Renders template HTML with user data or sample data for preview
+ *     description: Renders template HTML with a person's data, or sample data, for preview
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -211,26 +144,14 @@ router.post('/templates/validate', requirePermission('signatures:write'), async 
  *             properties:
  *               html_content:
  *                 type: string
- *                 description: HTML template content with merge fields
  *               user_id:
  *                 type: string
  *                 format: uuid
- *                 description: Optional user ID to use real user data for preview
  *     responses:
  *       200:
- *         description: Rendered HTML preview
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: string
- *                   description: HTML content with merge fields replaced
+ *         description: "`{ data: { html, plainText?, userData?, trackingEnabled, trackingInfo } }`"
  *       400:
- *         description: Missing html_content
+ *         description: "No html_content (`validation_failed`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -239,10 +160,7 @@ router.post('/templates/preview', requirePermission('signatures:read'), async (r
     const { html_content, user_id } = req.body;
 
     if (!html_content) {
-      return res.status(400).json({
-        success: false,
-        error: 'html_content is required',
-      });
+      return invalid(res, 'html_content', 'html_content is required');
     }
 
     const rendered = await signatureTemplateService.previewTemplate(html_content, user_id);
@@ -253,23 +171,17 @@ router.post('/templates/preview', requirePermission('signatures:read'), async (r
       trackingEnabled = await signatureTemplateService.isUserTrackingEnabled(user_id);
     }
 
-    return res.json({
-      success: true,
-      data: {
-        ...rendered,
-        trackingEnabled,
-        trackingInfo: trackingEnabled ? {
-          message: 'User tracking pixel will be included when signature is deployed',
-          note: 'The tracking pixel is invisible and does not affect signature appearance',
-        } : null,
-      },
+    return ok(res, {
+      ...rendered,
+      trackingEnabled,
+      trackingInfo: trackingEnabled ? {
+        message: 'User tracking pixel will be included when signature is deployed',
+        note: 'The tracking pixel is invisible and does not affect signature appearance',
+      } : null,
     });
-  } catch (error: any) {
-    logger.error('Error previewing template', { error: logSafe(error) });
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to preview template',
-    });
+  } catch {
+    logger.error('Failed to preview a signature template', orgOf(req));
+    return serverError(res, 'Failed to preview template');
   }
 });
 
@@ -282,7 +194,6 @@ router.post('/templates/preview', requirePermission('signatures:read'), async (r
  * /api/v1/signatures/templates:
  *   post:
  *     summary: Create signature template
- *     description: Creates a new email signature template. Requires admin permission.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -298,18 +209,14 @@ router.post('/templates/preview', requirePermission('signatures:read'), async (r
  *             properties:
  *               name:
  *                 type: string
- *                 description: Template name (must be unique)
  *               description:
  *                 type: string
  *               html_content:
  *                 type: string
- *                 description: HTML content of the signature template
  *               mobile_html_content:
  *                 type: string
- *                 description: Mobile-optimized HTML content
  *               plain_text_content:
  *                 type: string
- *                 description: Plain text fallback
  *               thumbnail_asset_id:
  *                 type: string
  *                 format: uuid
@@ -327,20 +234,9 @@ router.post('/templates/preview', requirePermission('signatures:read'), async (r
  *                 default: false
  *     responses:
  *       201:
- *         description: Template created
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
- *                 data:
- *                   $ref: '#/components/schemas/SignatureTemplate'
+ *         description: "`{ data: template }`"
  *       400:
- *         description: Missing required fields or duplicate name
+ *         description: "A required field is missing (`validation_failed`) or the name is taken (`name_taken`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
@@ -366,10 +262,7 @@ router.post('/templates', requirePermission('signatures:write'), async (req: Req
 
     // Validate required fields
     if (!name || !html_content) {
-      return res.status(400).json({
-        success: false,
-        error: 'Name and html_content are required',
-      });
+      return invalid(res, name ? 'html_content' : 'name', 'Name and html_content are required');
     }
 
     // Check if template name already exists
@@ -379,10 +272,7 @@ router.post('/templates', requirePermission('signatures:write'), async (req: Req
     );
 
     if (existingTemplate.rows.length > 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Template with this name already exists',
-      });
+      return fail(res, 400, 'name_taken', 'Template with this name already exists');
     }
 
     // If this is set as default, unset other defaults
@@ -431,17 +321,10 @@ router.post('/templates', requirePermission('signatures:write'), async (req: Req
       ]
     );
 
-    return res.status(201).json({
-      success: true,
-      message: 'Template created successfully',
-      data: result.rows[0],
-    });
-  } catch (error: any) {
-    console.error('Error creating template:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to create template',
-    });
+    return created(res, result.rows[0]);
+  } catch {
+    logger.error('Failed to create a signature template', orgOf(req));
+    return serverError(res, 'Failed to create template');
   }
 });
 
@@ -450,7 +333,7 @@ router.post('/templates', requirePermission('signatures:write'), async (req: Req
  * /api/v1/signatures/templates:
  *   get:
  *     summary: List signature templates
- *     description: Returns paginated list of signature templates for the organization
+ *     description: The organization's templates, default first, then newest. Archived (deleted) templates are left out unless `status` asks for them.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -459,59 +342,44 @@ router.post('/templates', requirePermission('signatures:write'), async (req: Req
  *         name: category
  *         schema:
  *           type: string
- *         description: Filter by category
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
  *       - in: query
  *         name: is_active
  *         schema:
  *           type: boolean
- *         description: Filter by active status
  *       - in: query
  *         name: search
  *         schema:
  *           type: string
  *         description: Search by name or description
  *       - in: query
- *         name: page
+ *         name: limit
  *         schema:
  *           type: integer
- *           default: 1
- *         description: Page number
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
  *       - in: query
- *         name: per_page
+ *         name: cursor
  *         schema:
- *           type: integer
- *           default: 50
- *         description: Items per page
+ *           type: string
  *     responses:
  *       200:
- *         description: Paginated list of templates
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/SignatureTemplate'
- *                 pagination:
- *                   $ref: '#/components/schemas/Pagination'
+ *         description: "`{ data: [...], next_cursor }`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.get('/templates', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const {
-      category,
-      is_active,
-      status,
-      search,
-      page = '1',
-      per_page = '50',
-    } = req.query;
+    const { category, is_active, status, search } = req.query;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     let query = `
       SELECT
@@ -559,37 +427,14 @@ router.get('/templates', requirePermission('signatures:read'), async (req: Reque
       paramIndex++;
     }
 
-    // Count total
-    const countResult = await db.query(
-      `SELECT COUNT(*) FROM (${query}) as count_query`,
-      params
-    );
-    const total = parseInt(countResult.rows[0].count);
-
-    // Add pagination and sorting
-    const limit = parseInt(per_page as string);
-    const offset = (parseInt(page as string) - 1) * limit;
-    query += ` ORDER BY st.is_default DESC, st.created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-    params.push(limit, offset);
+    query += ` ORDER BY st.is_default DESC, st.created_at DESC, st.id LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    params.push(q.limit + 1, q.offset);
 
     const result = await db.query(query, params);
-
-    return res.json({
-      success: true,
-      data: result.rows,
-      pagination: {
-        page: parseInt(page as string),
-        per_page: limit,
-        total,
-        total_pages: Math.ceil(total / limit),
-      },
-    });
-  } catch (error: any) {
-    console.error('Error listing templates:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to list templates',
-    });
+    return listReply(res, result.rows, q);
+  } catch {
+    logger.error('Failed to list signature templates', orgOf(req));
+    return serverError(res, 'Failed to list templates');
   }
 });
 
@@ -598,7 +443,6 @@ router.get('/templates', requirePermission('signatures:read'), async (req: Reque
  * /api/v1/signatures/templates/{templateId}:
  *   get:
  *     summary: Get template details
- *     description: Returns detailed information about a specific signature template
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -609,23 +453,13 @@ router.get('/templates', requirePermission('signatures:read'), async (req: Reque
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Template ID
  *     responses:
  *       200:
- *         description: Template details
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   $ref: '#/components/schemas/SignatureTemplate'
+ *         description: "`{ data: template }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       404:
- *         description: Template not found
+ *         description: "Template not found (`not_found`)"
  */
 router.get('/templates/:templateId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -648,22 +482,13 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Template not found',
-      });
+      return notFound(res, 'Template not found');
     }
 
-    return res.json({
-      success: true,
-      data: result.rows[0],
-    });
-  } catch (error: any) {
-    console.error('Error getting template:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get template',
-    });
+    return ok(res, result.rows[0]);
+  } catch {
+    logger.error('Failed to read a signature template', orgOf(req));
+    return serverError(res, 'Failed to get template');
   }
 });
 
@@ -672,7 +497,6 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
  * /api/v1/signatures/templates/{templateId}:
  *   put:
  *     summary: Update signature template
- *     description: Updates an existing signature template. Requires admin permission.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -683,7 +507,6 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Template ID
  *     requestBody:
  *       required: true
  *       content:
@@ -716,26 +539,15 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
  *                 type: boolean
  *     responses:
  *       200:
- *         description: Template updated
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
- *                 data:
- *                   $ref: '#/components/schemas/SignatureTemplate'
+ *         description: "`{ data: template }`"
  *       400:
- *         description: No fields to update or duplicate name
+ *         description: "Nothing to change (`validation_failed`) or the name is taken (`name_taken`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  *       404:
- *         description: Template not found
+ *         description: "Template not found (`not_found`)"
  */
 router.put('/templates/:templateId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -762,10 +574,7 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
     );
 
     if (templateCheck.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Template not found',
-      });
+      return notFound(res, 'Template not found');
     }
 
     // If name is being changed, check for duplicates
@@ -776,10 +585,7 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
       );
 
       if (duplicateCheck.rows.length > 0) {
-        return res.status(400).json({
-          success: false,
-          error: 'Template with this name already exists',
-        });
+        return fail(res, 400, 'name_taken', 'Template with this name already exists');
       }
     }
 
@@ -841,10 +647,7 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
     }
 
     if (updates.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'No fields to update',
-      });
+      return invalid(res, 'body', 'No fields to update');
     }
 
     updates.push(`updated_at = CURRENT_TIMESTAMP`);
@@ -860,17 +663,10 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
       values
     );
 
-    return res.json({
-      success: true,
-      message: 'Template updated successfully',
-      data: result.rows[0],
-    });
-  } catch (error: any) {
-    console.error('Error updating template:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to update template',
-    });
+    return ok(res, result.rows[0]);
+  } catch {
+    logger.error('Failed to update a signature template', orgOf(req));
+    return serverError(res, 'Failed to update template');
   }
 });
 
@@ -880,9 +676,8 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
  *   delete:
  *     summary: Delete signature template
  *     description: |
- *       Soft-deletes a signature template by setting is_active to false.
- *       Cannot delete templates that are currently assigned to users or used in active campaigns.
- *       Requires admin permission.
+ *       Archives a signature template: kept for history, gone from the list.
+ *       Refused while the template is someone's signature or an active or scheduled campaign uses it.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -893,27 +688,17 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Template ID
  *     responses:
  *       200:
- *         description: Template deleted
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
+ *         description: "`{ data: { deleted: true, id } }`"
  *       400:
- *         description: Template is in use and cannot be deleted
+ *         description: "In use (`template_in_use`, `details.usage_count`; or `template_in_campaign`, `details.campaign_count`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  *       404:
- *         description: Template not found
+ *         description: "Template not found (`not_found`)"
  */
 router.delete('/templates/:templateId', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
@@ -927,10 +712,7 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
     );
 
     if (templateCheck.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Template not found',
-      });
+      return notFound(res, 'Template not found');
     }
 
     // Is it in anyone's mailbox? The sync records what it deployed in
@@ -943,11 +725,11 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
 
     const inUse = parseInt(usageCheck.rows[0].count);
     if (inUse > 0) {
-      return res.status(400).json({
-        success: false,
-        error: `This template is the signature of ${inUse} ${inUse === 1 ? 'person' : 'people'} right now. Remove its assignments, run a sync so their signatures are cleared, then delete it.`,
-        usage_count: usageCheck.rows[0].count,
-      });
+      return fail(
+        res, 400, 'template_in_use',
+        `This template is the signature of ${inUse} ${inUse === 1 ? 'person' : 'people'} right now. Remove its assignments, run a sync so their signatures are cleared, then delete it.`,
+        { usage_count: inUse },
+      );
     }
 
     // Check if template is in active campaigns
@@ -957,12 +739,9 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
       [templateId]
     );
 
-    if (parseInt(campaignCheck.rows[0].count) > 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot delete template - it is used in active campaigns',
-        campaign_count: campaignCheck.rows[0].count,
-      });
+    const inCampaigns = parseInt(campaignCheck.rows[0].count);
+    if (inCampaigns > 0) {
+      return fail(res, 400, 'template_in_campaign', 'Cannot delete template - it is used in active campaigns', { campaign_count: inCampaigns });
     }
 
     // Archive it: kept for history (campaigns and tracking refer to it) but
@@ -973,21 +752,15 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
       [templateId]
     );
 
-    return res.json({
-      success: true,
-      message: 'Template deleted successfully',
-    });
-  } catch (error: any) {
-    console.error('Error deleting template:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to delete template',
-    });
+    return ok(res, { deleted: true, id: templateId });
+  } catch {
+    logger.error('Failed to delete a signature template', orgOf(req));
+    return serverError(res, 'Failed to delete template');
   }
 });
 
 // =====================================================
-// SIGNATURE ASSIGNMENTS
+// TEMPLATE ASSIGNMENTS (the first assignment rules; the screens use /signatures/v2/assignments)
 // =====================================================
 
 /**
@@ -996,10 +769,8 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
  *   post:
  *     summary: Create signature assignment
  *     description: |
- *       Creates a rule to assign a signature template to users.
- *       Templates can be assigned to individual users, departments, groups, OUs, or the entire organization.
- *       Priority determines which assignment wins when multiple apply (lower = higher priority).
- *       Requires admin permission.
+ *       Creates a rule to assign a signature template to users (the first assignment rules; the
+ *       screens use /signatures/v2/assignments). Lower priority wins.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -1024,20 +795,15 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
  *               target_user_id:
  *                 type: string
  *                 format: uuid
- *                 description: Required when target_type is 'user'
  *               target_department_id:
  *                 type: string
  *                 format: uuid
- *                 description: Required when target_type is 'department'
  *               target_group_email:
  *                 type: string
- *                 description: Required when target_type is 'google_group' or 'microsoft_group'
  *               target_org_unit_path:
  *                 type: string
- *                 description: Required when target_type is 'org_unit'
  *               priority:
  *                 type: integer
- *                 description: Assignment priority (lower wins). Auto-calculated if not provided.
  *               is_active:
  *                 type: boolean
  *                 default: true
@@ -1049,26 +815,15 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
  *                 format: date-time
  *     responses:
  *       201:
- *         description: Assignment created
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
- *                 data:
- *                   $ref: '#/components/schemas/SignatureAssignment'
+ *         description: "`{ data: assignment }`"
  *       400:
- *         description: Invalid target_type or missing required fields
+ *         description: "A required field is missing or target_type is not allowed (`validation_failed`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  *       404:
- *         description: Template not found
+ *         description: "Template not found (`not_found`)"
  */
 router.post('/assignments', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -1091,10 +846,7 @@ router.post('/assignments', requirePermission('signatures:write'), async (req: R
 
     // Validate required fields
     if (!template_id || !target_type) {
-      return res.status(400).json({
-        success: false,
-        error: 'template_id and target_type are required',
-      });
+      return invalid(res, template_id ? 'target_type' : 'template_id', 'template_id and target_type are required');
     }
 
     // Verify template exists
@@ -1104,19 +856,13 @@ router.post('/assignments', requirePermission('signatures:write'), async (req: R
     );
 
     if (templateCheck.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Template not found',
-      });
+      return notFound(res, 'Template not found');
     }
 
     // Validate target_type
     const validTypes = ['organization', 'user', 'department', 'google_group', 'org_unit', 'microsoft_group'];
     if (!validTypes.includes(target_type)) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid target_type. Must be one of: ${validTypes.join(', ')}`,
-      });
+      return invalid(res, 'target_type', `Invalid target_type. Must be one of: ${validTypes.join(', ')}`);
     }
 
     // Auto-calculate priority if not provided
@@ -1168,17 +914,10 @@ router.post('/assignments', requirePermission('signatures:write'), async (req: R
       ]
     );
 
-    return res.status(201).json({
-      success: true,
-      message: 'Assignment created successfully',
-      data: result.rows[0],
-    });
-  } catch (error: any) {
-    console.error('Error creating assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to create assignment',
-    });
+    return created(res, result.rows[0]);
+  } catch {
+    logger.error('Failed to create a template assignment', orgOf(req));
+    return serverError(res, 'Failed to create assignment');
   }
 });
 
@@ -1187,7 +926,7 @@ router.post('/assignments', requirePermission('signatures:write'), async (req: R
  * /api/v1/signatures/assignments:
  *   get:
  *     summary: List signature assignments
- *     description: Returns list of signature template assignment rules
+ *     description: The first assignment rules, by priority then newest.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -1197,27 +936,27 @@ router.post('/assignments', requirePermission('signatures:write'), async (req: R
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Filter by template ID
  *       - in: query
  *         name: target_type
  *         schema:
  *           type: string
  *           enum: [organization, user, department, google_group, org_unit, microsoft_group]
- *         description: Filter by target type
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
- *         description: List of assignments
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/SignatureAssignment'
+ *         description: "`{ data: [...], next_cursor }`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -1225,6 +964,8 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
   try {
     const organizationId = req.user?.organizationId;
     const { template_id, target_type } = req.query;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     let query = `
       SELECT
@@ -1259,20 +1000,14 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
       paramIndex++;
     }
 
-    query += ` ORDER BY ta.priority ASC, ta.created_at DESC`;
+    query += ` ORDER BY ta.priority ASC, ta.created_at DESC, ta.id LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    params.push(q.limit + 1, q.offset);
 
     const result = await db.query(query, params);
-
-    return res.json({
-      success: true,
-      data: result.rows,
-    });
-  } catch (error: any) {
-    console.error('Error listing assignments:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to list assignments',
-    });
+    return listReply(res, result.rows, q);
+  } catch {
+    logger.error('Failed to list template assignments', orgOf(req));
+    return serverError(res, 'Failed to list assignments');
   }
 });
 
@@ -1281,7 +1016,6 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
  * /api/v1/signatures/assignments/{assignmentId}:
  *   delete:
  *     summary: Delete signature assignment
- *     description: Permanently deletes a signature assignment rule. Requires admin permission.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -1292,25 +1026,15 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Assignment ID
  *     responses:
  *       200:
- *         description: Assignment deleted
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 message:
- *                   type: string
+ *         description: "`{ data: { deleted: true, id } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  *       404:
- *         description: Assignment not found
+ *         description: "Assignment not found (`not_found`)"
  */
 router.delete('/assignments/:assignmentId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -1323,33 +1047,15 @@ router.delete('/assignments/:assignmentId', requirePermission('signatures:write'
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found',
-      });
+      return notFound(res, 'Assignment not found');
     }
 
-    return res.json({
-      success: true,
-      message: 'Assignment deleted successfully',
-    });
-  } catch (error: any) {
-    console.error('Error deleting assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to delete assignment',
-    });
+    return ok(res, { deleted: true, id: assignmentId });
+  } catch {
+    logger.error('Failed to delete a template assignment', orgOf(req));
+    return serverError(res, 'Failed to delete assignment');
   }
 });
-
-// =====================================================
-// TEMPLATE CAMPAIGNS
-// =====================================================
-
-
-
-
-
 
 // =====================================================
 // USER SIGNATURES
@@ -1359,8 +1065,8 @@ router.delete('/assignments/:assignmentId', requirePermission('signatures:write'
  * @openapi
  * /api/v1/signatures/users/{userId}:
  *   get:
- *     summary: Get user signature settings
- *     description: Returns the current signature settings and applied template for a specific user
+ *     summary: Get a person's deployed signature
+ *     description: What the last signature sync deployed for this person, with the template.
  *     tags: [Signatures]
  *     security:
  *       - SessionCookie: []
@@ -1371,38 +1077,13 @@ router.delete('/assignments/:assignmentId', requirePermission('signatures:write'
  *         schema:
  *           type: string
  *           format: uuid
- *         description: User ID
  *     responses:
  *       200:
- *         description: User signature settings
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: object
- *                   properties:
- *                     user_id:
- *                       type: string
- *                       format: uuid
- *                     current_template_id:
- *                       type: string
- *                       format: uuid
- *                     template_name:
- *                       type: string
- *                     template_html:
- *                       type: string
- *                     user_email:
- *                       type: string
- *                     user_name:
- *                       type: string
+ *         description: "`{ data: { user_id, current_template_id, template_name, template_html, user_email, user_name, sync_status, last_synced_at, ... } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       404:
- *         description: User signature not found
+ *         description: "Nothing deployed for this person yet (`not_found`)"
  */
 router.get('/users/:userId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -1427,22 +1108,13 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'User signature not found',
-      });
+      return notFound(res, 'User signature not found');
     }
 
-    return res.json({
-      success: true,
-      data: result.rows[0],
-    });
-  } catch (error: any) {
-    console.error('Error getting user signature:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get user signature',
-    });
+    return ok(res, result.rows[0]);
+  } catch {
+    logger.error('Failed to read a person\'s signature', orgOf(req));
+    return serverError(res, 'Failed to get user signature');
   }
 });
 

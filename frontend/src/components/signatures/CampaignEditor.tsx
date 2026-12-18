@@ -33,7 +33,15 @@ import {
   Search,
   Info
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { authFetch, messageOf } from '../../config/api';
+import {
+  addCampaignAssignment,
+  listAssignmentTargets,
+  listCampaignAssignments,
+  listSignatureTemplates,
+  runCampaignAction,
+  saveCampaign,
+} from '../../lib/signaturesApi';
 import './CampaignEditor.css';
 import { ASSET_UPLOAD_PATH } from '../../config/apiPaths';
 import { errorText } from '../../lib/errorText';
@@ -209,13 +217,9 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
   const fetchTemplates = async () => {
     setLoadingTemplates(true);
     try {
-      const response = await authFetch('/api/v1/signatures/templates?status=active');
-      const data = await response.json();
-      if (data.success) {
-        setTemplates(data.data || []);
-      }
+      setTemplates(await listSignatureTemplates<SignatureTemplate>({ status: 'active' }));
     } catch (err) {
-      console.error('Error fetching templates:', err);
+      setError(messageOf(err, 'Failed to load the templates'));
     } finally {
       setLoadingTemplates(false);
     }
@@ -223,13 +227,9 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
   const fetchCampaignAssignments = async (campaignId: string) => {
     try {
-      const response = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/assignments`);
-      const data = await response.json();
-      if (data.success) {
-        setAssignments(data.data || []);
-      }
+      setAssignments(await listCampaignAssignments<CampaignAssignment>(campaignId));
     } catch (err) {
-      console.error('Error fetching campaign assignments:', err);
+      setError(messageOf(err, 'Failed to load the campaign\'s assignments'));
     }
   };
 
@@ -241,13 +241,9 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
     setLoadingTargets(true);
     try {
-      const response = await authFetch(`/api/v1/signatures/v2/assignments/targets/${type}`);
-      const data = await response.json();
-      if (data.success) {
-        setAvailableTargets(data.data || []);
-      }
+      setAvailableTargets(await listAssignmentTargets<AssignmentTarget>(type));
     } catch (err) {
-      console.error('Error fetching targets:', err);
+      setError(messageOf(err, 'Failed to load the targets'));
     } finally {
       setLoadingTargets(false);
     }
@@ -381,48 +377,18 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     setError(null);
 
     try {
-      const url = isEditing
-        ? `/api/v1/signatures/campaigns/${campaign.id}`
-        : '/api/v1/signatures/campaigns';
-      const method = isEditing ? 'PUT' : 'POST';
+      const saved = await saveCampaign({ ...formData, status: 'draft' }, isEditing ? campaign.id : null);
 
-      const response = await authFetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...formData,
-          status: 'draft',
-        }),
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        const campaignId = data.data.id;
-
-        // Save assignments
-        if (assignments.length > 0) {
-          for (const assignment of assignments) {
-            if (!assignment.id) {
-              await authFetch(`/api/v1/signatures/campaigns/${campaignId}/assignments`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(assignment),
-              });
-            }
-          }
+      // Save assignments
+      for (const assignment of assignments) {
+        if (!assignment.id) {
+          await addCampaignAssignment(saved.id, assignment);
         }
-
-        onSave();
-      } else {
-        setError(errorText(data.error, 'Failed to save campaign'));
       }
+
+      onSave();
     } catch (err) {
-      console.error('Error saving campaign:', err);
-      setError('Failed to save campaign');
+      setError(messageOf(err, 'Failed to save campaign'));
     } finally {
       setSaving(false);
     }
@@ -442,54 +408,20 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
 
     try {
       // First save the campaign
-      const url = isEditing
-        ? `/api/v1/signatures/campaigns/${campaign.id}`
-        : '/api/v1/signatures/campaigns';
-      const method = isEditing ? 'PUT' : 'POST';
-
-      const response = await authFetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-      if (!data.success) {
-        setError(errorText(data.error, 'Failed to save campaign'));
-        return;
-      }
-
-      const campaignId = data.data.id;
+      const saved = await saveCampaign({ ...formData }, isEditing ? campaign.id : null);
 
       // Save assignments
       for (const assignment of assignments) {
         if (!assignment.id) {
-          await authFetch(`/api/v1/signatures/campaigns/${campaignId}/assignments`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(assignment),
-          });
+          await addCampaignAssignment(saved.id, assignment);
         }
       }
 
       // Launch the campaign
-      const launchResponse = await authFetch(`/api/v1/signatures/campaigns/${campaignId}/launch`, {
-        method: 'POST',
-      });
-
-      const launchData = await launchResponse.json();
-      if (launchData.success) {
-        onSave();
-      } else {
-        setError(errorText(launchData.error, 'Failed to launch campaign'));
-      }
+      await runCampaignAction(saved.id, 'launch');
+      onSave();
     } catch (err) {
-      console.error('Error launching campaign:', err);
-      setError('Failed to launch campaign');
+      setError(messageOf(err, 'Failed to launch campaign'));
     } finally {
       setSaving(false);
     }
