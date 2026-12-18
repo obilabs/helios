@@ -6,12 +6,13 @@
  * while the `directory.group_scenarios` preview flag is off.
  *
  * Creating a group from a scenario answers 201 only when Google's read-back
- * matched. A 207 carries the created group plus the failed steps and mismatches;
- * `createGroupFromScenario` returns it as a result (not an exception) so the UI
- * must show it, and throws only when nothing was created.
+ * matched. A 207 carries the created group plus the failed steps and mismatches
+ * (`outcome` "partial" or "mismatch"); `createGroupFromScenario` returns it as a
+ * result (not an exception) so the UI must show it, and throws only when
+ * nothing was created. The routes answer core's reply shapes (`api()`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { authFetch } from '../../config/api';
+import { ApiError, api, apiAll, messageOf } from '../../config/api';
 import { useFeatureFlags } from '../../contexts/FeatureFlagsContext';
 
 export const GROUP_SCENARIOS_FLAG = 'directory.group_scenarios';
@@ -89,49 +90,52 @@ export interface CreateFromScenarioInput {
 }
 
 const KEY = 'group-scenarios';
+const PATH = '/api/v1/group-scenarios';
 
-async function readError(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => ({}));
-  const err = body?.error;
-  const message = typeof err === 'string' ? err : err?.message;
-  const details: string[] = Array.isArray(err?.details) ? err.details.map((d: { message: string }) => d.message) : [];
-  return new Error([message || fallback, ...details].join(' '));
+/**
+ * A refusal as one Error whose message also lists each field's problem
+ * (`details.fields`, core's validation shape), so the panel can show it as is.
+ */
+export function scenarioError(error: unknown, fallback: string): Error {
+  const message = messageOf(error, fallback);
+  const fields = error instanceof ApiError ? (error.details as { fields?: unknown } | undefined)?.fields : undefined;
+  const problems = Array.isArray(fields)
+    ? fields.map((f) => (f as { message?: unknown })?.message).filter((m): m is string => typeof m === 'string' && m !== '')
+    : [];
+  return new Error([message, ...problems].join(' '));
 }
 
-export async function fetchGroupScenarios(): Promise<GroupScenario[]> {
-  const response = await authFetch('/api/v1/group-scenarios');
-  if (!response.ok) throw await readError(response, 'Failed to load group scenarios');
-  return (await response.json()).data as GroupScenario[];
-}
-
-export async function fetchGroupScenarioStatus(): Promise<ScenarioStatus> {
-  const response = await authFetch('/api/v1/group-scenarios/status');
-  if (!response.ok) throw await readError(response, 'Failed to check the Groups Settings scope');
-  return (await response.json()).data as ScenarioStatus;
-}
-
-export async function createGroupFromScenario(input: CreateFromScenarioInput): Promise<CreateFromScenarioResult> {
-  const { scenarioKey, ...body } = input;
-  const response = await authFetch(`/api/v1/group-scenarios/${encodeURIComponent(scenarioKey)}/groups`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  // 201 verified, 207 created but not as asked: both carry a result to show.
-  if (response.status === 201 || response.status === 207) {
-    return (await response.json()).data as CreateFromScenarioResult;
+async function call<T>(run: () => Promise<T>, fallback: string): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw scenarioError(error, fallback);
   }
-  throw await readError(response, 'Failed to create the group from the scenario');
 }
 
-export async function setScenarioDisabled(key: string, disabled: boolean): Promise<GroupScenario> {
-  const response = await authFetch(`/api/v1/group-scenarios/${encodeURIComponent(key)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ disabled }),
-  });
-  if (!response.ok) throw await readError(response, 'Failed to update the scenario');
-  return (await response.json()).data as GroupScenario;
+/** Every scenario (built-in, then custom), read to the end. */
+export function fetchGroupScenarios(): Promise<GroupScenario[]> {
+  return call(() => apiAll<GroupScenario>(`${PATH}?limit=500`), 'Failed to load group scenarios');
+}
+
+export function fetchGroupScenarioStatus(): Promise<ScenarioStatus> {
+  return call(() => api<ScenarioStatus>(`${PATH}/status`), 'Failed to check the Groups Settings scope');
+}
+
+/** 201 verified, 207 created but not as asked: both answer the result, whose `outcome` says which. */
+export function createGroupFromScenario(input: CreateFromScenarioInput): Promise<CreateFromScenarioResult> {
+  const { scenarioKey, ...body } = input;
+  return call(
+    () => api<CreateFromScenarioResult>(`${PATH}/${encodeURIComponent(scenarioKey)}/groups`, { method: 'POST', json: body }),
+    'Failed to create the group from the scenario',
+  );
+}
+
+export function setScenarioDisabled(key: string, disabled: boolean): Promise<GroupScenario> {
+  return call(
+    () => api<GroupScenario>(`${PATH}/${encodeURIComponent(key)}`, { method: 'PATCH', json: { disabled } }),
+    'Failed to update the scenario',
+  );
 }
 
 export function useGroupScenarios() {

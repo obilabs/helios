@@ -179,6 +179,55 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     carries the asset headers.
   - In the campaign editor, pressing Save or Launch again after a failed step
     updates the campaign already created instead of creating a second one.
+- **Automation, bulk operations, group scenarios and data quality answer the core reply shapes**:
+  `/api/v1/automation/*`, `/api/v1/bulk/*`, `/api/v1/group-scenarios/*` and
+  `/api/v1/organization/data-quality/*`. Statuses and who is refused do not
+  change, except that an id that is not a UUID is now 400 `invalid_id` (it
+  was 500) on `/automation/conditions/{id}` (and its `/usage`),
+  `/automation/rules/{id}` (and its `/test`), `/automation/user-facts/{userId}`,
+  `/bulk/status/{id}` and `/bulk/templates/{id}`, and list paging (below).
+  - One item or a write answers `{ "data": ... }`; `success` and the
+    top-level `message` are gone. A single condition, rule, validation result
+    or set of facts is `data` itself (it was wrapped, as in
+    `data.condition`); creating or updating a condition or rule answers
+    `{ "data": { "condition" | "rule", "validation" } }`. Deleting a
+    condition, rule or bulk template answers `{ "data": { "deleted": true,
+    "id" } }`; deleting a group scenario still answers 204.
+  - A refusal is `{ "error": { "code", "message", "details"? } }`:
+    `validation_failed` (the field in `details.fields`, never the value),
+    `invalid_id`, `not_found`, `already_exists` (a condition or rule name in
+    use), `in_use` (a condition a rule still uses), `csv_invalid` (a file that
+    could not be read as CSV, its problems in `details.errors`),
+    `not_implemented` (resolving a cost centre orphan) and `internal_error`.
+    Group scenario codes are now lower case: `VALIDATION_ERROR` is
+    `validation_failed` (the problems in `details.fields`), and the others
+    keep their words (`SETTINGS_SCOPE_NOT_AUTHORISED` is
+    `settings_scope_not_authorised`). The scenarios flag being off answers
+    404 `not_found`.
+  - `POST /bulk/upload` answers `{ "data": { "valid", "rows", "errors",
+    "meta", "headers" } }` (was `success`, `data`, `errors`, `meta`), still
+    200 whether or not every row passed. The `/bulk/sync/*` routes answer
+    their counts and results inside `data`. Creating a group from a scenario
+    still answers 201 when Google's read-back matched and 207 when it did
+    not; the 207 body is `{ "data": ... }` with `outcome` `partial` or
+    `mismatch` (it had a top-level `error`).
+  - `GET /automation/conditions`, `/automation/conditions/{id}/usage`,
+    `/automation/rules`, `/bulk/history`, `/bulk/templates`,
+    `/group-scenarios` and `/organization/data-quality/orphans` answer
+    `{ "data": [...], "next_cursor" }` and take `limit` (1 to 500) and
+    `cursor`. The default page is 100, and 50 for `/bulk/history` (as
+    before). Bulk templates were not paged before. Rows that sort the same
+    keep one order between pages. A `limit` outside 1 to 500, or a cursor this
+    server did not issue, is now 400 (before, it was ignored). The fact
+    catalogue (`GET /automation/facts`) is one reply, not a list.
+  - A server error answers fixed text. These routes no longer include what
+    the database or Google said, and no longer write those details to the
+    server log. Bulk operations and data quality refusals for a submitted
+    field no longer repeat the submitted value.
+  - The Rules Engine page now says when its conditions or rules could not be
+    read (before, it showed an empty list), and says when turning a rule on
+    or off was refused.
+
 - **Media library: unused routes removed, and `/a/` serves only images from
   the assets location.**
   - Removed (no screen called them): `POST /api/v1/media-files` (register a

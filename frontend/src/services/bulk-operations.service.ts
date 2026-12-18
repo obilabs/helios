@@ -1,5 +1,6 @@
-import { apiPath, authFetch } from '../config/api';
-import { errorText } from '../lib/errorText';
+import { api, apiAll, apiPage, apiPath, authFetch } from '../config/api';
+
+const templatePath = (id: string): string => `/api/v1/bulk/templates/${encodeURIComponent(id)}`;
 
 export interface BulkOperation {
   id: string;
@@ -25,110 +26,61 @@ export interface ValidationError {
 }
 
 export interface UploadResult {
-  success: boolean;
-  data?: any[];
-  errors?: ValidationError[];
-  meta?: {
+  /** True when every row passed; the rows are ready to execute. */
+  valid: boolean;
+  rows: any[];
+  errors: ValidationError[];
+  meta: {
     totalRows: number;
     validRows: number;
     errorRows: number;
   };
-  headers?: string[];
+  headers: string[];
 }
 
+/** The bulk routes answer core's reply shapes, read by api(); a refusal throws ApiError. */
 export class BulkOperationsService {
   /**
-   * Upload and validate CSV file
+   * Upload and validate CSV file. Answers whether every row passed, with the rows and each problem.
    */
   async uploadCSV(file: File, operationType: string): Promise<UploadResult> {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('operationType', operationType);
-
     // Don't set Content-Type for FormData - browser sets it with boundary
-    const response = await authFetch(apiPath('/bulk/upload'), {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to upload CSV'));
-    }
-
-    return await response.json();
+    return api<UploadResult>('/api/v1/bulk/upload', { method: 'POST', body: formData });
   }
 
   /**
    * Preview bulk operation changes
    */
-  async previewOperation(operationType: string, items: any[]): Promise<any> {
-    const response = await authFetch(apiPath('/bulk/preview'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operationType, items }),
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to preview operation'));
-    }
-
-    const result = await response.json();
-    return result.data;
+  previewOperation(operationType: string, items: any[]): Promise<any> {
+    return api('/api/v1/bulk/preview', { method: 'POST', json: { operationType, items } });
   }
 
   /**
    * Execute bulk operation
    */
-  async executeOperation(
+  executeOperation(
     operationType: string,
     items: any[],
     operationName?: string
   ): Promise<{ bulkOperationId: string; status: string; totalItems: number }> {
-    const response = await authFetch(apiPath('/bulk/execute'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operationType, items, operationName }),
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to execute operation'));
-    }
-
-    const result = await response.json();
-    return result.data;
+    return api('/api/v1/bulk/execute', { method: 'POST', json: { operationType, items, operationName } });
   }
 
   /**
    * Get bulk operation status
    */
-  async getOperationStatus(bulkOperationId: string): Promise<BulkOperation> {
-    const response = await authFetch(apiPath(`/bulk/status/${bulkOperationId}`));
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to get operation status'));
-    }
-
-    const result = await response.json();
-    return result.data;
+  getOperationStatus(bulkOperationId: string): Promise<BulkOperation> {
+    return api<BulkOperation>(`/api/v1/bulk/status/${encodeURIComponent(bulkOperationId)}`);
   }
 
   /**
-   * Get bulk operation history
+   * The most recent operations: one page of `limit`, newest first (the page shows a short recent list).
    */
   async getOperationHistory(limit: number = 50): Promise<BulkOperation[]> {
-    const response = await authFetch(apiPath(`/bulk/history?limit=${limit}`));
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to get operation history'));
-    }
-
-    const result = await response.json();
-    return result.data;
+    return (await apiPage<BulkOperation>(`/api/v1/bulk/history?limit=${limit}`)).data;
   }
 
   /**
@@ -206,94 +158,47 @@ export class BulkOperationsService {
   }
 
   /**
-   * Get all templates for the organization
+   * Every template for the organization, read to the end.
    */
-  async getTemplates(): Promise<any[]> {
-    const response = await authFetch(apiPath('/bulk/templates'));
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to get templates'));
-    }
-
-    const result = await response.json();
-    return result.data;
+  getTemplates(): Promise<any[]> {
+    return apiAll('/api/v1/bulk/templates?limit=500');
   }
 
   /**
    * Get a single template by ID
    */
-  async getTemplate(templateId: string): Promise<any> {
-    const response = await authFetch(apiPath(`/bulk/templates/${templateId}`));
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to get template'));
-    }
-
-    const result = await response.json();
-    return result.data;
+  getTemplate(templateId: string): Promise<any> {
+    return api(templatePath(templateId));
   }
 
   /**
    * Create a new template
    */
-  async createTemplate(params: {
+  createTemplate(params: {
     name: string;
     description?: string;
     operationType: string;
     templateData: any;
   }): Promise<any> {
-    const response = await authFetch(apiPath('/bulk/templates'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to create template'));
-    }
-
-    const result = await response.json();
-    return result.data;
+    return api('/api/v1/bulk/templates', { method: 'POST', json: params });
   }
 
   /**
    * Update a template
    */
-  async updateTemplate(templateId: string, updates: {
+  updateTemplate(templateId: string, updates: {
     name?: string;
     description?: string;
     templateData?: any;
   }): Promise<any> {
-    const response = await authFetch(apiPath(`/bulk/templates/${templateId}`), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to update template'));
-    }
-
-    const result = await response.json();
-    return result.data;
+    return api(templatePath(templateId), { method: 'PUT', json: updates });
   }
 
   /**
    * Delete a template
    */
   async deleteTemplate(templateId: string): Promise<void> {
-    const response = await authFetch(apiPath(`/bulk/templates/${templateId}`), {
-      method: 'DELETE',
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(errorText(error.error, 'Failed to delete template'));
-    }
+    await api(templatePath(templateId), { method: 'DELETE' });
   }
 }
 
