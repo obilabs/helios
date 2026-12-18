@@ -13,6 +13,18 @@ export const SERVABLE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'im
 
 export type ServableImageType = (typeof SERVABLE_IMAGE_TYPES)[number];
 
+/**
+ * The file extension a stored object gets, from its sniffed type. A stored
+ * name never takes its extension from the browser's file name, which may have
+ * none, or spaces and other characters a storage key must not hold.
+ */
+export const IMAGE_EXTENSIONS: Readonly<Record<ServableImageType, string>> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+};
+
 const startsWith = (data: Buffer, bytes: number[], at = 0): boolean =>
   data.length >= at + bytes.length && bytes.every((b, i) => data[at + i] === b);
 
@@ -44,3 +56,25 @@ export const ASSET_RESPONSE_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
 };
+
+/** The storage settings fields that say where media library files go. */
+export interface AssetStorageLocation {
+  storageBackend?: string | null;
+  isConfigured?: boolean | null;
+  driveSharedDriveId?: string | null;
+  driveRootFolderId?: string | null;
+}
+
+/**
+ * True when media storage is set up with an assets location, so an upload
+ * lands where the asset proxy will serve it: MinIO once configured (its
+ * location is the organization's media prefix in the public bucket), Google
+ * Drive only with an assets Shared Drive or root folder. Without it an upload
+ * would produce a link that never works, so it is refused.
+ */
+export function assetStorageReady(settings: AssetStorageLocation | null | undefined): boolean {
+  if (!settings?.isConfigured) return false;
+  if (settings.storageBackend === 'minio') return true;
+  if (settings.storageBackend === 'google_drive') return !!(settings.driveSharedDriveId || settings.driveRootFolderId);
+  return false;
+}

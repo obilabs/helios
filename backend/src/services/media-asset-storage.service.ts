@@ -2,7 +2,7 @@ import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
 import { googleDriveService } from './google-drive.service.js';
 import { s3Service } from './s3.service.js';
-import { SERVABLE_IMAGE_TYPES } from '../lib/asset-images.js';
+import { IMAGE_EXTENSIONS, SERVABLE_IMAGE_TYPES, isServableImageType } from '../lib/asset-images.js';
 import type {
   StorageBackend,
   StorageUploadResult,
@@ -189,8 +189,11 @@ export class MediaAssetStorageService {
   ): Promise<{ success: boolean; result?: StorageUploadResult; error?: string }> {
     // The chosen folder, else the assets root folder, else the assets Shared
     // Drive: never the admin's own My Drive (the asset proxy serves only files
-    // inside the assets location).
+    // inside the assets location). With no assets location, nothing is written.
     const parentFolderId = folderId || settings?.driveRootFolderId || settings?.driveSharedDriveId || undefined;
+    if (!parentFolderId) {
+      return { success: false, error: 'not_configured' };
+    }
 
     // Upload to Google Drive
     return googleDriveService.uploadFile(organizationId, file, filename, mimeType, parentFolderId);
@@ -206,6 +209,12 @@ export class MediaAssetStorageService {
     mimeType: string,
     folderId?: string
   ): Promise<{ success: boolean; result?: StorageUploadResult; error?: string }> {
+    // The stored key's extension comes from the file's type, never the
+    // browser's file name (which may have no extension, or characters a key
+    // the asset proxy serves must not hold).
+    if (!isServableImageType(mimeType)) {
+      return { success: false, error: 'not_an_image' };
+    }
     try {
       // Upload to MinIO via S3 service (public bucket for assets)
       const uploadResult = await s3Service.uploadFile(
@@ -213,7 +222,7 @@ export class MediaAssetStorageService {
         {
           organizationId,
           category: 'public',
-          originalName: filename,
+          originalName: `upload.${IMAGE_EXTENSIONS[mimeType]}`,
           mimeType,
           size: file.length,
         },
@@ -224,7 +233,7 @@ export class MediaAssetStorageService {
         return { success: false, error: uploadResult.error };
       }
 
-      logger.info('File uploaded to MinIO', { organizationId, filename, key: uploadResult.key });
+      logger.info('A media file was uploaded to MinIO', { organizationId });
 
       return {
         success: true,
@@ -233,9 +242,9 @@ export class MediaAssetStorageService {
           webViewLink: uploadResult.url,
         },
       };
-    } catch (error: any) {
-      logger.error('Failed to upload file to MinIO', { organizationId, filename, error: error.message });
-      return { success: false, error: error.message };
+    } catch {
+      logger.error('A media file was not uploaded to MinIO', { organizationId });
+      return { success: false, error: 'upload_failed' };
     }
   }
 

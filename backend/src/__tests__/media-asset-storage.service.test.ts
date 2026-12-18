@@ -192,6 +192,7 @@ describe('MediaAssetStorageService', () => {
         rows: [{
           organization_id: testOrgId,
           storage_backend: 'google_drive',
+          drive_root_folder_id: 'assets-root',
           is_configured: true,
         }],
       });
@@ -229,6 +230,25 @@ describe('MediaAssetStorageService', () => {
       await service.uploadFile(testOrgId, testFile, testFilename, testMimeType);
 
       expect(mockGoogleDriveService.uploadFile).toHaveBeenCalledWith(testOrgId, testFile, testFilename, testMimeType, 'assets-drive');
+    });
+
+    it('writes nothing to Drive when no assets location is set (no settings, or none on them)', async () => {
+      for (const rows of [[], [{ organization_id: testOrgId, storage_backend: 'google_drive', is_configured: true }]]) {
+        mockQuery.mockResolvedValueOnce({ rows });
+        const result = await service.uploadFile(testOrgId, testFile, testFilename, testMimeType);
+        expect(result).toEqual({ success: false, error: 'not_configured' });
+      }
+      expect(mockGoogleDriveService.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('names a MinIO object from the file\'s type, not the browser\'s file name', async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ organization_id: testOrgId, storage_backend: 'minio', is_configured: true }] });
+      mockS3Service.uploadFile.mockResolvedValueOnce({ success: true, key: 'k', url: 'u' });
+
+      await service.uploadFile(testOrgId, testFile, 'Company Logo', 'image/jpeg');
+
+      expect(mockS3Service.uploadFile).toHaveBeenCalledWith(
+        testFile, expect.objectContaining({ originalName: 'upload.jpg', category: 'public' }), true);
     });
 
     it('should return error for unsupported storage backend', async () => {

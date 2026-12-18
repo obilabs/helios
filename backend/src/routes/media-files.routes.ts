@@ -7,7 +7,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { mediaAssetStorageService, DEFAULT_ALLOWED_MIME_TYPES } from '../services/media-asset-storage.service.js';
 import { mediaAssetCacheService } from '../services/media-asset-cache.service.js';
 import { googleDriveService } from '../services/google-drive.service.js';
-import { isServableImageType, sniffImageType } from '../lib/asset-images.js';
+import { assetStorageReady, isServableImageType, sniffImageType } from '../lib/asset-images.js';
 import { created, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import type {
   MediaAsset,
@@ -411,6 +411,8 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  *                   $ref: '#/components/schemas/MediaAsset'
  *       400:
  *         description: "No file (`validation_failed`), a file type the settings do not allow (`file_type_not_allowed`, `details.allowed_types`) or a file over the size limit (`file_too_large`, `details.max_size_mb`)"
+ *       409:
+ *         description: "Media storage is not set up with an assets location (`not_configured`); nothing is stored"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -447,6 +449,13 @@ router.post('/upload', requirePermission('signatures:write'), upload.single('fil
     const fileType = sniffImageType(file.buffer);
     if (!fileType || !allowedTypes.includes(fileType)) {
       return typeRefused();
+    }
+
+    // Without an assets location the file would be stored where its link never
+    // works (for Drive, the admin's own My Drive): nothing is written.
+    if (!assetStorageReady(settings)) {
+      return fail(res, 409, 'not_configured',
+        'Media storage is not set up. Open Media Files and finish setting up storage, then upload again.');
     }
 
     // Get Drive folder ID if folderId provided

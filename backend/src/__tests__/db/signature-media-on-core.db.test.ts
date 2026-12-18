@@ -43,7 +43,8 @@ jest.unstable_mockModule('../../middleware/auth.js', () => ({ authenticateToken:
 jest.unstable_mockModule('../../services/media-asset-storage.service.js', () => ({
   DEFAULT_ALLOWED_MIME_TYPES: ['image/png'],
   mediaAssetStorageService: {
-    getSettings: async (): Promise<null> => null,
+    // Set up, with an assets location (an upload is refused without one).
+    getSettings: async () => ({ storageBackend: 'google_drive', isConfigured: true, driveRootFolderId: 'assets-root' }),
     getStatus: async () => ({ isConfigured: true, backend: 'google_drive', canUpload: true }),
     uploadFile: async () => ({ success: true, result: { storagePath: `uploaded-${tag}` } }),
     deleteFile: async () => ({ success: true }),

@@ -92,6 +92,8 @@ const ASSET = asset(ID);
 const urlOf = (a: Record<string, any>) => expect.stringMatching(new RegExp(`/a/${a.accessToken}/${a.filename}$`));
 const FOLDER: Record<string, any> = { id: FOLDER_ID, organizationId: 'org-1', name: 'Logos', path: '/logos', parentId: null, driveFolderId: null };
 const SETTINGS = { organizationId: 'org-1', storageBackend: 'google_drive', maxFileSizeMb: 1, allowedMimeTypes: ['image/png'], isConfigured: true };
+/** Storage set up with an assets location; an upload is refused without one. */
+const READY = { organizationId: 'org-1', storageBackend: 'google_drive', isConfigured: true, driveRootFolderId: 'assets-root' };
 const STORAGE_STATUS = { isConfigured: true, backend: 'google_drive', canUpload: true };
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 
@@ -126,7 +128,7 @@ beforeEach(() => {
   for (const f of [query, ...Object.values(storage), ...Object.values(cache), drive.testConnection, ...Object.values(mine),
     ...Object.values(admin), pixels.recordEvent, pixels.recordUserEvent, ...Object.values(logged)]) f.mockReset();
   query.mockImplementation(async (sql: string) => answer(sql));
-  storage.getSettings.mockResolvedValue(null);
+  storage.getSettings.mockResolvedValue(READY);
   storage.updateSettings.mockResolvedValue({ success: true });
   storage.uploadFile.mockResolvedValue({ success: true, result: { storagePath: 'drive-file' } });
   storage.deleteFile.mockResolvedValue({ success: true });
@@ -232,6 +234,7 @@ const OUTCOMES: Case[] = [
   withCase('upload: type not allowed', 400, 'file_type_not_allowed', none, 'post', `${M}/upload`, {}, { buffer: PNG, name: 'notes.txt', type: 'text/plain' }),
   withCase('upload: too large', 400, 'file_too_large', resolves(storage.getSettings, SETTINGS), 'post', `${M}/upload`, {},
     { buffer: Buffer.alloc(1024 * 1024 + 1), name: 'big.png', type: 'image/png' }),
+  withCase('upload: storage not set up', 409, 'not_configured', resolves(storage.getSettings, null), 'post', `${M}/upload`, {}, PNG_FILE),
   withCase('upload: storage refused', 500, 'internal_error', resolves(storage.uploadFile, { success: false, error: STORAGE_TEXT }), 'post', `${M}/upload`, {}, PNG_FILE),
   withCase('upload: storage throws', 500, 'internal_error', throws(storage.uploadFile, STORAGE_TEXT), 'post', `${M}/upload`, {}, PNG_FILE),
   withCase('upload: throws', 500, 'internal_error', dbThrows, 'post', `${M}/upload`, {}, PNG_FILE),
@@ -398,7 +401,7 @@ describe('media and tracking routes: core reply shapes', () => {
     const big = await send('post', `${M}/upload`, 'admin', {}, { buffer: Buffer.alloc(1024 * 1024 + 1), name: 'big.png', type: 'image/png' });
     expect(big.body).toEqual({ error: { code: 'file_too_large', message: 'File too large. Maximum size: 1MB', details: { max_size_mb: 1 } } });
 
-    storage.getSettings.mockResolvedValue(null);
+    storage.getSettings.mockResolvedValue(READY);
     storage.uploadFile.mockResolvedValue({ success: false, error: STORAGE_TEXT });
     const refused = await send('post', `${M}/upload`, 'admin', {}, PNG_FILE);
     expect(refused.body).toEqual({ error: { code: 'internal_error', message: 'Failed to upload file to storage' } });
@@ -413,6 +416,7 @@ describe('media and tracking routes: core reply shapes', () => {
   });
 
   it('settings, status and setup answer `{ data }`; a failed setup says what to check, in fixed text', async () => {
+    storage.getSettings.mockResolvedValue(null);
     expect((await send('get', `${M}/settings`, 'admin')).body).toEqual({ data: expect.objectContaining({ organizationId: 'org-1', isConfigured: false, maxFileSizeMb: 10 }) });
     expect((await send('get', `${M}/status`, 'admin')).body).toEqual({ data: {
       isConfigured: true, storageBackend: 'google_drive', hasGoogleWorkspace: false, hasDriveAccess: true,

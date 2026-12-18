@@ -167,6 +167,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     Shared Drive. Before, such an upload could land in the connected admin's
     own My Drive, and its link now answers 404. To restore one, move the file
     (do not copy it) into the Helios Assets Shared Drive in Google Drive.
+  - An upload is refused with 409 `not_configured` until media storage is set
+    up (Media Files, storage setup): Google Drive needs the Helios Assets
+    Shared Drive or an assets root folder, MinIO needs its setup finished.
+    Nothing is stored. Before, such an upload was stored where its link never
+    worked.
+  - A MinIO upload's stored name now ends in `.png`, `.jpg`, `.gif` or `.webp`,
+    from the file's type, not from the uploaded file name. Earlier MinIO
+    uploads took that ending from the file name (the text after its last dot,
+    or the whole name when it had no dot); where it held a space or a
+    character other than a plain letter, digit, hyphen or underscore, `/a/`
+    no longer serves the file and its link answers 404. Upload such a file again and use the new link.
   - Uploads now record who made them (`createdBy`); before, it was always empty.
   - The asset cache starts empty after the upgrade (new key prefix); the first
     request for each image reads it from storage again.
