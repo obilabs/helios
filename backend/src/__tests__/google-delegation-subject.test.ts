@@ -68,6 +68,8 @@ jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ act
 
 const { default: gwRoutes } = await import('../routes/google-workspace.routes.js');
 const subjectLib = await import('../lib/google-delegation-subject.js');
+const { logger } = await import('../utils/logger.js');
+const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
 
 function app(): Express {
   const a = express();
@@ -80,14 +82,11 @@ const get = (path: string, as: string) => request(app()).get(path).set('x-as', a
 const post = (path: string, as: string, body: object) => request(app()).post(path).set('x-as', as).send(body);
 
 let stored: { admin_email: string; domain: string } | null;
-let tracked: string[];
 
 function answer(sql: string): { rows: any[] } {
   if (sql.includes('gw_credentials')) {
     return { rows: stored ? [{ service_account_key: 'stored', ...stored }] : [] };
   }
-  // A domain row Helios might hold; Google's own list is the only source.
-  if (sql.includes('organization_domains')) return { rows: tracked.map((domain) => ({ domain })) };
   return { rows: [] };
 }
 
@@ -95,7 +94,6 @@ beforeEach(() => {
   minted.length = 0;
   subjectLib.__resetImpersonationDomainCache();
   stored = { admin_email: STORED_ADMIN, domain: ORG_DOMAIN };
-  tracked = [];
   for (const f of [query, usersList, domainsList, aclList]) f.mockReset();
   query.mockImplementation(async (sql: string) => answer(sql));
   usersList.mockResolvedValue({ data: { users: [{ id: 'gu1', primaryEmail: COLLEAGUE, name: {} }] } });
@@ -196,11 +194,6 @@ describe('the workspace domain check', () => {
     expect(await inside(ALIAS_ADMIN)).toBe(false);
   });
 
-  it('a domain row held in Helios does not count: only Google\'s list for the bound workspace does', async () => {
-    tracked = [OTHER_DOMAIN];
-    expect(await inside(OUTSIDER)).toBe(false);
-  });
-
   it('when Google cannot be asked, only the primary counts', async () => {
     domainsList.mockRejectedValue(new Error('unavailable'));
     expect(await inside(ALIAS_ADMIN)).toBe(false);
@@ -213,5 +206,92 @@ describe('the workspace domain check', () => {
     domainsList.mockResolvedValue({ data: { domains: [{ domainName: ORG_DOMAIN, verified: true }] } });
     subjectLib.forgetAllowedImpersonationDomains('org-1');
     expect(await inside(ALIAS_ADMIN)).toBe(false);
+  });
+});
+
+describe('the workspace domain check: malformed addresses and the cached list', () => {
+  const inside = (address: string) => subjectLib.inWorkspaceDomains('org-1', ORG_DOMAIN, address);
+
+  it('refuses an address with more than one @, even when the last part is the primary', async () => {
+    expect(await inside(`pat@${OTHER_DOMAIN}@${ORG_DOMAIN}`)).toBe(false);
+    expect(await inside(`@${ORG_DOMAIN}`)).toBe(false);
+    expect(await inside(COLLEAGUE)).toBe(true);
+  });
+
+  it('a lookup that was in flight when the binding changed does not put the old list back', async () => {
+    let finish!: (v: unknown) => void;
+    domainsList.mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    const pending = inside(ALIAS_ADMIN);
+    // Wait until the lookup has reached Google.
+    for (let i = 0; i < 50 && !finish; i++) await new Promise((r) => setImmediate(r));
+    expect(finish).toBeDefined();
+    // The binding is saved again; the new workspace has no alias domain.
+    subjectLib.forgetAllowedImpersonationDomains('org-1');
+    domainsList.mockResolvedValue({ data: { domains: [{ domainName: ORG_DOMAIN, verified: true }] } });
+    // The old lookup finishes with the old workspace's list.
+    finish({ data: { domains: [{ domainName: ORG_DOMAIN, verified: true }, { domainName: ALIAS_DOMAIN, verified: true }] } });
+    await pending;
+    expect(await inside(ALIAS_ADMIN)).toBe(false);
+  });
+
+  it('a failed lookup is kept for about 30 seconds, not 10 minutes, and logged with the org id only', async () => {
+    const t0 = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      (logger.warn as jest.Mock).mockClear();
+      domainsList.mockRejectedValue(new Error(`detail ${OUTSIDER}`));
+      expect(await inside(ALIAS_ADMIN)).toBe(false);
+      expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { organizationId: 'org-1' });
+      expect(JSON.stringify((logger.warn as jest.Mock).mock.calls)).not.toContain(OUTSIDER);
+
+      domainsList.mockResolvedValue({
+        data: { domains: [{ domainName: ORG_DOMAIN, verified: true }, { domainName: ALIAS_DOMAIN, verified: true }] },
+      });
+      clock.mockReturnValue(t0 + 10 * 1000);
+      expect(await inside(ALIAS_ADMIN)).toBe(false);
+      clock.mockReturnValue(t0 + 31 * 1000);
+      expect(await inside(ALIAS_ADMIN)).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a good lookup is kept for 10 minutes', async () => {
+    const t0 = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      expect(await inside(ALIAS_ADMIN)).toBe(true);
+      domainsList.mockResolvedValue({ data: { domains: [{ domainName: ORG_DOMAIN, verified: true }] } });
+      clock.mockReturnValue(t0 + 9 * 60 * 1000);
+      expect(await inside(ALIAS_ADMIN)).toBe(true);
+      clock.mockReturnValue(t0 + 11 * 60 * 1000);
+      expect(await inside(ALIAS_ADMIN)).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
+describe('listing the workspace domains', () => {
+  it('acts as the stored admin', async () => {
+    expect((await googleWorkspaceService.listGoogleWorkspaceDomains('org-1')).success).toBe(true);
+    expect(minted).toEqual([STORED_ADMIN]);
+  });
+
+  it('with no admin email stored: fails, and does not guess an admin@ address', async () => {
+    stored = { admin_email: '', domain: ORG_DOMAIN };
+    const r = await googleWorkspaceService.listGoogleWorkspaceDomains('org-1');
+    expect(r.success).toBe(false);
+    expect(minted).toEqual([]);
+    expect(domainsList).not.toHaveBeenCalled();
+  });
+
+  it('does not log Google\'s error text', async () => {
+    (logger.error as jest.Mock).mockClear();
+    domainsList.mockRejectedValue(new Error(`detail ${OUTSIDER}`));
+    const r = await googleWorkspaceService.listGoogleWorkspaceDomains('org-1');
+    expect(r.success).toBe(false);
+    expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain(OUTSIDER);
+    expect(r.error).not.toContain(OUTSIDER);
   });
 });

@@ -1,6 +1,7 @@
 import { CronJob } from 'cron';
 import { db } from '../database/connection.js';
 import { google } from 'googleapis';
+import { userClient } from '../lib/google-delegation-subject.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import * as Handlebars from 'handlebars';
 import { logger } from '../utils/logger.js';
@@ -173,6 +174,7 @@ export class SignatureSchedulerService {
               const signature = await this.buildSignatureForUser(user, job.organizationId);
               if (signature) {
                 await this.applySignatureToGmail(
+                  job.organizationId,
                   user.email,
                   signature,
                   job.serviceAccountKey
@@ -342,18 +344,16 @@ export class SignatureSchedulerService {
    * Apply signature to user's Gmail account
    */
   private async applySignatureToGmail(
+    organizationId: string,
     userEmail: string,
     signatureHtml: string,
     serviceAccountKey: any
   ): Promise<void> {
     try {
-      // Initialize Gmail API with domain-wide delegation
-      const auth = new google.auth.JWT({
-        email: serviceAccountKey.client_email,
-        key: serviceAccountKey.private_key,
-        scopes: ['https://www.googleapis.com/auth/gmail.settings.basic'],
-        subject: userEmail // Impersonate this user
-      });
+      // Acts as this person: refused unless the address is in the workspace.
+      const auth = await userClient(organizationId, serviceAccountKey, userEmail, [
+        'https://www.googleapis.com/auth/gmail.settings.basic',
+      ]);
 
       const gmail = google.gmail({ version: 'v1', auth });
 

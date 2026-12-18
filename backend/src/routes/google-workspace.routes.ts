@@ -1041,9 +1041,6 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
     );
     counts.migrationPlanReset = plan.rowCount || 0;
 
-    // The old workspace's domains no longer count for this organization.
-    forgetAllowedImpersonationDomains(organizationId);
-
     // 6. Optionally forget the stored workspace binding.
     if (clearCredentials) {
       const cred = await db.query(
@@ -1052,6 +1049,10 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
       );
       counts.credentialsCleared = cred.rowCount || 0;
     }
+
+    // The old workspace's domains no longer count for this organization.
+    // After the binding is gone, so a lookup in between cannot refill it.
+    forgetAllowedImpersonationDomains(organizationId);
 
     logger.info('Google Workspace disconnected + directory cache wiped', {
       organizationId,

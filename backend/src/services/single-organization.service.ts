@@ -23,16 +23,6 @@ interface Organization {
   [key: string]: any;
 }
 
-interface OrganizationDomain {
-  id: string;
-  organization_id: string;
-  domain: string;
-  is_primary: boolean;
-  is_verified: boolean;
-  verification_token?: string;
-  verified_at?: Date;
-}
-
 /**
  * The organization with the Helios-only columns (colours, address) from
  * helios_organization_details, aliased to the names callers expect.
@@ -217,44 +207,6 @@ export class SingleOrganizationService {
     const result = await db.query(`${ORGANIZATION_SELECT} WHERE o.id = $1`, [org.id]);
 
     logger.info(`✅ Organization "${result.rows[0].name}" updated`);
-    return result.rows[0];
-  }
-
-  /**
-   * Get all domains for THE organization
-   * @returns Array of domains
-   */
-  static async getOrganizationDomains(): Promise<OrganizationDomain[]> {
-    const org = await this.getTheOrganization();
-
-    const query = `
-      SELECT * FROM organization_domains
-      WHERE organization_id = $1
-      ORDER BY is_primary DESC, domain ASC
-    `;
-
-    const result = await db.query(query, [org.id]);
-    return result.rows;
-  }
-
-  /**
-   * Add a domain to THE organization
-   * @param domain Domain to add
-   * @param isPrimary Whether this is the primary domain
-   * @returns Created domain record
-   */
-  static async addDomain(domain: string, isPrimary: boolean = false): Promise<OrganizationDomain> {
-    const org = await this.getTheOrganization();
-
-    const query = `
-      INSERT INTO organization_domains (organization_id, domain, is_primary)
-      VALUES ($1, $2, $3)
-      RETURNING *
-    `;
-
-    const result = await db.query(query, [org.id, domain.toLowerCase(), isPrimary]);
-
-    logger.info(`✅ Domain "${domain}" added to organization`);
     return result.rows[0];
   }
 

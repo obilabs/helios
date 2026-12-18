@@ -31,6 +31,14 @@ const mockEventsDelete = jest.fn<(...args: any[]) => Promise<any>>();
 const mockEventsPatch = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('googleapis', () => ({
   google: {
+    // The workspace's verified domains (the user being offboarded must be in one).
+    admin: jest.fn(() => ({
+      domains: {
+        list: async () => ({
+          data: { domains: [{ domainName: 'obilabs.dev', verified: true }, { domainName: 'example.com', verified: true }] },
+        }),
+      },
+    })),
     calendar: jest.fn(() => ({
       events: {
         list: mockEventsList,
@@ -67,6 +75,10 @@ describe('GoogleWorkspaceService.cancelFutureEvents', () => {
     mockQuery.mockImplementation(async (text: string) => {
       if (typeof text === 'string' && text.includes('service_account_key')) {
         return { rows: [{ service_account_key: SA_KEY_JSON }] };
+      }
+      // The stored binding (admin email and domain).
+      if (typeof text === 'string' && text.includes('FROM gw_credentials')) {
+        return { rows: [{ admin_email: 'admin@obilabs.dev', domain: 'obilabs.dev' }] };
       }
       return { rows: [] };
     });

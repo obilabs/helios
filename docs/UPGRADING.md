@@ -167,6 +167,23 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   domain plus those Google lists as verified (a domain added but not yet
   verified in Google Admin does not count), read again when Google Workspace
   is set up or disconnected.
+- **Acting as one person in Google Workspace checks that person's domain.**
+  Every change or read Helios makes as a person (email forwarding, vacation
+  replies, mail delegates, signatures, offboarding mail steps, Drive transfer
+  and sharing clean-up, mail search, calendar clean-up) now requires the
+  person's address to be in one of the workspace's verified domains, or to
+  be the saved admin. Any other address is refused before anything is sent
+  to Google. `GET` and `POST /api/v1/organization/users/{id}/email-settings`
+  answer 403 `impersonation_refused` for such a person (409 `not_configured`
+  when Google Workspace is not set up); elsewhere the person's item is
+  reported as failed. An address with more than one `@` is refused. When
+  Google cannot list the workspace's domains, only the primary domain counts
+  for 30 seconds before Helios asks again (was 10 minutes).
+- **The `organization_domains` table is removed.** Nothing wrote to it.
+  Sign in with Google accepts a hosted domain only when it is the
+  organization's domain (`organizations.domain`), and only that domain gets
+  the Google sign-in rule. People on a workspace's secondary domain did not
+  sign in with Google before this change either.
 - **The Microsoft 365 API, the licence overview and workspaces answer in the
   `@obilabs/core` shapes**: `/api/v1/microsoft/*`,
   `/api/v1/organization/licenses/*`, `/api/v1/organization/workspaces/*`, and

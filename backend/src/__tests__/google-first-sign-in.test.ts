@@ -36,7 +36,7 @@ interface Directory {
 function database(row: Directory | null, pinned: string | null = 'google') {
   let linkedTo: string | null = null;
   query.mockImplementation(async (sql: string, params: any[] = []) => {
-    if (/FROM organization_domains WHERE organization_id = \$1 AND lower\(domain\) = \$2/.test(sql)) {
+    if (/FROM organizations WHERE id = \$1 AND lower\(domain\) = \$2/.test(sql)) {
       return { rows: params[1] === 'example.com' ? [{ '?column?': 1 }] : [] };
     }
     if (/FROM platform_accounts pa/.test(sql)) {
