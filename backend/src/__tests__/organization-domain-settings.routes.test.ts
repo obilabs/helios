@@ -24,6 +24,9 @@ type Q = { sql: string; params: unknown[]; inTx: boolean };
 const queries: Q[] = [];
 let inTx = false;
 let storedDomain: string | null = OLD_DOMAIN;
+// What the locked read inside the transaction finds (undefined: the same as storedDomain).
+let lockedDomain: string | null | undefined;
+let ableToSignIn = 1;
 let googleProvider = true;
 let auditWritable = true;
 const audits: Array<{ change: any; outcomes: any[] }> = [];
@@ -31,6 +34,11 @@ const forget = jest.fn();
 
 const query = jest.fn(async (sql: string, params: unknown[] = []) => {
   queries.push({ sql, params, inTx });
+  if (sql.includes('FOR UPDATE')) {
+    const d = lockedDomain === undefined ? storedDomain : lockedDomain;
+    return { rows: [{ domain: d }] };
+  }
+  if (sql.includes('AS able')) return { rows: [{ able: ableToSignIn }] };
   if (sql.startsWith('SELECT domain FROM organizations')) return { rows: storedDomain === undefined ? [] : [{ domain: storedDomain }] };
   if (sql.includes('UPDATE organizations')) return { rows: [{ id: ORG_ID }] };
   if (sql.includes('FROM sign_in_providers WHERE')) return { rows: googleProvider ? [{ '?column?': 1 }] : [] };
@@ -112,6 +120,8 @@ beforeEach(() => {
   queries.length = 0;
   audits.length = 0;
   storedDomain = OLD_DOMAIN;
+  lockedDomain = undefined;
+  ableToSignIn = 1;
   googleProvider = true;
   auditWritable = true;
   forget.mockReset();
@@ -203,6 +213,95 @@ describe('PUT /organization/settings: a domain change', () => {
     const res = await put({ name: 'Org', domain: OLD_DOMAIN });
     expect(res.status).toBe(200);
     expect(audits).toEqual([]);
+    expect(ruleDeletes()).toEqual([]);
+  });
+});
+
+describe('PUT /organization/settings: domains that are not an organization\'s', () => {
+  it.each(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'yahoo.com', 'icloud.com', 'proton.me', 'GMAIL.COM '])(
+    'refuses the personal email service %j with validation_failed, and changes nothing',
+    async (value) => {
+      const res = await put({ domain: value });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('validation_failed');
+      expect(res.body.error.message).toMatch(/personal email service/);
+      expect(res.body.error.details.fields).toEqual([expect.objectContaining({ field: 'domain' })]);
+      expect(updates()).toEqual([]);
+      expect(ruleDeletes()).toEqual([]);
+      expect(audits).toEqual([]);
+    },
+  );
+
+  it('says a name with non-Latin letters is entered in its xn-- form', async () => {
+    const res = await put({ domain: ['b\u00fccher', 'example'].join('.') });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('validation_failed');
+    expect(res.body.error.message).toMatch(/xn--/);
+  });
+
+  it('refuses a top-level label that ends in a hyphen', async () => {
+    const res = await put({ domain: ['example', 'co-'].join('.') });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('validation_failed');
+  });
+
+  it('control: an xn-- name is accepted', async () => {
+    const res = await put({ domain: ['xn--bcher-kva', 'example'].join('.') });
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('PUT /organization/settings: nobody who runs Helios could sign in', () => {
+  it('is refused with 409 would_lock_out_admins, says what to do, and changes nothing', async () => {
+    ableToSignIn = 0;
+    const res = await put({ domain: NEW_DOMAIN });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('would_lock_out_admins');
+    expect(res.body.error.message).toMatch(/password/);
+    expect(res.body.error.message).toMatch(/domain/);
+    expect(updates()).toEqual([]);
+    expect(ruleDeletes()).toEqual([]);
+    expect(seeds()).toEqual([]);
+    expect(forget).not.toHaveBeenCalled();
+    expect(audits).toHaveLength(1);
+    expect(audits[0].outcomes).toEqual([{ outcome: 'blocked', result: { errorMessage: expect.any(String) } }]);
+  });
+
+  it('asks about the new domain, inside the transaction, after the row is locked', async () => {
+    await put({ domain: NEW_DOMAIN });
+    const ask = queries.find((q) => q.sql.includes('AS able'))!;
+    expect(ask.params).toEqual([ORG_ID, NEW_DOMAIN]);
+    expect(ask.inTx).toBe(true);
+    const order = queries.map((q) => q.sql);
+    expect(order.findIndex((s) => s.includes('FOR UPDATE'))).toBeLessThan(order.findIndex((s) => s.includes('AS able')));
+  });
+
+  it('control: a name-only change does not ask', async () => {
+    ableToSignIn = 0;
+    const res = await put({ name: 'Renamed' });
+    expect(res.status).toBe(200);
+    expect(queries.some((q) => q.sql.includes('AS able'))).toBe(false);
+  });
+});
+
+describe('PUT /organization/settings: two saves at once', () => {
+  it('reads the domain again, locked, inside the transaction, and replaces that domain\'s rule', async () => {
+    // Another save moved the domain on between this save's first read and its transaction.
+    const moved = ['moved', 'example', 'com'].join('.');
+    lockedDomain = moved;
+    const res = await put({ domain: NEW_DOMAIN });
+    expect(res.status).toBe(200);
+    const locked = queries.find((q) => q.sql.includes('FOR UPDATE'))!;
+    expect(locked.inTx).toBe(true);
+    expect(ruleDeletes()[0].params).toEqual([ORG_ID, moved]);
+  });
+
+  it('refuses with 409 when another save changed the domain this save meant to keep', async () => {
+    lockedDomain = ['moved', 'example', 'com'].join('.');
+    const res = await put({ name: 'Org', domain: OLD_DOMAIN });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('conflict');
+    expect(updates()).toEqual([]);
     expect(ruleDeletes()).toEqual([]);
   });
 });

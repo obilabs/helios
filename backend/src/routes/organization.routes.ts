@@ -24,7 +24,9 @@ import { changeMailDelegation } from '../lib/mail-delegation.js';
 import {
   delegationSubject, forgetAllowedImpersonationDomains, inWorkspaceDomains, personSubject, type SubjectRefusal,
 } from '../lib/google-delegation-subject.js';
-import { checkOrganizationDomain, replaceGoogleDomainRule } from '../lib/organization-domain.js';
+import {
+  administratorsAbleToSignIn, checkOrganizationDomain, LOCKOUT_REFUSAL, replaceGoogleDomainRule,
+} from '../lib/organization-domain.js';
 import { auditActorOf } from '../lib/audit-actor.js';
 import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
@@ -525,6 +527,8 @@ router.put('/settings', requirePermission('organization:write'), async (req: Req
       newDomain = checked.domain;
     }
 
+    // Read here for the audit's request row; the change itself is decided on
+    // the row read again, locked, inside the transaction below.
     const current = await db.query('SELECT domain FROM organizations WHERE id = $1', [organizationId]);
     if (current.rows.length === 0) {
       return notFound(res, 'Organization not found');
@@ -546,38 +550,52 @@ router.put('/settings', requirePermission('organization:write'), async (req: Req
       closeAuditOnFinish(res, audit);
     }
 
-    // Build update query dynamically
-    const updates: string[] = [];
-    const values: any[] = [];
-    let paramIndex = 1;
-
-    if (name) {
-      updates.push(`name = $${paramIndex++}`);
-      values.push(name);
-    }
-    if (domainChanged) {
-      updates.push(`domain = $${paramIndex++}`);
-      values.push(newDomain);
-    }
-
     // The update and the Google sign-in rule change together: the old
     // domain's rule goes and the new domain's is seeded, or neither happens.
-    const updated = await db.inTransaction(async () => {
-      if (updates.length === 0) return true;
-      const result = await db.query(
-        `UPDATE organizations
-         SET ${updates.join(', ')}, updated_at = NOW()
-         WHERE id = $${paramIndex}
-         RETURNING id`,
-        [...values, organizationId]
+    // The organization row is locked first, so two saves at once run one
+    // after the other and each replaces the rule of the domain it replaces.
+    type SaveOutcome = 'done' | 'not_found' | 'changed_meanwhile' | 'lockout';
+    const outcome = await db.inTransaction(async (): Promise<SaveOutcome> => {
+      const locked = await db.query('SELECT domain FROM organizations WHERE id = $1 FOR UPDATE', [organizationId]);
+      if (locked.rows.length === 0) return 'not_found';
+      const lockedDomain: string | null = locked.rows[0].domain ?? null;
+      const changesDomain = newDomain !== undefined && newDomain !== lockedDomain;
+      // Changed by another save since the read above: this save's audit
+      // rows would not describe what it does.
+      if (changesDomain && !domainChanged) return 'changed_meanwhile';
+
+      // Nobody who runs Helios could sign in afterwards: refused.
+      if (changesDomain && (await administratorsAbleToSignIn(organizationId, newDomain!)) === 0) return 'lockout';
+
+      const updates: string[] = [];
+      const values: unknown[] = [];
+      if (name) {
+        values.push(name);
+        updates.push(`name = $${values.length}`);
+      }
+      if (changesDomain) {
+        values.push(newDomain);
+        updates.push(`domain = $${values.length}`);
+      }
+      if (updates.length === 0) return 'done';
+      values.push(organizationId);
+      await db.query(
+        `UPDATE organizations SET ${updates.join(', ')}, updated_at = NOW() WHERE id = $${values.length}`,
+        values,
       );
-      if (result.rows.length === 0) return false;
-      if (domainChanged) await replaceGoogleDomainRule(organizationId, oldDomain);
-      return true;
+      if (changesDomain) await replaceGoogleDomainRule(organizationId, lockedDomain);
+      return 'done';
     });
 
-    if (!updated) {
+    if (outcome === 'not_found') {
       return notFound(res, 'Organization not found');
+    }
+    if (outcome === 'changed_meanwhile') {
+      return conflict(res, 'Not changed: the domain was changed at the same time. Reload the page and try again.');
+    }
+    if (outcome === 'lockout') {
+      await audit?.done('blocked', { errorMessage: LOCKOUT_REFUSAL });
+      return fail(res, 409, 'would_lock_out_admins', LOCKOUT_REFUSAL);
     }
 
     if (domainChanged) {
