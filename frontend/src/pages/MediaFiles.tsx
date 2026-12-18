@@ -24,14 +24,14 @@ import './MediaFiles.css';
 import { messageOf } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
+import { usePermissions } from '../contexts/PermissionsContext';
 import {
   createMediaFolder,
   deleteMediaFile,
   listMediaFiles,
   listMediaFolders,
+  loadMediaStorage,
   mediaFolderPathOf,
-  mediaStorageSettings,
-  mediaStorageStatus,
   setupMediaStorage,
   uploadMediaFile,
 } from '../lib/signaturesApi';
@@ -94,6 +94,8 @@ type ViewTab = 'overview' | 'assets' | 'settings';
 
 export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps) {
   const { showSuccess, showError } = useToast();
+  // The storage settings need settings:read; the page itself only signatures:read.
+  const canReadSettings = usePermissions().can('settings:read');
   const [activeTab, setActiveTab] = useState<ViewTab>('overview');
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -127,13 +129,13 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
   // Delete confirmation state
   const [assetToDelete, setAssetToDelete] = useState<MediaAsset | null>(null);
 
-  const fetchStatus = useCallback(async () => {
-    setStatus(await mediaStorageStatus<SetupStatus>());
-  }, []);
-
-  const fetchSettings = useCallback(async () => {
-    setSettings(await mediaStorageSettings<Settings>());
-  }, []);
+  /** Status and (when allowed) settings. Only a failed status read throws. */
+  const fetchStorage = useCallback(async () => {
+    const loaded = await loadMediaStorage<SetupStatus, Settings>(canReadSettings);
+    setStatus(loaded.status);
+    setSettings(loaded.settings);
+    if (loaded.settingsError) showError(loaded.settingsError);
+  }, [canReadSettings, showError]);
 
   const fetchAssets = useCallback(async (folderId?: string | null) => {
     try {
@@ -159,7 +161,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
       setIsLoading(true);
       setError(null);
       try {
-        await Promise.all([fetchStatus(), fetchSettings()]);
+        await fetchStorage();
       } catch (err) {
         setError(messageOf(err, 'Failed to load media storage'));
       } finally {
@@ -167,7 +169,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
       }
     };
     loadData();
-  }, [fetchStatus, fetchSettings]);
+  }, [fetchStorage]);
 
   useEffect(() => {
     if (status?.isConfigured && activeTab === 'assets') {
@@ -184,8 +186,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
       await setupMediaStorage('google_drive');
 
       // Refresh status
-      await fetchStatus();
-      await fetchSettings();
+      await fetchStorage();
       setShowSetupWizard(false);
       setSetupStep(1);
     } catch (err) {
@@ -313,13 +314,15 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
           <FolderOpen size={16} />
           <span>Files</span>
         </button>
-        <button
-          className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
-          onClick={() => setActiveTab('settings')}
-        >
-          <Settings size={16} />
-          <span>Settings</span>
-        </button>
+        {canReadSettings && (
+          <button
+            className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+          >
+            <Settings size={16} />
+            <span>Settings</span>
+          </button>
+        )}
       </div>
 
       {/* Overview Tab */}
@@ -615,7 +618,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
       )}
 
       {/* Settings Tab */}
-      {activeTab === 'settings' && (
+      {activeTab === 'settings' && canReadSettings && (
         <div className="tab-content settings-tab">
           <div className="settings-card">
             <h3>Storage Configuration</h3>

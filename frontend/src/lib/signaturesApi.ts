@@ -4,7 +4,7 @@
  * `{ error: { code, message } }` (read by `api()`, which throws ApiError on a
  * refusal). The one place the screens call them; lists are read to the end.
  */
-import { api, apiAll } from '../config/api';
+import { api, apiAll, messageOf } from '../config/api';
 import {
   MEDIA_FILES_PATH,
   MEDIA_FOLDERS_PATH,
@@ -225,6 +225,31 @@ export const createMediaFolder = <T = unknown>(name: string, parentPath?: string
 
 export const mediaStorageSettings = <T = unknown>(): Promise<T> => api<T>(MEDIA_SETTINGS_PATH);
 export const mediaStorageStatus = <T = unknown>(): Promise<T> => api<T>(MEDIA_STATUS_PATH);
+
+/** What the Media Files page loads first. */
+export interface MediaStorageLoad<S, T> {
+  status: S;
+  /** Null when the person may not read the settings, or the read failed. */
+  settings: T | null;
+  /** Why the settings could not be read, when they were asked for and refused. */
+  settingsError: string | null;
+}
+
+/**
+ * The storage status and, for someone who holds `settings:read`, the storage
+ * settings. The settings are extra: a refused or failed read leaves them null
+ * (with the reason) and never stops the page. A failed status read throws.
+ */
+export async function loadMediaStorage<S = unknown, T = unknown>(canReadSettings: boolean): Promise<MediaStorageLoad<S, T>> {
+  const settingsRead: Promise<{ settings: T | null; settingsError: string | null }> = canReadSettings
+    ? mediaStorageSettings<T>().then(
+      (settings) => ({ settings, settingsError: null }),
+      (err) => ({ settings: null, settingsError: messageOf(err, 'Storage settings could not be loaded.') }),
+    )
+    : Promise.resolve({ settings: null, settingsError: null });
+  const [status, read] = await Promise.all([mediaStorageStatus<S>(), settingsRead]);
+  return { status, ...read };
+}
 
 /** Set up storage (a Shared Drive and its folders); answers the storage status. */
 export const setupMediaStorage = <T = unknown>(backend = 'google_drive'): Promise<T> =>

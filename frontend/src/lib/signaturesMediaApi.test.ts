@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../config/api';
 import {
@@ -5,6 +7,7 @@ import {
   deleteMediaFile,
   listMediaFiles,
   listMediaFolders,
+  loadMediaStorage,
   mediaFolderPathOf,
   mediaStorageStatus,
   myDailyTracking,
@@ -124,5 +127,39 @@ describe('open tracking', () => {
     await expect(saveTrackingSettings({ retentionDays: 60 })).resolves.toEqual({ ...stored, retentionDays: 60 });
     expect(calls[1].body).toEqual({ retentionDays: 60 });
     await expect(saveTrackingSettings({ retentionDays: 3 })).rejects.toThrow('Retention days must be between 7 and 365');
+  });
+});
+
+describe('Media Files page load', () => {
+  const STATUS = { isConfigured: true, folderCount: 1, assetCount: 3 };
+  const REFUSED = { status: 403, body: { error: { code: 'forbidden', message: "The 'settings:read' permission is required.", details: { permission: 'settings:read' } } } };
+
+  it('a refused settings read leaves the settings empty and keeps the status (the page still lists files)', async () => {
+    const calls = stub({ [`GET ${M}/status`]: { body: { data: STATUS } }, [`GET ${M}/settings`]: REFUSED });
+    await expect(loadMediaStorage(true)).resolves.toEqual({
+      status: STATUS, settings: null, settingsError: "The 'settings:read' permission is required.",
+    });
+    expect(calls.map((c) => c.call).sort()).toEqual([`GET ${M}/settings`, `GET ${M}/status`]);
+  });
+
+  it('without settings:read the settings are not asked for', async () => {
+    const calls = stub({ [`GET ${M}/status`]: { body: { data: STATUS } } });
+    await expect(loadMediaStorage(false)).resolves.toEqual({ status: STATUS, settings: null, settingsError: null });
+    expect(calls.map((c) => c.call)).toEqual([`GET ${M}/status`]);
+  });
+
+  it('with settings:read both are read; a refused status still stops the page', async () => {
+    stub({ [`GET ${M}/status`]: { body: { data: STATUS } }, [`GET ${M}/settings`]: { body: { data: { maxFileSizeMb: 5 } } } });
+    await expect(loadMediaStorage(true)).resolves.toEqual({ status: STATUS, settings: { maxFileSizeMb: 5 }, settingsError: null });
+    stub({ [`GET ${M}/status`]: { status: 500, body: { error: { code: 'internal_error', message: 'Failed to get status' } } } });
+    await expect(loadMediaStorage(false)).rejects.toThrow('Failed to get status');
+  });
+
+  it('the page loads through it, asking for settings only with settings:read', () => {
+    // No DOM in this test run: the page's source is checked for the wiring instead.
+    const page = readFileSync(fileURLToPath(new URL('../pages/MediaFiles.tsx', import.meta.url)), 'utf8');
+    expect(page).toContain("usePermissions().can('settings:read')");
+    expect(page).toContain('loadMediaStorage<SetupStatus, Settings>(canReadSettings)');
+    expect(page).not.toMatch(/mediaStorageSettings|mediaStorageStatus/);
   });
 });
