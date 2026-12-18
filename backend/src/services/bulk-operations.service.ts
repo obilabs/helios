@@ -694,14 +694,15 @@ export class BulkOperationsService {
    */
   public async getBulkOperations(
     organizationId: string,
-    limit: number = 50
+    page: { limit: number; offset: number } = { limit: 50, offset: 0 }
   ): Promise<BulkOperation[]> {
+    // Newest first; ties broken by id so pages never repeat or skip a row.
     const result = await db.query(`
       SELECT * FROM bulk_operations
       WHERE organization_id = $1
-      ORDER BY created_at DESC
-      LIMIT $2
-    `, [organizationId, limit]);
+      ORDER BY created_at DESC, id
+      LIMIT $2 OFFSET $3
+    `, [organizationId, page.limit, page.offset]);
 
     return result.rows.map((row: any) => this.mapDatabaseRow(row));
   }
@@ -889,12 +890,17 @@ export class BulkOperationsService {
   /**
    * Get templates for an organization
    */
-  public async getTemplates(organizationId: string): Promise<any[]> {
+  public async getTemplates(
+    organizationId: string,
+    page: { limit: number; offset: number } = { limit: 100, offset: 0 }
+  ): Promise<any[]> {
+    // Newest first; ties broken by id so pages never repeat or skip a row.
     const result = await db.query(`
       SELECT * FROM bulk_operation_templates
       WHERE organization_id = $1
-      ORDER BY created_at DESC
-    `, [organizationId]);
+      ORDER BY created_at DESC, id
+      LIMIT $2 OFFSET $3
+    `, [organizationId, page.limit, page.offset]);
 
     return result.rows.map((row: any) => this.mapTemplateRow(row));
   }

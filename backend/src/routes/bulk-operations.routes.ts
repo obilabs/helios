@@ -5,8 +5,22 @@ import { bulkOperationsService } from '../services/bulk-operations.service.js';
 import { csvParserService, ValidationRule } from '../services/csv-parser.service.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
+import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
+import { invalid, orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the history and
+ * template lists as `{ data, next_cursor }`, and
+ * `{ error: { code, message, details? } }`. Statuses are those the routes
+ * always had (a create answers 200). A CSV template or export is sent as the
+ * file itself. A server error sends fixed text, and is logged with fixed text
+ * and the organization id only.
+ */
+const signedOut = (res: Response) => refuseSignedOut(res, 'Authentication required');
+const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', `Invalid ${what} ID`);
 
 /**
  * @openapi
@@ -110,48 +124,45 @@ function unknownOperationType(operationType: unknown): string | null {
  *                 enum: [user_update, user_create, group_membership_add, group_membership_remove, user_suspend, user_delete]
  *     responses:
  *       200:
- *         description: CSV validated successfully
+ *         description: CSV read; `valid` says whether every row passed
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
- *                   type: array
- *                   items:
- *                     type: object
- *                 errors:
- *                   type: array
- *                   items:
- *                     type: object
- *                 meta:
  *                   type: object
- *                 headers:
- *                   type: array
- *                   items:
- *                     type: string
+ *                   properties:
+ *                     valid:
+ *                       type: boolean
+ *                     rows:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                     errors:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                     meta:
+ *                       type: object
+ *                     headers:
+ *                       type: array
+ *                       items:
+ *                         type: string
  *       400:
- *         description: Invalid CSV or missing file
+ *         description: Missing file or type (`validation_failed`), or the CSV could not be read (`csv_invalid`, `details.errors`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
 router.post('/upload', requirePermission('admin:full'), upload.single('file'), async (req: Request, res: Response) => {
   try {
     if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        error: 'No file uploaded',
-      });
+      return invalid(res, 'file', 'No file uploaded');
     }
 
     const { operationType } = req.body;
     if (!operationType) {
-      return res.status(400).json({
-        success: false,
-        error: 'Operation type is required',
-      });
+      return invalid(res, 'operationType', 'Operation type is required');
     }
 
     // Parse CSV
@@ -159,11 +170,7 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), a
     const parseResult = csvParserService.parseCSV(csvContent);
 
     if (!parseResult.success) {
-      return res.status(400).json({
-        success: false,
-        error: 'Failed to parse CSV',
-        errors: parseResult.errors,
-      });
+      return fail(res, 400, 'csv_invalid', 'Failed to parse CSV', { errors: parseResult.errors });
     }
 
     // Define validation rules based on operation type
@@ -181,19 +188,17 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), a
       operationType
     );
 
-    res.json({
-      success: validationResult.success,
-      data: transformedData,
-      errors: validationResult.errors,
+    // 200 either way: `valid` says whether every row passed, `errors` which did not.
+    return ok(res, {
+      valid: validationResult.success,
+      rows: transformedData,
+      errors: validationResult.errors ?? [],
       meta: validationResult.meta,
       headers: parseResult.headers,
     });
-  } catch (error: any) {
-    logger.error('CSV upload error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to process CSV file',
-    });
+  } catch {
+    logger.error('CSV upload error', orgOf(req));
+    return serverError(res, 'Failed to process CSV file');
   }
 });
 
@@ -230,8 +235,6 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), a
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -253,15 +256,12 @@ router.post('/preview', requirePermission('admin:full'), async (req: Request, re
     const { operationType, items } = req.body;
 
     if (!operationType || !items || !Array.isArray(items)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid request body',
-      });
+      return invalid(res, operationType ? 'items' : 'operationType', 'Invalid request body');
     }
 
     const previewTypeError = unknownOperationType(operationType);
     if (previewTypeError) {
-      return res.status(400).json({ success: false, error: previewTypeError });
+      return invalid(res, 'operationType', previewTypeError);
     }
 
     // Generate preview summary
@@ -272,16 +272,10 @@ router.post('/preview', requirePermission('admin:full'), async (req: Request, re
       estimatedTime: Math.ceil(items.length / 10) * 2, // Rough estimate: 10 items per 2 seconds
     };
 
-    res.json({
-      success: true,
-      data: preview,
-    });
-  } catch (error: any) {
-    logger.error('Preview error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to generate preview',
-    });
+    return ok(res, preview);
+  } catch {
+    logger.error('Preview error', orgOf(req));
+    return serverError(res, 'Failed to generate preview');
   }
 });
 
@@ -320,8 +314,6 @@ router.post('/preview', requirePermission('admin:full'), async (req: Request, re
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -344,22 +336,16 @@ router.post('/execute', requirePermission('admin:full'), async (req: Request, re
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
     if (!operationType || !items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid request body',
-      });
+      return invalid(res, operationType ? 'items' : 'operationType', 'Invalid request body');
     }
 
     const typeError = unknownOperationType(operationType);
     if (typeError) {
-      return res.status(400).json({ success: false, error: typeError });
+      return invalid(res, 'operationType', typeError);
     }
 
     // Create bulk operation
@@ -374,21 +360,14 @@ router.post('/execute', requirePermission('admin:full'), async (req: Request, re
     // Queue for processing
     await bulkOperationsService.queueBulkOperation(operation.id);
 
-    res.json({
-      success: true,
-      data: {
-        bulkOperationId: operation.id,
-        status: operation.status,
-        totalItems: operation.totalItems,
-      },
-      message: 'Bulk operation queued for processing',
+    return ok(res, {
+      bulkOperationId: operation.id,
+      status: operation.status,
+      totalItems: operation.totalItems,
     });
-  } catch (error: any) {
-    logger.error('Execute error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to execute bulk operation',
-    });
+  } catch {
+    logger.error('Execute error', orgOf(req));
+    return serverError(res, 'Failed to execute bulk operation');
   }
 });
 
@@ -417,8 +396,6 @@ router.post('/execute', requirePermission('admin:full'), async (req: Request, re
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   allOf:
  *                     - $ref: '#/components/schemas/BulkOperation'
@@ -435,13 +412,11 @@ router.post('/execute', requirePermission('admin:full'), async (req: Request, re
 router.get('/status/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (!isUuid(id)) return invalidId(res, 'bulk operation');
     const operation = await bulkOperationsService.getBulkOperation(id);
 
     if (!operation) {
-      return res.status(404).json({
-        success: false,
-        error: 'Bulk operation not found',
-      });
+      return notFound(res, 'Bulk operation not found');
     }
 
     // Calculate progress percentage
@@ -449,19 +424,10 @@ router.get('/status/:id', requirePermission('admin:full'), async (req: Request, 
       ? Math.floor((operation.processedItems / operation.totalItems) * 100)
       : 0;
 
-    res.json({
-      success: true,
-      data: {
-        ...operation,
-        progress,
-      },
-    });
-  } catch (error: any) {
-    logger.error('Status error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get bulk operation status',
-    });
+    return ok(res, { ...operation, progress });
+  } catch {
+    logger.error('Status error', orgOf(req));
+    return serverError(res, 'Failed to get bulk operation status');
   }
 });
 
@@ -480,7 +446,14 @@ router.get('/status/:id', requirePermission('admin:full'), async (req: Request, 
  *         schema:
  *           type: integer
  *           default: 50
- *         description: Maximum number of results
+ *           minimum: 1
+ *           maximum: 500
+ *         description: Operations per page, newest first
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: The next_cursor of the previous page
  *     responses:
  *       200:
  *         description: Operation history
@@ -489,12 +462,13 @@ router.get('/status/:id', requirePermission('admin:full'), async (req: Request, 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
  *                     $ref: '#/components/schemas/BulkOperation'
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -502,25 +476,18 @@ router.get('/history', requirePermission('admin:full'), async (req: Request, res
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
-    const limit = parseInt(req.query.limit as string) || 50;
-    const operations = await bulkOperationsService.getBulkOperations(organizationId, limit);
+    // Newest first, 50 a page unless `limit` says otherwise.
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
+    const operations = await bulkOperationsService.getBulkOperations(organizationId, { limit: q.limit + 1, offset: q.offset });
 
-    res.json({
-      success: true,
-      data: operations,
-    });
-  } catch (error: any) {
-    logger.error('History error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get bulk operation history',
-    });
+    return listReply(res, operations, q);
+  } catch {
+    logger.error('History error', orgOf(req));
+    return serverError(res, 'Failed to get bulk operation history');
   }
 });
 
@@ -559,21 +526,15 @@ router.get('/template/:operationType', requirePermission('admin:full'), (req: Re
     const template = csvParserService.generateTemplate(operationType);
 
     if (!template) {
-      return res.status(404).json({
-        success: false,
-        error: 'Template not found for this operation type',
-      });
+      return notFound(res, 'Template not found for this operation type');
     }
 
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="${operationType}_template.csv"`);
     res.send(template);
-  } catch (error: any) {
-    logger.error('Template error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to generate template',
-    });
+  } catch {
+    logger.error('Template error', orgOf(req));
+    return serverError(res, 'Failed to generate template');
   }
 });
 
@@ -623,10 +584,7 @@ router.post('/export', requirePermission('admin:full'), async (req: Request, res
     const { data, headers, filename } = req.body;
 
     if (!data || !Array.isArray(data)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid data',
-      });
+      return invalid(res, 'data', 'Invalid data');
     }
 
     const csv = csvParserService.exportToCSV(data, headers);
@@ -634,12 +592,9 @@ router.post('/export', requirePermission('admin:full'), async (req: Request, res
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="${filename || 'export.csv'}"`);
     res.send(csv);
-  } catch (error: any) {
-    logger.error('Export error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to export data',
-    });
+  } catch {
+    logger.error('Export error', orgOf(req));
+    return serverError(res, 'Failed to export data');
   }
 });
 
@@ -681,8 +636,6 @@ router.post('/export', requirePermission('admin:full'), async (req: Request, res
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   $ref: '#/components/schemas/BulkTemplate'
  *       400:
@@ -697,17 +650,12 @@ router.post('/templates', requirePermission('admin:full'), async (req: Request, 
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
     if (!name || !operationType || !templateData) {
-      return res.status(400).json({
-        success: false,
-        error: 'Name, operationType, and templateData are required',
-      });
+      const missing = (['name', 'operationType', 'templateData'] as const).find((f) => !req.body?.[f]) ?? 'name';
+      return invalid(res, missing, 'Name, operationType, and templateData are required');
     }
 
     const template = await bulkOperationsService.createTemplate({
@@ -719,17 +667,10 @@ router.post('/templates', requirePermission('admin:full'), async (req: Request, 
       createdBy: userId,
     });
 
-    res.json({
-      success: true,
-      data: template,
-      message: 'Template created successfully',
-    });
-  } catch (error: any) {
-    logger.error('Create template error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to create template',
-    });
+    return ok(res, template);
+  } catch {
+    logger.error('Create template error', orgOf(req));
+    return serverError(res, 'Failed to create template');
   }
 });
 
@@ -750,8 +691,6 @@ router.post('/templates', requirePermission('admin:full'), async (req: Request, 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -764,24 +703,17 @@ router.get('/templates', requirePermission('admin:full'), async (req: Request, r
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
-    const templates = await bulkOperationsService.getTemplates(organizationId);
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const templates = await bulkOperationsService.getTemplates(organizationId, { limit: q.limit + 1, offset: q.offset });
 
-    res.json({
-      success: true,
-      data: templates,
-    });
-  } catch (error: any) {
-    logger.error('Get templates error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get templates',
-    });
+    return listReply(res, templates, q);
+  } catch {
+    logger.error('Get templates error', orgOf(req));
+    return serverError(res, 'Failed to get templates');
   }
 });
 
@@ -810,8 +742,6 @@ router.get('/templates', requirePermission('admin:full'), async (req: Request, r
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   $ref: '#/components/schemas/BulkTemplate'
  *       404:
@@ -822,25 +752,17 @@ router.get('/templates', requirePermission('admin:full'), async (req: Request, r
 router.get('/templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (!isUuid(id)) return invalidId(res, 'template');
     const template = await bulkOperationsService.getTemplate(id);
 
     if (!template) {
-      return res.status(404).json({
-        success: false,
-        error: 'Template not found',
-      });
+      return notFound(res, 'Template not found');
     }
 
-    res.json({
-      success: true,
-      data: template,
-    });
-  } catch (error: any) {
-    logger.error('Get template error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get template',
-    });
+    return ok(res, template);
+  } catch {
+    logger.error('Get template error', orgOf(req));
+    return serverError(res, 'Failed to get template');
   }
 });
 
@@ -882,8 +804,6 @@ router.get('/templates/:id', requirePermission('admin:full'), async (req: Reques
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   $ref: '#/components/schemas/BulkTemplate'
  *       401:
@@ -892,6 +812,7 @@ router.get('/templates/:id', requirePermission('admin:full'), async (req: Reques
 router.put('/templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (!isUuid(id)) return invalidId(res, 'template');
     const { name, description, templateData } = req.body;
 
     const template = await bulkOperationsService.updateTemplate(id, {
@@ -900,17 +821,10 @@ router.put('/templates/:id', requirePermission('admin:full'), async (req: Reques
       templateData,
     });
 
-    res.json({
-      success: true,
-      data: template,
-      message: 'Template updated successfully',
-    });
-  } catch (error: any) {
-    logger.error('Update template error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to update template',
-    });
+    return ok(res, template);
+  } catch {
+    logger.error('Update template error', orgOf(req));
+    return serverError(res, 'Failed to update template');
   }
 });
 
@@ -939,8 +853,6 @@ router.put('/templates/:id', requirePermission('admin:full'), async (req: Reques
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 message:
  *                   type: string
  *       401:
@@ -949,18 +861,13 @@ router.put('/templates/:id', requirePermission('admin:full'), async (req: Reques
 router.delete('/templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (!isUuid(id)) return invalidId(res, 'template');
     await bulkOperationsService.deleteTemplate(id);
 
-    res.json({
-      success: true,
-      message: 'Template deleted successfully',
-    });
-  } catch (error: any) {
-    logger.error('Delete template error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to delete template',
-    });
+    return ok(res, { deleted: true, id });
+  } catch {
+    logger.error('Delete template error', orgOf(req));
+    return serverError(res, 'Failed to delete template');
   }
 });
 
@@ -999,8 +906,6 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -1022,17 +927,11 @@ router.post('/sync/users', requirePermission('admin:full'), async (req: Request,
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
     if (!items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Items array is required and must not be empty',
-      });
+      return invalid(res, 'items', 'Items array is required and must not be empty');
     }
 
     // Get estimated time
@@ -1048,31 +947,24 @@ router.post('/sync/users', requirePermission('admin:full'), async (req: Request,
       userId
     );
 
-    res.json({
-      success: result.failureCount === 0,
-      data: {
-        totalItems: items.length,
-        localResults: {
-          successCount: result.localResults.filter(r => r.success).length,
-          failureCount: result.localResults.filter(r => !r.success).length,
-        },
-        googleWorkspaceResults: {
-          successCount: result.gwResults.filter(r => r.success).length,
-          failureCount: result.gwResults.filter(r => !r.success).length,
-          synced: result.gwResults.length > 0,
-        },
-        estimatedTime: estimate,
+    // 200 either way: `failureCount` above zero means some items did not go through.
+    return ok(res, {
+      totalItems: items.length,
+      failureCount: result.failureCount,
+      localResults: {
+        successCount: result.localResults.filter(r => r.success).length,
+        failureCount: result.localResults.filter(r => !r.success).length,
       },
-      message: result.failureCount === 0
-        ? 'Bulk update completed successfully'
-        : `Completed with ${result.failureCount} failures`,
+      googleWorkspaceResults: {
+        successCount: result.gwResults.filter(r => r.success).length,
+        failureCount: result.gwResults.filter(r => !r.success).length,
+        synced: result.gwResults.length > 0,
+      },
+      estimatedTime: estimate,
     });
-  } catch (error: any) {
-    logger.error('Bulk sync users error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to process bulk user updates',
-    });
+  } catch {
+    logger.error('Bulk sync users error', orgOf(req));
+    return serverError(res, 'Failed to process bulk user updates');
   }
 });
 
@@ -1114,17 +1006,11 @@ router.post('/sync/suspend', requirePermission('admin:full'), async (req: Reques
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
     if (!userEmails || !Array.isArray(userEmails) || userEmails.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'userEmails array is required and must not be empty',
-      });
+      return invalid(res, 'userEmails', 'userEmails array is required and must not be empty');
     }
 
     const result = await bulkOperationsService.processBulkSuspendWithSync(
@@ -1133,30 +1019,23 @@ router.post('/sync/suspend', requirePermission('admin:full'), async (req: Reques
       userId
     );
 
-    res.json({
-      success: result.failureCount === 0,
-      data: {
-        totalItems: userEmails.length,
-        localResults: {
-          successCount: result.localResults.filter(r => r.success).length,
-          failureCount: result.localResults.filter(r => !r.success).length,
-        },
-        googleWorkspaceResults: {
-          successCount: result.gwResults.filter(r => r.success).length,
-          failureCount: result.gwResults.filter(r => !r.success).length,
-          synced: result.gwResults.length > 0,
-        },
+    // 200 either way: `failureCount` above zero means some items did not go through.
+    return ok(res, {
+      totalItems: userEmails.length,
+      failureCount: result.failureCount,
+      localResults: {
+        successCount: result.localResults.filter(r => r.success).length,
+        failureCount: result.localResults.filter(r => !r.success).length,
       },
-      message: result.failureCount === 0
-        ? 'Bulk suspend completed successfully'
-        : `Completed with ${result.failureCount} failures`,
+      googleWorkspaceResults: {
+        successCount: result.gwResults.filter(r => r.success).length,
+        failureCount: result.gwResults.filter(r => !r.success).length,
+        synced: result.gwResults.length > 0,
+      },
     });
-  } catch (error: any) {
-    logger.error('Bulk sync suspend error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to process bulk suspend',
-    });
+  } catch {
+    logger.error('Bulk sync suspend error', orgOf(req));
+    return serverError(res, 'Failed to process bulk suspend');
   }
 });
 
@@ -1202,24 +1081,15 @@ router.post('/sync/move-ou', requirePermission('admin:full'), async (req: Reques
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
     if (!userEmails || !Array.isArray(userEmails) || userEmails.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'userEmails array is required and must not be empty',
-      });
+      return invalid(res, 'userEmails', 'userEmails array is required and must not be empty');
     }
 
     if (!targetOU) {
-      return res.status(400).json({
-        success: false,
-        error: 'targetOU is required',
-      });
+      return invalid(res, 'targetOU', 'targetOU is required');
     }
 
     const result = await bulkOperationsService.processBulkMoveOUWithSync(
@@ -1229,31 +1099,24 @@ router.post('/sync/move-ou', requirePermission('admin:full'), async (req: Reques
       userId
     );
 
-    res.json({
-      success: result.failureCount === 0,
-      data: {
-        totalItems: userEmails.length,
-        targetOU,
-        localResults: {
-          successCount: result.localResults.filter(r => r.success).length,
-          failureCount: result.localResults.filter(r => !r.success).length,
-        },
-        googleWorkspaceResults: {
-          successCount: result.gwResults.filter(r => r.success).length,
-          failureCount: result.gwResults.filter(r => !r.success).length,
-          synced: result.gwResults.length > 0,
-        },
+    // 200 either way: `failureCount` above zero means some items did not go through.
+    return ok(res, {
+      totalItems: userEmails.length,
+      targetOU,
+      failureCount: result.failureCount,
+      localResults: {
+        successCount: result.localResults.filter(r => r.success).length,
+        failureCount: result.localResults.filter(r => !r.success).length,
       },
-      message: result.failureCount === 0
-        ? 'Bulk OU move completed successfully'
-        : `Completed with ${result.failureCount} failures`,
+      googleWorkspaceResults: {
+        successCount: result.gwResults.filter(r => r.success).length,
+        failureCount: result.gwResults.filter(r => !r.success).length,
+        synced: result.gwResults.length > 0,
+      },
     });
-  } catch (error: any) {
-    logger.error('Bulk sync move OU error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to process bulk OU move',
-    });
+  } catch {
+    logger.error('Bulk sync move OU error', orgOf(req));
+    return serverError(res, 'Failed to process bulk OU move');
   }
 });
 
@@ -1308,26 +1171,17 @@ router.post('/sync/group-members', requirePermission('admin:full'), async (req: 
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required',
-      });
+      return signedOut(res);
     }
 
     if (!operations || !Array.isArray(operations) || operations.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'operations array is required and must not be empty',
-      });
+      return invalid(res, 'operations', 'operations array is required and must not be empty');
     }
 
     // Validate each operation
     for (const op of operations) {
       if (!op.userEmail || !op.groupId || !['add', 'remove'].includes(op.operation)) {
-        return res.status(400).json({
-          success: false,
-          error: 'Each operation must have userEmail, groupId, and operation (add/remove)',
-        });
+        return invalid(res, 'operations', 'Each operation must have userEmail, groupId, and operation (add/remove)');
       }
     }
 
@@ -1337,30 +1191,23 @@ router.post('/sync/group-members', requirePermission('admin:full'), async (req: 
       userId
     );
 
-    res.json({
-      success: result.failureCount === 0,
-      data: {
-        totalOperations: operations.length,
-        localResults: {
-          successCount: result.localResults.filter(r => r.success).length,
-          failureCount: result.localResults.filter(r => !r.success).length,
-        },
-        googleWorkspaceResults: {
-          successCount: result.gwResults.filter(r => r.success).length,
-          failureCount: result.gwResults.filter(r => !r.success).length,
-          synced: result.gwResults.length > 0,
-        },
+    // 200 either way: `failureCount` above zero means some items did not go through.
+    return ok(res, {
+      totalOperations: operations.length,
+      failureCount: result.failureCount,
+      localResults: {
+        successCount: result.localResults.filter(r => r.success).length,
+        failureCount: result.localResults.filter(r => !r.success).length,
       },
-      message: result.failureCount === 0
-        ? 'Bulk group membership operations completed successfully'
-        : `Completed with ${result.failureCount} failures`,
+      googleWorkspaceResults: {
+        successCount: result.gwResults.filter(r => r.success).length,
+        failureCount: result.gwResults.filter(r => !r.success).length,
+        synced: result.gwResults.length > 0,
+      },
     });
-  } catch (error: any) {
-    logger.error('Bulk sync group members error', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to process bulk group membership operations',
-    });
+  } catch {
+    logger.error('Bulk sync group members error', orgOf(req));
+    return serverError(res, 'Failed to process bulk group membership operations');
   }
 });
 
@@ -1394,8 +1241,6 @@ router.post('/sync/group-members', requirePermission('admin:full'), async (req: 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -1414,10 +1259,7 @@ router.get('/sync/estimate', requirePermission('admin:full'), (req: Request, res
     const includeGoogleWorkspace = req.query.syncToGoogleWorkspace === 'true';
 
     if (itemCount <= 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'itemCount must be a positive number',
-      });
+      return invalid(res, 'itemCount', 'itemCount must be a positive number');
     }
 
     const estimate = bulkOperationsService.estimateBulkOperationTime(
@@ -1425,15 +1267,10 @@ router.get('/sync/estimate', requirePermission('admin:full'), (req: Request, res
       includeGoogleWorkspace
     );
 
-    res.json({
-      success: true,
-      data: estimate,
-    });
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to calculate estimate',
-    });
+    return ok(res, estimate);
+  } catch {
+    logger.error('Estimate error', orgOf(req));
+    return serverError(res, 'Failed to calculate estimate');
   }
 });
 

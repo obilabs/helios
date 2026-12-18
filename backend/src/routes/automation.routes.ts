@@ -5,6 +5,19 @@
  * - Named conditions CRUD
  * - Automation rules CRUD
  * - Rule testing and evaluation
+ *
+ * Replies are core's shapes (lib/api-reply.ts):
+ *
+ *   200/201 { data }                 one condition, one rule, a result
+ *   200     { data, next_cursor }    the condition list, the rule list, a condition's rules
+ *   400     invalid_id               an id in the path is not a UUID
+ *   400     validation_failed        a field is missing or not allowed; `details.fields` names it
+ *   401     unauthorized             the session carries no organization
+ *   404     not_found                no such condition, rule or person
+ *   409     already_exists, in_use   a condition name is taken; a condition is in use
+ *   500     internal_error           fixed text; never what the database said
+ *
+ * A failure is logged with fixed text and the organization id only.
  */
 
 import { requirePermission } from '../middleware/require-permission.js';
@@ -13,6 +26,9 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import { rulesEngineService, RuleType } from '../services/rules-engine.service.js';
 import { logger } from '../utils/logger.js';
+import { created, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
+import { invalid, orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
 
@@ -20,6 +36,20 @@ const router = Router();
 router.use(authenticateToken);
 
 // Automation rules run as the system: every route needs admin:full.
+
+const noOrganization = (res: Response) => refuseSignedOut(res, 'Organization not found');
+const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', `Invalid ${what} ID`);
+const NAME_RULE = 'Name must start with a letter and contain only lowercase letters, numbers, and underscores';
+
+/** The rules engine's own refusal of a condition tree ("Invalid conditions: ..."): the caller's input, safe to show. */
+const invalidConditions = (error: unknown): string | null => {
+  const message = (error as Error | undefined)?.message;
+  return typeof message === 'string' && message.startsWith('Invalid conditions') ? message : null;
+};
+const caughtText = (error: unknown): string => {
+  const message = (error as Error | undefined)?.message;
+  return typeof message === 'string' ? message : '';
+};
 
 // =====================
 // Named Conditions
@@ -33,21 +63,17 @@ router.get('/conditions', requirePermission('admin:full'), async (req: Request, 
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
 
-    const conditions = await rulesEngineService.listNamedConditions(organizationId);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: {
-        conditions,
-        count: conditions.length
-      }
-    });
-  } catch (error: any) {
-    logger.error('Error listing named conditions', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to list named conditions' });
+    const conditions = await rulesEngineService.listNamedConditions(organizationId, { limit: q.limit + 1, offset: q.offset });
+    return listReply(res, conditions, q);
+  } catch {
+    logger.error('Error listing named conditions', orgOf(req));
+    return serverError(res, 'Failed to list named conditions');
   }
 });
 
@@ -59,22 +85,20 @@ router.get('/conditions/:id', requirePermission('admin:full'), async (req: Reque
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'condition');
 
     const condition = await rulesEngineService.getNamedCondition(organizationId, req.params.id);
 
     if (!condition) {
-      return res.status(404).json({ success: false, error: 'Named condition not found' });
+      return notFound(res, 'Named condition not found');
     }
 
-    res.json({
-      success: true,
-      data: { condition }
-    });
-  } catch (error: any) {
-    logger.error('Error getting named condition', { error: error.message, id: req.params.id });
-    res.status(500).json({ success: false, error: 'Failed to get named condition' });
+    return ok(res, condition);
+  } catch {
+    logger.error('Error getting named condition', orgOf(req));
+    return serverError(res, 'Failed to get named condition');
   }
 });
 
@@ -88,24 +112,19 @@ router.post('/conditions', requirePermission('admin:full'), async (req: Request,
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
 
     const { name, displayName, description, conditions } = req.body;
 
     if (!name || !displayName || !conditions) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required fields: name, displayName, conditions'
-      });
+      const missing = (['name', 'displayName', 'conditions'] as const).find((f) => !req.body?.[f]) ?? 'name';
+      return invalid(res, missing, 'Missing required fields: name, displayName, conditions');
     }
 
     // Validate name format (slug-like)
     if (!/^[a-z][a-z0-9_]*$/.test(name)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Name must start with a letter and contain only lowercase letters, numbers, and underscores'
-      });
+      return invalid(res, 'name', NAME_RULE);
     }
 
     const result = await rulesEngineService.createNamedCondition(
@@ -114,25 +133,19 @@ router.post('/conditions', requirePermission('admin:full'), async (req: Request,
       userId
     );
 
-    res.status(201).json({
-      success: true,
-      data: {
-        condition: result.condition,
-        validation: result.validation
-      }
-    });
-  } catch (error: any) {
-    logger.error('Error creating named condition', { error: error.message });
-
-    if (error.message.includes('Invalid conditions')) {
-      return res.status(400).json({ success: false, error: error.message });
+    return created(res, { condition: result.condition, validation: result.validation });
+  } catch (error) {
+    const refused = invalidConditions(error);
+    if (refused) {
+      return invalid(res, 'conditions', refused);
     }
 
-    if (error.message.includes('duplicate key')) {
-      return res.status(409).json({ success: false, error: 'A condition with this name already exists' });
+    if (caughtText(error).includes('duplicate key')) {
+      return fail(res, 409, 'already_exists', 'A condition with this name already exists');
     }
 
-    res.status(500).json({ success: false, error: 'Failed to create named condition' });
+    logger.error('Error creating named condition', orgOf(req));
+    return serverError(res, 'Failed to create named condition');
   }
 });
 
@@ -146,17 +159,15 @@ router.put('/conditions/:id', requirePermission('admin:full'), async (req: Reque
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'condition');
 
     const { name, displayName, description, conditions } = req.body;
 
     // Validate name format if provided
     if (name && !/^[a-z][a-z0-9_]*$/.test(name)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Name must start with a letter and contain only lowercase letters, numbers, and underscores'
-      });
+      return invalid(res, 'name', NAME_RULE);
     }
 
     const result = await rulesEngineService.updateNamedCondition(
@@ -167,24 +178,18 @@ router.put('/conditions/:id', requirePermission('admin:full'), async (req: Reque
     );
 
     if (!result) {
-      return res.status(404).json({ success: false, error: 'Named condition not found' });
+      return notFound(res, 'Named condition not found');
     }
 
-    res.json({
-      success: true,
-      data: {
-        condition: result.condition,
-        validation: result.validation
-      }
-    });
-  } catch (error: any) {
-    logger.error('Error updating named condition', { error: error.message, id: req.params.id });
-
-    if (error.message.includes('Invalid conditions')) {
-      return res.status(400).json({ success: false, error: error.message });
+    return ok(res, { condition: result.condition, validation: result.validation });
+  } catch (error) {
+    const refused = invalidConditions(error);
+    if (refused) {
+      return invalid(res, 'conditions', refused);
     }
 
-    res.status(500).json({ success: false, error: 'Failed to update named condition' });
+    logger.error('Error updating named condition', orgOf(req));
+    return serverError(res, 'Failed to update named condition');
   }
 });
 
@@ -197,27 +202,26 @@ router.delete('/conditions/:id', requirePermission('admin:full'), async (req: Re
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'condition');
 
     const deleted = await rulesEngineService.deleteNamedCondition(organizationId, req.params.id);
 
     if (!deleted) {
-      return res.status(404).json({ success: false, error: 'Named condition not found' });
+      return notFound(res, 'Named condition not found');
     }
 
-    res.json({
-      success: true,
-      message: 'Named condition deleted'
-    });
-  } catch (error: any) {
-    logger.error('Error deleting named condition', { error: error.message, id: req.params.id });
-
-    if (error.message.includes('in use')) {
-      return res.status(409).json({ success: false, error: error.message });
+    return ok(res, { deleted: true, id: req.params.id });
+  } catch (error) {
+    // The rules engine's own refusal: "Cannot delete condition that is in use by N rule(s)".
+    const message = caughtText(error);
+    if (message.startsWith('Cannot delete condition that is in use')) {
+      return fail(res, 409, 'in_use', message);
     }
 
-    res.status(500).json({ success: false, error: 'Failed to delete named condition' });
+    logger.error('Error deleting named condition', orgOf(req));
+    return serverError(res, 'Failed to delete named condition');
   }
 });
 
@@ -230,21 +234,18 @@ router.get('/conditions/:id/usage', requirePermission('admin:full'), async (req:
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'condition');
 
-    const rules = await rulesEngineService.getConditionUsage(organizationId, req.params.id);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: {
-        rules,
-        count: rules.length
-      }
-    });
-  } catch (error: any) {
-    logger.error('Error getting condition usage', { error: error.message, id: req.params.id });
-    res.status(500).json({ success: false, error: 'Failed to get condition usage' });
+    const rules = await rulesEngineService.getConditionUsage(organizationId, req.params.id, { limit: q.limit + 1, offset: q.offset });
+    return listReply(res, rules, q);
+  } catch {
+    logger.error('Error getting condition usage', orgOf(req));
+    return serverError(res, 'Failed to get condition usage');
   }
 });
 
@@ -260,26 +261,23 @@ router.get('/rules', requirePermission('admin:full'), async (req: Request, res: 
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const { ruleType, isEnabled } = req.query;
 
     const rules = await rulesEngineService.listRules(organizationId, {
       ruleType: ruleType as RuleType | undefined,
       isEnabled: isEnabled === undefined ? undefined : isEnabled === 'true'
-    });
+    }, { limit: q.limit + 1, offset: q.offset });
 
-    res.json({
-      success: true,
-      data: {
-        rules,
-        count: rules.length
-      }
-    });
-  } catch (error: any) {
-    logger.error('Error listing automation rules', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to list automation rules' });
+    return listReply(res, rules, q);
+  } catch {
+    logger.error('Error listing automation rules', orgOf(req));
+    return serverError(res, 'Failed to list automation rules');
   }
 });
 
@@ -291,22 +289,20 @@ router.get('/rules/:id', requirePermission('admin:full'), async (req: Request, r
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'rule');
 
     const rule = await rulesEngineService.getRule(organizationId, req.params.id);
 
     if (!rule) {
-      return res.status(404).json({ success: false, error: 'Rule not found' });
+      return notFound(res, 'Rule not found');
     }
 
-    res.json({
-      success: true,
-      data: { rule }
-    });
-  } catch (error: any) {
-    logger.error('Error getting rule', { error: error.message, id: req.params.id });
-    res.status(500).json({ success: false, error: 'Failed to get rule' });
+    return ok(res, rule);
+  } catch {
+    logger.error('Error getting rule', orgOf(req));
+    return serverError(res, 'Failed to get rule');
   }
 });
 
@@ -320,25 +316,20 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
 
     const { name, description, ruleType, conditions, priority, isEnabled, config } = req.body;
 
     if (!name || !ruleType || !conditions) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required fields: name, ruleType, conditions'
-      });
+      const missing = (['name', 'ruleType', 'conditions'] as const).find((f) => !req.body?.[f]) ?? 'name';
+      return invalid(res, missing, 'Missing required fields: name, ruleType, conditions');
     }
 
     // Validate rule type
     const validTypes: RuleType[] = ['dynamic_group', 'template_match', 'training_assign', 'notification', 'workflow'];
     if (!validTypes.includes(ruleType)) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid rule type. Must be one of: ${validTypes.join(', ')}`
-      });
+      return invalid(res, 'ruleType', `Invalid rule type. Must be one of: ${validTypes.join(', ')}`);
     }
 
     const result = await rulesEngineService.createRule(
@@ -347,21 +338,15 @@ router.post('/rules', requirePermission('admin:full'), async (req: Request, res:
       userId
     );
 
-    res.status(201).json({
-      success: true,
-      data: {
-        rule: result.rule,
-        validation: result.validation
-      }
-    });
-  } catch (error: any) {
-    logger.error('Error creating rule', { error: error.message });
-
-    if (error.message.includes('Invalid conditions')) {
-      return res.status(400).json({ success: false, error: error.message });
+    return created(res, { rule: result.rule, validation: result.validation });
+  } catch (error) {
+    const refused = invalidConditions(error);
+    if (refused) {
+      return invalid(res, 'conditions', refused);
     }
 
-    res.status(500).json({ success: false, error: 'Failed to create rule' });
+    logger.error('Error creating rule', orgOf(req));
+    return serverError(res, 'Failed to create rule');
   }
 });
 
@@ -375,8 +360,9 @@ router.put('/rules/:id', requirePermission('admin:full'), async (req: Request, r
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'rule');
 
     const { name, description, conditions, priority, isEnabled, config } = req.body;
 
@@ -388,24 +374,18 @@ router.put('/rules/:id', requirePermission('admin:full'), async (req: Request, r
     );
 
     if (!result) {
-      return res.status(404).json({ success: false, error: 'Rule not found' });
+      return notFound(res, 'Rule not found');
     }
 
-    res.json({
-      success: true,
-      data: {
-        rule: result.rule,
-        validation: result.validation
-      }
-    });
-  } catch (error: any) {
-    logger.error('Error updating rule', { error: error.message, id: req.params.id });
-
-    if (error.message.includes('Invalid conditions')) {
-      return res.status(400).json({ success: false, error: error.message });
+    return ok(res, { rule: result.rule, validation: result.validation });
+  } catch (error) {
+    const refused = invalidConditions(error);
+    if (refused) {
+      return invalid(res, 'conditions', refused);
     }
 
-    res.status(500).json({ success: false, error: 'Failed to update rule' });
+    logger.error('Error updating rule', orgOf(req));
+    return serverError(res, 'Failed to update rule');
   }
 });
 
@@ -418,22 +398,20 @@ router.delete('/rules/:id', requirePermission('admin:full'), async (req: Request
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'rule');
 
     const deleted = await rulesEngineService.deleteRule(organizationId, req.params.id);
 
     if (!deleted) {
-      return res.status(404).json({ success: false, error: 'Rule not found' });
+      return notFound(res, 'Rule not found');
     }
 
-    res.json({
-      success: true,
-      message: 'Rule deleted'
-    });
-  } catch (error: any) {
-    logger.error('Error deleting rule', { error: error.message, id: req.params.id });
-    res.status(500).json({ success: false, error: 'Failed to delete rule' });
+    return ok(res, { deleted: true, id: req.params.id });
+  } catch {
+    logger.error('Error deleting rule', orgOf(req));
+    return serverError(res, 'Failed to delete rule');
   }
 });
 
@@ -446,13 +424,14 @@ router.post('/rules/:id/test', requirePermission('admin:full'), async (req: Requ
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.id)) return invalidId(res, 'rule');
 
     const { facts } = req.body;
 
     if (!facts || typeof facts !== 'object') {
-      return res.status(400).json({ success: false, error: 'Facts object is required' });
+      return invalid(res, 'facts', 'Facts object is required');
     }
 
     const result = await rulesEngineService.evaluateRule(
@@ -466,22 +445,19 @@ router.post('/rules/:id/test', requirePermission('admin:full'), async (req: Requ
       }
     );
 
-    res.json({
-      success: true,
-      data: {
-        matched: result.matched,
-        evaluationTimeMs: result.evaluationTimeMs,
-        events: result.events
-      }
+    return ok(res, {
+      matched: result.matched,
+      evaluationTimeMs: result.evaluationTimeMs,
+      events: result.events
     });
-  } catch (error: any) {
-    logger.error('Error testing rule', { error: error.message, id: req.params.id });
-
-    if (error.message.includes('not found')) {
-      return res.status(404).json({ success: false, error: error.message });
+  } catch (error) {
+    // The rule, or a named condition it refers to, is gone.
+    if (caughtText(error).includes('not found')) {
+      return notFound(res, 'The rule, or a condition it uses, was not found');
     }
 
-    res.status(500).json({ success: false, error: 'Failed to test rule' });
+    logger.error('Error testing rule', orgOf(req));
+    return serverError(res, 'Failed to test rule');
   }
 });
 
@@ -494,16 +470,13 @@ router.post('/rules/evaluate', requirePermission('admin:full'), async (req: Requ
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
 
     const { ruleType, facts } = req.body;
 
     if (!ruleType || !facts) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required fields: ruleType, facts'
-      });
+      return invalid(res, ruleType ? 'facts' : 'ruleType', 'Missing required fields: ruleType, facts');
     }
 
     const result = await rulesEngineService.evaluateRulesByType(
@@ -517,22 +490,19 @@ router.post('/rules/evaluate', requirePermission('admin:full'), async (req: Requ
       }
     );
 
-    res.json({
-      success: true,
-      data: {
-        matchedRules: result.matchedRules.map(r => ({
-          id: r.id,
-          name: r.name,
-          priority: r.priority,
-          config: r.config
-        })),
-        matchCount: result.matchedRules.length,
-        evaluationTimeMs: result.evaluationTimeMs
-      }
+    return ok(res, {
+      matchedRules: result.matchedRules.map(r => ({
+        id: r.id,
+        name: r.name,
+        priority: r.priority,
+        config: r.config
+      })),
+      matchCount: result.matchedRules.length,
+      evaluationTimeMs: result.evaluationTimeMs
     });
-  } catch (error: any) {
-    logger.error('Error evaluating rules', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to evaluate rules' });
+  } catch {
+    logger.error('Error evaluating rules', orgOf(req));
+    return serverError(res, 'Failed to evaluate rules');
   }
 });
 
@@ -545,24 +515,21 @@ router.post('/validate', requirePermission('admin:full'), async (req: Request, r
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
 
     const { conditions } = req.body;
 
     if (!conditions) {
-      return res.status(400).json({ success: false, error: 'Conditions are required' });
+      return invalid(res, 'conditions', 'Conditions are required');
     }
 
     const validation = await rulesEngineService.validateConditions(organizationId, conditions);
 
-    res.json({
-      success: true,
-      data: { validation }
-    });
-  } catch (error: any) {
-    logger.error('Error validating conditions', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to validate conditions' });
+    return ok(res, validation);
+  } catch {
+    logger.error('Error validating conditions', orgOf(req));
+    return serverError(res, 'Failed to validate conditions');
   }
 });
 
@@ -575,33 +542,31 @@ router.post('/test', requirePermission('admin:full'), async (req: Request, res: 
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
 
     const { conditions, facts } = req.body;
 
     if (!conditions || !facts) {
-      return res.status(400).json({ success: false, error: 'Conditions and facts are required' });
+      return invalid(res, conditions ? 'facts' : 'conditions', 'Conditions and facts are required');
     }
 
     const result = await rulesEngineService.testRule(organizationId, conditions, facts);
 
-    res.json({
-      success: true,
-      data: {
-        matched: result.matched,
-        errors: result.errors
-      }
+    return ok(res, {
+      matched: result.matched,
+      errors: result.errors
     });
-  } catch (error: any) {
-    logger.error('Error testing conditions', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to test conditions' });
+  } catch {
+    logger.error('Error testing conditions', orgOf(req));
+    return serverError(res, 'Failed to test conditions');
   }
 });
 
 /**
  * GET /api/v1/automation/facts
- * Get available facts/fields for rule building
+ * Get available facts/fields for rule building. A fixed catalogue, not a
+ * stored list: one `{ data: { facts, grouped, categories } }`.
  */
 router.get('/facts', requirePermission('admin:full'), (_req: Request, res: Response) => {
   try {
@@ -616,17 +581,14 @@ router.get('/facts', requirePermission('admin:full'), (_req: Request, res: Respo
       return acc;
     }, {} as Record<string, typeof facts>);
 
-    res.json({
-      success: true,
-      data: {
-        facts,
-        grouped,
-        categories: Object.keys(grouped)
-      }
+    return ok(res, {
+      facts,
+      grouped,
+      categories: Object.keys(grouped)
     });
-  } catch (error: any) {
-    logger.error('Error getting available facts', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to get available facts' });
+  } catch {
+    logger.error('Error getting available facts', orgOf(_req));
+    return serverError(res, 'Failed to get available facts');
   }
 });
 
@@ -639,23 +601,20 @@ router.post('/user-facts/:userId', requirePermission('admin:full'), async (req: 
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Organization not found' });
+      return noOrganization(res);
     }
+    if (!isUuid(req.params.userId)) return invalidId(res, 'person');
 
     const facts = await rulesEngineService.buildUserFacts(organizationId, req.params.userId);
 
-    res.json({
-      success: true,
-      data: { facts }
-    });
-  } catch (error: any) {
-    logger.error('Error building user facts', { error: error.message, userId: req.params.userId });
-
-    if (error.message.includes('not found')) {
-      return res.status(404).json({ success: false, error: error.message });
+    return ok(res, facts);
+  } catch (error) {
+    if (caughtText(error).includes('not found')) {
+      return notFound(res, 'Person not found');
     }
 
-    res.status(500).json({ success: false, error: 'Failed to build user facts' });
+    logger.error('Error building user facts', orgOf(req));
+    return serverError(res, 'Failed to build user facts');
   }
 });
 

@@ -25,11 +25,19 @@ import {
   Info,
   Layers,
 } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { messageOf } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './RulesEngine.css';
 import { useToast } from '../contexts/ToastContext';
-import { errorText } from '../lib/errorText';
+import {
+  deleteAutomationRule,
+  deleteNamedCondition,
+  getAutomationFacts,
+  listAutomationRules,
+  listNamedConditions,
+  setAutomationRuleEnabled,
+  testAutomationRule,
+} from '../lib/automationApi';
 
 // Types
 interface NamedCondition {
@@ -150,49 +158,36 @@ const RulesEnginePage: React.FC = () => {
   const [testFacts, setTestFacts] = useState('{}');
   const [testResult, setTestResult] = useState<{ matched: boolean; errors?: string[] } | null>(null);
 
-  // Fetch data
+  // Why a list could not be read; the other list and the page still work.
+  const [conditionsError, setConditionsError] = useState<string | null>(null);
+  const [rulesError, setRulesError] = useState<string | null>(null);
+
+  // Fetch data. Each read catches its own failure, so one refused or failed
+  // call never takes the page down.
   const fetchConditions = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/automation/conditions');
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setConditions(data.data.conditions || []);
-        }
-      }
+      setConditions(await listNamedConditions<NamedCondition>());
+      setConditionsError(null);
     } catch (error) {
-      console.error('Error fetching conditions:', error);
+      setConditionsError(messageOf(error, 'The conditions could not be loaded.'));
     }
   }, []);
 
   const fetchRules = useCallback(async () => {
     try {
-      const params = new URLSearchParams();
-      if (ruleTypeFilter !== 'all') params.append('ruleType', ruleTypeFilter);
-
-      const response = await authFetch(`/api/v1/automation/rules?${params}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setRules(data.data.rules || []);
-        }
-      }
+      setRules(await listAutomationRules<AutomationRule>(ruleTypeFilter === 'all' ? undefined : ruleTypeFilter));
+      setRulesError(null);
     } catch (error) {
-      console.error('Error fetching rules:', error);
+      setRulesError(messageOf(error, 'The rules could not be loaded.'));
     }
   }, [ruleTypeFilter]);
 
   const fetchFacts = useCallback(async () => {
     try {
-      const response = await authFetch('/api/v1/automation/facts');
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setAvailableFacts(data.data.facts || []);
-        }
-      }
-    } catch (error) {
-      console.error('Error fetching facts:', error);
+      setAvailableFacts((await getAutomationFacts<AvailableFact>()).facts);
+    } catch {
+      // The catalogue only helps describe conditions; the lists stand without it.
+      setAvailableFacts([]);
     }
   }, []);
 
@@ -221,66 +216,47 @@ const RulesEnginePage: React.FC = () => {
   const handleDelete = async () => {
     if (!deleteTarget) return;
 
-    const endpoint = deleteTarget.type === 'condition'
-      ? `/api/v1/automation/conditions/${deleteTarget.item.id}`
-      : `/api/v1/automation/rules/${deleteTarget.item.id}`;
-
     try {
-      const response = await authFetch(endpoint, { method: 'DELETE' });
-      if (response.ok) {
-        if (deleteTarget.type === 'condition') {
-          setConditions(prev => prev.filter(c => c.id !== deleteTarget.item.id));
-        } else {
-          setRules(prev => prev.filter(r => r.id !== deleteTarget.item.id));
-        }
-        setShowDeleteConfirm(false);
-        setDeleteTarget(null);
+      if (deleteTarget.type === 'condition') {
+        await deleteNamedCondition(deleteTarget.item.id);
+        setConditions(prev => prev.filter(c => c.id !== deleteTarget.item.id));
       } else {
-        const data = await response.json();
-        showError(errorText(data.error, 'Failed to delete'));
+        await deleteAutomationRule(deleteTarget.item.id);
+        setRules(prev => prev.filter(r => r.id !== deleteTarget.item.id));
       }
+      setShowDeleteConfirm(false);
+      setDeleteTarget(null);
     } catch (error) {
-      console.error('Error deleting:', error);
+      showError(messageOf(error, 'Failed to delete'));
     }
   };
 
   const handleToggleRule = async (rule: AutomationRule) => {
     try {
-      const response = await authFetch(`/api/v1/automation/rules/${rule.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isEnabled: !rule.isEnabled }),
-      });
-
-      if (response.ok) {
-        setRules(prev => prev.map(r =>
-          r.id === rule.id ? { ...r, isEnabled: !r.isEnabled } : r
-        ));
-      }
+      await setAutomationRuleEnabled(rule.id, !rule.isEnabled);
+      setRules(prev => prev.map(r =>
+        r.id === rule.id ? { ...r, isEnabled: !r.isEnabled } : r
+      ));
     } catch (error) {
-      console.error('Error toggling rule:', error);
+      showError(messageOf(error, 'The rule could not be changed.'));
     }
   };
 
   const handleTestRule = async () => {
     if (!testRule) return;
 
+    let facts: unknown;
     try {
-      const facts = JSON.parse(testFacts);
-      const response = await authFetch(`/api/v1/automation/rules/${testRule.id}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ facts }),
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        setTestResult({ matched: data.data.matched });
-      } else {
-        setTestResult({ matched: false, errors: [errorText(data.error, 'The rule could not be tested.')] });
-      }
-    } catch (error: any) {
-      setTestResult({ matched: false, errors: [error.message || 'Invalid JSON'] });
+      facts = JSON.parse(testFacts);
+    } catch {
+      setTestResult({ matched: false, errors: ['Invalid JSON'] });
+      return;
+    }
+    try {
+      const result = await testAutomationRule(testRule.id, facts);
+      setTestResult({ matched: result.matched });
+    } catch (error) {
+      setTestResult({ matched: false, errors: [messageOf(error, 'The rule could not be tested.')] });
     }
   };
 
@@ -421,7 +397,13 @@ const RulesEnginePage: React.FC = () => {
       {/* Content */}
       {activeTab === 'conditions' ? (
         <div className="conditions-list">
-          {filteredConditions.length === 0 ? (
+          {conditionsError && (
+            <div className="load-error" role="alert">
+              <AlertCircle size={16} />
+              <span>The conditions could not be loaded: {conditionsError}</span>
+            </div>
+          )}
+          {conditionsError && filteredConditions.length === 0 ? null : filteredConditions.length === 0 ? (
             <div className="empty-state">
               <GitBranch size={48} />
               <h3>No Named Conditions</h3>
@@ -480,7 +462,13 @@ const RulesEnginePage: React.FC = () => {
         </div>
       ) : (
         <div className="rules-list">
-          {filteredRules.length === 0 ? (
+          {rulesError && (
+            <div className="load-error" role="alert">
+              <AlertCircle size={16} />
+              <span>The rules could not be loaded: {rulesError}</span>
+            </div>
+          )}
+          {rulesError && filteredRules.length === 0 ? null : filteredRules.length === 0 ? (
             <div className="empty-state">
               <Zap size={48} />
               <h3>No Automation Rules</h3>

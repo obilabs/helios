@@ -2,6 +2,15 @@
 
 This document describes the REST API endpoints for the Bulk Operations feature.
 
+> **Reply shapes.** These routes answer the `@obilabs/core` shapes (see
+> `docs/UPGRADING.md`, "Automation, bulk operations, group scenarios and data
+> quality answer the core reply shapes"): `{ "data": ... }` on success,
+> `{ "data": [...], "next_cursor": ... }` for `GET /history` and
+> `GET /templates`, and `{ "error": { "code", "message", "details"? } }` on
+> failure. The `success` and `message` fields in the examples below are from
+> before that change; read `data` the same way. `POST /upload` now answers
+> `{ "data": { "valid", "rows", "errors", "meta", "headers" } }`.
+
 ## Base URL
 
 ```

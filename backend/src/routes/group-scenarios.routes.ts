@@ -21,14 +21,23 @@
  *   409  scenario disabled, Google not connected, Groups Settings scope not
  *        authorised, or the address already exists (nothing created)
  *   502  Google refused or failed before the group existed (nothing created)
+ *
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the scenario list
+ * as `{ data, next_cursor }`, 204 for a delete, and
+ * `{ error: { code, message, details? } }` with a snake_case code
+ * (`not_found`, `validation_failed` with `details.fields`, `already_exists`,
+ * `builtin_not_deletable`, `scenario_disabled`, `google_not_configured`,
+ * `settings_scope_not_authorised`, `settings_scope_unknown`, `google_rejected`,
+ * `google_workspace_error`, `internal_error`). A 207 answers `{ data }`, the
+ * result whose `outcome` ("partial" or "mismatch") says what is wrong.
  */
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response, NextFunction } from 'express';
 
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { successResponse, createdResponse, errorResponse, noContentResponse } from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { created, fail, noContent, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { orgOf } from '../lib/signature-replies.js';
 import { featureFlagsService } from '../services/feature-flags.service.js';
 import { securityAudit, AuditActions } from '../services/security-audit.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
@@ -46,7 +55,7 @@ const service = new GroupScenarioService({ db, gatewayFor: gatewayForOrganizatio
 router.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
     if (!(await featureFlagsService.isEnabled(GROUP_SCENARIOS_FLAG))) {
-      return errorResponse(res, ErrorCode.NOT_FOUND, 'Group scenarios are not enabled for this organization');
+      return fail(res, 404, 'not_found', 'Group scenarios are not enabled for this organization');
     }
     next();
   } catch (error) {
@@ -68,32 +77,42 @@ function actor(req: Request) {
   };
 }
 
-function handleError(res: Response, error: unknown, what: string): Response {
+/** The snake_case code for a ScenarioError's code (`VALIDATION_ERROR` is core's `validation_failed`). */
+export function scenarioCode(code: string): string {
+  if (code === 'VALIDATION_ERROR') return 'validation_failed';
+  return code.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'invalid_request';
+}
+
+function handleError(req: Request, res: Response, error: unknown, what: string): Response {
   if (error instanceof ScenarioError) {
-    return errorResponse(res, error.code, error.message, error.details ?? null, error.status);
+    const details = error.details && error.details.length > 0 ? { fields: error.details } : undefined;
+    return fail(res, error.status, scenarioCode(error.code), error.message, details);
   }
-  logger.error(`Group scenarios: failed to ${what}`, { error: (error as Error)?.message });
-  return errorResponse(res, ErrorCode.INTERNAL_ERROR, `Failed to ${what}`);
+  logger.error(`Group scenarios: failed to ${what}`, orgOf(req));
+  return serverError(res, `Failed to ${what}`);
 }
 
 router.get('/', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
-    return successResponse(res, await service.list(orgId(req)));
+    const q = readListQuery(req, res);
+    if (!q) return;
+    // Built-in scenarios first (in code order), then custom ones by name, then id.
+    return pageOf(res, await service.list(orgId(req)), q);
   } catch (error) {
-    return handleError(res, error, 'list group scenarios');
+    return handleError(req, res, error, 'list group scenarios');
   }
 });
 
 router.get('/status', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
-    return successResponse(res, await service.settingsScopeStatus(orgId(req)));
+    return ok(res, await service.settingsScopeStatus(orgId(req)));
   } catch (error) {
-    return handleError(res, error, 'check the Groups Settings scope');
+    return handleError(req, res, error, 'check the Groups Settings scope');
   }
 });
 
 router.get('/setting-fields', requirePermission('groups:read'), async (_req: Request, res: Response) => {
-  return successResponse(res, {
+  return ok(res, {
     settings: GROUP_SETTING_FIELDS,
     memberDelivery: MEMBER_DELIVERY_VALUES,
     maxAliases: MAX_GROUP_ALIASES,
@@ -102,9 +121,9 @@ router.get('/setting-fields', requirePermission('groups:read'), async (_req: Req
 
 router.get('/:key', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
-    return successResponse(res, await service.get(orgId(req), req.params.key));
+    return ok(res, await service.get(orgId(req), req.params.key));
   } catch (error) {
-    return handleError(res, error, 'load the group scenario');
+    return handleError(req, res, error, 'load the group scenario');
   }
 });
 
@@ -122,9 +141,9 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
       outcome: 'success',
       changesAfter: { key: scenario.key, baseKey: scenario.baseKey, settings: scenario.settings },
     });
-    return createdResponse(res, scenario);
+    return created(res, scenario);
   } catch (error) {
-    return handleError(res, error, 'create the group scenario');
+    return handleError(req, res, error, 'create the group scenario');
   }
 });
 
@@ -142,9 +161,9 @@ router.patch('/:key', requirePermission('groups:write'), async (req: Request, re
       outcome: 'success',
       changesAfter: req.body || {},
     });
-    return successResponse(res, scenario);
+    return ok(res, scenario);
   } catch (error) {
-    return handleError(res, error, 'update the group scenario');
+    return handleError(req, res, error, 'update the group scenario');
   }
 });
 
@@ -160,9 +179,9 @@ router.delete('/:key', requirePermission('groups:write'), async (req: Request, r
       organizationId: orgId(req),
       outcome: 'success',
     });
-    return noContentResponse(res);
+    return noContent(res);
   } catch (error) {
-    return handleError(res, error, 'delete the group scenario');
+    return handleError(req, res, error, 'delete the group scenario');
   }
 });
 
@@ -192,9 +211,9 @@ router.post('/:key/groups', requirePermission('groups:write'), async (req: Reque
       });
       const synced = await googleWorkspaceService.syncGroups(organizationId);
       if (synced && synced.success === false) throw new Error(synced.error || 'sync failed');
-    } catch (syncError: any) {
+    } catch {
       result.warnings.push('The group exists in Google but the Helios group list could not be refreshed; it appears after the next sync.');
-      logger.warn('Group created from scenario but local sync failed', { error: syncError?.message });
+      logger.warn('Group created from scenario but local sync failed', orgOf(req));
     }
 
     await securityAudit.log({
@@ -216,22 +235,13 @@ router.post('/:key/groups', requirePermission('groups:write'), async (req: Reque
     // Also shown on the Security Events page.
     await activityTracker.trackGroupChange(organizationId, result.group.id, actor(req).actorId || '', actor(req).actorEmail || '', 'created', { groupName: body.name, email: result.group.email, scenario: result.scenarioKey });
 
-    if (result.outcome === 'verified') return createdResponse(res, result);
-    // 207: the group exists but is not what the scenario asked for. `success` is
-    // false so no client can read this as a clean create.
-    return res.status(207).json({
-      success: false,
-      data: result,
-      error: {
-        code: result.outcome === 'mismatch' ? 'GROUP_SETTINGS_MISMATCH' : 'GROUP_PARTIALLY_CONFIGURED',
-        message: result.outcome === 'mismatch'
-          ? `The group was created, but ${result.mismatches.length} value(s) read back from Google differ from the scenario.`
-          : 'The group was created, but at least one step failed. See steps for details.',
-      },
-      meta: { requestId: (req as any).requestId },
-    });
+    if (result.outcome === 'verified') return created(res, result);
+    // 207: the group exists but is not what the scenario asked for. The
+    // status and the result's `outcome` ("partial" or "mismatch") keep any
+    // client from reading this as a clean create.
+    return ok(res, result, 207);
   } catch (error) {
-    return handleError(res, error, 'create the group from the scenario');
+    return handleError(req, res, error, 'create the group from the scenario');
   }
 });
 

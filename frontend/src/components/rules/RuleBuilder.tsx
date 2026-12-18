@@ -26,10 +26,10 @@ import {
   Bell,
   GitBranch,
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { authFetch, messageOf } from '../../config/api';
 import './RuleBuilder.css';
 import { listGroupNames } from '../../lib/groupLists';
-import { errorText } from '../../lib/errorText';
+import { getAutomationFacts, listNamedConditions, validateAutomationConditions } from '../../lib/automationApi';
 
 // Types
 export type RuleType = 'dynamic_group' | 'template_match' | 'training_assign' | 'notification' | 'workflow';
@@ -180,27 +180,22 @@ export const RuleBuilder: React.FC<RuleBuilderProps> = ({
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [factsRes, conditionsRes, groupsRes, templatesRes, trainingRes] = await Promise.all([
-          authFetch('/api/v1/automation/facts'),
-          authFetch('/api/v1/automation/conditions'),
+        // Each read catches its own failure: one refused call leaves the rest of the builder usable.
+        const [facts, conditionsList, groupsRes, templatesRes, trainingRes] = await Promise.all([
+          getAutomationFacts<AvailableFact>().catch(() => null),
+          listNamedConditions<NamedCondition>().catch(() => null),
           listGroupNames().catch(() => null),
           authFetch('/api/v1/templates').catch(() => null),
           authFetch('/api/v1/training/courses').catch(() => null),
         ]);
 
-        if (factsRes.ok) {
-          const factsData = await factsRes.json();
-          if (factsData.success) {
-            setAvailableFacts(factsData.data.facts || []);
-            setFactsGrouped(factsData.data.grouped || {});
-          }
+        if (facts) {
+          setAvailableFacts(facts.facts);
+          setFactsGrouped(facts.grouped);
         }
 
-        if (conditionsRes.ok) {
-          const conditionsData = await conditionsRes.json();
-          if (conditionsData.success) {
-            setNamedConditions(conditionsData.data.conditions || []);
-          }
+        if (conditionsList) {
+          setNamedConditions(conditionsList);
         }
 
         // Fetch groups for dynamic group rules
@@ -257,20 +252,9 @@ export const RuleBuilder: React.FC<RuleBuilderProps> = ({
     setValidationResult(null);
 
     try {
-      const response = await authFetch('/api/v1/automation/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conditions }),
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        setValidationResult(data.data.validation);
-      } else {
-        setValidationResult({ valid: false, errors: [errorText(data.error, 'The conditions could not be checked.')], warnings: [] });
-      }
-    } catch (err: any) {
-      setValidationResult({ valid: false, errors: [err.message], warnings: [] });
+      setValidationResult(await validateAutomationConditions(conditions));
+    } catch (err) {
+      setValidationResult({ valid: false, errors: [messageOf(err, 'The conditions could not be checked.')], warnings: [] });
     } finally {
       setValidating(false);
     }
