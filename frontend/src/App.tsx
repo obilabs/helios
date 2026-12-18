@@ -1120,17 +1120,26 @@ function AppContent() {
               {/* License-limit banners (near / at / over available seats) */}
               <LicenseBanner google={stats?.google} microsoft={stats?.microsoft} />
 
+              {/* The saved layout could not be read: say so, and still draw the default widgets below. */}
+              {widgetsError && !widgetsLoading && (
+                <div role="alert" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', color: '#d97706', background: '#fef3c7', borderRadius: '8px' }}>
+                  <AlertCircle size={16} style={{ display: 'inline-block', marginRight: '0.5rem', verticalAlign: 'middle' }} />
+                  {widgetsError}
+                  <button
+                    onClick={() => loadUserPreferences()}
+                    style={{ marginLeft: '1rem', padding: '4px 12px', fontSize: '13px', background: 'white', border: '1px solid #d97706', borderRadius: '4px', cursor: 'pointer' }}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
               {/* Dashboard Widget Grid */}
               <div className="dashboard-widget-grid">
                 {widgetsLoading || statsLoading ? (
                   <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
                     <RefreshCw size={20} className="animate-spin" style={{ display: 'inline-block', marginRight: '0.5rem' }} />
                     Loading dashboard...
-                  </div>
-                ) : widgetsError ? (
-                  <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#ef4444' }}>
-                    <AlertCircle size={20} style={{ display: 'inline-block', marginRight: '0.5rem', verticalAlign: 'middle' }} />
-                    {widgetsError}
                   </div>
                 ) : statsError ? (
                   <div style={{ gridColumn: 'span 12', textAlign: 'center', padding: '2rem', color: '#d97706', background: '#fef3c7', borderRadius: '8px' }}>
