@@ -55,7 +55,7 @@ describe('template usage', () => {
       if (/FROM user_signature_status WHERE current_template_id/.test(text)) return { rows: [{ count: '2' }] };
       return { rows: [{ count: '0' }] };
     });
-    const res = await request(app()).delete('/signatures/templates/t-1');
+    const res = await request(app()).delete('/signatures/templates/00000000-0000-4000-8000-0000000000a1');
 
     expect(res.status).toBe(400);
     expect(res.body.error).toEqual({
@@ -72,7 +72,7 @@ describe('template usage', () => {
       if (/FROM signature_templates WHERE id/.test(text)) return { rows: [{ id: 't-1' }] };
       return { rows: [{ count: '0' }] };
     });
-    const res = await request(app()).delete('/signatures/templates/t-1');
+    const res = await request(app()).delete('/signatures/templates/00000000-0000-4000-8000-0000000000a1');
 
     expect(res.status).toBe(200);
     expect(texts().some((t) => /UPDATE signature_templates SET status = 'archived', is_active = false/.test(t))).toBe(true);

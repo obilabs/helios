@@ -3,10 +3,12 @@
  *
  * Provides personal email engagement analytics for individual users.
  * Users can see their own email open statistics and trends.
+ *
+ * A failed query throws: the route answers a 500 and the screen says the
+ * figures could not be read, never a zero that was not measured.
  */
 
 import { db } from '../database/connection.js';
-import { logger } from '../utils/logger.js';
 
 export interface PeriodStats {
   opens: number;
@@ -53,75 +55,57 @@ class UserAnalyticsService {
    * Get comprehensive analytics for a user
    */
   async getMyStats(userId: string): Promise<UserAnalytics> {
-    try {
-      const [today, thisWeek, thisMonth, lastWeek, peakHours, byDevice] = await Promise.all([
-        this.getPeriodStats(userId, 'today'),
-        this.getPeriodStats(userId, 'week'),
-        this.getPeriodStats(userId, 'month'),
-        this.getPeriodStats(userId, 'last_week'),
-        this.getPeakHours(userId),
-        this.getDeviceBreakdown(userId),
-      ]);
+    const [today, thisWeek, thisMonth, lastWeek, peakHours, byDevice] = await Promise.all([
+      this.getPeriodStats(userId, 'today'),
+      this.getPeriodStats(userId, 'week'),
+      this.getPeriodStats(userId, 'month'),
+      this.getPeriodStats(userId, 'last_week'),
+      this.getPeakHours(userId),
+      this.getDeviceBreakdown(userId),
+    ]);
 
-      // Calculate trend by comparing this week vs last week
-      const trend = this.calculateTrend(thisWeek.opens, lastWeek.opens);
+    // Calculate trend by comparing this week vs last week
+    const trend = this.calculateTrend(thisWeek.opens, lastWeek.opens);
 
-      return {
-        today,
-        thisWeek,
-        thisMonth,
-        trend,
-        peakHours,
-        byDevice,
-      };
-    } catch (error: any) {
-      logger.error('Failed to get user analytics', { userId, error: error.message });
-      // Return empty stats on error
-      return {
-        today: { opens: 0, unique: 0 },
-        thisWeek: { opens: 0, unique: 0 },
-        thisMonth: { opens: 0, unique: 0 },
-        trend: { direction: 'stable', percentage: 0 },
-        peakHours: [],
-        byDevice: { desktop: 0, mobile: 0, tablet: 0 },
-      };
-    }
+    return {
+      today,
+      thisWeek,
+      thisMonth,
+      trend,
+      peakHours,
+      byDevice,
+    };
   }
 
   /**
    * Get daily stats for a number of days
    */
   async getDailyStats(userId: string, days: number = 30): Promise<DailyStats[]> {
-    try {
-      const result = await db.query(
-        `SELECT
-           DATE(timestamp) as date,
-           COUNT(*) as total_opens,
-           COUNT(*) FILTER (WHERE is_unique) as unique_opens,
-           COUNT(*) FILTER (WHERE device_type = 'desktop') as desktop_opens,
-           COUNT(*) FILTER (WHERE device_type = 'mobile') as mobile_opens,
-           COUNT(*) FILTER (WHERE device_type = 'tablet') as tablet_opens
-         FROM signature_tracking_events
-         WHERE user_id = $1
-         AND tracking_type = 'user'
-         AND timestamp >= NOW() - INTERVAL '1 day' * $2
-         GROUP BY DATE(timestamp)
-         ORDER BY DATE(timestamp) DESC`,
-        [userId, days]
-      );
+    const result = await db.query(
+      `SELECT
+         DATE(timestamp) as date,
+         COUNT(*) as total_opens,
+         COUNT(*) FILTER (WHERE is_unique) as unique_opens,
+         COUNT(*) FILTER (WHERE device_type = 'desktop') as desktop_opens,
+         COUNT(*) FILTER (WHERE device_type = 'mobile') as mobile_opens,
+         COUNT(*) FILTER (WHERE device_type = 'tablet') as tablet_opens
+       FROM signature_tracking_events
+       WHERE user_id = $1
+       AND tracking_type = 'user'
+       AND timestamp >= NOW() - INTERVAL '1 day' * $2
+       GROUP BY DATE(timestamp)
+       ORDER BY DATE(timestamp) DESC`,
+      [userId, days]
+    );
 
-      return result.rows.map((row: any) => ({
-        date: row.date.toISOString().split('T')[0],
-        opens: parseInt(row.total_opens, 10),
-        unique: parseInt(row.unique_opens, 10),
-        desktop: parseInt(row.desktop_opens, 10),
-        mobile: parseInt(row.mobile_opens, 10),
-        tablet: parseInt(row.tablet_opens, 10),
-      }));
-    } catch (error: any) {
-      logger.error('Failed to get daily stats', { userId, days, error: error.message });
-      return [];
-    }
+    return result.rows.map((row: any) => ({
+      date: row.date.toISOString().split('T')[0],
+      opens: parseInt(row.total_opens, 10),
+      unique: parseInt(row.unique_opens, 10),
+      desktop: parseInt(row.desktop_opens, 10),
+      mobile: parseInt(row.mobile_opens, 10),
+      tablet: parseInt(row.tablet_opens, 10),
+    }));
   }
 
   /**
@@ -249,33 +233,28 @@ class UserAnalyticsService {
    * Get hourly breakdown for a specific day
    */
   async getHourlyStats(userId: string, date: Date): Promise<Array<{ hour: number; opens: number }>> {
-    try {
-      const result = await db.query(
-        `SELECT
-           EXTRACT(HOUR FROM timestamp) as hour,
-           COUNT(*) as opens
-         FROM signature_tracking_events
-         WHERE user_id = $1
-         AND tracking_type = 'user'
-         AND DATE(timestamp) = $2
-         GROUP BY EXTRACT(HOUR FROM timestamp)
-         ORDER BY hour`,
-        [userId, date.toISOString().split('T')[0]]
-      );
+    const result = await db.query(
+      `SELECT
+         EXTRACT(HOUR FROM timestamp) as hour,
+         COUNT(*) as opens
+       FROM signature_tracking_events
+       WHERE user_id = $1
+       AND tracking_type = 'user'
+       AND DATE(timestamp) = $2
+       GROUP BY EXTRACT(HOUR FROM timestamp)
+       ORDER BY hour`,
+      [userId, date.toISOString().split('T')[0]]
+    );
 
-      // Fill in missing hours with 0
-      const hourlyData = new Array(24).fill(0).map((_, i) => ({ hour: i, opens: 0 }));
+    // Fill in missing hours with 0
+    const hourlyData = new Array(24).fill(0).map((_, i) => ({ hour: i, opens: 0 }));
 
-      result.rows.forEach((row: any) => {
-        const hour = parseInt(row.hour, 10);
-        hourlyData[hour].opens = parseInt(row.opens, 10);
-      });
+    result.rows.forEach((row: any) => {
+      const hour = parseInt(row.hour, 10);
+      hourlyData[hour].opens = parseInt(row.opens, 10);
+    });
 
-      return hourlyData;
-    } catch (error: any) {
-      logger.error('Failed to get hourly stats', { userId, date, error: error.message });
-      return [];
-    }
+    return hourlyData;
   }
 }
 

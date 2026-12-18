@@ -7,6 +7,7 @@
 
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { CampaignRefusal, endBeforeStart, noSuchTemplate, wrongStatus } from '../lib/campaign-refusal.js';
 
 // ==========================================
 // TYPES
@@ -277,7 +278,7 @@ class SignatureCampaignService {
     const endDate = new Date(data.endDate);
 
     if (endDate <= startDate) {
-      throw new Error('End date must be after start date');
+      throw endBeforeStart();
     }
 
     // Validate template exists
@@ -287,7 +288,7 @@ class SignatureCampaignService {
     );
 
     if (templateCheck.rows.length === 0) {
-      throw new Error('Template not found');
+      throw noSuchTemplate();
     }
 
     // Determine initial status based on start date
@@ -371,7 +372,7 @@ class SignatureCampaignService {
       const endDate = new Date(data.endDate || existing.endDate);
 
       if (endDate <= startDate) {
-        throw new Error('End date must be after start date');
+        throw endBeforeStart();
       }
     }
 
@@ -383,7 +384,7 @@ class SignatureCampaignService {
       );
 
       if (templateCheck.rows.length === 0) {
-        throw new Error('Template not found');
+        throw noSuchTemplate();
       }
     }
 
@@ -480,7 +481,7 @@ class SignatureCampaignService {
 
     // Can't delete active campaigns - must cancel first
     if (existing.status === 'active') {
-      throw new Error('Cannot delete active campaign. Cancel it first.');
+      throw new CampaignRefusal(409, 'campaign_active', 'An active campaign has to be cancelled before it is deleted.');
     }
 
     const result = await db.query(
@@ -508,7 +509,7 @@ class SignatureCampaignService {
     if (!campaign) return null;
 
     if (campaign.status !== 'draft' && campaign.status !== 'scheduled') {
-      throw new Error(`Cannot launch campaign with status '${campaign.status}'`);
+      throw wrongStatus('Only a draft or scheduled campaign can be launched.');
     }
 
     // A campaign whose start date has not arrived stays (or becomes) scheduled.
@@ -540,7 +541,7 @@ class SignatureCampaignService {
     if (!campaign) return null;
 
     if (campaign.status !== 'active') {
-      throw new Error('Can only pause active campaigns');
+      throw wrongStatus('Only an active campaign can be paused.');
     }
 
     const result = await db.query(
@@ -563,13 +564,13 @@ class SignatureCampaignService {
     if (!campaign) return null;
 
     if (campaign.status !== 'paused') {
-      throw new Error('Can only resume paused campaigns');
+      throw wrongStatus('Only a paused campaign can be resumed.');
     }
 
     // Check if still within date range
     const now = new Date();
     if (campaign.endDate <= now) {
-      throw new Error('Campaign has already ended. Cannot resume.');
+      throw new CampaignRefusal(409, 'campaign_ended', 'The campaign has already ended, so it cannot be resumed.');
     }
 
     const result = await db.query(
@@ -592,7 +593,7 @@ class SignatureCampaignService {
     if (!campaign) return null;
 
     if (campaign.status === 'completed' || campaign.status === 'cancelled') {
-      throw new Error(`Campaign already ${campaign.status}`);
+      throw wrongStatus('A campaign that has finished or was cancelled stays as it is.');
     }
 
     const result = await db.query(
@@ -683,7 +684,7 @@ class SignatureCampaignService {
     }
 
     if (campaign.status === 'completed' || campaign.status === 'cancelled') {
-      throw new Error('Cannot add assignments to completed or cancelled campaigns');
+      throw wrongStatus('A finished or cancelled campaign takes no new assignments.');
     }
 
     const result = await db.query(
@@ -695,7 +696,7 @@ class SignatureCampaignService {
     );
 
     if (result.rows.length === 0) {
-      throw new Error('Assignment already exists');
+      throw new CampaignRefusal(409, 'assignment_exists', 'This target is already in the campaign.');
     }
 
     const row = result.rows[0];
@@ -712,10 +713,15 @@ class SignatureCampaignService {
   /**
    * Remove assignment from a campaign
    */
-  async removeCampaignAssignment(assignmentId: string): Promise<boolean> {
+  async removeCampaignAssignment(organizationId: string, campaignId: string, assignmentId: string): Promise<boolean> {
+    // Only an assignment of this campaign, and only a campaign of this organization.
     const result = await db.query(
-      'DELETE FROM campaign_assignments WHERE id = $1 RETURNING id',
-      [assignmentId]
+      `DELETE FROM campaign_assignments ca
+       USING signature_campaigns sc
+       WHERE ca.id = $1 AND ca.campaign_id = $2
+         AND sc.id = ca.campaign_id AND sc.organization_id = $3
+       RETURNING ca.id`,
+      [assignmentId, campaignId, organizationId]
     );
 
     return result.rows.length > 0;

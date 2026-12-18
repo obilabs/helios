@@ -5,7 +5,8 @@ import { signatureTemplateService } from '../services/signature-template.service
 import { MERGE_FIELDS } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
 import { created, fail, listReply, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
-import { invalid, orgOf } from '../lib/signature-replies.js';
+import { invalid, orgOf, refuseBadId } from '../lib/signature-replies.js';
+import { servedSyncError } from '../lib/signature-sync-errors.js';
 
 /**
  * Signature templates, merge fields, the older template assignments and one
@@ -465,6 +466,7 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
+    if (refuseBadId(res, templateId, 'template')) return;
 
     const result = await db.query(
       `SELECT
@@ -553,6 +555,7 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
+    if (refuseBadId(res, templateId, 'template')) return;
 
     const {
       name,
@@ -704,6 +707,7 @@ router.delete('/templates/:templateId', requirePermission('signatures:delete'), 
   try {
     const organizationId = req.user?.organizationId;
     const { templateId } = req.params;
+    if (refuseBadId(res, templateId, 'template')) return;
 
     // Check if template exists
     const templateCheck = await db.query(
@@ -1040,6 +1044,7 @@ router.delete('/assignments/:assignmentId', requirePermission('signatures:write'
   try {
     const organizationId = req.user?.organizationId;
     const { assignmentId } = req.params;
+    if (refuseBadId(res, assignmentId, 'assignment')) return;
 
     const result = await db.query(
       `DELETE FROM template_assignments WHERE id = $1 AND organization_id = $2 RETURNING id`,
@@ -1089,6 +1094,7 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
   try {
     const organizationId = req.user?.organizationId;
     const { userId } = req.params;
+    if (refuseBadId(res, userId, 'person')) return;
 
     // user_signature_status is the table the sync writes. This route read
     // user_signatures, which nothing writes, so the person panel showed
@@ -1111,7 +1117,9 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
       return notFound(res, 'User signature not found');
     }
 
-    return ok(res, result.rows[0]);
+    // The stored reason is served as fixed text only.
+    const row = result.rows[0];
+    return ok(res, 'sync_error' in row ? { ...row, sync_error: servedSyncError(row.sync_error) } : row);
   } catch {
     logger.error('Failed to read a person\'s signature', orgOf(req));
     return serverError(res, 'Failed to get user signature');

@@ -296,17 +296,17 @@ export class GoogleDriveService {
   }
 
   /**
-   * Download a media library file, only when it is inside the assets location:
-   * on the assets Shared Drive, or under the assets root folder. The file's
-   * metadata is read first, as the organization's stored admin subject; a
-   * file anywhere else is answered `outside` and its content is never read.
-   * Failures are logged with fixed text and the organization id only.
+   * Whether a Drive file or folder is inside the assets location: on the
+   * assets Shared Drive, or under the assets root folder. Read as the
+   * organization's stored admin subject. A trashed item, or one the admin
+   * cannot see, is `outside`. Failures are logged with fixed text and the
+   * organization id only.
    */
-  async downloadAssetFile(
+  async assetLocationOf(
     organizationId: string,
     fileId: string,
     location: { sharedDriveId?: string | null; rootFolderId?: string | null }
-  ): Promise<{ status: 'ok'; data: Buffer } | { status: 'outside' } | { status: 'unavailable' }> {
+  ): Promise<{ status: 'inside'; drive: drive_v3.Drive } | { status: 'outside' } | { status: 'unavailable' }> {
     if (!location.sharedDriveId && !location.rootFolderId) return { status: 'outside' };
     try {
       const drive = await this.getDriveClient(organizationId);
@@ -327,15 +327,34 @@ export class GoogleDriveService {
       if (!inside && location.rootFolderId) {
         inside = await this.isUnderFolder(drive, file.parents ?? [], location.rootFolderId);
       }
-      if (!inside) return { status: 'outside' };
+      return inside ? { status: 'inside', drive } : { status: 'outside' };
+    } catch (error: any) {
+      // An item the admin cannot see is the same as one outside the location.
+      if (error?.code === 404) return { status: 'outside' };
+      logger.error('A media file location was not read from Drive', { organizationId });
+      return { status: 'unavailable' };
+    }
+  }
 
-      const response = await drive.files.get(
+  /**
+   * Download a media library file, only when it is inside the assets location
+   * (assetLocationOf); a file anywhere else is answered `outside` and its
+   * content is never read.
+   */
+  async downloadAssetFile(
+    organizationId: string,
+    fileId: string,
+    location: { sharedDriveId?: string | null; rootFolderId?: string | null }
+  ): Promise<{ status: 'ok'; data: Buffer } | { status: 'outside' } | { status: 'unavailable' }> {
+    const where = await this.assetLocationOf(organizationId, fileId, location);
+    if (where.status !== 'inside') return where;
+    try {
+      const response = await where.drive.files.get(
         { fileId, alt: 'media', supportsAllDrives: true },
         { responseType: 'arraybuffer' }
       );
       return { status: 'ok', data: Buffer.from(response.data as ArrayBuffer) };
     } catch (error: any) {
-      // A file the admin cannot see is the same as one outside the location.
       if (error?.code === 404) return { status: 'outside' };
       logger.error('A media file was not read from Drive', { organizationId });
       return { status: 'unavailable' };

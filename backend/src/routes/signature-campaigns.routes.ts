@@ -11,9 +11,12 @@
  *
  *   400 not_deleted   the campaign was not deleted
  *
- * A change the campaign's state does not allow (launching a running
- * campaign, deleting an active one, an end date before the start) is still a
- * 500, as it always was; its message says what to check, in fixed text.
+ *   400 invalid_id    a campaign or assignment id in the path is not a UUID
+ *
+ * A change the campaign's state or fields do not allow answers 400 or 409 with
+ * the codes in lib/campaign-refusal.ts (`validation_failed` for an end date
+ * before the start or an unknown template; `invalid_status`, `campaign_active`,
+ * `campaign_ended`, `assignment_exists`). A 500 is a real failure only.
  */
 
 import { requirePermission } from '../middleware/require-permission.js';
@@ -27,7 +30,8 @@ import {
 import { signatureSyncService } from '../services/signature-sync.service.js';
 import { logger } from '../utils/logger.js';
 import { created, fail, listReply, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
-import { invalid, noOrganization, orgOf, otherOrganization } from '../lib/signature-replies.js';
+import { campaignRefused, invalid, noOrganization, orgOf, otherOrganization, refuseBadId } from '../lib/signature-replies.js';
+import { isCampaignRefusal } from '../lib/campaign-refusal.js';
 
 const router = Router();
 
@@ -126,6 +130,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
 router.get('/:campaignId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
     const { include_details } = req.query;
 
     const campaign = await signatureCampaignService.getCampaign(
@@ -247,9 +252,10 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
     );
 
     return created(res, campaign);
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to create a signature campaign', orgOf(req));
-    return serverError(res, 'The campaign was not created. Check that its template exists and that it ends after it starts.');
+    return serverError(res, 'Failed to create campaign');
   }
 });
 
@@ -295,6 +301,7 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -341,9 +348,10 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
     const campaign = await signatureCampaignService.updateCampaign(campaignId, updateData);
 
     return ok(res, campaign);
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to update a signature campaign', orgOf(req));
-    return serverError(res, 'The campaign was not updated. Check that its template exists and that it ends after it starts.');
+    return serverError(res, 'Failed to update campaign');
   }
 });
 
@@ -373,6 +381,7 @@ router.delete('/:campaignId', requirePermission('signatures:delete'), async (req
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -391,9 +400,10 @@ router.delete('/:campaignId', requirePermission('signatures:delete'), async (req
     }
 
     return ok(res, { deleted: true, id: campaignId });
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to delete a signature campaign', orgOf(req));
-    return serverError(res, 'The campaign was not deleted. An active campaign has to be cancelled first.');
+    return serverError(res, 'Failed to delete campaign');
   }
 });
 
@@ -425,6 +435,7 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -447,9 +458,10 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
 
     // `campaign.status` says whether it started now (`active`) or waits for its start date (`scheduled`).
     return ok(res, { campaign, queuedUsers });
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to launch a signature campaign', orgOf(req));
-    return serverError(res, 'The campaign was not launched. Only a draft or scheduled campaign can be launched.');
+    return serverError(res, 'Failed to launch campaign');
   }
 });
 
@@ -477,6 +489,7 @@ router.post('/:campaignId/pause', requirePermission('signatures:write'), async (
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -487,9 +500,10 @@ router.post('/:campaignId/pause', requirePermission('signatures:write'), async (
     const campaign = await signatureCampaignService.pauseCampaign(campaignId);
 
     return ok(res, campaign);
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to pause a signature campaign', orgOf(req));
-    return serverError(res, 'The campaign was not paused. Only an active campaign can be paused.');
+    return serverError(res, 'Failed to pause campaign');
   }
 });
 
@@ -517,6 +531,7 @@ router.post('/:campaignId/resume', requirePermission('signatures:write'), async 
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -527,9 +542,10 @@ router.post('/:campaignId/resume', requirePermission('signatures:write'), async 
     const campaign = await signatureCampaignService.resumeCampaign(campaignId);
 
     return ok(res, campaign);
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to resume a signature campaign', orgOf(req));
-    return serverError(res, 'The campaign was not resumed. Only a paused campaign that has not ended can be resumed.');
+    return serverError(res, 'Failed to resume campaign');
   }
 });
 
@@ -557,6 +573,7 @@ router.post('/:campaignId/cancel', requirePermission('signatures:write'), async 
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -567,9 +584,10 @@ router.post('/:campaignId/cancel', requirePermission('signatures:write'), async 
     const campaign = await signatureCampaignService.cancelCampaign(campaignId);
 
     return ok(res, campaign);
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to cancel a signature campaign', orgOf(req));
-    return serverError(res, 'The campaign was not cancelled. A campaign that has finished or was cancelled stays as it is.');
+    return serverError(res, 'Failed to cancel campaign');
   }
 });
 
@@ -603,6 +621,7 @@ router.get('/:campaignId/assignments', requirePermission('signatures:read'), asy
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -665,6 +684,7 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -691,9 +711,10 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
     );
 
     return created(res, assignment);
-  } catch {
+  } catch (error) {
+    if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to add a campaign assignment', orgOf(req));
-    return serverError(res, 'The assignment was not added. A finished or cancelled campaign takes no new assignments, and each target is added once.');
+    return serverError(res, 'Failed to add campaign assignment');
   }
 });
 
@@ -726,6 +747,7 @@ router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signa
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId, assignmentId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign') || refuseBadId(res, assignmentId, 'assignment')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -733,7 +755,7 @@ router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signa
       return noCampaign(res);
     }
 
-    const deleted = await signatureCampaignService.removeCampaignAssignment(assignmentId);
+    const deleted = await signatureCampaignService.removeCampaignAssignment(organizationId!, campaignId, assignmentId);
 
     if (!deleted) {
       return notFound(res, 'Assignment not found');
@@ -773,6 +795,7 @@ router.get('/:campaignId/affected-users', requirePermission('signatures:read'), 
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -820,6 +843,7 @@ router.get('/:campaignId/stats', requirePermission('signatures:read'), async (re
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
@@ -872,6 +896,7 @@ router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), as
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
     const { start_date, end_date } = req.query;
 
     // Verify campaign belongs to organization
@@ -921,6 +946,7 @@ router.get('/:campaignId/geo-distribution', requirePermission('signatures:read')
   try {
     const organizationId = req.user?.organizationId;
     const { campaignId } = req.params;
+    if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);

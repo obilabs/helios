@@ -95,23 +95,15 @@ describe('AdminAnalyticsService', () => {
       expect(result.dailyStats).toHaveLength(1);
     });
 
-    it('should return empty stats on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Database error'));
 
-      const result = await adminAnalyticsService.getOrganizationStats(organizationId);
-
-      expect(result.totalOpens).toBe(0);
-      expect(result.uniqueOpens).toBe(0);
-      expect(result.activeUsers).toBe(0);
-      expect(result.trackedUsers).toBe(0);
-      expect(result.topPerformers).toEqual([]);
-      expect(result.byDepartment).toEqual([]);
-      expect(result.dailyStats).toEqual([]);
+      await expect(adminAnalyticsService.getOrganizationStats(organizationId)).rejects.toThrow('Database error');
     });
 
     it('should use default 30 days if not specified', async () => {
       // Setup minimal mocks
-      mockQuery.mockResolvedValue({ rows: [{ total_opens: '0', unique_opens: '0', active_users: '0', count: '0' }] } as any);
+      mockQuery.mockResolvedValue({ rows: [{ date: new Date('2026-12-01'), total_opens: '0', unique_opens: '0', active_users: '0', count: '0' }] } as any);
 
       await adminAnalyticsService.getOrganizationStats(organizationId);
 
@@ -123,7 +115,7 @@ describe('AdminAnalyticsService', () => {
     });
 
     it('should allow custom day range', async () => {
-      mockQuery.mockResolvedValue({ rows: [{ total_opens: '0', unique_opens: '0', active_users: '0', count: '0' }] } as any);
+      mockQuery.mockResolvedValue({ rows: [{ date: new Date('2026-12-01'), total_opens: '0', unique_opens: '0', active_users: '0', count: '0' }] } as any);
 
       await adminAnalyticsService.getOrganizationStats(organizationId, 7);
 
@@ -171,14 +163,10 @@ describe('AdminAnalyticsService', () => {
       expect(result.trend.opens).toBe(100); // 100% when previous was 0
     });
 
-    it('should return zeros on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Query failed'));
 
-      const result = await adminAnalyticsService.getEngagementTrend(organizationId);
-
-      expect(result.currentPeriod).toEqual({ opens: 0, uniqueOpens: 0, activeUsers: 0 });
-      expect(result.previousPeriod).toEqual({ opens: 0, uniqueOpens: 0, activeUsers: 0 });
-      expect(result.trend).toEqual({ opens: 0, uniqueOpens: 0, activeUsers: 0 });
+      await expect(adminAnalyticsService.getEngagementTrend(organizationId)).rejects.toThrow('Query failed');
     });
   });
 
@@ -202,12 +190,10 @@ describe('AdminAnalyticsService', () => {
       expect(result[2]).toEqual({ hour: 11, day: 'Wednesday', avgOpens: 75 });
     });
 
-    it('should return empty array on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Query failed'));
 
-      const result = await adminAnalyticsService.getOrgPeakHours(organizationId);
-
-      expect(result).toEqual([]);
+      await expect(adminAnalyticsService.getOrgPeakHours(organizationId)).rejects.toThrow('Query failed');
     });
   });
 
@@ -229,12 +215,10 @@ describe('AdminAnalyticsService', () => {
       });
     });
 
-    it('should return zeros on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Query failed'));
 
-      const result = await adminAnalyticsService.getOrgDeviceStats(organizationId);
-
-      expect(result).toEqual({ desktop: 0, mobile: 0, tablet: 0, total: 0 });
+      await expect(adminAnalyticsService.getOrgDeviceStats(organizationId)).rejects.toThrow('Query failed');
     });
   });
 
@@ -269,12 +253,10 @@ describe('AdminAnalyticsService', () => {
       expect(result[1].lastActivity).toBeNull();
     });
 
-    it('should return empty array on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Query failed'));
 
-      const result = await adminAnalyticsService.getInactiveTrackedUsers(organizationId);
-
-      expect(result).toEqual([]);
+      await expect(adminAnalyticsService.getInactiveTrackedUsers(organizationId)).rejects.toThrow('Query failed');
     });
   });
 

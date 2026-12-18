@@ -108,13 +108,16 @@ describe('sync of a person with no signature assigned', () => {
     setUserSignature.mockResolvedValue({ success: false, error: 'Mail service not enabled' });
     const result = await signatureSyncService.syncUserSignature(PERSON);
 
-    expect(result).toMatchObject({ success: false, status: 'pending', error: 'Mail service not enabled' });
+    // The reason is fixed text: what Gmail said is neither returned nor stored.
+    const reason = 'The signature could not be removed from Gmail. Check that Google Workspace is connected and that this person has a mailbox.';
+    expect(result).toMatchObject({ success: false, status: 'pending', error: reason });
     const written = lastUpsert();
     expect(written).toMatchObject({
       sync_status: 'pending',
-      sync_error: 'Could not remove the signature from Gmail: Mail service not enabled',
+      sync_error: reason,
       sync_attempts: 1,
     });
+    expect(JSON.stringify([result, written])).not.toContain('Mail service');
     // The template and the hash are not cleared.
     expect(written).not.toHaveProperty('current_template_id');
     expect(written).not.toHaveProperty('google_signature_hash');
