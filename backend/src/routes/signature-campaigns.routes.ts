@@ -1,14 +1,23 @@
 /**
- * Signature Campaigns Routes
+ * Signature Campaign Routes
  *
- * API endpoints for managing signature campaigns - time-limited
- * marketing campaigns that temporarily override user signatures
- * with promotional banners or special messaging.
+ * Routes for managing time-bounded signature campaigns with optional banners and tracking.
+ *
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`,
+ * `{ data, next_cursor }` for the lists (campaigns, a campaign's
+ * assignments, its affected people, opens by day, opens by country), and
+ * `{ error: { code, message, details? } }` with the codes in
+ * lib/signature-replies.ts, plus:
+ *
+ *   400 not_deleted   the campaign was not deleted
+ *
+ * A change the campaign's state does not allow (launching a running
+ * campaign, deleting an active one, an end date before the start) is still a
+ * 500, as it always was; its message says what to check, in fixed text.
  */
 
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { requireAuth } from '../middleware/auth.js';
 import {
   signatureCampaignService,
   CreateCampaignDTO,
@@ -16,8 +25,14 @@ import {
   CampaignStatus,
 } from '../services/signature-campaign.service.js';
 import { signatureSyncService } from '../services/signature-sync.service.js';
+import { logger } from '../utils/logger.js';
+import { created, fail, listReply, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { invalid, noOrganization, orgOf, otherOrganization } from '../lib/signature-replies.js';
 
 const router = Router();
+
+/** 404 `not_found` for a campaign that is missing or not this organization's. */
+const noCampaign = (res: Response): Response => notFound(res, 'Campaign not found');
 
 /**
  * @openapi
@@ -55,14 +70,18 @@ const router = Router();
  *           type: boolean
  *     responses:
  *       200:
- *         description: List of campaigns
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  */
 router.get('/', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const { status, template_id, include_details } = req.query;
 
@@ -70,18 +89,13 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
       status: status as CampaignStatus | undefined,
       templateId: template_id as string | undefined,
       includeDetails: include_details === 'true',
+      page: { limit: q.limit + 1, offset: q.offset },
     });
 
-    return res.json({
-      success: true,
-      data: campaigns,
-    });
-  } catch (error: unknown) {
-    console.error('Error listing campaigns:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to list campaigns',
-    });
+    return listReply(res, campaigns as unknown[], q);
+  } catch {
+    logger.error('Failed to list signature campaigns', orgOf(req));
+    return serverError(res, 'Failed to list campaigns');
   }
 });
 
@@ -105,9 +119,9 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  *           type: boolean
  *     responses:
  *       200:
- *         description: Campaign details
+ *         description: "`{ data: campaign }`"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.get('/:campaignId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -120,30 +134,18 @@ router.get('/:campaignId', requirePermission('signatures:read'), async (req: Req
     );
 
     if (!campaign) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     // Verify organization access
     if (campaign.organizationId !== req.user?.organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
-    return res.json({
-      success: true,
-      data: campaign,
-    });
-  } catch (error: unknown) {
-    console.error('Error getting campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get campaign',
-    });
+    return ok(res, campaign);
+  } catch {
+    logger.error('Failed to read a signature campaign', orgOf(req));
+    return serverError(res, 'Failed to get campaign');
   }
 });
 
@@ -189,9 +191,9 @@ router.get('/:campaignId', requirePermission('signatures:read'), async (req: Req
  *                 type: boolean
  *     responses:
  *       201:
- *         description: Campaign created
+ *         description: "`{ data: campaign }`"
  *       400:
- *         description: Missing required fields
+ *         description: "A required field is missing (`validation_failed`)"
  */
 router.post('/', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -199,7 +201,7 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
     const userId = req.user?.userId;
 
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const {
@@ -219,10 +221,8 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
 
     // Validate required fields
     if (!name || !template_id || !start_date || !end_date) {
-      return res.status(400).json({
-        success: false,
-        error: 'name, template_id, start_date, and end_date are required',
-      });
+      const missing = !name ? 'name' : !template_id ? 'template_id' : !start_date ? 'start_date' : 'end_date';
+      return invalid(res, missing, 'name, template_id, start_date, and end_date are required');
     }
 
     const campaignData: CreateCampaignDTO = {
@@ -246,17 +246,10 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
       userId
     );
 
-    return res.status(201).json({
-      success: true,
-      message: 'Campaign created successfully',
-      data: campaign,
-    });
-  } catch (error: unknown) {
-    console.error('Error creating campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create campaign',
-    });
+    return created(res, campaign);
+  } catch {
+    logger.error('Failed to create a signature campaign', orgOf(req));
+    return serverError(res, 'The campaign was not created. Check that its template exists and that it ends after it starts.');
   }
 });
 
@@ -294,9 +287,9 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
  *                 type: string
  *     responses:
  *       200:
- *         description: Campaign updated
+ *         description: "`{ data: campaign }`"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.put('/:campaignId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -306,17 +299,11 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     if (existing.organizationId !== organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
     const {
@@ -353,17 +340,10 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
 
     const campaign = await signatureCampaignService.updateCampaign(campaignId, updateData);
 
-    return res.json({
-      success: true,
-      message: 'Campaign updated successfully',
-      data: campaign,
-    });
-  } catch (error: unknown) {
-    console.error('Error updating campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update campaign',
-    });
+    return ok(res, campaign);
+  } catch {
+    logger.error('Failed to update a signature campaign', orgOf(req));
+    return serverError(res, 'The campaign was not updated. Check that its template exists and that it ends after it starts.');
   }
 });
 
@@ -383,9 +363,11 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
  *           type: string
  *     responses:
  *       200:
- *         description: Campaign deleted
+ *         description: "`{ data: { deleted: true, id } }`"
+ *       400:
+ *         description: "Not deleted (`not_deleted`)"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.delete('/:campaignId', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
@@ -395,38 +377,23 @@ router.delete('/:campaignId', requirePermission('signatures:delete'), async (req
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     if (existing.organizationId !== organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
     const deleted = await signatureCampaignService.deleteCampaign(campaignId);
 
     if (!deleted) {
-      return res.status(400).json({
-        success: false,
-        error: 'Failed to delete campaign',
-      });
+      return fail(res, 400, 'not_deleted', 'Failed to delete campaign');
     }
 
-    return res.json({
-      success: true,
-      message: 'Campaign deleted successfully',
-    });
-  } catch (error: unknown) {
-    console.error('Error deleting campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete campaign',
-    });
+    return ok(res, { deleted: true, id: campaignId });
+  } catch {
+    logger.error('Failed to delete a signature campaign', orgOf(req));
+    return serverError(res, 'The campaign was not deleted. An active campaign has to be cancelled first.');
   }
 });
 
@@ -450,9 +417,9 @@ router.delete('/:campaignId', requirePermission('signatures:delete'), async (req
  *           type: string
  *     responses:
  *       200:
- *         description: Campaign launched
+ *         description: "`{ data: { campaign, queuedUsers } }`; `campaign.status` is `active` (started now) or `scheduled` (starts on its start date)"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.post('/:campaignId/launch', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -462,10 +429,7 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     const campaign = await signatureCampaignService.launchCampaign(campaignId);
@@ -481,21 +445,11 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
       }
     }
 
-    return res.json({
-      success: true,
-      message:
-        campaign?.status === 'scheduled'
-          ? 'Campaign scheduled. It starts on its start date.'
-          : `Campaign launched. ${queuedUsers} user signature(s) queued for the next sync.`,
-      data: campaign,
-      queuedUsers,
-    });
-  } catch (error: unknown) {
-    console.error('Error launching campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to launch campaign',
-    });
+    // `campaign.status` says whether it started now (`active`) or waits for its start date (`scheduled`).
+    return ok(res, { campaign, queuedUsers });
+  } catch {
+    logger.error('Failed to launch a signature campaign', orgOf(req));
+    return serverError(res, 'The campaign was not launched. Only a draft or scheduled campaign can be launched.');
   }
 });
 
@@ -515,9 +469,9 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
  *           type: string
  *     responses:
  *       200:
- *         description: Campaign paused
+ *         description: "`{ data: campaign }`"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.post('/:campaignId/pause', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -527,25 +481,15 @@ router.post('/:campaignId/pause', requirePermission('signatures:write'), async (
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     const campaign = await signatureCampaignService.pauseCampaign(campaignId);
 
-    return res.json({
-      success: true,
-      message: 'Campaign paused successfully',
-      data: campaign,
-    });
-  } catch (error: unknown) {
-    console.error('Error pausing campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to pause campaign',
-    });
+    return ok(res, campaign);
+  } catch {
+    logger.error('Failed to pause a signature campaign', orgOf(req));
+    return serverError(res, 'The campaign was not paused. Only an active campaign can be paused.');
   }
 });
 
@@ -565,9 +509,9 @@ router.post('/:campaignId/pause', requirePermission('signatures:write'), async (
  *           type: string
  *     responses:
  *       200:
- *         description: Campaign resumed
+ *         description: "`{ data: campaign }`"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.post('/:campaignId/resume', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -577,25 +521,15 @@ router.post('/:campaignId/resume', requirePermission('signatures:write'), async 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     const campaign = await signatureCampaignService.resumeCampaign(campaignId);
 
-    return res.json({
-      success: true,
-      message: 'Campaign resumed successfully',
-      data: campaign,
-    });
-  } catch (error: unknown) {
-    console.error('Error resuming campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to resume campaign',
-    });
+    return ok(res, campaign);
+  } catch {
+    logger.error('Failed to resume a signature campaign', orgOf(req));
+    return serverError(res, 'The campaign was not resumed. Only a paused campaign that has not ended can be resumed.');
   }
 });
 
@@ -615,9 +549,9 @@ router.post('/:campaignId/resume', requirePermission('signatures:write'), async 
  *           type: string
  *     responses:
  *       200:
- *         description: Campaign cancelled
+ *         description: "`{ data: campaign }`"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.post('/:campaignId/cancel', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -627,25 +561,15 @@ router.post('/:campaignId/cancel', requirePermission('signatures:write'), async 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     const campaign = await signatureCampaignService.cancelCampaign(campaignId);
 
-    return res.json({
-      success: true,
-      message: 'Campaign cancelled successfully',
-      data: campaign,
-    });
-  } catch (error: unknown) {
-    console.error('Error cancelling campaign:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to cancel campaign',
-    });
+    return ok(res, campaign);
+  } catch {
+    logger.error('Failed to cancel a signature campaign', orgOf(req));
+    return serverError(res, 'The campaign was not cancelled. A campaign that has finished or was cancelled stays as it is.');
   }
 });
 
@@ -669,9 +593,11 @@ router.post('/:campaignId/cancel', requirePermission('signatures:write'), async 
  *           type: string
  *     responses:
  *       200:
- *         description: Campaign assignments
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.get('/:campaignId/assignments', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -681,24 +607,20 @@ router.get('/:campaignId/assignments', requirePermission('signatures:read'), asy
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    const assignments = await signatureCampaignService.getCampaignAssignments(campaignId);
+    const assignments = await signatureCampaignService.getCampaignAssignments(
+      campaignId,
+      { limit: q.limit + 1, offset: q.offset }
+    );
 
-    return res.json({
-      success: true,
-      data: assignments,
-    });
-  } catch (error: unknown) {
-    console.error('Error getting campaign assignments:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get campaign assignments',
-    });
+    return listReply(res, assignments, q);
+  } catch {
+    logger.error('Failed to list a campaign\'s assignments', orgOf(req));
+    return serverError(res, 'Failed to get campaign assignments');
   }
 });
 
@@ -733,9 +655,11 @@ router.get('/:campaignId/assignments', requirePermission('signatures:read'), asy
  *                 type: string
  *     responses:
  *       201:
- *         description: Assignment added
+ *         description: "`{ data: assignment }`"
+ *       400:
+ *         description: "No or unknown assignment_type (`validation_failed`)"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.post('/:campaignId/assignments', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -745,27 +669,18 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     const { assignment_type, target_id, target_value } = req.body;
 
     if (!assignment_type) {
-      return res.status(400).json({
-        success: false,
-        error: 'assignment_type is required',
-      });
+      return invalid(res, 'assignment_type', 'assignment_type is required');
     }
 
     const validTypes = ['user', 'group', 'dynamic_group', 'department', 'ou', 'organization'];
     if (!validTypes.includes(assignment_type)) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid assignment_type. Must be one of: ${validTypes.join(', ')}`,
-      });
+      return invalid(res, 'assignment_type', `Invalid assignment_type. Must be one of: ${validTypes.join(', ')}`);
     }
 
     const assignment = await signatureCampaignService.addCampaignAssignment(
@@ -775,17 +690,10 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
       target_value
     );
 
-    return res.status(201).json({
-      success: true,
-      message: 'Assignment added successfully',
-      data: assignment,
-    });
-  } catch (error: unknown) {
-    console.error('Error adding campaign assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to add campaign assignment',
-    });
+    return created(res, assignment);
+  } catch {
+    logger.error('Failed to add a campaign assignment', orgOf(req));
+    return serverError(res, 'The assignment was not added. A finished or cancelled campaign takes no new assignments, and each target is added once.');
   }
 });
 
@@ -810,9 +718,9 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
  *           type: string
  *     responses:
  *       200:
- *         description: Assignment removed
+ *         description: "`{ data: { deleted: true, id } }`"
  *       404:
- *         description: Not found
+ *         description: "Campaign or assignment not found (`not_found`)"
  */
 router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -822,31 +730,19 @@ router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signa
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     const deleted = await signatureCampaignService.removeCampaignAssignment(assignmentId);
 
     if (!deleted) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found',
-      });
+      return notFound(res, 'Assignment not found');
     }
 
-    return res.json({
-      success: true,
-      message: 'Assignment removed successfully',
-    });
-  } catch (error: unknown) {
-    console.error('Error removing campaign assignment:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to remove campaign assignment',
-    });
+    return ok(res, { deleted: true, id: assignmentId });
+  } catch {
+    logger.error('Failed to remove a campaign assignment', orgOf(req));
+    return serverError(res, 'Failed to remove campaign assignment');
   }
 });
 
@@ -867,9 +763,11 @@ router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signa
  *           type: string
  *     responses:
  *       200:
- *         description: Affected users list
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.get('/:campaignId/affected-users', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -879,25 +777,18 @@ router.get('/:campaignId/affected-users', requirePermission('signatures:read'), 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
+    // Worked out from the assignments (groups, departments, units), so paged in memory.
     const users = await signatureCampaignService.getCampaignAffectedUsers(campaignId);
 
-    return res.json({
-      success: true,
-      data: users,
-      count: users.length,
-    });
-  } catch (error: unknown) {
-    console.error('Error getting affected users:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get affected users',
-    });
+    return pageOf(res, users, q);
+  } catch {
+    logger.error('Failed to list a campaign\'s people', orgOf(req));
+    return serverError(res, 'Failed to get affected users');
   }
 });
 
@@ -921,9 +812,9 @@ router.get('/:campaignId/affected-users', requirePermission('signatures:read'), 
  *           type: string
  *     responses:
  *       200:
- *         description: Campaign statistics
+ *         description: "`{ data: stats }`"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.get('/:campaignId/stats', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -933,24 +824,15 @@ router.get('/:campaignId/stats', requirePermission('signatures:read'), async (re
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
 
     const stats = await signatureCampaignService.getCampaignStats(campaignId);
 
-    return res.json({
-      success: true,
-      data: stats,
-    });
-  } catch (error: unknown) {
-    console.error('Error getting campaign stats:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get campaign stats',
-    });
+    return ok(res, stats);
+  } catch {
+    logger.error('Failed to read campaign statistics', orgOf(req));
+    return serverError(res, 'Failed to get campaign stats');
   }
 });
 
@@ -980,9 +862,11 @@ router.get('/:campaignId/stats', requirePermission('signatures:read'), async (re
  *           format: date
  *     responses:
  *       200:
- *         description: Daily opens data
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -993,11 +877,10 @@ router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), as
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const opens = await signatureCampaignService.getCampaignOpensByDay(
       campaignId,
@@ -1005,16 +888,10 @@ router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), as
       end_date ? new Date(end_date as string) : undefined
     );
 
-    return res.json({
-      success: true,
-      data: opens,
-    });
-  } catch (error: unknown) {
-    console.error('Error getting campaign opens by day:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get campaign opens',
-    });
+    return pageOf(res, opens, q);
+  } catch {
+    logger.error('Failed to read campaign opens by day', orgOf(req));
+    return serverError(res, 'Failed to get campaign opens');
   }
 });
 
@@ -1034,9 +911,11 @@ router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), as
  *           type: string
  *     responses:
  *       200:
- *         description: Geographic distribution data
+ *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  *       404:
- *         description: Campaign not found
+ *         description: "Campaign not found (`not_found`)"
  */
 router.get('/:campaignId/geo-distribution', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -1046,24 +925,17 @@ router.get('/:campaignId/geo-distribution', requirePermission('signatures:read')
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
     if (!existing || existing.organizationId !== organizationId) {
-      return res.status(404).json({
-        success: false,
-        error: 'Campaign not found',
-      });
+      return noCampaign(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const distribution = await signatureCampaignService.getCampaignGeoDistribution(campaignId);
 
-    return res.json({
-      success: true,
-      data: distribution,
-    });
-  } catch (error: unknown) {
-    console.error('Error getting campaign geo distribution:', error);
-    return res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get geo distribution',
-    });
+    return pageOf(res, distribution, q);
+  } catch {
+    logger.error('Failed to read campaign opens by country', orgOf(req));
+    return serverError(res, 'Failed to get geo distribution');
   }
 });
 

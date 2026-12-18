@@ -58,10 +58,11 @@ describe('template usage', () => {
     const res = await request(app()).delete('/signatures/templates/t-1');
 
     expect(res.status).toBe(400);
-    expect(res.body.success).toBe(false);
-    expect(res.body.error).toBe(
-      'This template is the signature of 2 people right now. Remove its assignments, run a sync so their signatures are cleared, then delete it.',
-    );
+    expect(res.body.error).toEqual({
+      code: 'template_in_use',
+      message: 'This template is the signature of 2 people right now. Remove its assignments, run a sync so their signatures are cleared, then delete it.',
+      details: { usage_count: 2 },
+    });
     expect(texts().some((t) => /^\s*UPDATE signature_templates/.test(t))).toBe(false);
     expect(texts().some((t) => /FROM user_signatures\b/.test(t))).toBe(false);
   });

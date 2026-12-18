@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Search, ChevronDown, ChevronRight, Hash, User, Briefcase, Phone, Building2, Share2 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { listMergeFields } from '../../lib/signaturesApi';
 import './MergeFieldPicker.css';
 
 export interface MergeField {
@@ -37,13 +37,8 @@ const MergeFieldPicker: React.FC<MergeFieldPickerProps> = ({ onSelect, className
 
   const fetchMergeFields = async () => {
     try {
-      const response = await authFetch('/api/v1/signatures/merge-fields/list');
-      const data = await response.json();
-      if (data.success) {
-        setMergeFields(data.data);
-      }
-    } catch (error) {
-      console.error('Error fetching merge fields:', error);
+      setMergeFields(await listMergeFields<MergeField>());
+    } catch {
       // Use fallback data
       setMergeFields([
         { key: 'full_name', displayName: 'Full Name', description: 'The user\'s full name', category: 'Personal', example: 'John Smith' },

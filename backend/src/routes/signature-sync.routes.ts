@@ -2,13 +2,23 @@
  * Signature Sync Routes
  *
  * Routes for deploying and syncing signatures to Google Workspace Gmail.
+ *
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`,
+ * `{ data, next_cursor }` for the people list, and
+ * `{ error: { code, message, details? } }` with the codes in
+ * lib/signature-replies.ts, plus:
+ *
+ *   400 sync_failed   one person's signature was not deployed; the message says why,
+ *                     `details` names the person and the sync status
  */
 
 import { guardKnownTarget } from '../lib/account-guard.js';
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
-import { requireAuth } from '../middleware/auth.js';
 import { signatureSyncService } from '../services/signature-sync.service.js';
+import { logger } from '../utils/logger.js';
+import { fail, listReply, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { noOrganization, orgOf, otherOrganization } from '../lib/signature-replies.js';
 
 const router = Router();
 
@@ -30,27 +40,21 @@ const router = Router();
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Sync status summary
+ *         description: "`{ data: summary }`"
  */
 router.get('/status', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const summary = await signatureSyncService.getOrganizationSyncSummary(organizationId);
 
-    return res.json({
-      success: true,
-      data: summary,
-    });
-  } catch (error: any) {
-    console.error('Error getting sync status:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get sync status',
-    });
+    return ok(res, summary);
+  } catch {
+    logger.error('Failed to read the signature sync summary', orgOf(req));
+    return serverError(res, 'Failed to get sync status');
   }
 });
 
@@ -73,49 +77,44 @@ router.get('/status', requirePermission('signatures:read'), async (req: Request,
  *         schema:
  *           type: string
  *       - in: query
- *         name: page
- *         schema:
- *           type: integer
- *       - in: query
  *         name: limit
  *         schema:
  *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
- *         description: User sync statuses
+ *         description: "`{ data: [...], next_cursor }`; people by last name, first name, then id"
+ *       400:
+ *         description: "Bad `limit` or `cursor` (`invalid_request`)"
  */
 router.get('/users', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    const { status, search, page, limit } = req.query;
+    const { status, search } = req.query;
 
     const result = await signatureSyncService.getUserSyncStatuses(organizationId, {
       status: status as any,
       search: search as string,
-      page: page ? parseInt(page as string) : undefined,
-      limit: limit ? parseInt(limit as string) : undefined,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
-    return res.json({
-      success: true,
-      data: result.users,
-      pagination: {
-        page: result.page,
-        limit: result.limit,
-        total: result.total,
-        totalPages: Math.ceil(result.total / result.limit),
-      },
-    });
-  } catch (error: any) {
-    console.error('Error getting user sync statuses:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get user sync statuses',
-    });
+    return listReply(res, result.users, q);
+  } catch {
+    logger.error('Failed to list signature sync statuses', orgOf(req));
+    return serverError(res, 'Failed to get user sync statuses');
   }
 });
 
@@ -135,7 +134,7 @@ router.get('/users', requirePermission('signatures:read'), async (req: Request, 
  *           type: string
  *     responses:
  *       200:
- *         description: User sync status
+ *         description: "`{ data: status }`, or `{ data: null }` when the person was never synced"
  */
 router.get('/users/:userId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -143,32 +142,20 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
 
     const status = await signatureSyncService.getUserSyncStatus(userId);
 
+    // Never synced: `{ data: null }`.
     if (!status) {
-      return res.json({
-        success: true,
-        data: null,
-        message: 'No sync status found for this user',
-      });
+      return ok(res, null);
     }
 
     // Verify organization ownership
     if (status.organizationId !== req.user?.organizationId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Access denied',
-      });
+      return otherOrganization(res);
     }
 
-    return res.json({
-      success: true,
-      data: status,
-    });
-  } catch (error: any) {
-    console.error('Error getting user sync status:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get user sync status',
-    });
+    return ok(res, status);
+  } catch {
+    logger.error('Failed to read a signature sync status', orgOf(req));
+    return serverError(res, 'Failed to get user sync status');
   }
 });
 
@@ -183,33 +170,26 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Deployment result
+ *         description: "`{ data: { totalUsers, successCount, failureCount, skippedCount } }`"
  */
 router.post('/deploy', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const result = await signatureSyncService.syncOrganizationSignatures(organizationId);
 
-    return res.json({
-      success: true,
-      message: `Deployed signatures to ${result.successCount} users`,
-      data: {
-        totalUsers: result.totalUsers,
-        successCount: result.successCount,
-        failureCount: result.failureCount,
-        skippedCount: result.skippedCount,
-      },
+    return ok(res, {
+      totalUsers: result.totalUsers,
+      successCount: result.successCount,
+      failureCount: result.failureCount,
+      skippedCount: result.skippedCount,
     });
-  } catch (error: any) {
-    console.error('Error deploying signatures:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to deploy signatures',
-    });
+  } catch {
+    logger.error('Failed to deploy signatures', orgOf(req));
+    return serverError(res, 'Failed to deploy signatures');
   }
 });
 
@@ -224,33 +204,26 @@ router.post('/deploy', requirePermission('signatures:write'), async (req: Reques
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Deployment result
+ *         description: "`{ data: { totalUsers, successCount, failureCount, skippedCount } }`"
  */
 router.post('/deploy/all', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     const result = await signatureSyncService.forceSyncAllUsers(organizationId);
 
-    return res.json({
-      success: true,
-      message: `Force deployed signatures to ${result.successCount} users`,
-      data: {
-        totalUsers: result.totalUsers,
-        successCount: result.successCount,
-        failureCount: result.failureCount,
-        skippedCount: result.skippedCount,
-      },
+    return ok(res, {
+      totalUsers: result.totalUsers,
+      successCount: result.successCount,
+      failureCount: result.failureCount,
+      skippedCount: result.skippedCount,
     });
-  } catch (error: any) {
-    console.error('Error force deploying signatures:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to force deploy signatures',
-    });
+  } catch {
+    logger.error('Failed to force-deploy signatures', orgOf(req));
+    return serverError(res, 'Failed to force deploy signatures');
   }
 });
 
@@ -270,9 +243,9 @@ router.post('/deploy/all', requirePermission('signatures:write'), async (req: Re
  *           type: string
  *     responses:
  *       200:
- *         description: Sync result
+ *         description: "`{ data: { success, userId, userEmail, status } }`"
  *       400:
- *         description: Sync failed
+ *         description: "Not deployed (`sync_failed`; the message says why, `details` names the person)"
  */
 router.post('/users/:userId', requirePermission('signatures:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response) => {
   try {
@@ -281,24 +254,17 @@ router.post('/users/:userId', requirePermission('signatures:write'), guardKnownT
     const result = await signatureSyncService.syncUserSignature(userId);
 
     if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        error: result.error || 'Sync failed',
-        data: result,
+      return fail(res, 400, 'sync_failed', result.error || 'Sync failed', {
+        userId: result.userId,
+        userEmail: result.userEmail,
+        status: result.status,
       });
     }
 
-    return res.json({
-      success: true,
-      message: `Signature synced for ${result.userEmail}`,
-      data: result,
-    });
-  } catch (error: any) {
-    console.error('Error syncing user signature:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to sync signature',
-    });
+    return ok(res, result);
+  } catch {
+    logger.error('Failed to sync a person\'s signature', orgOf(req));
+    return serverError(res, 'Failed to sync signature');
   }
 });
 
@@ -312,13 +278,13 @@ router.post('/users/:userId', requirePermission('signatures:write'), guardKnownT
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: Retry result
+ *         description: "`{ data: { retried, successCount, failureCount } }`"
  */
 router.post('/retry', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return noOrganization(res);
     }
 
     // Get failed users and reset them to pending
@@ -328,11 +294,7 @@ router.post('/retry', requirePermission('signatures:write'), async (req: Request
     });
 
     if (failedResult.users.length === 0) {
-      return res.json({
-        success: true,
-        message: 'No failed syncs to retry',
-        data: { retried: 0 },
-      });
+      return ok(res, { retried: 0, successCount: 0, failureCount: 0 });
     }
 
     // Mark them as pending
@@ -342,21 +304,14 @@ router.post('/retry', requirePermission('signatures:write'), async (req: Request
     // Run sync
     const result = await signatureSyncService.syncOrganizationSignatures(organizationId);
 
-    return res.json({
-      success: true,
-      message: `Retried ${failedResult.users.length} failed syncs`,
-      data: {
-        retried: failedResult.users.length,
-        successCount: result.successCount,
-        failureCount: result.failureCount,
-      },
+    return ok(res, {
+      retried: failedResult.users.length,
+      successCount: result.successCount,
+      failureCount: result.failureCount,
     });
-  } catch (error: any) {
-    console.error('Error retrying failed syncs:', error);
-    return res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to retry syncs',
-    });
+  } catch {
+    logger.error('Failed to retry signature syncs', orgOf(req));
+    return serverError(res, 'Failed to retry syncs');
   }
 });
 
