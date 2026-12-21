@@ -3,6 +3,9 @@ import { Router, Request, Response } from 'express';
 import { sessionHolds } from '../utils/roles.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { fail, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { refusePermission } from '../lib/refusals.js';
+import { orgOf } from '../lib/signature-replies.js';
 import {
   getLabels,
   updateLabels,
@@ -15,6 +18,15 @@ import {
 } from '../services/entity-availability.service.js';
 
 const router = Router();
+
+/**
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the entity list
+ * as `{ data, next_cursor }`, and `{ error: { code, message, details? } }`.
+ * A failure is logged with fixed text and the organization id only, and a
+ * server error sends fixed text.
+ */
+const noOrganization = (res: Response, message = 'Organization ID not found') =>
+  fail(res, 400, 'no_organization', message);
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -36,8 +48,6 @@ router.use(authenticateToken);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   additionalProperties:
@@ -51,28 +61,15 @@ router.use(authenticateToken);
 router.get('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found',
-      });
+      noOrganization(res);
       return;
     }
 
-    const labels = await getLabels(organizationId);
-
-    res.json({
-      success: true,
-      data: labels,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get labels', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get labels',
-      message: error.message,
-    });
+    ok(res, await getLabels(organizationId));
+  } catch {
+    logger.error('Failed to get labels', orgOf(req));
+    serverError(res, 'Failed to get labels');
   }
 });
 
@@ -93,8 +90,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -108,28 +103,15 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 router.get('/with-availability', async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found',
-      });
+      noOrganization(res);
       return;
     }
 
-    const result = await getLabelsWithAvailability(organizationId);
-
-    res.json({
-      success: true,
-      data: result,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get labels with availability', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get labels with availability',
-      message: error.message,
-    });
+    ok(res, await getLabelsWithAvailability(organizationId));
+  } catch {
+    logger.error('Failed to get labels with availability', orgOf(req));
+    serverError(res, 'Failed to get labels with availability');
   }
 });
 
@@ -164,12 +146,8 @@ router.get('/with-availability', async (req: Request, res: Response): Promise<vo
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
- *                 message:
- *                   type: string
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  *       401:
@@ -183,49 +161,31 @@ router.patch('/', requirePermission('settings:write'), async (req: Request, res:
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID or User ID not found',
-      });
+      noOrganization(res, 'Organization ID or User ID not found');
       return;
     }
 
     // Check admin role
     if (!sessionHolds(req.user, 'settings:write')) {
-      res.status(403).json({
-        success: false,
-        error: 'Forbidden',
-        message: 'Only administrators can update custom labels',
-      });
+      refusePermission(res, 'settings:write', 'Only administrators can update custom labels');
       return;
     }
 
     const { labels } = req.body;
 
     if (!labels || typeof labels !== 'object') {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid request',
-        message: 'Labels object is required',
+      fail(res, 400, 'validation_failed', 'Labels object is required', {
+        fields: [{ field: 'labels', message: 'Labels object is required' }],
       });
       return;
     }
 
-    // Update labels
-    const updatedLabels = await updateLabels(organizationId, labels, userId);
-
-    res.json({
-      success: true,
-      data: updatedLabels,
-      message: 'Labels updated successfully',
-    });
-  } catch (error: any) {
-    logger.error('Failed to update labels', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update labels',
-      message: error.message,
-    });
+    // A label the service refuses (length, characters) is still a 500, as
+    // before; its text is no longer sent.
+    ok(res, await updateLabels(organizationId, labels, userId));
+  } catch {
+    logger.error('Failed to update labels', orgOf(req));
+    serverError(res, 'Failed to update labels');
   }
 });
 
@@ -246,12 +206,8 @@ router.patch('/', requirePermission('settings:write'), async (req: Request, res:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
- *                 message:
- *                   type: string
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
@@ -263,37 +219,20 @@ router.post('/reset', requirePermission('settings:write'), async (req: Request, 
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID or User ID not found',
-      });
+      noOrganization(res, 'Organization ID or User ID not found');
       return;
     }
 
     // Check admin role
     if (!sessionHolds(req.user, 'settings:write')) {
-      res.status(403).json({
-        success: false,
-        error: 'Forbidden',
-        message: 'Only administrators can reset labels',
-      });
+      refusePermission(res, 'settings:write', 'Only administrators can reset labels');
       return;
     }
 
-    const defaultLabels = await resetLabelsToDefaults(organizationId, userId);
-
-    res.json({
-      success: true,
-      data: defaultLabels,
-      message: 'Labels reset to defaults successfully',
-    });
-  } catch (error: any) {
-    logger.error('Failed to reset labels', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to reset labels',
-      message: error.message,
-    });
+    ok(res, await resetLabelsToDefaults(organizationId, userId));
+  } catch {
+    logger.error('Failed to reset labels', orgOf(req));
+    serverError(res, 'Failed to reset labels');
   }
 });
 
@@ -302,7 +241,7 @@ router.post('/reset', requirePermission('settings:write'), async (req: Request, 
  * /api/v1/organization/labels/available-entities:
  *   get:
  *     summary: Get available entities
- *     description: Get list of available canonical entities based on enabled modules.
+ *     description: Get list of available canonical entities based on enabled modules, as `{ data, next_cursor }`.
  *     tags: [Labels]
  *     security:
  *       - SessionCookie: []
@@ -314,8 +253,6 @@ router.post('/reset', requirePermission('settings:write'), async (req: Request, 
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -327,28 +264,19 @@ router.post('/reset', requirePermission('settings:write'), async (req: Request, 
 router.get('/available-entities', async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found',
-      });
+      noOrganization(res);
       return;
     }
 
-    const entities = await getAvailableEntities(organizationId);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    res.json({
-      success: true,
-      data: entities,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get available entities', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get available entities',
-      message: error.message,
-    });
+    // A handful of names worked out from the enabled modules: paged in memory.
+    pageOf(res, await getAvailableEntities(organizationId), q);
+  } catch {
+    logger.error('Failed to get available entities', orgOf(req));
+    serverError(res, 'Failed to get available entities');
   }
 });
 
@@ -369,8 +297,6 @@ router.get('/available-entities', async (req: Request, res: Response): Promise<v
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -384,28 +310,15 @@ router.get('/available-entities', async (req: Request, res: Response): Promise<v
 router.get('/available-entities/detailed', async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-
     if (!organizationId) {
-      res.status(400).json({
-        success: false,
-        error: 'Organization ID not found',
-      });
+      noOrganization(res);
       return;
     }
 
-    const availability = await getAvailableEntitiesDetailed(organizationId);
-
-    res.json({
-      success: true,
-      data: availability,
-    });
-  } catch (error: any) {
-    logger.error('Failed to get detailed entity availability', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get detailed entity availability',
-      message: error.message,
-    });
+    ok(res, await getAvailableEntitiesDetailed(organizationId));
+  } catch {
+    logger.error('Failed to get detailed entity availability', orgOf(req));
+    serverError(res, 'Failed to get detailed entity availability');
   }
 });
 

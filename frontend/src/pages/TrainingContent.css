@@ -456,3 +456,21 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* A read or a write that failed: said plainly, never shown as an empty list. */
+.training-content-page .load-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-error-border);
+  border-radius: 8px;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+  font-size: 13px;
+}
+
+.training-content-page .load-error .btn-secondary {
+  margin-left: auto;
+}

@@ -12,12 +12,9 @@ import {
 import { COMMANDS_PLACEHOLDER, fillPrompt } from '../knowledge/console-commands.js';
 import { llmGatewayService, ChatMessage, Tool, ToolCall, AIRole } from '../services/llm-gateway.service.js';
 import { logger } from '../utils/logger.js';
-import {
-  successResponse,
-  errorResponse,
-  validationErrorResponse,
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { fail, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseSignedOut } from '../lib/refusals.js';
+import { orgOf } from '../lib/signature-replies.js';
 import { v4 as uuidv4 } from 'uuid';
 import {
   searchKnowledgeToolDefinition,
@@ -29,6 +26,18 @@ import {
 } from '../knowledge/tools/index.js';
 
 const router = Router();
+
+/**
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the model list as
+ * `{ data, next_cursor }`, and `{ error: { code, message, details? } }`. A
+ * validation refusal names the field in `details.fields`. A failure is logged
+ * with fixed text and the organization id only; a server error, and a model
+ * server's failure, send fixed text.
+ */
+const noOrganization = (res: Response, message = 'Organization ID not found') =>
+  fail(res, 400, 'no_organization', message);
+const invalid = (res: Response, fields: Array<{ field: string; message: string }>) =>
+  fail(res, 400, 'validation_failed', 'Validation failed', { fields });
 
 // All AI routes require authentication
 router.use(authenticateToken);
@@ -50,8 +59,6 @@ router.use(authenticateToken);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -87,14 +94,14 @@ router.get('/config', requirePermission('settings:read'), async (req: Request, r
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
 
     const config = await llmGatewayService.getConfig(organizationId);
 
     if (!config) {
-      successResponse(res, {
+      ok(res, {
         isConfigured: false,
         isEnabled: false
       });
@@ -102,7 +109,7 @@ router.get('/config', requirePermission('settings:read'), async (req: Request, r
     }
 
     // Return config with masked API keys
-    successResponse(res, {
+    ok(res, {
       isConfigured: true,
       isEnabled: config.isEnabled,
       primaryEndpointUrl: config.primaryEndpointUrl,
@@ -126,9 +133,9 @@ router.get('/config', requirePermission('settings:read'), async (req: Request, r
       // AI Role
       aiRole: config.aiRole || 'viewer'
     });
-  } catch (error: any) {
-    logger.error('Failed to get AI config', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get AI configuration');
+  } catch {
+    logger.error('Failed to get AI config', orgOf(req));
+    serverError(res, 'Failed to get AI configuration');
   }
 });
 
@@ -185,7 +192,7 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
 
@@ -216,7 +223,7 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
     // Validate required fields for new config
     const existingConfig = await llmGatewayService.getConfig(organizationId);
     if (!existingConfig && (!primaryEndpointUrl || !primaryModel)) {
-      validationErrorResponse(res, [
+      invalid(res, [
         { field: 'primaryEndpointUrl', message: 'Primary endpoint URL is required' },
         { field: 'primaryModel', message: 'Primary model is required' }
       ]);
@@ -230,7 +237,7 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
       checkedFallbackUrl = fallbackEndpointUrl ? chatBaseUrl(validateLlmEndpoint(fallbackEndpointUrl)) : undefined;
     } catch (error) {
       if (error instanceof LlmEndpointError) {
-        validationErrorResponse(res, [{ field: 'endpointUrl', message: error.message }]);
+        invalid(res, [{ field: 'endpointUrl', message: error.message }]);
         return;
       }
       throw error;
@@ -260,10 +267,10 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
       aiRole: aiRole || undefined
     });
 
-    successResponse(res, { message: 'AI configuration saved successfully' });
-  } catch (error: any) {
-    logger.error('Failed to save AI config', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to save AI configuration');
+    ok(res, { updated: true });
+  } catch {
+    logger.error('Failed to save AI config', orgOf(req));
+    serverError(res, 'Failed to save AI configuration');
   }
 });
 
@@ -275,18 +282,18 @@ router.get('/default-prompt', requirePermission('settings:read'), async (req: Re
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization ID required');
+      refuseSignedOut(res, 'Organization ID required');
       return;
     }
     const config = await llmGatewayService.getConfig(organizationId);
     const role: AIRole = config?.aiRole || 'viewer';
-    successResponse(res, {
+    ok(res, {
       prompt: defaultPromptTemplate(!!config?.mcpEnabled, role),
       placeholder: COMMANDS_PLACEHOLDER,
     });
-  } catch (error: any) {
-    logger.error('Failed to load the default prompt', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load the default prompt');
+  } catch {
+    logger.error('Failed to load the default prompt', orgOf(req));
+    serverError(res, 'Failed to load the default prompt');
   }
 });
 
@@ -326,13 +333,9 @@ router.get('/default-prompt', requirePermission('settings:read'), async (req: Re
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
- *                     success:
- *                       type: boolean
  *                     message:
  *                       type: string
  *                     modelInfo:
@@ -350,7 +353,7 @@ router.post('/test-connection', requirePermission('admin:full'), async (req: Req
     const { endpoint, apiKey, model } = req.body;
 
     if (!endpoint || !model) {
-      validationErrorResponse(res, [
+      invalid(res, [
         !endpoint && { field: 'endpoint', message: 'Endpoint URL is required' },
         !model && { field: 'model', message: 'Model name is required' }
       ].filter(Boolean) as Array<{ field: string; message: string }>);
@@ -362,17 +365,18 @@ router.post('/test-connection', requirePermission('admin:full'), async (req: Req
       checkedEndpoint = chatBaseUrl(validateLlmEndpoint(endpoint));
     } catch (error) {
       if (error instanceof LlmEndpointError) {
-        validationErrorResponse(res, [{ field: 'endpoint', message: error.message }]);
+        invalid(res, [{ field: 'endpoint', message: error.message }]);
         return;
       }
       throw error;
     }
 
-    const result = await llmGatewayService.testConnection(checkedEndpoint, apiKey, model);
-    successResponse(res, result);
-  } catch (error: any) {
-    logger.error('Connection test failed', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Connection test failed');
+    // The test's result, passed or not, is the reply (200): what the model
+    // server said is for the administrator testing their own server.
+    ok(res, await llmGatewayService.testConnection(checkedEndpoint, apiKey, model));
+  } catch {
+    logger.error('Connection test failed', orgOf(req));
+    serverError(res, 'Connection test failed');
   }
 });
 
@@ -381,7 +385,7 @@ router.post('/test-connection', requirePermission('admin:full'), async (req: Req
  * /ai/models:
  *   get:
  *     summary: List available models from Ollama
- *     description: Returns a list of available models from the configured Ollama endpoint. Admin only.
+ *     description: Returns the models the configured (or given) Ollama endpoint offers, as `{ data, next_cursor }`. Admin only.
  *     tags: [AI Assistant]
  *     security:
  *       - SessionCookie: []
@@ -393,8 +397,6 @@ router.post('/test-connection', requirePermission('admin:full'), async (req: Req
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -420,9 +422,12 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
+
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     // Use endpoint from query param if provided, otherwise use saved config
     let endpoint: string;
@@ -431,7 +436,7 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
         endpoint = validateLlmEndpoint(req.query.endpoint);
       } catch (error) {
         if (error instanceof LlmEndpointError) {
-          validationErrorResponse(res, [{ field: 'endpoint', message: error.message }]);
+          invalid(res, [{ field: 'endpoint', message: error.message }]);
           return;
         }
         throw error;
@@ -449,16 +454,17 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
       models = await llmGatewayService.listModels(endpoint);
     } catch (error: any) {
       if (isUnreachable(error) || isUnreachable({ message: error?.message })) {
-        logger.warn('Model server did not answer', { endpoint });
-        errorResponse(res, ErrorCode.EXTERNAL_SERVICE_ERROR, unreachableMessage(endpoint));
+        logger.warn('Model server did not answer', orgOf(req));
+        fail(res, 502, 'upstream_unreachable', unreachableMessage(endpoint));
         return;
       }
       throw error;
     }
-    successResponse(res, { models, endpoint });
-  } catch (error: any) {
-    logger.error('Failed to list models', { error: error.message });
-    errorResponse(res, ErrorCode.EXTERNAL_SERVICE_ERROR, 'The model server answered, but not with a model list: ' + error.message);
+    // What the model server offers, read live: paged in memory.
+    pageOf(res, models, q);
+  } catch {
+    logger.error('Failed to list models', orgOf(req));
+    fail(res, 502, 'upstream_error', 'The model server answered, but not with a model list.');
   }
 });
 
@@ -498,8 +504,6 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -516,7 +520,7 @@ router.post('/test-tools', requirePermission('admin:full'), async (req: Request,
     const { endpoint, apiKey, model } = req.body;
 
     if (!endpoint || !model) {
-      validationErrorResponse(res, [
+      invalid(res, [
         !endpoint && { field: 'endpoint', message: 'Endpoint is required' },
         !model && { field: 'model', message: 'Model is required' }
       ].filter(Boolean) as Array<{ field: string; message: string }>);
@@ -528,17 +532,16 @@ router.post('/test-tools', requirePermission('admin:full'), async (req: Request,
       checkedEndpoint = chatBaseUrl(validateLlmEndpoint(endpoint));
     } catch (error) {
       if (error instanceof LlmEndpointError) {
-        validationErrorResponse(res, [{ field: 'endpoint', message: error.message }]);
+        invalid(res, [{ field: 'endpoint', message: error.message }]);
         return;
       }
       throw error;
     }
 
-    const result = await llmGatewayService.testToolSupport(checkedEndpoint, apiKey, model);
-    successResponse(res, result);
-  } catch (error: any) {
-    logger.error('Tool support test failed', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, error.message);
+    ok(res, await llmGatewayService.testToolSupport(checkedEndpoint, apiKey, model));
+  } catch {
+    logger.error('Tool support test failed', orgOf(req));
+    serverError(res, 'Tool support test failed');
   }
 });
 
@@ -582,8 +585,6 @@ router.post('/test-tools', requirePermission('admin:full'), async (req: Request,
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -610,14 +611,14 @@ router.post('/chat', requirePermission('ai:write'), async (req: Request, res: Re
     const userId = req.user?.userId;
 
     if (!organizationId || !userId) {
-      validationErrorResponse(res, [{ field: 'user', message: 'User not found' }]);
+      noOrganization(res, 'User not found');
       return;
     }
 
     const { message, sessionId: providedSessionId, pageContext, includeHistory = true } = req.body;
 
     if (!message) {
-      validationErrorResponse(res, [{ field: 'message', message: 'Message is required' }]);
+      invalid(res, [{ field: 'message', message: 'Message is required' }]);
       return;
     }
 
@@ -713,7 +714,7 @@ The user is currently on the ${pageContext} page.` : '');
     // Save assistant response to history
     await llmGatewayService.saveChatMessage(organizationId, userId, sessionId, response.message, pageContext);
 
-    successResponse(res, {
+    ok(res, {
       sessionId,
       message: response.message.content,
       model: response.model,
@@ -721,28 +722,34 @@ The user is currently on the ${pageContext} page.` : '');
       endpointUsed: response.endpointUsed
     });
   } catch (error: any) {
-    logger.error('AI chat failed', { error: error.message });
+    logger.error('AI chat failed', orgOf(req));
 
-    if (error.message.includes('not configured') || error.message.includes('disabled')) {
-      errorResponse(res, ErrorCode.CONFIGURATION_ERROR, error.message);
+    // Statuses as before. The text is fixed: what was caught may be the
+    // model server's own words.
+    const caught = typeof error?.message === 'string' ? error.message : '';
+    if (caught.includes('not configured') || caught.includes('disabled')) {
+      fail(res, 500, 'not_configured', 'The assistant is not set up or is turned off. An administrator can set it up in Settings.');
       return;
     }
 
-    if (error.message.includes('Rate limit') || error.message.includes('token limit')) {
-      errorResponse(res, ErrorCode.RATE_LIMIT_EXCEEDED, error.message);
+    if (caught.includes('Rate limit') || caught.includes('token limit')) {
+      fail(res, 429, 'rate_limited', caught.includes('token limit')
+        ? 'The assistant has used its tokens for today. Please try again tomorrow.'
+        : 'The assistant is busy. Please wait a moment and try again.');
       return;
     }
 
     if (isUnreachable(error)) {
-      errorResponse(
+      fail(
         res,
-        ErrorCode.EXTERNAL_SERVICE_ERROR,
+        502,
+        'upstream_unreachable',
         'The assistant could not reach its model server. Try again in a moment; if it keeps happening, an administrator should check the server address in Settings.'
       );
       return;
     }
 
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, error.message || 'AI chat failed');
+    serverError(res, 'AI chat failed');
   }
 });
 
@@ -839,9 +846,11 @@ export async function executeToolCall(
 
     // Otherwise it's a knowledge tool
     return await executeKnowledgeTool(toolName, params);
-  } catch (error: any) {
-    logger.error('Tool execution failed', { tool: toolCall.function.name, error: error.message });
-    return `Error executing ${toolCall.function.name}: ${error.message}`;
+  } catch {
+    // Fixed text: what was caught (a database or provider message) goes
+    // neither to the log nor to the model.
+    logger.error('Tool execution failed', { organizationId });
+    return `The ${toolCall.function.name} tool could not run.`;
   }
 }
 
@@ -869,8 +878,6 @@ export async function executeToolCall(
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -910,17 +917,15 @@ router.get('/usage', requirePermission('settings:read'), async (req: Request, re
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
 
     const days = parseInt(req.query.days as string) || 30;
-    const stats = await llmGatewayService.getUsageStats(organizationId, days);
-
-    successResponse(res, stats);
-  } catch (error: any) {
-    logger.error('Failed to get AI usage stats', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get usage statistics');
+    ok(res, await llmGatewayService.getUsageStats(organizationId, days));
+  } catch {
+    logger.error('Failed to get AI usage stats', orgOf(req));
+    serverError(res, 'Failed to get usage statistics');
   }
 });
 
@@ -941,8 +946,6 @@ router.get('/usage', requirePermission('settings:read'), async (req: Request, re
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: object
  *                   properties:
@@ -955,18 +958,18 @@ router.get('/status', requirePermission('ai:write'), async (req: Request, res: R
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
-      validationErrorResponse(res, [{ field: 'organizationId', message: 'Organization ID not found' }]);
+      noOrganization(res);
       return;
     }
 
     const config = await llmGatewayService.getConfig(organizationId);
-    const available = config?.isEnabled && !!config?.primaryEndpointUrl && !!config?.primaryModel;
+    const available = !!(config?.isEnabled && config?.primaryEndpointUrl && config?.primaryModel);
 
-    successResponse(res, { available });
-  } catch (error: any) {
-    logger.error('Failed to get AI status', { error: error.message });
-    // Default to unavailable on error
-    successResponse(res, { available: false });
+    ok(res, { available });
+  } catch {
+    logger.error('Failed to get AI status', orgOf(req));
+    // Default to unavailable on error (200, as before)
+    ok(res, { available: false });
   }
 });
 

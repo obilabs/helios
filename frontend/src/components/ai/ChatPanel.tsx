@@ -11,7 +11,7 @@ import {
   Maximize2,
   AlertCircle
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { api, messageOf } from '../../config/api';
 import HeliosAvatar, { type AvatarState } from '../HeliosAvatar';
 import './ChatPanel.css';
 
@@ -139,52 +139,31 @@ export function ChatPanel({
     setAvatarState('thinking');
 
     try {
-      const res = await authFetch('/api/v1/ai/chat', {
+      const reply = await api<{ sessionId: string; message: string; usage?: ChatMessage['usage'] }>('/api/v1/ai/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
+        json: {
           message: messageText,
           sessionId: sessionId,
           pageContext: window.location.pathname,
           includeHistory: true
-        })
+        }
       });
 
-      // Clone response before reading so we can get raw text if JSON parsing fails
-      const resClone = res.clone();
-      let data;
-      try {
-        data = await res.json();
-      } catch (parseError) {
-        // If JSON parsing fails, try to get the raw text to show a better error
-        const rawText = await resClone.text().catch(() => 'Unable to read response');
-        console.error('Failed to parse AI response:', rawText.substring(0, 500));
-        throw new Error(`Invalid response from server: ${rawText.substring(0, 100)}...`);
-      }
+      const assistantMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        role: 'assistant',
+        content: reply.message,
+        timestamp: new Date(),
+        usage: reply.usage
+      };
 
-      if (data.success) {
-        const assistantMessage: ChatMessage = {
-          id: (Date.now() + 1).toString(),
-          role: 'assistant',
-          content: data.data.message,
-          timestamp: new Date(),
-          usage: data.data.usage
-        };
-
-        setMessages(prev => [...prev, assistantMessage]);
-        setSessionId(data.data.sessionId);
-        setAvatarState('happy');
-        // Return to idle after showing happy state
-        setTimeout(() => setAvatarState('idle'), 2000);
-      } else {
-        setError(data.message || 'Failed to get response');
-        setAvatarState('error');
-        setTimeout(() => setAvatarState('idle'), 3000);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect to AI assistant');
+      setMessages(prev => [...prev, assistantMessage]);
+      setSessionId(reply.sessionId);
+      setAvatarState('happy');
+      // Return to idle after showing happy state
+      setTimeout(() => setAvatarState('idle'), 2000);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to connect to AI assistant'));
       setAvatarState('error');
       setTimeout(() => setAvatarState('idle'), 3000);
     } finally {

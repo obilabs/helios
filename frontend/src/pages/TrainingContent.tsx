@@ -23,7 +23,7 @@ import {
   Users,
   AlertCircle,
 } from 'lucide-react';
-import { authFetch } from '../config/api';
+import { api, apiAll, messageOf } from '../config/api';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import './TrainingContent.css';
 
@@ -79,6 +79,12 @@ const TrainingContentPage: React.FC = () => {
   const [showEditor, setShowEditor] = useState(false);
   const [editingContent, setEditingContent] = useState<TrainingContent | null>(null);
   const [stats, setStats] = useState<Record<string, ContentStats>>({});
+  /** The list could not be read: shown instead of the empty state. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** A stats read or a delete that failed. */
+  const [actionError, setActionError] = useState<string | null>(null);
+  /** A save that failed: shown in the editor, which stays open. */
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const fetchContent = useCallback(async () => {
     try {
@@ -86,16 +92,13 @@ const TrainingContentPage: React.FC = () => {
       if (typeFilter !== 'all') params.append('content_type', typeFilter);
       if (showActiveOnly) params.append('is_active', 'true');
       if (searchQuery) params.append('search', searchQuery);
+      params.append('limit', '500');
 
-      const response = await authFetch(`/api/v1/training/content?${params}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setContent(data.data.content || []);
-        }
-      }
+      setContent(await apiAll<TrainingContent>(`/api/v1/training/content?${params}`));
+      setLoadError(null);
     } catch (error) {
-      console.error('Error fetching content:', error);
+      setContent([]);
+      setLoadError(messageOf(error, 'The server did not answer.'));
     } finally {
       setLoading(false);
     }
@@ -103,15 +106,10 @@ const TrainingContentPage: React.FC = () => {
 
   const fetchStats = async (contentId: string) => {
     try {
-      const response = await authFetch(`/api/v1/training/content/${contentId}/stats`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setStats((prev) => ({ ...prev, [contentId]: data.data }));
-        }
-      }
+      const result = await api<ContentStats>(`/api/v1/training/content/${contentId}/stats`);
+      setStats((prev) => ({ ...prev, [contentId]: result }));
     } catch (error) {
-      console.error('Error fetching stats:', error);
+      setActionError(`The stats could not be loaded: ${messageOf(error, 'the server did not answer.')}`);
     }
   };
 
@@ -123,26 +121,24 @@ const TrainingContentPage: React.FC = () => {
     if (!selectedContent) return;
 
     try {
-      const response = await authFetch(`/api/v1/training/content/${selectedContent.id}`, {
-        method: 'DELETE',
-      });
-
-      if (response.ok) {
-        setContent((prev) => prev.filter((c) => c.id !== selectedContent.id));
-        setShowDeleteConfirm(false);
-        setSelectedContent(null);
-      }
+      await api(`/api/v1/training/content/${selectedContent.id}`, { method: 'DELETE' });
+      setContent((prev) => prev.filter((c) => c.id !== selectedContent.id));
     } catch (error) {
-      console.error('Error deleting content:', error);
+      setActionError(`"${selectedContent.title}" was not deleted: ${messageOf(error, 'the server did not answer.')}`);
+    } finally {
+      setShowDeleteConfirm(false);
+      setSelectedContent(null);
     }
   };
 
   const handleEdit = (item: TrainingContent) => {
+    setSaveError(null);
     setEditingContent(item);
     setShowEditor(true);
   };
 
   const handleCreate = () => {
+    setSaveError(null);
     setEditingContent(null);
     setShowEditor(true);
   };
@@ -154,18 +150,12 @@ const TrainingContentPage: React.FC = () => {
         : '/api/v1/training/content';
       const method = editingContent ? 'PUT' : 'POST';
 
-      const response = await authFetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-
-      if (response.ok) {
-        setShowEditor(false);
-        fetchContent();
-      }
+      await api(url, { method, json: data });
+      setSaveError(null);
+      setShowEditor(false);
+      fetchContent();
     } catch (error) {
-      console.error('Error saving content:', error);
+      setSaveError(messageOf(error, 'The server did not answer.'));
     }
   };
 
@@ -242,12 +232,25 @@ const TrainingContentPage: React.FC = () => {
         </button>
       </div>
 
+      {actionError && (
+        <div className="load-error" role="alert">
+          <AlertCircle size={16} />
+          <span>{actionError}</span>
+        </div>
+      )}
+
       {/* Content List */}
       <div className="content-list">
         {loading ? (
           <div className="loading-state">
             <RefreshCw className="animate-spin" size={24} />
             <span>Loading content...</span>
+          </div>
+        ) : loadError ? (
+          <div className="load-error" role="alert">
+            <AlertCircle size={16} />
+            <span>The training content could not be loaded: {loadError}</span>
+            <button className="btn-secondary" onClick={fetchContent}>Retry</button>
           </div>
         ) : filteredContent.length === 0 ? (
           <div className="empty-state">
@@ -368,6 +371,7 @@ const TrainingContentPage: React.FC = () => {
       {showEditor && (
         <TrainingContentEditor
           content={editingContent}
+          error={saveError}
           onSave={handleSave}
           onClose={() => {
             setShowEditor(false);
@@ -382,11 +386,13 @@ const TrainingContentPage: React.FC = () => {
 // Simple editor modal component
 interface EditorProps {
   content: TrainingContent | null;
+  /** Why the last save failed, if it did. */
+  error: string | null;
   onSave: (data: Partial<TrainingContent>) => void;
   onClose: () => void;
 }
 
-const TrainingContentEditor: React.FC<EditorProps> = ({ content, onSave, onClose }) => {
+const TrainingContentEditor: React.FC<EditorProps> = ({ content, error, onSave, onClose }) => {
   const [formData, setFormData] = useState({
     title: content?.title || '',
     description: content?.description || '',
@@ -497,6 +503,13 @@ const TrainingContentEditor: React.FC<EditorProps> = ({ content, onSave, onClose
               <span>Active</span>
             </label>
           </div>
+
+          {error && (
+            <div className="load-error" role="alert">
+              <AlertCircle size={16} />
+              <span>Not saved: {error}</span>
+            </div>
+          )}
 
           <div className="modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>

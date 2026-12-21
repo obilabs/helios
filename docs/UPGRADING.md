@@ -196,7 +196,57 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     connected state. OAuth Apps counts every app, not only the first page.
     The console's `get 2fa` reads the person's enrolment (it always said
     "No").
-
+- **Labels, custom fields, the dashboard, training and the AI assistant answer
+  the core reply shapes**: `/api/v1/organization/labels/*`,
+  `/api/v1/organization/custom-fields/*`, `/api/v1/dashboard/*`,
+  `/api/v1/training/*` and `/api/v1/ai/*`. Statuses and who is refused do not
+  change, except that an id that is not a UUID is now 400 `invalid_id` (it was
+  500) on `/organization/custom-fields/user/{userId}` (GET and PUT),
+  `/training/content/{id}` (GET, PUT, DELETE, and its `/questions` and
+  `/stats`), `/training/questions/{id}` (PUT, DELETE),
+  `/training/progress/{contentId}/*` and `/training/users/{userId}/summary`,
+  and list paging (below). The id is checked after the permission, so a
+  person without it is still refused first.
+  - One item or a write answers `{ "data": ... }`; `success`, `meta` and the
+    top-level `message` are gone. Saving or resetting labels answers the
+    labels. Deleting training content or a question answers
+    `{ "data": { "deleted": true, "id" } }`, and a custom field definition
+    `{ "data": { "deleted": true, "fieldKey" } }`. Saving the dashboard
+    layout or the AI configuration answers `{ "data": { "updated": true } }`.
+    `GET /ai/status` answers `available: false` when nothing is configured
+    (the field was missing).
+  - A refusal is `{ "error": { "code", "message", "details"? } }`:
+    `validation_failed` (the field in `details.fields`), `invalid_id`,
+    `not_found`, `no_organization`, `no_user`, `forbidden` (the permission in
+    `details.permission`), and `internal_error`. The assistant's chat adds
+    `not_configured` (500, as before), `rate_limited` (429) and
+    `upstream_unreachable` (502); model discovery adds `upstream_unreachable`
+    and `upstream_error` (502).
+  - Lists answer `{ "data": [...], "next_cursor" }` and take `limit` (1 to
+    500) and `cursor`: `GET /organization/labels/available-entities`,
+    `/organization/custom-fields/definitions` (and `/category/{category}`),
+    `/organization/custom-fields/signature-fields` and `/available-defaults`,
+    `/dashboard/activity` (default 10, as before) and `/dashboard/alerts`,
+    `/training/content` (default 50, as before; `offset` and `total` are
+    gone), `/training/content/{id}/questions`, `/training/my-progress` and
+    `/ai/models`. The default page is otherwise 100. Rows that sort the same
+    keep one order between pages. A `limit` outside 1 to 500, or a cursor this
+    server did not issue, is 400 (before, it was ignored).
+    `/training/my-progress` is now the person's own assignments, each with
+    the item's description, link and "required" flag; its `summary` is gone
+    (read `/training/users/{your id}/summary`). `/ai/models` is the model
+    list; the `endpoint` it echoed is gone. Dashboard stats, the dashboard
+    layout, label maps and AI usage figures stay one reply.
+  - A server error answers fixed text. These routes, and the assistant's tool
+    calls, no longer include what the database or the model server said, and
+    no longer write those details to the server log.
+  - Screens: the Training Content page and the AI Assistant settings now say
+    when their data could not be read (before, an empty list or a blank
+    form), and say why a save, delete or stats read was refused. The
+    onboarding portal now shows the person's training (it read a key the
+    reply never had), starts and completes it by the training item, and
+    shows no percentage or "All Done!" when tasks or training could not be
+    read.
 - **Signatures, media and tracking: follow-up fixes.**
   - A campaign change that the campaign's state or fields do not allow now
     answers 400 or 409 with a code instead of 500: `validation_failed` (an end
