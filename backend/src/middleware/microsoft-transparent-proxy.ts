@@ -603,7 +603,7 @@ async function syncUserResource(params: {
       responseData.department,
       responseData.officeLocation,
       responseData.companyName,
-      responseData.mobilePhone,
+      responseData.mobilePhone, // vocabulary-allow: Microsoft Graph user field
       JSON.stringify(responseData.businessPhones || []),
       responseData.accountEnabled !== false
     ]);
@@ -699,7 +699,7 @@ async function syncUserResource(params: {
         user.department,
         user.officeLocation,
         user.companyName,
-        user.mobilePhone,
+        user.mobilePhone, // vocabulary-allow: Microsoft Graph user field
         JSON.stringify(user.businessPhones || []),
         user.accountEnabled !== false
       ]);

@@ -85,7 +85,7 @@ function rawUsersResponse() {
         displayName: 'Ada Lovelace',
         givenName: 'Ada',
         surname: 'Lovelace',
-        mobilePhone: '+1 555 0100',
+        mobilePhone: '+1 555 0100', // vocabulary-allow: Microsoft Graph user field
         businessPhones: ['+1 555 0101', '+1 555 0102'],
         officeLocation: 'HQ-1',
         onPremisesImmutableId: 'immutable-xyz',
@@ -203,7 +203,7 @@ describe('record round-trip (fetch/SDK middleware path) + sanitization', () => {
     expect(user.surname).toBe('REDACTED');
 
     // Phones redacted (array shape preserved).
-    expect(user.mobilePhone).toBe('REDACTED');
+    expect(user.mobilePhone).toBe('REDACTED'); // vocabulary-allow: Microsoft Graph user field
     expect(user.businessPhones).toEqual(['REDACTED', 'REDACTED']);
 
     // Location + directory-sync ids + proxy addresses redacted.

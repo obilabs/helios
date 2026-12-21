@@ -187,7 +187,7 @@ class MicrosoftSyncService {
           user.department,
           user.officeLocation,
           user.companyName,
-          user.mobilePhone,
+          user.mobilePhone, // vocabulary-allow: Microsoft Graph user field
           JSON.stringify(user.businessPhones || []),
           user.accountEnabled,
           JSON.stringify(user.assignedLicenses || []),
@@ -218,7 +218,7 @@ class MicrosoftSyncService {
         user.department,
         user.officeLocation,
         user.companyName,
-        user.mobilePhone,
+        user.mobilePhone, // vocabulary-allow: Microsoft Graph user field
         JSON.stringify(user.businessPhones || []),
         user.accountEnabled,
         JSON.stringify(user.assignedLicenses || []),

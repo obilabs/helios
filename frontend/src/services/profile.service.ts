@@ -17,9 +17,9 @@ export interface Profile {
   pronouns: string | null;
   professionalDesignation: string | null;
   currentStatus: string | null;
-  avatarUrl: string | null;
-  mobilePhone: string | null;
-  workPhone: string | null;
+  photo_url: string | null;
+  mobile_phone: string | null;
+  work_phone: string | null;
   timezone: string | null;
   preferredLanguage: string | null;
   location: string | null;

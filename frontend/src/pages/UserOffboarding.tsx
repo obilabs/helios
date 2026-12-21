@@ -47,7 +47,7 @@ interface User {
   department?: string;
   managerId?: string;
   managerName?: string;
-  photoUrl?: string;
+  photo_url?: string;
   directReportCount?: number;
 }
 
@@ -57,8 +57,17 @@ interface DirectReport {
   lastName: string;
   email: string;
   jobTitle?: string;
-  photoUrl?: string;
+  photo_url?: string;
   newManagerId?: string;
+}
+
+/** One row of GET /organization/users/{id}/direct-reports. */
+interface DirectReportRow {
+  userId: string;
+  name: string | null;
+  email: string;
+  title: string | null;
+  photo_url: string | null;
 }
 
 interface ReassignmentMode {
@@ -220,10 +229,10 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
 
   const fetchDirectReports = async (userId: string) => {
     setLoadingDirectReports(true);
-    let rows: any[];
+    let rows: DirectReportRow[];
     try {
       // Every page: a report left off the list would be left without a manager.
-      rows = await apiAll<any>(`/api/v1/organization/users/${encodeURIComponent(userId)}/direct-reports`);
+      rows = await apiAll<DirectReportRow>(`/api/v1/organization/users/${encodeURIComponent(userId)}/direct-reports`);
     } catch (err) {
       // A failed lookup must NOT read as "no direct reports" (2026-09-08: a
       // 500 here let an offboarding proceed with two reports left orphaned).
@@ -237,7 +246,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
     setDirectReportsFailed(false);
 
     // Transform API response to match DirectReport interface
-    const reports = rows.map((r: any) => {
+    const reports = rows.map((r) => {
       // Backend returns userId, name, title - need to transform
       const nameParts = (r.name || '').split(' ');
       return {
@@ -245,8 +254,8 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         firstName: nameParts[0] || '',
         lastName: nameParts.slice(1).join(' ') || '',
         email: r.email,
-        jobTitle: r.title,
-        photoUrl: r.photoUrl,
+        jobTitle: r.title ?? undefined,
+        photo_url: r.photo_url ?? undefined,
       };
     });
     setDirectReports(reports);
@@ -283,7 +292,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         loadPeople('userType=staff&platform=google_workspace').then(
           (people): User[] => people.map((p) => ({
             id: p.id, firstName: p.firstName, lastName: p.lastName, email: p.email, jobTitle: p.jobTitle,
-            department: p.department, managerId: p.reportingManagerId, managerName: p.reportingManagerName, photoUrl: p.avatarUrl,
+            department: p.department, managerId: p.reportingManagerId, managerName: p.reportingManagerName, photo_url: p.photo_url,
           })),
           () => null,
         ),
@@ -615,8 +624,8 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                       />
                     </div>
                     <div className="user-avatar">
-                      {user.photoUrl ? (
-                        <img src={user.photoUrl} alt={`${user.firstName} ${user.lastName}`} />
+                      {user.photo_url ? (
+                        <img src={user.photo_url} alt={`${user.firstName} ${user.lastName}`} />
                       ) : (
                         <div className="avatar-placeholder">
                           {user.firstName[0]}{user.lastName[0]}
@@ -653,8 +662,8 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
             {selectedUser && (
               <div className="selected-user-card">
                 <div className="user-avatar">
-                  {selectedUser.photoUrl ? (
-                    <img src={selectedUser.photoUrl} alt={`${selectedUser.firstName} ${selectedUser.lastName}`} />
+                  {selectedUser.photo_url ? (
+                    <img src={selectedUser.photo_url} alt={`${selectedUser.firstName} ${selectedUser.lastName}`} />
                   ) : (
                     <div className="avatar-placeholder">
                       {selectedUser.firstName[0]}{selectedUser.lastName[0]}
@@ -740,8 +749,8 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                             onClick={() => setReassignment(prev => ({ ...prev, targetManagerId: user.id }))}
                           >
                             <div className="user-avatar-small">
-                              {user.photoUrl ? (
-                                <img src={user.photoUrl} alt="" />
+                              {user.photo_url ? (
+                                <img src={user.photo_url} alt="" />
                               ) : (
                                 <span>{user.firstName[0]}{user.lastName[0]}</span>
                               )}
@@ -770,8 +779,8 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                           <div key={report.id} className="direct-report-row">
                             <div className="direct-report-info">
                               <div className="user-avatar-small">
-                                {report.photoUrl ? (
-                                  <img src={report.photoUrl} alt="" />
+                                {report.photo_url ? (
+                                  <img src={report.photo_url} alt="" />
                                 ) : (
                                   <span>{report.firstName[0]}{report.lastName[0]}</span>
                                 )}
@@ -843,8 +852,8 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
             {selectedUser && (
               <div className="selected-user-card">
                 <div className="user-avatar">
-                  {selectedUser.photoUrl ? (
-                    <img src={selectedUser.photoUrl} alt={`${selectedUser.firstName} ${selectedUser.lastName}`} />
+                  {selectedUser.photo_url ? (
+                    <img src={selectedUser.photo_url} alt={`${selectedUser.firstName} ${selectedUser.lastName}`} />
                   ) : (
                     <div className="avatar-placeholder">
                       {selectedUser.firstName[0]}{selectedUser.lastName[0]}

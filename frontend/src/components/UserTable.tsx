@@ -650,11 +650,11 @@ export function UserTable({
         minSize: 80,
         cell: (info) => info.getValue() || '-',
       }),
-      columnHelper.accessor('workPhone', {
+      columnHelper.accessor('work_phone', {
         header: 'Phone',
         size: 100,
         minSize: 80,
-        cell: (info) => info.getValue() || info.row.original.mobilePhone || '-',
+        cell: (info) => info.getValue() || info.row.original.mobile_phone || '-',
       }),
       columnHelper.accessor('jobTitle', {
         header: 'Title',

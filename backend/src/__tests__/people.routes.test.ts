@@ -72,7 +72,7 @@ describe('People Routes', () => {
             job_title: 'Engineer',
             department: 'Engineering',
             location: 'New York',
-            avatar_url: null,
+            photo_url: null,
             start_date: new Date('2024-01-01'),
             has_voice_intro: false,
             has_video_intro: false,

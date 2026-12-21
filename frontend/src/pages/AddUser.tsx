@@ -155,8 +155,8 @@ export function AddUser() {
         organizationalUnit: user.organizationalUnit || '',
         location: user.location || '',
         reportingManager: user.reportingManagerId || '',
-        mobilePhone: user.mobilePhone || '',
-        workPhone: user.workPhone || '',
+        mobile_phone: user.mobile_phone || '',
+        work_phone: user.work_phone || '',
         secondaryEmails: [],
         groups: [],
         role: user.role || 'user',
@@ -195,8 +195,8 @@ export function AddUser() {
     reportingManager: '',
 
     // Contact Info
-    mobilePhone: '',
-    workPhone: '',
+    mobile_phone: '',
+    work_phone: '',
     secondaryEmails: [] as string[],
 
     // Groups & Access
@@ -545,8 +545,8 @@ export function AddUser() {
         organizationalUnit: formData.organizationalUnit,
         location: formData.location,
         reportingManagerId: formData.reportingManager || null,
-        mobilePhone: formData.mobilePhone,
-        workPhone: formData.workPhone,
+        mobile_phone: formData.mobile_phone,
+        work_phone: formData.work_phone,
 
         // Platform integration fields
         githubUsername: formData.customFields.githubId,
@@ -940,8 +940,8 @@ export function AddUser() {
             <label>Mobile Phone</label>
             <input
               type="tel"
-              value={formData.mobilePhone}
-              onChange={(e) => handleInputChange('mobilePhone', e.target.value)}
+              value={formData.mobile_phone}
+              onChange={(e) => handleInputChange('mobile_phone', e.target.value)}
               placeholder="(403) 555-1234"
               disabled={isSubmitting}
             />
@@ -950,8 +950,8 @@ export function AddUser() {
             <label>Work Phone</label>
             <input
               type="tel"
-              value={formData.workPhone}
-              onChange={(e) => handleInputChange('workPhone', e.target.value)}
+              value={formData.work_phone}
+              onChange={(e) => handleInputChange('work_phone', e.target.value)}
               placeholder="Extension: 1234"
               disabled={isSubmitting}
             />

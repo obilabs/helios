@@ -37,8 +37,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
     pronouns: '',
     professionalDesignation: '',
     currentStatus: '',
-    mobilePhone: '',
-    workPhone: '',
+    mobile_phone: '',
+    work_phone: '',
     timezone: '',
     preferredLanguage: '',
   });
@@ -74,8 +74,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
         pronouns: data.profile.pronouns || '',
         professionalDesignation: data.profile.professionalDesignation || '',
         currentStatus: data.profile.currentStatus || '',
-        mobilePhone: data.profile.mobilePhone || '',
-        workPhone: data.profile.workPhone || '',
+        mobile_phone: data.profile.mobile_phone || '',
+        work_phone: data.profile.work_phone || '',
         timezone: data.profile.timezone || '',
         preferredLanguage: data.profile.preferredLanguage || '',
       });
@@ -127,7 +127,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
     setUpdatingPhoto(true);
     try {
       const success = await profileService.updateProfile({
-        avatarUrl: asset.publicUrl,
+        photo_url: asset.publicUrl,
       });
       if (success) {
         loadProfile();
@@ -261,8 +261,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
       {/* Profile Card */}
       <div className="profile-card">
         <div className="avatar-section">
-          {profile.avatarUrl ? (
-            <img src={profile.avatarUrl} alt="Profile" className="avatar-large" />
+          {profile.photo_url ? (
+            <img src={profile.photo_url} alt="Profile" className="avatar-large" />
           ) : (
             <div className="avatar-placeholder">
               <User size={48} />
@@ -400,8 +400,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                   <label>Mobile Phone</label>
                   <input
                     type="tel"
-                    value={formData.mobilePhone}
-                    onChange={(e) => handleInputChange('mobilePhone', e.target.value)}
+                    value={formData.mobile_phone}
+                    onChange={(e) => handleInputChange('mobile_phone', e.target.value)}
                     placeholder="+1 (555) 123-4567"
                   />
                 </div>
@@ -409,8 +409,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
                   <label>Work Phone</label>
                   <input
                     type="tel"
-                    value={formData.workPhone}
-                    onChange={(e) => handleInputChange('workPhone', e.target.value)}
+                    value={formData.work_phone}
+                    onChange={(e) => handleInputChange('work_phone', e.target.value)}
                     placeholder="+1 (555) 123-4567"
                   />
                 </div>

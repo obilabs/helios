@@ -267,7 +267,7 @@ For MSP/partner access with human attribution:
               enum: ['active', 'inactive', 'suspended', 'pending'],
               description: 'User account status'
             },
-            photoUrl: { type: 'string', format: 'uri' },
+            photo_url: { type: 'string', format: 'uri' },
             phone: { type: 'string' },
             location: { type: 'string' },
             reportingManagerId: { type: 'string', format: 'uuid' },

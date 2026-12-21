@@ -15,7 +15,7 @@ export interface PersonCard {
   jobTitle?: string;
   department?: string;
   location?: string;
-  avatarUrl?: string;
+  photo_url?: string;
   hasMedia: boolean;
   hasVoiceIntro: boolean;
   hasVideoIntro: boolean;
@@ -33,13 +33,13 @@ export interface PersonProfile {
   jobTitle?: string;
   department?: string;
   location?: string;
-  avatarUrl?: string;
+  photo_url?: string;
   pronouns?: string;
   bio?: string;
   currentStatus?: string;
   startDate?: string;
-  mobilePhone?: string;
-  workPhone?: string;
+  mobile_phone?: string;
+  work_phone?: string;
   timezone?: string;
   organizationalUnit?: string;
   employeeType?: string;

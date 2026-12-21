@@ -89,7 +89,7 @@ const GRAPH_REDACT_KEYS = new Set(
     'givenName',
     'surname',
     'officeLocation',
-    'mobilePhone',
+    'mobilePhone', // vocabulary-allow: Microsoft Graph user field
     'businessPhones',
     'onPremisesImmutableId',
     'proxyAddresses',

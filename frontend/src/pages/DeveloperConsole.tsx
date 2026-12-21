@@ -5177,7 +5177,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             formatField('Job Title', data.jobTitle),
             formatField('Department', data.department),
             formatField('Office Location', data.officeLocation),
-            formatField('Mobile Phone', data.mobilePhone),
+            formatField('Mobile Phone', data.mobilePhone), // vocabulary-allow: Microsoft Graph user field
             formatField('Business Phones', data.businessPhones?.join(', ')),
             formatField('Account Enabled', data.accountEnabled ? 'Yes' : 'No'),
             formatField('Mail', data.mail),

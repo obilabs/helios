@@ -15,7 +15,7 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { created, fail, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { serviceFailure, serviceReply } from '../lib/service-reply.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
-import { upsertPlatformAccount } from '../lib/person-store.js';
+import { upsertPlatformAccount, type PersonContactBody } from '../lib/person-store.js';
 import { disconnectPlatform, GOOGLE_DISCONNECTED } from '../lib/directory-link.js';
 import { delegationSubject, forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 
@@ -1149,6 +1149,8 @@ router.post('/enable', requirePermission('admin:full'), [
  *               orgUnitPath:
  *                 type: string
  *                 default: /
+ *               mobile_phone:
+ *                 type: string
  *     responses:
  *       201:
  *         description: User created successfully
@@ -1171,9 +1173,9 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       lastName,
       jobTitle,
       department,
-      orgUnitPath,
-      mobilePhone
+      orgUnitPath
     } = req.body;
+    const { mobile_phone }: PersonContactBody = req.body;
 
     // Validate required fields
     if (!email || !firstName || !lastName) {
@@ -1200,7 +1202,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       jobTitle: jobTitle || undefined,
       department: department || undefined,
       changePasswordAtNextLogin: true,
-      phones: mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : undefined
+      phones: mobile_phone ? [{ type: 'mobile', value: mobile_phone }] : undefined
     });
 
     if (!gwResult.success) {
