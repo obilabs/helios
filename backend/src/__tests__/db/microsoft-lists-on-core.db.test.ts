@@ -38,6 +38,7 @@ const session = (req: any, _res: any, next: any) => {
 jest.unstable_mockModule('../../middleware/auth.js', () => ({ authenticateToken: session, requireAuth: session }));
 
 const { db } = await import('../../database/connection.js');
+const { asLicenseSync } = await import('../../lib/platform-licenses.js');
 const { default: msRoutes } = await import('../../routes/microsoft.routes.js');
 const { default: workspaceRoutes } = await import('../../routes/workspaces.routes.js');
 
@@ -66,7 +67,7 @@ async function walk(path: string, limit: number, org: 'A' | 'B' = 'A'): Promise<
 }
 
 /** Rows with the same name come back in id order. */
-const tiesById = (rows: any[], name: string, field = 'display_name'): void => {
+const tiesById = (rows: any[], name: string, field = 'name'): void => {
   const ids = rows.filter((r) => r[field] === name).map((r) => r.id);
   expect(ids.length).toBe(2);
   expect(ids).toEqual([...ids].sort());
@@ -94,10 +95,12 @@ run('Microsoft-side lists and workspaces (real database)', () => {
         `INSERT INTO ms_synced_groups (organization_id, ms_id, display_name) VALUES ($1, $2, $3)`,
         [org, `msg-${n}-${tag}`, name],
       );
-      await db.query(
-        `INSERT INTO ms_licenses (organization_id, sku_id, display_name) VALUES ($1, $2, $3)`,
+      // platform_licenses is filled by sync only: write as the Microsoft sync.
+      await asLicenseSync('microsoft_365', () => db.query(
+        `INSERT INTO platform_licenses (organization_id, source, external_id, name, last_synced_at)
+         VALUES ($1, 'microsoft_365', $2, $3, now())`,
         [org, `sku-${n}-${tag}`, name],
-      );
+      ));
       await db.query(
         `INSERT INTO workspaces (organization_id, name, platform) VALUES ($1, $2, 'manual')`,
         [org, name],
@@ -109,9 +112,10 @@ run('Microsoft-side lists and workspaces (real database)', () => {
 
   afterAll(async () => {
     for (const org of [orgA, orgB]) {
-      for (const table of ['ms_synced_users', 'ms_synced_groups', 'ms_licenses', 'workspaces']) {
+      for (const table of ['ms_synced_users', 'ms_synced_groups', 'workspaces']) {
         await db.query(`DELETE FROM ${table} WHERE organization_id = $1`, [org]);
       }
+      await asLicenseSync('microsoft_365', () => db.query('DELETE FROM platform_licenses WHERE organization_id = $1', [org]));
     }
     await db.close();
   });
@@ -119,7 +123,7 @@ run('Microsoft-side lists and workspaces (real database)', () => {
   it.each<[string, string, string]>([
     ['users', '/api/v1/microsoft/users', 'display_name'],
     ['groups', '/api/v1/microsoft/groups', 'display_name'],
-    ['licences', '/api/v1/microsoft/licenses', 'display_name'],
+    ['licences', '/api/v1/microsoft/licenses', 'name'],
     ['workspaces', '/api/v1/organization/workspaces', 'name'],
   ])('%s page through by name, ties broken by id, inside the organization', async (_what, path, field) => {
     const pages = await walk(path, 2);
@@ -138,8 +142,8 @@ run('Microsoft-side lists and workspaces (real database)', () => {
   it("a user's licences page through, and only this organization's licences are named", async () => {
     // The user holds sku-1..3; sku-4 belongs to B, so A sees three, by name then id.
     const pages = await walk(`/api/v1/microsoft/users/${userA}/licenses`, 2);
-    expect(pages.map((p) => p.map((r: any) => r.display_name))).toEqual([['Avery Moss', 'Pat Lee'], ['Pat Lee']]);
-    expect(pages.flat().map((r: any) => r.sku_id).sort()).toEqual([`sku-1-${tag}`, `sku-2-${tag}`, `sku-3-${tag}`]);
+    expect(pages.map((p) => p.map((r: any) => r.name))).toEqual([['Avery Moss', 'Pat Lee'], ['Pat Lee']]);
+    expect(pages.flat().map((r: any) => r.external_id).sort()).toEqual([`sku-1-${tag}`, `sku-2-${tag}`, `sku-3-${tag}`]);
 
     const other = await get(`/api/v1/microsoft/users/${userA}/licenses`, 'B');
     expect([other.status, other.body.error.code]).toEqual([404, 'not_found']);

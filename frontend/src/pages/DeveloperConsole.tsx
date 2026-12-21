@@ -1431,6 +1431,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       const params = parseArgs(args);
       const provider = params.provider || 'all'; // google, microsoft, all
+      const SOURCE: Record<string, string> = { google: 'google_workspace', microsoft: 'microsoft_365' };
 
       addOutput('info', 'Fetching licenses...');
 
@@ -1439,30 +1440,32 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       let licenses = overview.licenses || [];
 
       if (provider !== 'all') {
-        licenses = licenses.filter((l: any) => l.provider === provider);
+        licenses = licenses.filter((l) => l.source === (SOURCE[provider] ?? provider));
       }
 
       addOutput('info', '');
       addOutput('info', 'Organization Licenses');
       addOutput('info', '═'.repeat(90));
-      addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}TOTAL${' '.repeat(5)}USED${' '.repeat(6)}AVAILABLE`);
+      addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}SEATS${' '.repeat(3)}ASSIGNED${' '.repeat(2)}AVAILABLE`);
       addOutput('info', '─'.repeat(90));
 
       if (licenses.length === 0) {
         addOutput('info', '  No licenses found');
       } else {
         for (const lic of licenses) {
-          const provider = lic.provider.padEnd(12);
-          const name = (lic.displayName || lic.skuId).substring(0, 38).padEnd(40);
-          const total = lic.totalUnits === -1 ? 'N/A'.padStart(8) : String(lic.totalUnits).padStart(8);
-          const used = lic.consumedUnits === -1 ? 'N/A'.padStart(8) : String(lic.consumedUnits).padStart(8);
-          const available = lic.availableUnits === -1 ? 'N/A'.padStart(10) : String(lic.availableUnits).padStart(10);
+          // A number the vendor does not report is N/A, never 0.
+          const count = (n: number | null, width: number) => (n === null ? 'N/A' : String(n)).padStart(width);
+          const provider = (lic.source === 'google_workspace' ? 'google' : 'microsoft').padEnd(12);
+          const name = (lic.name || lic.external_id).substring(0, 38).padEnd(40);
+          const total = count(lic.seat_count, 8);
+          const used = count(lic.seats_assigned, 8);
+          const available = count(lic.seats_available, 10);
           addOutput('info', `${provider}${name}${total}${used}${available}`);
         }
       }
 
       addOutput('info', '');
-      addOutput('info', `Summary: ${overview.summary.googleLicenses} Google, ${overview.summary.microsoftLicenses} Microsoft`);
+      addOutput('info', `Summary: ${overview.summary.google_workspace} Google, ${overview.summary.microsoft_365} Microsoft`);
       addOutput('info', 'Filter: --provider=google|microsoft');
       addOutput('info', 'Note: Google license counts require Enterprise API access');
     } catch (err) {

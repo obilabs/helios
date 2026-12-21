@@ -223,6 +223,23 @@ For MSP/partner access with human attribution:
             }
           }
         },
+        PlatformLicense: {
+          type: 'object',
+          description: 'A licence Google Workspace or Microsoft 365 reports for the tenant. Filled by sync only.',
+          properties: {
+            id: { type: 'string' },
+            source: { type: 'string', enum: ['google_workspace', 'microsoft_365'] },
+            external_id: { type: 'string', description: "The vendor's product ID (Microsoft skuId; Google productId/skuId)" },
+            name: { type: 'string' },
+            sku_code: { type: 'string', nullable: true, description: 'Microsoft skuPartNumber' },
+            seat_unit: { type: 'string', default: 'seat' },
+            seat_count: { type: 'integer', nullable: true, description: 'Null when the vendor does not report it' },
+            seats_assigned: { type: 'integer', nullable: true },
+            seats_available: { type: 'integer', nullable: true },
+            last_synced_at: { type: 'string', format: 'date-time', nullable: true, description: 'Null for a licence read live from the vendor' },
+            features: { type: 'array', items: { type: 'string' } }
+          }
+        },
         PaginationParams: {
           type: 'object',
           properties: {

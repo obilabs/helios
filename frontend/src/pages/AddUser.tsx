@@ -731,8 +731,8 @@ export function AddUser() {
               <option value="">Select license...</option>
               {licenses.map((lic: any) => (
                 <option key={lic.id} value={lic.id}>
-                  {lic.displayName} ({lic.provider})
-                  {lic.availableUnits >= 0 && ` - ${lic.availableUnits} available`}
+                  {lic.name} ({lic.source === 'google_workspace' ? 'Google' : 'Microsoft'})
+                  {lic.seats_available != null && lic.seats_available >= 0 && ` - ${lic.seats_available} available`}
                 </option>
               ))}
             </select>

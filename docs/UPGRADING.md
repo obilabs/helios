@@ -143,6 +143,40 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Microsoft 365 licences live in `platform_licenses`, filled by sync only.**
+  The `ms_licenses` table is gone (nothing is carried over before 1.0.0: the
+  next Microsoft 365 sync fills the new table). The database refuses any write
+  to `platform_licenses` that is not a sync of the row's own platform, and a
+  licence the tenant no longer has is removed by the next sync (before, it
+  stayed on the Licenses page for good).
+  - The licence replies use the shared names. A licence is `{ id, source,
+    external_id, name, sku_code, seat_unit, seat_count, seats_assigned,
+    seats_available, last_synced_at }`: `source` is `microsoft_365` or
+    `google_workspace` (was `provider`: `microsoft` / `google`),
+    `external_id` is the Microsoft skuId or, for Google, `productId/skuId`
+    (was `skuId`), `name` was `displayName` / `display_name`, `sku_code` was
+    `sku_part_number`, and the seat fields were `totalUnits` /
+    `consumedUnits` / `availableUnits` (`total_units`, ...). A seat number the
+    vendor does not report is `null` (was `-1`, shown as N/A).
+  - `GET /api/v1/organization/licenses` adds `features` to each licence, and
+    its `summary` is `{ total, google_workspace, microsoft_365 }` (was
+    `totalLicenses`, `googleLicenses`, `microsoftLicenses`). When the stored
+    licences cannot be read it answers 500 `internal_error`; before, it left
+    the Microsoft licences out and answered 200. `GET
+    /organization/licenses/{id}` answers the same fields plus `service_plans`
+    and `raw_data`.
+  - `GET /api/v1/microsoft/licenses` answers the same licence fields, and
+    `GET /api/v1/microsoft/users/{id}/licenses` answers `{ id, external_id,
+    sku_code, name }` per licence.
+  - Google Workspace licences are still read from Google on each request
+    (`last_synced_at` is `null`); storing them is a later change.
+  - The Microsoft 365 licence in an onboarding template, and the `licenseId`
+    when creating a user, may now also be the SKU's part number (for example
+    `ENTERPRISEPACK`), as the template editor's hint already said; before,
+    only the licence id or the skuId matched.
+  - The Licenses page shows Seats, Assigned and Available, when each licence
+    was last synced, and "Not reported" where the vendor gives no number. A
+    failed read shows the error only, not an empty list.
 - **OAuth apps are now "connected apps"** (the shared vocabulary's name). Before
   1.0.0 the schema is a clean slate: the table is renamed, not copied, so a
   database made before this change keeps the old names until it is rebuilt.

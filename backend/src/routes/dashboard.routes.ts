@@ -236,18 +236,18 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
       if (isMicrosoftConfigured) {
         try {
           const msl = await db.query(
-            `SELECT sku_part_number, display_name, total_units, consumed_units, last_sync_at
-             FROM ms_licenses WHERE organization_id = $1`,
+            `SELECT name, seat_count, seats_assigned, last_synced_at
+             FROM platform_licenses WHERE organization_id = $1 AND source = 'microsoft_365'`,
             [organizationId]
           );
           const skus: Array<{ name: string; used: number; total: number; available: number }> = msl.rows.map((r: any) => {
-            const total = parseInt(r.total_units) || 0;
-            const used = parseInt(r.consumed_units) || 0;
-            return { name: r.display_name || r.sku_part_number || 'Unknown SKU', total, used, available: Math.max(0, total - used) };
+            const total = parseInt(r.seat_count) || 0;
+            const used = parseInt(r.seats_assigned) || 0;
+            return { name: r.name, total, used, available: Math.max(0, total - used) };
           });
           let reportDate: string | null = null;
           for (const r of msl.rows) {
-            if (r.last_sync_at && (!reportDate || r.last_sync_at > reportDate)) reportDate = r.last_sync_at;
+            if (r.last_synced_at && (!reportDate || r.last_synced_at > reportDate)) reportDate = r.last_synced_at;
           }
           if (licenseLimits.microsoft != null) {
             // Admin chose to track an explicit aggregate seat total.
@@ -264,7 +264,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
               : { used: 0, total: null, providerTotal: null, reportDate, skus };
           }
         } catch {
-          logger.debug('Failed to aggregate ms_licenses for dashboard', { organizationId });
+          logger.debug('Failed to aggregate platform_licenses for dashboard', { organizationId });
         }
       }
 
