@@ -107,7 +107,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('reports_to_id AS reporting_manager_id FROM person_directory WHERE id = $1')) return { rows: [{ reporting_manager_id: MANAGER_ID }] };
   if (sql.includes('SELECT user_preferences')) return { rows: [{ user_preferences: { viewPreference: 'user' } }] };
   if (sql.includes('FROM groups g')) return { rows: [GROUP_ROW] };
-  if (/job_title, department, photo_url\s*\n\s*FROM person_directory/.test(sql)) {
+  if (/department, photo_url\s*\n\s*FROM person_directory/.test(sql)) {
     return { rows: [{ id: MANAGER_ID, first_name: 'Max', last_name: 'Boss', email: 'max@example.com', job_title: 'Lead', department: 'Eng', photo_url: null }] };
   }
   if (sql.includes('COUNT(*) as count FROM org_chart_members')) return { rows: [{ count: '0' }] };

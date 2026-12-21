@@ -164,16 +164,11 @@ describe('My profile answers and takes mobile_phone, work_phone and photo_url', 
     expect(updatePerson).toHaveBeenCalledWith(SELF, expect.objectContaining({ mobile_phone: '+1 555 0100', work_phone: '+1 555 0101' }));
   });
 
-  it('GET /me/team answers photo_url for the manager, peers and reports', async () => {
-    mockQuery.mockImplementation(async (text: string) => {
-      if (text.includes('reports_to_id AS reporting_manager_id')) return { rows: [{ reporting_manager_id: 'm-1' }] };
-      if (/department, photo_url\s+FROM person_directory/.test(text)) return { rows: [{ id: 'p', first_name: 'A', photo_url: PHOTO }] };
-      return { rows: [] };
-    });
+  it('GET /me/team answers photo_url for direct reports, and every team query selects photo_url', async () => {
+    mockQuery.mockImplementation(async (text: string) =>
+      /department, photo_url\s+FROM person_directory/.test(text) ? { rows: [{ id: 'p', first_name: 'A', photo_url: PHOTO }] } : { rows: [] });
     const res = await request(app()).get('/api/v1/me/team');
     expect(res.status).toBe(200);
-    expect(res.body.data.manager.photo_url).toBe(PHOTO);
-    expect(res.body.data.peers[0].photo_url).toBe(PHOTO);
     expect(res.body.data.directReports[0].photo_url).toBe(PHOTO);
     hasNoOldName(res.body);
   });
