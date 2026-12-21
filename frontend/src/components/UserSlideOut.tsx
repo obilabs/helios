@@ -23,7 +23,7 @@ import { changedProfileFields, managerDisplay, managerLabel, managerOptions } fr
 import type { ManagerLookup, ManagerRecord } from '../lib/personProfile';
 import { errorText } from '../lib/errorText';
 import { createGoogleUser, listGoogleOrgUnits } from '../lib/googleWorkspaceApi';
-import { licenseOverview } from '../lib/microsoftApi';
+import { googleLicenseChoices, licenseOverview } from '../lib/microsoftApi';
 import { usePermissions } from '../contexts/PermissionsContext';
 import { BUILT_IN_ROLES, highestRole } from '../lib/userRoles';
 import { loadDepartments } from '../lib/directoryLists';
@@ -176,8 +176,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       ]);
       if (mine.error) setGLicenseError(mine.error);
       setGLicenses(mine.licenses);
-      const google = inv.filter((l: any) => l.provider === 'google');
-      setGInventory(google.map((l: any) => ({ skuId: l.skuId, displayName: l.displayName })));
+      setGInventory(googleLicenseChoices(inv));
     } catch (e: any) {
       setGLicenseError(e?.message || 'Could not read the licence');
     }

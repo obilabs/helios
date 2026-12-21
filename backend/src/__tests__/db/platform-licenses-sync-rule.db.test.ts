@@ -12,7 +12,7 @@
  *   - outside a sync, an insert, update or delete is refused;
  *   - a sync adds only rows of its own source, and changes or removes only
  *     its own rows (Google's sync cannot touch a Microsoft row);
- *   - source never changes; a writer name that is not an integration name is refused;
+ *   - source and organization never change; a writer name that is not an integration name is refused;
  *   - the Microsoft sync stores the tenant's SKUs with the seat fields, and a
  *     SKU the tenant dropped is removed on the next sync; another source's and
  *     another organization's rows stay; a Graph failure changes nothing;
@@ -126,6 +126,13 @@ run('platform_licenses: filled by sync only (real database)', () => {
       expect(r.rowCount).toBe(1);
       await expect(as('microsoft_365', `UPDATE platform_licenses SET source = 'google_workspace' WHERE id = $1`, [microsoftRow]))
         .rejects.toMatchObject(REFUSED);
+    });
+
+    it('a sync never moves a row to another organization', async () => {
+      await expect(as('microsoft_365', `UPDATE platform_licenses SET organization_id = $2 WHERE id = $1`, [microsoftRow, orgB]))
+        .rejects.toMatchObject(REFUSED);
+      expect((await db.query('SELECT organization_id FROM platform_licenses WHERE id = $1', [microsoftRow])).rows[0].organization_id)
+        .toBe(orgA);
     });
 
     it('a writer that is not an integration name is refused', async () => {

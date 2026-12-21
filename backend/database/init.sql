@@ -1433,6 +1433,10 @@ BEGIN
     RAISE EXCEPTION 'platform_licenses: source never changes'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  IF NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN
+    RAISE EXCEPTION 'platform_licenses: organization never changes'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -1441,7 +1445,7 @@ $$;
 -- Name: FUNCTION platform_licenses_sync_rule(); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.platform_licenses_sync_rule() IS 'The sync rule: platform_licenses is filled by sync only. A sync (helios.sync_source) adds, changes and removes only rows whose source is its own; source never changes; nothing else writes.';
+COMMENT ON FUNCTION public.platform_licenses_sync_rule() IS 'The sync rule: platform_licenses is filled by sync only. A sync (helios.sync_source) adds, changes and removes only rows whose source is its own; source and organization never change; nothing else writes.';
 
 --
 -- Name: seed_default_labels(uuid); Type: FUNCTION; Schema: public; Owner: -

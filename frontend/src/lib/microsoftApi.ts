@@ -144,6 +144,20 @@ export interface LicenseOverview<L = LicenseRow> {
   summary: { total: number; google_workspace: number; microsoft_365: number };
 }
 
+/**
+ * The Google licences a person can be given, for a picker: the SKU (the part
+ * of `external_id` after the product) and the licence's name.
+ */
+export function googleLicenseChoices(licenses: LicenseRow[]): Array<{ skuId: string; displayName: string }> {
+  const choices: Array<{ skuId: string; displayName: string }> = [];
+  for (const license of licenses) {
+    if (license.source !== 'google_workspace') continue;
+    const skuId = license.external_id.split('/')[1];
+    if (skuId) choices.push({ skuId, displayName: license.name });
+  }
+  return choices;
+}
+
 /** Every licence across the connected platforms, with counts per platform. */
 export const licenseOverview = <L = LicenseRow>(): Promise<LicenseOverview<L>> => api<LicenseOverview<L>>(LICENSES_PATH);
 
