@@ -232,8 +232,8 @@ export class CSVParserService {
           jobTitle: row.jobTitle || row.title || row.job_title,
           organizationalUnit: row.organizationalUnit || row.orgUnitPath || row.org_unit_path,
           location: row.location,
-          mobilePhone: row.mobilePhone || row.mobile_phone,
-          workPhone: row.workPhone || row.work_phone,
+          mobile_phone: row.mobile_phone,
+          work_phone: row.work_phone,
           action: row.action || 'update',
         }));
 

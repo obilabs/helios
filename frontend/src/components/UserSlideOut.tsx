@@ -46,9 +46,9 @@ interface User {
   department?: string;
   organizationalUnit?: string;
   location?: string;
-  mobilePhone?: string;
-  workPhone?: string;
-  avatarUrl?: string;
+  mobile_phone?: string;
+  work_phone?: string;
+  photo_url?: string;
   googleWorkspaceId?: string;
   microsoft365Id?: string;
   status?: string;
@@ -808,8 +808,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         <div className="slideout-header">
           <div className="slideout-user-info">
             <div className="slideout-avatar">
-              {user.avatarUrl ? (
-                <img src={user.avatarUrl} alt={`${user.firstName} ${user.lastName}`} />
+              {user.photo_url ? (
+                <img src={user.photo_url} alt={`${user.firstName} ${user.lastName}`} />
               ) : (
                 <span>{user.firstName[0]}{user.lastName[0]}</span>
               )}
@@ -1059,7 +1059,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 </>
               )}
 
-              {(isEditing || user.mobilePhone || user.workPhone) && (
+              {(isEditing || user.mobile_phone || user.work_phone) && (
                 <>
                   <h3>Contact Information</h3>
                   <div className="info-grid">
@@ -1068,11 +1068,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       {isEditing ? (
                         <input
                           type="tel"
-                          value={editedUser.mobilePhone || ''}
-                          onChange={(e) => setEditedUser({ ...editedUser, mobilePhone: e.target.value })}
+                          value={editedUser.mobile_phone || ''}
+                          onChange={(e) => setEditedUser({ ...editedUser, mobile_phone: e.target.value })}
                         />
                       ) : (
-                        <div>{user.mobilePhone || '-'}</div>
+                        <div>{user.mobile_phone || '-'}</div>
                       )}
                     </div>
                     <div className="info-item">
@@ -1080,11 +1080,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       {isEditing ? (
                         <input
                           type="tel"
-                          value={editedUser.workPhone || ''}
-                          onChange={(e) => setEditedUser({ ...editedUser, workPhone: e.target.value })}
+                          value={editedUser.work_phone || ''}
+                          onChange={(e) => setEditedUser({ ...editedUser, work_phone: e.target.value })}
                         />
                       ) : (
-                        <div>{user.workPhone || '-'}</div>
+                        <div>{user.work_phone || '-'}</div>
                       )}
                     </div>
                   </div>

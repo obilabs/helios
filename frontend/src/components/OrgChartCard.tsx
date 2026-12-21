@@ -8,7 +8,7 @@ interface OrgNode {
   email: string;
   title: string;
   department: string;
-  photoUrl?: string;
+  photo_url?: string;
   managerId?: string;
   level: number;
   directReports: OrgNode[];
@@ -79,8 +79,8 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
       >
         <div className="card-header">
           <div className="card-avatar">
-            {node.photoUrl ? (
-              <img src={node.photoUrl} alt={node.name} />
+            {node.photo_url ? (
+              <img src={node.photo_url} alt={node.name} />
             ) : (
               <div className="avatar-placeholder">
                 <User size={24} />

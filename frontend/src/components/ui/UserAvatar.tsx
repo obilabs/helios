@@ -7,7 +7,7 @@ interface UserAvatarProps {
   lastName: string;
   size?: number;
   className?: string;
-  avatarUrl?: string;
+  photo_url?: string;
 }
 
 /**
@@ -24,7 +24,7 @@ export function UserAvatar({
   lastName,
   size = 32,
   className = '',
-  avatarUrl
+  photo_url
 }: UserAvatarProps) {
   const [imgError, setImgError] = useState(false);
   const [gravatarLoaded, setGravatarLoaded] = useState(false);
@@ -33,7 +33,7 @@ export function UserAvatar({
   useEffect(() => {
     setImgError(false);
     setGravatarLoaded(false);
-  }, [email, avatarUrl]);
+  }, [email, photo_url]);
 
   // Generate initials
   const getInitials = () => {
@@ -81,10 +81,10 @@ export function UserAvatar({
   };
 
   // If we have a custom avatar URL, use it
-  if (avatarUrl && !imgError) {
+  if (photo_url && !imgError) {
     return (
       <img
-        src={avatarUrl}
+        src={photo_url}
         alt={`${firstName} ${lastName}`}
         className={`user-avatar ${className}`}
         style={{

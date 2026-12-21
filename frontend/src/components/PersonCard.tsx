@@ -19,8 +19,8 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
             Location/Info) instead of spilling onto a second line. */}
         <div className="person-name-cell">
           <div className="person-avatar-wrapper">
-            {person.avatarUrl ? (
-              <img src={person.avatarUrl} alt={person.fullName} className="person-avatar" />
+            {person.photo_url ? (
+              <img src={person.photo_url} alt={person.fullName} className="person-avatar" />
             ) : (
               <div className="person-avatar-placeholder">
                 {initials || <User size={20} />}
@@ -75,8 +75,8 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
     <div className="person-card" onClick={() => onClick(person.id)}>
       <div className="person-card-header">
         <div className="person-avatar-large-wrapper">
-          {person.avatarUrl ? (
-            <img src={person.avatarUrl} alt={person.fullName} className="person-avatar-large" />
+          {person.photo_url ? (
+            <img src={person.photo_url} alt={person.fullName} className="person-avatar-large" />
           ) : (
             <div className="person-avatar-large-placeholder">
               {initials || <User size={32} />}
