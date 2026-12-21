@@ -126,7 +126,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('UPDATE user_initial_passwords')) return { rows: [], rowCount: 3 };
   if (sql.includes('user_email as email')) return { rows: [{ email: 'pat@example.com', created_at: '2026-12-01', revealed_at: null, cleared_at: null }] };
   if (sql.includes('GROUP BY country_code')) {
-    return { rows: [{ country_code: 'CA', country_name: 'Canada', login_count: '4', unique_users: '2', suspicious_count: '0', last_login: '2026-12-05', latitude: '45.1', longitude: '-64.2' }] };
+    return { rows: [{ country_code: 'CA', country_name: 'Canada', login_count: '4', unique_users: '2', suspicious_count: '0', last_sign_in_at: '2026-12-05', latitude: '45.1', longitude: '-64.2' }] };
   }
   if (sql.includes('COUNT(')) return { rows: [{ count: '4' }] };
   if (sql.includes('FROM login_activity')) return { rows: [LOGIN] };
@@ -412,7 +412,7 @@ describe('sign-in and self-service routes: core reply shapes', () => {
 
   it('login map and stats keep their objects', async () => {
     const map = await send('get', `${LA}/map?days=7`, 'admin');
-    expect(map.body.data.countries).toEqual([{ code: 'CA', name: 'Canada', loginCount: 4, uniqueUsers: 2, suspiciousCount: 0, lastLogin: '2026-12-05', latitude: 45.1, longitude: -64.2 }]);
+    expect(map.body.data.countries).toEqual([{ code: 'CA', name: 'Canada', loginCount: 4, uniqueUsers: 2, suspiciousCount: 0, last_sign_in_at: '2026-12-05', latitude: 45.1, longitude: -64.2 }]);
     expect(map.body.data.period).toEqual({ start: expect.any(String), end: expect.any(String) });
     const stats = await send('get', `${LA}/stats`, 'admin');
     expect(stats.body).toEqual({ data: { totalLogins7d: 4, suspiciousLogins7d: 4, uniqueCountries7d: 4, logins24h: 4, locations: { available: true } } });

@@ -16,7 +16,7 @@ export interface FilterOptions {
   dateCreated?: 'recently' | 'today' | 'week' | 'month' | 'custom';
   dateCreatedStart?: string;
   dateCreatedEnd?: string;
-  lastLogin?: 'never' | 'today' | 'week' | 'month' | 'inactive';
+  last_sign_in_at?: 'never' | 'today' | 'week' | 'month' | 'inactive';
   department?: string;
   role?: string;
   integrationStatus?: 'synced' | 'local' | 'all';
@@ -152,50 +152,50 @@ export function FilterPanel({
             Last Login
           </h4>
           <div className="filter-options">
-            <label className={`filter-option ${localFilters.lastLogin === 'never' ? 'selected' : ''}`}>
+            <label className={`filter-option ${localFilters.last_sign_in_at === 'never' ? 'selected' : ''}`}>
               <input
                 type="radio"
-                name="lastLogin"
-                checked={localFilters.lastLogin === 'never'}
-                onChange={() => handleFilterChange('lastLogin', 'never')}
+                name="last_sign_in_at"
+                checked={localFilters.last_sign_in_at === 'never'}
+                onChange={() => handleFilterChange('last_sign_in_at', 'never')}
               />
               <span>Never Logged In</span>
-              {localFilters.lastLogin === 'never' && <Check size={14} className="check-icon" />}
+              {localFilters.last_sign_in_at === 'never' && <Check size={14} className="check-icon" />}
             </label>
-            <label className={`filter-option ${localFilters.lastLogin === 'today' ? 'selected' : ''}`}>
+            <label className={`filter-option ${localFilters.last_sign_in_at === 'today' ? 'selected' : ''}`}>
               <input
                 type="radio"
-                name="lastLogin"
-                checked={localFilters.lastLogin === 'today'}
-                onChange={() => handleFilterChange('lastLogin', 'today')}
+                name="last_sign_in_at"
+                checked={localFilters.last_sign_in_at === 'today'}
+                onChange={() => handleFilterChange('last_sign_in_at', 'today')}
               />
               <span>Today</span>
-              {localFilters.lastLogin === 'today' && <Check size={14} className="check-icon" />}
+              {localFilters.last_sign_in_at === 'today' && <Check size={14} className="check-icon" />}
             </label>
-            <label className={`filter-option ${localFilters.lastLogin === 'week' ? 'selected' : ''}`}>
+            <label className={`filter-option ${localFilters.last_sign_in_at === 'week' ? 'selected' : ''}`}>
               <input
                 type="radio"
-                name="lastLogin"
-                checked={localFilters.lastLogin === 'week'}
-                onChange={() => handleFilterChange('lastLogin', 'week')}
+                name="last_sign_in_at"
+                checked={localFilters.last_sign_in_at === 'week'}
+                onChange={() => handleFilterChange('last_sign_in_at', 'week')}
               />
               <span>This Week</span>
-              {localFilters.lastLogin === 'week' && <Check size={14} className="check-icon" />}
+              {localFilters.last_sign_in_at === 'week' && <Check size={14} className="check-icon" />}
             </label>
-            <label className={`filter-option ${localFilters.lastLogin === 'inactive' ? 'selected' : ''}`}>
+            <label className={`filter-option ${localFilters.last_sign_in_at === 'inactive' ? 'selected' : ''}`}>
               <input
                 type="radio"
-                name="lastLogin"
-                checked={localFilters.lastLogin === 'inactive'}
-                onChange={() => handleFilterChange('lastLogin', 'inactive')}
+                name="last_sign_in_at"
+                checked={localFilters.last_sign_in_at === 'inactive'}
+                onChange={() => handleFilterChange('last_sign_in_at', 'inactive')}
               />
               <span>Inactive (30+ days)</span>
-              {localFilters.lastLogin === 'inactive' && <Check size={14} className="check-icon" />}
+              {localFilters.last_sign_in_at === 'inactive' && <Check size={14} className="check-icon" />}
             </label>
-            {localFilters.lastLogin && (
+            {localFilters.last_sign_in_at && (
               <button
                 className="btn-clear-section"
-                onClick={() => handleFilterChange('lastLogin', undefined)}
+                onClick={() => handleFilterChange('last_sign_in_at', undefined)}
               >
                 Clear
               </button>

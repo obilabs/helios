@@ -14,7 +14,7 @@ interface UserData {
   role: string;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
-  lastLogin?: Date;
+  last_sign_in_at?: Date;
   createdAt: Date;
 }
 

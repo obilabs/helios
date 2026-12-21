@@ -1359,7 +1359,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             const riskColor = app.riskLevel === 'high' ? 'error' :
                               app.riskLevel === 'low' ? 'success' : 'info';
             const appName = (app.displayName || app.clientId).substring(0, 40);
-            addOutput('info', `  ${appName.padEnd(42)} ${String(app.userCount).padStart(3)} users`);
+            addOutput('info', `  ${appName.padEnd(42)} ${String(app.userCount ?? 0).padStart(3)} users`);
             addOutput(riskColor, `    Risk: ${app.riskLevel?.toUpperCase() || 'UNKNOWN'}`);
           }
           if (filteredApps.length > 30) {

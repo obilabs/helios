@@ -93,7 +93,7 @@ router.use(authenticateToken);
  *                             type: string
  *                           isEnrolled2Sv:
  *                             type: boolean
- *                           lastLogin:
+ *                           last_sign_in_at:
  *                             type: string
  *                             format: date-time
  *       401:

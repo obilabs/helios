@@ -169,6 +169,24 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `/admin/security/oauth-apps`, and the sync is still recorded as
     `organization.security.oauth_apps.sync.create`. The dashboard reply keeps
     `security.oauthApps`.
+- **"Last sign-in" has one name, `last_sign_in_at`** (the shared vocabulary).
+  The value and its meaning do not change; only the field and column names do.
+  A script that reads one of these replies needs the new name:
+  - `GET /api/v1/organization/users/export` (JSON and CSV source rows):
+    `last_login` is now `last_sign_in_at`. The CSV column header is unchanged.
+  - `GET /api/v1/organization/admins`: `last_login` is now `last_sign_in_at`.
+  - `GET /api/v1/login-activity/map`: each country's `lastLogin` is now
+    `last_sign_in_at`.
+  - `GET /api/v1/organization/security/2fa-status`: each user's `lastLogin` is now
+    `last_sign_in_at`.
+  - The `google` block of `GET /api/v1/organization/users/details` and
+    `GET /api/v1/organization/users/{id}`, and `GET /api/v1/organization/users/google-only`:
+    `last_login_at` is now `last_sign_in_at`.
+  - Database: the `login_activity_by_country` view's `last_login` column is now
+    `last_sign_in_at`.
+  - Browser: the Users list column id changed from `lastLogin` to
+    `last_sign_in_at`, so a column hidden through "Edit Columns" before the
+    upgrade shows again once.
 
 - **The last older reply bodies answer the core shapes**: the signature asset
   proxy (`/a/_health`, `/a/{token}`), the error every route falls back to, the

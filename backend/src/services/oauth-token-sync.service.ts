@@ -666,7 +666,7 @@ export class OAuthTokenSyncService {
       firstName: string | null;
       lastName: string | null;
       isEnrolled2Sv: boolean;
-      lastLogin: Date | null;
+      last_sign_in_at: Date | null;
     }>;
   }> {
     // Get summary from view
@@ -712,7 +712,7 @@ export class OAuthTokenSyncService {
         firstName: row.first_name,
         lastName: row.last_name,
         isEnrolled2Sv: row.is_enrolled_2sv,
-        lastLogin: row.last_login_time
+        last_sign_in_at: row.last_login_time
       }))
     };
   }
