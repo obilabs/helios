@@ -27,6 +27,23 @@ import { openApiToMcpTools, getToolDefinitions, OpenApiSpec } from '../mcp/opena
 import { swaggerSpec } from '../config/swagger.js';
 import { logger } from '../utils/logger.js';
 import { callApiAsCaller, type InProcessResponse } from '../lib/in-process-request.js';
+import { fail, MAX_LIMIT, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { ToolCallError } from '../mcp/openapi-converter.js';
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts):
+ *
+ *   200 { data }                 the server's description, a tool's result, a resource
+ *   200 { data, next_cursor }    the tools (500 a page unless `limit` says otherwise), the resources
+ *   400 invalid_request          `limit` outside 1 to 500, or a cursor this server did not issue
+ *   400 tool_failed              the tool's API call was refused or could not be made;
+ *                                `details.status` is that call's status when it had one
+ *   404 not_found                no such tool or resource
+ *   500 internal_error           fixed text
+ *
+ * A resource read through the API answers what the API answered the caller,
+ * refusals included. A failure is logged with fixed text only.
+ */
 
 const router = Router();
 
@@ -96,9 +113,7 @@ router.get('/info', requirePermission('ai:write'), async (req: Request, res: Res
     const spec = getOpenApiSpec();
     const tools = getToolDefinitions(spec as Parameters<typeof getToolDefinitions>[0]);
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         name: 'helios',
         version: '1.0.0',
         protocol: 'MCP/1.0',
@@ -108,21 +123,10 @@ router.get('/info', requirePermission('ai:write'), async (req: Request, res: Res
         },
         description: 'Helios MCP server for AI-assisted organization management',
         documentation: 'https://docs.helios.io/mcp',
-      },
-      meta: {
-        requestId: req.requestId,
-      },
     });
-  } catch (error) {
-    logger.error('MCP info error', { error: error instanceof Error ? error.message : error });
-    res.status(500).json({
-      success: false,
-      error: {
-        code: 'MCP_ERROR',
-        message: 'Failed to get MCP info',
-      },
-      meta: { requestId: req.requestId },
-    });
+  } catch {
+    logger.error('MCP info error');
+    return serverError(res, 'Failed to get MCP info');
   }
 });
 
@@ -191,6 +195,8 @@ router.get('/info', requirePermission('ai:write'), async (req: Request, res: Res
  */
 router.get('/tools', requirePermission('ai:write'), async (req: Request, res: Response) => {
   try {
+    const q = readListQuery(req, res, MAX_LIMIT);
+    if (!q) return;
     const { category, format = 'summary' } = req.query;
     const spec = getOpenApiSpec();
     const tools = getToolDefinitions(spec as Parameters<typeof getToolDefinitions>[0]);
@@ -211,26 +217,10 @@ router.get('/tools', requirePermission('ai:write'), async (req: Request, res: Re
           description: t.description.split('\n')[0],
         }));
 
-    res.json({
-      success: true,
-      data: {
-        tools: toolList,
-        total: filteredTools.length,
-      },
-      meta: {
-        requestId: req.requestId,
-      },
-    });
-  } catch (error) {
-    logger.error('MCP tools list error', { error: error instanceof Error ? error.message : error });
-    res.status(500).json({
-      success: false,
-      error: {
-        code: 'MCP_ERROR',
-        message: 'Failed to list tools',
-      },
-      meta: { requestId: req.requestId },
-    });
+    return pageOf(res, toolList, q);
+  } catch {
+    logger.error('MCP tools list error');
+    return serverError(res, 'Failed to list tools');
   }
 });
 
@@ -314,15 +304,7 @@ router.post('/tools/:name', requirePermission('admin:full'), async (req: Request
 
     const tool = tools.find(t => t.name === name);
     if (!tool) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: 'TOOL_NOT_FOUND',
-          message: `Tool not found: ${name}`,
-          availableTools: tools.slice(0, 10).map(t => t.name),
-        },
-        meta: { requestId: req.requestId },
-      });
+      return notFound(res, 'Tool not found. GET /api/v1/mcp/tools lists them.');
     }
 
     logger.info('MCP tool execution', { tool: name, args: Object.keys(args) });
@@ -330,28 +312,15 @@ router.post('/tools/:name', requirePermission('admin:full'), async (req: Request
     // Execute the tool
     const result = await tool.handler(args);
 
-    res.json({
-      success: true,
-      data: result,
-      meta: {
-        requestId: req.requestId,
-        tool: name,
-      },
-    });
+    return ok(res, result);
   } catch (error) {
-    logger.error('MCP tool execution error', {
-      tool: req.params.name,
-      error: error instanceof Error ? error.message : error,
-    });
-
-    res.status(400).json({
-      success: false,
-      error: {
-        code: 'TOOL_EXECUTION_ERROR',
-        message: error instanceof Error ? error.message : 'Tool execution failed',
-      },
-      meta: { requestId: req.requestId },
-    });
+    logger.error('MCP tool execution error');
+    // A refusal from the API the tool called is the API's own reply text to
+    // this caller; anything else is fixed text.
+    if (error instanceof ToolCallError) {
+      return fail(res, 400, 'tool_failed', error.message, error.status === undefined ? undefined : { status: error.status });
+    }
+    return fail(res, 400, 'tool_failed', 'Tool execution failed');
   }
 });
 
@@ -402,10 +371,7 @@ router.post('/tools/:name', requirePermission('admin:full'), async (req: Request
  */
 router.get('/resources', requirePermission('ai:write'), async (req: Request, res: Response) => {
   try {
-    res.json({
-      success: true,
-      data: {
-        resources: [
+    return pageOf(res, [
           {
             uri: 'helios://organization',
             name: 'Organization Info',
@@ -436,22 +402,10 @@ router.get('/resources', requirePermission('ai:write'), async (req: Request, res
             description: 'OpenAPI specification for all endpoints',
             mimeType: 'application/json',
           },
-        ],
-      },
-      meta: {
-        requestId: req.requestId,
-      },
-    });
-  } catch (error) {
-    logger.error('MCP resources list error', { error: error instanceof Error ? error.message : error });
-    res.status(500).json({
-      success: false,
-      error: {
-        code: 'MCP_ERROR',
-        message: 'Failed to list resources',
-      },
-      meta: { requestId: req.requestId },
-    });
+        ], { limit: MAX_LIMIT, offset: 0 });
+  } catch {
+    logger.error('MCP resources list error');
+    return serverError(res, 'Failed to list resources');
   }
 });
 
@@ -530,38 +484,13 @@ router.get('/resources/:uri(*)', requirePermission('ai:write'), async (req: Requ
       }
 
       default:
-        return res.status(404).json({
-          success: false,
-          error: {
-            code: 'RESOURCE_NOT_FOUND',
-            message: `Resource not found: ${uri}`,
-          },
-          meta: { requestId: req.requestId },
-        });
+        return notFound(res, 'Resource not found. GET /api/v1/mcp/resources lists them.');
     }
 
-    res.json({
-      success: true,
-      data,
-      meta: {
-        requestId: req.requestId,
-        resource: uri,
-      },
-    });
-  } catch (error) {
-    logger.error('MCP resource read error', {
-      uri: req.params.uri,
-      error: error instanceof Error ? error.message : error,
-    });
-
-    res.status(500).json({
-      success: false,
-      error: {
-        code: 'RESOURCE_READ_ERROR',
-        message: error instanceof Error ? error.message : 'Resource read failed',
-      },
-      meta: { requestId: req.requestId },
-    });
+    return ok(res, data);
+  } catch {
+    logger.error('MCP resource read error');
+    return serverError(res, 'Resource read failed');
   }
 });
 

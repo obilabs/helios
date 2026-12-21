@@ -9,6 +9,27 @@ import { logger } from '../utils/logger.js';
 import { encodeServiceAccountKey, decodeServiceAccountKey } from '../services/gw-credentials.js';
 import { REQUIRED_SCOPES } from '../config/google-scopes.js';
 import { forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
+import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { orgOf, refuseBadId } from '../lib/signature-replies.js';
+import { serviceFailureText } from '../lib/service-reply.js';
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts):
+ *
+ *   200 { data, next_cursor }    the modules, the synced Google users
+ *   200 { data }                 one module, an enable or disable, a connection test,
+ *                                a saved configuration, a sync result
+ *   400 invalid_request          `limit` outside 1 to 500, or a cursor this server did not issue
+ *   400 invalid_id               the module id in the path is not a UUID
+ *   400 validation_failed        the service account, admin address or domain is missing
+ *   400 already_enabled, already_disabled
+ *   400 connection_failed        Google refused the test (Helios's own explanation)
+ *   400 not_configured           a sync before Google Workspace is configured
+ *   404 not_found                no such module
+ *   500 internal_error           fixed text; never what the database or Google said
+ *
+ * A failure is logged with fixed text and the organization id only.
+ */
 
 const router = Router();
 
@@ -49,6 +70,8 @@ const router = Router();
 router.get('/', requireAuth, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     // Get all modules from modules table
     // Note: module_type, is_core, requires_modules columns don't exist in current schema
@@ -69,8 +92,9 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
         ON om.module_id = m.id
         AND om.organization_id = $1
       WHERE m.is_available = true
-      ORDER BY m.name
-    `, [organizationId]);
+      ORDER BY m.name, m.id
+      LIMIT $2 OFFSET $3
+    `, [organizationId, q.limit + 1, q.offset]);
 
     // Get stats for enabled modules
     const modules = await Promise.all(modulesResult.rows.map(async (module: any) => {
@@ -107,16 +131,10 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
       };
     }));
 
-    res.json({
-      success: true,
-      data: modules
-    });
-  } catch (error: any) {
-    logger.error('Failed to get modules', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve modules'
-    });
+    return listReply(res, modules, q);
+  } catch {
+    logger.error('Failed to get modules', orgOf(req));
+    return serverError(res, 'Failed to retrieve modules');
   }
 });
 
@@ -128,6 +146,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const { id } = req.params;
+    if (refuseBadId(res, id, 'module')) return;
 
     // Get module from modules table
     const moduleResult = await db.query(`
@@ -150,10 +169,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
     `, [organizationId, id]);
 
     if (moduleResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Module not found'
-      });
+      return notFound(res, 'Module not found');
     }
 
     const module = moduleResult.rows[0];
@@ -174,9 +190,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
       stats.groups = parseInt(groupCountResult.rows[0].count);
     }
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         id: module.id,
         name: module.name,
         slug: module.slug,
@@ -189,14 +203,10 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
         config: sessionHolds(req.user, 'settings:read') ? module.config : undefined,
         enabledAt: module.enabled_at,
         stats
-      }
     });
-  } catch (error: any) {
-    logger.error('Failed to get module', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve module'
-    });
+  } catch {
+    logger.error('Failed to get module', orgOf(req));
+    return serverError(res, 'Failed to retrieve module');
   }
 });
 
@@ -254,7 +264,7 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
     const { moduleSlug } = req.params;
-    const { config } = req.body;
+    const { config } = req.body ?? {};
 
     // Get module from modules table
     const moduleResult = await db.query(`
@@ -271,19 +281,13 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
     `, [organizationId, moduleSlug]);
 
     if (moduleResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Module not found'
-      });
+      return notFound(res, 'Module not found');
     }
 
     const module = moduleResult.rows[0];
 
     if (module.is_enabled) {
-      return res.status(400).json({
-        success: false,
-        error: 'Module is already enabled'
-      });
+      return fail(res, 400, 'already_enabled', 'Module is already enabled');
     }
 
     // Enable module (dependencies check removed - columns don't exist in current schema)
@@ -306,16 +310,10 @@ router.post('/:moduleSlug/enable', requirePermission('admin:full'), async (req: 
       moduleName: module.name
     });
 
-    res.json({
-      success: true,
-      message: `${module.name} enabled successfully`
-    });
-  } catch (error: any) {
-    logger.error('Failed to enable module', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to enable module'
-    });
+    return ok(res, { slug: module.slug, name: module.name, isEnabled: true });
+  } catch {
+    logger.error('Failed to enable module', orgOf(req));
+    return serverError(res, 'Failed to enable module');
   }
 });
 
@@ -380,19 +378,13 @@ router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req:
     `, [organizationId, moduleSlug]);
 
     if (moduleResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Module not found'
-      });
+      return notFound(res, 'Module not found');
     }
 
     const module = moduleResult.rows[0];
 
     if (!module.is_enabled) {
-      return res.status(400).json({
-        success: false,
-        error: 'Module is already disabled'
-      });
+      return fail(res, 400, 'already_disabled', 'Module is already disabled');
     }
 
     // Disable module (dependency checks removed - columns don't exist in current schema)
@@ -412,16 +404,10 @@ router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req:
       moduleName: module.name
     });
 
-    res.json({
-      success: true,
-      message: `${module.name} disabled successfully`
-    });
-  } catch (error: any) {
-    logger.error('Failed to disable module', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to disable module'
-    });
+    return ok(res, { slug: module.slug, name: module.name, isEnabled: false });
+  } catch {
+    logger.error('Failed to disable module', orgOf(req));
+    return serverError(res, 'Failed to disable module');
   }
 });
 
@@ -431,13 +417,10 @@ router.post('/:moduleSlug/disable', requirePermission('admin:full'), async (req:
  */
 router.post('/google-workspace/test', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
-    const { serviceAccount, adminEmail, domain } = req.body;
+    const { serviceAccount, adminEmail, domain } = req.body ?? {};
 
     if (!serviceAccount || !adminEmail || !domain) {
-      return res.status(400).json({
-        success: false,
-        error: 'Service account, admin email, and domain are required'
-      });
+      return fail(res, 400, 'validation_failed', 'Service account, admin email, and domain are required');
     }
 
     // Validate service account structure
@@ -448,10 +431,9 @@ router.post('/google-workspace/test', requirePermission('admin:full'), async (re
 
     const missingFields = requiredFields.filter(field => !serviceAccount[field]);
     if (missingFields.length > 0) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid service account. Missing fields: ${missingFields.join(', ')}`
-      });
+      // Names the missing fields, never a value.
+      return fail(res, 400, 'validation_failed', `Invalid service account. Missing fields: ${missingFields.join(', ')}`,
+        { fields: missingFields.map((field) => ({ field, message: 'required' })) });
     }
 
     // Test the connection
@@ -462,23 +444,14 @@ router.post('/google-workspace/test', requirePermission('admin:full'), async (re
     );
 
     if (testResult.success) {
-      res.json({
-        success: true,
-        message: 'Connection successful',
-        details: testResult.details
-      });
-    } else {
-      res.status(400).json({
-        success: false,
-        error: testResult.error || 'Connection test failed'
-      });
+      return ok(res, { connected: true, details: testResult.details });
     }
-  } catch (error: any) {
-    logger.error('Failed to test Google Workspace connection', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to test connection'
-    });
+    // Helios's own explanation of the failure (its `message`), not Google's words.
+    return fail(res, 400, 'connection_failed',
+      serviceFailureText({ message: testResult.message }, 'Connection test failed'));
+  } catch {
+    logger.error('Failed to test Google Workspace connection', orgOf(req));
+    return serverError(res, 'Failed to test connection');
   }
 });
 
@@ -489,13 +462,10 @@ router.post('/google-workspace/test', requirePermission('admin:full'), async (re
 router.post('/google-workspace/configure', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { serviceAccount, adminEmail, domain } = req.body;
+    const { serviceAccount, adminEmail, domain } = req.body ?? {};
 
     if (!serviceAccount || !adminEmail || !domain) {
-      return res.status(400).json({
-        success: false,
-        error: 'Service account, admin email, and domain are required'
-      });
+      return fail(res, 400, 'validation_failed', 'Service account, admin email, and domain are required');
     }
 
     // Encrypt the service account key
@@ -562,16 +532,10 @@ router.post('/google-workspace/configure', requirePermission('admin:full'), asyn
       ]);
     }
 
-    res.json({
-      success: true,
-      message: 'Google Workspace configured successfully'
-    });
-  } catch (error: any) {
-    logger.error('Failed to configure Google Workspace', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to save configuration'
-    });
+    return ok(res, { configured: true });
+  } catch {
+    logger.error('Failed to configure Google Workspace', orgOf(req));
+    return serverError(res, 'Failed to save configuration');
   }
 });
 
@@ -590,10 +554,7 @@ router.post('/google-workspace/sync', requirePermission('sync:write'), async (re
     );
 
     if (credResult.rows.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Google Workspace not configured'
-      });
+      return fail(res, 400, 'not_configured', 'Google Workspace not configured');
     }
 
     const credentials = credResult.rows[0];
@@ -635,27 +596,31 @@ router.post('/google-workspace/sync', requirePermission('sync:write'), async (re
         AND m.slug = 'google_workspace'
     `, [organizationId, status, error]);
 
-    res.json(syncResult);
+    // The result as `data` (200, as before, whether or not it finished). A
+    // sync that did not finish keeps Google's words in the module's sync
+    // status above; the reply carries fixed text.
+    const { error: _syncError, ...counts } = syncResult as typeof syncResult & { error?: string };
+    return ok(res, syncResult.success ? counts : { ...counts, error: 'The sync did not finish. The module sync status records why.' });
   } catch (error: any) {
-    logger.error('Failed to sync Google Workspace', { error: error.message });
+    logger.error('Failed to sync Google Workspace', orgOf(req));
 
-    // Update sync status to error
-    await db.query(`
-      UPDATE organization_modules om
-      SET sync_status = 'error',
-          sync_error = $2,
-          updated_at = NOW()
-      FROM modules m
-      WHERE om.module_id = m.id
-        AND om.organization_id = $1
-        AND m.slug = 'google_workspace'
-    `, [req.user?.organizationId, error.message]);
+    // Update sync status to error (the module's own record of why)
+    try {
+      await db.query(`
+        UPDATE organization_modules om
+        SET sync_status = 'error',
+            sync_error = $2,
+            updated_at = NOW()
+        FROM modules m
+        WHERE om.module_id = m.id
+          AND om.organization_id = $1
+          AND m.slug = 'google_workspace'
+      `, [req.user?.organizationId, error?.message]);
+    } catch {
+      logger.error('Failed to record the sync failure', orgOf(req));
+    }
 
-    res.status(500).json({
-      success: false,
-      error: 'Sync failed',
-      details: error.message
-    });
+    return serverError(res, 'Sync failed');
   }
 });
 
@@ -666,7 +631,9 @@ router.post('/google-workspace/sync', requirePermission('sync:write'), async (re
 router.get('/google-workspace/users', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { limit = 100, offset = 0, search } = req.query;
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const { search } = req.query;
 
     let query = `
       SELECT
@@ -694,22 +661,15 @@ router.get('/google-workspace/users', requirePermission('people:read'), async (r
       params.push(`%${search}%`);
     }
 
-    query += ` ORDER BY full_name ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(limit, offset);
+    query += ` ORDER BY full_name ASC, id LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    params.push(q.limit + 1, q.offset);
 
     const result = await db.query(query, params);
 
-    res.json({
-      success: true,
-      data: result.rows,
-      total: result.rowCount
-    });
-  } catch (error: any) {
-    logger.error('Failed to get Google Workspace users', { error: error.message });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve users'
-    });
+    return listReply(res, result.rows, q);
+  } catch {
+    logger.error('Failed to get Google Workspace users', orgOf(req));
+    return serverError(res, 'Failed to retrieve users');
   }
 });
 

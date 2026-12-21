@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Mail, Search, Trash2, Undo2, AlertTriangle, Copy, Check, History } from 'lucide-react';
 import './EmailSecurity.css';
-import { authFetch } from '../config/api';
+import { api, ApiError, apiPage, messageOf } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { groupCopies, searchSummary, type MatchRow, type JobRow } from '../lib/mailSearch';
-import { errorText, refusalCode } from '../lib/errorText';
+
+const BASE = '/api/v1/email-security';
 
 /**
  * Mail Search (D-083): find a named message in every mailbox, then move chosen
@@ -29,6 +30,9 @@ const PLACEHOLDER: Record<SearchBy, string> = {
 export const EmailSecurity: React.FC = () => {
   const { showError, showSuccess } = useToast();
   const [status, setStatus] = useState<Status | null>(null);
+  // A failed status read: said, never taken for "connected" or "not connected".
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [searchBy, setSearchBy] = useState<SearchBy>('sender');
   const [value, setValue] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -45,21 +49,22 @@ export const EmailSecurity: React.FC = () => {
 
   const loadStatus = useCallback(async () => {
     try {
-      const res = await authFetch('/api/v1/email-security/status');
-      const data = await res.json();
-      if (data.success) setStatus(data.data);
-    } catch {
-      setStatus({ connected: true, scopeGranted: null, scope: '' });
+      setStatus(await api<Status>(`${BASE}/status`));
+      setStatusError(null);
+    } catch (err) {
+      setStatus(null);
+      setStatusError(messageOf(err, 'Could not check Mail Search.'));
     }
   }, []);
 
   const loadHistory = useCallback(async () => {
     try {
-      const res = await authFetch('/api/v1/email-security/searches');
-      const data = await res.json();
-      if (data.success) setHistory(data.data.searches || []);
-    } catch {
-      // The list is a convenience; the search itself still works.
+      // The most recent searches: the first page, newest first.
+      setHistory((await apiPage<JobRow>(`${BASE}/searches?limit=25`)).data);
+      setHistoryError(null);
+    } catch (err) {
+      // The list is a convenience; the search itself still works. Say it is missing.
+      setHistoryError(messageOf(err, 'Recent searches could not be loaded.'));
     }
   }, []);
 
@@ -78,21 +83,15 @@ export const EmailSecurity: React.FC = () => {
     e.preventDefault();
     setSearching(true);
     try {
-      const res = await authFetch('/api/v1/email-security/searches', {
+      const data = await api<{ job: JobRow; matches: MatchRow[] }>(`${BASE}/searches`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ searchBy, value, dateFrom: dateFrom || null, dateTo: dateTo || null }),
+        json: { searchBy, value, dateFrom: dateFrom || null, dateTo: dateTo || null },
       });
-      const data = await res.json();
-      if (data.success) {
-        show(data.data);
-        loadHistory();
-      } else {
-        if (refusalCode(data) === 'scope_not_granted') loadStatus();
-        showError(errorText(data.error, 'The search could not be run.'));
-      }
-    } catch {
-      showError('The search could not be run.');
+      show(data);
+      loadHistory();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'scope_not_granted') loadStatus();
+      showError(messageOf(err, 'The search could not be run.'));
     } finally {
       setSearching(false);
     }
@@ -100,12 +99,9 @@ export const EmailSecurity: React.FC = () => {
 
   const openJob = async (id: string) => {
     try {
-      const res = await authFetch(`/api/v1/email-security/searches/${id}`);
-      const data = await res.json();
-      if (data.success) show(data.data);
-      else showError(errorText(data.error, 'Could not load the search.'));
-    } catch {
-      showError('Could not load the search.');
+      show(await api<{ job: JobRow; matches: MatchRow[] }>(`${BASE}/searches/${encodeURIComponent(id)}`));
+    } catch (err) {
+      showError(messageOf(err, 'Could not load the search.'));
     }
   };
 
@@ -128,25 +124,19 @@ export const EmailSecurity: React.FC = () => {
     const ids = (confirm === 'trash' ? canTrash : canRestore).map((m) => m.id);
     setMoving(true);
     try {
-      const res = await authFetch(`/api/v1/email-security/searches/${job.id}/${confirm}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ matchIds: ids, reason }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        show(data.data);
-        const failed = data.data.failed?.length || 0;
-        const verb = confirm === 'trash' ? 'moved to Trash' : 'moved back from Trash';
-        if (failed > 0) showError(`${data.data.moved} ${data.data.moved === 1 ? 'copy' : 'copies'} ${verb}; ${failed} could not be. See the list.`);
-        else showSuccess(`${data.data.moved} ${data.data.moved === 1 ? 'copy' : 'copies'} ${verb}.`);
-        setConfirm(null);
-        setReason('');
-      } else {
-        showError(errorText(data.error, 'Nothing was moved.'));
-      }
-    } catch {
-      showError('Nothing was moved.');
+      const data = await api<{ job: JobRow; matches: MatchRow[]; moved: number; failed?: unknown[] }>(
+        `${BASE}/searches/${encodeURIComponent(job.id)}/${confirm}`,
+        { method: 'POST', json: { matchIds: ids, reason } },
+      );
+      show(data);
+      const failed = data.failed?.length || 0;
+      const verb = confirm === 'trash' ? 'moved to Trash' : 'moved back from Trash';
+      if (failed > 0) showError(`${data.moved} ${data.moved === 1 ? 'copy' : 'copies'} ${verb}; ${failed} could not be. See the list.`);
+      else showSuccess(`${data.moved} ${data.moved === 1 ? 'copy' : 'copies'} ${verb}.`);
+      setConfirm(null);
+      setReason('');
+    } catch (err) {
+      showError(messageOf(err, 'Nothing was moved.'));
     } finally {
       setMoving(false);
     }
@@ -178,6 +168,14 @@ export const EmailSecurity: React.FC = () => {
           </p>
         </div>
       </header>
+
+      {statusError && (
+        <div className="mail-search-notice" role="alert">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>{statusError} Mail Search cannot be used until its status is known.</span>
+          <button type="button" className="btn-secondary" onClick={loadStatus}>Retry</button>
+        </div>
+      )}
 
       {status && !status.connected && (
         <div className="mail-search-notice" role="status">
@@ -306,6 +304,12 @@ export const EmailSecurity: React.FC = () => {
             </>
           )}
         </section>
+      )}
+
+      {historyError && (
+        <p className="mail-search-warning" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" /> {historyError}
+        </p>
       )}
 
       {history.length > 0 && (

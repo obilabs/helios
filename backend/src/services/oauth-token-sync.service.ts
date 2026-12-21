@@ -47,6 +47,8 @@ interface BulkRevokeResult {
   success: boolean;
   revokedCount: number;
   failedCount: number;
+  /** The people Google did not revoke the app from, by address. */
+  failedUsers: string[];
   errors: string[];
   /** Revoked at Google, but Helios's own copy could not be updated. */
   cleanupErrors: string[];
@@ -404,7 +406,7 @@ export class OAuthTokenSyncService {
         user_count, first_seen_at, last_seen_at
       FROM oauth_apps
       ${whereClause}
-      ORDER BY ${sortColumn} ${order} NULLS LAST
+      ORDER BY ${sortColumn} ${order} NULLS LAST, id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `, [...params, limit, offset]);
 
@@ -443,36 +445,44 @@ export class OAuthTokenSyncService {
    */
   async getAppUsers(
     organizationId: string,
-    clientId: string
-  ): Promise<{ users: Array<{ email: string; scopes: string[]; syncedAt: Date }> }> {
+    clientId: string,
+    page: { limit: number; offset: number }
+  ): Promise<Array<{ email: string; scopes: string[]; syncedAt: Date }>> {
     const result = await db.query(`
       SELECT user_email, scopes, synced_at
       FROM user_oauth_tokens
       WHERE organization_id = $1 AND client_id = $2
-      ORDER BY user_email
-    `, [organizationId, clientId]);
+      ORDER BY user_email, id
+      LIMIT $3 OFFSET $4
+    `, [organizationId, clientId, page.limit, page.offset]);
 
-    return {
-      users: result.rows.map((row: any) => ({
-        email: row.user_email,
-        scopes: row.scopes || [],
-        syncedAt: row.synced_at
-      }))
-    };
+    return result.rows.map((row: any) => ({
+      email: row.user_email,
+      scopes: row.scopes || [],
+      syncedAt: row.synced_at
+    }));
   }
 
   /**
    * Get OAuth tokens for a specific user
    */
-  async getUserTokens(organizationId: string, userEmail: string): Promise<UserToken[]> {
+  async getUserTokens(
+    organizationId: string,
+    userEmail: string,
+    page?: { limit: number; offset: number }
+  ): Promise<UserToken[]> {
+    // Without a page: every token (the security overview).
     const result = await db.query(`
       SELECT
         id, client_id, display_name, scopes, native_app,
         last_time_used, synced_at
       FROM user_oauth_tokens
       WHERE organization_id = $1 AND user_email = $2
-      ORDER BY display_name
-    `, [organizationId, userEmail.toLowerCase()]);
+      ORDER BY display_name, id
+      ${page ? 'LIMIT $3 OFFSET $4' : ''}
+    `, page
+      ? [organizationId, userEmail.toLowerCase(), page.limit, page.offset]
+      : [organizationId, userEmail.toLowerCase()]);
 
     return result.rows.map((row: any) => ({
       id: row.id,
@@ -562,6 +572,7 @@ export class OAuthTokenSyncService {
     clientId: string
   ): Promise<BulkRevokeResult> {
     const errors: string[] = [];
+    const failedUsers: string[] = [];
     const cleanupErrors: string[] = [];
     let revokedCount = 0;
     let failedCount = 0;
@@ -582,6 +593,7 @@ export class OAuthTokenSyncService {
           if (result.cleanupError) cleanupErrors.push(`${user.user_email}: ${result.cleanupError}`);
         } else {
           failedCount++;
+          failedUsers.push(user.user_email);
           errors.push(`${user.user_email}: ${result.error}`);
         }
       }
@@ -609,6 +621,7 @@ export class OAuthTokenSyncService {
         success: failedCount === 0,
         revokedCount,
         failedCount,
+        failedUsers,
         errors,
         cleanupErrors
       };
@@ -624,6 +637,7 @@ export class OAuthTokenSyncService {
         success: false,
         revokedCount,
         failedCount,
+        failedUsers,
         errors: [error.message],
         cleanupErrors
       };

@@ -2,55 +2,93 @@ import React, { useState, useEffect } from 'react';
 import { AlertTriangle, ShieldAlert, Info, CheckCircle, Clock, User } from 'lucide-react';
 import { securityEventsService } from '../services';
 import type { SecurityEvent } from '../services';
+import { messageOf } from '../config/api';
 import './SecurityEvents.css';
+
+const PAGE_SIZE = 100;
 
 const SecurityEvents: React.FC = () => {
   const [events, setEvents] = useState<SecurityEvent[]>([]);
-  const [unacknowledgedCount, setUnacknowledgedCount] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // null: not known (not read yet, or the read failed). Never shown as zero then.
+  const [unacknowledged, setUnacknowledged] = useState<{ count: number; more: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
+  // A failed read of the list: the page says so instead of "No security events found".
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // A failed action (acknowledge, load more): said above the list, which stays.
   const [error, setError] = useState<string | null>(null);
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [acknowledgedFilter, setAcknowledgedFilter] = useState<string>('all');
-  const [acknowledging, setAcknowledging] = useState<number | null>(null);
+  const [acknowledging, setAcknowledging] = useState<string | null>(null);
 
   useEffect(() => {
     loadEvents();
   }, [severityFilter, acknowledgedFilter]);
 
+  const filters = () => {
+    const params: { severity?: string; acknowledged?: boolean } = {};
+
+    if (severityFilter !== 'all') {
+      params.severity = severityFilter;
+    }
+
+    if (acknowledgedFilter === 'acknowledged') {
+      params.acknowledged = true;
+    } else if (acknowledgedFilter === 'unacknowledged') {
+      params.acknowledged = false;
+    }
+    return params;
+  };
+
+  const loadCount = async () => {
+    try {
+      setUnacknowledged(await securityEventsService.countUnacknowledged());
+    } catch {
+      // The badge is left out rather than show a count nobody read.
+      setUnacknowledged(null);
+    }
+  };
+
   const loadEvents = async () => {
     try {
       setLoading(true);
       setError(null);
-
-      const params: any = {};
-
-      if (severityFilter !== 'all') {
-        params.severity = severityFilter;
-      }
-
-      if (acknowledgedFilter === 'acknowledged') {
-        params.acknowledged = true;
-      } else if (acknowledgedFilter === 'unacknowledged') {
-        params.acknowledged = false;
-      }
-
-      const response = await securityEventsService.getSecurityEvents(params);
-      setEvents(response.data);
-      setUnacknowledgedCount(response.unacknowledgedCount);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load security events');
+      setLoadError(null);
+      const page = await securityEventsService.getSecurityEvents({ ...filters(), limit: PAGE_SIZE });
+      setEvents(page.data);
+      setNextCursor(page.next_cursor);
+    } catch (err) {
+      setEvents([]);
+      setNextCursor(null);
+      setLoadError(messageOf(err, 'Failed to load security events'));
     } finally {
       setLoading(false);
     }
+    loadCount();
   };
 
-  const handleAcknowledge = async (eventId: number) => {
+  const loadMore = async () => {
+    if (!nextCursor) return;
+    try {
+      setLoadingMore(true);
+      const page = await securityEventsService.getSecurityEvents({ ...filters(), limit: PAGE_SIZE, cursor: nextCursor });
+      setEvents((prev) => [...prev, ...page.data]);
+      setNextCursor(page.next_cursor);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to load more security events'));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleAcknowledge = async (eventId: string) => {
     try {
       setAcknowledging(eventId);
       await securityEventsService.acknowledgeEvent(eventId);
       await loadEvents();
-    } catch (err: any) {
-      setError(err.message || 'Failed to acknowledge event');
+    } catch (err) {
+      setError(messageOf(err, 'Failed to acknowledge event'));
     } finally {
       setAcknowledging(null);
     }
@@ -100,10 +138,10 @@ const SecurityEvents: React.FC = () => {
             <h1>Security Events</h1>
             <p className="header-subtitle">Monitor and review security events in your organization</p>
           </div>
-          {unacknowledgedCount > 0 && (
+          {unacknowledged && unacknowledged.count > 0 && (
             <div className="unacknowledged-badge">
               <ShieldAlert size={16} />
-              {unacknowledgedCount} unacknowledged
+              {unacknowledged.count}{unacknowledged.more ? '+' : ''} unacknowledged
             </div>
           )}
         </div>
@@ -143,7 +181,7 @@ const SecurityEvents: React.FC = () => {
       </div>
 
       {error && (
-        <div className="error-banner">
+        <div className="error-banner" role="alert">
           <AlertTriangle size={16} />
           {error}
         </div>
@@ -153,6 +191,12 @@ const SecurityEvents: React.FC = () => {
         <div className="loading-state">
           <div className="loading-spinner" />
           <p>Loading security events...</p>
+        </div>
+      ) : loadError ? (
+        <div className="error-banner" role="alert">
+          <AlertTriangle size={16} />
+          {loadError}
+          <button onClick={loadEvents} className="refresh-button">Retry</button>
         </div>
       ) : events.length === 0 ? (
         <div className="empty-state">
@@ -223,6 +267,11 @@ const SecurityEvents: React.FC = () => {
               </div>
             </div>
           ))}
+          {nextCursor && (
+            <button onClick={loadMore} className="refresh-button" disabled={loadingMore}>
+              {loadingMore ? 'Loading...' : 'Load more'}
+            </button>
+          )}
         </div>
       )}
     </div>

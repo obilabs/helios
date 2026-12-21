@@ -252,6 +252,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   }
   const [securityData, setSecurityData] = useState<UserSecurityData | null>(null);
   const [securityLoading, setSecurityLoading] = useState(false);
+  // A failed read: the tab says so, rather than "No security data available".
+  const [securityError, setSecurityError] = useState<string | null>(null);
   const [revokingToken, setRevokingToken] = useState<string | null>(null);
 
   // Helper function to normalize department name (strip OU path prefixes)
@@ -396,17 +398,16 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const fetchSecurityData = async () => {
     setSecurityLoading(true);
     try {
-      const response = await authFetch(
+      setSecurityData(await api<UserSecurityData>(
         `/api/v1/organization/security/users/${encodeURIComponent(user.email)}/security`
-      );
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setSecurityData(data.data);
-        }
-      }
+      ));
+      setSecurityError(null);
     } catch (error) {
-      console.error('Error fetching security data:', error);
+      setSecurityData(null);
+      // A person with no directory record is a real "nothing to show"; anything else is a failure.
+      setSecurityError(error instanceof ApiError && error.status === 404
+        ? null
+        : messageOf(error, 'The security details could not be loaded.'));
     } finally {
       setSecurityLoading(false);
     }
@@ -415,20 +416,14 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const handleRevokeToken = async (clientId: string, displayName: string | null) => {
     setRevokingToken(clientId);
     try {
-      const response = await authFetch(
+      await api(
         `/api/v1/organization/security/users/${encodeURIComponent(user.email)}/oauth-tokens/${encodeURIComponent(clientId)}`,
         { method: 'DELETE' }
       );
-
-      if (response.ok) {
-        showSuccess(`Revoked access for ${displayName || 'app'}`);
-        fetchSecurityData(); // Refresh the list
-      } else {
-        const errorData = await response.json();
-        showError(errorData.error?.message || errorData.message || 'Failed to revoke token');
-      }
-    } catch (error: any) {
-      showError(error.message || 'Failed to revoke token');
+      showSuccess(`Revoked access for ${displayName || 'app'}`);
+      fetchSecurityData(); // Refresh the list
+    } catch (error) {
+      showError(messageOf(error, 'Failed to revoke token'));
     } finally {
       setRevokingToken(null);
     }
@@ -1661,7 +1656,20 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 </>
               )}
 
-              {!securityLoading && !securityData && (
+              {!securityLoading && securityError && (
+                <div role="alert" style={{
+                  padding: '16px',
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: '8px',
+                  color: '#991b1b'
+                }}>
+                  {securityError}{' '}
+                  <button type="button" className="btn-secondary" onClick={fetchSecurityData}>Retry</button>
+                </div>
+              )}
+
+              {!securityLoading && !securityData && !securityError && (
                 <div style={{
                   padding: '24px',
                   textAlign: 'center',

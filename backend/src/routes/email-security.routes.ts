@@ -11,6 +11,23 @@ import { requirePermission } from '../middleware/require-permission.js';
 import express from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { mailSearchService, MailSearchError, type Actor } from '../services/mail-search.service.js';
+import { fail as failWith, listReply, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { orgOf, refuseBadId } from '../lib/signature-replies.js';
+import { logger } from '../utils/logger.js';
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts):
+ *
+ *   200 { data }                 the status, a search and its copies, a move result
+ *   200 { data, next_cursor }    the searches, newest first (25 a page unless `limit` says otherwise)
+ *   400 invalid_request          `limit` outside 1 to 500, or a cursor this server did not issue
+ *   400 invalid_id               the search id in the path is not a UUID
+ *   400 invalid                  the search or move was not allowed as asked (the service's reason)
+ *   404 not_found                no such search
+ *   409 not_connected, scope_not_granted
+ *   503 audit_failed             the action could not be recorded first, so it was not done
+ *   500 internal_error           fixed text; never what the database or Google said
+ */
 
 const router = express.Router();
 
@@ -38,11 +55,13 @@ const HTTP: Record<MailSearchError['code'], number> = {
   audit_failed: 503,
 };
 
-function fail(res: express.Response, error: unknown, fallback: string) {
+function fail(req: express.Request, res: express.Response, error: unknown, fallback: string) {
   if (error instanceof MailSearchError) {
-    return res.status(HTTP[error.code]).json({ success: false, code: error.code, error: error.message });
+    // The service's own words for people, with its code.
+    return failWith(res, HTTP[error.code], error.code, error.message);
   }
-  return res.status(500).json({ success: false, error: fallback });
+  logger.error(fallback, orgOf(req));
+  return serverError(res, fallback);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,9 +87,9 @@ function matchIdsOf(body: any): string[] {
 router.get('/status', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
   try {
     const organizationId = req.user!.organizationId;
-    return res.json({ success: true, data: await mailSearchService.status(organizationId) });
+    return ok(res, await mailSearchService.status(organizationId));
   } catch (error) {
-    return fail(res, error, 'Could not check Mail Search.');
+    return fail(req, res, error, 'Could not check Mail Search.');
   }
 });
 
@@ -113,10 +132,12 @@ router.get('/status', requirePermission('mail_messages:read'), async (req: expre
  */
 router.get('/searches', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
   try {
+    const q = readListQuery(req, res, 25);
+    if (!q) return;
     const organizationId = req.user!.organizationId;
-    return res.json({ success: true, data: { searches: await mailSearchService.list(organizationId) } });
+    return listReply(res, await mailSearchService.list(organizationId, { limit: q.limit + 1, offset: q.offset }), q);
   } catch (error) {
-    return fail(res, error, 'Could not load recent searches.');
+    return fail(req, res, error, 'Could not load recent searches.');
   }
 });
 
@@ -125,9 +146,9 @@ router.post('/searches', requirePermission('mail_messages:read'), async (req: ex
     const organizationId = req.user!.organizationId;
     const { searchBy, value, dateFrom, dateTo } = req.body || {};
     const data = await mailSearchService.search(organizationId, actorOf(req), { searchBy, value, dateFrom, dateTo });
-    return res.json({ success: true, data });
+    return ok(res, data);
   } catch (error) {
-    return fail(res, error, 'The search could not be run.');
+    return fail(req, res, error, 'The search could not be run.');
   }
 });
 
@@ -152,11 +173,11 @@ router.post('/searches', requirePermission('mail_messages:read'), async (req: ex
  */
 router.get('/searches/:id', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
   try {
-    if (!UUID_RE.test(req.params.id)) return res.status(404).json({ success: false, error: 'That search was not found.' });
+    if (refuseBadId(res, req.params.id, 'search')) return;
     const organizationId = req.user!.organizationId;
-    return res.json({ success: true, data: await mailSearchService.get(organizationId, req.params.id) });
+    return ok(res, await mailSearchService.get(organizationId, req.params.id));
   } catch (error) {
-    return fail(res, error, 'Could not load the search.');
+    return fail(req, res, error, 'Could not load the search.');
   }
 });
 
@@ -204,23 +225,23 @@ router.get('/searches/:id', requirePermission('mail_messages:read'), async (req:
  */
 router.post('/searches/:id/trash', requirePermission('mail_messages:delete'), async (req: express.Request, res: express.Response) => {
   try {
-    if (!UUID_RE.test(req.params.id)) return res.status(404).json({ success: false, error: 'That search was not found.' });
+    if (refuseBadId(res, req.params.id, 'search')) return;
     const organizationId = req.user!.organizationId;
     const data = await mailSearchService.trash(organizationId, actorOf(req), req.params.id, matchIdsOf(req.body), req.body?.reason);
-    return res.json({ success: true, data });
+    return ok(res, data);
   } catch (error) {
-    return fail(res, error, 'The copies could not be moved to Trash.');
+    return fail(req, res, error, 'The copies could not be moved to Trash.');
   }
 });
 
 router.post('/searches/:id/restore', requirePermission('mail_messages:delete'), async (req: express.Request, res: express.Response) => {
   try {
-    if (!UUID_RE.test(req.params.id)) return res.status(404).json({ success: false, error: 'That search was not found.' });
+    if (refuseBadId(res, req.params.id, 'search')) return;
     const organizationId = req.user!.organizationId;
     const data = await mailSearchService.restore(organizationId, actorOf(req), req.params.id, matchIdsOf(req.body), req.body?.reason);
-    return res.json({ success: true, data });
+    return ok(res, data);
   } catch (error) {
-    return fail(res, error, 'The copies could not be moved back.');
+    return fail(req, res, error, 'The copies could not be moved back.');
   }
 });
 

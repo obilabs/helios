@@ -9,6 +9,20 @@ import { Router, Request, Response } from 'express';
 import { searchKnowledge, getKnowledgeById } from '../knowledge/search.js';
 import { loadKnowledgeBase } from '../knowledge/index.js';
 import { KnowledgeEntry } from '../knowledge/types.js';
+import { badRequest, notFound, ok, serverError } from '../lib/api-reply.js';
+import { logger } from '../utils/logger.js';
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts):
+ *
+ *   200 { data }            a page's articles, search results (at most 20), one article, quick tips
+ *   400 invalid_request     a search without `q`
+ *   404 not_found           no such article
+ *   500 internal_error      fixed text
+ */
+
+/** At most this many search results; the default is 5. */
+const MAX_SEARCH_RESULTS = 20;
 
 const router = Router();
 
@@ -149,20 +163,14 @@ router.get('/context/:page', async (req: Request, res: Response) => {
       keywords: entry.keywords
     }));
 
-    res.json({
-      success: true,
-      data: {
-        page: contextKey,
-        articles: helpContent,
-        totalFound: results.length
-      }
+    return ok(res, {
+      page: contextKey,
+      articles: helpContent,
+      totalFound: results.length
     });
-  } catch (error) {
-    console.error('Error fetching help content:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to fetch help content'
-    });
+  } catch {
+    logger.error('Error fetching help content');
+    return serverError(res, 'Failed to fetch help content');
   }
 });
 
@@ -175,16 +183,15 @@ router.get('/search', async (req: Request, res: Response) => {
     const { q, type, category, limit = '5' } = req.query;
 
     if (!q || typeof q !== 'string') {
-      return res.status(400).json({
-        success: false,
-        message: 'Query parameter "q" is required'
-      });
+      return badRequest(res, 'Query parameter "q" is required');
     }
 
+    // A whole number from 1 to MAX_SEARCH_RESULTS; anything else is the default.
+    const asked = parseInt(String(limit), 10);
     const searchResult = searchKnowledge(q, {
       type: type as any,
       category: category as string,
-      limit: parseInt(limit as string, 10)
+      limit: Number.isInteger(asked) && asked >= 1 ? Math.min(asked, MAX_SEARCH_RESULTS) : 5
     });
 
     const articles = searchResult.results.map(r => ({
@@ -198,20 +205,14 @@ router.get('/search', async (req: Request, res: Response) => {
       matchedOn: r.matchedOn
     }));
 
-    res.json({
-      success: true,
-      data: {
-        query: q,
-        articles,
-        totalFound: searchResult.totalFound
-      }
+    return ok(res, {
+      query: q,
+      articles,
+      totalFound: searchResult.totalFound
     });
-  } catch (error) {
-    console.error('Error searching help:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to search help content'
-    });
+  } catch {
+    logger.error('Error searching help');
+    return serverError(res, 'Failed to search help content');
   }
 });
 
@@ -225,15 +226,10 @@ router.get('/article/:id', async (req: Request, res: Response) => {
     const entry = getKnowledgeById(id);
 
     if (!entry) {
-      return res.status(404).json({
-        success: false,
-        message: 'Article not found'
-      });
+      return notFound(res, 'Article not found');
     }
 
-    res.json({
-      success: true,
-      data: {
+    return ok(res, {
         id: entry.id,
         title: entry.title,
         type: entry.type,
@@ -244,14 +240,10 @@ router.get('/article/:id', async (req: Request, res: Response) => {
         keywords: entry.keywords,
         examples: entry.examples,
         relatedIds: entry.relatedIds
-      }
     });
-  } catch (error) {
-    console.error('Error fetching article:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to fetch article'
-    });
+  } catch {
+    logger.error('Error fetching article');
+    return serverError(res, 'Failed to fetch article');
   }
 });
 
@@ -283,16 +275,10 @@ router.get('/quick-tips/:page', async (req: Request, res: Response) => {
         summary: e.summary
       }));
 
-    res.json({
-      success: true,
-      data: { tips }
-    });
-  } catch (error) {
-    console.error('Error fetching quick tips:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to fetch quick tips'
-    });
+    return ok(res, { tips });
+  } catch {
+    logger.error('Error fetching quick tips');
+    return serverError(res, 'Failed to fetch quick tips');
   }
 });
 
