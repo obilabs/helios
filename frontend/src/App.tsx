@@ -26,7 +26,7 @@ import { OrgUnits } from './pages/OrgUnits'
 import OrgChart from './pages/OrgChart'
 import { Workspaces } from './pages/Workspaces'
 import SecurityEvents from './pages/SecurityEvents'
-import { OAuthApps } from './pages/OAuthApps'
+import { ConnectedApps } from './pages/ConnectedApps'
 import { EmailSecurity } from './pages/EmailSecurity'
 import AuditLogs from './pages/AuditLogs'
 import Licenses from './pages/Licenses'
@@ -1221,7 +1221,7 @@ function AppContent() {
                       Offboard a user
                     </button>
                   )}
-                  {isEnabled('security.oauth_apps') && (
+                  {isEnabled('security.connected_apps') && (
                     <button className="quick-action-btn" onClick={() => setCurrentPage('oauth-apps')}>
                       <AppWindow size={16} />
                       Connected apps
@@ -1528,7 +1528,7 @@ function AppContent() {
           )}
 
           {currentPage === 'oauth-apps' && (
-            <OAuthApps organizationId={config?.organizationId || ''} />
+            <ConnectedApps organizationId={config?.organizationId || ''} />
           )}
 
           {currentPage === 'audit-logs' && (

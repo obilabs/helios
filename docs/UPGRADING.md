@@ -143,6 +143,33 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **OAuth apps are now "connected apps"** (the shared vocabulary's name). Before
+  1.0.0 the schema is a clean slate: the table is renamed, not copied, so a
+  database made before this change keeps the old names until it is rebuilt.
+  - Table `oauth_apps` is `connected_apps`; its column `user_count` is
+    `person_count`. Its index `idx_oauth_apps_user_count` is
+    `idx_connected_apps_person_count`, and `idx_oauth_apps_org`,
+    `idx_oauth_apps_risk`, the constraints `oauth_apps_pkey`,
+    `oauth_apps_org_client_unique`, `oauth_apps_organization_id_fkey`,
+    `oauth_apps_risk_level_check` and the trigger `update_oauth_apps_updated_at`
+    take the `connected_apps` prefix. The function
+    `update_oauth_app_user_count()` and its trigger on `user_oauth_tokens` are
+    `update_connected_app_person_count()` and
+    `trigger_update_connected_app_person_count`.
+  - The feature flag `security.oauth_apps` is `security.connected_apps`. A
+    stored override of the old key no longer applies (it is ignored, not an
+    error): the screen follows its default until the flag is set again.
+  - The screen's title, its menu entry and its empty state read "Connected
+    apps" (the dashboard quick action already did); so do the console's `list
+    tokens` output and help.
+  - No reply field, query parameter or path changes: `GET
+    /api/v1/organization/security/oauth-apps` still answers `clientId`,
+    `displayName`, `scopes`, `riskLevel`, `userCount`, `firstSeen`, `lastSeen`
+    and sorts by `sortBy=userCount`; the screen stays at
+    `/admin/security/oauth-apps`, and the sync is still recorded as
+    `organization.security.oauth_apps.sync.create`. The dashboard reply keeps
+    `security.oauthApps`.
+
 - **The last older reply bodies answer the core shapes**: the signature asset
   proxy (`/a/_health`, `/a/{token}`), the error every route falls back to, the
   setup check on `/api/v1`, and the rate limits. Statuses do not change. The

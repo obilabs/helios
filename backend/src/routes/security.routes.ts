@@ -370,8 +370,8 @@ router.get('/2fa-status/:email', requirePermission('security:read'), async (req:
  * @openapi
  * /organization/security/oauth-apps:
  *   get:
- *     summary: Get all OAuth apps connected to the organization
- *     description: Returns aggregated view of third-party apps with user counts
+ *     summary: Get the connected apps in the organization (third-party apps people granted access)
+ *     description: One row per third-party app, with the number of people who granted it access
  *     tags: [Security]
  *     security:
  *       - bearerAuth: []
@@ -411,7 +411,7 @@ router.get('/2fa-status/:email', requirePermission('security:read'), async (req:
  *           default: 0
  *     responses:
  *       200:
- *         description: OAuth apps list
+ *         description: Connected apps list
  *         content:
  *           application/json:
  *             schema:
@@ -473,7 +473,7 @@ router.get('/oauth-apps', requirePermission('security:read'), async (req: Reques
       offset: q.offset
     };
 
-    const data = await oauthTokenSyncService.getOAuthApps(organizationId, options);
+    const data = await oauthTokenSyncService.getConnectedApps(organizationId, options);
 
     return listReply(res, data.apps.map(app => ({
       clientId: app.clientId,
@@ -485,8 +485,8 @@ router.get('/oauth-apps', requirePermission('security:read'), async (req: Reques
       lastSeen: app.lastSeenAt
     })), q);
   } catch {
-    logger.error('Failed to get OAuth apps', orgOf(req));
-    return serverError(res, 'Failed to get OAuth apps');
+    logger.error('Failed to get connected apps', orgOf(req));
+    return serverError(res, 'Failed to get connected apps');
   }
 });
 
@@ -532,7 +532,7 @@ router.get('/oauth-apps/:clientId/users', requirePermission('security:read'), as
  * @openapi
  * /organization/security/oauth-apps/{clientId}:
  *   delete:
- *     summary: Revoke an OAuth app from all users
+ *     summary: Revoke a connected app from all users
  *     description: Bulk revokes the specified app from all users in the organization
  *     tags: [Security]
  *     security:
@@ -619,8 +619,8 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
       notRevoked: result.failedUsers ?? [],
     });
   } catch {
-    logger.error('Failed to bulk revoke OAuth app', orgOf(req));
-    return serverError(res, 'Failed to revoke OAuth app');
+    logger.error('Failed to bulk revoke connected app', orgOf(req));
+    return serverError(res, 'Failed to revoke connected app');
   }
 });
 

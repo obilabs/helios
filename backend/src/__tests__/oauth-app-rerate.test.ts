@@ -19,13 +19,13 @@ const MAIL = 'https://mail.google.com/';
 
 function appsQuery(rows: any[]) {
   query.mockImplementation(async (sql: any) =>
-    String(sql).includes('FROM oauth_apps a') ? { rows } : { rows: [] },
+    String(sql).includes('FROM connected_apps a') ? { rows } : { rows: [] },
   );
 }
 
 function updates() {
   return query.mock.calls
-    .filter(([sql]) => String(sql).includes('UPDATE oauth_apps SET risk_level'))
+    .filter(([sql]) => String(sql).includes('UPDATE connected_apps SET risk_level'))
     .map(([, params]) => params as any[]);
 }
 
@@ -81,7 +81,7 @@ describe('token sync', () => {
     } as never);
     query.mockResolvedValue({ rows: [] });
     await s.syncUserTokens('org-1', 'pat@corp.test');
-    const upsert = query.mock.calls.map(([sql]) => String(sql)).find((sql) => sql.includes('INSERT INTO oauth_apps'))!;
+    const upsert = query.mock.calls.map(([sql]) => String(sql)).find((sql) => sql.includes('INSERT INTO connected_apps'))!;
     const onConflict = upsert.slice(upsert.indexOf('ON CONFLICT'));
     expect(onConflict).not.toMatch(/risk_level\s*=/);
   });

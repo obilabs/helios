@@ -268,8 +268,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
         }
       }
 
-      // Get security stats (unified 2FA across all sources + OAuth apps).
-      // 2FA and OAuth-apps are collected independently so a failure in one
+      // Get security stats (unified 2FA across all sources + connected apps).
+      // 2FA and connected apps are collected independently so a failure in one
       // source (e.g. a missing table) doesn't blank BOTH cards. Failures are
       // logged at warn — a silently-swallowed error here previously showed as
       // an unexplained "N/A" on the dashboard.
@@ -290,7 +290,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
       let oauthAppsStats = null;
       if (isGoogleConfigured) {
         try {
-          const oauthAppsData = await oauthTokenSyncService.getOAuthApps(organizationId, {
+          const oauthAppsData = await oauthTokenSyncService.getConnectedApps(organizationId, {
             sortBy: 'userCount',
             sortOrder: 'desc',
             limit: 5
@@ -306,7 +306,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
             };
           }
         } catch {
-          logger.warn('Failed to get OAuth apps stats for dashboard', { organizationId });
+          logger.warn('Failed to get connected apps stats for dashboard', { organizationId });
         }
       }
 

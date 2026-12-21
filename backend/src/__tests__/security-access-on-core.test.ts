@@ -41,7 +41,7 @@ const uuidColumn = (id: unknown) => { if (!isUuid(id)) throw new Error(UUID_TEXT
 // ---------------------------------------------------------------------------
 
 const oauth: Record<string, any> = {};
-for (const m of ['get2FAStatus', 'getUnified2FAStatus', 'getUserUnified2FAStatus', 'getUserSecurity', 'getOAuthApps', 'getAppUsers',
+for (const m of ['get2FAStatus', 'getUnified2FAStatus', 'getUserUnified2FAStatus', 'getUserSecurity', 'getConnectedApps', 'getAppUsers',
   'revokeAppFromAll', 'isGoogleConnected', 'syncAllTokens', 'getUserTokens', 'revokeToken', 'getUserPasskeys']) oauth[m] = fn();
 const appAccess: Record<string, any> = {};
 for (const m of ['loadEvents', 'loadPullState', 'loadDenyGroups', 'loadPolicyState', 'loadOrgUnitTree', 'pull']) appAccess[m] = fn();
@@ -173,7 +173,7 @@ beforeEach(() => {
   oauth.getUserUnified2FAStatus.mockResolvedValue(UNIFIED);
   oauth.getUserSecurity.mockResolvedValue({ twoFactor: { isEnrolled: true, isEnforced: false }, tokens: [TOKEN] });
   oauth.getUserPasskeys.mockResolvedValue({ count: 0, devices: [] });
-  oauth.getOAuthApps.mockResolvedValue({ apps: [APP, { ...APP, id: ID2, clientId: 'cid-2' }], total: 2, totalGrants: 4 });
+  oauth.getConnectedApps.mockResolvedValue({ apps: [APP, { ...APP, id: ID2, clientId: 'cid-2' }], total: 2, totalGrants: 4 });
   oauth.getAppUsers.mockResolvedValue([{ email: 'a@example.com', scopes: [], syncedAt: 's' }]);
   oauth.revokeAppFromAll.mockResolvedValue({ success: true, revokedCount: 2, failedCount: 0, failedUsers: [], errors: [], cleanupErrors: [] });
   oauth.isGoogleConnected.mockResolvedValue(true);
@@ -340,7 +340,7 @@ const OUTCOMES: Case[] = [
   withCase('person unified 2fa: throws', 500, 'internal_error', throws(oauth.getUserUnified2FAStatus), 'get', `${S}/unified-2fa/a@example.com`),
   withCase('person 2fa: none', 404, 'not_found', resolves(oauth.getUserSecurity, null), 'get', `${S}/2fa-status/a@example.com`),
   withCase('person 2fa: throws', 500, 'internal_error', throws(oauth.getUserSecurity), 'get', `${S}/2fa-status/a@example.com`),
-  withCase('apps: throws', 500, 'internal_error', throws(oauth.getOAuthApps), 'get', `${S}/oauth-apps`),
+  withCase('apps: throws', 500, 'internal_error', throws(oauth.getConnectedApps), 'get', `${S}/oauth-apps`),
   withCase('app users: throws', 500, 'internal_error', throws(oauth.getAppUsers), 'get', `${S}/oauth-apps/cid-1/users`),
   withCase('revoke app: not recorded', 500, 'audit_failed', throws(audit.logRequired), 'delete', `${S}/oauth-apps/cid-1`),
   withCase('revoke app: partial (still 200)', 200, '', resolves(oauth.revokeAppFromAll, { success: false, revokedCount: 1, failedCount: 1,
@@ -530,9 +530,9 @@ describe('security, security events, modules, MCP, Mail Search and help routes: 
   it('security: the connected apps, an app\'s users and a person\'s tokens are lists paged in the query', async () => {
     const apps = await send('get', `${S}/oauth-apps?limit=1&sortBy=name&sortOrder=asc&riskLevel=high`, 'admin');
     expect(apps.body).toEqual({ data: [expect.objectContaining({ clientId: 'cid-1', firstSeen: 'f', lastSeen: 'l' })], next_cursor: expect.any(String) });
-    expect(oauth.getOAuthApps).toHaveBeenCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 0, sortBy: 'name', riskLevel: 'high' }));
+    expect(oauth.getConnectedApps).toHaveBeenCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 0, sortBy: 'name', riskLevel: 'high' }));
     await send('get', `${S}/oauth-apps?limit=1&cursor=${apps.body.next_cursor}`, 'admin');
-    expect(oauth.getOAuthApps).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 1 }));
+    expect(oauth.getConnectedApps).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 1 }));
 
     expect((await send('get', `${S}/oauth-apps/cid-1/users`, 'admin')).body)
       .toEqual({ data: [{ email: 'a@example.com', scopes: [], syncedAt: 's' }], next_cursor: null });

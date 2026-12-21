@@ -13,7 +13,7 @@ interface OAuthToken {
   userKey: string;
 }
 
-interface OAuthApp {
+interface ConnectedApp {
   id: string;
   clientId: string;
   displayName: string | null;
@@ -22,6 +22,18 @@ interface OAuthApp {
   userCount: number;
   firstSeenAt: Date;
   lastSeenAt: Date;
+}
+
+/** A `connected_apps` row as getConnectedApps() selects it. */
+interface ConnectedAppRow {
+  id: string;
+  client_id: string;
+  display_name: string | null;
+  scopes: string[] | null;
+  risk_level: AppAccessLevel;
+  person_count: number;
+  first_seen_at: Date;
+  last_seen_at: Date;
 }
 
 interface UserToken {
@@ -122,18 +134,18 @@ export class OAuthTokenSyncService {
           // by rerateApps() at the end of the sync.
           const riskLevel = computeAccessLevel(scopes);
 
-          // Upsert into oauth_apps (aggregate table)
+          // Upsert into connected_apps (one row per app)
           await db.query(`
-            INSERT INTO oauth_apps (
+            INSERT INTO connected_apps (
               organization_id, client_id, display_name, scopes, risk_level,
-              user_count, first_seen_at, last_seen_at, created_at, updated_at
+              person_count, first_seen_at, last_seen_at, created_at, updated_at
             ) VALUES ($1, $2, $3, $4, $5, 1, NOW(), NOW(), NOW(), NOW())
             ON CONFLICT (organization_id, client_id) DO UPDATE SET
-              display_name = COALESCE(EXCLUDED.display_name, oauth_apps.display_name),
+              display_name = COALESCE(EXCLUDED.display_name, connected_apps.display_name),
               scopes = CASE
-                WHEN array_length(EXCLUDED.scopes, 1) > array_length(oauth_apps.scopes, 1)
+                WHEN array_length(EXCLUDED.scopes, 1) > array_length(connected_apps.scopes, 1)
                 THEN EXCLUDED.scopes
-                ELSE oauth_apps.scopes
+                ELSE connected_apps.scopes
               END,
               last_seen_at = NOW(),
               updated_at = NOW()
@@ -271,12 +283,12 @@ export class OAuthTokenSyncService {
         await this.rerateApps(organizationId);
       } catch (error: any) {
         errors++;
-        logger.error('Failed to rate OAuth apps', { organizationId, error: error.message });
+        logger.error('Failed to rate connected apps', { organizationId, error: error.message });
       }
 
       // Get unique apps count
       const appsResult = await db.query(`
-        SELECT COUNT(*) as count FROM oauth_apps WHERE organization_id = $1
+        SELECT COUNT(*) as count FROM connected_apps WHERE organization_id = $1
       `, [organizationId]);
       appsFound = parseInt(appsResult.rows[0].count, 10);
 
@@ -326,7 +338,7 @@ export class OAuthTokenSyncService {
                 FROM user_oauth_tokens t, unnest(t.scopes) AS s
                WHERE t.organization_id = a.organization_id
                  AND t.client_id = a.client_id) AS granted_scopes
-        FROM oauth_apps a
+        FROM connected_apps a
        WHERE a.organization_id = $1
     `, [organizationId]);
 
@@ -339,7 +351,7 @@ export class OAuthTokenSyncService {
       const sameList = [...stored].sort().join('\n') === [...scopes].sort().join('\n');
       if (level !== row.risk_level || !sameList) {
         await db.query(`
-          UPDATE oauth_apps SET risk_level = $3, scopes = $4, updated_at = NOW()
+          UPDATE connected_apps SET risk_level = $3, scopes = $4, updated_at = NOW()
           WHERE organization_id = $1 AND client_id = $2
         `, [organizationId, row.client_id, level, scopes]);
         changed++;
@@ -352,9 +364,9 @@ export class OAuthTokenSyncService {
   }
 
   /**
-   * Get aggregated OAuth apps for the organization
+   * Get the connected apps for the organization
    */
-  async getOAuthApps(
+  async getConnectedApps(
     organizationId: string,
     options?: {
       search?: string;
@@ -364,7 +376,7 @@ export class OAuthTokenSyncService {
       limit?: number;
       offset?: number;
     }
-  ): Promise<{ apps: OAuthApp[]; total: number; totalGrants: number }> {
+  ): Promise<{ apps: ConnectedApp[]; total: number; totalGrants: number }> {
     const {
       search,
       riskLevel,
@@ -392,10 +404,10 @@ export class OAuthTokenSyncService {
 
     // Map sortBy to column names
     const sortColumn = {
-      userCount: 'user_count',
+      userCount: 'person_count',
       lastSeen: 'last_seen_at',
       name: 'display_name'
-    }[sortBy] || 'user_count';
+    }[sortBy] || 'person_count';
 
     const order = sortOrder === 'asc' ? 'ASC' : 'DESC';
 
@@ -403,8 +415,8 @@ export class OAuthTokenSyncService {
     const appsResult = await db.query(`
       SELECT
         id, client_id, display_name, scopes, risk_level,
-        user_count, first_seen_at, last_seen_at
-      FROM oauth_apps
+        person_count, first_seen_at, last_seen_at
+      FROM connected_apps
       ${whereClause}
       ORDER BY ${sortColumn} ${order} NULLS LAST, id
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
@@ -412,23 +424,23 @@ export class OAuthTokenSyncService {
 
     // Get total count
     const countResult = await db.query(`
-      SELECT COUNT(*) as total FROM oauth_apps ${whereClause}
+      SELECT COUNT(*) as total FROM connected_apps ${whereClause}
     `, params);
 
-    // Get total grants (sum of user_count across all apps)
+    // Get total grants (sum of person_count across all apps)
     const grantsResult = await db.query(`
-      SELECT COALESCE(SUM(user_count), 0) as total_grants
-      FROM oauth_apps
+      SELECT COALESCE(SUM(person_count), 0) as total_grants
+      FROM connected_apps
       WHERE organization_id = $1
     `, [organizationId]);
 
-    const apps: OAuthApp[] = appsResult.rows.map((row: any) => ({
+    const apps: ConnectedApp[] = appsResult.rows.map((row: ConnectedAppRow) => ({
       id: row.id,
       clientId: row.client_id,
       displayName: row.display_name,
       scopes: row.scopes || [],
       riskLevel: row.risk_level,
-      userCount: row.user_count,
+      userCount: row.person_count,
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at
     }));
@@ -537,10 +549,10 @@ export class OAuthTokenSyncService {
         WHERE organization_id = $1 AND user_email = $2 AND client_id = $3
       `, [organizationId, userEmail.toLowerCase(), clientId]);
 
-      // Update app user count (trigger should handle this, but just in case)
+      // Update the app's person count (the trigger does this too)
       await db.query(`
-        UPDATE oauth_apps
-        SET user_count = (
+        UPDATE connected_apps
+        SET person_count = (
           SELECT COUNT(DISTINCT user_email)
           FROM user_oauth_tokens
           WHERE organization_id = $1 AND client_id = $2
@@ -602,7 +614,7 @@ export class OAuthTokenSyncService {
       if (failedCount === 0) {
         try {
           await db.query(`
-            DELETE FROM oauth_apps
+            DELETE FROM connected_apps
             WHERE organization_id = $1 AND client_id = $2
           `, [organizationId, clientId]);
         } catch (error: any) {
