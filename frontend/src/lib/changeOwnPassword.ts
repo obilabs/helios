@@ -36,7 +36,7 @@ export async function changeOwnPassword(
     });
     const body = await response.json().catch(() => ({}));
     // `{ data: { signedOut: true } }` on success; `{ error: { code, message } }`
-    // when refused (the attempt limit's 429 still has the older body; both read).
+    // when refused, the attempt limit's 429 included.
     if (response.ok && body?.data?.signedOut) {
       signInAgain();
       return { ok: true };

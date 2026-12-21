@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { onMtpPath } from '../lib/mtp-surface.js';
 import { setAuditActor, hasSessionCookie, BOTH_CREDENTIALS } from '../lib/audit-actor.js';
 import { logger } from '../utils/logger.js';
 import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions, grantedKeyPermissions, ipAllowed, API_KEY_ROWS } from '../utils/apiKey.js';
@@ -37,9 +38,7 @@ declare global {
  * refusal bodies and the pairing-key branch both use it.
  */
 export function onMtpSurface(req: Pick<Request, 'path'>): boolean {
-  const full = (req.path ?? '').toLowerCase();
-  const path = full.startsWith('/v1/') ? full.slice(3) : full;
-  return path === '/mtp' || path.startsWith('/mtp/');
+  return onMtpPath(req.path);
 }
 
 /**

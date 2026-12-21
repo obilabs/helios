@@ -15,6 +15,7 @@
  */
 import http from 'http';
 import { Socket } from 'net';
+import { errorBody } from './api-reply.js';
 import type { Request } from 'express';
 
 /** Only what identifies the caller, and what Express needs to read the request the same way. */
@@ -139,7 +140,7 @@ export function callApiAsCaller(
       app.handle!(req, res, (err?: unknown) => {
         if (err) return finish(err instanceof Error ? err : new InProcessRequestError(String(err)));
         res.statusCode = 404;
-        res.end(JSON.stringify({ success: false, error: 'Not found' }));
+        res.end(JSON.stringify(errorBody('not_found', 'Not found.')));
       });
     } catch (error) {
       finish(error instanceof Error ? error : new InProcessRequestError(String(error)));

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
+import { fail, ok, serverError } from '../lib/api-reply.js';
 import { logger } from '../utils/logger.js';
 import { mediaAssetCacheService } from '../services/media-asset-cache.service.js';
 import { mediaAssetStorageService } from '../services/media-asset-storage.service.js';
@@ -37,25 +38,24 @@ router.use((_req: Request, res: Response, next) => {
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 service:
- *                   type: string
- *                   example: asset-proxy
- *                 cache:
+ *                 data:
  *                   type: object
  *                   properties:
- *                     connected:
- *                       type: boolean
- *                     keyCount:
- *                       type: integer
+ *                     service:
+ *                       type: string
+ *                       example: asset-proxy
+ *                     cache:
+ *                       type: object
+ *                       properties:
+ *                         connected:
+ *                           type: boolean
+ *                         keyCount:
+ *                           type: integer
  */
 router.get('/_health', async (_req: Request, res: Response) => {
   const cacheStats = await mediaAssetCacheService.getStats();
 
-  res.json({
-    success: true,
+  ok(res, {
     service: 'asset-proxy',
     cache: {
       connected: cacheStats.connected,
@@ -90,11 +90,7 @@ function rateLimit(req: Request, res: Response, next: Function) {
   if (state.count >= RATE_LIMIT_MAX) {
     const retryAfter = Math.ceil((state.resetAt - now) / 1000);
     res.set('Retry-After', retryAfter.toString());
-    return res.status(429).json({
-      success: false,
-      error: 'Too many requests',
-      retryAfter,
-    });
+    return fail(res, 429, 'rate_limited', 'Too many requests. Try again shortly.', { retry_after: retryAfter });
   }
 
   state.count++;
@@ -196,40 +192,24 @@ async function updateAccessStats(assetId: string): Promise<void> {
  *               type: string
  *               enum: [HIT, MISS]
  *       403:
- *         description: Asset is not public
+ *         description: Asset is not public (`forbidden`)
  *         content:
  *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                   example: false
- *                 error:
- *                   type: string
- *                   example: Access denied
+ *             schema: { $ref: '#/components/schemas/Error' }
  *       404:
- *         description: Asset not found, outside the assets location, or not a served image type
+ *         description: Asset not found, outside the assets location, or not a served image type (`not_found`)
  *         content:
  *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                   example: false
- *                 error:
- *                   type: string
- *                   example: Asset not found
+ *             schema: { $ref: '#/components/schemas/Error' }
  *       429:
- *         description: Rate limit exceeded
+ *         description: Rate limit exceeded (`rate_limited`, `details.retry_after` in seconds)
  *         headers:
  *           Retry-After:
  *             description: Seconds until rate limit resets
  *             schema:
  *               type: integer
  *       503:
- *         description: Storage temporarily unavailable
+ *         description: Storage temporarily unavailable (`unavailable`)
  *
  * /a/{token}/{filename}:
  *   get:
@@ -264,7 +244,7 @@ async function updateAccessStats(assetId: string): Promise<void> {
  */
 /** Not found: an unknown token, a file outside the assets location, or not a served image. */
 function notFound(res: Response) {
-  return res.status(404).json({ success: false, error: 'Asset not found' });
+  return fail(res, 404, 'not_found', 'Asset not found.');
 }
 
 /** An image answer: the type read from the bytes, shown inline, never run. */
@@ -292,10 +272,7 @@ router.get(
       }
 
       if (!asset.isPublic) {
-        return res.status(403).json({
-          success: false,
-          error: 'Access denied',
-        });
+        return fail(res, 403, 'forbidden', 'This asset is not public.');
       }
 
       // A cache entry was written only after the location and type checks below.
@@ -318,10 +295,7 @@ router.get(
         return notFound(res);
       }
       if (file.status !== 'ok') {
-        return res.status(503).json({
-          success: false,
-          error: 'Storage temporarily unavailable',
-        });
+        return fail(res, 503, 'unavailable', 'Storage is temporarily unavailable.');
       }
 
       // The type is what the file is, never the stored column.
@@ -341,10 +315,7 @@ router.get(
       return sendImage(res, file.data, type, cacheTTL, 'MISS');
     } catch {
       logger.error('The asset proxy failed');
-      return res.status(500).json({
-        success: false,
-        error: 'Internal server error',
-      });
+      return serverError(res);
     }
   }
 );
