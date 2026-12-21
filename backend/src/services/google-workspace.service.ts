@@ -814,14 +814,14 @@ export class GoogleWorkspaceService {
 
       // Get user counts from database for each org unit
       const userCountsResult = await db.query(`
-        SELECT org_unit_path, COUNT(*) as user_count
+        SELECT org_unit_path, COUNT(*) as platform_account_count
         FROM gw_synced_users
         WHERE organization_id = $1
         GROUP BY org_unit_path
       `, [organizationId]);
 
       const userCounts = new Map(
-        userCountsResult.rows.map((row: any) => [row.org_unit_path, parseInt(row.user_count)])
+        userCountsResult.rows.map((row: { org_unit_path: string; platform_account_count: string }) => [row.org_unit_path, parseInt(row.platform_account_count)])
       );
 
       logger.info('Retrieved organizational units', {

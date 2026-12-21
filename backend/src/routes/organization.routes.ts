@@ -2510,7 +2510,7 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
       `SELECT COALESCE(c.last_sync_at, om.last_sync_at) AS last_sync_at,
               c.sync_status,
               c.sync_error,
-              (SELECT COUNT(*) FROM gw_synced_users g WHERE g.organization_id = $1) AS user_count
+              (SELECT COUNT(*) FROM gw_synced_users g WHERE g.organization_id = $1) AS platform_account_count
          FROM organization_modules om
          JOIN modules m ON m.id = om.module_id
          LEFT JOIN gw_credentials c ON c.organization_id = om.organization_id
@@ -2518,11 +2518,13 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
       [organizationId]
     );
 
-    let microsoft: { rows: any[] } = { rows: [] };
+    /** One sync-status row: `platform_account_count` counts the platform's synced accounts. */
+    type SyncRow = { last_sync_at: string | null; sync_status: string | null; sync_error: string | null; platform_account_count: string | number | null };
+    let microsoft: { rows: SyncRow[] } = { rows: [] };
     try {
       microsoft = await db.query(
         `SELECT last_sync_at, sync_status, sync_error,
-                (SELECT COUNT(*) FROM ms_synced_users u WHERE u.organization_id = $1) AS user_count
+                (SELECT COUNT(*) FROM ms_synced_users u WHERE u.organization_id = $1) AS platform_account_count
            FROM ms_credentials WHERE organization_id = $1 AND is_active = true`,
         [organizationId]
       );
@@ -2533,11 +2535,11 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
     // Both platforms now carry state and error. Without them a failing sync looked
     // exactly like an old one — proven on 2026-09-13, when a deleted workspace kept
     // reporting "synced 21m ago" while every attempt failed.
-    const shape = (row: any) =>
+    const shape = (row: SyncRow | undefined) =>
       row
         ? {
             lastSync: row.last_sync_at || null,
-            userCount: Number(row.user_count) || 0,
+            userCount: Number(row.platform_account_count) || 0,
             state: row.sync_status || null,
             error: row.sync_error || null,
           }

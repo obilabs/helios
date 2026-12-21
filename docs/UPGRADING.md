@@ -177,6 +177,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `locationId`, `costCenter` and `employeeType` in saved automation rules,
     the group rule field names above, and `departmentId` in
     `POST /api/v1/lifecycle/onboard` and scheduled onboarding settings.
+- **Counts use the shared names inside Helios; no reply, column or parameter
+  changes.** The count of Google Workspace or Microsoft 365 accounts Helios has
+  synced is named `platform_account_count` where it is read from the database
+  (was `user_count`) in `GET /api/v1/organization/sync-status`, the Google org
+  unit list and the AI assistant's sync-status tool. The directory lists in
+  Settings (departments, locations, cost centers) carry their `person_count`
+  under that name to the screen (was `user_count`). The replies keep their
+  `userCount` field, the MTP poll keeps `user_count`, `active_user_count` and
+  `suspended_user_count` (its contract is frozen), and nothing stored changes.
 - **A person's phones and photo have one name each: `mobile_phone`, `work_phone`
   and `photo_url`** (the shared vocabulary, and the names of the `people`
   columns, which do not change). Values and who may see or change them do not

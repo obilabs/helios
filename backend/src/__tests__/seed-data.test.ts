@@ -201,13 +201,13 @@ describe('Seed Data Verification', () => {
   describe('Department Assignments', () => {
     it('should have 7 departments with proper assignments', async () => {
       const departments = [
-        { name: 'Executive', user_count: '1' },
-        { name: 'Engineering', user_count: '8' },
-        { name: 'Product', user_count: '4' },
-        { name: 'Finance', user_count: '3' },
-        { name: 'Marketing', user_count: '4' },
-        { name: 'Operations', user_count: '3' },
-        { name: 'Human Resources', user_count: '2' },
+        { name: 'Executive', person_count: '1' },
+        { name: 'Engineering', person_count: '8' },
+        { name: 'Product', person_count: '4' },
+        { name: 'Finance', person_count: '3' },
+        { name: 'Marketing', person_count: '4' },
+        { name: 'Operations', person_count: '3' },
+        { name: 'Human Resources', person_count: '2' },
       ];
 
       mockQuery.mockResolvedValueOnce({
