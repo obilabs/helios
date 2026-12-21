@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { HelpCircle, X, ChevronRight, Loader2, BookOpen, Search, MessageSquare } from 'lucide-react';
-import { authFetch, apiPath } from '../../config/api';
+import { api, messageOf } from '../../config/api';
 import './HelpWidget.css';
 
 interface HelpArticle {
@@ -40,6 +40,9 @@ export function HelpWidget({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<HelpArticle[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  // A failed read of the page's articles or of a search: said, never "no articles".
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const widgetRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -67,17 +70,12 @@ export function HelpWidget({
     setIsLoading(true);
     try {
       const contextKey = subContext ? `${currentPage}-${subContext}` : currentPage;
-      const url = apiPath(`/help/context/${encodeURIComponent(contextKey)}`);
-      const response = await authFetch(url);
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data.articles) {
-          setArticles(data.data.articles);
-        }
-      }
+      const data = await api<{ articles: HelpArticle[] }>(`/api/v1/help/context/${encodeURIComponent(contextKey)}`);
+      setArticles(data?.articles || []);
+      setLoadError(null);
     } catch (error) {
-      console.error('Failed to fetch help content:', error);
+      setArticles([]);
+      setLoadError(messageOf(error, 'Help could not be loaded.'));
     } finally {
       setIsLoading(false);
     }
@@ -94,6 +92,7 @@ export function HelpWidget({
 
     if (!query.trim()) {
       setSearchResults([]);
+      setSearchError(null);
       return;
     }
 
@@ -101,17 +100,12 @@ export function HelpWidget({
     searchTimeoutRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const url = apiPath(`/help/search?q=${encodeURIComponent(query)}&limit=5`);
-        const response = await authFetch(url);
-
-        if (response.ok) {
-          const data = await response.json();
-          if (data.success && data.data.articles) {
-            setSearchResults(data.data.articles);
-          }
-        }
+        const data = await api<{ articles: HelpArticle[] }>(`/api/v1/help/search?q=${encodeURIComponent(query)}&limit=5`);
+        setSearchResults(data?.articles || []);
+        setSearchError(null);
       } catch (error) {
-        console.error('Failed to search help:', error);
+        setSearchResults([]);
+        setSearchError(messageOf(error, 'The search could not be run.'));
       } finally {
         setIsSearching(false);
       }
@@ -305,6 +299,11 @@ export function HelpWidget({
               <div className="help-loading">
                 <Loader2 size={20} className="spin" />
                 <span>Loading help...</span>
+              </div>
+            ) : (searchQuery ? searchError : loadError) ? (
+              // A failed read: say so, not "no articles"
+              <div className="help-empty" role="alert">
+                <p>{searchQuery ? searchError : loadError}</p>
               </div>
             ) : displayArticles.length > 0 ? (
               // Article list

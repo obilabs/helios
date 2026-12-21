@@ -132,7 +132,10 @@ function walkFrontend(dir: string, out: string[] = []): string[] {
  */
 function readRequestedPaths(): Array<{ path: string; file: string }> {
   const found: Array<{ path: string; file: string }> = [];
-  const call = /(?:authFetch|apiRequest|fetch)\(\s*(?:'|`)([^'`$]*\/api\/[^'`$]*)(?:'|`)/g;
+  // `api()`, `apiPage()` and `apiAll()` are the helpers screens move onto with
+  // the core reply shapes; they may carry a type argument (`api<Thing>(...)`).
+  const call =
+    /\b(?:authFetchJson|authFetch|apiRequest|apiPage|apiAll|api|fetch)(?:<[^()]*>)?\(\s*(?:'|`)([^'`$]*\/api\/[^'`$]*)(?:'|`)/g;
   const apiPathHelper = /apiPath\(\s*(?:'|`)([^'`$]+)(?:'|`)/g;
   for (const file of walkFrontend(FRONTEND_SRC)) {
     const src = readFileSync(file, 'utf8');

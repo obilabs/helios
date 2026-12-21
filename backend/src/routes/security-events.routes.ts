@@ -3,6 +3,21 @@ import { Router, Request, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { listReply, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { orgOf, refuseBadId } from '../lib/signature-replies.js';
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts):
+ *
+ *   200 { data, next_cursor }    the events, newest first
+ *   200 { data }                 an acknowledgement
+ *   400 invalid_request          `limit` outside 1 to 500, or a cursor this server did not issue
+ *   400 invalid_id               the event id in the path is not a UUID
+ *   500 internal_error           fixed text; never what the database said
+ *
+ * The count of events not yet acknowledged is no longer in the list reply:
+ * read `?acknowledged=false` and count the rows.
+ */
 
 const router = Router();
 
@@ -76,7 +91,9 @@ router.use(authenticateToken);
 router.get('/', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { severity, acknowledged, limit = 100, offset = 0 } = req.query;
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const { severity, acknowledged } = req.query;
 
     let query = `
       SELECT
@@ -110,25 +127,15 @@ router.get('/', requirePermission('security:read'), async (req: Request, res: Re
       query += ` AND acknowledged = false`;
     }
 
-    query += ` ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(limit, offset);
+    query += ` ORDER BY created_at DESC, id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    params.push(q.limit + 1, q.offset);
 
     const result = await db.query(query, params);
 
-    // Get unacknowledged count
-    const countResult = await db.query(
-      'SELECT COUNT(*) as count FROM security_events WHERE organization_id = $1 AND acknowledged = false',
-      [organizationId]
-    );
-
-    res.json({
-      success: true,
-      data: result.rows,
-      unacknowledgedCount: parseInt(countResult.rows[0].count)
-    });
-  } catch (error: any) {
-    logger.error('Failed to fetch security events', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to fetch security events' });
+    return listReply(res, result.rows, q);
+  } catch {
+    logger.error('Failed to fetch security events', orgOf(req));
+    return serverError(res, 'Failed to fetch security events');
   }
 });
 
@@ -175,7 +182,8 @@ router.get('/', requirePermission('security:read'), async (req: Request, res: Re
 router.patch('/:id/acknowledge', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { note } = req.body;
+    if (refuseBadId(res, id, 'security event')) return;
+    const { note } = req.body ?? {};
     const organizationId = req.user?.organizationId;
 
     await db.query(`
@@ -188,10 +196,10 @@ router.patch('/:id/acknowledge', requirePermission('security:write'), async (req
       WHERE id = $3 AND organization_id = $4
     `, [req.user?.userId, note, id, organizationId]);
 
-    res.json({ success: true, message: 'Security event acknowledged' });
-  } catch (error: any) {
-    logger.error('Failed to acknowledge security event', { error: error.message });
-    res.status(500).json({ success: false, error: 'Failed to acknowledge event' });
+    return ok(res, { id, acknowledged: true });
+  } catch {
+    logger.error('Failed to acknowledge security event', orgOf(req));
+    return serverError(res, 'Failed to acknowledge event');
   }
 });
 

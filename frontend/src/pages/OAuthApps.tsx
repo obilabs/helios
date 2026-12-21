@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Search, RefreshCw, Loader2, AppWindow, AlertTriangle, Users } from 'lucide-react';
-import { errorText } from '../lib/errorText';
-import { authFetch } from '../config/api';
+import { api, apiAll, messageOf } from '../config/api';
 import { useToast } from '../contexts/ToastContext';
 import { DataTable, createColumnHelper } from '../components/ui/DataTable';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -45,14 +44,19 @@ const getRiskBadgeStyle = (level: string) => {
   }
 };
 
+const APPS = '/api/v1/organization/security/oauth-apps';
+
+/** One page of the connected apps, as many as the server gives at once. */
+const PAGE = 'limit=500';
+
 export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
+  // Every connected app; the search and the risk filter narrow what the table shows.
   const [apps, setApps] = useState<OAuthApp[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [riskFilter, setRiskFilter] = useState('all');
-  const [totalApps, setTotalApps] = useState(0);
-  const [totalGrants, setTotalGrants] = useState(0);
   const { showSuccess, showError } = useToast();
   const { isEnabled } = useFeatureFlags();
   const registerOn = isEnabled('security.app_register');
@@ -61,30 +65,20 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
   const [selectedApp, setSelectedApp] = useState<OAuthApp | null>(null);
   const [appUsers, setAppUsers] = useState<AppUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
   const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
   const [revoking, setRevoking] = useState(false);
 
   const fetchApps = async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (searchTerm) params.append('search', searchTerm);
-      if (riskFilter !== 'all') params.append('riskLevel', riskFilter);
-      params.append('sortBy', 'userCount');
-      params.append('sortOrder', 'desc');
-      params.append('limit', '100');
-
-      const response = await authFetch(`/api/v1/organization/security/oauth-apps?${params}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setApps(data.data.apps || []);
-          setTotalApps(data.data.summary?.totalApps || 0);
-          setTotalGrants(data.data.summary?.totalGrants || 0);
-        }
-      }
+      // Every app, most-used first, read to the end of the list.
+      setApps(await apiAll<OAuthApp>(`${APPS}?sortBy=userCount&sortOrder=desc&${PAGE}`));
+      setLoadError(null);
     } catch (error) {
-      console.error('Error fetching OAuth apps:', error);
+      // No list and no counts: never "no apps" or zeros for a read that failed.
+      setApps([]);
+      setLoadError(messageOf(error, 'The connected apps could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -92,24 +86,34 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
 
   useEffect(() => {
     fetchApps();
-  }, [searchTerm, riskFilter]);
+  }, []);
+
+  // What the table shows: the search and the risk filter, applied to every app.
+  const shownApps = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return apps.filter((a) =>
+      (riskFilter === 'all' || a.riskLevel === riskFilter) &&
+      (!term || (a.displayName || '').toLowerCase().includes(term)));
+  }, [apps, searchTerm, riskFilter]);
+
+  // The cards count every app the organization has, not only those shown.
+  const totalApps = apps.length;
+  const totalGrants = apps.reduce((sum, a) => sum + (a.userCount || 0), 0);
+  const highRisk = apps.filter((a) => a.riskLevel === 'high').length;
+  const count = (n: number) => (loadError ? '-' : n);
 
   const handleSync = async () => {
     setSyncing(true);
     try {
-      const response = await authFetch('/api/v1/organization/security/oauth-apps/sync', {
-        method: 'POST'
-      });
-      if (response.ok) {
-        const data = await response.json();
-        showSuccess(`Synced ${data.data.appsFound} apps from ${data.data.usersProcessed} users`);
-        fetchApps();
+      const result = await api<{ complete: boolean; appsFound: number; usersProcessed: number }>(`${APPS}/sync`, { method: 'POST' });
+      if (result.complete === false) {
+        showError(`The sync did not finish: ${result.appsFound} apps from ${result.usersProcessed} users were read before it stopped`);
       } else {
-        const data = await response.json().catch(() => ({}));
-        showError(errorText(data.error, 'Failed to sync OAuth tokens'));
+        showSuccess(`Synced ${result.appsFound} apps from ${result.usersProcessed} users`);
       }
+      fetchApps();
     } catch (error) {
-      showError('Failed to sync OAuth tokens');
+      showError(messageOf(error, 'Failed to sync OAuth tokens'));
     } finally {
       setSyncing(false);
     }
@@ -117,19 +121,13 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
 
   const handleViewUsers = async (app: OAuthApp) => {
     setSelectedApp(app);
+    setAppUsers([]);
+    setUsersError(null);
     setLoadingUsers(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/security/oauth-apps/${encodeURIComponent(app.clientId)}/users`
-      );
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setAppUsers(data.data.users || []);
-        }
-      }
+      setAppUsers(await apiAll<AppUser>(`${APPS}/${encodeURIComponent(app.clientId)}/users?${PAGE}`));
     } catch (error) {
-      console.error('Error fetching app users:', error);
+      setUsersError(messageOf(error, 'The people who use this app could not be loaded.'));
     } finally {
       setLoadingUsers(false);
     }
@@ -140,28 +138,23 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
 
     setRevoking(true);
     try {
-      const response = await authFetch(
-        `/api/v1/organization/security/oauth-apps/${encodeURIComponent(selectedApp.clientId)}`,
+      const { complete, revokedCount = 0, failedCount = 0 } = await api<{ complete: boolean; revokedCount: number; failedCount: number }>(
+        `${APPS}/${encodeURIComponent(selectedApp.clientId)}`,
         { method: 'DELETE' }
       );
-      if (response.ok) {
-        const data = await response.json();
-        const { revokedCount = 0, failedCount = 0 } = data.data || {};
-        const name = selectedApp.displayName || 'app';
-        if (failedCount > 0) {
-          showError(`Revoked ${name} from ${revokedCount} of ${revokedCount + failedCount} users; ${failedCount} could not be revoked`);
-        } else {
-          showSuccess(`Revoked ${name} from ${revokedCount} users`);
-        }
-        setShowRevokeConfirm(false);
-        setSelectedApp(null);
-        fetchApps();
+      const name = selectedApp.displayName || 'app';
+      if (failedCount > 0) {
+        showError(`Revoked ${name} from ${revokedCount} of ${revokedCount + failedCount} users; ${failedCount} could not be revoked`);
+      } else if (complete === false) {
+        showError(`The revoke did not finish: ${name} was revoked from ${revokedCount} users before it stopped`);
       } else {
-        const error = await response.json();
-        showError(error.error?.message || error.message || 'Failed to revoke app');
+        showSuccess(`Revoked ${name} from ${revokedCount} users`);
       }
+      setShowRevokeConfirm(false);
+      setSelectedApp(null);
+      fetchApps();
     } catch (error) {
-      showError('Failed to revoke app');
+      showError(messageOf(error, 'Failed to revoke app'));
     } finally {
       setRevoking(false);
     }
@@ -299,7 +292,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
           borderRadius: '8px',
           border: '1px solid #e5e7eb'
         }}>
-          <div style={{ fontSize: '24px', fontWeight: 600 }}>{totalApps}</div>
+          <div style={{ fontSize: '24px', fontWeight: 600 }}>{count(totalApps)}</div>
           <div style={{ color: '#6b7280', fontSize: '14px' }}>Connected Apps</div>
         </div>
         <div style={{
@@ -308,7 +301,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
           borderRadius: '8px',
           border: '1px solid #e5e7eb'
         }}>
-          <div style={{ fontSize: '24px', fontWeight: 600 }}>{totalGrants}</div>
+          <div style={{ fontSize: '24px', fontWeight: 600 }}>{count(totalGrants)}</div>
           <div style={{ color: '#6b7280', fontSize: '14px' }}>Total Grants</div>
         </div>
         <div style={{
@@ -318,7 +311,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
           border: '1px solid #e5e7eb'
         }}>
           <div style={{ fontSize: '24px', fontWeight: 600, color: '#dc2626' }}>
-            {apps.filter(a => a.riskLevel === 'high').length}
+            {count(highRisk)}
           </div>
           <div style={{ color: '#6b7280', fontSize: '14px' }}>High Risk Apps</div>
         </div>
@@ -355,6 +348,21 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
         <div style={{ display: 'flex', justifyContent: 'center', padding: '48px' }}>
           <Loader2 size={24} className="animate-spin" />
         </div>
+      ) : loadError ? (
+        <div role="alert" style={{
+          padding: '16px',
+          backgroundColor: '#fef2f2',
+          border: '1px solid #fecaca',
+          borderRadius: '8px',
+          color: '#991b1b',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px'
+        }}>
+          <AlertTriangle size={16} />
+          <span>{loadError}</span>
+          <button className="btn-secondary" onClick={fetchApps}>Retry</button>
+        </div>
       ) : apps.length === 0 ? (
         <div style={{
           textAlign: 'center',
@@ -368,10 +376,14 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
             Run a sync to discover third-party apps connected to your organization
           </p>
         </div>
+      ) : shownApps.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '48px', color: '#6b7280' }}>
+          No apps match the search or the risk level.
+        </div>
       ) : (
         <DataTable
           columns={columns}
-          data={apps}
+          data={shownApps}
           onRowClick={handleViewUsers}
         />
       )}
@@ -446,6 +458,10 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
             {loadingUsers ? (
               <div style={{ display: 'flex', justifyContent: 'center', padding: '24px' }}>
                 <Loader2 size={20} className="animate-spin" />
+              </div>
+            ) : usersError ? (
+              <div role="alert" style={{ padding: '12px', color: '#991b1b', backgroundColor: '#fef2f2', borderRadius: '8px' }}>
+                {usersError}
               </div>
             ) : (
               <div className="responsive-table" style={{ maxHeight: '400px', overflow: 'auto' }}>

@@ -171,6 +171,59 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     body: a reply without `data` is refused as `bad_reply`.
   - `/health` and `/api/t/health` are probes and keep their bodies.
 
+- **Security, security events, modules, MCP, Mail Search and help answer the core reply shapes**:
+  `/api/v1/organization/security/*`, `/api/v1/organization/security-events/*`,
+  `/api/v1/modules/*`, `/api/v1/mcp/*`, `/api/v1/email-security/*` and
+  `/api/v1/help/*`. Statuses and who is refused do not change, except that an
+  id that is not a UUID is now 400 `invalid_id` on
+  `PATCH /organization/security-events/{id}/acknowledge` and
+  `GET /modules/{id}` (both were 500) and on
+  `/email-security/searches/{id}` and its `/trash` and `/restore` (were 404),
+  and list paging (below).
+  - One item, a report or a write answers `{ "data": ... }`; `success`, the
+    top-level `message` and MCP's `meta` are gone. The 2FA reports, the app
+    register summary, help articles and search, and the MCP description stay
+    one object inside `data`. Revoking an app from everyone answers
+    `{ "data": { "complete", "revokedCount", "failedCount", "notRevoked" } }`,
+    where `notRevoked` lists the people who still hold it; the reasons stay in
+    the audit log. A token sync answers its counts with `complete`. The
+    module sync answers its counts in `data` with `success`; when it did not
+    finish, `error` is a fixed sentence and the module's sync status keeps the
+    reason. The connection test answers `{ "data": { "connected": true,
+    "details" } }`, or 400 `connection_failed` with Helios's explanation.
+  - A refusal is `{ "error": { "code", "message", "details"? } }`:
+    `validation_failed` (missing fields named in `details.fields`, never their
+    values), `invalid_id`, `not_found`, `not_configured` (Google Workspace not
+    connected, for the token sync and the module sync), `already_enabled`,
+    `already_disabled`, `connection_failed`, `audit_failed`, `revoke_failed`,
+    `tool_failed` (an MCP tool whose API call was refused: the API's message,
+    and its status in `details.status`), Mail Search's own codes as before, and
+    `internal_error`.
+  - `GET /organization/security/oauth-apps`, `/oauth-apps/{clientId}/users`,
+    `/users/{email}/oauth-tokens`, `/organization/security-events`,
+    `/modules`, `/modules/google-workspace/users`, `/email-security/searches`
+    and `/mcp/tools` answer `{ "data": [...], "next_cursor" }`
+    and take `limit` (1 to 500) and `cursor` instead of `offset`.
+    `/mcp/resources` answers in the same shape as one fixed page. The default
+    page is 100, 50 for connected apps, 25 for Mail Search and 500 for MCP
+    tools. Rows that sort the same keep one order between pages. A `limit`
+    outside 1 to 500, or a cursor this server did not issue, is now 400
+    (before, it was ignored). The totals that came with some lists
+    (`summary` and `pagination` on connected apps, `unacknowledgedCount` on
+    security events, `total` on synced users and MCP tools) are gone; read the
+    list to its end, or read `?acknowledged=false` for the unacknowledged
+    events. A person's tokens are the list itself (they were in
+    `data.tokens`).
+  - The help search `limit` is a whole number up to 20 (default 5).
+  - A server error answers fixed text. These routes no longer include what
+    the database or Google said, and no longer write those details to the
+    server log.
+  - The OAuth Apps, Security Events, Mail Search and app register screens, the
+    help panel and the person panel's security tab now say when a read failed
+    or was refused, instead of showing an empty list, zero counts or a
+    connected state. OAuth Apps counts every app, not only the first page.
+    The console's `get 2fa` reads the person's enrolment (it always said
+    "No").
 - **Labels, custom fields, the dashboard, training and the AI assistant answer
   the core reply shapes**: `/api/v1/organization/labels/*`,
   `/api/v1/organization/custom-fields/*`, `/api/v1/dashboard/*`,

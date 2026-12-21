@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { HelpCircle, BookOpen, Trash2, X, PanelLeftOpen, PanelRightOpen, ExternalLink, Minimize2, Copy, Download, Check } from 'lucide-react';
 import { ConsoleHelpPanel } from '../components/ConsoleHelpPanel';
-import { authFetch } from '../config/api';
+import { api, ApiError, apiAll, authFetch, messageOf } from '../config/api';
+import { errorText } from '../lib/errorText';
 import { runOffboarding } from '../lib/lifecycleApi';
 import {
   googleModuleStatus,
@@ -41,7 +42,6 @@ import {
   CSV_MAX_BYTES,
   type CsvData,
 } from '../lib/consoleCsv';
-import { errorText } from '../lib/errorText';
 
 interface ConsoleOutput {
   type: 'command' | 'success' | 'error' | 'info';
@@ -1140,15 +1140,17 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
   const handleSyncGoogleWorkspace = async (_args: string[]) => {
     addOutput('info', 'Starting Google Workspace sync...');
     try {
-      const result = await apiRequest('POST', '/api/v1/modules/google-workspace/sync');
+      // The sync answers its result as `data`; `success` inside it says whether it finished.
+      const result = await api<{ success: boolean; error?: string; usersCreated?: number; usersUpdated?: number; usersRemoved?: number }>(
+        '/api/v1/modules/google-workspace/sync', { method: 'POST' });
       if (result.success) {
         addOutput('success', 'Sync completed successfully');
-        addOutput('info', `  Users synced: ${result.data?.usersCreated || 0} created, ${result.data?.usersUpdated || 0} updated`);
+        addOutput('info', `  Users synced: ${result.usersCreated ?? 0} created, ${result.usersUpdated ?? 0} updated, ${result.usersRemoved ?? 0} removed`);
       } else {
-        addOutput('error', `Sync failed: ${errorText(result.error, 'Unknown error')}`);
+        addOutput('error', `Sync failed: ${errorText(result.error, 'the sync did not finish')}`);
       }
-    } catch (error: any) {
-      addOutput('error', `Sync failed: ${error.message}`);
+    } catch (error) {
+      addOutput('error', `Sync failed: ${messageOf(error, 'Unknown error')}`);
     }
   };
 
@@ -1206,24 +1208,16 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       addOutput('info', 'Fetching 2FA status for all users...');
 
-      const response = await authFetch('/api/v1/organization/security/2fa-status');
-      if (!response.ok) {
-        throw new Error('Failed to fetch 2FA status');
-      }
+      const report = await api<{ summary?: any; users?: any[] }>('/api/v1/organization/security/2fa-status');
 
-      const data = await response.json();
-      if (!data.success) {
-        throw new Error(errorText(data.error, 'Failed to fetch 2FA status'));
-      }
-
-      const rawSummary = data.data?.summary || {};
+      const rawSummary = report?.summary || {};
       const summary = {
         total_users: rawSummary.total ?? rawSummary.total_users ?? 0,
         enrolled_count: rawSummary.enrolled ?? rawSummary.enrolled_count ?? 0,
         not_enrolled_count: rawSummary.notEnrolled ?? rawSummary.not_enrolled_count ?? 0,
         enrollment_rate: rawSummary.percentage ?? rawSummary.enrollment_rate ?? 0,
       };
-      const users = (data.data?.users || []).map((u: any) => ({
+      const users = (report?.users || []).map((u: any) => ({
         primary_email: String(u.email ?? u.primary_email ?? ''),
         is_enrolled_in_2sv: Boolean(u.isEnrolled2Sv ?? u.is_enrolled_in_2sv),
         is_enforced_in_2sv: Boolean(u.isEnforced2Sv ?? u.is_enforced_in_2sv),
@@ -1298,17 +1292,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // List tokens for specific user
         addOutput('info', `Fetching OAuth tokens for ${userEmail}...`);
 
-        const response = await authFetch(`/api/v1/organization/security/users/${encodeURIComponent(userEmail)}/oauth-tokens`);
-        if (!response.ok) {
-          throw new Error('Failed to fetch user tokens');
-        }
+        const rows = await apiAll<any>(`/api/v1/organization/security/users/${encodeURIComponent(userEmail)}/oauth-tokens?limit=500`);
 
-        const data = await response.json();
-        if (!data.success) {
-          throw new Error(errorText(data.error, 'Failed to fetch user tokens'));
-        }
-
-        const tokens = (Array.isArray(data.data) ? data.data : data.data?.tokens || []).map((t: any) => ({
+        const tokens = rows.map((t: any) => ({
           client_id: t.clientId ?? t.client_id,
           display_text: t.displayName ?? t.display_text,
           risk_level: t.riskLevel ?? t.risk_level,
@@ -1338,17 +1324,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // List all OAuth apps across organization
         addOutput('info', 'Fetching OAuth apps across organization...');
 
-        const response = await authFetch('/api/v1/organization/security/oauth-apps');
-        if (!response.ok) {
-          throw new Error('Failed to fetch OAuth apps');
-        }
+        // Every app, read to the end of the list, so the total is the real one.
+        const rows = await apiAll<any>('/api/v1/organization/security/oauth-apps?limit=500');
 
-        const data = await response.json();
-        if (!data.success) {
-          throw new Error(errorText(data.error, 'Failed to fetch OAuth apps'));
-        }
-
-        const apps = (Array.isArray(data.data) ? data.data : data.data?.apps || []).map((a: any) => ({
+        const apps = rows.map((a: any) => ({
           client_id: String(a.clientId ?? a.client_id ?? ''),
           display_text: a.displayName ?? a.display_text,
           risk_level: a.riskLevel ?? a.risk_level,
@@ -1622,39 +1601,31 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       addOutput('info', `Fetching 2FA status for ${email}...`);
 
-      const response = await authFetch(`/api/v1/organization/security/2fa-status/${encodeURIComponent(email)}`);
-      if (!response.ok) {
-        if (response.status === 404) {
-          throw new Error(`User not found: ${email}`);
-        }
-        throw new Error('Failed to fetch 2FA status');
+      let status: { twoFactor?: { isEnrolled?: boolean | null; isEnforced?: boolean | null } };
+      try {
+        status = await api(`/api/v1/organization/security/2fa-status/${encodeURIComponent(email)}`);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) throw new Error(`User not found: ${email}`);
+        throw e;
       }
-
-      const data = await response.json();
-      if (!data.success) {
-        throw new Error(errorText(data.error, 'Failed to fetch 2FA status'));
-      }
-
-      const status = data.data;
+      // The reply is { email, twoFactor: { isEnrolled, isEnforced } }. An unknown value is said as unknown.
+      const enrolled = status?.twoFactor?.isEnrolled;
+      const enforced = status?.twoFactor?.isEnforced;
 
       addOutput('info', '');
       addOutput('info', `2FA Status for ${email}`);
       addOutput('info', '═'.repeat(50));
 
-      const enrolledStatus = status.is_enrolled_in_2sv ? 'Yes ✓' : 'No ✗';
-      const enrolledType = status.is_enrolled_in_2sv ? 'success' : 'error';
-      addOutput(enrolledType, `  Enrolled in 2FA:    ${enrolledStatus}`);
-
-      const enforcedStatus = status.is_enforced_in_2sv ? 'Yes' : 'No';
-      addOutput('info', `  2FA Enforced:       ${enforcedStatus}`);
-
-      if (status.last_login_time) {
-        addOutput('info', `  Last Login:         ${formatLastLogin(status.last_login_time)}`);
+      if (typeof enrolled !== 'boolean') {
+        addOutput('info', '  Enrolled in 2FA:    Unknown (not read from Google yet)');
+      } else {
+        addOutput(enrolled ? 'success' : 'error', `  Enrolled in 2FA:    ${enrolled ? 'Yes ✓' : 'No ✗'}`);
       }
+      addOutput('info', `  2FA Enforced:       ${typeof enforced === 'boolean' ? (enforced ? 'Yes' : 'No') : 'Unknown'}`);
 
       addOutput('info', '═'.repeat(50));
 
-      if (!status.is_enrolled_in_2sv) {
+      if (enrolled === false) {
         addOutput('info', '');
         addOutput('info', 'Recommendation: Enable 2FA for this user for better security');
       }
@@ -1677,20 +1648,13 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       addOutput('info', `Revoking token ${clientId} from ${email}...`);
 
-      const response = await authFetch(`/api/v1/organization/security/users/${encodeURIComponent(email)}/oauth-tokens/${encodeURIComponent(clientId)}`, {
-        method: 'DELETE'
-      });
-
-      if (!response.ok) {
-        if (response.status === 404) {
-          throw new Error(`Token not found for user: ${email}`);
-        }
-        throw new Error('Failed to revoke token');
-      }
-
-      const data = await response.json();
-      if (!data.success) {
-        throw new Error(errorText(data.error, 'Failed to revoke token'));
+      try {
+        await api(`/api/v1/organization/security/users/${encodeURIComponent(email)}/oauth-tokens/${encodeURIComponent(clientId)}`, {
+          method: 'DELETE'
+        });
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) throw new Error(`Token not found for user: ${email}`);
+        throw e;
       }
 
       addOutput('success', `✓ Successfully revoked token from ${email}`);
