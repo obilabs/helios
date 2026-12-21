@@ -14,7 +14,7 @@ import {
   BarChart3,
   RefreshCw
 } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { api, messageOf } from '../../config/api';
 import './AIUsage.css';
 
 interface UsageStats {
@@ -54,17 +54,10 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
   const fetchStats = async () => {
     try {
       setIsRefreshing(true);
-      const res = await authFetch(`/api/v1/ai/usage?days=${dateRange}`);
-
-      const data = await res.json();
-      if (data.success) {
-        setStats(data.data);
-        setError(null);
-      } else {
-        setError(data.message || 'Failed to load usage stats');
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect');
+      setStats(await api<UsageStats>(`/api/v1/ai/usage?days=${dateRange}`));
+      setError(null);
+    } catch (err) {
+      setError(messageOf(err, 'Failed to load usage stats'));
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);

@@ -3,7 +3,7 @@ import { Tag, RotateCcw, Save, Loader, AlertCircle, CheckCircle, Info } from 'lu
 import { useLabels } from '../../contexts/LabelsContext';
 import { ENTITIES, ENTITY_METADATA, DEFAULT_LABELS } from '../../config/entities';
 import type { EntityName } from '../../config/entities';
-import { authFetch } from '../../config/api';
+import { api, messageOf } from '../../config/api';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './EntityLabelSettings.css';
 
@@ -76,28 +76,14 @@ export function EntityLabelSettings({ isAdmin }: EntityLabelSettingsProps) {
     setErrorMessage('');
 
     try {
-      const response = await authFetch('/api/v1/organization/labels', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ labels: editedLabels }),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setSaveStatus('success');
-        await refreshLabels();
-        // Trigger storage event to notify other tabs
-        localStorage.setItem('helios_labels_updated', Date.now().toString());
-      } else {
-        setSaveStatus('error');
-        setErrorMessage(data.message || 'Failed to save labels');
-      }
-    } catch (error: any) {
+      await api('/api/v1/organization/labels', { method: 'PATCH', json: { labels: editedLabels } });
+      setSaveStatus('success');
+      await refreshLabels();
+      // Trigger storage event to notify other tabs
+      localStorage.setItem('helios_labels_updated', Date.now().toString());
+    } catch (error) {
       setSaveStatus('error');
-      setErrorMessage(error.message || 'Failed to save labels');
+      setErrorMessage(messageOf(error, 'Failed to save labels'));
     } finally {
       setIsSaving(false);
     }
@@ -115,23 +101,13 @@ export function EntityLabelSettings({ isAdmin }: EntityLabelSettingsProps) {
     setErrorMessage('');
 
     try {
-      const response = await authFetch('/api/v1/organization/labels/reset', {
-        method: 'POST'
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setSaveStatus('success');
-        await refreshLabels();
-        localStorage.setItem('helios_labels_updated', Date.now().toString());
-      } else {
-        setSaveStatus('error');
-        setErrorMessage(data.message || 'Failed to reset labels');
-      }
-    } catch (error: any) {
+      await api('/api/v1/organization/labels/reset', { method: 'POST' });
+      setSaveStatus('success');
+      await refreshLabels();
+      localStorage.setItem('helios_labels_updated', Date.now().toString());
+    } catch (error) {
       setSaveStatus('error');
-      setErrorMessage(error.message || 'Failed to reset labels');
+      setErrorMessage(messageOf(error, 'Failed to reset labels'));
     } finally {
       setIsResetting(false);
     }

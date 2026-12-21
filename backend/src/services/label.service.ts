@@ -59,10 +59,7 @@ export async function getLabels(organizationId: string): Promise<Labels> {
 
     return labels;
   } catch (error: any) {
-    logger.error('Failed to fetch labels', {
-      organizationId,
-      error: error.message,
-    });
+    logger.error('Failed to fetch labels', { organizationId });
     throw error;
   }
 }
@@ -95,11 +92,7 @@ export async function getLabel(
       plural: result.rows[0].label_plural,
     };
   } catch (error: any) {
-    logger.error('Failed to fetch label', {
-      organizationId,
-      canonicalName,
-      error: error.message,
-    });
+    logger.error('Failed to fetch label', { organizationId });
     throw error;
   }
 }
@@ -176,10 +169,7 @@ export async function updateLabels(
     // Return updated labels
     return await getLabels(organizationId);
   } catch (error: any) {
-    logger.error('Failed to update labels', {
-      organizationId,
-      error: error.message,
-    });
+    logger.error('Failed to update labels', { organizationId });
     throw error;
   }
 }
@@ -282,10 +272,7 @@ export async function resetLabelsToDefaults(
 
     return defaults;
   } catch (error: any) {
-    logger.error('Failed to reset labels', {
-      organizationId,
-      error: error.message,
-    });
+    logger.error('Failed to reset labels', { organizationId });
     throw error;
   }
 }
@@ -315,10 +302,7 @@ export async function getLabelsWithAvailability(organizationId: string): Promise
 
     return { labels, availability };
   } catch (error: any) {
-    logger.error('Failed to get labels with availability', {
-      organizationId,
-      error: error.message,
-    });
+    logger.error('Failed to get labels with availability', { organizationId });
     throw error;
   }
 }

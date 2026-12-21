@@ -2,6 +2,13 @@
  * Training Routes
  *
  * API endpoints for training content management and user progress tracking.
+ *
+ * Replies are core's shapes (lib/api-reply.ts): `{ data }`, the content,
+ * question and own-progress lists as `{ data, next_cursor }` (paged in the
+ * query, ties broken by id), and `{ error: { code, message, details? } }`.
+ * An id in the path that is not a UUID is 400 `invalid_id`, after the
+ * permission check. A failure is logged with fixed text and the organization
+ * id only, and a server error sends fixed text.
  */
 
 import { requirePermission } from '../middleware/require-permission.js';
@@ -9,8 +16,17 @@ import { Router, type Request, type Response } from 'express';
 import { sessionHolds } from '../utils/roles.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { trainingService, type ContentType } from '../services/training.service.js';
+import { logger } from '../utils/logger.js';
+import { created, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { refusePermission } from '../lib/refusals.js';
+import { orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
+
+const noOrganization = (res: Response, message = 'Organization ID required') =>
+  fail(res, 400, 'no_organization', message);
+const noUser = (res: Response) => fail(res, 400, 'no_user', 'User ID required');
+const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', `Invalid ${what} ID`);
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -24,28 +40,27 @@ router.use(authenticateToken);
 router.get('/content', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
-    const { content_type, category, is_active, is_mandatory, search, limit, offset } = req.query;
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
-    const result = await trainingService.listContent(organizationId, {
+    const { content_type, category, is_active, is_mandatory, search } = req.query;
+
+    const rows = await trainingService.listContent(organizationId, {
       content_type: content_type as ContentType,
       category: category as string,
       is_active: is_active === 'true' ? true : is_active === 'false' ? false : undefined,
       is_mandatory: is_mandatory === 'true' ? true : is_mandatory === 'false' ? false : undefined,
       search: search as string,
-      limit: limit ? parseInt(limit as string, 10) : 50,
-      offset: offset ? parseInt(offset as string, 10) : 0,
+      limit: q.limit + 1,
+      offset: q.offset,
     });
 
-    res.json({
-      success: true,
-      data: result,
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return listReply(res, rows, q);
+  } catch {
+    logger.error('Failed to list training content', orgOf(req));
+    return serverError(res, 'Failed to list training content');
   }
 });
 
@@ -56,14 +71,11 @@ router.get('/content', async (req: Request, res: Response) => {
 router.get('/content/:id', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    if (!isUuid(req.params.id)) return invalidId(res, 'content');
 
     const content = await trainingService.getContent(req.params.id, organizationId);
-    if (!content) {
-      return res.status(404).json({ success: false, error: 'Content not found' });
-    }
+    if (!content) return notFound(res, 'Content not found');
 
     // If it's a quiz, include questions
     let questions = undefined;
@@ -71,12 +83,10 @@ router.get('/content/:id', async (req: Request, res: Response) => {
       questions = await trainingService.getQuizQuestions(content.id);
     }
 
-    res.json({
-      success: true,
-      data: { ...content, questions },
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, { ...content, questions });
+  } catch {
+    logger.error('Failed to read training content', orgOf(req));
+    return serverError(res, 'Failed to read training content');
   }
 });
 
@@ -89,9 +99,7 @@ router.post('/content', requirePermission('admin:full'), async (req: Request, re
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const content = await trainingService.createContent({
       ...req.body,
@@ -99,12 +107,10 @@ router.post('/content', requirePermission('admin:full'), async (req: Request, re
       created_by: userId,
     });
 
-    res.status(201).json({
-      success: true,
-      data: content,
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return created(res, content);
+  } catch {
+    logger.error('Failed to create training content', orgOf(req));
+    return serverError(res, 'Failed to create training content');
   }
 });
 
@@ -115,21 +121,16 @@ router.post('/content', requirePermission('admin:full'), async (req: Request, re
 router.put('/content/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    if (!isUuid(req.params.id)) return invalidId(res, 'content');
 
     const content = await trainingService.updateContent(req.params.id, organizationId, req.body);
-    if (!content) {
-      return res.status(404).json({ success: false, error: 'Content not found' });
-    }
+    if (!content) return notFound(res, 'Content not found');
 
-    res.json({
-      success: true,
-      data: content,
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, content);
+  } catch {
+    logger.error('Failed to update training content', orgOf(req));
+    return serverError(res, 'Failed to update training content');
   }
 });
 
@@ -140,18 +141,16 @@ router.put('/content/:id', requirePermission('admin:full'), async (req: Request,
 router.delete('/content/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    if (!isUuid(req.params.id)) return invalidId(res, 'content');
 
     const deleted = await trainingService.deleteContent(req.params.id, organizationId);
-    if (!deleted) {
-      return res.status(404).json({ success: false, error: 'Content not found' });
-    }
+    if (!deleted) return notFound(res, 'Content not found');
 
-    res.json({ success: true });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, { deleted: true, id: req.params.id });
+  } catch {
+    logger.error('Failed to delete training content', orgOf(req));
+    return serverError(res, 'Failed to delete training content');
   }
 });
 
@@ -163,10 +162,12 @@ router.delete('/content/:id', requirePermission('admin:full'), async (req: Reque
  */
 router.post('/content/:id/questions', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    if (!isUuid(req.params.id)) return invalidId(res, 'content');
     const question = await trainingService.addQuizQuestion(req.params.id, req.body);
-    res.status(201).json({ success: true, data: question });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return created(res, question);
+  } catch {
+    logger.error('Failed to add a quiz question', orgOf(req));
+    return serverError(res, 'Failed to add the question');
   }
 });
 
@@ -176,10 +177,15 @@ router.post('/content/:id/questions', requirePermission('admin:full'), async (re
  */
 router.get('/content/:id/questions', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
-    const questions = await trainingService.getQuizQuestions(req.params.id);
-    res.json({ success: true, data: questions });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    if (!isUuid(req.params.id)) return invalidId(res, 'content');
+    const q = readListQuery(req, res);
+    if (!q) return;
+
+    const questions = await trainingService.getQuizQuestions(req.params.id, { limit: q.limit + 1, offset: q.offset });
+    return listReply(res, questions, q);
+  } catch {
+    logger.error('Failed to list quiz questions', orgOf(req));
+    return serverError(res, 'Failed to list the questions');
   }
 });
 
@@ -189,13 +195,13 @@ router.get('/content/:id/questions', requirePermission('admin:full'), async (req
  */
 router.put('/questions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    if (!isUuid(req.params.id)) return invalidId(res, 'question');
     const question = await trainingService.updateQuizQuestion(req.params.id, req.body);
-    if (!question) {
-      return res.status(404).json({ success: false, error: 'Question not found' });
-    }
-    res.json({ success: true, data: question });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    if (!question) return notFound(res, 'Question not found');
+    return ok(res, question);
+  } catch {
+    logger.error('Failed to update a quiz question', orgOf(req));
+    return serverError(res, 'Failed to update the question');
   }
 });
 
@@ -205,13 +211,13 @@ router.put('/questions/:id', requirePermission('admin:full'), async (req: Reques
  */
 router.delete('/questions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
+    if (!isUuid(req.params.id)) return invalidId(res, 'question');
     const deleted = await trainingService.deleteQuizQuestion(req.params.id);
-    if (!deleted) {
-      return res.status(404).json({ success: false, error: 'Question not found' });
-    }
-    res.json({ success: true });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    if (!deleted) return notFound(res, 'Question not found');
+    return ok(res, { deleted: true, id: req.params.id });
+  } catch {
+    logger.error('Failed to delete a quiz question', orgOf(req));
+    return serverError(res, 'Failed to delete the question');
   }
 });
 
@@ -226,25 +232,24 @@ router.get('/my-progress', async (req: Request, res: Response) => {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
-    if (!organizationId || !userId) {
-      return res.status(400).json({ success: false, error: 'User context required' });
-    }
+    if (!organizationId || !userId) return noOrganization(res, 'User context required');
+
+    const q = readListQuery(req, res);
+    if (!q) return;
 
     const { status, request_id } = req.query;
 
+    // The caller's own assignments, one page at a time. The counts are at
+    // GET /training/users/{own id}/summary.
     const progress = await trainingService.getUserAllProgress(organizationId, userId, {
       status: status as any,
       requestId: request_id as string,
-    });
+    }, { limit: q.limit + 1, offset: q.offset });
 
-    const summary = await trainingService.getUserSummary(organizationId, userId);
-
-    res.json({
-      success: true,
-      data: { progress, summary },
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return listReply(res, progress, q);
+  } catch {
+    logger.error('Failed to read training progress', orgOf(req));
+    return serverError(res, 'Failed to read your training');
   }
 });
 
@@ -257,9 +262,7 @@ router.post('/assign', requirePermission('admin:full'), async (req: Request, res
     const organizationId = req.user?.organizationId;
     const assignedBy = req.user?.userId;
 
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
     const { userId, contentId, dueDate, requestId } = req.body;
 
@@ -269,9 +272,10 @@ router.post('/assign', requirePermission('admin:full'), async (req: Request, res
       requestId,
     });
 
-    res.status(201).json({ success: true, data: progress });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return created(res, progress);
+  } catch {
+    logger.error('Failed to assign training', orgOf(req));
+    return serverError(res, 'Failed to assign the training');
   }
 });
 
@@ -282,18 +286,16 @@ router.post('/assign', requirePermission('admin:full'), async (req: Request, res
 router.post('/progress/:contentId/start', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) {
-      return res.status(400).json({ success: false, error: 'User ID required' });
-    }
+    if (!userId) return noUser(res);
+    if (!isUuid(req.params.contentId)) return invalidId(res, 'content');
 
     const progress = await trainingService.startProgress(userId, req.params.contentId);
-    if (!progress) {
-      return res.status(404).json({ success: false, error: 'Progress not found' });
-    }
+    if (!progress) return notFound(res, 'Progress not found');
 
-    res.json({ success: true, data: progress });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, progress);
+  } catch {
+    logger.error('Failed to start training', orgOf(req));
+    return serverError(res, 'Failed to start the training');
   }
 });
 
@@ -304,9 +306,8 @@ router.post('/progress/:contentId/start', async (req: Request, res: Response) =>
 router.post('/progress/:contentId/update', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) {
-      return res.status(400).json({ success: false, error: 'User ID required' });
-    }
+    if (!userId) return noUser(res);
+    if (!isUuid(req.params.contentId)) return invalidId(res, 'content');
 
     const { progressPercent, timeSpentSeconds } = req.body;
 
@@ -317,13 +318,12 @@ router.post('/progress/:contentId/update', async (req: Request, res: Response) =
       timeSpentSeconds
     );
 
-    if (!progress) {
-      return res.status(404).json({ success: false, error: 'Progress not found' });
-    }
+    if (!progress) return notFound(res, 'Progress not found');
 
-    res.json({ success: true, data: progress });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, progress);
+  } catch {
+    logger.error('Failed to update training progress', orgOf(req));
+    return serverError(res, 'Failed to update your progress');
   }
 });
 
@@ -334,18 +334,16 @@ router.post('/progress/:contentId/update', async (req: Request, res: Response) =
 router.post('/progress/:contentId/complete', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) {
-      return res.status(400).json({ success: false, error: 'User ID required' });
-    }
+    if (!userId) return noUser(res);
+    if (!isUuid(req.params.contentId)) return invalidId(res, 'content');
 
     const progress = await trainingService.completeProgress(userId, req.params.contentId);
-    if (!progress) {
-      return res.status(404).json({ success: false, error: 'Progress not found' });
-    }
+    if (!progress) return notFound(res, 'Progress not found');
 
-    res.json({ success: true, data: progress });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, progress);
+  } catch {
+    logger.error('Failed to complete training', orgOf(req));
+    return serverError(res, 'Failed to complete the training');
   }
 });
 
@@ -356,9 +354,8 @@ router.post('/progress/:contentId/complete', async (req: Request, res: Response)
 router.post('/progress/:contentId/acknowledge', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) {
-      return res.status(400).json({ success: false, error: 'User ID required' });
-    }
+    if (!userId) return noUser(res);
+    if (!isUuid(req.params.contentId)) return invalidId(res, 'content');
 
     const { signatureData } = req.body;
     const ipAddress = req.ip || req.socket.remoteAddress;
@@ -372,13 +369,12 @@ router.post('/progress/:contentId/acknowledge', async (req: Request, res: Respon
       userAgent
     );
 
-    if (!progress) {
-      return res.status(404).json({ success: false, error: 'Progress not found' });
-    }
+    if (!progress) return notFound(res, 'Progress not found');
 
-    res.json({ success: true, data: progress });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, progress);
+  } catch {
+    logger.error('Failed to record a training acknowledgement', orgOf(req));
+    return serverError(res, 'Failed to record your acknowledgement');
   }
 });
 
@@ -389,19 +385,16 @@ router.post('/progress/:contentId/acknowledge', async (req: Request, res: Respon
 router.post('/progress/:contentId/submit-quiz', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
-    if (!userId) {
-      return res.status(400).json({ success: false, error: 'User ID required' });
-    }
+    if (!userId) return noUser(res);
+    if (!isUuid(req.params.contentId)) return invalidId(res, 'content');
 
     const { answers } = req.body;
     const result = await trainingService.submitQuiz(userId, req.params.contentId, answers);
 
-    res.json({
-      success: true,
-      data: result,
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, result);
+  } catch {
+    logger.error('Failed to submit a quiz', orgOf(req));
+    return serverError(res, 'Failed to submit the quiz');
   }
 });
 
@@ -414,14 +407,14 @@ router.post('/progress/:contentId/submit-quiz', async (req: Request, res: Respon
 router.get('/content/:id/stats', requirePermission('training:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
+    if (!isUuid(req.params.id)) return invalidId(res, 'content');
 
     const stats = await trainingService.getContentStats(req.params.id, organizationId);
-    res.json({ success: true, data: stats });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, stats);
+  } catch {
+    logger.error('Failed to read training statistics', orgOf(req));
+    return serverError(res, 'Failed to read the statistics');
   }
 });
 
@@ -435,20 +428,19 @@ router.get('/users/:userId/summary', async (req: Request, res: Response) => {
     const currentUserId = req.user?.userId;
     const targetUserId = req.params.userId;
 
-    if (!organizationId) {
-      return res.status(400).json({ success: false, error: 'Organization ID required' });
-    }
+    if (!organizationId) return noOrganization(res);
 
-    // Users can only see their own summary, admins can see anyone's
     // Your own summary, or anyone's with training:read.
     if (targetUserId !== currentUserId && !sessionHolds(req.user, 'training:read')) {
-      return res.status(403).json({ success: false, error: 'Access denied' });
+      return refusePermission(res, 'training:read', 'Access denied');
     }
+    if (!isUuid(targetUserId)) return invalidId(res, 'user');
 
     const summary = await trainingService.getUserSummary(organizationId, targetUserId);
-    res.json({ success: true, data: summary });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    return ok(res, summary);
+  } catch {
+    logger.error('Failed to read a training summary', orgOf(req));
+    return serverError(res, 'Failed to read the summary');
   }
 });
 
