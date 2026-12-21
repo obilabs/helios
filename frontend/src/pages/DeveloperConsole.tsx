@@ -1321,46 +1321,46 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         addOutput('info', 'To revoke: revoke token <email> <clientId>');
       } else {
-        // List all OAuth apps across organization
-        addOutput('info', 'Fetching OAuth apps across organization...');
+        // List all connected apps across the organization
+        addOutput('info', 'Fetching connected apps across organization...');
 
         // Every app, read to the end of the list, so the total is the real one.
-        const rows = await apiAll<any>('/api/v1/organization/security/oauth-apps?limit=500');
-
-        const apps = rows.map((a: any) => ({
-          client_id: String(a.clientId ?? a.client_id ?? ''),
-          display_text: a.displayName ?? a.display_text,
-          risk_level: a.riskLevel ?? a.risk_level,
-          user_count: a.userCount ?? a.user_count ?? 0,
-        }));
+        // The reply fields of GET /organization/security/oauth-apps (security.routes.ts).
+        type ConnectedAppRow = {
+          clientId: string;
+          displayName: string | null;
+          riskLevel: 'low' | 'medium' | 'high' | 'unknown';
+          userCount: number;
+        };
+        const apps = await apiAll<ConnectedAppRow>('/api/v1/organization/security/oauth-apps?limit=500');
 
         // Parse filter args
         const highRiskOnly = args.includes('--high-risk');
 
         let filteredApps = apps;
         if (highRiskOnly) {
-          filteredApps = apps.filter((a: { risk_level: string }) => a.risk_level === 'high');
+          filteredApps = apps.filter((a) => a.riskLevel === 'high');
         }
 
         addOutput('info', '');
-        addOutput('info', 'OAuth Apps in Organization');
+        addOutput('info', 'Connected apps in organization');
         addOutput('info', '═'.repeat(70));
         addOutput('info', `  Total Apps: ${apps.length}`);
         addOutput('info', '─'.repeat(70));
         addOutput('info', '');
 
         if (filteredApps.length === 0) {
-          addOutput('info', '  No OAuth apps found');
+          addOutput('info', '  No connected apps found');
         } else {
-          // Sort by user count descending
-          filteredApps.sort((a: { user_count: number }, b: { user_count: number }) => b.user_count - a.user_count);
+          // Most people first
+          filteredApps.sort((a, b) => b.userCount - a.userCount);
 
           for (const app of filteredApps.slice(0, 30)) { // Limit to 30
-            const riskColor = app.risk_level === 'high' ? 'error' :
-                              app.risk_level === 'low' ? 'success' : 'info';
-            const appName = (app.display_text || app.client_id).substring(0, 40);
-            addOutput('info', `  ${appName.padEnd(42)} ${String(app.user_count).padStart(3)} users`);
-            addOutput(riskColor, `    Risk: ${app.risk_level?.toUpperCase() || 'UNKNOWN'}`);
+            const riskColor = app.riskLevel === 'high' ? 'error' :
+                              app.riskLevel === 'low' ? 'success' : 'info';
+            const appName = (app.displayName || app.clientId).substring(0, 40);
+            addOutput('info', `  ${appName.padEnd(42)} ${String(app.userCount ?? 0).padStart(3)} users`);
+            addOutput(riskColor, `    Risk: ${app.riskLevel?.toUpperCase() || 'UNKNOWN'}`);
           }
           if (filteredApps.length > 30) {
             addOutput('info', `  ... and ${filteredApps.length - 30} more apps`);
@@ -1431,6 +1431,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       const params = parseArgs(args);
       const provider = params.provider || 'all'; // google, microsoft, all
+      const SOURCE: Record<string, string> = { google: 'google_workspace', microsoft: 'microsoft_365' };
 
       addOutput('info', 'Fetching licenses...');
 
@@ -1439,30 +1440,32 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       let licenses = overview.licenses || [];
 
       if (provider !== 'all') {
-        licenses = licenses.filter((l: any) => l.provider === provider);
+        licenses = licenses.filter((l) => l.source === (SOURCE[provider] ?? provider));
       }
 
       addOutput('info', '');
       addOutput('info', 'Organization Licenses');
       addOutput('info', '═'.repeat(90));
-      addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}TOTAL${' '.repeat(5)}USED${' '.repeat(6)}AVAILABLE`);
+      addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}SEATS${' '.repeat(3)}ASSIGNED${' '.repeat(2)}AVAILABLE`);
       addOutput('info', '─'.repeat(90));
 
       if (licenses.length === 0) {
         addOutput('info', '  No licenses found');
       } else {
         for (const lic of licenses) {
-          const provider = lic.provider.padEnd(12);
-          const name = (lic.displayName || lic.skuId).substring(0, 38).padEnd(40);
-          const total = lic.totalUnits === -1 ? 'N/A'.padStart(8) : String(lic.totalUnits).padStart(8);
-          const used = lic.consumedUnits === -1 ? 'N/A'.padStart(8) : String(lic.consumedUnits).padStart(8);
-          const available = lic.availableUnits === -1 ? 'N/A'.padStart(10) : String(lic.availableUnits).padStart(10);
+          // A number the vendor does not report is N/A, never 0.
+          const count = (n: number | null, width: number) => (n === null ? 'N/A' : String(n)).padStart(width);
+          const provider = (lic.source === 'google_workspace' ? 'google' : 'microsoft').padEnd(12);
+          const name = (lic.name || lic.external_id).substring(0, 38).padEnd(40);
+          const total = count(lic.seat_count, 8);
+          const used = count(lic.seats_assigned, 8);
+          const available = count(lic.seats_available, 10);
           addOutput('info', `${provider}${name}${total}${used}${available}`);
         }
       }
 
       addOutput('info', '');
-      addOutput('info', `Summary: ${overview.summary.googleLicenses} Google, ${overview.summary.microsoftLicenses} Microsoft`);
+      addOutput('info', `Summary: ${overview.summary.google_workspace} Google, ${overview.summary.microsoft_365} Microsoft`);
       addOutput('info', 'Filter: --provider=google|microsoft');
       addOutput('info', 'Note: Google license counts require Enterprise API access');
     } catch (err) {

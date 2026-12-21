@@ -1038,7 +1038,8 @@ class UserOnboardingService {
     // Optional license — set usageLocation first (Graph requires it for assign).
     if (config.microsoftLicenseSku) {
       const lic = await db.query(
-        'SELECT sku_id FROM ms_licenses WHERE organization_id = $1 AND (id::text = $2 OR sku_id = $2)',
+        `SELECT external_id AS sku_id FROM platform_licenses
+          WHERE organization_id = $1 AND source = 'microsoft_365' AND (id::text = $2 OR external_id = $2 OR sku_code = $2) LIMIT 1`,
         [organizationId, String(config.microsoftLicenseSku)]
       );
       const skuId = lic.rows[0]?.sku_id;

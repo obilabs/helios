@@ -13,6 +13,7 @@ import { addGroupMember, deleteGroup, peopleByMicrosoftId, removeGroupMember, re
 import { disconnectPlatform, MICROSOFT_DISCONNECTED } from '../lib/directory-link.js';
 import { logger } from '../utils/logger.js';
 import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { PLATFORM_LICENSE_COLUMNS } from '../lib/platform-licenses.js';
 
 /**
  * Microsoft 365: the connection, Helios's copy of the tenant's users, groups
@@ -795,7 +796,7 @@ router.delete('/groups/:id/members/:userId', requirePermission('groups:delete'),
  * /microsoft/licenses:
  *   get:
  *     summary: List available Microsoft licenses
- *     description: License SKUs in the Microsoft 365 tenant (Helios's copy), by display name.
+ *     description: The licences the Microsoft 365 tenant reports (Helios's copy, written by the sync), by name. Each row has the PlatformLicense fields.
  *     tags: [Microsoft 365]
  *     security:
  *       - SessionCookie: []
@@ -817,11 +818,10 @@ router.get('/licenses', requirePermission('platform_licenses:read'), async (req:
     if (!q) return;
 
     const result = await db.query(
-      `SELECT id, sku_id, sku_part_number, display_name,
-              total_units, consumed_units, available_units, last_sync_at
-       FROM ms_licenses
-       WHERE organization_id = $1
-       ORDER BY display_name, id
+      `SELECT ${PLATFORM_LICENSE_COLUMNS}
+       FROM platform_licenses
+       WHERE organization_id = $1 AND source = 'microsoft_365'
+       ORDER BY name, id
        LIMIT $2 OFFSET $3`,
       [organizationId, q.limit + 1, q.offset]
     );
@@ -850,7 +850,7 @@ router.get('/licenses', requirePermission('platform_licenses:read'), async (req:
  *           type: string
  *     responses:
  *       200:
- *         description: "`{ data: [{ sku_id, sku_part_number, display_name }], next_cursor }`; takes `limit` and `cursor`"
+ *         description: "`{ data: [{ id, external_id, sku_code, name }], next_cursor }` (`external_id` is the Microsoft skuId); takes `limit` and `cursor`"
  *       404:
  *         description: "User not found (`not_found`)"
  */
@@ -885,10 +885,10 @@ router.get('/users/:id/licenses', requirePermission('platform_licenses:read'), a
 
     if (skuIds.length > 0) {
       const licensesResult = await db.query(
-        `SELECT sku_id, sku_part_number, display_name
-         FROM ms_licenses
-         WHERE organization_id = $1 AND sku_id = ANY($2::varchar[])
-         ORDER BY display_name, id
+        `SELECT id, external_id, sku_code, name
+         FROM platform_licenses
+         WHERE organization_id = $1 AND source = 'microsoft_365' AND external_id = ANY($2::text[])
+         ORDER BY name, id
          LIMIT $3 OFFSET $4`,
         [organizationId, skuIds, q.limit + 1, q.offset]
       );

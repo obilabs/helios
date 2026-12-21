@@ -1,9 +1,30 @@
 import { db } from '../database/connection.js';
 import { deleteGroup, peopleByMicrosoftId, syncGroupMembers, upsertExternalGroup } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
-import { microsoftGraphService, MicrosoftUser, MicrosoftGroup } from './microsoft-graph.service.js';
+import { microsoftGraphService, MicrosoftUser, MicrosoftGroup, MicrosoftLicense } from './microsoft-graph.service.js';
 import crypto from 'crypto';
 import { userSyncService } from './user-sync.service.js';
+import { replaceReportedLicenses, ReportedLicense } from '../lib/platform-licenses.js';
+
+/**
+ * One Graph subscribedSku as Helios stores it. Graph's own field names stay
+ * here, in the one mapper.
+ */
+export function reportedMicrosoftLicense(sku: MicrosoftLicense): ReportedLicense {
+  const seatCount = Number(sku.prepaidUnits?.enabled ?? 0);
+  const seatsAssigned = Number(sku.consumedUnits ?? 0); // vocabulary-allow: Graph's field name
+  return {
+    external_id: sku.skuId,
+    name: microsoftGraphService.getSkuFriendlyName(sku.skuPartNumber) || sku.skuPartNumber || sku.skuId,
+    sku_code: sku.skuPartNumber || null,
+    seat_count: seatCount,
+    seats_assigned: seatsAssigned,
+    // Negative when more seats are assigned than the tenant has (Graph's warning state).
+    seats_available: seatCount - seatsAssigned,
+    service_plans: sku.servicePlans || [],
+    raw_data: sku,
+  };
+}
 
 /**
  * Microsoft 365 Sync Service
@@ -19,7 +40,7 @@ class MicrosoftSyncService {
     stats?: {
       users: { synced: number; created: number; updated: number };
       groups: { synced: number; created: number; updated: number };
-      licenses: { synced: number };
+      licenses: { synced: number; removed: number };
       reconcile?: { linked: number; created: number };
     };
   }> {
@@ -482,48 +503,16 @@ class MicrosoftSyncService {
   /**
    * Sync licenses from Microsoft
    */
-  async syncLicenses(organizationId: string): Promise<{ synced: number }> {
+  async syncLicenses(organizationId: string): Promise<{ synced: number; removed: number }> {
     try {
       const skus = await microsoftGraphService.getSubscribedSkus();
       logger.info(`Syncing ${skus.length} licenses from Microsoft 365`, { organizationId });
 
-      for (const sku of skus) {
-        const friendlyName = microsoftGraphService.getSkuFriendlyName(sku.skuPartNumber);
-        const availableUnits = sku.prepaidUnits.enabled - sku.consumedUnits;
+      // The tenant's SKUs replace Helios's copy: one the tenant no longer has is removed.
+      const result = await replaceReportedLicenses(organizationId, 'microsoft_365', skus.map(reportedMicrosoftLicense));
 
-        await db.query(
-          `INSERT INTO ms_licenses (
-             organization_id, sku_id, sku_part_number, display_name,
-             total_units, consumed_units, available_units,
-             service_plans, raw_data, last_sync_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-           ON CONFLICT (organization_id, sku_id)
-           DO UPDATE SET
-             sku_part_number = $3,
-             display_name = $4,
-             total_units = $5,
-             consumed_units = $6,
-             available_units = $7,
-             service_plans = $8,
-             raw_data = $9,
-             last_sync_at = NOW(),
-             updated_at = NOW()`,
-          [
-            organizationId,
-            sku.skuId,
-            sku.skuPartNumber,
-            friendlyName,
-            sku.prepaidUnits.enabled,
-            sku.consumedUnits,
-            availableUnits,
-            JSON.stringify(sku.servicePlans || []),
-            JSON.stringify(sku),
-          ]
-        );
-      }
-
-      logger.info('Microsoft licenses sync completed', { organizationId, count: skus.length });
-      return { synced: skus.length };
+      logger.info('Microsoft licenses sync completed', { organizationId, count: skus.length, removed: result.removed });
+      return result;
     } catch (error: any) {
       logger.error('Failed to sync Microsoft licenses', { organizationId, error: error.message });
       throw error;
@@ -576,7 +565,7 @@ class MicrosoftSyncService {
         [organizationId]
       ),
       db.query(
-        `SELECT COUNT(*) as count FROM ms_licenses WHERE organization_id = $1`,
+        `SELECT COUNT(*) as count FROM platform_licenses WHERE organization_id = $1 AND source = 'microsoft_365'`,
         [organizationId]
       ),
     ]);

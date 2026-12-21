@@ -1189,6 +1189,31 @@ BEGIN
 END $$;
 
 --
+-- Name: helios_sync_writer(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.helios_sync_writer() RETURNS text
+    LANGUAGE plpgsql STABLE
+    AS $_$
+DECLARE
+  v text := NULLIF(btrim(current_setting('helios.sync_source', true)), '');
+BEGIN
+  IF v IS NULL THEN RETURN 'manual'; END IF;
+  IF v !~ '^[a-z][a-z0-9_]*$' THEN
+    RAISE EXCEPTION 'helios.sync_source must be an integration name, got %', v
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  RETURN v;
+END;
+$_$;
+
+--
+-- Name: FUNCTION helios_sync_writer(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.helios_sync_writer() IS 'The writer of this transaction: manual (a person or any code outside a sync), or the integration named by SET LOCAL helios.sync_source.';
+
+--
 -- Name: helios_upsert_external_group(uuid, text, text, text, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1373,6 +1398,56 @@ BEGIN
 END $$;
 
 --
+-- Name: platform_licenses_sync_rule(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.platform_licenses_sync_rule() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_writer text := public.helios_sync_writer();
+BEGIN
+  IF v_writer = 'manual' THEN
+    RAISE EXCEPTION 'platform_licenses: filled by sync only; % refused outside a sync', TG_OP
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.source IS DISTINCT FROM v_writer THEN
+      RAISE EXCEPTION 'platform_licenses: the % sync may only add licenses with source %, not %', v_writer, v_writer, NEW.source
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.source <> v_writer THEN
+    RAISE EXCEPTION 'platform_licenses: the % sync may only change or remove its own licenses (this one is %)', v_writer, OLD.source
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+
+  IF NEW.source IS DISTINCT FROM OLD.source THEN
+    RAISE EXCEPTION 'platform_licenses: source never changes'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN
+    RAISE EXCEPTION 'platform_licenses: organization never changes'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+--
+-- Name: FUNCTION platform_licenses_sync_rule(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.platform_licenses_sync_rule() IS 'The sync rule: platform_licenses is filled by sync only. A sync (helios.sync_source) adds, changes and removes only rows whose source is its own; source and organization never change; nothing else writes.';
+
+--
 -- Name: seed_default_labels(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1438,6 +1513,41 @@ CREATE FUNCTION public.training_effective_status(stored_status character varying
 $$;
 
 --
+-- Name: update_connected_app_person_count(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.update_connected_app_person_count() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' OR TG_OP = 'UPDATE' THEN
+        UPDATE connected_apps
+        SET person_count = (
+            SELECT COUNT(DISTINCT user_email)
+            FROM user_oauth_tokens
+            WHERE organization_id = NEW.organization_id
+              AND client_id = NEW.client_id
+        ), last_seen_at = NOW()
+        WHERE organization_id = NEW.organization_id
+          AND client_id = NEW.client_id;
+        RETURN NEW;
+    ELSIF TG_OP = 'DELETE' THEN
+        UPDATE connected_apps
+        SET person_count = (
+            SELECT COUNT(DISTINCT user_email)
+            FROM user_oauth_tokens
+            WHERE organization_id = OLD.organization_id
+              AND client_id = OLD.client_id
+        )
+        WHERE organization_id = OLD.organization_id
+          AND client_id = OLD.client_id;
+        RETURN OLD;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+--
 -- Name: update_lifecycle_tasks_updated_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1486,41 +1596,6 @@ BEGIN
     END IF;
 
     RETURN NEW;
-END;
-$$;
-
---
--- Name: update_oauth_app_user_count(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.update_oauth_app_user_count() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF TG_OP = 'INSERT' OR TG_OP = 'UPDATE' THEN
-        UPDATE oauth_apps
-        SET user_count = (
-            SELECT COUNT(DISTINCT user_email)
-            FROM user_oauth_tokens
-            WHERE organization_id = NEW.organization_id
-              AND client_id = NEW.client_id
-        ), last_seen_at = NOW()
-        WHERE organization_id = NEW.organization_id
-          AND client_id = NEW.client_id;
-        RETURN NEW;
-    ELSIF TG_OP = 'DELETE' THEN
-        UPDATE oauth_apps
-        SET user_count = (
-            SELECT COUNT(DISTINCT user_email)
-            FROM user_oauth_tokens
-            WHERE organization_id = OLD.organization_id
-              AND client_id = OLD.client_id
-        )
-        WHERE organization_id = OLD.organization_id
-          AND client_id = OLD.client_id;
-        RETURN OLD;
-    END IF;
-    RETURN NULL;
 END;
 $$;
 
@@ -1903,6 +1978,31 @@ CREATE TABLE public.campaign_assignments (
     created_at timestamp with time zone DEFAULT now(),
     CONSTRAINT campaign_assignments_assignment_type_check CHECK (((assignment_type)::text = ANY (ARRAY[('user'::character varying)::text, ('group'::character varying)::text, ('dynamic_group'::character varying)::text, ('department'::character varying)::text, ('ou'::character varying)::text, ('organization'::character varying)::text])))
 );
+
+--
+-- Name: connected_apps; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.connected_apps (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    client_id character varying(255) NOT NULL,
+    display_name character varying(255),
+    scopes text[],
+    risk_level character varying(20) DEFAULT 'unknown'::character varying,
+    person_count integer DEFAULT 0,
+    first_seen_at timestamp with time zone DEFAULT now(),
+    last_seen_at timestamp with time zone DEFAULT now(),
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT connected_apps_risk_level_check CHECK (((risk_level)::text = ANY (ARRAY[('low'::character varying)::text, ('medium'::character varying)::text, ('high'::character varying)::text, ('unknown'::character varying)::text])))
+);
+
+--
+-- Name: TABLE connected_apps; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.connected_apps IS 'Third-party apps that people in the organization have granted access to their accounts';
 
 --
 -- Name: custom_field_definitions; Type: TABLE; Schema: public; Owner: -
@@ -3154,26 +3254,6 @@ CREATE TABLE public.ms_group_memberships (
 );
 
 --
--- Name: ms_licenses; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ms_licenses (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    sku_id character varying(64) NOT NULL,
-    sku_part_number character varying(255),
-    display_name character varying(255),
-    total_units integer DEFAULT 0,
-    consumed_units integer DEFAULT 0,
-    available_units integer DEFAULT 0,
-    service_plans jsonb,
-    raw_data jsonb,
-    last_sync_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
---
 -- Name: ms_synced_groups; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3256,31 +3336,6 @@ COMMENT ON TABLE public.named_conditions IS 'Reusable condition blocks that can 
 --
 
 COMMENT ON COLUMN public.named_conditions.nesting_depth IS 'How deep the condition nesting goes (max 3 allowed)';
-
---
--- Name: oauth_apps; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.oauth_apps (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    client_id character varying(255) NOT NULL,
-    display_name character varying(255),
-    scopes text[],
-    risk_level character varying(20) DEFAULT 'unknown'::character varying,
-    user_count integer DEFAULT 0,
-    first_seen_at timestamp with time zone DEFAULT now(),
-    last_seen_at timestamp with time zone DEFAULT now(),
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT oauth_apps_risk_level_check CHECK (((risk_level)::text = ANY (ARRAY[('low'::character varying)::text, ('medium'::character varying)::text, ('high'::character varying)::text, ('unknown'::character varying)::text])))
-);
-
---
--- Name: TABLE oauth_apps; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.oauth_apps IS 'Aggregated view of OAuth apps connected to organization users';
 
 --
 -- Name: offboarding_templates; Type: TABLE; Schema: public; Owner: -
@@ -3428,7 +3483,7 @@ COMMENT ON COLUMN public.onboarding_templates.create_in_microsoft IS 'Create the
 -- Name: COLUMN onboarding_templates.microsoft_license_sku; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.onboarding_templates.microsoft_license_sku IS 'M365 license to assign on onboarding (ms_licenses.id or raw sku_id)';
+COMMENT ON COLUMN public.onboarding_templates.microsoft_license_sku IS 'M365 license to assign on onboarding (a platform_licenses row of source microsoft_365: its id, external_id (the skuId) or sku_code (the skuPartNumber))';
 
 --
 -- Name: org_chart_members; Type: VIEW; Schema: public; Owner: -
@@ -3576,6 +3631,57 @@ COMMENT ON COLUMN public.password_setup_tokens.token IS 'No longer written. NULL
 --
 
 COMMENT ON COLUMN public.password_setup_tokens.token_hash IS 'SHA-256 (lower-case hex) of the setup token. The token itself is not stored.';
+
+--
+-- Name: platform_licenses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.platform_licenses (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    source text NOT NULL,
+    external_id text NOT NULL,
+    name text NOT NULL,
+    sku_code text,
+    seat_unit text DEFAULT 'seat'::text NOT NULL,
+    seat_count integer,
+    seats_assigned integer,
+    seats_available integer,
+    service_plans jsonb DEFAULT '[]'::jsonb NOT NULL,
+    raw_data jsonb,
+    last_synced_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT platform_licenses_external_id_check CHECK ((btrim(external_id) <> ''::text)),
+    CONSTRAINT platform_licenses_name_check CHECK ((btrim(name) <> ''::text)),
+    CONSTRAINT platform_licenses_seat_count_check CHECK (((seat_count IS NULL) OR (seat_count >= 0))),
+    CONSTRAINT platform_licenses_seats_assigned_check CHECK (((seats_assigned IS NULL) OR (seats_assigned >= 0))),
+    CONSTRAINT platform_licenses_source_check CHECK ((source = ANY (ARRAY['google_workspace'::text, 'microsoft_365'::text])))
+);
+
+--
+-- Name: TABLE platform_licenses; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.platform_licenses IS 'A license Google Workspace or Microsoft 365 reports for the tenant. Filled by sync only (platform_licenses_sync_rule()): each sync writes its own source in one transaction and removes the rows the vendor no longer reports.';
+
+--
+-- Name: COLUMN platform_licenses.external_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.platform_licenses.external_id IS 'The vendor''s product ID: the Microsoft Graph skuId, or productId/skuId for Google Workspace.';
+
+--
+-- Name: COLUMN platform_licenses.sku_code; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.platform_licenses.sku_code IS 'The vendor''s short code for the product (Microsoft skuPartNumber, e.g. ENTERPRISEPACK).';
+
+--
+-- Name: COLUMN platform_licenses.seat_count; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.platform_licenses.seat_count IS 'Seats the tenant has; NULL when the vendor does not report it.';
 
 --
 -- Name: public_assets; Type: TABLE; Schema: public; Owner: -
@@ -4766,6 +4872,20 @@ ALTER TABLE ONLY public.campaign_assignments
     ADD CONSTRAINT campaign_assignments_pkey PRIMARY KEY (id);
 
 --
+-- Name: connected_apps connected_apps_org_client_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connected_apps
+    ADD CONSTRAINT connected_apps_org_client_unique UNIQUE (organization_id, client_id);
+
+--
+-- Name: connected_apps connected_apps_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connected_apps
+    ADD CONSTRAINT connected_apps_pkey PRIMARY KEY (id);
+
+--
 -- Name: custom_field_definitions custom_field_definitions_organization_id_field_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5137,20 +5257,6 @@ ALTER TABLE ONLY public.ms_group_memberships
     ADD CONSTRAINT ms_group_memberships_pkey PRIMARY KEY (id);
 
 --
--- Name: ms_licenses ms_licenses_organization_id_sku_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ms_licenses
-    ADD CONSTRAINT ms_licenses_organization_id_sku_id_key UNIQUE (organization_id, sku_id);
-
---
--- Name: ms_licenses ms_licenses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ms_licenses
-    ADD CONSTRAINT ms_licenses_pkey PRIMARY KEY (id);
-
---
 -- Name: ms_synced_groups ms_synced_groups_organization_id_ms_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5191,20 +5297,6 @@ ALTER TABLE ONLY public.named_conditions
 
 ALTER TABLE ONLY public.named_conditions
     ADD CONSTRAINT named_conditions_pkey PRIMARY KEY (id);
-
---
--- Name: oauth_apps oauth_apps_org_client_unique; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_apps
-    ADD CONSTRAINT oauth_apps_org_client_unique UNIQUE (organization_id, client_id);
-
---
--- Name: oauth_apps oauth_apps_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_apps
-    ADD CONSTRAINT oauth_apps_pkey PRIMARY KEY (id);
 
 --
 -- Name: offboarding_templates offboarding_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5282,6 +5374,20 @@ ALTER TABLE ONLY public.platform_accounts
 
 ALTER TABLE ONLY public.platform_accounts
     ADD CONSTRAINT platform_accounts_pkey PRIMARY KEY (id);
+
+--
+-- Name: platform_licenses platform_licenses_external_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.platform_licenses
+    ADD CONSTRAINT platform_licenses_external_key UNIQUE (organization_id, source, external_id);
+
+--
+-- Name: platform_licenses platform_licenses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.platform_licenses
+    ADD CONSTRAINT platform_licenses_pkey PRIMARY KEY (id);
 
 --
 -- Name: public_assets public_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5779,6 +5885,24 @@ CREATE UNIQUE INDEX idx_campaign_assignments_unique_org ON public.campaign_assig
 CREATE UNIQUE INDEX idx_campaign_assignments_unique_value ON public.campaign_assignments USING btree (campaign_id, assignment_type, target_value) WHERE ((target_value IS NOT NULL) AND (target_id IS NULL));
 
 --
+-- Name: idx_connected_apps_org; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_connected_apps_org ON public.connected_apps USING btree (organization_id);
+
+--
+-- Name: idx_connected_apps_person_count; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_connected_apps_person_count ON public.connected_apps USING btree (organization_id, person_count DESC);
+
+--
+-- Name: idx_connected_apps_risk; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_connected_apps_risk ON public.connected_apps USING btree (organization_id, risk_level);
+
+--
 -- Name: idx_custom_field_defs_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6061,12 +6185,6 @@ CREATE INDEX idx_ms_group_memberships_group ON public.ms_group_memberships USING
 CREATE INDEX idx_ms_group_memberships_user ON public.ms_group_memberships USING btree (user_id);
 
 --
--- Name: idx_ms_licenses_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ms_licenses_org ON public.ms_licenses USING btree (organization_id);
-
---
 -- Name: idx_ms_synced_groups_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6101,24 +6219,6 @@ CREATE INDEX idx_named_conditions_name ON public.named_conditions USING btree (o
 --
 
 CREATE INDEX idx_named_conditions_org ON public.named_conditions USING btree (organization_id);
-
---
--- Name: idx_oauth_apps_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_oauth_apps_org ON public.oauth_apps USING btree (organization_id);
-
---
--- Name: idx_oauth_apps_risk; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_oauth_apps_risk ON public.oauth_apps USING btree (organization_id, risk_level);
-
---
--- Name: idx_oauth_apps_user_count; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_oauth_apps_user_count ON public.oauth_apps USING btree (organization_id, user_count DESC);
 
 --
 -- Name: idx_offboarding_templates_active; Type: INDEX; Schema: public; Owner: -
@@ -6914,6 +7014,18 @@ CREATE TRIGGER platform_accounts_follow AFTER INSERT OR DELETE OR UPDATE ON publ
 CREATE TRIGGER platform_accounts_updated_at BEFORE UPDATE ON public.platform_accounts FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 --
+-- Name: platform_licenses platform_licenses_sync_rule; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER platform_licenses_sync_rule BEFORE INSERT OR DELETE OR UPDATE ON public.platform_licenses FOR EACH ROW EXECUTE FUNCTION public.platform_licenses_sync_rule();
+
+--
+-- Name: platform_licenses platform_licenses_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER platform_licenses_updated_at BEFORE UPDATE ON public.platform_licenses FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+--
 -- Name: scheduled_user_actions scheduled_user_actions_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7004,10 +7116,16 @@ CREATE TRIGGER trigger_named_conditions_updated_at BEFORE UPDATE ON public.named
 CREATE TRIGGER trigger_update_condition_usage AFTER INSERT OR DELETE OR UPDATE ON public.automation_rules FOR EACH ROW EXECUTE FUNCTION public.update_named_condition_usage();
 
 --
--- Name: user_oauth_tokens trigger_update_oauth_app_user_count; Type: TRIGGER; Schema: public; Owner: -
+-- Name: user_oauth_tokens trigger_update_connected_app_person_count; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trigger_update_oauth_app_user_count AFTER INSERT OR DELETE OR UPDATE ON public.user_oauth_tokens FOR EACH ROW EXECUTE FUNCTION public.update_oauth_app_user_count();
+CREATE TRIGGER trigger_update_connected_app_person_count AFTER INSERT OR DELETE OR UPDATE ON public.user_oauth_tokens FOR EACH ROW EXECUTE FUNCTION public.update_connected_app_person_count();
+
+--
+-- Name: connected_apps update_connected_apps_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_connected_apps_updated_at BEFORE UPDATE ON public.connected_apps FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 --
 -- Name: gw_credentials update_gw_credentials_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -7046,12 +7164,6 @@ CREATE TRIGGER update_modules_updated_at BEFORE UPDATE ON public.modules FOR EAC
 CREATE TRIGGER update_ms_credentials_updated_at BEFORE UPDATE ON public.ms_credentials FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 --
--- Name: ms_licenses update_ms_licenses_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER update_ms_licenses_updated_at BEFORE UPDATE ON public.ms_licenses FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
-
---
 -- Name: ms_synced_groups update_ms_synced_groups_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7062,12 +7174,6 @@ CREATE TRIGGER update_ms_synced_groups_updated_at BEFORE UPDATE ON public.ms_syn
 --
 
 CREATE TRIGGER update_ms_synced_users_updated_at BEFORE UPDATE ON public.ms_synced_users FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
-
---
--- Name: oauth_apps update_oauth_apps_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER update_oauth_apps_updated_at BEFORE UPDATE ON public.oauth_apps FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 --
 -- Name: organization_modules update_organization_modules_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -7198,6 +7304,13 @@ ALTER TABLE ONLY public.bulk_operations
 
 ALTER TABLE ONLY public.campaign_assignments
     ADD CONSTRAINT campaign_assignments_campaign_id_fkey FOREIGN KEY (campaign_id) REFERENCES public.signature_campaigns(id) ON DELETE CASCADE;
+
+--
+-- Name: connected_apps connected_apps_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connected_apps
+    ADD CONSTRAINT connected_apps_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: custom_field_definitions custom_field_definitions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -7571,13 +7684,6 @@ ALTER TABLE ONLY public.ms_group_memberships
     ADD CONSTRAINT ms_group_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.ms_synced_users(id) ON DELETE CASCADE;
 
 --
--- Name: ms_licenses ms_licenses_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ms_licenses
-    ADD CONSTRAINT ms_licenses_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
 -- Name: ms_synced_groups ms_synced_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7611,13 +7717,6 @@ ALTER TABLE ONLY public.named_conditions
 
 ALTER TABLE ONLY public.named_conditions
     ADD CONSTRAINT named_conditions_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: oauth_apps oauth_apps_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_apps
-    ADD CONSTRAINT oauth_apps_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: offboarding_templates offboarding_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -7709,6 +7808,13 @@ ALTER TABLE ONLY public.platform_accounts
 
 ALTER TABLE ONLY public.platform_accounts
     ADD CONSTRAINT platform_accounts_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
+
+--
+-- Name: platform_licenses platform_licenses_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.platform_licenses
+    ADD CONSTRAINT platform_licenses_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: public_assets public_assets_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

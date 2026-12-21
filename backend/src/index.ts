@@ -651,7 +651,7 @@ async function startServer(): Promise<void> {
             logger.error(`Failed to start sync for ${org.name}`, err);
           });
           // Also start OAuth token sync so the Connected Apps dashboard card is
-          // populated (oauth_apps is only written by this path). Self-guarding.
+          // populated (connected_apps is only written by this path). Self-guarding.
           syncScheduler.startTokenSync(org.id).catch(err => {
             logger.error(`Failed to start OAuth token sync for ${org.name}`, err);
           });

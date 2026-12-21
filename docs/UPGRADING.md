@@ -178,6 +178,66 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     field differences) and the `{{photoUrl}}` value that a signature template
     rendered by the signature scheduler can use.
 
+- **Microsoft 365 licences live in `platform_licenses`, filled by sync only.**
+  The `ms_licenses` table is gone (nothing is carried over before 1.0.0: the
+  next Microsoft 365 sync fills the new table). The database refuses any write
+  to `platform_licenses` that is not a sync of the row's own platform, and a
+  licence the tenant no longer has is removed by the next sync (before, it
+  stayed on the Licenses page for good).
+  - The licence replies use the shared names. A licence is `{ id, source,
+    external_id, name, sku_code, seat_unit, seat_count, seats_assigned,
+    seats_available, last_synced_at }`: `source` is `microsoft_365` or
+    `google_workspace` (was `provider`: `microsoft` / `google`),
+    `external_id` is the Microsoft skuId or, for Google, `productId/skuId`
+    (was `skuId`), `name` was `displayName` / `display_name`, `sku_code` was
+    `sku_part_number`, and the seat fields were `totalUnits` /
+    `consumedUnits` / `availableUnits` (`total_units`, ...). A seat number the
+    vendor does not report is `null` (was `-1`, shown as N/A).
+  - `GET /api/v1/organization/licenses` adds `features` to each licence, and
+    its `summary` is `{ total, google_workspace, microsoft_365 }` (was
+    `totalLicenses`, `googleLicenses`, `microsoftLicenses`). When the stored
+    licences cannot be read it answers 500 `internal_error`; before, it left
+    the Microsoft licences out and answered 200. `GET
+    /organization/licenses/{id}` answers the same fields plus `service_plans`
+    and `raw_data`.
+  - `GET /api/v1/microsoft/licenses` answers the same licence fields, and
+    `GET /api/v1/microsoft/users/{id}/licenses` answers `{ id, external_id,
+    sku_code, name }` per licence.
+  - Google Workspace licences are still read from Google on each request
+    (`last_synced_at` is `null`); storing them is a later change.
+  - The Microsoft 365 licence in an onboarding template, and the `licenseId`
+    when creating a user, may now also be the SKU's part number (for example
+    `ENTERPRISEPACK`), as the template editor's hint already said; before,
+    only the licence id or the skuId matched.
+  - The Licenses page shows Seats, Assigned and Available, when each licence
+    was last synced, and "Not reported" where the vendor gives no number. A
+    failed read shows the error only, not an empty list.
+- **OAuth apps are now "connected apps"** (the shared vocabulary's name). Before
+  1.0.0 the schema is a clean slate: the table is renamed, not copied, so a
+  database made before this change keeps the old names until it is rebuilt.
+  - Table `oauth_apps` is `connected_apps`; its column `user_count` is
+    `person_count`. Its index `idx_oauth_apps_user_count` is
+    `idx_connected_apps_person_count`, and `idx_oauth_apps_org`,
+    `idx_oauth_apps_risk`, the constraints `oauth_apps_pkey`,
+    `oauth_apps_org_client_unique`, `oauth_apps_organization_id_fkey`,
+    `oauth_apps_risk_level_check` and the trigger `update_oauth_apps_updated_at`
+    take the `connected_apps` prefix. The function
+    `update_oauth_app_user_count()` and its trigger on `user_oauth_tokens` are
+    `update_connected_app_person_count()` and
+    `trigger_update_connected_app_person_count`.
+  - The feature flag `security.oauth_apps` is `security.connected_apps`. A
+    stored override of the old key no longer applies (it is ignored, not an
+    error): the screen follows its default until the flag is set again.
+  - The screen's title, its menu entry and its empty state read "Connected
+    apps" (the dashboard quick action already did); so do the console's `list
+    tokens` output and help.
+  - No reply field, query parameter or path changes: `GET
+    /api/v1/organization/security/oauth-apps` still answers `clientId`,
+    `displayName`, `scopes`, `riskLevel`, `userCount`, `firstSeen`, `lastSeen`
+    and sorts by `sortBy=userCount`; the screen stays at
+    `/admin/security/oauth-apps`, and the sync is still recorded as
+    `organization.security.oauth_apps.sync.create`. The dashboard reply keeps
+    `security.oauthApps`.
 - **"Last sign-in" has one name, `last_sign_in_at`** (the shared vocabulary).
   The value and its meaning do not change; only the field and column names do.
   A script that reads one of these replies needs the new name:
