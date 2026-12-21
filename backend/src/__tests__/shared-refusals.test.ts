@@ -356,7 +356,9 @@ describe('the MTP surface keeps its frozen bodies', () => {
     for (const path of ['/mtpfoo', '/t/key', '/v1mtp', '', '/organization/mtp']) {
       expect([path, onMtpSurface({ path } as any)]).toEqual([path, false]);
     }
-    const src = readFileSync(fileURLToPath(new URL('../middleware/api-key-auth.ts', import.meta.url)), 'utf8');
+    const src = readFileSync(fileURLToPath(new URL('../lib/mtp-surface.ts', import.meta.url)), 'utf8');
     expect(src.match(/startsWith\('\/mtp/g)?.length).toBe(1);
+    const keyAuth = readFileSync(fileURLToPath(new URL('../middleware/api-key-auth.ts', import.meta.url)), 'utf8');
+    expect(keyAuth.match(/startsWith\('\/mtp/g)).toBeNull();
   });
 });

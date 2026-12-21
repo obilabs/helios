@@ -6,8 +6,8 @@
  * A service answers `{ success: true, data? , ...more }` or
  * `{ success: false, error, message? }`. The route used to send that object
  * as it was; it now sends `{ data }` or `{ error: { code, message } }`, with
- * the status the old helper (utils/response.ts `serviceResultResponse`)
- * picked from the error text, so no status changes.
+ * the status the old helper (`serviceResultResponse`, since removed) picked
+ * from the error text, so no status changed.
  */
 import type { Response } from 'express';
 import { fail, ok } from './api-reply.js';

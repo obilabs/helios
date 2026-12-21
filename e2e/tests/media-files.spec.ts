@@ -237,8 +237,7 @@ test.describe('Asset Management', () => {
       expect(response.status()).toBe(200);
 
       const body = await response.json();
-      expect(body.success).toBe(true);
-      expect(body.service).toBe('asset-proxy');
+      expect(body.data.service).toBe('asset-proxy');
     });
 
     test('asset proxy returns 404 for non-existent token', async ({ page }) => {
@@ -247,8 +246,7 @@ test.describe('Asset Management', () => {
       expect(response.status()).toBe(404);
 
       const body = await response.json();
-      expect(body.success).toBe(false);
-      expect(body.error).toBe('Asset not found');
+      expect(body.error.code).toBe('not_found');
     });
   });
 

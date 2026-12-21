@@ -13,7 +13,8 @@ import { logger } from './utils/logger.js';
 import { db } from './database/connection.js';
 import { dbInitializer } from './database/init.js';
 import { CLIENT_IP_HEADER } from './config/public-address.js';
-import { notFound } from './lib/api-reply.js';
+import { fail, notFound, serverError } from './lib/api-reply.js';
+import { onMtpPath } from './lib/mtp-surface.js';
 import { twoFactorStatus } from './routes/two-factor-status.js';
 import userRoutes from './routes/user.routes.js';
 import authRoutes from './routes/auth.routes.js';
@@ -115,22 +116,32 @@ export function mountApi(app: Express): void {
         }
 
         // For any other route, return setup required
-        return res.status(503).json({
-          error: 'Platform setup required',
-          setupUrl: '/platform/setup',
-          message: 'Please complete platform setup before accessing this resource.',
-          requestId: req.requestId,
+        if (onMtpPath(req.path)) {
+          // The MTP surface's contract is frozen: its older body.
+          return res.status(503).json({
+            error: 'Platform setup required',
+            setupUrl: '/platform/setup',
+            message: 'Please complete platform setup before accessing this resource.',
+            requestId: req.requestId,
+          });
+        }
+        return fail(res, 503, 'setup_required', 'Complete platform setup before using this.', {
+          setup_url: '/platform/setup',
         });
       }
 
       next();
-    } catch (error) {
-      logger.error('Platform setup check failed', { error, requestId: req.requestId });
-      res.status(500).json({
-        error: 'Platform setup check failed',
-        message: 'Unable to determine platform setup status.',
-        requestId: req.requestId,
-      });
+    } catch {
+      logger.error('The platform setup check failed', { requestId: req.requestId });
+      if (onMtpPath(req.path)) {
+        res.status(500).json({
+          error: 'Platform setup check failed',
+          message: 'Unable to determine platform setup status.',
+          requestId: req.requestId,
+        });
+        return;
+      }
+      serverError(res, 'Unable to determine platform setup status.');
     }
   };
 

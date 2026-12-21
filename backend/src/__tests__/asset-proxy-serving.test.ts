@@ -150,7 +150,7 @@ describe('asset proxy: Google Drive', () => {
 
     for (const token of ['drive-elsewhere', 'drive-mydrive']) {
       const res = await get(token);
-      expect([token, res.status, res.body]).toEqual([token, 404, { success: false, error: 'Asset not found' }]);
+      expect([token, res.status, res.body]).toEqual([token, 404, { error: { code: 'not_found', message: 'Asset not found.' } }]);
     }
     expect(mediaReads()).toEqual([]);
     expect(cache.set).not.toHaveBeenCalled();

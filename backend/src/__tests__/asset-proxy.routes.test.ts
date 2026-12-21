@@ -93,9 +93,7 @@ describe('Asset Proxy Routes', () => {
     it('should return health status', async () => {
       const response = await request(app).get('/a/_health').expect(200);
 
-      expect(response.body.success).toBe(true);
-      expect(response.body.service).toBe('asset-proxy');
-      expect(response.body.cache.connected).toBe(true);
+      expect(response.body).toEqual({ data: { service: 'asset-proxy', cache: { connected: true, keyCount: 10 } } });
     });
   });
 
@@ -105,8 +103,7 @@ describe('Asset Proxy Routes', () => {
 
       const response = await request(app).get('/a/non-existent-token').expect(404);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Asset not found');
+      expect(response.body).toEqual({ error: { code: 'not_found', message: 'Asset not found.' } });
       expect(mockStorageService.getAssetFile).not.toHaveBeenCalled();
     });
 
@@ -143,8 +140,7 @@ describe('Asset Proxy Routes', () => {
 
       const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(403);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Access denied');
+      expect(response.body).toEqual({ error: { code: 'forbidden', message: 'This asset is not public.' } });
     });
 
     it('should return 404 when storage says the file is outside the assets location', async () => {
@@ -153,7 +149,7 @@ describe('Asset Proxy Routes', () => {
 
       const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(404);
 
-      expect(response.body).toEqual({ success: false, error: 'Asset not found' });
+      expect(response.body).toEqual({ error: { code: 'not_found', message: 'Asset not found.' } });
       expect(mockCacheService.set).not.toHaveBeenCalled();
     });
 
@@ -163,8 +159,7 @@ describe('Asset Proxy Routes', () => {
 
       const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(503);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Storage temporarily unavailable');
+      expect(response.body).toEqual({ error: { code: 'unavailable', message: 'Storage is temporarily unavailable.' } });
     });
 
     it('should handle server errors gracefully, logging fixed text only', async () => {
@@ -173,8 +168,7 @@ describe('Asset Proxy Routes', () => {
 
       const response = await request(app).get(`/a/${testAsset.accessToken}`).expect(500);
 
-      expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Internal server error');
+      expect(response.body).toEqual({ error: { code: 'internal_error', message: 'Something went wrong.' } });
       const logged = JSON.stringify(Object.values(mockLogger).flatMap((f) => (f as jest.Mock).mock.calls));
       expect(logged).not.toContain('Unexpected error');
       expect(logged).not.toContain(testAsset.accessToken);

@@ -16,7 +16,7 @@ interface VerificationResult {
 
 /**
  * The API returns `error` as `{ code, message }`, not a string (see
- * backend/src/utils/response.ts errorResponse). Rendering that object directly
+ * backend/src/lib/api-reply.ts). Rendering that object directly
  * crashes React with "Objects are not valid as a React child" — which is what
  * this page did for anyone arriving with an expired or invalid token, so the
  * one screen that should explain the problem showed a crash instead.

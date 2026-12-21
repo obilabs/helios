@@ -143,6 +143,34 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The last older reply bodies answer the core shapes**: the signature asset
+  proxy (`/a/_health`, `/a/{token}`), the error every route falls back to, the
+  setup check on `/api/v1`, and the rate limits. Statuses do not change. The
+  MTP surface (`/api/v1/mtp/*`) keeps its bodies, with fixed text in place of
+  the error's own.
+  - `GET /a/_health` answers `{ "data": { "service", "cache" } }`. An asset
+    refusal is `{ "error": { "code", "message" } }`: `not_found` (404),
+    `forbidden` (403), `unavailable` (503), `internal_error` (500) and
+    `rate_limited` (429, seconds to wait in `details.retry_after` and the
+    `Retry-After` header). A served image is unchanged.
+  - Every rate limit (the app-wide limit, the password-change limit and the
+    sign-in limits) answers 429 `{ "error": { "code": "rate_limited",
+    "message" } }`. The code was `RATE_LIMIT_EXCEEDED` on the password-change
+    and sign-in limits. The sign-in page now shows the limit's message.
+  - Before setup is finished, `/api/v1` answers 503 `setup_required`, with
+    `details.setup_url`; a failed setup check is 500 `internal_error`.
+  - The error every route falls back to answers `invalid_json` (400, a body
+    that is not JSON), `payload_too_large` (413), or the usual code for its
+    status, always with fixed text. It no longer sends the error's message,
+    a stack trace or `requestId`: the request id is in the `X-Request-ID`
+    header.
+  - The OpenAPI document's shared `Error` schema is core's error shape, and
+    `SuccessResponse` and the new `ListResponse` describe `{ "data" }` and
+    `{ "data", "next_cursor" }`.
+  - In the front end, `api()` no longer reads an older `{ "success": false }`
+    body: a reply without `data` is refused as `bad_reply`.
+  - `/health` and `/api/t/health` are probes and keep their bodies.
+
 - **Security, security events, modules, MCP, Mail Search and help answer the core reply shapes**:
   `/api/v1/organization/security/*`, `/api/v1/organization/security-events/*`,
   `/api/v1/modules/*`, `/api/v1/mcp/*`, `/api/v1/email-security/*` and

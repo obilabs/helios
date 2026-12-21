@@ -23,8 +23,7 @@
  */
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
-import { errorResponse } from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { refuseTooMany } from './rate-limits.js';
 
 /** Refused attempts allowed per window, per address and per account. */
 export const SIGN_IN_ATTEMPTS = 10;
@@ -121,7 +120,7 @@ function limiter(key: (req: Request) => string): RequestHandler {
     validate: false,
     handler: (_req, res, _next, options) => {
       res.setHeader('Retry-After', String(Math.ceil(options.windowMs / 1000)));
-      errorResponse(res, ErrorCode.RATE_LIMIT_EXCEEDED, MESSAGE);
+      refuseTooMany(res, MESSAGE);
     },
   });
 }

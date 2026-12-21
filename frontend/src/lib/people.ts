@@ -383,7 +383,7 @@ export async function createPerson(body: Record<string, unknown>): Promise<Creat
   } catch {
     // reported below
   }
-  if (!response.ok || (reply as { success?: unknown } | null)?.success === false) {
+  if (!response.ok) {
     const error = (reply as { error?: unknown } | null)?.error;
     const details = typeof error === 'object' && error !== null ? (error as { details?: unknown }).details : undefined;
     throw new ApiError(

@@ -154,9 +154,10 @@ export async function authFetchJson<T = any>(url: string, options: RequestInit =
 // `code`, `message` and `details`. `apiPage` returns one page of a list with
 // its `next_cursor`; `apiAll` follows `next_cursor` to the end.
 //
-// Routes are moving onto these shapes. Until a route has moved it answers
-// `{ success, data }` or `{ success: false, error: '...' }`, which `api` reads
-// the same way.
+// Every /api/v1 route answers these shapes (the MTP surface, which the
+// screens never call, keeps its own). A reply without `data` is refused as
+// `bad_reply`, so an older `{ success: false }` body can never read as a
+// success.
 // ---------------------------------------------------------------------------
 
 export class ApiError extends Error {
@@ -238,8 +239,7 @@ async function send(path: string, init: ApiInit = {}): Promise<unknown> {
   } catch {
     // Not JSON: reported below.
   }
-  const legacyRefusal = (body as { success?: unknown } | null)?.success === false;
-  if (!response.ok || legacyRefusal) {
+  if (!response.ok) {
     const code = refusalCode(body) ?? `http_${response.status}`;
     throw new ApiError(response.status, code, errorMessage(body, `Request failed (${response.status}).`), errorDetails(body));
   }

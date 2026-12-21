@@ -29,8 +29,8 @@ describe('changeOwnPassword reads core reply shapes', () => {
     expect(await changeOwnPassword('nope-nope-1', 'brand-new-pass-2')).toEqual({ ok: false, error: 'Current password is incorrect' });
   });
 
-  it('the attempt limit (old body, 7c-8 moves it) is shown too', async () => {
-    vi.stubGlobal('fetch', reply(429, { success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message: 'Too many attempts to change the password.' } }));
+  it('the attempt limit\'s 429 is shown too', async () => {
+    vi.stubGlobal('fetch', reply(429, { error: { code: 'rate_limited', message: 'Too many attempts to change the password.' } }));
     expect(await changeOwnPassword('nope-nope-1', 'brand-new-pass-2')).toEqual({ ok: false, error: 'Too many attempts to change the password.' });
   });
 

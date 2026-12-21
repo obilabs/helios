@@ -31,8 +31,8 @@ describe('api()', () => {
     expect(calls[0].init.credentials).toBe('include');
   });
 
-  it('reads a route that still answers { success, data }', async () => {
-    stubFetch({ body: { success: true, data: [1, 2] } });
+  it('returns a list reply\'s data', async () => {
+    stubFetch({ body: { data: [1, 2], next_cursor: null } });
     await expect(api('/api/v1/organization/departments')).resolves.toEqual([1, 2]);
   });
 
@@ -56,16 +56,16 @@ describe('api()', () => {
     expect(err).toMatchObject({ status: 409, code: 'conflict', message: 'Name taken.', details: { field: 'name' } });
   });
 
-  it('throws on a legacy refusal, with its message', async () => {
+  it('throws on a refusal whose error is a plain string, with its message', async () => {
     stubFetch({ status: 403, body: { success: false, error: 'Admin access required' } });
     await expect(api('/api/v1/organization/settings')).rejects.toMatchObject({
       status: 403, code: 'http_403', message: 'Admin access required',
     });
   });
 
-  it('throws on a legacy refusal sent with 200', async () => {
+  it('never reads an older { success: false } body sent with 200 as a success', async () => {
     stubFetch({ status: 200, body: { success: false, error: 'Not configured' } });
-    await expect(api('/api/v1/modules')).rejects.toMatchObject({ message: 'Not configured' });
+    await expect(api('/api/v1/modules')).rejects.toMatchObject({ code: 'bad_reply' });
   });
 
   it('throws bad_reply on a success with no data', async () => {
@@ -102,7 +102,7 @@ describe('apiPage() and apiAll()', () => {
   });
 
   it('apiPage treats a missing next_cursor as the last page', async () => {
-    stubFetch({ body: { success: true, data: ['a'] } });
+    stubFetch({ body: { data: ['a'] } });
     await expect(apiPage('/api/v1/organization/departments')).resolves.toEqual({ data: ['a'], next_cursor: null });
   });
 

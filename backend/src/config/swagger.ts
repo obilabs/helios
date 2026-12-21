@@ -171,94 +171,55 @@ For MSP/partner access with human attribution:
         }
       },
       schemas: {
-        // Standard response formats
+        // The @obilabs/core reply shapes (backend/src/lib/api-reply.ts).
         Error: {
           type: 'object',
-          required: ['success', 'error', 'meta'],
+          required: ['error'],
           properties: {
-            success: {
-              type: 'boolean',
-              example: false
-            },
             error: {
               type: 'object',
               required: ['code', 'message'],
               properties: {
                 code: {
                   type: 'string',
-                  example: 'VALIDATION_ERROR',
-                  description: 'Machine-readable error code'
+                  example: 'invalid_request',
+                  description: 'Stable snake_case code a client may branch on'
                 },
                 message: {
                   type: 'string',
-                  example: 'Validation failed',
-                  description: 'Human-readable error message'
+                  example: 'limit must be a whole number from 1 to 500.',
+                  description: 'Human-readable message'
                 },
                 details: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      field: { type: 'string' },
-                      message: { type: 'string' }
-                    }
-                  },
-                  description: 'Detailed field-level errors'
-                }
-              }
-            },
-            meta: {
-              type: 'object',
-              properties: {
-                requestId: {
-                  type: 'string',
-                  format: 'uuid',
-                  description: 'Unique request identifier for tracing'
+                  description: 'Optional structured detail (plain JSON)'
                 }
               }
             }
-          }
+          },
+          description: 'Every error reply. The request id is in the X-Request-ID header.'
         },
         SuccessResponse: {
           type: 'object',
-          required: ['success', 'data', 'meta'],
+          required: ['data'],
           properties: {
-            success: {
-              type: 'boolean',
-              example: true
-            },
             data: {
-              type: 'object',
               description: 'Response payload'
-            },
-            meta: {
-              $ref: '#/components/schemas/ResponseMeta'
             }
           }
         },
-        ResponseMeta: {
+        ListResponse: {
           type: 'object',
+          required: ['data', 'next_cursor'],
           properties: {
-            requestId: {
+            data: {
+              type: 'array',
+              items: {},
+              description: 'One page of rows'
+            },
+            next_cursor: {
               type: 'string',
-              format: 'uuid',
-              description: 'Unique request identifier for tracing'
-            },
-            total: {
-              type: 'integer',
-              description: 'Total count of items (for paginated responses)'
-            },
-            limit: {
-              type: 'integer',
-              description: 'Maximum items per page'
-            },
-            offset: {
-              type: 'integer',
-              description: 'Number of items skipped'
-            },
-            hasMore: {
-              type: 'boolean',
-              description: 'Whether more items exist beyond this page'
+              nullable: true,
+              description: 'Pass as `cursor` for the next page; null on the last page. Lists take `limit` (1-500).'
             }
           }
         },
@@ -537,9 +498,7 @@ For MSP/partner access with human attribution:
             'application/json': {
               schema: { $ref: '#/components/schemas/Error' },
               example: {
-                success: false,
-                error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
-                meta: { requestId: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' }
+                error: { code: 'unauthorized', message: 'Sign in to continue.' }
               }
             }
           }
@@ -550,9 +509,7 @@ For MSP/partner access with human attribution:
             'application/json': {
               schema: { $ref: '#/components/schemas/Error' },
               example: {
-                success: false,
-                error: { code: 'FORBIDDEN', message: 'Access denied' },
-                meta: { requestId: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' }
+                error: { code: 'forbidden', message: "The 'people:write' permission is required." }
               }
             }
           }
@@ -563,9 +520,7 @@ For MSP/partner access with human attribution:
             'application/json': {
               schema: { $ref: '#/components/schemas/Error' },
               example: {
-                success: false,
-                error: { code: 'NOT_FOUND', message: 'Resource not found' },
-                meta: { requestId: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' }
+                error: { code: 'not_found', message: 'Not found.' }
               }
             }
           }
@@ -576,15 +531,7 @@ For MSP/partner access with human attribution:
             'application/json': {
               schema: { $ref: '#/components/schemas/Error' },
               example: {
-                success: false,
-                error: {
-                  code: 'VALIDATION_ERROR',
-                  message: 'Validation failed',
-                  details: [
-                    { field: 'email', message: 'Invalid email format' }
-                  ]
-                },
-                meta: { requestId: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' }
+                error: { code: 'invalid_request', message: 'email is not a valid address.' }
               }
             }
           }
@@ -595,9 +542,7 @@ For MSP/partner access with human attribution:
             'application/json': {
               schema: { $ref: '#/components/schemas/Error' },
               example: {
-                success: false,
-                error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
-                meta: { requestId: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' }
+                error: { code: 'internal_error', message: 'Something went wrong.' }
               }
             }
           }

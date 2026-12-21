@@ -21,6 +21,19 @@ import { passkeyClient } from '@better-auth/passkey/client';
 import { API_BASE_URL } from '../config/api';
 
 /**
+ * The message of a refused sign-in call. The sign-in library's own refusals
+ * carry `message` at the top; Helios's refusals in front of it (the sign-in
+ * attempt limit's 429) carry core's `{ error: { code, message } }`, which the
+ * client spreads into the error it returns.
+ */
+export function refusalText(error: unknown, fallback: string): string {
+  const e = error as { message?: unknown; error?: { message?: unknown } } | null | undefined;
+  if (typeof e?.message === 'string' && e.message) return e.message;
+  const nested = e?.error?.message;
+  return typeof nested === 'string' && nested ? nested : fallback;
+}
+
+/**
  * Create the auth client connected to our backend
  *
  * The baseURL points to the backend's auth handler.
@@ -154,7 +167,7 @@ export async function signInWithEmail(
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || 'Sign in failed',
+        error: refusalText(result.error, 'Sign in failed'),
       };
     }
 
@@ -199,7 +212,7 @@ async function completeSecondStep(
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || refusal,
+        error: refusalText(result.error, refusal),
       };
     }
 
@@ -259,7 +272,7 @@ export async function enable2FA(password?: string): Promise<{
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || 'Failed to enable 2FA',
+        error: refusalText(result.error, 'Failed to enable 2FA'),
       };
     }
 
@@ -306,7 +319,7 @@ export async function verify2FASetup(
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || 'Invalid code',
+        error: refusalText(result.error, 'Invalid code'),
       };
     }
 
@@ -339,7 +352,7 @@ export async function disable2FA(
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || 'Failed to disable 2FA',
+        error: refusalText(result.error, 'Failed to disable 2FA'),
       };
     }
 
@@ -398,7 +411,7 @@ export async function registerPasskey(
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || 'Failed to register passkey',
+        error: refusalText(result.error, 'Failed to register passkey'),
       };
     }
 
@@ -442,7 +455,7 @@ export async function signInWithPasskey(): Promise<{
     if (result.error) {
       return {
         success: false,
-        error: result.error.message || 'Passkey sign in failed',
+        error: refusalText(result.error, 'Passkey sign in failed'),
       };
     }
 
@@ -489,7 +502,7 @@ export async function listPasskeys(): Promise<{
       const error = await response.json().catch(() => ({}));
       return {
         success: false,
-        error: error.message || `HTTP ${response.status}`,
+        error: refusalText(error, `HTTP ${response.status}`),
       };
     }
 
@@ -541,7 +554,7 @@ export async function deletePasskey(
       const error = await response.json().catch(() => ({}));
       return {
         success: false,
-        error: error.message || `HTTP ${response.status}`,
+        error: refusalText(error, `HTTP ${response.status}`),
       };
     }
 
@@ -584,7 +597,7 @@ export async function signInWithGoogle(): Promise<{ success: boolean; error?: st
       errorCallbackURL: `${window.location.origin}/?signin=google-refused`,
     });
     if ((result as any)?.error) {
-      return { success: false, error: (result as any).error.message || 'Google sign-in could not start' };
+      return { success: false, error: refusalText((result as any).error, 'Google sign-in could not start') };
     }
     return { success: true };
   } catch (err: any) {

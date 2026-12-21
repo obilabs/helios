@@ -25,6 +25,8 @@ import { setupTokenStore } from './services/setup-token.service.js';
 import { db } from './database/connection.js';
 import { dbInitializer, prepareSchema } from './database/init.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { appLimitRefusal } from './middleware/rate-limits.js';
+import { serverError } from './lib/api-reply.js';
 import { mountApi } from './api-mount.js';
 // import { platformRoutes } from './routes/platform.routes.js';
 import { SignatureSchedulerService } from './services/signature-scheduler.service.js';
@@ -90,9 +92,8 @@ if (rateLimitEnabled) {
     // calls; 100 per 15 minutes locked an admin out mid-task on 2026-09-07 and
     // the UI then showed the setup wizard. Keep it sized for an admin SPA.
     max: parseInt(process.env['RATE_LIMIT_MAX_REQUESTS'] || '2000'),
-    message: {
-      error: 'Too many requests from this IP, please try again later.',
-    },
+    // 429 `rate_limited` in core's error shape, like every other refusal.
+    handler: appLimitRefusal,
     standardHeaders: true,
     legacyHeaders: false,
   });
@@ -467,10 +468,8 @@ app.get('/platform', async (_req, res) => {
     // Serve setup page (handled by frontend)
     res.redirect('/platform/setup');
   } catch (error) {
-    logger.error('Platform route error', error);
-    res.status(500).json({
-      error: 'Unable to determine platform status'
-    });
+    logger.error('The platform setup state could not be read');
+    serverError(res, 'Unable to determine platform status.');
   }
 });
 

@@ -171,7 +171,7 @@ describe('limit on refused attempts', () => {
     }
     const res = await change('u-limited', CURRENT);
     expect(res.status).toBe(429);
-    expect(res.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+    expect(res.body).toEqual({ error: { code: 'rate_limited', message: expect.any(String) } });
 
     expect((await change('u-other', CURRENT)).status).toBe(200);
   });

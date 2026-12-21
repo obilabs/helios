@@ -482,9 +482,11 @@ success  { "data": ... }                                  ok(), created()
 list     { "data": [...], "next_cursor": "..." | null }   readListQuery() + listReply()
 error    { "error": { "code": "snake_case", "message": "...", "details"?: ... } }
 ```
-Routes are being moved onto these; until a route moves it still answers
-`{ "success": true, "data": ... }`. In the front end, `api()` in
-`frontend/src/config/api.ts` reads both and returns `data`.
+Every route answers these, the shared refusals, the error handler and the rate
+limits included. The one exception is the MTP surface (`/api/v1/mtp/*`), whose
+wire contract is frozen (`lib/mtp-surface.ts` says what is on it). In the front
+end, `api()` in `frontend/src/config/api.ts` returns `data` and throws
+`ApiError` for an error reply or a reply without `data`.
 
 ## 🚫 CRITICAL RULES
 

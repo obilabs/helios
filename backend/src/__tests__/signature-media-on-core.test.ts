@@ -465,13 +465,13 @@ describe('media and tracking routes: core reply shapes', () => {
   });
 });
 
-describe('public routes in sent mail: unchanged', () => {
-  it('the asset proxy health and refusals keep their bodies', async () => {
+describe('public routes in sent mail', () => {
+  it('the asset proxy health and refusals answer the core shapes', async () => {
     const health = await send('get', '/a/_health');
-    expect([health.status, health.body]).toEqual([200, { success: true, service: 'asset-proxy', cache: { connected: true, keyCount: 2 } }]);
+    expect([health.status, health.body]).toEqual([200, { data: { service: 'asset-proxy', cache: { connected: true, keyCount: 2 } } }]);
     query.mockResolvedValue({ rows: [] });
     const missing = await send('get', '/a/no-such-token/logo.png');
-    expect([missing.status, missing.body]).toEqual([404, { success: false, error: 'Asset not found' }]);
+    expect([missing.status, missing.body]).toEqual([404, { error: { code: 'not_found', message: 'Asset not found.' } }]);
   });
 
   it('the asset proxy serves the file itself', async () => {
