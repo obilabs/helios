@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw, Loader2, BookOpen, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
-import { authFetch } from '../../config/api';
+import { api, messageOf } from '../../config/api';
+import { errorText } from '../../lib/errorText';
 import { Modal } from '../ui/Modal';
 import {
   postureText, policyCheckText, requestStatusText, rejectionText, accessText, riskSummary, formatDate, who, plural,
@@ -52,12 +53,10 @@ export function AppRegisterPanel() {
 
   const load = async () => {
     try {
-      const res = await authFetch(`${BASE}/summary`);
-      const body = await res.json();
-      if (res.ok && body.success) { setSummary(body.data); setLoadError(null); }
-      else setLoadError(body.error?.message || 'Could not load the app register');
-    } catch {
-      setLoadError('Could not load the app register');
+      setSummary(await api<Summary>(`${BASE}/summary`));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(messageOf(err, 'Could not load the app register'));
     } finally {
       setLoading(false);
     }
@@ -69,14 +68,16 @@ export function AppRegisterPanel() {
     setPulling(true);
     setMessage(null);
     try {
-      const res = await authFetch(`${BASE}/sync`, { method: 'POST' });
-      const body = await res.json().catch(() => null);
-      if (!res.ok || !body?.success || body?.data?.success === false) {
-        setMessage(`Reading Google's log failed: ${body?.data?.error || body?.error?.message || 'unknown error'}. What is shown is from the last successful read.`);
+      // `success` inside `data` is the pull's own outcome.
+      const result = await api<{ success: boolean; error?: string }>(`${BASE}/sync`, { method: 'POST' });
+      if (result?.success === false) {
+        setMessage(`Reading Google's log failed: ${errorText(result.error, 'unknown error')}. What is shown is from the last successful read.`);
       }
+    } catch (err) {
+      setMessage(`Reading Google's log failed: ${messageOf(err, 'unknown error')}. What is shown is from the last successful read.`);
+    }
+    try {
       await load();
-    } catch {
-      setMessage("Reading Google's log failed. What is shown is from the last successful read.");
     } finally {
       setPulling(false);
     }
@@ -85,9 +86,7 @@ export function AppRegisterPanel() {
   const openGuide = async () => {
     if (!summary) return;
     try {
-      const res = await authFetch(`/api/v1/help/article/${encodeURIComponent(summary.links.guideId)}`);
-      const body = await res.json();
-      const a = body.data?.article || body.data;
+      const a = await api<{ title: string; content: string }>(`/api/v1/help/article/${encodeURIComponent(summary.links.guideId)}`);
       if (a?.content) setGuide({ title: a.title, content: a.content });
       else setMessage('The guide could not be opened. The link to Google\'s setting still works.');
     } catch {
@@ -102,8 +101,10 @@ export function AppRegisterPanel() {
       </div>
     );
   }
-  if (loadError || !summary) {
-    return <div className="app-register-card">{loadError}</div>;
+  // No register read yet: say why. A later failed read keeps the register on
+  // screen with a notice (below), rather than replace it.
+  if (!summary) {
+    return <div className="app-register-card" role="alert">{loadError || 'Could not load the app register'}</div>;
   }
 
   const { posture } = summary;
@@ -234,6 +235,12 @@ export function AppRegisterPanel() {
           </div>
         )}
       </div>
+
+      {loadError && (
+        <div className="app-register-card app-register-notice" role="alert">
+          {loadError}. What is shown is from the last successful load.
+        </div>
+      )}
 
       {(message || lastFailed || stale) && (
         <div className="app-register-card app-register-notice" role="status">

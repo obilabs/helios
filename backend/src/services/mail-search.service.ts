@@ -381,10 +381,10 @@ export class MailSearchService {
     return this.get(organizationId, job.id);
   }
 
-  async list(organizationId: string, limit = 25): Promise<JobRow[]> {
+  async list(organizationId: string, page: { limit: number; offset: number } = { limit: 25, offset: 0 }): Promise<JobRow[]> {
     const r = await db.query(
-      `SELECT ${JOB_COLUMNS} FROM mail_search_jobs WHERE organization_id = $1 ORDER BY created_at DESC LIMIT $2`,
-      [organizationId, Math.min(Math.max(limit, 1), 100)],
+      `SELECT ${JOB_COLUMNS} FROM mail_search_jobs WHERE organization_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+      [organizationId, page.limit, page.offset],
     );
     return r.rows;
   }

@@ -15,6 +15,18 @@
 import { z } from 'zod';
 
 /**
+ * A tool call the API refused, or one that could not be made from the input.
+ * `message` is the API's own reply text to the caller (or says which input is
+ * missing); `status` is the refused call's status.
+ */
+export class ToolCallError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = 'ToolCallError';
+  }
+}
+
+/**
  * MCP Tool definition structure
  */
 export interface McpToolDefinition {
@@ -359,7 +371,7 @@ export function openApiToMcpTools(
           for (const param of pathParams) {
             const value = params[param];
             if (value === undefined) {
-              throw new Error(`Missing required path parameter: ${param}`);
+              throw new ToolCallError(`Missing required path parameter: ${param}`);
             }
             url = url.replace(`{${param}}`, encodeURIComponent(String(value)));
           }
@@ -403,7 +415,7 @@ export function openApiToMcpTools(
           if (response.status >= 400) {
             const error = result?.error;
             const message = typeof error === 'string' ? error : error?.message || result?.message;
-            throw new Error(message || `API error: ${response.status}`);
+            throw new ToolCallError(message || `API error: ${response.status}`, response.status);
           }
 
           return result;

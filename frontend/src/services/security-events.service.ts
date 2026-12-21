@@ -1,68 +1,59 @@
-import { apiPath, authFetch } from '../config/api';
+import { api, apiPage } from '../config/api';
 
 export type SecurityEvent = {
-  id: number;
+  id: string;
   event_type: string;
   severity: 'info' | 'warning' | 'critical';
-  user_id?: number;
+  user_id?: string;
   user_email?: string;
   title: string;
   description: string;
   details?: any;
   source: string;
   acknowledged: boolean;
-  acknowledged_by?: number;
+  acknowledged_by?: string;
   acknowledged_at?: string;
   created_at: string;
 }
 
-export type SecurityEventsResponse = {
-  success: boolean;
+/** One page of events, newest first, and the cursor of the next (null at the end). */
+export type SecurityEventsPage = {
   data: SecurityEvent[];
-  unacknowledgedCount: number;
+  next_cursor: string | null;
 }
+
+const BASE = '/api/v1/organization/security-events';
+
+/** At most this many unacknowledged events are counted; past it the count reads "500+". */
+export const UNACKNOWLEDGED_COUNT_LIMIT = 500;
 
 export const securityEventsService = {
   async getSecurityEvents(params?: {
     severity?: string;
     acknowledged?: boolean;
     limit?: number;
-    offset?: number;
-  }): Promise<SecurityEventsResponse> {
+    cursor?: string | null;
+  }): Promise<SecurityEventsPage> {
     const queryParams = new URLSearchParams();
 
     if (params?.severity) queryParams.append('severity', params.severity);
     if (params?.acknowledged !== undefined) queryParams.append('acknowledged', params.acknowledged.toString());
     if (params?.limit) queryParams.append('limit', params.limit.toString());
-    if (params?.offset) queryParams.append('offset', params.offset.toString());
+    if (params?.cursor) queryParams.append('cursor', params.cursor);
 
-    const response = await authFetch(
-      apiPath(`/organization/security-events?${queryParams.toString()}`)
-    );
-
-    if (!response.ok) {
-      throw new Error('Failed to fetch security events');
-    }
-
-    return response.json();
+    return apiPage<SecurityEvent>(`${BASE}?${queryParams.toString()}`);
   },
 
-  async acknowledgeEvent(eventId: number, note?: string): Promise<{ success: boolean; message: string }> {
-    const response = await authFetch(
-      apiPath(`/organization/security-events/${eventId}/acknowledge`),
-      {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ note }),
-      }
-    );
+  /**
+   * How many events are not yet acknowledged: `count`, and `more` when there
+   * are more than UNACKNOWLEDGED_COUNT_LIMIT (the count is then a lower bound).
+   */
+  async countUnacknowledged(): Promise<{ count: number; more: boolean }> {
+    const page = await apiPage<SecurityEvent>(`${BASE}?acknowledged=false&limit=${UNACKNOWLEDGED_COUNT_LIMIT}`);
+    return { count: page.data.length, more: page.next_cursor !== null };
+  },
 
-    if (!response.ok) {
-      throw new Error('Failed to acknowledge security event');
-    }
-
-    return response.json();
+  async acknowledgeEvent(eventId: string, note?: string): Promise<{ id: string; acknowledged: boolean }> {
+    return api(`${BASE}/${encodeURIComponent(eventId)}/acknowledge`, { method: 'PATCH', json: { note } });
   },
 };

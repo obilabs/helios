@@ -10,14 +10,32 @@ import { securityAudit, AuditActions } from '../services/security-audit.service.
 import { appAccessActivitySync } from '../services/app-access-activity-sync.service.js';
 import { buildRegisterSummary } from '../lib/app-access-register.js';
 import { googleScopesForPath } from '../config/google-scopes.js';
-import {
-  successResponse,
-  errorResponse,
-  notFoundResponse
-} from '../utils/response.js';
-import { ErrorCode } from '../types/error-codes.js';
+import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseForbidden, refuseSignedOut } from '../lib/refusals.js';
+import { orgOf } from '../lib/signature-replies.js';
+
+/*
+ * Replies are core's shapes (lib/api-reply.ts):
+ *
+ *   200 { data }                 a 2FA report, one person's status or security overview,
+ *                                the app register, a sync or revoke result
+ *   200 { data, next_cursor }    the connected apps, an app's users, a person's tokens
+ *   400 invalid_request          `limit` outside 1 to 500, or a cursor this server did not issue
+ *   401 unauthorized             the session carries no organization
+ *   403 forbidden                another person's security details without security:read
+ *   404 not_found                no such person
+ *   409 not_configured           a token sync while Google Workspace is not connected
+ *   500 audit_failed             a revoke that could not be recorded first (nothing changed)
+ *   500 revoke_failed            Google did not revoke the token (fixed text)
+ *   500 internal_error           fixed text; never what the database or Google said
+ *
+ * A failure is logged with fixed text and the organization id only.
+ */
 
 const router = Router();
+
+/** 401: the session carries no organization. */
+const noOrganization = (res: Response) => refuseSignedOut(res, 'Organization not found');
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -85,7 +103,7 @@ router.get('/2fa-status', requirePermission('security:read'), async (req: Reques
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const filter = req.query.filter as string || 'all';
@@ -99,13 +117,14 @@ router.get('/2fa-status', requirePermission('security:read'), async (req: Reques
       filteredUsers = data.users.filter(u => !u.isEnrolled2Sv);
     }
 
-    successResponse(res, {
+    // A report: the organization's summary and the people it counts, together.
+    return ok(res, {
       summary: data.summary,
       users: filteredUsers
     });
-  } catch (error: any) {
-    logger.error('Failed to get 2FA status', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get 2FA status');
+  } catch {
+    logger.error('Failed to get 2FA status', orgOf(req));
+    return serverError(res, 'Failed to get 2FA status');
   }
 });
 
@@ -210,7 +229,7 @@ router.get('/unified-2fa', requirePermission('security:read'), async (req: Reque
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const source = req.query.source as 'helios' | 'google' | 'm365' | 'all' | undefined;
@@ -223,10 +242,10 @@ router.get('/unified-2fa', requirePermission('security:read'), async (req: Reque
       filter: filter || 'all'
     });
 
-    successResponse(res, data);
-  } catch (error: any) {
-    logger.error('Failed to get unified 2FA status', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get unified 2FA status');
+    return ok(res, data);
+  } catch {
+    logger.error('Failed to get unified 2FA status', orgOf(req));
+    return serverError(res, 'Failed to get unified 2FA status');
   }
 });
 
@@ -286,20 +305,20 @@ router.get('/unified-2fa/:email', requirePermission('security:read'), async (req
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const { email } = req.params;
     const data = await oauthTokenSyncService.getUserUnified2FAStatus(organizationId, email);
 
     if (!data) {
-      return notFoundResponse(res, 'User not found');
+      return notFound(res, 'User not found.');
     }
 
-    successResponse(res, data);
-  } catch (error: any) {
-    logger.error('Failed to get user unified 2FA status', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get user unified 2FA status');
+    return ok(res, data);
+  } catch {
+    logger.error('Failed to get user unified 2FA status', orgOf(req));
+    return serverError(res, 'Failed to get user unified 2FA status');
   }
 });
 
@@ -327,23 +346,23 @@ router.get('/2fa-status/:email', requirePermission('security:read'), async (req:
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const { email } = req.params;
     const security = await oauthTokenSyncService.getUserSecurity(organizationId, email);
 
     if (!security) {
-      return notFoundResponse(res, 'User not found');
+      return notFound(res, 'User not found.');
     }
 
-    successResponse(res, {
+    return ok(res, {
       email,
       twoFactor: security.twoFactor
     });
-  } catch (error: any) {
-    logger.error('Failed to get user 2FA status', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get user 2FA status');
+  } catch {
+    logger.error('Failed to get user 2FA status', orgOf(req));
+    return serverError(res, 'Failed to get user 2FA status');
   }
 });
 
@@ -438,43 +457,36 @@ router.get('/oauth-apps', requirePermission('security:read'), async (req: Reques
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
+
+    const q = readListQuery(req, res, 50);
+    if (!q) return;
 
     const options = {
       search: req.query.search as string,
       riskLevel: req.query.riskLevel as string,
       sortBy: req.query.sortBy as 'userCount' | 'lastSeen' | 'name',
       sortOrder: req.query.sortOrder as 'asc' | 'desc',
-      limit: parseInt(req.query.limit as string) || 50,
-      offset: parseInt(req.query.offset as string) || 0
+      // One row more than asked for says whether there is another page.
+      limit: q.limit + 1,
+      offset: q.offset
     };
 
     const data = await oauthTokenSyncService.getOAuthApps(organizationId, options);
 
-    successResponse(res, {
-      summary: {
-        totalApps: data.total,
-        totalGrants: data.totalGrants
-      },
-      apps: data.apps.map(app => ({
-        clientId: app.clientId,
-        displayName: app.displayName,
-        scopes: app.scopes,
-        riskLevel: app.riskLevel,
-        userCount: app.userCount,
-        firstSeen: app.firstSeenAt,
-        lastSeen: app.lastSeenAt
-      })),
-      pagination: {
-        total: data.total,
-        limit: options.limit,
-        offset: options.offset
-      }
-    });
-  } catch (error: any) {
-    logger.error('Failed to get OAuth apps', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get OAuth apps');
+    return listReply(res, data.apps.map(app => ({
+      clientId: app.clientId,
+      displayName: app.displayName,
+      scopes: app.scopes,
+      riskLevel: app.riskLevel,
+      userCount: app.userCount,
+      firstSeen: app.firstSeenAt,
+      lastSeen: app.lastSeenAt
+    })), q);
+  } catch {
+    logger.error('Failed to get OAuth apps', orgOf(req));
+    return serverError(res, 'Failed to get OAuth apps');
   }
 });
 
@@ -500,16 +512,19 @@ router.get('/oauth-apps/:clientId/users', requirePermission('security:read'), as
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
-    const { clientId } = req.params;
-    const data = await oauthTokenSyncService.getAppUsers(organizationId, clientId);
+    const q = readListQuery(req, res);
+    if (!q) return;
 
-    successResponse(res, data);
-  } catch (error: any) {
-    logger.error('Failed to get app users', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get app users');
+    const { clientId } = req.params;
+    const users = await oauthTokenSyncService.getAppUsers(organizationId, clientId, { limit: q.limit + 1, offset: q.offset });
+
+    return listReply(res, users, q);
+  } catch {
+    logger.error('Failed to get app users', orgOf(req));
+    return serverError(res, 'Failed to get app users');
   }
 });
 
@@ -550,7 +565,7 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const { clientId } = req.params;
@@ -575,7 +590,7 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
         outcome: 'success',
       });
     } catch {
-      return errorResponse(res, ErrorCode.INTERNAL_ERROR,
+      return fail(res, 500, 'audit_failed',
         'Not revoked: the action could not be recorded in the audit log. Nothing was changed.');
     }
 
@@ -595,15 +610,17 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
       },
     });
 
-    successResponse(res, {
-      message: result.success ? 'App revoked from all users' : 'Partial revocation completed',
+    // Who still holds the app, by address. What Google said is kept in the
+    // audit row above, not sent.
+    return ok(res, {
+      complete: result.success,
       revokedCount: result.revokedCount,
       failedCount: result.failedCount,
-      errors: result.errors.length > 0 ? result.errors : undefined
+      notRevoked: result.failedUsers ?? [],
     });
-  } catch (error: any) {
-    logger.error('Failed to bulk revoke OAuth app', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to revoke OAuth app');
+  } catch {
+    logger.error('Failed to bulk revoke OAuth app', orgOf(req));
+    return serverError(res, 'Failed to revoke OAuth app');
   }
 });
 
@@ -624,15 +641,16 @@ router.post('/oauth-apps/sync', requirePermission('security:write'), async (req:
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     // Without Google there is nothing to read: say so rather than report
     // "Synced 0 apps from 0 users" as if the sync had looked and found none.
     if (!(await oauthTokenSyncService.isGoogleConnected(organizationId))) {
-      return errorResponse(
+      return fail(
         res,
-        ErrorCode.CONFLICT,
+        409,
+        'not_configured',
         'Google Workspace is not connected. Connect it in Settings > Google Workspace, then sync.'
       );
     }
@@ -641,16 +659,16 @@ router.post('/oauth-apps/sync', requirePermission('security:write'), async (req:
 
     const result = await oauthTokenSyncService.syncAllTokens(organizationId);
 
-    successResponse(res, {
-      message: result.success ? 'Token sync completed' : 'Token sync completed with errors',
+    return ok(res, {
+      complete: result.success,
       appsFound: result.appsFound,
       tokensProcessed: result.tokensProcessed,
       usersProcessed: result.usersProcessed,
       errors: result.errors
     });
-  } catch (error: any) {
-    logger.error('Failed to sync OAuth tokens', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to sync OAuth tokens');
+  } catch {
+    logger.error('Failed to sync OAuth tokens', orgOf(req));
+    return serverError(res, 'Failed to sync OAuth tokens');
   }
 });
 
@@ -686,7 +704,7 @@ router.get('/app-access/summary', requirePermission('security:read'), async (req
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
     const [events, pull, denyGroups, policy] = await Promise.all([
       appAccessActivitySync.loadEvents(organizationId),
@@ -700,13 +718,13 @@ router.get('/app-access/summary', requirePermission('security:read'), async (req
       .filter((e: any) => e.eventName === 'CHANGE_UNCONFIGURED_APPS_ACCESS' && e.orgUnit)
       .map((e: any) => e.orgUnit as string))];
     const orgUnits = await appAccessActivitySync.loadOrgUnitTree(organizationId, Date.now(), named);
-    successResponse(res, {
+    return ok(res, {
       ...buildRegisterSummary(events, pull, new Date(), { orgUnits, denyGroups, policy }),
       links: APP_ACCESS_LINKS,
     });
-  } catch (error: any) {
-    logger.error('Failed to build app register summary', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to load the app register');
+  } catch {
+    logger.error('Failed to build app register summary', orgOf(req));
+    return serverError(res, 'Failed to load the app register');
   }
 });
 
@@ -726,10 +744,11 @@ router.post('/app-access/sync', requirePermission('security:write'), async (req:
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
     const result = await appAccessActivitySync.pull(organizationId);
-    successResponse(res, {
+    // `success` here is the pull's outcome, inside `data`; the request itself succeeded.
+    return ok(res, {
       success: result.success,
       fetched: result.fetched,
       stored: result.stored,
@@ -737,9 +756,9 @@ router.post('/app-access/sync', requirePermission('security:write'), async (req:
       ...(result.error ? { error: result.error } : {}),
       ...(result.policy ? { policy: result.policy } : {}),
     });
-  } catch (error: any) {
-    logger.error('Failed to pull app access events', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to read app access events');
+  } catch {
+    logger.error('Failed to pull app access events', orgOf(req));
+    return serverError(res, 'Failed to read app access events');
   }
 });
 
@@ -765,7 +784,7 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const { email } = req.params;
@@ -773,25 +792,24 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
     // Admins may read any user's security details; everyone else only their own.
     // Your own, or anyone's with security:read.
     if (!sessionHolds(req.user, 'security:read') && (req.user?.email || '').toLowerCase() !== String(email).toLowerCase()) {
-      return errorResponse(res, ErrorCode.FORBIDDEN, 'You can only view your own security details');
+      return refuseForbidden(res, 'You can only view your own security details');
     }
-    const tokens = await oauthTokenSyncService.getUserTokens(organizationId, email);
+    const q = readListQuery(req, res);
+    if (!q) return;
+    const tokens = await oauthTokenSyncService.getUserTokens(organizationId, email, { limit: q.limit + 1, offset: q.offset });
 
-    successResponse(res, {
-      email,
-      tokens: tokens.map(token => ({
-        id: token.id,
-        clientId: token.clientId,
-        displayName: token.displayName,
-        scopes: token.scopes,
-        nativeApp: token.nativeApp,
-        lastTimeUsed: token.lastTimeUsed,
-        syncedAt: token.syncedAt
-      }))
-    });
-  } catch (error: any) {
-    logger.error('Failed to get user tokens', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get user tokens');
+    return listReply(res, tokens.map(token => ({
+      id: token.id,
+      clientId: token.clientId,
+      displayName: token.displayName,
+      scopes: token.scopes,
+      nativeApp: token.nativeApp,
+      lastTimeUsed: token.lastTimeUsed,
+      syncedAt: token.syncedAt
+    })), q);
+  } catch {
+    logger.error('Failed to get user tokens', orgOf(req));
+    return serverError(res, 'Failed to get user tokens');
   }
 });
 
@@ -824,7 +842,7 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const { email, clientId } = req.params;
@@ -848,7 +866,7 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
         outcome: 'success',
       });
     } catch {
-      return errorResponse(res, ErrorCode.INTERNAL_ERROR,
+      return fail(res, 500, 'audit_failed',
         'Not revoked: the action could not be recorded in the audit log. Nothing was changed.');
     }
 
@@ -863,17 +881,18 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
     });
 
     if (!result.success) {
-      return errorResponse(res, ErrorCode.INTERNAL_ERROR, result.error || 'Failed to revoke token');
+      // What Google said is in the audit row above; the reply is fixed text.
+      return fail(res, 500, 'revoke_failed', 'The token could not be revoked. Nothing was changed in Helios.');
     }
 
-    successResponse(res, {
-      message: 'Token revoked successfully',
+    return ok(res, {
+      revoked: true,
       email,
       clientId
     });
-  } catch (error: any) {
-    logger.error('Failed to revoke token', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to revoke token');
+  } catch {
+    logger.error('Failed to revoke token', orgOf(req));
+    return serverError(res, 'Failed to revoke token');
   }
 });
 
@@ -954,7 +973,7 @@ router.get('/users/:email/security', async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
-      return errorResponse(res, ErrorCode.UNAUTHORIZED, 'Organization not found');
+      return noOrganization(res);
     }
 
     const { email } = req.params;
@@ -962,7 +981,7 @@ router.get('/users/:email/security', async (req: Request, res: Response) => {
     // Admins may read any user's security details; everyone else only their own.
     // Your own, or anyone's with security:read.
     if (!sessionHolds(req.user, 'security:read') && (req.user?.email || '').toLowerCase() !== String(email).toLowerCase()) {
-      return errorResponse(res, ErrorCode.FORBIDDEN, 'You can only view your own security details');
+      return refuseForbidden(res, 'You can only view your own security details');
     }
 
     // Get unified 2FA status
@@ -976,14 +995,14 @@ router.get('/users/:email/security', async (req: Request, res: Response) => {
 
     // If neither source has data, user not found
     if (!unified2FA && !security) {
-      return notFoundResponse(res, 'User not found');
+      return notFound(res, 'User not found.');
     }
 
     // Build unified twoFactor response
     const heliosSource = unified2FA?.sources.find(s => s.source === 'helios');
     const googleSource = unified2FA?.sources.find(s => s.source === 'google');
 
-    successResponse(res, {
+    return ok(res, {
       email,
       twoFactor: {
         helios: heliosSource ? {
@@ -1011,9 +1030,9 @@ router.get('/users/:email/security', async (req: Request, res: Response) => {
         lastTimeUsed: token.lastTimeUsed
       }))
     });
-  } catch (error: any) {
-    logger.error('Failed to get user security', { error: error.message });
-    errorResponse(res, ErrorCode.INTERNAL_ERROR, 'Failed to get user security');
+  } catch {
+    logger.error('Failed to get user security', orgOf(req));
+    return serverError(res, 'Failed to get user security');
   }
 });
 

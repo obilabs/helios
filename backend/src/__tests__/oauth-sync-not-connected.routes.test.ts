@@ -51,8 +51,8 @@ describe('POST /oauth-apps/sync', () => {
     const res = await sync();
 
     expect(res.status).toBe(409);
-    expect(res.body.success).toBe(false);
-    expect(JSON.stringify(res.body.error)).toMatch(/Google Workspace is not connected/);
+    expect(res.body.error.code).toBe('not_configured');
+    expect(res.body.error.message).toMatch(/Google Workspace is not connected/);
     expect(syncAllTokens).not.toHaveBeenCalled();
   });
 
