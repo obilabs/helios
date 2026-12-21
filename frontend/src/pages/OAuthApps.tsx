@@ -105,8 +105,12 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
   const handleSync = async () => {
     setSyncing(true);
     try {
-      const result = await api<{ appsFound: number; usersProcessed: number }>(`${APPS}/sync`, { method: 'POST' });
-      showSuccess(`Synced ${result.appsFound} apps from ${result.usersProcessed} users`);
+      const result = await api<{ complete: boolean; appsFound: number; usersProcessed: number }>(`${APPS}/sync`, { method: 'POST' });
+      if (result.complete === false) {
+        showError(`The sync did not finish: ${result.appsFound} apps from ${result.usersProcessed} users were read before it stopped`);
+      } else {
+        showSuccess(`Synced ${result.appsFound} apps from ${result.usersProcessed} users`);
+      }
       fetchApps();
     } catch (error) {
       showError(messageOf(error, 'Failed to sync OAuth tokens'));
@@ -134,13 +138,15 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
 
     setRevoking(true);
     try {
-      const { revokedCount = 0, failedCount = 0 } = await api<{ revokedCount: number; failedCount: number }>(
+      const { complete, revokedCount = 0, failedCount = 0 } = await api<{ complete: boolean; revokedCount: number; failedCount: number }>(
         `${APPS}/${encodeURIComponent(selectedApp.clientId)}`,
         { method: 'DELETE' }
       );
       const name = selectedApp.displayName || 'app';
       if (failedCount > 0) {
         showError(`Revoked ${name} from ${revokedCount} of ${revokedCount + failedCount} users; ${failedCount} could not be revoked`);
+      } else if (complete === false) {
+        showError(`The revoke did not finish: ${name} was revoked from ${revokedCount} users before it stopped`);
       } else {
         showSuccess(`Revoked ${name} from ${revokedCount} users`);
       }

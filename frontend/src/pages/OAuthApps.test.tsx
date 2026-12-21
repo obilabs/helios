@@ -51,6 +51,26 @@ describe('OAuth Apps', () => {
     expect(api.unhandled).toEqual([]);
   });
 
+  it('a sync or revoke that stopped part-way is not reported as done', async () => {
+    fakeApi({
+      [APPS]: page([app(1, 'high', 2)]),
+      'POST /api/v1/organization/security/oauth-apps/sync': ok({ complete: false, appsFound: 0, usersProcessed: 0 }),
+      'GET /api/v1/organization/security/oauth-apps/client-1/users': page([]),
+      'DELETE /api/v1/organization/security/oauth-apps/client-1': ok({ complete: false, revokedCount: 0, failedCount: 0, notRevoked: [] }),
+    });
+    const { user } = renderPage(<OAuthApps organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sync/ }));
+    expect(await screen.findByText(/The sync did not finish/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Synced 0 apps/)).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'View Users' }));
+    await user.click(await screen.findByRole('button', { name: /Revoke from All Users/ }));
+    await user.click(await screen.findByRole('button', { name: 'Revoke All' }));
+    expect(await screen.findByText(/The revoke did not finish/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Revoked App 1 from 0 users/)).not.toBeInTheDocument();
+  });
+
   it('a refused read says so: no "no apps" message and no zero counts', async () => {
     fakeApi({ [APPS]: refuse(403, 'forbidden', 'You do not have permission to view connected apps.') });
     renderPage(<OAuthApps organizationId="org-1" />, { permissions: [] });

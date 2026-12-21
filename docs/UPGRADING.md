@@ -173,9 +173,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `internal_error`.
   - `GET /organization/security/oauth-apps`, `/oauth-apps/{clientId}/users`,
     `/users/{email}/oauth-tokens`, `/organization/security-events`,
-    `/modules`, `/modules/google-workspace/users`, `/email-security/searches`,
-    `/mcp/tools` and `/mcp/resources` answer `{ "data": [...], "next_cursor" }`
-    and take `limit` (1 to 500) and `cursor` instead of `offset`. The default
+    `/modules`, `/modules/google-workspace/users`, `/email-security/searches`
+    and `/mcp/tools` answer `{ "data": [...], "next_cursor" }`
+    and take `limit` (1 to 500) and `cursor` instead of `offset`.
+    `/mcp/resources` answers in the same shape as one fixed page. The default
     page is 100, 50 for connected apps, 25 for Mail Search and 500 for MCP
     tools. Rows that sort the same keep one order between pages. A `limit`
     outside 1 to 500, or a cursor this server did not issue, is now 400

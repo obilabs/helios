@@ -82,7 +82,10 @@ function pagedWithTieById(pages: any[][], tied: string[], id = (r: any) => r.id)
 }
 
 const SAME_TIME = '2026-11-01T09:00:00Z';
-const ids: Record<string, string[]> = { apps: [], tokens: [], events: [], gwUsers: [], searches: [], modules: [] };
+const ids: Record<string, string[]> = { tokens: [], events: [], gwUsers: [], searches: [], modules: [] };
+// The list reply names an app by its client id, not its row id.
+const tiedApps: { id: string; clientId: string }[] = [];
+const tiedAppClientsInIdOrder = () => [...tiedApps].sort((a, b) => (a.id < b.id ? -1 : 1)).map((a) => a.clientId);
 
 run('security, module and Mail Search lists (real database)', () => {
   beforeAll(async () => {
@@ -97,7 +100,7 @@ run('security, module and Mail Search lists (real database)', () => {
          VALUES ($1, $2, $3, $4, 'low') RETURNING id`,
         [org, `${client}-${tag}`, `App ${client}`, users],
       );
-      if (org === orgA && client.startsWith('tied')) ids.apps.push(r.rows[0].id);
+      if (org === orgA && client.startsWith('tied')) tiedApps.push({ id: r.rows[0].id, clientId: `${client}-${tag}` });
     }
     // Tokens: the person holds three apps in A, two with the same name; an app's users: three people.
     for (const [client, name] of [['c1', 'Same name'], ['c2', 'Same name'], ['c3', 'Zed']]) {
@@ -127,12 +130,13 @@ run('security, module and Mail Search lists (real database)', () => {
       );
       if (org === orgA && at === SAME_TIME) ids.events.push(r.rows[0].id);
     }
-    // Synced Google users: two with the same name, one other; one in B.
+    // Synced Google users: two with the same name, one other (the person whose
+    // security view is read below); one in B.
     for (const [org, name] of [[orgA, 'Pat Lee'], [orgA, 'Pat Lee'], [orgA, 'Zoe Moss'], [orgB, 'Pat Lee']]) {
       const gid = randomUUID();
       const r = await db.query(
         `INSERT INTO gw_synced_users (organization_id, google_id, email, full_name) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [org, gid, `${gid.slice(0, 8)}.${tag}@example.com`, name],
+        [org, gid, org === orgA && name === 'Zoe Moss' ? PERSON : `${gid.slice(0, 8)}.${tag}@example.com`, name],
       );
       if (org === orgA && name === 'Pat Lee') ids.gwUsers.push(r.rows[0].id);
     }
@@ -145,11 +149,12 @@ run('security, module and Mail Search lists (real database)', () => {
       );
       if (org === orgA && at === SAME_TIME) ids.searches.push(r.rows[0].id);
     }
-    // Modules are the same for every organization: two with one name.
-    for (const n of [1, 2]) {
+    // Modules are the same for every organization, and a name is unique, so
+    // two cannot tie: two added here, the later name first in the alphabet.
+    for (const n of [2, 1]) {
       const r = await db.query(
         `INSERT INTO modules (name, slug, version, is_available) VALUES ($1, $2, '1.0.0', true) RETURNING id`,
-        [`AAA Tied module ${tag}`, `tied-${n}-${tag}`],
+        [`AAA paged module ${tag} ${n}`, `paged-${n}-${tag}`],
       );
       ids.modules.push(r.rows[0].id);
     }
@@ -157,11 +162,11 @@ run('security, module and Mail Search lists (real database)', () => {
 
   afterAll(async () => {
     await db.query('DELETE FROM modules WHERE id = ANY($1::uuid[])', [ids.modules]);
+    // The two organizations stay, as in the sibling tests: other tables point at them.
     for (const org of [orgA, orgB]) {
       for (const table of ['mail_search_jobs', 'gw_synced_users', 'security_events', 'user_oauth_tokens', 'oauth_apps']) {
         await db.query(`DELETE FROM ${table} WHERE organization_id = $1`, [org]);
       }
-      await db.query('DELETE FROM organizations WHERE id = $1', [org]);
     }
     await db.close();
   });
@@ -169,11 +174,11 @@ run('security, module and Mail Search lists (real database)', () => {
   it('connected apps: most users first, ties by id; filters still apply; inside the organization', async () => {
     const pages = await walk('/api/v1/organization/security/oauth-apps', 2);
     expect(pages.map((p) => p.length)).toEqual([2, 1]);
-    const order = pages.flat().map((r: any) => r.id);
-    expect(pages[0][0].clientId).toBe(`top-${tag}`);
-    expect(order.slice(1)).toEqual([...ids.apps].sort());
+    const order = pages.flat().map((r: any) => r.clientId);
+    expect(order[0]).toBe(`top-${tag}`);
+    expect(order.slice(1)).toEqual(tiedAppClientsInIdOrder());
     const asc = await walk('/api/v1/organization/security/oauth-apps?sortBy=userCount&sortOrder=asc', 1);
-    expect(asc.flat().map((r: any) => r.id)).toEqual([...[...ids.apps].sort(), order[0]]);
+    expect(asc.flat().map((r: any) => r.clientId)).toEqual([...tiedAppClientsInIdOrder(), `top-${tag}`]);
     const search = await get('/api/v1/organization/security/oauth-apps?search=top');
     expect(search.body.data.map((r: any) => r.clientId)).toEqual([`top-${tag}`]);
     const b = await get('/api/v1/organization/security/oauth-apps', 'B');
@@ -193,7 +198,7 @@ run('security, module and Mail Search lists (real database)', () => {
     pagedWithTieById(await walk(`/api/v1/organization/security/users/${PERSON}/oauth-tokens`, 2), ids.tokens);
     const security = await get(`/api/v1/organization/security/users/${PERSON}/security`);
     expect(security.status).toBe(200);
-    expect(security.body.data.oauthTokens ?? security.body.data.tokens).toHaveLength(3);
+    expect(security.body.data.connectedApps).toHaveLength(3);
     const b = await get(`/api/v1/organization/security/users/${PERSON}/oauth-tokens`, 'B');
     expect(b.body).toEqual({ data: [], next_cursor: null });
   });
@@ -209,10 +214,13 @@ run('security, module and Mail Search lists (real database)', () => {
     expect(b.body.data).toHaveLength(1);
   });
 
-  it('modules: by name, ties by id, in pages', async () => {
-    const all = (await walk('/api/v1/modules', 2)).flat().map((r: any) => r.id);
+  it('modules: by name, in pages, no module twice', async () => {
+    const pages = await walk('/api/v1/modules', 2);
+    expect(pages.slice(0, -1).every((p) => p.length === 2)).toBe(true);
+    const all = pages.flat().map((r: any) => r.id);
     expect(new Set(all).size).toBe(all.length);
-    expect(all.filter((x) => ids.modules.includes(x))).toEqual([...ids.modules].sort());
+    // Added as 2 then 1; listed by name, so 1 then 2.
+    expect(all.filter((x) => ids.modules.includes(x))).toEqual([...ids.modules].reverse());
   });
 
   it('synced Google users: by name, ties by id; inside the organization', async () => {
