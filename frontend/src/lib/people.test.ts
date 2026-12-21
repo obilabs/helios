@@ -70,7 +70,7 @@ const details = (n: number, extra: Partial<PersonDetails> = {}): PersonDetails =
   bio: null, timezone: 'UTC', preferred_language: null, work_phone_extension: null, professional_designations: null,
   organizational_unit: '/Staff', org_unit_path: '/Staff', github_username: null, slack_user_id: null,
   jumpcloud_user_id: null, associate_id: null,
-  google: { google_id: `g-${n}`, department: 'Platform', org_unit_path: '/Staff', job_title: 'Engineer', last_login_at: T, is_suspended: n === 2 },
+  google: { google_id: `g-${n}`, department: 'Platform', org_unit_path: '/Staff', job_title: 'Engineer', last_sign_in_at: T, is_suspended: n === 2 },
   google_setup_remaining_ms: n === 1 ? 60_000 : null,
   ...extra,
 });
@@ -94,7 +94,7 @@ describe('loadPeople', () => {
       email: 'ann1@example.test', firstName: 'Ann1', lastName: 'Lee', role: 'user', isActive: true,
       jobTitle: 'Engineer', department: 'Platform', mobilePhone: '555-0100', startDate: '2026-01-05',
       googleWorkspaceId: 'g-1', organizationalUnit: '/Staff', platforms: ['local', 'google_workspace'],
-      lastLogin: T, userStatus: 'active', status: undefined,
+      last_sign_in_at: T, userStatus: 'active', status: undefined,
     });
     expect(people[0].googleSetupUntil).toBeGreaterThanOrEqual(before + 60_000);
     // Manager by id and name; Google's suspension shows as the status.
@@ -105,7 +105,7 @@ describe('loadPeople', () => {
     stubRoutes({
       [`${USERS}/google-only?limit=500`]: { reply: { body: { data: [{
         id: 'gw-1', google_id: 'g-9', email: 'shared@example.test', first_name: null, last_name: null, display_name: null,
-        is_admin: false, is_suspended: true, org_unit_path: '/', department: null, job_title: null, last_login_at: null, created_at: T,
+        is_admin: false, is_suspended: true, org_unit_path: '/', department: null, job_title: null, last_sign_in_at: null, created_at: T,
       }], next_cursor: null } } },
     });
     const [g] = await loadGoogleOnlyAccounts();

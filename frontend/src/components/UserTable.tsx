@@ -581,14 +581,14 @@ export function UserTable({
           minSize: 90,
           cell: (info) => info.getValue() || '-',
         }),
-        columnHelper.accessor('lastLogin', {
+        columnHelper.accessor('last_sign_in_at', {
           header: 'Last Login',
           size: 100,
           minSize: 80,
           cell: (info) => {
-            const lastLogin = info.getValue();
-            if (!lastLogin) return <span className="login-never">Never</span>;
-            const date = new Date(lastLogin);
+            const signedIn = info.getValue();
+            if (!signedIn) return <span className="login-never">Never</span>;
+            const date = new Date(signedIn);
             const days = Math.floor((Date.now() - date.getTime()) / (1000 * 60 * 60 * 24));
             if (days === 0) return <span className="login-recent">Today</span>;
             if (days === 1) return <span className="login-recent">Yesterday</span>;
@@ -631,7 +631,7 @@ export function UserTable({
           minSize: 80,
           cell: (info) => renderStatus(info.row.original),
         }),
-        columnHelper.accessor('lastLogin', {
+        columnHelper.accessor('last_sign_in_at', {
           header: 'Last Login',
           size: 100,
           minSize: 80,
