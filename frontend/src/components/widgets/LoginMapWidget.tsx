@@ -11,7 +11,7 @@ interface CountryData {
   loginCount: number;
   uniqueUsers: number;
   suspiciousCount: number;
-  lastLogin: string;
+  last_sign_in_at: string;
   latitude: number;
   longitude: number;
 }

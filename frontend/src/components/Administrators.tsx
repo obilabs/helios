@@ -16,7 +16,7 @@ interface Admin {
   role: string;
   is_active: boolean;
   created_at: string;
-  last_login?: string;
+  last_sign_in_at?: string;
 }
 
 interface User {
@@ -186,7 +186,7 @@ export function Administrators() {
                 <div className="admin-email">{admin.email}</div>
                 <div className="admin-meta">
                   <span className="meta-item">Added: {formatDate(admin.created_at)}</span>
-                  <span className="meta-item">Last login: {formatDate(admin.last_login)}</span>
+                  <span className="meta-item">Last login: {formatDate(admin.last_sign_in_at)}</span>
                 </div>
               </div>
               <div className="admin-actions">

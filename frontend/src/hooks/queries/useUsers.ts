@@ -12,7 +12,7 @@ export interface User {
   role: string;
   isActive: boolean;
   platforms: string[];
-  lastLogin?: string;
+  last_sign_in_at?: string;
   jobTitle?: string;
   department?: string;
   organizationalUnit?: string;
@@ -82,7 +82,7 @@ function toUser(p: PersonView): User {
     role: p.role,
     isActive: p.isActive,
     platforms: p.platforms,
-    lastLogin: p.lastLogin,
+    last_sign_in_at: p.last_sign_in_at,
     jobTitle: p.jobTitle,
     department: p.department,
     organizationalUnit: p.organizationalUnit,

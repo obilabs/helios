@@ -104,7 +104,7 @@ export function ColumnSelector({
 
   const resetToDefaults = () => {
     // Reset to initial defaults (respecting max columns)
-    const defaultVisibleKeys = ['firstName', 'lastName', 'email', 'department', 'role', 'platforms', 'status', 'lastLogin'];
+    const defaultVisibleKeys = ['firstName', 'lastName', 'email', 'department', 'role', 'platforms', 'status', 'last_sign_in_at'];
     const defaultColumns: ColumnConfig[] = columns.map(col => ({
       ...col,
       visible: defaultVisibleKeys.includes(col.key) || col.required === true

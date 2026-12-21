@@ -123,7 +123,7 @@ router.get('/map', requirePermission('security:read'), async (req: Request, res:
         COUNT(*) as login_count,
         COUNT(DISTINCT user_email) as unique_users,
         COUNT(*) FILTER (WHERE is_suspicious) as suspicious_count,
-        MAX(login_timestamp) as last_login,
+        MAX(login_timestamp) as last_sign_in_at,
         AVG(latitude) as latitude,
         AVG(longitude) as longitude
       FROM login_activity
@@ -145,7 +145,7 @@ router.get('/map', requirePermission('security:read'), async (req: Request, res:
           loginCount: parseInt(row.login_count, 10),
           uniqueUsers: parseInt(row.unique_users, 10),
           suspiciousCount: parseInt(row.suspicious_count, 10),
-          lastLogin: row.last_login,
+          last_sign_in_at: row.last_sign_in_at,
           latitude: parseFloat(row.latitude) || 0,
           longitude: parseFloat(row.longitude) || 0
         })),
