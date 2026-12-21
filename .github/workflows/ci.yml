@@ -116,7 +116,7 @@ jobs:
                 'group_scenarios','group_scenario_builtin_state','app_access_events','app_access_pull_state',
                 'app_access_policy_state','google_scope_grants','google_api_status','login_activity','login_activity_pull_state',
                 'helios_audit_reviews','helios_erased_people','training_requirements','training_completions',
-                'training_webhook_endpoints','training_webhook_deliveries','platform_licenses'
+                'training_webhook_endpoints','training_webhook_deliveries','platform_licenses','connected_apps'
               ]) AS t
              WHERE NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
             IF missing IS NOT NULL THEN
@@ -128,7 +128,9 @@ jobs:
               FROM unnest(ARRAY['organization_users','contacts','access_groups','access_group_members',
                                 'dynamic_group_rules','activity_logs','security_audit_logs',
                                 'bulk_operation_audit','audit_logs_unified','signature_permission_audit',
-                                'organization_domains','ms_licenses']) AS t
+                                'organization_domains','ms_licenses',
+                                'oauth_apps' -- vocabulary-allow: the retired name, which must stay gone
+                                ]) AS t
              WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema still has replaced table(s): %', missing;
@@ -149,14 +151,16 @@ jobs:
                                 'calculate_profile_completeness','helios_add_group_member',
                                 'helios_remove_group_member','helios_sync_group_members','helios_evaluate_group',
                                 'helios_delete_group','helios_upsert_external_group',
-                                'helios_group_rule_columns','helios_sync_writer','platform_licenses_sync_rule']) AS f
+                                'helios_group_rule_columns','helios_sync_writer','platform_licenses_sync_rule',
+                                'update_connected_app_person_count']) AS f
              WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = f);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema is missing function(s): %', missing;
             END IF;
 
             SELECT string_agg(t, ', ') INTO missing
-              FROM unnest(ARRAY['platform_accounts_follow','trg_training_completions_immutable','platform_licenses_sync_rule']) AS t
+              FROM unnest(ARRAY['platform_accounts_follow','trg_training_completions_immutable','platform_licenses_sync_rule',
+                             'trigger_update_connected_app_person_count']) AS t
              WHERE NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = t);
             IF missing IS NOT NULL THEN
               RAISE EXCEPTION 'schema is missing trigger(s): %', missing;

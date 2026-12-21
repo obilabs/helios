@@ -102,7 +102,7 @@ export const PAGES = {
 
   // Security
   'security-events': { title: 'Security events', flag: 'security.events', permission: 'security:read', adminPath: '/admin/security-events' },
-  'oauth-apps': { title: 'OAuth apps', flag: 'security.oauth_apps', permission: 'security:read', adminPath: '/admin/security/oauth-apps' },
+  'oauth-apps': { title: 'Connected apps', flag: 'security.connected_apps', permission: 'security:read', adminPath: '/admin/security/oauth-apps' },
   'external-sharing': { title: 'External sharing', flag: 'security.external_sharing', permission: 'security:read', adminPath: '/admin/external-sharing' },
   'audit-logs': { title: 'Audit log', flag: 'security.audit_log', permission: 'audit:read', adminPath: '/admin/audit-logs' },
   'email-security': { title: 'Mail Search', flag: 'security.mail_search', permission: 'mail_messages:read', adminPath: '/admin/email-security' },
@@ -256,7 +256,7 @@ export const ADMIN_NAV: NavSectionDef[] = [
   ] },
   { title: 'Security', items: [
     { page: 'security-events', label: 'Security events', icon: AlertCircle, testId: 'nav-security-events' },
-    { page: 'oauth-apps', label: 'OAuth apps', icon: AppWindow, testId: 'nav-oauth-apps' },
+    { page: 'oauth-apps', label: 'Connected apps', icon: AppWindow, testId: 'nav-oauth-apps' },
     { page: 'external-sharing', label: 'External sharing', icon: Share2, testId: 'nav-external-sharing' },
     { page: 'audit-logs', label: 'Audit log', icon: ClipboardList, testId: 'nav-audit-logs' },
     { page: 'email-security', label: 'Mail Search', icon: Search, testId: 'nav-email-security' },

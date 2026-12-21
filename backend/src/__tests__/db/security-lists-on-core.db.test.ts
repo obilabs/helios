@@ -3,7 +3,7 @@
  * the real routers against a real database (CI "Seed Schema Contract" job).
  * Skipped unless HELIOS_DB_TESTS=1 and DB_* name that database.
  *
- *   GET /api/v1/organization/security/oauth-apps                       (oauth-token-sync getOAuthApps)
+ *   GET /api/v1/organization/security/oauth-apps                       (oauth-token-sync getConnectedApps)
  *   GET /api/v1/organization/security/oauth-apps/:clientId/users       (getAppUsers)
  *   GET /api/v1/organization/security/users/:email/oauth-tokens        (getUserTokens)
  *   GET /api/v1/organization/security-events                           (in the route)
@@ -96,7 +96,7 @@ run('security, module and Mail Search lists (real database)', () => {
     // Inserted so the database's own order is not the id order.
     for (const [org, client, users] of [[orgA, 'tied-1', 3], [orgA, 'tied-2', 3], [orgA, 'top', 9], [orgB, 'other', 3]] as const) {
       const r = await db.query(
-        `INSERT INTO oauth_apps (organization_id, client_id, display_name, user_count, risk_level)
+        `INSERT INTO connected_apps (organization_id, client_id, display_name, person_count, risk_level)
          VALUES ($1, $2, $3, $4, 'low') RETURNING id`,
         [org, `${client}-${tag}`, `App ${client}`, users],
       );
@@ -164,7 +164,7 @@ run('security, module and Mail Search lists (real database)', () => {
     await db.query('DELETE FROM modules WHERE id = ANY($1::uuid[])', [ids.modules]);
     // The two organizations stay, as in the sibling tests: other tables point at them.
     for (const org of [orgA, orgB]) {
-      for (const table of ['mail_search_jobs', 'gw_synced_users', 'security_events', 'user_oauth_tokens', 'oauth_apps']) {
+      for (const table of ['mail_search_jobs', 'gw_synced_users', 'security_events', 'user_oauth_tokens', 'connected_apps']) {
         await db.query(`DELETE FROM ${table} WHERE organization_id = $1`, [org]);
       }
     }
@@ -201,6 +201,32 @@ run('security, module and Mail Search lists (real database)', () => {
     expect(security.body.data.connectedApps).toHaveLength(3);
     const b = await get(`/api/v1/organization/security/users/${PERSON}/oauth-tokens`, 'B');
     expect(b.body).toEqual({ data: [], next_cursor: null });
+  });
+
+  it("connected apps: a grant added or removed keeps the app's person_count, and the reply's userCount, in step", async () => {
+    const client = `counted-${tag}`;
+    await db.query(
+      `INSERT INTO connected_apps (organization_id, client_id, display_name, risk_level) VALUES ($1, $2, 'Counted', 'low')`,
+      [orgB, client],
+    );
+    for (const who of ['ann', 'ben']) {
+      await db.query(
+        `INSERT INTO user_oauth_tokens (organization_id, user_email, client_id, display_name, scopes)
+         VALUES ($1, $2, $3, 'Counted', ARRAY['s'])`,
+        [orgB, `${who}.${tag}@example.com`, client],
+      );
+    }
+    const count = async () =>
+      (await db.query('SELECT person_count FROM connected_apps WHERE organization_id = $1 AND client_id = $2', [orgB, client])).rows[0].person_count;
+    const replied = async () => {
+      const res = await get('/api/v1/organization/security/oauth-apps?search=Counted', 'B');
+      return res.body.data.map((r: { clientId: string; userCount: number }) => [r.clientId, r.userCount]);
+    };
+    expect(await count()).toBe(2);
+    expect(await replied()).toEqual([[client, 2]]);
+    await db.query('DELETE FROM user_oauth_tokens WHERE organization_id = $1 AND user_email = $2', [orgB, `ann.${tag}@example.com`]);
+    expect(await count()).toBe(1);
+    expect(await replied()).toEqual([[client, 1]]);
   });
 
   it('security events: newest first, ties by id; filters still apply; inside the organization', async () => {

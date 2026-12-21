@@ -1513,6 +1513,41 @@ CREATE FUNCTION public.training_effective_status(stored_status character varying
 $$;
 
 --
+-- Name: update_connected_app_person_count(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.update_connected_app_person_count() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' OR TG_OP = 'UPDATE' THEN
+        UPDATE connected_apps
+        SET person_count = (
+            SELECT COUNT(DISTINCT user_email)
+            FROM user_oauth_tokens
+            WHERE organization_id = NEW.organization_id
+              AND client_id = NEW.client_id
+        ), last_seen_at = NOW()
+        WHERE organization_id = NEW.organization_id
+          AND client_id = NEW.client_id;
+        RETURN NEW;
+    ELSIF TG_OP = 'DELETE' THEN
+        UPDATE connected_apps
+        SET person_count = (
+            SELECT COUNT(DISTINCT user_email)
+            FROM user_oauth_tokens
+            WHERE organization_id = OLD.organization_id
+              AND client_id = OLD.client_id
+        )
+        WHERE organization_id = OLD.organization_id
+          AND client_id = OLD.client_id;
+        RETURN OLD;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+--
 -- Name: update_lifecycle_tasks_updated_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1561,41 +1596,6 @@ BEGIN
     END IF;
 
     RETURN NEW;
-END;
-$$;
-
---
--- Name: update_oauth_app_user_count(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.update_oauth_app_user_count() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF TG_OP = 'INSERT' OR TG_OP = 'UPDATE' THEN
-        UPDATE oauth_apps
-        SET user_count = (
-            SELECT COUNT(DISTINCT user_email)
-            FROM user_oauth_tokens
-            WHERE organization_id = NEW.organization_id
-              AND client_id = NEW.client_id
-        ), last_seen_at = NOW()
-        WHERE organization_id = NEW.organization_id
-          AND client_id = NEW.client_id;
-        RETURN NEW;
-    ELSIF TG_OP = 'DELETE' THEN
-        UPDATE oauth_apps
-        SET user_count = (
-            SELECT COUNT(DISTINCT user_email)
-            FROM user_oauth_tokens
-            WHERE organization_id = OLD.organization_id
-              AND client_id = OLD.client_id
-        )
-        WHERE organization_id = OLD.organization_id
-          AND client_id = OLD.client_id;
-        RETURN OLD;
-    END IF;
-    RETURN NULL;
 END;
 $$;
 
@@ -1978,6 +1978,31 @@ CREATE TABLE public.campaign_assignments (
     created_at timestamp with time zone DEFAULT now(),
     CONSTRAINT campaign_assignments_assignment_type_check CHECK (((assignment_type)::text = ANY (ARRAY[('user'::character varying)::text, ('group'::character varying)::text, ('dynamic_group'::character varying)::text, ('department'::character varying)::text, ('ou'::character varying)::text, ('organization'::character varying)::text])))
 );
+
+--
+-- Name: connected_apps; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.connected_apps (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    client_id character varying(255) NOT NULL,
+    display_name character varying(255),
+    scopes text[],
+    risk_level character varying(20) DEFAULT 'unknown'::character varying,
+    person_count integer DEFAULT 0,
+    first_seen_at timestamp with time zone DEFAULT now(),
+    last_seen_at timestamp with time zone DEFAULT now(),
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT connected_apps_risk_level_check CHECK (((risk_level)::text = ANY (ARRAY[('low'::character varying)::text, ('medium'::character varying)::text, ('high'::character varying)::text, ('unknown'::character varying)::text])))
+);
+
+--
+-- Name: TABLE connected_apps; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.connected_apps IS 'Third-party apps that people in the organization have granted access to their accounts';
 
 --
 -- Name: custom_field_definitions; Type: TABLE; Schema: public; Owner: -
@@ -3311,31 +3336,6 @@ COMMENT ON TABLE public.named_conditions IS 'Reusable condition blocks that can 
 --
 
 COMMENT ON COLUMN public.named_conditions.nesting_depth IS 'How deep the condition nesting goes (max 3 allowed)';
-
---
--- Name: oauth_apps; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.oauth_apps (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    client_id character varying(255) NOT NULL,
-    display_name character varying(255),
-    scopes text[],
-    risk_level character varying(20) DEFAULT 'unknown'::character varying,
-    user_count integer DEFAULT 0,
-    first_seen_at timestamp with time zone DEFAULT now(),
-    last_seen_at timestamp with time zone DEFAULT now(),
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT oauth_apps_risk_level_check CHECK (((risk_level)::text = ANY (ARRAY[('low'::character varying)::text, ('medium'::character varying)::text, ('high'::character varying)::text, ('unknown'::character varying)::text])))
-);
-
---
--- Name: TABLE oauth_apps; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.oauth_apps IS 'Aggregated view of OAuth apps connected to organization users';
 
 --
 -- Name: offboarding_templates; Type: TABLE; Schema: public; Owner: -
@@ -4872,6 +4872,20 @@ ALTER TABLE ONLY public.campaign_assignments
     ADD CONSTRAINT campaign_assignments_pkey PRIMARY KEY (id);
 
 --
+-- Name: connected_apps connected_apps_org_client_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connected_apps
+    ADD CONSTRAINT connected_apps_org_client_unique UNIQUE (organization_id, client_id);
+
+--
+-- Name: connected_apps connected_apps_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connected_apps
+    ADD CONSTRAINT connected_apps_pkey PRIMARY KEY (id);
+
+--
 -- Name: custom_field_definitions custom_field_definitions_organization_id_field_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5283,20 +5297,6 @@ ALTER TABLE ONLY public.named_conditions
 
 ALTER TABLE ONLY public.named_conditions
     ADD CONSTRAINT named_conditions_pkey PRIMARY KEY (id);
-
---
--- Name: oauth_apps oauth_apps_org_client_unique; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_apps
-    ADD CONSTRAINT oauth_apps_org_client_unique UNIQUE (organization_id, client_id);
-
---
--- Name: oauth_apps oauth_apps_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_apps
-    ADD CONSTRAINT oauth_apps_pkey PRIMARY KEY (id);
 
 --
 -- Name: offboarding_templates offboarding_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5885,6 +5885,24 @@ CREATE UNIQUE INDEX idx_campaign_assignments_unique_org ON public.campaign_assig
 CREATE UNIQUE INDEX idx_campaign_assignments_unique_value ON public.campaign_assignments USING btree (campaign_id, assignment_type, target_value) WHERE ((target_value IS NOT NULL) AND (target_id IS NULL));
 
 --
+-- Name: idx_connected_apps_org; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_connected_apps_org ON public.connected_apps USING btree (organization_id);
+
+--
+-- Name: idx_connected_apps_person_count; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_connected_apps_person_count ON public.connected_apps USING btree (organization_id, person_count DESC);
+
+--
+-- Name: idx_connected_apps_risk; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_connected_apps_risk ON public.connected_apps USING btree (organization_id, risk_level);
+
+--
 -- Name: idx_custom_field_defs_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6201,24 +6219,6 @@ CREATE INDEX idx_named_conditions_name ON public.named_conditions USING btree (o
 --
 
 CREATE INDEX idx_named_conditions_org ON public.named_conditions USING btree (organization_id);
-
---
--- Name: idx_oauth_apps_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_oauth_apps_org ON public.oauth_apps USING btree (organization_id);
-
---
--- Name: idx_oauth_apps_risk; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_oauth_apps_risk ON public.oauth_apps USING btree (organization_id, risk_level);
-
---
--- Name: idx_oauth_apps_user_count; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_oauth_apps_user_count ON public.oauth_apps USING btree (organization_id, user_count DESC);
 
 --
 -- Name: idx_offboarding_templates_active; Type: INDEX; Schema: public; Owner: -
@@ -7116,10 +7116,16 @@ CREATE TRIGGER trigger_named_conditions_updated_at BEFORE UPDATE ON public.named
 CREATE TRIGGER trigger_update_condition_usage AFTER INSERT OR DELETE OR UPDATE ON public.automation_rules FOR EACH ROW EXECUTE FUNCTION public.update_named_condition_usage();
 
 --
--- Name: user_oauth_tokens trigger_update_oauth_app_user_count; Type: TRIGGER; Schema: public; Owner: -
+-- Name: user_oauth_tokens trigger_update_connected_app_person_count; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trigger_update_oauth_app_user_count AFTER INSERT OR DELETE OR UPDATE ON public.user_oauth_tokens FOR EACH ROW EXECUTE FUNCTION public.update_oauth_app_user_count();
+CREATE TRIGGER trigger_update_connected_app_person_count AFTER INSERT OR DELETE OR UPDATE ON public.user_oauth_tokens FOR EACH ROW EXECUTE FUNCTION public.update_connected_app_person_count();
+
+--
+-- Name: connected_apps update_connected_apps_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_connected_apps_updated_at BEFORE UPDATE ON public.connected_apps FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 --
 -- Name: gw_credentials update_gw_credentials_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -7168,12 +7174,6 @@ CREATE TRIGGER update_ms_synced_groups_updated_at BEFORE UPDATE ON public.ms_syn
 --
 
 CREATE TRIGGER update_ms_synced_users_updated_at BEFORE UPDATE ON public.ms_synced_users FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
-
---
--- Name: oauth_apps update_oauth_apps_updated_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER update_oauth_apps_updated_at BEFORE UPDATE ON public.oauth_apps FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 --
 -- Name: organization_modules update_organization_modules_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -7304,6 +7304,13 @@ ALTER TABLE ONLY public.bulk_operations
 
 ALTER TABLE ONLY public.campaign_assignments
     ADD CONSTRAINT campaign_assignments_campaign_id_fkey FOREIGN KEY (campaign_id) REFERENCES public.signature_campaigns(id) ON DELETE CASCADE;
+
+--
+-- Name: connected_apps connected_apps_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connected_apps
+    ADD CONSTRAINT connected_apps_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: custom_field_definitions custom_field_definitions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -7710,13 +7717,6 @@ ALTER TABLE ONLY public.named_conditions
 
 ALTER TABLE ONLY public.named_conditions
     ADD CONSTRAINT named_conditions_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: oauth_apps oauth_apps_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_apps
-    ADD CONSTRAINT oauth_apps_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: offboarding_templates offboarding_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

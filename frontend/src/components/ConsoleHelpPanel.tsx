@@ -101,8 +101,8 @@ const COMMAND_SECTIONS: CommandSection[] = [
       { command: 'list 2fa --not-enrolled', description: 'List users NOT enrolled in 2FA', example: 'list 2fa --not-enrolled' },
       { command: 'list 2fa --enforced', description: 'List users with 2FA enforced', example: 'list 2fa --enforced' },
       { command: 'get 2fa <email>', description: 'Get 2FA status for a user', example: 'get 2fa john@example.com' },
-      { command: 'list tokens', description: 'List all OAuth apps in organization', example: 'list tokens' },
-      { command: 'list tokens --high-risk', description: 'List only high-risk OAuth apps', example: 'list tokens --high-risk' },
+      { command: 'list tokens', description: 'List all connected apps in organization', example: 'list tokens' },
+      { command: 'list tokens --high-risk', description: 'List only high-risk connected apps', example: 'list tokens --high-risk' },
       { command: 'list tokens --user <email>', description: 'List OAuth tokens for a user', example: 'list tokens --user john@example.com' },
       { command: 'revoke token <email> <clientId>', description: 'Revoke OAuth token from user', example: 'revoke token john@example.com 123456.apps.googleusercontent.com' }
     ]
