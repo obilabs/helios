@@ -131,7 +131,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
       await db.query(
         `INSERT INTO password_setup_tokens (account_id, token, token_hash, expires_at)
          VALUES ($1, $2, $3, now() + interval '1 day')`,
-        [who, `${SECRETS.setupToken}-${who.slice(0, 4)}`, `${SECRETS.setupTokenHash}${who.slice(0, 2)}`],
+        [who, `${SECRETS.setupToken}-${who}`, `${SECRETS.setupTokenHash}${who}`],
       );
     }
 
