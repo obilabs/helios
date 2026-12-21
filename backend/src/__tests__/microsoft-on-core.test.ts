@@ -85,6 +85,11 @@ const CREDS = { tenantId: 't-1', clientId: 'c-1', clientSecret: SECRET };
 const DB_TEXT = 'relation "ms_synced_users" does not exist';
 const GRAPH_TEXT = 'Request_ResourceNotFound: graph said no';
 
+const LICENSE = {
+  id: 'l1', source: 'microsoft_365', external_id: 's1', name: 'E3', sku_code: 'SPE_E3', seat_unit: 'seat',
+  seat_count: 5, seats_assigned: 2, seats_available: 3, last_synced_at: '2026-12-21T10:00:00.000Z',
+  service_plans: [{ servicePlanName: 'EXCHANGE_S_ENTERPRISE' }],
+};
 const USER = { id: 'u1', ms_id: 'msu1', upn: 'pat@example.com', display_name: 'Pat', assigned_licenses: [{ skuId: 's1' }] };
 const GROUP = { id: 'g1', ms_id: 'msg1', display_name: 'Team' };
 const WORKSPACE = { id: 'w1', name: 'Ops' };
@@ -95,9 +100,8 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('FROM ms_synced_groups') && sql.includes('id = $2')) return { rows: [GROUP] };
   if (sql.includes('FROM ms_synced_groups')) return { rows: [{ id: 'g1' }, { id: 'g2' }] };
   if (sql.includes('FROM ms_group_memberships m')) return { rows: [{ id: 'u1', display_name: 'Pat' }] };
-  if (sql.includes('FROM ms_licenses') && sql.includes('ANY(')) return { rows: [{ sku_id: 's1', display_name: 'E3' }] };
-  if (sql.includes('FROM ms_licenses') && sql.includes('WHERE id = $1')) return { rows: [{ id: 'l1', skuId: 's1', displayName: 'E3', totalUnits: 5, consumedUnits: 2, availableUnits: 3 }] };
-  if (sql.includes('FROM ms_licenses')) return { rows: [{ id: 'l1', skuId: 's1', displayName: 'E3', totalUnits: 5, consumedUnits: 2, availableUnits: 3 }] };
+  if (sql.includes('FROM platform_licenses') && sql.includes('ANY(')) return { rows: [{ id: 'l1', external_id: 's1', sku_code: 'SPE_E3', name: 'E3' }] };
+  if (sql.includes('FROM platform_licenses')) return { rows: [LICENSE] };
   if (sql.includes('FROM gw_credentials')) return { rows: [] };
   if (sql.includes('FROM groups WHERE')) return { rows: [{ id: 'hg1' }] };
   if (sql.includes('INSERT INTO workspaces')) return { rows: [WORKSPACE] };
@@ -289,6 +293,7 @@ const OUTCOMES: Case[] = [
   withCase('licence: Google SKU', 200, '', none, 'get', `${L}/gw-Google-Apps-For-Business`),
   withCase('licence: no Microsoft row', 404, 'not_found', () => query.mockResolvedValue({ rows: [] }), 'get', `${L}/l1`),
   withCase('licence: throws', 500, 'internal_error', dbThrows, 'get', `${L}/l1`),
+  withCase('licence overview: the stored licences cannot be read', 500, 'internal_error', dbThrows, 'get', L),
   withCase('licence users: Google refuses', 500, 'internal_error', fails(gws.getLicenseUsers, { success: false, error: 'Not Authorized to access this resource/api' }), 'get', `${L}/Google-Apps/s1/users`),
   withCase('licence users: throws', 500, 'internal_error', throws(gws.getLicenseUsers), 'get', `${L}/Google-Apps/s1/users`),
   // Workspaces
@@ -400,7 +405,7 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
     const sql = query.mock.calls.find((c) => String(c[0]).includes('FROM ms_synced_users'))!;
     expect(sql[0]).toMatch(/ORDER BY display_name, id\s+LIMIT \$2 OFFSET \$3/);
     expect(sql[1]).toEqual(['org-1', 3, 0]);
-    for (const [path, table] of [[`${M}/groups`, 'FROM ms_synced_groups'], [`${M}/licenses`, 'FROM ms_licenses'], [W, 'FROM workspaces']] as const) {
+    for (const [path, table] of [[`${M}/groups`, 'FROM ms_synced_groups'], [`${M}/licenses`, 'FROM platform_licenses'], [W, 'FROM workspaces']] as const) {
       query.mockClear();
       const r = await send('get', path, 'admin');
       expect(r.body.next_cursor).toBeNull();
@@ -411,7 +416,7 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
   });
 
   it('a user\'s licences are a list; the group and the workspace are one object with their members', async () => {
-    expect((await send('get', `${M}/users/u1/licenses`, 'admin')).body).toEqual({ data: [{ sku_id: 's1', display_name: 'E3' }], next_cursor: null });
+    expect((await send('get', `${M}/users/u1/licenses`, 'admin')).body).toEqual({ data: [{ id: 'l1', external_id: 's1', sku_code: 'SPE_E3', name: 'E3' }], next_cursor: null });
     expect((await send('get', `${M}/groups/g1`, 'admin')).body).toEqual({ data: { ...GROUP, members: [{ id: 'u1', display_name: 'Pat' }] } });
     expect((await send('get', `${W}/w1`, 'admin')).body).toEqual({ data: { workspace: WORKSPACE, members: [{ id: 'wm1', user_id: 'p-1' }] } });
   });
@@ -441,10 +446,15 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
     expect((await send('get', `${M}/migration/status?days=7`, 'admin')).body).toEqual({ data: { summary: { events: 0 }, windowDays: 7 } });
   });
 
-  it('licence overview keeps its summary; the users of a Google licence are a list paged in memory', async () => {
+  it('licence overview answers the platform_licenses fields and a summary per source; the users of a Google licence are a list paged in memory', async () => {
     const overview = await send('get', L, 'admin');
-    expect(overview.body.data.summary).toEqual({ totalLicenses: 1, googleLicenses: 0, microsoftLicenses: 1 });
-    expect(overview.body.data.licenses[0]).toMatchObject({ provider: 'microsoft', skuId: 's1' });
+    expect(overview.body.data.summary).toEqual({ total: 1, google_workspace: 0, microsoft_365: 1 });
+    const { service_plans: _plans, ...row } = LICENSE;
+    expect(overview.body.data.licenses).toEqual([{ ...row, features: ['EXCHANGE_S_ENTERPRISE'] }]);
+    const one = await send('get', `${L}/l1`, 'admin');
+    expect(one.body.data).toMatchObject({ ...row, features: ['EXCHANGE_S_ENTERPRISE'], service_plans: LICENSE.service_plans });
+    // Nothing on these routes writes a licence (the table is filled by sync only).
+    expect(query.mock.calls.filter((c) => /INSERT|UPDATE|DELETE/i.test(String(c[0])))).toEqual([]);
     const first = await send('get', `${L}/Google-Apps/s1/users?limit=2`, 'admin');
     expect(first.body.data).toEqual([{ userId: 'a@example.com' }, { userId: 'b@example.com' }]);
     const second = await send('get', `${L}/Google-Apps/s1/users?limit=2&cursor=${first.body.next_cursor}`, 'admin');

@@ -119,22 +119,29 @@ export const provisionMigration = <T = unknown>(execute: boolean): Promise<T> =>
 
 // ---- Licences (Google Workspace and Microsoft 365) ----
 
-/** One licence in the overview. */
+/**
+ * One licence in the overview: what Google Workspace or Microsoft 365 reports
+ * for the tenant (`platform_licenses`). Seat fields are null when the vendor
+ * does not report them; `last_synced_at` is null for a licence read live.
+ */
 export interface LicenseRow {
   id: string;
-  provider: 'google' | 'microsoft';
-  skuId: string;
-  displayName: string;
-  description?: string;
-  totalUnits: number;
-  consumedUnits: number;
-  availableUnits: number;
-  features?: string[];
+  source: 'google_workspace' | 'microsoft_365';
+  /** The vendor's product ID: Microsoft skuId, or `productId/skuId` for Google. */
+  external_id: string;
+  name: string;
+  sku_code: string | null;
+  seat_unit: string;
+  seat_count: number | null;
+  seats_assigned: number | null;
+  seats_available: number | null;
+  last_synced_at: string | null;
+  features: string[];
 }
 
 export interface LicenseOverview<L = LicenseRow> {
   licenses: L[];
-  summary: { totalLicenses: number; googleLicenses: number; microsoftLicenses: number };
+  summary: { total: number; google_workspace: number; microsoft_365: number };
 }
 
 /** Every licence across the connected platforms, with counts per platform. */

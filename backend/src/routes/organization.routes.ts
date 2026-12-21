@@ -1867,11 +1867,12 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
               logger.warn('M365 user created but ms_synced_users mirror failed', { error: (mirrErr as Error).message });
             }
 
-            // Optional license assignment (licenseId may be an ms_licenses.id or a raw sku_id).
+            // Optional license assignment (licenseId may be a platform_licenses.id, the Microsoft skuId (external_id) or skuPartNumber (sku_code)).
             if (licenseId) {
               try {
                 const lic = await db.query(
-                  'SELECT sku_id, available_units FROM ms_licenses WHERE organization_id = $1 AND (id::text = $2 OR sku_id = $2)',
+                  `SELECT external_id AS sku_id FROM platform_licenses
+                    WHERE organization_id = $1 AND source = 'microsoft_365' AND (id::text = $2 OR external_id = $2 OR sku_code = $2) LIMIT 1`,
                   [organizationId, String(licenseId)]
                 );
                 const skuId = lic.rows[0]?.sku_id;

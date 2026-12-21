@@ -127,9 +127,9 @@ describe('Migration', () => {
 
 describe('Licences and workspaces', () => {
   it('the overview keeps its summary', async () => {
-    stub({ [`GET ${L}`]: { body: { data: { licenses: [{ id: 'l1', provider: 'microsoft' }], summary: { totalLicenses: 1, googleLicenses: 0, microsoftLicenses: 1 } } } } });
+    stub({ [`GET ${L}`]: { body: { data: { licenses: [{ id: 'l1', source: 'microsoft_365' }], summary: { total: 1, google_workspace: 0, microsoft_365: 1 } } } } });
     await expect(licenseOverview()).resolves.toEqual({
-      licenses: [{ id: 'l1', provider: 'microsoft' }], summary: { totalLicenses: 1, googleLicenses: 0, microsoftLicenses: 1 },
+      licenses: [{ id: 'l1', source: 'microsoft_365' }], summary: { total: 1, google_workspace: 0, microsoft_365: 1 },
     });
   });
 
