@@ -50,6 +50,17 @@ type ListName = (typeof LIST_NAMES)[number];
 
 export type PersonFields = Partial<Record<PeopleColumn | DetailColumn | PreferenceColumn | ListName, any>>;
 
+/**
+ * The phone and photo fields of a person write body (`POST`/`PUT /organization/users`,
+ * `PUT /me/profile`). The API uses the column names (VOCABULARY.md); a route reads these
+ * through this type so the old camelCase names cannot be read by mistake.
+ */
+export interface PersonContactBody {
+  mobile_phone?: string | null;
+  work_phone?: string | null;
+  photo_url?: string | null;
+}
+
 /** Fields a signature can show: a change to one queues the person's signature. */
 export const SIGNATURE_FIELDS: ReadonlySet<string> = new Set([
   'first_name', 'last_name', 'preferred_name', 'email', 'job_title_id', 'department_id', 'location_id',

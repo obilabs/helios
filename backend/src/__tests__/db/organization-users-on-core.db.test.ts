@@ -127,11 +127,12 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
        VALUES ($1, 'smtp', $2, $3)`,
       [org, SECRETS.emailEnvelope, `helios@${domain}`],
     );
-    for (const who of [ids.second, ids.report]) {
+    for (const [n, who] of [ids.second, ids.report].entries()) {
       await db.query(
         `INSERT INTO password_setup_tokens (account_id, token, token_hash, expires_at)
          VALUES ($1, $2, $3, now() + interval '1 day')`,
-        [who, `${SECRETS.setupToken}-${who.slice(0, 4)}`, `${SECRETS.setupTokenHash}${who.slice(0, 2)}`],
+        // token_hash is 64 characters and unique: the fixture's 62 plus the row's number.
+        [who, `${SECRETS.setupToken}-${who}`, `${SECRETS.setupTokenHash}0${n}`],
       );
     }
 

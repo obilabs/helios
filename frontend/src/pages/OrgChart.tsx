@@ -17,7 +17,7 @@ interface OrgNode {
   email: string;
   title: string;
   department: string;
-  photoUrl?: string;
+  photo_url?: string;
   managerId?: string;
   level: number;
   directReports: OrgNode[];

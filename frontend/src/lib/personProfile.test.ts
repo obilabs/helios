@@ -59,6 +59,14 @@ describe('changedProfileFields (save body)', () => {
     expect(changedProfileFields(PERSON, { ...PERSON, jobTitle: 'Senior Analyst' })).toEqual({ jobTitle: 'Senior Analyst' });
   });
 
+  it('sends changed phones as mobile_phone and work_phone, the names PUT /organization/users reads', () => {
+    const body = changedProfileFields(
+      { ...PERSON, mobile_phone: '555-0100', work_phone: null },
+      { ...PERSON, mobile_phone: '555-0199', work_phone: '555-0101' },
+    );
+    expect(body).toEqual({ mobile_phone: '555-0199', work_phone: '555-0101' });
+  });
+
   it('sends a new manager under the name the API reads and returns', () => {
     const body = changedProfileFields(PERSON, { ...PERSON, reportingManagerId: 'm-2' });
     expect(body).toEqual({ reportingManagerId: 'm-2' });

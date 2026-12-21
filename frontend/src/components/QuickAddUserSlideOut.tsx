@@ -21,8 +21,8 @@ interface FormData {
     // Contact
     email: string;
     alternateEmail: string;
-    mobilePhone: string;
-    workPhone: string;
+    mobile_phone: string;
+    work_phone: string;
     // Work Info
     jobTitle: string;
     department: string;
@@ -54,8 +54,8 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         lastName: '',
         email: '',
         alternateEmail: '',
-        mobilePhone: '',
-        workPhone: '',
+        mobile_phone: '',
+        work_phone: '',
         jobTitle: '',
         department: '',
         managerId: '',
@@ -199,8 +199,8 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             if (formData.department) payload.department = formData.department;
             if (formData.managerId) payload.reportingManagerId = formData.managerId;
             if (formData.alternateEmail) payload.alternateEmail = formData.alternateEmail;
-            if (formData.mobilePhone) payload.mobilePhone = formData.mobilePhone;
-            if (formData.workPhone) payload.workPhone = formData.workPhone;
+            if (formData.mobile_phone) payload.mobile_phone = formData.mobile_phone;
+            if (formData.work_phone) payload.work_phone = formData.work_phone;
 
             // Password handling
             if (formData.passwordMethod === 'manual') {
@@ -334,8 +334,8 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                                 <label>Mobile Phone</label>
                                 <input
                                     type="tel"
-                                    value={formData.mobilePhone}
-                                    onChange={(e) => handleInputChange('mobilePhone', e.target.value)}
+                                    value={formData.mobile_phone}
+                                    onChange={(e) => handleInputChange('mobile_phone', e.target.value)}
                                     placeholder="+1 (555) 123-4567"
                                 />
                             </div>
@@ -343,8 +343,8 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                                 <label>Work Phone</label>
                                 <input
                                     type="tel"
-                                    value={formData.workPhone}
-                                    onChange={(e) => handleInputChange('workPhone', e.target.value)}
+                                    value={formData.work_phone}
+                                    onChange={(e) => handleInputChange('work_phone', e.target.value)}
                                     placeholder="+1 (555) 987-6543"
                                 />
                             </div>

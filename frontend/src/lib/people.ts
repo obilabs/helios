@@ -136,10 +136,10 @@ export interface PersonView {
   employeeId?: string;
   startDate?: string;
   endDate?: string;
-  mobilePhone?: string;
-  workPhone?: string;
+  mobile_phone?: string;
+  work_phone?: string;
   workPhoneExtension?: string;
-  avatarUrl?: string;
+  photo_url?: string;
   bio?: string;
   timezone?: string;
   preferredLanguage?: string;
@@ -217,9 +217,9 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
     employeeId: opt(p.employee_id),
     startDate: opt(p.start_date),
     endDate: opt(p.end_date),
-    mobilePhone: opt(p.mobile_phone),
-    workPhone: opt(p.work_phone),
-    avatarUrl: opt(p.photo_url),
+    mobile_phone: opt(p.mobile_phone),
+    work_phone: opt(p.work_phone),
+    photo_url: opt(p.photo_url),
     createdAt: p.created_at,
     updatedAt: p.updated_at,
     deletedAt: opt(p.deleted_at),

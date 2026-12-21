@@ -92,7 +92,7 @@ describe('loadPeople', () => {
     expect(people.map((p) => p.id)).toEqual([ID(1), ID(2)]);
     expect(people[0]).toMatchObject({
       email: 'ann1@example.test', firstName: 'Ann1', lastName: 'Lee', role: 'user', isActive: true,
-      jobTitle: 'Engineer', department: 'Platform', mobilePhone: '555-0100', startDate: '2026-01-05',
+      jobTitle: 'Engineer', department: 'Platform', mobile_phone: '555-0100', startDate: '2026-01-05',
       googleWorkspaceId: 'g-1', organizationalUnit: '/Staff', platforms: ['local', 'google_workspace'],
       last_sign_in_at: T, userStatus: 'active', status: undefined,
     });

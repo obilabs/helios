@@ -51,8 +51,8 @@ const TEXT_FIELDS = [
   'department',
   'location',
   'organizationalUnit',
-  'mobilePhone',
-  'workPhone',
+  'mobile_phone',
+  'work_phone',
   'role',
   'accountPurpose',
 ] as const;

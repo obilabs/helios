@@ -50,7 +50,7 @@ import { isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js
 import { endSessions, forgetRequestAccess } from '../lib/session-gate.js';
 import {
   createPerson, updatePerson, deletePerson, restorePerson, PersonWriteError,
-  upsertPlatformAccount, unlinkPlatformAccount, setPlatformState,
+  upsertPlatformAccount, unlinkPlatformAccount, setPlatformState, type PersonContactBody,
 } from '../lib/person-store.js';
 import {
   createAccount, setPassword, bootstrapOwner, grantRole, revokeRole,
@@ -1424,8 +1424,6 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       endDate,
       bio,
       // Contact information
-      mobilePhone,
-      workPhone,
       workPhoneExtension,
       timezone,
       preferredLanguage,
@@ -1436,8 +1434,6 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       slackUserId,
       jumpcloudUserId,
       associateId,
-      // Avatar
-      avatarUrl,
       // Admin type - for creating external admins (MSPs, consultants)
       isExternalAdmin,
       // Provider creation options
@@ -1448,6 +1444,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       // License assignment
       licenseId
     } = req.body;
+    // Phones and photo use the shared vocabulary names (VOCABULARY.md).
+    const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
 
     // Validate required fields
     const method = passwordSetupMethod || 'admin_set';
@@ -1547,8 +1545,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       }
 
       const phones = [
-        ...(mobilePhone ? [{ type: 'mobile', value: mobilePhone }] : []),
-        ...(workPhone ? [{ type: 'work', value: workPhoneExtension ? `${workPhone} ext. ${workPhoneExtension}` : workPhone }] : []),
+        ...(mobile_phone ? [{ type: 'mobile', value: mobile_phone }] : []),
+        ...(work_phone ? [{ type: 'work', value: workPhoneExtension ? `${work_phone} ext. ${workPhoneExtension}` : work_phone }] : []),
       ];
       const gwResult = await googleWorkspaceService.createUser(organizationId, {
         email: email.toLowerCase(),
@@ -1606,9 +1604,9 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
           employee_id: employeeId || null,
           start_date: startDate || null,
           end_date: endDate || null,
-          mobile_phone: mobilePhone || null,
-          work_phone: workPhone || null,
-          photo_url: avatarUrl || null,
+          mobile_phone: mobile_phone || null,
+          work_phone: work_phone || null,
+          photo_url: photo_url || null,
           alternate_email: alternateEmail || null,
           password_setup_method: method,
           organizational_unit: organizationalUnit || null,
@@ -2054,8 +2052,6 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       endDate,
       bio,
       // Contact information
-      mobilePhone,
-      workPhone,
       workPhoneExtension,
       timezone,
       preferredLanguage,
@@ -2066,11 +2062,11 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       slackUserId,
       jumpcloudUserId,
       associateId,
-      // Avatar
-      avatarUrl,
       // Admin type
       isExternalAdmin
     } = req.body;
+    // Phones and photo use the shared vocabulary names (VOCABULARY.md).
+    const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -2194,8 +2190,8 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     if (req.body.startDate !== undefined) personFields.start_date = startDate || null;
     if (req.body.endDate !== undefined) personFields.end_date = endDate || null;
     if (req.body.bio !== undefined) personFields.bio = bio;
-    if (given(mobilePhone)) personFields.mobile_phone = mobilePhone;
-    if (given(workPhone)) personFields.work_phone = workPhone;
+    if (given(mobile_phone)) personFields.mobile_phone = mobile_phone;
+    if (given(work_phone)) personFields.work_phone = work_phone;
     if (given(workPhoneExtension)) personFields.work_phone_extension = workPhoneExtension;
     if (given(timezone)) personFields.timezone = timezone;
     if (given(preferredLanguage)) personFields.preferred_language = preferredLanguage;
@@ -2203,7 +2199,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     if (given(slackUserId)) personFields.slack_user_id = slackUserId;
     if (given(jumpcloudUserId)) personFields.jumpcloud_user_id = jumpcloudUserId;
     if (given(associateId)) personFields.associate_id = associateId;
-    if (given(avatarUrl)) personFields.photo_url = avatarUrl;
+    if (given(photo_url)) personFields.photo_url = photo_url;
 
     // A blocked account is activated only by an explicit unblock.
     const unblock = req.body?.unblock === true;
@@ -2300,8 +2296,8 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
 
       // Build phones array if provided
       const phones = [];
-      if (mobilePhone) phones.push({ type: 'mobile', value: mobilePhone });
-      if (workPhone) phones.push({ type: 'work', value: workPhone });
+      if (mobile_phone) phones.push({ type: 'mobile', value: mobile_phone });
+      if (work_phone) phones.push({ type: 'work', value: work_phone });
 
       // Push updates to Google Workspace
       const syncResult = await googleWorkspaceService.updateUser(
@@ -2362,7 +2358,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
         if (jobTitle !== undefined) graphUpdate['jobTitle'] = jobTitle;
         if (department !== undefined) graphUpdate['department'] = department;
         if (location !== undefined) graphUpdate['officeLocation'] = location;
-        if (mobilePhone !== undefined) graphUpdate['mobilePhone'] = mobilePhone;
+        if (mobile_phone !== undefined) graphUpdate['mobilePhone'] = mobile_phone; // vocabulary-allow: Microsoft Graph user field
         if (firstName !== undefined) graphUpdate['givenName'] = firstName;
         if (lastName !== undefined) graphUpdate['surname'] = lastName;
         if (Object.keys(graphUpdate).length > 0) {

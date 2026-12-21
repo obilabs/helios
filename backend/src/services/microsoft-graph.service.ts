@@ -36,7 +36,7 @@ export interface MicrosoftUser {
   department?: string;
   officeLocation?: string;
   companyName?: string;
-  mobilePhone?: string;
+  mobilePhone?: string; // vocabulary-allow: Microsoft Graph user field
   businessPhones?: string[];
   accountEnabled: boolean;
   assignedLicenses?: Array<{ skuId: string }>;
@@ -49,7 +49,11 @@ export interface MicrosoftUser {
 }
 
 /** The user fields Helios reads. One list, so the list and single-user reads agree. */
-const USER_SELECT = 'id,userPrincipalName,displayName,givenName,surname,mail,jobTitle,department,officeLocation,companyName,mobilePhone,businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState';
+const USER_SELECT = [
+  'id,userPrincipalName,displayName,givenName,surname,mail,jobTitle,department,officeLocation,companyName',
+  'mobilePhone', // vocabulary-allow: Microsoft Graph user field
+  'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState',
+].join(',');
 
 /**
  * Microsoft Graph group object

@@ -23,13 +23,13 @@ export interface PersonProfile {
   jobTitle?: string;
   department?: string;
   location?: string;
-  avatarUrl?: string;
+  photo_url?: string;
   pronouns?: string;
   bio?: string;
   currentStatus?: string;
   startDate?: string;
-  mobilePhone?: string;
-  workPhone?: string;
+  mobile_phone?: string;
+  work_phone?: string;
   timezone?: string;
   organizationalUnit?: string;
   employeeType?: string;
@@ -74,7 +74,7 @@ export interface PersonCard {
   jobTitle?: string;
   department?: string;
   location?: string;
-  avatarUrl?: string;
+  photo_url?: string;
   hasMedia: boolean;
   hasVoiceIntro: boolean;
   hasVideoIntro: boolean;
@@ -171,7 +171,7 @@ class PeopleService {
           ou.job_title,
           ou.department,
           ou.location,
-          ou.photo_url AS avatar_url,
+          ou.photo_url,
           ou.start_date,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
@@ -197,7 +197,7 @@ class PeopleService {
         jobTitle: row.job_title,
         department: row.department,
         location: row.location,
-        avatarUrl: row.avatar_url,
+        photo_url: row.photo_url,
         hasMedia: row.has_voice_intro || row.has_video_intro,
         hasVoiceIntro: row.has_voice_intro,
         hasVideoIntro: row.has_video_intro,
@@ -227,7 +227,7 @@ class PeopleService {
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
           ou.job_title, ou.department, ou.location,
-          ou.photo_url AS avatar_url, ou.pronouns, ou.bio, ou.current_status,
+          ou.photo_url, ou.pronouns, ou.bio, ou.current_status,
           ou.start_date, ou.mobile_phone, ou.work_phone,
           ou.timezone, ou.organizational_unit, ou.employee_type,
           ou.reports_to_id AS reporting_manager_id, ou.profile_completeness,
@@ -335,7 +335,7 @@ class PeopleService {
         jobTitle: user.job_title,
         department: user.department,
         location: user.location,
-        avatarUrl: user.avatar_url,
+        photo_url: user.photo_url,
         pronouns: user.pronouns,
         bio: this.canViewField(visibility.bio, relationship) ? user.bio : undefined,
         currentStatus: user.current_status,
@@ -361,8 +361,8 @@ class PeopleService {
 
       // Apply phone visibility
       if (this.canViewField(visibility.phone, relationship)) {
-        profile.mobilePhone = user.mobile_phone;
-        profile.workPhone = user.work_phone;
+        profile.mobile_phone = user.mobile_phone;
+        profile.work_phone = user.work_phone;
       }
 
       return profile;
@@ -419,7 +419,7 @@ class PeopleService {
       const result = await db.query(
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
-          ou.job_title, ou.department, ou.location, ou.photo_url AS avatar_url,
+          ou.job_title, ou.department, ou.location, ou.photo_url,
           ou.start_date,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
@@ -442,7 +442,7 @@ class PeopleService {
         jobTitle: row.job_title,
         department: row.department,
         location: row.location,
-        avatarUrl: row.avatar_url,
+        photo_url: row.photo_url,
         hasMedia: row.has_voice_intro || row.has_video_intro,
         hasVoiceIntro: row.has_voice_intro,
         hasVideoIntro: row.has_video_intro,
@@ -520,7 +520,7 @@ class PeopleService {
         // topics from showing twice.)
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
-          ou.job_title, ou.department, ou.location, ou.photo_url AS avatar_url,
+          ou.job_title, ou.department, ou.location, ou.photo_url,
           ou.start_date, best.skill_level,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
@@ -557,7 +557,7 @@ class PeopleService {
         jobTitle: row.job_title,
         department: row.department,
         location: row.location,
-        avatarUrl: row.avatar_url,
+        photo_url: row.photo_url,
         hasMedia: row.has_voice_intro || row.has_video_intro,
         hasVoiceIntro: row.has_voice_intro,
         hasVideoIntro: row.has_video_intro,

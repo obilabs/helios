@@ -18,7 +18,7 @@ interface TeamMember {
   email: string;
   jobTitle: string | null;
   department: string | null;
-  avatarUrl: string | null;
+  photo_url: string | null;
 }
 
 interface MyTeamProps {
@@ -68,8 +68,8 @@ export function MyTeam({ organizationId: _organizationId, onViewPerson }: MyTeam
         onClick={() => handlePersonClick(member.id)}
       >
         <div className="member-avatar-wrapper">
-          {member.avatarUrl ? (
-            <img src={member.avatarUrl} alt={fullName} className="member-avatar" />
+          {member.photo_url ? (
+            <img src={member.photo_url} alt={fullName} className="member-avatar" />
           ) : (
             <div className="member-avatar-placeholder">
               {initials || <User size={20} />}

@@ -143,6 +143,41 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A person's phones and photo have one name each: `mobile_phone`, `work_phone`
+  and `photo_url`** (the shared vocabulary, and the names of the `people`
+  columns, which do not change). Values and who may see or change them do not
+  change; only the field names do. A script that sends or reads one of these
+  needs the new name; a body that still sends the old name is ignored for that
+  field, as any unknown field is:
+  - `POST /api/v1/organization/users` and `PUT /api/v1/organization/users/{id}`:
+    the body fields `mobilePhone`, `workPhone` and `avatarUrl` are now
+    `mobile_phone`, `work_phone` and `photo_url`. `workPhoneExtension` is
+    unchanged.
+  - `GET /api/v1/me/profile`: `profile.avatarUrl`, `profile.mobilePhone` and
+    `profile.workPhone` are now `photo_url`, `mobile_phone` and `work_phone`;
+    `PUT /api/v1/me/profile` takes `mobile_phone` and `work_phone`.
+  - `GET /api/v1/me/team`: `avatarUrl` on the manager, peers and direct reports
+    is now `photo_url`.
+  - `GET /api/v1/people`, `/people/search`, `/people/new`, `/people/by-skill/{topic}`
+    and `/people/{id}`: `avatarUrl` is now `photo_url`; on `/people/{id}`,
+    `mobilePhone` and `workPhone` are now `mobile_phone` and `work_phone`.
+  - `GET /api/v1/organization/org-chart` (every node) and
+    `GET /api/v1/organization/users/{id}/direct-reports`: `photoUrl` is now
+    `photo_url`.
+  - `POST /api/v1/google-workspace/users`: the body field `mobilePhone` is now
+    `mobile_phone`.
+  - Bulk import (`user_create` CSV): the phone columns are read as `mobile_phone`
+    and `work_phone` only. Bulk create does not store phones (as before), so
+    nothing imported changes.
+  - The OpenAPI document's shared `User` schema: `photoUrl` is now `photo_url`.
+  - Browser: the Users list's Work Phone column id changed from `workPhone` to
+    `work_phone`, so the column shows again once if it was hidden through
+    "Edit Columns" before the upgrade.
+  - Not renamed here, because each is a name stored in your data: the sync
+    field-ownership keys `mobilePhone` and `workPhone` (Settings, and open
+    field differences) and the `{{photoUrl}}` value that a signature template
+    rendered by the signature scheduler can use.
+
 - **Microsoft 365 licences live in `platform_licenses`, filled by sync only.**
   The `ms_licenses` table is gone (nothing is carried over before 1.0.0: the
   next Microsoft 365 sync fills the new table). The database refuses any write

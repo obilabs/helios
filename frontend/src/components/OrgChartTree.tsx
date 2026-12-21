@@ -8,7 +8,7 @@ interface OrgNode {
   email: string;
   title: string;
   department: string;
-  photoUrl?: string;
+  photo_url?: string;
   managerId?: string;
   level: number;
   directReports: OrgNode[];
@@ -229,14 +229,14 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
     node.each(function(this: SVGGElement, d: any, i: number) {
       const nodeSelection = d3.select(this);
 
-      if (d.data.photoUrl) {
+      if (d.data.photo_url) {
         nodeSelection.append('image')
           .attr('x', -nodeWidth / 2 + 24 - photoSize / 2)
           .attr('y', -photoSize / 2)
           .attr('width', photoSize)
           .attr('height', photoSize)
           .attr('clip-path', `url(#clip-${i})`)
-          .attr('href', d.data.photoUrl);
+          .attr('href', d.data.photo_url);
       } else {
         nodeSelection.append('circle')
           .attr('cx', -nodeWidth / 2 + 24)

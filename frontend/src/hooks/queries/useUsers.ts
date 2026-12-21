@@ -23,8 +23,8 @@ export interface User {
   costCenter?: string;
   startDate?: string;
   endDate?: string;
-  mobilePhone?: string;
-  workPhone?: string;
+  mobile_phone?: string;
+  work_phone?: string;
   googleWorkspaceId?: string;
   microsoft365Id?: string;
   createdAt?: string;
@@ -93,8 +93,8 @@ function toUser(p: PersonView): User {
     costCenter: p.costCenter,
     startDate: p.startDate,
     endDate: p.endDate,
-    mobilePhone: p.mobilePhone,
-    workPhone: p.workPhone,
+    mobile_phone: p.mobile_phone,
+    work_phone: p.work_phone,
     googleWorkspaceId: p.googleWorkspaceId,
     microsoft365Id: p.microsoft365Id,
     createdAt: p.createdAt,

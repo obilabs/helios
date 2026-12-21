@@ -120,9 +120,9 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
             {/* Profile Header */}
             <div className="profile-header">
               <div className="avatar-section">
-                {profile.avatarUrl ? (
+                {profile.photo_url ? (
                   <img
-                    src={profile.avatarUrl}
+                    src={profile.photo_url}
                     alt={profile.fullName}
                     className="profile-avatar"
                   />
@@ -221,16 +221,16 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                         <Mail size={14} />
                         <a href={`mailto:${profile.email}`}>{profile.email}</a>
                       </div>
-                      {profile.workPhone && (
+                      {profile.work_phone && (
                         <div className="info-item">
                           <Phone size={14} />
-                          <span>{profile.workPhone}</span>
+                          <span>{profile.work_phone}</span>
                         </div>
                       )}
-                      {profile.mobilePhone && (
+                      {profile.mobile_phone && (
                         <div className="info-item">
                           <Phone size={14} />
-                          <span>{profile.mobilePhone}</span>
+                          <span>{profile.mobile_phone}</span>
                         </div>
                       )}
                     </div>

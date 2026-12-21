@@ -5,7 +5,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { mediaUploadService, MediaType, refreshProfileCompleteness } from '../services/media-upload.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
-import { updatePerson, PersonWriteError, type PersonFields } from '../lib/person-store.js';
+import { updatePerson, PersonWriteError, type PersonContactBody, type PersonFields } from '../lib/person-store.js';
 import { created, fail, notFound, ok, readListQuery, listReply, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 
@@ -102,7 +102,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
     const userResult = await db.query(
       `SELECT
         id, email, first_name, last_name, job_title, department,
-        bio, pronouns, professional_designation, current_status, photo_url AS avatar_url,
+        bio, pronouns, professional_designation, current_status, photo_url,
         mobile_phone, work_phone, timezone, preferred_language,
         location, organizational_unit, employee_type, start_date,
         profile_completeness, profile_updated_at, created_at
@@ -190,9 +190,9 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
           pronouns: user.pronouns,
           professionalDesignation: user.professional_designation,
           currentStatus: user.current_status,
-          avatarUrl: user.avatar_url,
-          mobilePhone: user.mobile_phone,
-          workPhone: user.work_phone,
+          photo_url: user.photo_url,
+          mobile_phone: user.mobile_phone,
+          work_phone: user.work_phone,
           timezone: user.timezone,
           preferredLanguage: user.preferred_language,
           location: user.location,
@@ -257,9 +257,9 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
  *                 description: Letters after the name in the email signature, e.g. PhD
  *               currentStatus:
  *                 type: string
- *               mobilePhone:
+ *               mobile_phone:
  *                 type: string
- *               workPhone:
+ *               work_phone:
  *                 type: string
  *               timezone:
  *                 type: string
@@ -289,11 +289,11 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
       pronouns,
       professionalDesignation,
       currentStatus,
-      mobilePhone,
-      workPhone,
       timezone,
       preferredLanguage
     } = req.body;
+    // Shared vocabulary names (VOCABULARY.md), typed so a renamed field cannot be read under its old name.
+    const { mobile_phone, work_phone }: PersonContactBody = req.body;
 
     const fields: PersonFields = {};
     if (firstName !== undefined) fields.first_name = firstName;
@@ -313,8 +313,8 @@ router.put('/profile', async (req: express.Request, res: express.Response) => {
       fields.professional_designation = value || null;
     }
     if (currentStatus !== undefined) fields.current_status = currentStatus;
-    if (mobilePhone !== undefined) fields.mobile_phone = mobilePhone;
-    if (workPhone !== undefined) fields.work_phone = workPhone;
+    if (mobile_phone !== undefined) fields.mobile_phone = mobile_phone;
+    if (work_phone !== undefined) fields.work_phone = work_phone;
     if (timezone !== undefined) fields.timezone = timezone;
     if (preferredLanguage !== undefined) fields.preferred_language = preferredLanguage;
 
@@ -756,7 +756,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     let manager = null;
     if (managerId) {
       const managerResult = await db.query(
-        `SELECT id, first_name, last_name, email, job_title, department, photo_url AS avatar_url
+        `SELECT id, first_name, last_name, email, job_title, department, photo_url
          FROM person_directory WHERE id = $1 AND is_active = true`,
         [managerId]
       );
@@ -769,7 +769,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
           email: m.email,
           jobTitle: m.job_title,
           department: m.department,
-          avatarUrl: m.avatar_url
+          photo_url: m.photo_url
         };
       }
     }
@@ -778,7 +778,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     let peers: any[] = [];
     if (managerId) {
       const peersResult = await db.query(
-        `SELECT id, first_name, last_name, email, job_title, department, photo_url AS avatar_url
+        `SELECT id, first_name, last_name, email, job_title, department, photo_url
          FROM person_directory
          WHERE reports_to_id = $1 AND id != $2 AND is_active = true
          ORDER BY first_name, last_name`,
@@ -791,13 +791,13 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
         email: p.email,
         jobTitle: p.job_title,
         department: p.department,
-        avatarUrl: p.avatar_url
+        photo_url: p.photo_url
       }));
     }
 
     // Get direct reports
     const reportsResult = await db.query(
-      `SELECT id, first_name, last_name, email, job_title, department, photo_url AS avatar_url
+      `SELECT id, first_name, last_name, email, job_title, department, photo_url
        FROM person_directory
        WHERE reports_to_id = $1 AND is_active = true
        ORDER BY first_name, last_name`,
@@ -810,7 +810,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
       email: r.email,
       jobTitle: r.job_title,
       department: r.department,
-      avatarUrl: r.avatar_url
+      photo_url: r.photo_url
     }));
 
     return ok(res, {
