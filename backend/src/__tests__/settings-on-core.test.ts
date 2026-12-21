@@ -36,7 +36,7 @@ for (const m of ['getConfig', 'saveConfig', 'testConnection', 'listModels', 'tes
   'complete', 'getUsageStats']) llm[m] = fn();
 const cache = { remember: fn(), del: fn() };
 const activity = { getRecentActivity: fn() };
-const oauth = { getUnified2FAStatus: fn(), getOAuthApps: fn() };
+const oauth = { getUnified2FAStatus: fn(), getConnectedApps: fn() };
 const query = fn();
 const logged = { debug: fn(), info: fn(), warn: fn(), error: fn() };
 
@@ -125,7 +125,7 @@ const ENDPOINT = 'http://models.example.com/v1';
 
 beforeEach(() => {
   for (const f of [...Object.values(fields), ...Object.values(labels), ...Object.values(entities), ...Object.values(training),
-    ...Object.values(llm), cache.remember, cache.del, activity.getRecentActivity, oauth.getUnified2FAStatus, oauth.getOAuthApps,
+    ...Object.values(llm), cache.remember, cache.del, activity.getRecentActivity, oauth.getUnified2FAStatus, oauth.getConnectedApps,
     query, ...Object.values(logged)]) f.mockReset();
 
   fields.getFieldDefinitions.mockResolvedValue([FIELD, { ...FIELD, id: ID2 }]);
@@ -177,7 +177,7 @@ beforeEach(() => {
   cache.del.mockResolvedValue(undefined);
   activity.getRecentActivity.mockResolvedValue([{ id: ID, title: 'Signed in' }]);
   oauth.getUnified2FAStatus.mockResolvedValue({ summary: { total: 1, enrolled: 1, notEnrolled: 0, percentage: 100, bySource: {} } });
-  oauth.getOAuthApps.mockResolvedValue({ total: 0, totalGrants: 0, apps: [] });
+  oauth.getConnectedApps.mockResolvedValue({ total: 0, totalGrants: 0, apps: [] });
   query.mockResolvedValue({ rows: [{ count: '2', synced_users: '2' }], rowCount: 1 });
 });
 

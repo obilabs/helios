@@ -74,6 +74,9 @@ describe('Developer console: security and module commands', () => {
     await run(user, 'list tokens');
     expect(await screen.findByText(/Second app/)).toBeInTheDocument();
     expect(screen.getByText(/First app/)).toBeInTheDocument();
+    // The count comes from the reply's userCount: most people first.
+    expect(screen.getByText(/First app\s+3 users/)).toBeInTheDocument();
+    expect(screen.getByText(/Second app\s+1 users/)).toBeInTheDocument();
     expect(api.unhandled).toEqual([]);
   });
 
@@ -110,6 +113,6 @@ describe('Developer console: security and module commands', () => {
 
     await run(user, 'list tokens');
     expect(await screen.findByText(/You need security:read\./)).toBeInTheDocument();
-    expect(screen.queryByText(/No OAuth/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No connected apps/i)).not.toBeInTheDocument();
   });
 });

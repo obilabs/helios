@@ -9,7 +9,7 @@ import { AppRegisterPanel } from '../components/security/AppRegisterPanel';
 import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import './Pages.css';
 
-interface OAuthApp {
+interface ConnectedApp {
   clientId: string;
   displayName: string | null;
   scopes: string[];
@@ -25,11 +25,11 @@ interface AppUser {
   syncedAt: string;
 }
 
-interface OAuthAppsProps {
+interface ConnectedAppsProps {
   organizationId: string;
 }
 
-const columnHelper = createColumnHelper<OAuthApp>();
+const columnHelper = createColumnHelper<ConnectedApp>();
 
 const getRiskBadgeStyle = (level: string) => {
   switch (level) {
@@ -49,9 +49,9 @@ const APPS = '/api/v1/organization/security/oauth-apps';
 /** One page of the connected apps, as many as the server gives at once. */
 const PAGE = 'limit=500';
 
-export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
+export function ConnectedApps({ organizationId: _organizationId }: ConnectedAppsProps) {
   // Every connected app; the search and the risk filter narrow what the table shows.
-  const [apps, setApps] = useState<OAuthApp[]>([]);
+  const [apps, setApps] = useState<ConnectedApp[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -62,7 +62,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
   const registerOn = isEnabled('security.app_register');
 
   // Modal states
-  const [selectedApp, setSelectedApp] = useState<OAuthApp | null>(null);
+  const [selectedApp, setSelectedApp] = useState<ConnectedApp | null>(null);
   const [appUsers, setAppUsers] = useState<AppUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -73,7 +73,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
     setLoading(true);
     try {
       // Every app, most-used first, read to the end of the list.
-      setApps(await apiAll<OAuthApp>(`${APPS}?sortBy=userCount&sortOrder=desc&${PAGE}`));
+      setApps(await apiAll<ConnectedApp>(`${APPS}?sortBy=userCount&sortOrder=desc&${PAGE}`));
       setLoadError(null);
     } catch (error) {
       // No list and no counts: never "no apps" or zeros for a read that failed.
@@ -119,7 +119,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
     }
   };
 
-  const handleViewUsers = async (app: OAuthApp) => {
+  const handleViewUsers = async (app: ConnectedApp) => {
     setSelectedApp(app);
     setAppUsers([]);
     setUsersError(null);
@@ -255,7 +255,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>OAuth Apps</h1>
+          <h1>Connected apps</h1>
           <p className="page-subtitle">
             Manage third-party applications connected to your organization
           </p>
@@ -371,7 +371,7 @@ export function OAuthApps({ organizationId: _organizationId }: OAuthAppsProps) {
           borderRadius: '8px'
         }}>
           <AppWindow size={48} style={{ color: '#9ca3af', marginBottom: '16px' }} />
-          <h3 style={{ marginBottom: '8px' }}>No OAuth Apps Found</h3>
+          <h3 style={{ marginBottom: '8px' }}>No connected apps found</h3>
           <p style={{ color: '#6b7280' }}>
             Run a sync to discover third-party apps connected to your organization
           </p>
