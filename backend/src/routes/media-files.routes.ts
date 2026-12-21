@@ -232,6 +232,9 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
   const q = readListQuery(req, res);
   if (!q) return;
   const { folderId, category, search } = req.query as ListMediaAssetsQuery;
+  if (folderId && !isUuid(folderId)) {
+    return fail(res, 400, 'invalid_id', 'Invalid folder ID');
+  }
 
   try {
     let query = `SELECT ${ASSET_COLUMNS} FROM media_assets WHERE organization_id = $1`;
@@ -410,9 +413,9 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  *                 data:
  *                   $ref: '#/components/schemas/MediaAsset'
  *       400:
- *         description: "No file (`validation_failed`), a file type the settings do not allow (`file_type_not_allowed`, `details.allowed_types`) or a file over the size limit (`file_too_large`, `details.max_size_mb`)"
+ *         description: "No file (`validation_failed`), a file type the settings do not allow (`file_type_not_allowed`, `details.allowed_types`) a file over the size limit (`file_too_large`, `details.max_size_mb`), or a `folderId` that is not a UUID (`invalid_id`)"
  *       409:
- *         description: "Media storage is not set up with an assets location (`not_configured`); nothing is stored"
+ *         description: "Media storage is not set up with an assets location and MinIO is not available to set it up (`not_configured`), or the chosen folder is not in the assets location (`folder_outside_storage`); nothing is stored"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -427,9 +430,13 @@ router.post('/upload', requirePermission('signatures:write'), upload.single('fil
   const { name, folderId, category } = req.body ?? {};
   const file = req.file;
 
+  if (folderId && !isUuid(folderId)) {
+    return fail(res, 400, 'invalid_id', 'Invalid folder ID');
+  }
+
   try {
     // The organization's list, narrowed to the types the asset proxy serves.
-    const settings = await mediaAssetStorageService.getSettings(organizationId);
+    let settings = await mediaAssetStorageService.getSettings(organizationId);
     const chosen = settings?.allowedMimeTypes?.length ? settings.allowedMimeTypes : [...DEFAULT_ALLOWED_MIME_TYPES];
     const allowedTypes = chosen.filter(isServableImageType);
     const typeRefused = () => fail(res, 400, 'file_type_not_allowed',
@@ -449,6 +456,12 @@ router.post('/upload', requirePermission('signatures:write'), upload.single('fil
     const fileType = sniffImageType(file.buffer);
     if (!fileType || !allowedTypes.includes(fileType)) {
       return typeRefused();
+    }
+
+    // No storage set up yet: use MinIO when it answers, as opening Media Files
+    // does, so the first upload from the asset picker or a banner works.
+    if (!settings?.isConfigured && await mediaAssetStorageService.autoConfigureMinio(organizationId)) {
+      settings = await mediaAssetStorageService.getSettings(organizationId);
     }
 
     // Without an assets location the file would be stored where its link never
@@ -478,6 +491,11 @@ router.post('/upload', requirePermission('signatures:write'), upload.single('fil
       fileType,
       driveFolderId
     );
+
+    if (uploadResult.error === 'folder_outside') {
+      return fail(res, 409, 'folder_outside_storage',
+        'This folder is not in the media storage location. Choose another folder, or upload without one.');
+    }
 
     if (!uploadResult.success || !uploadResult.result) {
       // What storage said stays out of the reply and the log.
@@ -687,21 +705,9 @@ router.post('/folders', requirePermission('signatures:write'), async (req: Reque
     const settings = await mediaAssetStorageService.getSettings(organizationId);
 
     if (settings?.isConfigured && settings.storageBackend === 'google_drive') {
-      let driveParentId: string | undefined;
-
-      if (parentId) {
-        const parentFolderResult = await db.query(
-          'SELECT drive_folder_id FROM media_asset_folders WHERE id = $1',
-          [parentId]
-        );
-        if (parentFolderResult.rows.length > 0) {
-          driveParentId = parentFolderResult.rows[0].drive_folder_id;
-        }
-      } else if (settings.driveSharedDriveId) {
-        driveParentId = settings.driveSharedDriveId;
-      }
-
-      const createResult = await mediaAssetStorageService.createFolder(organizationId, body.name, driveParentId);
+      // The service takes the parent's media_asset_folders id and finds its
+      // Drive folder (or the assets location for a top-level folder).
+      const createResult = await mediaAssetStorageService.createFolder(organizationId, body.name, parentId ?? undefined);
       if (createResult.success && createResult.folderId) {
         driveFolderId = createResult.folderId;
       }

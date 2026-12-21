@@ -57,19 +57,19 @@ describe('GET /signatures/users/:userId', () => {
         user_email: 'pat@example.com',
       }],
     });
-    const res = await request(app()).get('/signatures/users/u-1');
+    const res = await request(app()).get('/signatures/users/00000000-0000-4000-8000-0000000000b1');
 
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ sync_status: 'synced', last_synced_at: '2026-12-07T15:04:00.000Z', template_name: 'Standard' });
     const [text, params] = query.mock.calls[0];
     expect(text).toMatch(/FROM user_signature_status us\b/);
     expect(text).not.toMatch(/FROM user_signatures\b/);
-    expect(params).toEqual(['u-1', 'org-1']);
+    expect(params).toEqual(['00000000-0000-4000-8000-0000000000b1', 'org-1']);
   });
 
   it('answers 404 for a person the sync has no record of', async () => {
     query.mockResolvedValue({ rows: [] });
-    const res = await request(app()).get('/signatures/users/u-2');
+    const res = await request(app()).get('/signatures/users/00000000-0000-4000-8000-0000000000b2');
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'not_found', message: 'User signature not found' } });
   });

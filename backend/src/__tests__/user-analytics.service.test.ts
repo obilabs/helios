@@ -65,17 +65,10 @@ describe('UserAnalyticsService', () => {
       expect(result.byDevice).toEqual({ desktop: 100, mobile: 80, tablet: 20 });
     });
 
-    it('should return empty stats on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Database error'));
 
-      const result = await userAnalyticsService.getMyStats(userId);
-
-      expect(result.today).toEqual({ opens: 0, unique: 0 });
-      expect(result.thisWeek).toEqual({ opens: 0, unique: 0 });
-      expect(result.thisMonth).toEqual({ opens: 0, unique: 0 });
-      expect(result.trend).toEqual({ direction: 'stable', percentage: 0 });
-      expect(result.peakHours).toEqual([]);
-      expect(result.byDevice).toEqual({ desktop: 0, mobile: 0, tablet: 0 });
+      await expect(userAnalyticsService.getMyStats(userId)).rejects.toThrow('Database error');
     });
   });
 
@@ -117,12 +110,10 @@ describe('UserAnalyticsService', () => {
       expect(result[0].tablet).toBe(2);
     });
 
-    it('should return empty array on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Query failed'));
 
-      const result = await userAnalyticsService.getDailyStats(userId);
-
-      expect(result).toEqual([]);
+      await expect(userAnalyticsService.getDailyStats(userId)).rejects.toThrow('Query failed');
     });
 
     it('should use default 30 days if not specified', async () => {
@@ -173,12 +164,10 @@ describe('UserAnalyticsService', () => {
       expect(result[23].opens).toBe(0);
     });
 
-    it('should return empty array on error', async () => {
+    it('throws on error (a failed query is never a zero)', async () => {
       mockQuery.mockRejectedValueOnce(new Error('Query failed'));
 
-      const result = await userAnalyticsService.getHourlyStats(userId, new Date());
-
-      expect(result).toEqual([]);
+      await expect(userAnalyticsService.getHourlyStats(userId, new Date())).rejects.toThrow('Query failed');
     });
   });
 

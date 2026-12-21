@@ -3404,15 +3404,12 @@ export class GoogleWorkspaceService {
       });
 
       return { success: true };
-    } catch (error: any) {
-      logger.error('Failed to set user signature', {
-        organizationId,
-        userEmail,
-        error: error.message,
-      });
+    } catch {
+      // What Gmail said stays out of the log and the result (callers store and show it).
+      logger.error('A Gmail signature was not set', { organizationId });
       return {
         success: false,
-        error: error.message || 'Failed to set signature',
+        error: 'Gmail did not accept the signature.',
       };
     }
   }

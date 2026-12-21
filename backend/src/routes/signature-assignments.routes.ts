@@ -17,7 +17,7 @@ import { signatureAssignmentService } from '../services/signature-assignment.ser
 import { AssignmentType } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
 import { created, listReply, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
-import { invalid, noOrganization, orgOf, otherOrganization } from '../lib/signature-replies.js';
+import { invalid, noOrganization, orgOf, otherOrganization, refuseBadId } from '../lib/signature-replies.js';
 
 const router = Router();
 
@@ -126,6 +126,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
 router.get('/:id', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (refuseBadId(res, id, 'assignment')) return;
 
     const assignment = await signatureAssignmentService.getAssignment(id);
 
@@ -264,6 +265,7 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
 router.put('/:id', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (refuseBadId(res, id, 'assignment')) return;
     const { priority, is_active } = req.body;
 
     // Verify ownership before update
@@ -311,6 +313,7 @@ router.put('/:id', requirePermission('signatures:write'), async (req: Request, r
 router.delete('/:id', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (refuseBadId(res, id, 'assignment')) return;
 
     // Verify ownership before delete
     const existing = await signatureAssignmentService.getAssignment(id);
@@ -363,6 +366,7 @@ router.get('/user/:userId/effective', requirePermission('signatures:read'), asyn
   try {
     const organizationId = req.user?.organizationId;
     const { userId } = req.params;
+    if (refuseBadId(res, userId, 'person')) return;
 
     if (!organizationId) {
       return noOrganization(res);
@@ -533,56 +537,6 @@ router.get('/targets/:type', requirePermission('signatures:read'), async (req: R
   } catch {
     logger.error('Failed to list signature assignment targets', orgOf(req));
     return serverError(res, 'Failed to get targets');
-  }
-});
-
-/**
- * @openapi
- * /api/v1/signatures/v2/assignments/targets:
- *   get:
- *     summary: Get all target types
- *     description: Get all available target types with counts.
- *     tags: [Signature Assignments]
- *     security:
- *       - SessionCookie: []
- *     responses:
- *       200:
- *         description: "`{ data: [...], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"
- */
-router.get('/targets', requirePermission('signatures:read'), async (req: Request, res: Response) => {
-  try {
-    const organizationId = req.user?.organizationId;
-
-    if (!organizationId) {
-      return noOrganization(res);
-    }
-    const q = readListQuery(req, res);
-    if (!q) return;
-
-    // Get counts for each type
-    const types: { type: AssignmentType; label: string; description: string }[] = [
-      { type: 'user', label: 'Individual Users', description: 'Assign to specific users (highest priority)' },
-      { type: 'dynamic_group', label: 'Dynamic Groups', description: 'Assign based on rule-based group membership' },
-      { type: 'group', label: 'Static Groups', description: 'Assign to static access groups' },
-      { type: 'department', label: 'Departments', description: 'Assign to all users in a department' },
-      { type: 'ou', label: 'Organizational Units', description: 'Assign based on Google Workspace OU' },
-      { type: 'organization', label: 'Organization Default', description: 'Apply to all users (lowest priority)' },
-    ];
-
-    const result = await Promise.all(
-      types.map(async (t) => {
-        const targets = await signatureAssignmentService.getAvailableTargets(organizationId, t.type);
-        return {
-          ...t,
-          availableTargets: targets.length,
-        };
-      })
-    );
-
-    return pageOf(res, result, q);
-  } catch {
-    logger.error('Failed to list signature assignment target types', orgOf(req));
-    return serverError(res, 'Failed to get target types');
   }
 });
 

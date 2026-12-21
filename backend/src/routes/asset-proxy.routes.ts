@@ -8,6 +8,13 @@ import type { MediaAsset, StorageBackend } from '../types/media-assets.js';
 
 const router = Router();
 
+// Every answer of the asset proxy carries the asset headers: the images, the
+// refusals, the health check and the rate limit's 429 alike.
+router.use((_req: Request, res: Response, next) => {
+  res.set(ASSET_RESPONSE_HEADERS);
+  next();
+});
+
 /**
  * @openapi
  * tags:
@@ -277,7 +284,6 @@ router.get(
   rateLimit,
   async (req: Request, res: Response) => {
     const { token } = req.params;
-    res.set(ASSET_RESPONSE_HEADERS);
 
     try {
       const asset = await getAssetByToken(token);
