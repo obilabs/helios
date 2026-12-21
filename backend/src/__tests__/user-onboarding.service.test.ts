@@ -184,10 +184,10 @@ describe('UserOnboardingService', () => {
         expect(values).toContain(true);
       });
 
-      it('should filter by departmentId when provided', async () => {
+      it('should filter by department_id when provided', async () => {
         mockQuery.mockResolvedValueOnce({ rows: [] });
 
-        await userOnboardingService.getTemplates(testOrgId, { departmentId: 'dept-1' });
+        await userOnboardingService.getTemplates(testOrgId, { department_id: 'dept-1' });
 
         expect(mockQuery).toHaveBeenCalledTimes(1);
         const [query, values] = mockQuery.mock.calls[0];

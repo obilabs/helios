@@ -40,7 +40,7 @@ function jobTitle(i: number): Row {
   return { id: uuid('40000000', i), name: `Title ${String(i).padStart(3, '0')}`, description: i % 2 ? null : 'Does things',
     is_active: true, created_at: T1, updated_at: T2 };
 }
-function costCenter(i: number): Row {
+function costCenterRow(i: number): Row {
   return { id: uuid('41000000', i), code: `CC${String(i).padStart(3, '0')}`, name: `Center ${i}`, description: null,
     is_active: i % 3 !== 0, created_at: T1, updated_at: T2 };
 }
@@ -65,7 +65,7 @@ function auditRow(i: number): Row {
 const TABLES = ['job_titles', 'cost_centers', 'departments', 'locations'] as const;
 type Table = (typeof TABLES)[number];
 const MAKERS: Record<Table, (i: number) => Row> = {
-  job_titles: jobTitle, cost_centers: costCenter, departments: department, locations: location,
+  job_titles: jobTitle, cost_centers: costCenterRow, departments: department, locations: location,
 };
 
 const state = {

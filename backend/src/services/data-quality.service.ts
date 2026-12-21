@@ -167,8 +167,8 @@ export class DataQualityService {
       return { affected: 0 };
     }
     if (resolution === 'create') {
-      const departmentId = await listEntryId(db, organizationId, 'department', orphanedValue);
-      logger.info('Created department from orphan', { organizationId, name: orphanedValue, departmentId });
+      const department_id = await listEntryId(db, organizationId, 'department', orphanedValue);
+      logger.info('Created department from orphan', { organizationId, name: orphanedValue, department_id });
     } else if (!(resolution === 'map' && targetDepartmentId)) {
       throw new Error('Target department ID required for mapping');
     }
@@ -188,8 +188,8 @@ export class DataQualityService {
       return { affected: 0 };
     }
     if (resolution === 'create') {
-      const locationId = await listEntryId(db, organizationId, 'location', orphanedValue);
-      logger.info('Created location from orphan', { organizationId, name: orphanedValue, locationId });
+      const location_id = await listEntryId(db, organizationId, 'location', orphanedValue);
+      logger.info('Created location from orphan', { organizationId, name: orphanedValue, location_id });
     } else if (!(resolution === 'map' && targetLocationId)) {
       throw new Error('Target location ID required for mapping');
     }

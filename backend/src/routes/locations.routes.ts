@@ -336,20 +336,20 @@ router.post('/', requirePermission('locations:write'), [
           organizationId, name, code || null, parentId || null, addressLine1 || null,
           addressLine2 || null, postalCode || null, timezone || null, userId,
         ]);
-        const locationId = inserted.rows[0].id;
+        const location_id = inserted.rows[0].id;
         await db.query(`
           INSERT INTO helios_location_details (
             location_id, location_kind, description, city, state_province, country, latitude, longitude
           )
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         `, [
-          locationId, type || 'office', description || null, city || null, stateProvince || null,
+          location_id, type || 'office', description || null, city || null, stateProvince || null,
           country || null, latitude || null, longitude || null,
         ]);
-        return readLocation(locationId, organizationId);
+        return readLocation(location_id, organizationId);
       });
 
-      logger.info('Location created', { locationId: item?.id, name, createdBy: userId });
+      logger.info('Location created', { location_id: item?.id, name, createdBy: userId });
       return created(res, item);
     } catch (error: any) {
       if (isParentRefusal(error)) {
@@ -444,7 +444,7 @@ router.put('/:id', requirePermission('locations:write'), [
         return readLocation(id, organizationId);
       });
 
-      logger.info('Location updated', { locationId: id, updatedBy: req.user?.userId });
+      logger.info('Location updated', { location_id: id, updatedBy: req.user?.userId });
       return ok(res, item);
     } catch (error: any) {
       if (isParentRefusal(error)) {
@@ -498,7 +498,7 @@ router.delete('/:id', requirePermission('locations:delete'), async (req: Request
     await db.query('DELETE FROM locations WHERE id = $1 AND organization_id = $2', [id, organizationId]);
 
     logger.info('Location deleted', {
-      locationId: id,
+      location_id: id,
       locationName: locResult.rows[0].name,
       deletedBy: req.user?.userId
     });

@@ -43,12 +43,12 @@ run('Groups on core (real database)', () => {
   const email = (name: string) => `${name}@${domain}`;
   let routes: Express;
 
-  async function person(name: string, departmentId: string | null = null, account = false): Promise<string> {
+  async function person(name: string, department_id: string | null = null, account = false): Promise<string> {
     const id = randomUUID();
     await db.query(
       `INSERT INTO people (id, organization_id, person_type, first_name, last_name, email, department_id)
        VALUES ($1, $2, 'staff', $3, 'Test', $4, $5)`,
-      [id, org, name, email(name), departmentId],
+      [id, org, name, email(name), department_id],
     );
     if (account) {
       const { createAccount } = await import('../../lib/accounts.js');

@@ -24,7 +24,7 @@ export interface Profile {
   preferredLanguage: string | null;
   location: string | null;
   organizationalUnit: string | null;
-  employeeType: string | null;
+  employment_type_name: string | null;
   startDate: string | null;
   profileCompleteness: number;
   profileUpdatedAt: string | null;

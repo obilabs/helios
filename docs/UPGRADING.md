@@ -143,6 +143,40 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A person's department, cost center and employment type, a department's
+  parent and an onboarding template's department use the shared vocabulary
+  names.** Values, permissions and behaviour do not change; only the names do.
+  A script that sends or reads one of these needs the new name; an old name in
+  a request body or query string is now ignored, as any unknown field is (a
+  write saves nothing for that field, a filter does not filter):
+  - `POST /api/v1/organization/users`: the body fields `departmentId`,
+    `costCenter` and `employeeType` are now `department_id`, `cost_center_name`
+    and `employment_type_name`. `PUT /api/v1/organization/users/{id}`:
+    `costCenter` and `employeeType` are now `cost_center_name` and
+    `employment_type_name`. The two `_name` fields take the entry's name, as
+    before (an entry with that name is used, or made).
+  - `GET /api/v1/me/profile`: `profile.employeeType` is now
+    `profile.employment_type_name`. `GET /api/v1/people/{id}`: `employeeType`
+    is now `employment_type_name`.
+  - `POST` and `PUT /api/v1/organization/departments`: the body field
+    `parentDepartmentId` is now `parent_id` (the name the department reply
+    already used).
+  - `POST` and `PUT /api/v1/organization/cost-centers` and
+    `/api/v1/organization/job-titles`: the optional body field `departmentId`
+    is now `department_id` (still checked to be an id and not stored, as
+    before).
+  - Onboarding templates (`/api/v1/lifecycle/onboarding-templates`): the reply
+    and body field `departmentId` is now `department_id`, and the list filter
+    `?departmentId=` is now `?department_id=`.
+  - Database: the `person_directory` and `org_chart_members` view columns
+    `employee_type` and `cost_center` (the entry names) are now
+    `employment_type_name` and `cost_center_name`. Saved group rules keep
+    their field names `employee_type` and `cost_center` and match the renamed
+    columns.
+  - Not renamed yet (stored in saved data): the rule fact names `departmentId`,
+    `locationId`, `costCenter` and `employeeType` in saved automation rules,
+    the group rule field names above, and `departmentId` in
+    `POST /api/v1/lifecycle/onboard` and scheduled onboarding settings.
 - **A person's phones and photo have one name each: `mobile_phone`, `work_phone`
   and `photo_url`** (the shared vocabulary, and the names of the `people`
   columns, which do not change). Values and who may see or change them do not

@@ -125,12 +125,12 @@ export interface PersonView {
   jobTitle?: string;
   jobTitleId?: string;
   department?: string;
-  departmentId?: string;
+  department_id?: string;
   departmentName?: string;
   location?: string;
-  locationId?: string;
-  costCenter?: string;
-  employeeType?: string;
+  location_id?: string;
+  cost_center_name?: string;
+  employment_type_name?: string;
   reportingManagerId?: string;
   reportingManagerName?: string;
   employeeId?: string;
@@ -206,12 +206,12 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
     jobTitle: opt(p.job_title_name),
     jobTitleId: opt(p.job_title_id),
     department: opt(p.department_name),
-    departmentId: opt(p.department_id),
+    department_id: opt(p.department_id),
     departmentName: opt(p.department_name),
     location: opt(p.location_name),
-    locationId: opt(p.location_id),
-    costCenter: opt(p.cost_center_name),
-    employeeType: opt(p.employment_type_name),
+    location_id: opt(p.location_id),
+    cost_center_name: opt(p.cost_center_name),
+    employment_type_name: opt(p.employment_type_name),
     reportingManagerId: opt(p.reports_to_id),
     reportingManagerName: opt(p.reports_to_name),
     employeeId: opt(p.employee_id),

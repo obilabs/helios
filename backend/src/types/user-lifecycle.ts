@@ -65,7 +65,7 @@ export interface OnboardingTemplate {
   description?: string | null;
 
   // Department association
-  departmentId?: string | null;
+  department_id?: string | null;
 
   // Google Workspace settings
   googleLicenseSku?: string | null;
@@ -106,7 +106,7 @@ export interface OnboardingTemplate {
 export interface CreateOnboardingTemplateDTO {
   name: string;
   description?: string;
-  departmentId?: string;
+  department_id?: string;
   googleLicenseSku?: string;
   googleOrgUnitPath?: string;
   googleServices?: GoogleServices;

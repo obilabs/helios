@@ -48,7 +48,7 @@ interface OnboardingTemplate {
   id?: string;
   name: string;
   description: string;
-  departmentId: string;
+  department_id: string;
   googleLicenseSku: string;
   googleOrgUnitPath: string;
   googleServices: GoogleServices;
@@ -89,7 +89,7 @@ interface OnboardingTemplateEditorProps {
 const defaultTemplate: OnboardingTemplate = {
   name: '',
   description: '',
-  departmentId: '',
+  department_id: '',
   googleLicenseSku: '',
   googleOrgUnitPath: '',
   createInMicrosoft: false,
@@ -167,7 +167,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
 
   const fetchTemplate = async () => {
     try {
-      const saved = await getTemplate<any>('onboarding', templateId!);
+      const saved = await getTemplate<Partial<OnboardingTemplate>>('onboarding', templateId!);
       if (saved) {
         setTemplate({
           ...defaultTemplate,
@@ -328,8 +328,8 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                   <label htmlFor="department">Department</label>
                   <select
                     id="department"
-                    value={template.departmentId}
-                    onChange={(e) => setTemplate((prev) => ({ ...prev, departmentId: e.target.value }))}
+                    value={template.department_id}
+                    onChange={(e) => setTemplate((prev) => ({ ...prev, department_id: e.target.value }))}
                   >
                     <option value="">All Departments</option>
                     {departments.map((dept) => (

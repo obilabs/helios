@@ -16,9 +16,9 @@ export const RULE_FIELD_COLUMNS: Readonly<Record<string, string>> = Object.freez
   reports_to: 'reports_to_id',
   manager_id: 'reports_to_id',
   org_unit_path: 'organizational_unit',
-  employee_type: 'employee_type',
+  employee_type: 'employment_type_name',
   user_type: 'user_type',
-  cost_center: 'cost_center',
+  cost_center: 'cost_center_name',
   email: 'email',
 });
 

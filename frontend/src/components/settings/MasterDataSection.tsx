@@ -15,8 +15,8 @@ interface Department {
   id: string;
   name: string;
   description: string | null;
-  parentDepartmentId: string | null;
-  parentDepartmentName: string | null;
+  parentId: string | null;
+  parentName: string | null;
   orgUnitId: string | null;
   orgUnitPath: string | null;
   autoSyncToOu: boolean;
@@ -57,7 +57,7 @@ interface CostCenter {
   code: string | null;
   name: string;
   description: string | null;
-  departmentId?: string | null;
+  department_id?: string | null;
   isActive: boolean;
   userCount: number;
   createdAt: string;
@@ -79,7 +79,7 @@ type MasterDataTab = 'departments' | 'locations' | 'costcenters' | 'quality';
 interface DepartmentForm {
   name: string;
   description: string;
-  parentDepartmentId: string;
+  parentId: string;
   orgUnitPath: string;
   autoSyncToOu: boolean;
 }
@@ -102,7 +102,7 @@ interface CostCenterForm {
   code: string;
   name: string;
   description: string;
-  departmentId: string;
+  department_id: string;
   isActive: boolean;
 }
 
@@ -127,7 +127,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
   const [departmentForm, setDepartmentForm] = useState<DepartmentForm>({
     name: '',
     description: '',
-    parentDepartmentId: '',
+    parentId: '',
     orgUnitPath: '',
     autoSyncToOu: false
   });
@@ -150,7 +150,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     code: '',
     name: '',
     description: '',
-    departmentId: '',
+    department_id: '',
     isActive: true
   });
 
@@ -187,7 +187,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     const rows = await loadDepartments();
     const normalized: Department[] = rows.map((d) => ({
       ...d,
-      parent_id: d.parentDepartmentId,
+      parent_id: d.parentId,
       user_count: d.userCount
     }));
     setFlatDepartments(normalized);
@@ -343,7 +343,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     setDepartmentForm({
       name: '',
       description: '',
-      parentDepartmentId: '',
+      parentId: '',
       orgUnitPath: '',
       autoSyncToOu: false
     });
@@ -364,7 +364,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
       code: '',
       name: '',
       description: '',
-      departmentId: '',
+      department_id: '',
       isActive: true
     });
   };
@@ -378,7 +378,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
       setDepartmentForm({
         name: item.name || '',
         description: item.description || '',
-        parentDepartmentId: item.parentDepartmentId || item.parent_id || '',
+        parentId: item.parentId || item.parent_id || '',
         orgUnitPath: item.orgUnitPath || '',
         autoSyncToOu: item.autoSyncToOu || false
       });
@@ -401,7 +401,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         code: item.code || '',
         name: item.name || '',
         description: item.description || '',
-        departmentId: item.departmentId || '',
+        department_id: item.department_id || '',
         isActive: item.isActive ?? item.is_active ?? true
       });
     }
@@ -424,7 +424,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         json: {
         name: departmentForm.name.trim(),
         description: departmentForm.description.trim() || null,
-        parentDepartmentId: departmentForm.parentDepartmentId || null,
+        parent_id: departmentForm.parentId || null,
         orgUnitPath: departmentForm.orgUnitPath.trim() || null,
         autoSyncToOu: departmentForm.autoSyncToOu
       }
@@ -493,7 +493,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         code: costCenterForm.code.trim(),
         name: costCenterForm.name.trim(),
         description: costCenterForm.description.trim() || null,
-        departmentId: costCenterForm.departmentId || null,
+        department_id: costCenterForm.department_id || null,
         isActive: costCenterForm.isActive
       }
       });
@@ -790,8 +790,8 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
                   <select
                     id="dept-parent"
                     className="form-input"
-                    value={departmentForm.parentDepartmentId}
-                    onChange={e => setDepartmentForm({...departmentForm, parentDepartmentId: e.target.value})}
+                    value={departmentForm.parentId}
+                    onChange={e => setDepartmentForm({...departmentForm, parentId: e.target.value})}
                   >
                     <option value="">None (Top-level)</option>
                     {flatDepartments
@@ -1046,8 +1046,8 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
                   <select
                     id="cc-department"
                     className="form-input"
-                    value={costCenterForm.departmentId}
-                    onChange={e => setCostCenterForm({...costCenterForm, departmentId: e.target.value})}
+                    value={costCenterForm.department_id}
+                    onChange={e => setCostCenterForm({...costCenterForm, department_id: e.target.value})}
                   >
                     <option value="">None</option>
                     {flatDepartments.map(d => (

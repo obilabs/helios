@@ -56,9 +56,9 @@ describe('directory lists', () => {
     const rows = await loadDepartments();
     expect(urls).toContain(`${BASE}/departments?limit=500&cursor=o%3A1`);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ id: ID(1), parentDepartmentId: null, userCount: 0, orgUnitPath: null, autoSyncToOu: false });
+    expect(rows[0]).toMatchObject({ id: ID(1), parentId: null, userCount: 0, orgUnitPath: null, autoSyncToOu: false });
     expect(rows[1]).toMatchObject({
-      id: ID(2), name: 'Dept 2', parentDepartmentId: ID(1), parentDepartmentName: 'Dept 1',
+      id: ID(2), name: 'Dept 2', parentId: ID(1), parentName: 'Dept 1',
       orgUnitPath: '/Sales', autoSyncToOu: true, userCount: 4, isActive: true,
     });
   });

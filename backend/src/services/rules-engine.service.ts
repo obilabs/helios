@@ -1163,16 +1163,16 @@ class RulesEngineService {
         ou.location,
         ou.location_id,
         ou.user_type,
-        ou.employee_type,
+        ou.employment_type_name,
         ou.status AS user_status,
-        ou.cost_center,
+        ou.cost_center_name,
         ou.organizational_unit,
         ou.reports_to_id AS reporting_manager_id,
         ou.start_date AS hire_date,
         ou.end_date AS termination_date,
         ou.custom_fields,
         d.name as department_name,
-        d.parent_id AS parent_department_id,
+        d.parent_id AS department_parent_id,
         l.name as location_name,
         l.parent_id as location_parent_id,
         mgr.email as manager_email,
@@ -1207,9 +1207,9 @@ class RulesEngineService {
       fullName: `${user.first_name} ${user.last_name}`,
       jobTitle: user.job_title,
       userType: user.user_type,
-      employeeType: user.employee_type,
+      employeeType: user.employment_type_name,
       userStatus: user.user_status,
-      costCenter: user.cost_center,
+      costCenter: user.cost_center_name,
       organizationalUnit: user.organizational_unit,
 
       // Department
@@ -1244,8 +1244,8 @@ class RulesEngineService {
   /**
    * Get department ancestry (all parent department IDs)
    */
-  private async getDepartmentAncestry(organizationId: string, departmentId: string | null): Promise<string[]> {
-    if (!departmentId) return [];
+  private async getDepartmentAncestry(organizationId: string, department_id: string | null): Promise<string[]> {
+    if (!department_id) return [];
 
     const result = await db.query(
       `WITH RECURSIVE ancestry AS (
@@ -1261,7 +1261,7 @@ class RulesEngineService {
         WHERE a.depth < 10
       )
       SELECT id FROM ancestry WHERE id != $1 ORDER BY depth`,
-      [departmentId]
+      [department_id]
     );
 
     return result.rows.map((r: { id: string }) => r.id);

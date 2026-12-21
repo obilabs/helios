@@ -59,10 +59,10 @@ describe('Seed Data Verification', () => {
       // Mock employee type counts
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { employee_type: 'Full Time', count: '25' },
-          { employee_type: 'Contractor', count: '1' },
-          { employee_type: 'Intern', count: '1' },
-          { employee_type: 'Unknown', count: '1' },
+          { employment_type_name: 'Full Time', count: '25' },
+          { employment_type_name: 'Contractor', count: '1' },
+          { employment_type_name: 'Intern', count: '1' },
+          { employment_type_name: 'Unknown', count: '1' },
         ],
       });
 
@@ -108,7 +108,7 @@ describe('Seed Data Verification', () => {
 
       // Mock employee type counts
       mockQuery.mockResolvedValueOnce({
-        rows: [{ employee_type: 'Full Time', count: '10' }],
+        rows: [{ employment_type_name: 'Full Time', count: '10' }],
       });
 
       // Mock managers count

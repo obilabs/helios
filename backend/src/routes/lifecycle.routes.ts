@@ -174,7 +174,7 @@ router.use(authenticateToken);
  *         schema:
  *           type: boolean
  *       - in: query
- *         name: departmentId
+ *         name: department_id
  *         schema:
  *           type: string
  *     responses:
@@ -188,11 +188,11 @@ router.get('/onboarding-templates', requirePermission('lifecycle:read'), async (
     const q = readListQuery(req, res);
     if (!q) return;
 
-    const { isActive, departmentId } = req.query;
+    const { isActive, department_id } = req.query;
 
     const templates = await userOnboardingService.getTemplates(organizationId, {
       isActive: isActive === 'true' ? true : isActive === 'false' ? false : undefined,
-      departmentId: departmentId as string | undefined,
+      department_id: department_id as string | undefined,
     });
 
     return pageOf(res, templates, q);
