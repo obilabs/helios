@@ -41,7 +41,7 @@ interface User {
   roleNames?: string[] | null;
   isActive: boolean;
   platforms: string[];
-  lastLogin?: string;
+  last_sign_in_at?: string;
   jobTitle?: string;
   department?: string;
   organizationalUnit?: string;
@@ -945,7 +945,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 </div>
                 <div className="info-item">
                   <label>Last Login</label>
-                  <div>{user.lastLogin ? new Date(user.lastLogin).toLocaleString() : 'Never'}</div>
+                  <div>{user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString() : 'Never'}</div>
                 </div>
               </div>
 

@@ -288,7 +288,7 @@ For MSP/partner access with human attribution:
             phone: { type: 'string' },
             location: { type: 'string' },
             reportingManagerId: { type: 'string', format: 'uuid' },
-            lastLoginAt: { type: 'string', format: 'date-time' },
+            last_sign_in_at: { type: 'string', format: 'date-time' },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' }
           }

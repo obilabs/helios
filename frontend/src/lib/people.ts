@@ -60,7 +60,7 @@ export interface PersonDetails {
     department: string | null;
     org_unit_path: string | null;
     job_title: string | null;
-    last_login_at: string | null;
+    last_sign_in_at: string | null;
     is_suspended: boolean;
   } | null;
   google_setup_remaining_ms: number | null;
@@ -94,7 +94,7 @@ export interface GoogleOnlyAccount {
   org_unit_path: string | null;
   department: string | null;
   job_title: string | null;
-  last_login_at: string | null;
+  last_sign_in_at: string | null;
   created_at: string | null;
 }
 
@@ -158,7 +158,7 @@ export interface PersonView {
   slackUserId?: string;
   jumpcloudUserId?: string;
   associateId?: string;
-  lastLogin?: string;
+  last_sign_in_at?: string;
   isExternalAdmin?: boolean;
   guestExpiresAt?: string;
   guestInvitedBy?: string;
@@ -172,7 +172,7 @@ export interface PersonView {
     department: string | null;
     orgUnitPath: string | null;
     jobTitle: string | null;
-    lastLogin: string | null;
+    last_sign_in_at: string | null;
     isSuspended: boolean;
   };
   /** Changes to this new Google account are paused until this time (this browser's clock). */
@@ -249,7 +249,7 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
     slackUserId: opt(d.slack_user_id),
     jumpcloudUserId: opt(d.jumpcloud_user_id),
     associateId: opt(d.associate_id),
-    lastLogin: opt(d.last_sign_in_at),
+    last_sign_in_at: opt(d.last_sign_in_at),
     isExternalAdmin: d.is_external_admin,
     guestExpiresAt: opt(d.guest_expires_at),
     guestInvitedBy: opt(d.guest_invited_by),
@@ -260,7 +260,7 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
       department: google.department,
       orgUnitPath: google.org_unit_path,
       jobTitle: google.job_title,
-      lastLogin: google.last_login_at,
+      last_sign_in_at: google.last_sign_in_at,
       isSuspended: google.is_suspended,
     } : undefined,
     googleSetupUntil: googleSetupUntil(d.google_setup_remaining_ms, receivedAt),
@@ -286,7 +286,7 @@ export function googleOnlyView(g: GoogleOnlyAccount): PersonView {
     department: opt(g.department),
     organizationalUnit: opt(g.org_unit_path),
     jobTitle: opt(g.job_title),
-    lastLogin: opt(g.last_login_at),
+    last_sign_in_at: opt(g.last_sign_in_at),
     createdAt: opt(g.created_at),
     googleOnly: true,
   };

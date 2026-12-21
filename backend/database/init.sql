@@ -3034,7 +3034,7 @@ CREATE VIEW public.login_activity_by_country AS
     count(*) AS login_count,
     count(DISTINCT user_email) AS unique_users,
     count(*) FILTER (WHERE is_suspicious) AS suspicious_count,
-    max(login_timestamp) AS last_login,
+    max(login_timestamp) AS last_sign_in_at,
     (array_agg(latitude ORDER BY login_timestamp DESC))[1] AS latitude,
     (array_agg(longitude ORDER BY login_timestamp DESC))[1] AS longitude
    FROM public.login_activity

@@ -999,7 +999,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
         google_workspace_id,
         microsoft_365_id,
         created_at,
-        last_sign_in_at AS last_login
+        last_sign_in_at
       FROM person_directory
       ${whereClause}
       ORDER BY last_name, first_name
@@ -1054,7 +1054,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
           escapeCsvValue(user.google_workspace_id),
           escapeCsvValue(user.microsoft_365_id),
           user.created_at ? new Date(user.created_at).toISOString() : '',
-          user.last_login ? new Date(user.last_login).toISOString() : ''
+          user.last_sign_in_at ? new Date(user.last_sign_in_at).toISOString() : ''
         ];
         csvRows.push(row.join(','));
       }
@@ -3403,7 +3403,7 @@ router.get('/admins', requirePermission('roles:read'), async (req: Request, res:
     const adminsResult = await db.query(`
       SELECT
         id, email, first_name, last_name, role,
-        is_active, created_at, last_sign_in_at AS last_login
+        is_active, created_at, last_sign_in_at
       FROM person_directory
       WHERE organization_id = $1 AND role = 'admin'
       ORDER BY first_name, last_name, email

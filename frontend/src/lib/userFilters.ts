@@ -11,7 +11,7 @@ export interface FilterableUser {
   role: string;
   department?: string;
   createdAt?: string;
-  lastLogin?: string;
+  last_sign_in_at?: string;
   googleWorkspaceId?: string;
   microsoft365Id?: string;
 }
@@ -70,14 +70,14 @@ export function applyAdvancedFilters<T extends FilterableUser>(users: T[], filte
       if (created < from) return false;
     }
 
-    if (filters.lastLogin) {
-      const login = time(user.lastLogin);
-      if (filters.lastLogin === 'never') {
+    if (filters.last_sign_in_at) {
+      const login = time(user.last_sign_in_at);
+      if (filters.last_sign_in_at === 'never') {
         if (login !== null) return false;
-      } else if (filters.lastLogin === 'inactive') {
+      } else if (filters.last_sign_in_at === 'inactive') {
         // Signed in at some point, but not in the last 30 days.
         if (login === null || login > now - 30 * DAY) return false;
-      } else if (login === null || login < since(filters.lastLogin, now)) {
+      } else if (login === null || login < since(filters.last_sign_in_at, now)) {
         return false;
       }
     }

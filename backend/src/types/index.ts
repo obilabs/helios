@@ -17,7 +17,7 @@ export interface User {
   isActive: boolean;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
-  lastLogin?: Date;
+  last_sign_in_at?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
