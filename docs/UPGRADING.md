@@ -143,6 +143,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Counts use the shared names inside Helios; no reply, column or parameter
+  changes.** The count of Google Workspace or Microsoft 365 accounts Helios has
+  synced is named `platform_account_count` where it is read from the database
+  (was `user_count`) in `GET /api/v1/organization/sync-status`, the Google org
+  unit list and the AI assistant's sync-status tool. The directory lists in
+  Settings (departments, locations, cost centers) carry their `person_count`
+  under that name to the screen (was `user_count`). The replies keep their
+  `userCount` field, the MTP poll keeps `user_count`, `active_user_count` and
+  `suspended_user_count` (its contract is frozen), and nothing stored changes.
 - **Microsoft 365 licences live in `platform_licenses`, filled by sync only.**
   The `ms_licenses` table is gone (nothing is carried over before 1.0.0: the
   next Microsoft 365 sync fills the new table). The database refuses any write

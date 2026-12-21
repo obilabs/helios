@@ -476,7 +476,7 @@ export async function executeGetSyncStatus(
       const gwResult = await db.query(
         `SELECT
           is_enabled,
-          (SELECT COUNT(*) FROM gw_synced_users WHERE organization_id = $1) as user_count,
+          (SELECT COUNT(*) FROM gw_synced_users WHERE organization_id = $1) as platform_account_count,
           (SELECT COUNT(*) FROM gw_synced_groups WHERE organization_id = $1) as group_count,
           (SELECT MAX(last_synced_at) FROM gw_synced_users WHERE organization_id = $1) as last_user_sync,
           (SELECT MAX(synced_at) FROM gw_synced_groups WHERE organization_id = $1) as last_group_sync
@@ -486,10 +486,10 @@ export async function executeGetSyncStatus(
       );
 
       if (gwResult.rows.length > 0) {
-        const gw = gwResult.rows[0];
+        const gw: { is_enabled: boolean; platform_account_count: string; group_count: string; last_user_sync: string | null; last_group_sync: string | null } = gwResult.rows[0];
         output += `### Google Workspace\n`;
         output += `- **Status:** ${gw.is_enabled ? 'Enabled' : 'Disabled'}\n`;
-        output += `- **Users Synced:** ${gw.user_count}\n`;
+        output += `- **Users Synced:** ${gw.platform_account_count}\n`;
         output += `- **Groups Synced:** ${gw.group_count}\n`;
         if (gw.last_user_sync) {
           output += `- **Last User Sync:** ${new Date(gw.last_user_sync).toLocaleString()}\n`;
@@ -508,7 +508,7 @@ export async function executeGetSyncStatus(
       const msResult = await db.query(
         `SELECT
           is_configured, is_active, last_sync_at,
-          (SELECT COUNT(*) FROM microsoft_users WHERE organization_id = $1) as user_count,
+          (SELECT COUNT(*) FROM microsoft_users WHERE organization_id = $1) as platform_account_count,
           (SELECT COUNT(*) FROM microsoft_groups WHERE organization_id = $1) as group_count
         FROM microsoft_config
         WHERE organization_id = $1`,
@@ -516,10 +516,10 @@ export async function executeGetSyncStatus(
       );
 
       if (msResult.rows.length > 0) {
-        const ms = msResult.rows[0];
+        const ms: { is_configured: boolean; is_active: boolean; last_sync_at: string | null; platform_account_count: string; group_count: string } = msResult.rows[0];
         output += `### Microsoft 365\n`;
         output += `- **Status:** ${ms.is_active ? 'Active' : (ms.is_configured ? 'Configured' : 'Disabled')}\n`;
-        output += `- **Users Synced:** ${ms.user_count}\n`;
+        output += `- **Users Synced:** ${ms.platform_account_count}\n`;
         output += `- **Groups Synced:** ${ms.group_count}\n`;
         if (ms.last_sync_at) {
           output += `- **Last Sync:** ${new Date(ms.last_sync_at).toLocaleString()}\n`;

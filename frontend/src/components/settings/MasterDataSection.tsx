@@ -26,7 +26,7 @@ interface Department {
   children?: Department[];
   // Flattened aliases for tree building
   parent_id?: string | null;
-  user_count?: number;
+  person_count?: number;
 }
 
 interface Location {
@@ -49,7 +49,7 @@ interface Location {
   children?: Location[];
   // Flattened aliases for tree building
   parent_id?: string | null;
-  user_count?: number;
+  person_count?: number;
 }
 
 interface CostCenter {
@@ -63,7 +63,7 @@ interface CostCenter {
   createdAt: string;
   // Flattened aliases
   is_active?: boolean;
-  user_count?: number;
+  person_count?: number;
 }
 
 interface DataQualityIssue {
@@ -188,7 +188,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     const normalized: Department[] = rows.map((d) => ({
       ...d,
       parent_id: d.parentDepartmentId,
-      user_count: d.userCount
+      person_count: d.userCount
     }));
     setFlatDepartments(normalized);
     setDepartments(buildTree<Department>(normalized, 'parent_id'));
@@ -199,7 +199,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
     const normalized: Location[] = rows.map((l) => ({
       ...l,
       parent_id: l.parentId,
-      user_count: l.userCount
+      person_count: l.userCount
     }));
     setFlatLocations(normalized);
     setLocations(buildTree<Location>(normalized, 'parent_id'));
@@ -207,7 +207,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
 
   const fetchCostCenters = async () => {
     const rows = await loadCostCenters();
-    setCostCenters(rows.map((c) => ({ ...c, is_active: c.isActive, user_count: c.userCount })));
+    setCostCenters(rows.map((c) => ({ ...c, is_active: c.isActive, person_count: c.userCount })));
   };
 
   // Every orphaned value, read to the end; a refused or failed read is said, not hidden.
@@ -282,7 +282,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
           <span className="node-name">{item.name}</span>
           <span className="node-count">
             <Users size={14} />
-            {item.user_count || 0}
+            {item.person_count || 0}
           </span>
           <div className="node-actions">
             <button
@@ -648,7 +648,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
                             <td data-label="Name">{cc.name}</td>
                             <td className="count-cell" data-label="Users">
                               <Users size={14} />
-                              {cc.user_count || 0}
+                              {cc.person_count || 0}
                             </td>
                             <td data-label="Status">
                               <span className={`status-badge ${cc.is_active ? 'active' : 'inactive'}`}>
