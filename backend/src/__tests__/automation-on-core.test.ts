@@ -67,7 +67,10 @@ jest.unstable_mockModule('../utils/logger.js', () => ({ logger: logged }));
 jest.unstable_mockModule('../database/connection.js', () => ({ db: { query: fn() } }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({ authenticateToken: authenticate, requireAuth: authenticate }));
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
-jest.unstable_mockModule('../services/rules-engine.service.js', () => ({ rulesEngineService: rules }));
+jest.unstable_mockModule('../services/rules-engine.service.js', () => ({
+  rulesEngineService: rules,
+  UnknownRuleFactError: class UnknownRuleFactError extends Error {},
+}));
 jest.unstable_mockModule('../services/bulk-operations.service.js', () => ({ bulkOperationsService: bulk }));
 jest.unstable_mockModule('../services/csv-parser.service.js', () => ({ csvParserService: csv }));
 jest.unstable_mockModule('../services/data-quality.service.js', () => ({ dataQualityService: quality }));

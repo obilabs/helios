@@ -497,11 +497,19 @@ export class BulkOperationsService {
       throw new Error(`Invalid role '${requestedRole}' for '${item.email}'. A new person starts as a member.`);
     }
 
-    const userType = item.userType || 'staff';
+    // Staff or contact. A guest is not typed by hand: it is a contact whose
+    // Google Workspace or Microsoft 365 account the vendor reports as a guest,
+    // and only the directory sync records that.
+    if (item.userType !== undefined) { // vocabulary-allow: the retired item field, refused by name
+      throw new Error(`'${email}': the person type field is person_type (staff or contact)`);
+    }
+    const personType = item.person_type ?? 'staff';
+    if (personType !== 'staff' && personType !== 'contact') {
+      throw new Error(`Invalid person_type '${personType}' for '${email}': staff or contact`);
+    }
     const id = await createPerson({
       organization_id: organizationId,
-      person_type: userType === 'guest' || userType === 'contact' ? 'contact' : 'staff',
-      is_guest: userType === 'guest' ? true : undefined,
+      person_type: personType,
       email: item.email,
       first_name: item.firstName,
       last_name: item.lastName,

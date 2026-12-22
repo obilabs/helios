@@ -33,8 +33,7 @@ export const DETAIL_COLUMNS = [
   'professional_designations', 'linkedin_url', 'twitter_url', 'github_username', 'slack_user_id',
   'jumpcloud_user_id', 'associate_id', 'organizational_unit', 'current_status', 'profile_completeness',
   'profile_updated_at', 'alternate_email', 'password_setup_method', 'scheduled_creation_date',
-  'sync_to_google', 'sync_to_microsoft365', 'is_guest', 'guest_expires_at', 'guest_invited_by',
-  'guest_invited_at',
+  'sync_to_google', 'sync_to_microsoft365',
 ] as const;
 
 /** Columns of helios_account_preferences (the person's account; ignored without one). */
@@ -311,6 +310,11 @@ export interface PlatformAccountInput {
   email?: string | null;
   account_purpose?: string;
   platform_state?: PlatformState;
+  /**
+   * The vendor reports the account as a guest. Only a directory sync knows
+   * this; undefined keeps the recorded value (false for a new row).
+   */
+  is_guest_account?: boolean;
   sync_status?: string | null;
   last_synced_at?: Date | string | null;
 }
@@ -325,8 +329,9 @@ export async function upsertPlatformAccount(input: PlatformAccountInput, q: Quer
   const r = await q.query(
     `INSERT INTO platform_accounts
        (organization_id, source, external_id, person_id, email, account_purpose, platform_state,
-        state_changed_at, sync_status, last_synced_at)
-     VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'person'), COALESCE($7, 'active'), now(), $8, COALESCE($9, now()))
+        state_changed_at, sync_status, last_synced_at, is_guest_account)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'person'), COALESCE($7, 'active'), now(), $8, COALESCE($9, now()),
+             COALESCE($10::boolean, false))
      ON CONFLICT (organization_id, source, external_id) DO UPDATE SET
        person_id        = COALESCE(EXCLUDED.person_id, platform_accounts.person_id),
        email            = COALESCE(EXCLUDED.email, platform_accounts.email),
@@ -335,15 +340,47 @@ export async function upsertPlatformAccount(input: PlatformAccountInput, q: Quer
        state_changed_at = CASE WHEN $7::text IS NOT NULL AND $7::text <> platform_accounts.platform_state
                                THEN now() ELSE platform_accounts.state_changed_at END,
        sync_status      = COALESCE(EXCLUDED.sync_status, platform_accounts.sync_status),
-       last_synced_at   = EXCLUDED.last_synced_at
+       last_synced_at   = EXCLUDED.last_synced_at,
+       is_guest_account = COALESCE($10::boolean, platform_accounts.is_guest_account)
      RETURNING id`,
     [
       input.organization_id, input.source, input.external_id, input.person_id ?? null, input.email ?? null,
       input.account_purpose ?? null, input.platform_state ?? null, input.sync_status ?? null,
-      input.last_synced_at ?? null,
+      input.last_synced_at ?? null, input.is_guest_account ?? null,
     ],
   );
   return r.rows[0].id;
+}
+
+/**
+ * Files a person as staff or contact from their live Google Workspace and
+ * Microsoft 365 accounts, after a directory sync has written one of them.
+ * Only accounts whose purpose is a person count; a shared mailbox, service or
+ * resource account never files anyone:
+ *
+ *   - any live person account the vendor does not report as a guest: staff;
+ *   - every live person account is a guest account: contact (a guest);
+ *   - no live person account: left as it is (a person made in Helios, one
+ *     whose accounts were removed, or a shared mailbox keeps their filing).
+ *
+ * So a person made by a sync from a guest account is a contact, and a person
+ * who is staff through another, non-guest account stays staff. Returns the new
+ * person type when it changed, else null.
+ */
+export async function filePersonByPlatformAccounts(personId: string, q: Queryable = db): Promise<'staff' | 'contact' | null> {
+  const r = await q.query(
+    `WITH filing AS (
+       SELECT CASE WHEN bool_or(NOT pa.is_guest_account) THEN 'staff' ELSE 'contact' END AS person_type
+         FROM platform_accounts pa
+        WHERE pa.person_id = $1 AND pa.platform_state <> 'deleted' AND pa.account_purpose = 'person'
+       HAVING count(*) > 0)
+     UPDATE people p SET person_type = f.person_type
+       FROM filing f
+      WHERE p.id = $1 AND p.person_type IS DISTINCT FROM f.person_type
+     RETURNING p.person_type`,
+    [personId],
+  );
+  return r.rows[0]?.person_type ?? null;
 }
 
 /** Sets the state of a person's account on one platform (no row: nothing happens). */

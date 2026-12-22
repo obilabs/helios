@@ -43,6 +43,7 @@ import { deletePerson, setPlatformState, updatePerson, type PersonFields } from 
 import { forgetRequestAccess } from '../lib/session-gate.js';
 import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, googleMemberRole, peopleByEmail, removeGroupMember, requestContext, upsertExternalGroup, type GroupChangeContext } from '../lib/group-members.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
+import { googleGuestFact } from '../lib/google-classification.js';
 
 // Extend Express Request type for API keys
 // Note: The base user type is declared in auth.ts with isAdmin/isEmployee flags
@@ -725,6 +726,7 @@ async function syncUserResource(params: {
       email: responseData.primaryEmail,
       fields: googleNameFields(responseData),
       platformState: responseData.suspended ? 'suspended' : 'active',
+      isGuestAccount: googleGuestFact(responseData),
     });
 
     logger.info('Synced user creation', {
@@ -823,6 +825,8 @@ async function syncUserResource(params: {
         platformState: typeof user.suspended === 'boolean'
           ? (user.suspended ? 'suspended' : 'active')
           : undefined,
+        // Likewise a listing without isGuestUser leaves the recorded guest fact.
+        isGuestAccount: googleGuestFact(user),
       });
     }
 

@@ -166,6 +166,25 @@ jobs:
               RAISE EXCEPTION 'schema is missing trigger(s): %', missing;
             END IF;
 
+            -- Whether an account is a guest is the vendor's fact, on the platform
+            -- account; the person view derives has_guest_account from it and
+            -- reads staff or contact from core's person_type.
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                            WHERE table_name = 'platform_accounts' AND column_name = 'is_guest_account')
+               OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_name = 'person_directory' AND column_name = 'has_guest_account')
+               OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_name = 'person_directory' AND column_name = 'person_type') THEN
+              RAISE EXCEPTION 'the guest account columns are missing';
+            END IF;
+            SELECT string_agg(table_name || '.' || column_name, ', ') INTO missing
+              FROM information_schema.columns
+             WHERE (table_name = 'helios_person_details' AND column_name IN ('is_guest','guest_expires_at','guest_invited_by','guest_invited_at')) -- vocabulary-allow: retired columns, which must stay gone
+                OR (table_name IN ('person_directory','org_chart_members') AND column_name IN ('user_type','is_guest')); -- vocabulary-allow: retired columns, which must stay gone
+            IF missing IS NOT NULL THEN
+              RAISE EXCEPTION 'schema still has retired guest column(s): %', missing;
+            END IF;
+
             -- 'overdue' is derived, never stored.
             PERFORM 1 FROM pg_constraint
               WHERE conname = 'training_requirements_status_check'

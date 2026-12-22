@@ -190,7 +190,6 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                 firstName: formData.firstName,
                 lastName: formData.lastName,
                 role: formData.role,
-                userType: 'staff',
                 status: 'pending',
             };
 

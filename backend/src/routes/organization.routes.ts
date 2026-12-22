@@ -707,16 +707,49 @@ router.put('/sync-settings', requirePermission('settings:write'), async (req: Re
 });
 
 /**
+ * `person_type` (staff, contact) and `has_guest_account` (true, false) as SQL
+ * on person_directory `ou`, added to `params`. A Guest is a contact with a
+ * guest account (`person_type=contact&has_guest_account=true`). Any other value
+ * is refused, so a retired value (`guest`, `local`) fails instead of matching
+ * nobody.
+ */
+export function personTypeFilter(
+  query: Request['query'], params: unknown[],
+): { sql: string; personType: 'staff' | 'contact' | null; hasGuestAccount: boolean | null } | { error: string } {
+  // The names these replaced are refused, not ignored: an ignored filter would
+  // answer with everyone.
+  for (const retired of ['userType', 'guestOnly']) { // vocabulary-allow: the retired parameter names
+    if (query[retired] !== undefined) return { error: `${retired} is no longer accepted; use person_type and has_guest_account` };
+  }
+  const rawType = query.person_type;
+  const rawGuest = query.has_guest_account;
+  let sql = '';
+  let personType: 'staff' | 'contact' | null = null;
+  let hasGuestAccount: boolean | null = null;
+  if (rawType !== undefined) {
+    if (rawType !== 'staff' && rawType !== 'contact') return { error: 'person_type must be one of: staff, contact' };
+    personType = rawType;
+    params.push(personType);
+    sql += ` AND ou.person_type = $${params.length}`;
+  }
+  if (rawGuest !== undefined) {
+    if (rawGuest !== 'true' && rawGuest !== 'false') return { error: 'has_guest_account must be true or false' };
+    hasGuestAccount = rawGuest === 'true';
+    sql += hasGuestAccount ? ' AND ou.has_guest_account' : ' AND NOT ou.has_guest_account';
+  }
+  return { sql, personType, hasGuestAccount };
+}
+
+/**
  * The filters the Users list, its /details and the export share, as SQL on
  * person_directory `ou`. `status` (active, pending/staged, suspended, deleted,
- * all), `userType` (staff, guest, contact), `platform` (local,
- * google_workspace, microsoft_365, all), `purpose`, `search`, `includeDeleted`.
+ * all), `person_type` and `has_guest_account` (personTypeFilter), `platform`
+ * (local, google_workspace, microsoft_365, all), `purpose`, `search`,
+ * `includeDeleted`.
  */
 function peopleFilter(req: Request, organizationId: string): { where: string; params: unknown[] } | { error: string } {
   const statusFilter = (req.query.status as string)?.toLowerCase() || 'all';
-  const userType = req.query.userType as string;
   const includeDeleted = req.query.includeDeleted === 'true';
-  const guestOnly = req.query.guestOnly === 'true';
   const platformFilter = (req.query.platform as string)?.toLowerCase() || 'all';
   const params: unknown[] = [organizationId];
   let where = 'ou.organization_id = $1';
@@ -737,19 +770,11 @@ function peopleFilter(req: Request, organizationId: string): { where: string; pa
     where += " AND (ou.status IS NULL OR ou.status != 'deleted')";
   }
 
-  if (userType) {
-    const dbUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : userType;
-    if (dbUserType === 'staff') {
-      // Staff includes Helios-only (local) accounts.
-      where += " AND ou.user_type IN ('staff','local')";
-    } else {
-      params.push(dbUserType);
-      where += ` AND ou.user_type = $${params.length}`;
-    }
-  } else if (guestOnly) {
-    where += ' AND ou.is_guest = true';
-  }
+  const type = personTypeFilter(req.query, params);
+  if ('error' in type) return type;
+  where += type.sql;
 
+  // 'local': no Google Workspace or Microsoft 365 account (made in Helios).
   if (platformFilter === 'local') {
     where += ' AND ou.google_workspace_id IS NULL AND ou.microsoft_365_id IS NULL';
   } else if (platformFilter === 'google_workspace') {
@@ -866,32 +891,21 @@ router.get('/users/google-only', requirePermission('people:read'), async (req: R
 
 /**
  * GET /api/v1/organization/users/count
- * Get count of users by user type
+ * How many people (not deleted) match `person_type` and `has_guest_account`
+ * (the same filters as the Users list).
  */
 router.get('/users/count', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
 
-    // Get user type filter from query params
-    const userType = req.query.userType as string;
+    const countParams: unknown[] = [organizationId];
+    const type = personTypeFilter(req.query, countParams);
+    if ('error' in type) return badRequest(res, type.error);
 
-    // If no organizationId, get the only organization (single-organization)
-
-    // Map frontend values to database values
-    const dbUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : userType;
-
-    logger.info('Fetching user count', { organizationId, userType, dbUserType });
-
-    // Count users by type (exclude soft-deleted). Staff includes 'local'
-    // (Helios-native) accounts so the count matches the Staff tab listing.
-    const typeCondition = dbUserType === 'staff'
-      ? "user_type IN ('staff','local')"
-      : 'user_type = $2';
-    const countParams = dbUserType === 'staff' ? [organizationId] : [organizationId, dbUserType];
     const result = await db.query(
-      `SELECT COUNT(*) as count FROM person_directory
-       WHERE organization_id = $1 AND ${typeCondition} AND status != 'deleted'`,
+      `SELECT COUNT(*) as count FROM person_directory ou
+       WHERE ou.organization_id = $1${type.sql} AND ou.status != 'deleted'`,
       countParams
     );
 
@@ -915,11 +929,17 @@ router.get('/users/count', requirePermission('people:read'), async (req: Request
  *       - SessionCookie: []
  *     parameters:
  *       - in: query
- *         name: userType
+ *         name: person_type
  *         schema:
  *           type: string
- *           enum: [staff, guest, contact]
- *         description: Filter by user type
+ *           enum: [staff, contact]
+ *           default: staff
+ *         description: Staff or contacts
+ *       - in: query
+ *         name: has_guest_account
+ *         schema:
+ *           type: boolean
+ *         description: Only people with (true) or without (false) a Google Workspace or Microsoft 365 guest account
  *       - in: query
  *         name: status
  *         schema:
@@ -950,35 +970,31 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
-    const userType = req.query.userType as string || 'staff';
     const status = req.query.status as string;
     const format = req.query.format as string || 'csv';
 
-
-    // Build query. Map frontend tab values and make Staff inclusive of 'local'
-    // (Helios-native) accounts, matching the Users list + count endpoints.
-    const dbUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : userType;
-    const params: any[] = [organizationId];
-    let whereClause: string;
-    if (dbUserType === 'staff') {
-      whereClause = "WHERE organization_id = $1 AND user_type IN ('staff','local')";
-    } else {
-      whereClause = 'WHERE organization_id = $1 AND user_type = $2';
-      params.push(dbUserType);
-    }
+    // The same people as the Users list for these filters. Staff when no
+    // person type is given.
+    const params: unknown[] = [organizationId];
+    const type = personTypeFilter({ person_type: 'staff', ...req.query }, params);
+    if ('error' in type) return badRequest(res, type.error);
+    let whereClause = `WHERE ou.organization_id = $1${type.sql}`;
+    const fileLabel = type.personType === 'contact'
+      ? (type.hasGuestAccount === true ? 'guests' : 'contacts')
+      : 'staff';
 
     // The same people the Users list shows for this tab. With no status (the
     // All tab) that is everyone who is not deleted: the file used to include
     // deleted people the list does not show. Deleted people are exported only
     // from the Deleted tab.
     if (status === 'pending' || status === 'staged') {
-      whereClause += " AND status IN ('staged', 'invited', 'pending')";
+      whereClause += " AND ou.status IN ('staged', 'invited', 'pending')";
     } else if (status && status !== 'all') {
       const idx = params.length + 1;
-      whereClause += ` AND status = $${idx}`;
+      whereClause += ` AND ou.status = $${idx}`;
       params.push(status);
     } else {
-      whereClause += " AND (status IS NULL OR status != 'deleted')";
+      whereClause += " AND (ou.status IS NULL OR ou.status != 'deleted')";
     }
 
     const result = await db.query(`
@@ -1000,7 +1016,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
         microsoft_365_id,
         created_at,
         last_sign_in_at
-      FROM person_directory
+      FROM person_directory ou
       ${whereClause}
       ORDER BY last_name, first_name
     `, params);
@@ -1010,7 +1026,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
     if (format === 'json') {
       // Return JSON
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="users-${userType}-export.json"`);
+      res.setHeader('Content-Disposition', `attachment; filename="users-${fileLabel}-export.json"`);
       return res.send(JSON.stringify(users, null, 2));
     } else {
       // Return CSV
@@ -1060,7 +1076,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
       }
 
       res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="users-${userType}-export.csv"`);
+      res.setHeader('Content-Disposition', `attachment; filename="users-${fileLabel}-export.csv"`);
       return res.send(csvRows.join('\n'));
     }
   } catch (error: any) {

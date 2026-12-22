@@ -15,6 +15,11 @@
  * matches) and only when the sync or a disconnect deleted them
  * (RESTORABLE_REASONS); never by email, never when an administrator did.
  *
+ * Whether the vendor reports the account as a guest is written on the
+ * platform account, and the person is then filed staff or contact from all
+ * their live platform accounts (filePersonByPlatformAccounts): a person whose
+ * only accounts are guest accounts is a contact.
+ *
  * The platform account's state (active / suspended / deleted) is written here;
  * the platform_accounts_follow trigger suspends or reinstates the person's
  * Helios account and core ends their sessions. This only drops the cached
@@ -23,7 +28,7 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import {
-  createPerson, deletePerson, restorePerson, updatePerson, upsertPlatformAccount,
+  createPerson, deletePerson, filePersonByPlatformAccounts, restorePerson, updatePerson, upsertPlatformAccount,
   type PersonFields, type PlatformSource, type PlatformState, type Queryable,
 } from './person-store.js';
 import { forgetRequestAccess } from './session-gate.js';
@@ -61,6 +66,12 @@ export interface DirectoryAccount {
   platformState?: PlatformState | ((person: MatchedPerson | null) => PlatformState | undefined);
   /** Null/undefined leaves the recorded purpose as it is. */
   accountPurpose?: string | null;
+  /**
+   * The vendor reports this account as a guest. Given on every sync (true or
+   * false), it is written on the platform account and the person is re-filed;
+   * undefined leaves both as they are.
+   */
+  isGuestAccount?: boolean;
   syncStatus?: string;
 }
 
@@ -207,13 +218,20 @@ export async function linkDirectoryAccount(input: DirectoryAccount, q: Queryable
     email: input.platformEmail || email || null,
     account_purpose: input.accountPurpose ?? undefined,
     platform_state: state,
+    is_guest_account: input.isGuestAccount,
     sync_status: input.syncStatus ?? 'synced',
     last_synced_at: new Date(),
   }, q);
 
+  // Staff or contact follows the person's live accounts (a deleted person is left as they are).
+  let filingChanged = false;
+  if (input.isGuestAccount !== undefined && result.personId && !person?.deleted_at) {
+    filingChanged = (await filePersonByPlatformAccounts(result.personId, q)) !== null;
+  }
+
   result.stateChanged = state !== undefined && previousState !== state
     && !(previousState === null && state === 'active');
-  if (result.personId && (result.stateChanged || row?.person_id !== result.personId)) {
+  if (result.personId && (result.stateChanged || filingChanged || row?.person_id !== result.personId)) {
     forgetRequestAccess(result.personId);
   }
   return result;

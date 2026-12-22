@@ -179,7 +179,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
   });
 
   it('count and stats reply { data }', async () => {
-    const count = await call('get', '/users/count?userType=staff', ids.owner);
+    const count = await call('get', '/users/count?person_type=staff', ids.owner);
     expect(count.status).toBe(200);
     expect(keys(count.body)).toEqual(['data']);
     expect(count.body.data.count).toBeGreaterThanOrEqual(6);
@@ -191,7 +191,7 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
   });
 
   it('export is still a file; validate-delegate without an email is an error reply', async () => {
-    const file = await call('get', '/users/export?userType=staff&format=json', ids.owner);
+    const file = await call('get', '/users/export?person_type=staff&format=json', ids.owner);
     expect(file.status).toBe(200);
     expect(file.headers['content-disposition']).toMatch(/attachment/);
 
@@ -332,10 +332,10 @@ run('/organization/users (Helios routes) on core reply shapes (real database)', 
 
   it('no reply in this section carries a stored secret, for an owner, a technician or a reader', async () => {
     const sweep: Array<['get' | 'post' | 'put' | 'patch' | 'delete', string, object?]> = [
-      ['get', '/users/count?userType=staff'],
+      ['get', '/users/count?person_type=staff'],
       ['get', '/users/stats'],
-      ['get', '/users/export?userType=staff&format=json'],
-      ['get', '/users/export?userType=staff&format=csv'],
+      ['get', '/users/export?person_type=staff&format=json'],
+      ['get', '/users/export?person_type=staff&format=csv'],
       ['get', '/users/validate-delegate'],
       ['get', `/users/${ids.second}/snapshots`],
       ['get', `/users/${ids.second}/activity`],

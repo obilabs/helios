@@ -105,11 +105,10 @@ class PeopleService {
 
     try {
       // Build WHERE conditions
-      // The People directory is the internal colleague finder: show staff and
-      // locally-created employees only. Guests (external #EXT#) and contacts
-      // (shared mailboxes / unlicensed) have their own admin Users tabs and must
-      // not clutter the colleague directory.
-      const conditions: string[] = ['ou.organization_id = $1', 'ou.is_active = true', "ou.user_type IN ('staff','local')"];
+      // The People directory is the internal colleague finder: staff only
+      // (person_type). Contacts, guests among them, have their own admin Users
+      // tabs and must not clutter the colleague directory.
+      const conditions: string[] = ['ou.organization_id = $1', 'ou.is_active = true', "ou.person_type = 'staff'"];
       const params: any[] = [organizationId];
       let paramIndex = 2;
 
@@ -383,11 +382,10 @@ class PeopleService {
     const { limit = 10, offset = 0, searchFields = ['name', 'skills', 'interests'] } = options;
 
     try {
-      // The People directory is the internal colleague finder: show staff and
-      // locally-created employees only. Guests (external #EXT#) and contacts
-      // (shared mailboxes / unlicensed) have their own admin Users tabs and must
-      // not clutter the colleague directory.
-      const conditions: string[] = ['ou.organization_id = $1', 'ou.is_active = true', "ou.user_type IN ('staff','local')"];
+      // The People directory is the internal colleague finder: staff only
+      // (person_type). Contacts, guests among them, have their own admin Users
+      // tabs and must not clutter the colleague directory.
+      const conditions: string[] = ['ou.organization_id = $1', 'ou.is_active = true', "ou.person_type = 'staff'"];
       const searchConditions: string[] = [];
       const params: any[] = [organizationId, `%${query.toLowerCase()}%`];
 
@@ -481,13 +479,13 @@ class PeopleService {
       const [deptResult, locResult] = await Promise.all([
         db.query(
           `SELECT DISTINCT department FROM person_directory
-           WHERE organization_id = $1 AND is_active = true AND user_type IN ('staff','local') AND department IS NOT NULL
+           WHERE organization_id = $1 AND is_active = true AND person_type = 'staff' AND department IS NOT NULL
            ORDER BY department`,
           [organizationId]
         ),
         db.query(
           `SELECT DISTINCT location FROM person_directory
-           WHERE organization_id = $1 AND is_active = true AND user_type IN ('staff','local') AND location IS NOT NULL
+           WHERE organization_id = $1 AND is_active = true AND person_type = 'staff' AND location IS NOT NULL
            ORDER BY location`,
           [organizationId]
         ),
@@ -542,7 +540,7 @@ class PeopleService {
            ORDER BY level_rank
            LIMIT 1
         ) best ON true
-        WHERE ou.organization_id = $1 AND ou.is_active = true AND ou.user_type IN ('staff','local')
+        WHERE ou.organization_id = $1 AND ou.is_active = true AND ou.person_type = 'staff'
         ORDER BY best.level_rank, ou.first_name, ou.id
         LIMIT $3 OFFSET $4`,
         [organizationId, `%${topic}%`, limit, offset]

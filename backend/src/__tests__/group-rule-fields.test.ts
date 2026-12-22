@@ -37,6 +37,10 @@ describe('Group rule fields and operators match the database', () => {
   it('refuses a field or operator not on the list', () => {
     expect(isRuleField('department_id')).toBe(true);
     expect(isRuleField('reports_to')).toBe(true);
+    expect(isRuleField('person_type')).toBe(true);
+    expect(isRuleField('has_guest_account')).toBe(true);
+    // The retired four-value field is gone: a saved rule naming it is refused.
+    expect(isRuleField('user_type')).toBe(false); // vocabulary-allow: the retired rule field
     expect(isRuleField('password_hash')).toBe(false);
     expect(isRuleField('custom_field')).toBe(false);
     expect(isRuleField('department) OR (1=1')).toBe(false);

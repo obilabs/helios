@@ -61,12 +61,14 @@ const person = (n: number, extra: Record<string, unknown> = {}) => ({
 });
 
 const details = (n: number, extra: Partial<PersonDetails> = {}): PersonDetails => ({
-  id: ID(n), status: 'active', is_active: true, role: 'user', role_names: ['Member'], user_type: 'staff',
-  is_guest: false, is_external_admin: false, account_purpose: 'person', account_status: 'active',
+  id: ID(n), status: 'active', is_active: true, role: 'user', role_names: ['Member'],
+  has_guest_account: false, is_external_admin: false, account_purpose: 'person', account_status: 'active',
   platforms: ['local', 'google_workspace'], source: 'helios',
   google_workspace_id: `g-${n}`, google_workspace_state: 'active', google_workspace_sync_status: 'synced', google_workspace_last_sync: T,
+  google_workspace_is_guest_account: false,
   microsoft_365_id: null, microsoft_365_upn: null, microsoft_365_sync_status: null, microsoft_365_last_sync: null,
-  last_sign_in_at: T, guest_expires_at: null, guest_invited_by: null, guest_invited_at: null,
+  microsoft_365_is_guest_account: null,
+  last_sign_in_at: T,
   bio: null, timezone: 'UTC', preferred_language: null, work_phone_extension: null, professional_designations: null,
   organizational_unit: '/Staff', org_unit_path: '/Staff', github_username: null, slack_user_id: null,
   jumpcloud_user_id: null, associate_id: null,
@@ -78,16 +80,16 @@ const details = (n: number, extra: Partial<PersonDetails> = {}): PersonDetails =
 describe('loadPeople', () => {
   it('reads every page of people and of their details, and joins them by id', async () => {
     const calls = stubRoutes({
-      [`${USERS}?userType=staff&limit=500`]: { endpoint: 'people.list', reply: { body: { data: [person(1)], next_cursor: 'c2' } } },
-      [`${USERS}?userType=staff&limit=500&cursor=c2`]: { endpoint: 'people.list', reply: { body: { data: [person(2)], next_cursor: null } } },
-      [`${USERS}/details?userType=staff&limit=500`]: { reply: { body: { data: [details(2), details(1)], next_cursor: null } } },
+      [`${USERS}?person_type=staff&limit=500`]: { endpoint: 'people.list', reply: { body: { data: [person(1)], next_cursor: 'c2' } } },
+      [`${USERS}?person_type=staff&limit=500&cursor=c2`]: { endpoint: 'people.list', reply: { body: { data: [person(2)], next_cursor: null } } },
+      [`${USERS}/details?person_type=staff&limit=500`]: { reply: { body: { data: [details(2), details(1)], next_cursor: null } } },
     });
     const before = Date.now();
-    const people = await loadPeople('userType=staff');
+    const people = await loadPeople('person_type=staff');
     expect(calls.map((c) => c.call)).toEqual(expect.arrayContaining([
-      `GET ${USERS}?userType=staff&limit=500`,
-      `GET ${USERS}?userType=staff&limit=500&cursor=c2`,
-      `GET ${USERS}/details?userType=staff&limit=500`,
+      `GET ${USERS}?person_type=staff&limit=500`,
+      `GET ${USERS}?person_type=staff&limit=500&cursor=c2`,
+      `GET ${USERS}/details?person_type=staff&limit=500`,
     ]));
     expect(people.map((p) => p.id)).toEqual([ID(1), ID(2)]);
     expect(people[0]).toMatchObject({
@@ -120,6 +122,26 @@ describe('one person', () => {
       [`${USERS}/${ID(1)}/details`]: { reply: { body: { data: details(1, { alternate_email: 'ann@home.test' }) } } },
     });
     expect(await loadPerson(ID(1))).toMatchObject({ id: ID(1), alternateEmail: 'ann@home.test', role: 'user' });
+  });
+
+  it('person type comes from core\'s item; the guest account facts from the details', () => {
+    const guest = toPersonView(
+      person(4, { person_type: 'contact', company_name: 'Acme' }) as any,
+      details(4, { has_guest_account: true, google_workspace_id: null, google_workspace_is_guest_account: null,
+        microsoft_365_id: 'm-4', microsoft_365_is_guest_account: true }),
+    );
+    expect(guest.personType).toBe('contact');
+    expect(guest.hasGuestAccount).toBe(true);
+    expect(guest.microsoft365IsGuestAccount).toBe(true);
+    expect(guest.googleWorkspaceIsGuestAccount).toBeUndefined();
+    expect(guest.company).toBe('Acme');
+
+    // Staff through a member Google account, with a guest Microsoft account beside it.
+    const mixed = toPersonView(person(5) as any, details(5, { has_guest_account: true,
+      microsoft_365_id: 'm-5', microsoft_365_is_guest_account: true }));
+    expect(mixed.personType).toBe('staff');
+    expect(mixed.googleWorkspaceIsGuestAccount).toBe(false);
+    expect(mixed.microsoft365IsGuestAccount).toBe(true);
   });
 
   it('without details, a person is read from core\'s item alone', () => {

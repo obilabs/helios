@@ -106,7 +106,7 @@ export function AddUser() {
 
     // Fetch managers (active users)
     try {
-      setManagers(await loadPeople('userType=staff&purpose=person') as any);
+      setManagers(await loadPeople('person_type=staff&purpose=person') as any);
     } catch (error) {
       console.error('Error fetching managers:', error);
     }
@@ -921,7 +921,7 @@ export function AddUser() {
             disabled={isSubmitting}
           >
             <option value="">Select manager...</option>
-            {managers.filter((mgr: any) => (mgr.userStatus ?? mgr.status) !== 'deleted' && mgr.userType !== 'guest' && mgr.userType !== 'contact').map((mgr: any) => (
+            {managers.filter((mgr: any) => (mgr.userStatus ?? mgr.status) !== 'deleted' && mgr.personType !== 'contact').map((mgr: any) => (
               <option key={mgr.id} value={mgr.id}>
                 {mgr.first_name || mgr.firstName} {mgr.last_name || mgr.lastName} ({mgr.email})
               </option>

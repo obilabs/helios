@@ -1,8 +1,7 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { microsoftUserType } from '../lib/microsoft-classification.js';
+import { isMicrosoftGuest } from '../lib/microsoft-classification.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
-import type { PersonFields } from '../lib/person-store.js';
 
 /**
  * Files Microsoft 365 accounts into the directory. (The Google Workspace
@@ -18,7 +17,12 @@ export class UserSyncService {
    * the same address: one person, both platforms). An unmatched Microsoft user
    * becomes a new person (a migration candidate). No Helios account is made.
    * Linking never changes what Google owns: a person who also has a Google
-   * account keeps Google's filing and Google's state.
+   * account keeps Google's address and Google's state.
+   *
+   * Whether Microsoft reports the account as a guest is written on the
+   * Microsoft account of every person, those with a Google account too; the
+   * person is then filed from all their accounts (a person whose only accounts
+   * are guest accounts is a contact; see filePersonByPlatformAccounts).
    */
   async reconcileMicrosoftUsersToOrgUsers(
     organizationId: string,
@@ -26,7 +30,7 @@ export class UserSyncService {
     const msUsers = await db.query(
       `SELECT ms_id, upn, email, given_name, surname, job_title, department,
               mobile_phone, is_account_enabled, is_admin, assigned_licenses,
-              raw_data->>'userType' AS ms_user_type,
+              raw_data->>'userType' AS ms_user_type, -- vocabulary-allow: Microsoft Graph's field
               raw_data->>'creationType' AS creation_type,
               raw_data->>'externalUserState' AS external_user_state
          FROM ms_synced_users WHERE organization_id = $1`,
@@ -42,17 +46,12 @@ export class UserSyncService {
         const email = String(u.email || u.upn || '').toLowerCase();
         if (!email || !u.ms_id) continue;
 
-        const userType = microsoftUserType({
-          userType: u.ms_user_type,
+        const isGuestAccount = isMicrosoftGuest({
+          userType: u.ms_user_type, // vocabulary-allow: Microsoft Graph's field
           creationType: u.creation_type,
           externalUserState: u.external_user_state,
           userPrincipalName: u.upn,
         });
-        // An account that exists only in Microsoft is filed the way Microsoft
-        // files it: a guest is someone outside the organization.
-        const filing: PersonFields = userType === 'guest'
-          ? { person_type: 'contact', is_guest: true }
-          : { person_type: 'staff', is_guest: false };
 
         const result = await linkDirectoryAccount({
           organizationId,
@@ -70,7 +69,7 @@ export class UserSyncService {
           },
           // Google owns the address of a person it also holds.
           renames: (person) => !person.has_google,
-          updateFields: (person) => (person.has_google ? null : filing),
+          isGuestAccount,
           // A disabled Microsoft account suspends only a person Microsoft alone holds.
           platformState: (person) => (person?.has_google ? undefined : (u.is_account_enabled === false ? 'suspended' : 'active')),
         });

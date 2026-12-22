@@ -16,7 +16,8 @@ export type DynamicGroupField =
   | 'job_title'
   | 'reports_to' | 'manager_id'
   | 'org_unit_path'
-  | 'employee_type' | 'user_type'
+  | 'employee_type'
+  | 'person_type' | 'has_guest_account'
   | 'cost_center'
   | 'email';
 

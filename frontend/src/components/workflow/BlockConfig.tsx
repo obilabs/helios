@@ -45,7 +45,7 @@ export function BlockConfig({ block, onUpdate, onClose, readOnly }: BlockConfigP
   const fetchUsers = async () => {
     setLoadingUsers(true);
     try {
-      setUsers(await loadPeople('status=active&userType=staff') as any);
+      setUsers(await loadPeople('status=active&person_type=staff') as any);
     } catch (err) {
       console.error('Error fetching users:', err);
     } finally {

@@ -307,15 +307,15 @@ describe('a new Google account is still being set up (2026-12-05)', () => {
     mockQuery.mockImplementation(async (text: string) => {
       if (/SELECT[\s\S]*FROM person_directory/.test(text)) {
         return { rows: [
-          { id: 'u-new', email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-new' },
-          { id: 'u-old', email: 'old.hand@example.com', first_name: 'Old', last_name: 'Hand', role: 'user', status: 'active', is_active: true, user_type: 'staff', google_workspace_id: 'g-old' },
+          { id: 'u-new', email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', status: 'active', is_active: true, google_workspace_id: 'g-new' },
+          { id: 'u-old', email: 'old.hand@example.com', first_name: 'Old', last_name: 'Hand', role: 'user', status: 'active', is_active: true, google_workspace_id: 'g-old' },
         ] };
       }
       return { rows: [], rowCount: 0 };
     });
     markGoogleAccountCreated('New.Hire@example.com');
     // Helios's own field: on the details list, beside core's person items.
-    const res = await request(app()).get('/api/v1/organization/users/details?userType=staff');
+    const res = await request(app()).get('/api/v1/organization/users/details?person_type=staff');
     expect(res.status).toBe(200);
     const byId = Object.fromEntries((res.body.data as any[]).map((u) => [u.id, u]));
     expect(byId['u-new'].google_setup_remaining_ms).toBeGreaterThan(0);

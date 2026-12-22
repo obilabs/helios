@@ -41,7 +41,7 @@ const flat = (sql: string) => sql.replace(/\s+/g, ' ').trim();
 
 /** The export's SELECT and its parameters. */
 function exportCall(): [string, unknown[] | undefined] {
-  const call = mockQuery.mock.calls.find(([text]) => /FROM person_directory\s+WHERE organization_id = \$1/.test(text));
+  const call = mockQuery.mock.calls.find(([text]) => /FROM person_directory ou\s+WHERE ou\.organization_id = \$1/.test(text));
   if (!call) throw new Error('the export did not query person_directory');
   return [flat(call[0]), call[1]];
 }
@@ -52,38 +52,58 @@ beforeEach(() => {
 
 describe('GET /organization/users/export', () => {
   it('leaves deleted people out when no status is chosen (the All tab)', async () => {
-    const res = await request(app()).get('/api/v1/organization/users/export?userType=staff&format=json');
+    const res = await request(app()).get('/api/v1/organization/users/export?person_type=staff&format=json');
     expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain('users-staff-export.json');
     const [sql, params] = exportCall();
-    expect(sql).toContain("AND (status IS NULL OR status != 'deleted')");
-    expect(params).toEqual([ORG_ID]);
+    expect(sql).toContain('AND ou.person_type = $2');
+    expect(sql).toContain("AND (ou.status IS NULL OR ou.status != 'deleted')");
+    expect(params).toEqual([ORG_ID, 'staff']);
+  });
+
+  it('exports staff when no person type is given', async () => {
+    await request(app()).get('/api/v1/organization/users/export?format=json');
+    expect(exportCall()[1]).toEqual([ORG_ID, 'staff']);
   });
 
   it('does the same for status=all', async () => {
-    await request(app()).get('/api/v1/organization/users/export?userType=staff&format=csv&status=all');
-    expect(exportCall()[0]).toContain("AND (status IS NULL OR status != 'deleted')");
+    await request(app()).get('/api/v1/organization/users/export?person_type=staff&format=csv&status=all');
+    expect(exportCall()[0]).toContain("AND (ou.status IS NULL OR ou.status != 'deleted')");
   });
 
   it('exports deleted people from the Deleted tab', async () => {
-    await request(app()).get('/api/v1/organization/users/export?userType=staff&format=csv&status=deleted');
+    await request(app()).get('/api/v1/organization/users/export?person_type=staff&format=csv&status=deleted');
     const [sql, params] = exportCall();
-    expect(sql).toContain('AND status = $2');
+    expect(sql).toContain('AND ou.status = $3');
     expect(sql).not.toContain("!= 'deleted'");
-    expect(params).toEqual([ORG_ID, 'deleted']);
+    expect(params).toEqual([ORG_ID, 'staff', 'deleted']);
   });
 
   it('pending means the same three statuses as in the list', async () => {
-    await request(app()).get('/api/v1/organization/users/export?userType=staff&format=csv&status=pending');
+    await request(app()).get('/api/v1/organization/users/export?person_type=staff&format=csv&status=pending');
     const [sql, params] = exportCall();
-    expect(sql).toContain("AND status IN ('staged', 'invited', 'pending')");
-    expect(params).toEqual([ORG_ID]);
+    expect(sql).toContain("AND ou.status IN ('staged', 'invited', 'pending')");
+    expect(params).toEqual([ORG_ID, 'staff']);
   });
 
-  it('keeps the status parameter after the user type for guests', async () => {
-    await request(app()).get('/api/v1/organization/users/export?userType=guests&format=csv&status=active');
+  it('the Guests tab: contacts with a guest account, then the status', async () => {
+    const res = await request(app()).get('/api/v1/organization/users/export?person_type=contact&has_guest_account=true&format=csv&status=active');
+    expect(res.headers['content-disposition']).toContain('users-guests-export.csv');
     const [sql, params] = exportCall();
-    expect(sql).toContain('AND user_type = $2');
-    expect(sql).toContain('AND status = $3');
-    expect(params).toEqual([ORG_ID, 'guest', 'active']);
+    expect(sql).toContain('AND ou.person_type = $2 AND ou.has_guest_account');
+    expect(sql).toContain('AND ou.status = $3');
+    expect(params).toEqual([ORG_ID, 'contact', 'active']);
+  });
+
+  it('the Contacts tab: contacts with no guest account', async () => {
+    await request(app()).get('/api/v1/organization/users/export?person_type=contact&has_guest_account=false&format=csv');
+    expect(exportCall()[0]).toContain('AND ou.person_type = $2 AND NOT ou.has_guest_account');
+  });
+
+  it('refuses a retired person type instead of exporting nobody', async () => {
+    for (const q of ['person_type=guest', 'person_type=local', 'has_guest_account=yes']) {
+      const res = await request(app()).get(`/api/v1/organization/users/export?${q}&format=csv`);
+      expect(res.status).toBe(400);
+    }
   });
 });

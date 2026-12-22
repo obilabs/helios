@@ -96,6 +96,31 @@ describe('a suspended Google user', () => {
   });
 });
 
+describe('a Google sync records whether the account is a guest', () => {
+  const sync = async (user: Record<string, unknown>) => {
+    getUsers.mockResolvedValueOnce({
+      success: true,
+      users: [{ id: 'g-200', primaryEmail: 'g@partner.example', name: { givenName: 'G', familyName: 'Uest' }, suspended: false, ...user }],
+    });
+    await syncScheduler.syncOrganizationData(ORG);
+    const account = callsMatching(/INSERT INTO platform_accounts/)[0];
+    return (account[1] as unknown[])[9];
+  };
+
+  it('writes true for a guest and files the person from their accounts', async () => {
+    expect(await sync({ isGuestUser: true })).toBe(true);
+    expect(callsMatching(/UPDATE people p SET person_type = f\.person_type/)).toHaveLength(1);
+  });
+
+  it('writes false for a member, so a cleared guest account clears on the next sync', async () => {
+    expect(await sync({ isGuestUser: false })).toBe(false);
+  });
+
+  it('an absent field is not a guest on the full sync', async () => {
+    expect(await sync({})).toBe(false);
+  });
+});
+
 describe('disconnecting Google Workspace', () => {
   it('deletes only people from Google alone with no Helios account, and removes the Google accounts', async () => {
     mockQuery.mockImplementation(async (text: string) => {

@@ -25,8 +25,8 @@ export interface PersonDetails {
   is_active: boolean;
   role: string | null;
   role_names: string[];
-  user_type: string;
-  is_guest: boolean;
+  /** Google Workspace or Microsoft 365 reports one of the person's accounts as a guest. */
+  has_guest_account: boolean;
   is_external_admin: boolean;
   account_purpose: string;
   account_status: string | null;
@@ -36,14 +36,15 @@ export interface PersonDetails {
   google_workspace_state: string | null;
   google_workspace_sync_status: string | null;
   google_workspace_last_sync: string | null;
+  /** Null without a Google Workspace account. */
+  google_workspace_is_guest_account: boolean | null;
   microsoft_365_id: string | null;
   microsoft_365_upn: string | null;
   microsoft_365_sync_status: string | null;
   microsoft_365_last_sync: string | null;
+  /** Null without a Microsoft 365 account. */
+  microsoft_365_is_guest_account: boolean | null;
   last_sign_in_at: string | null;
-  guest_expires_at: string | null;
-  guest_invited_by: string | null;
-  guest_invited_at: string | null;
   bio: string | null;
   timezone: string | null;
   preferred_language: string | null;
@@ -118,10 +119,15 @@ export interface PersonView {
   userStatus?: string;
   /** Google's suspension, when it differs from Helios's. */
   status?: string;
-  userType?: string;
+  /** Staff or contact (core's person_type). */
+  personType?: 'staff' | 'contact';
+  /** One of the person's Google Workspace or Microsoft 365 accounts is a guest account. */
+  hasGuestAccount?: boolean;
   accountPurpose: string;
   platforms: string[];
   source?: string;
+  /** The company a contact is linked to (core's company_name). */
+  company?: string;
   jobTitle?: string;
   jobTitleId?: string;
   department?: string;
@@ -150,19 +156,18 @@ export interface PersonView {
   googleWorkspaceState?: string;
   googleWorkspaceSyncStatus?: string;
   googleWorkspaceLastSync?: string;
+  googleWorkspaceIsGuestAccount?: boolean;
   microsoft365Id?: string;
   microsoft365Upn?: string;
   microsoft365SyncStatus?: string;
   microsoft365LastSync?: string;
+  microsoft365IsGuestAccount?: boolean;
   githubUsername?: string;
   slackUserId?: string;
   jumpcloudUserId?: string;
   associateId?: string;
   last_sign_in_at?: string;
   isExternalAdmin?: boolean;
-  guestExpiresAt?: string;
-  guestInvitedBy?: string;
-  guestInvitedAt?: string;
   alternateEmail?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -199,10 +204,12 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
     roleNames: d?.role_names ?? [],
     isActive: d ? d.is_active : p.deleted_at === null,
     userStatus: d?.status,
-    userType: d?.user_type,
+    personType: p.person_type === 'contact' ? 'contact' : 'staff',
+    hasGuestAccount: d?.has_guest_account ?? false,
     accountPurpose: d?.account_purpose ?? 'person',
     platforms: d?.platforms ?? ['local'],
     source: d?.source,
+    company: opt(p.company_name),
     jobTitle: opt(p.job_title_name),
     jobTitleId: opt(p.job_title_id),
     department: opt(p.department_name),
@@ -241,19 +248,18 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
     googleWorkspaceState: opt(d.google_workspace_state),
     googleWorkspaceSyncStatus: opt(d.google_workspace_sync_status),
     googleWorkspaceLastSync: opt(d.google_workspace_last_sync),
+    googleWorkspaceIsGuestAccount: d.google_workspace_is_guest_account ?? undefined,
     microsoft365Id: opt(d.microsoft_365_id),
     microsoft365Upn: opt(d.microsoft_365_upn),
     microsoft365SyncStatus: opt(d.microsoft_365_sync_status),
     microsoft365LastSync: opt(d.microsoft_365_last_sync),
+    microsoft365IsGuestAccount: d.microsoft_365_is_guest_account ?? undefined,
     githubUsername: opt(d.github_username),
     slackUserId: opt(d.slack_user_id),
     jumpcloudUserId: opt(d.jumpcloud_user_id),
     associateId: opt(d.associate_id),
     last_sign_in_at: opt(d.last_sign_in_at),
     isExternalAdmin: d.is_external_admin,
-    guestExpiresAt: opt(d.guest_expires_at),
-    guestInvitedBy: opt(d.guest_invited_by),
-    guestInvitedAt: opt(d.guest_invited_at),
     alternateEmail: opt(d.alternate_email ?? null),
     googleWorkspaceData: google ? {
       googleId: google.google_id,

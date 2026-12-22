@@ -24,7 +24,7 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response, NextFunction } from 'express';
 
 import { authenticateToken } from '../middleware/auth.js';
-import { rulesEngineService, RuleType } from '../services/rules-engine.service.js';
+import { rulesEngineService, RuleType, UnknownRuleFactError } from '../services/rules-engine.service.js';
 import { logger } from '../utils/logger.js';
 import { created, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
@@ -451,6 +451,8 @@ router.post('/rules/:id/test', requirePermission('admin:full'), async (req: Requ
       events: result.events
     });
   } catch (error) {
+    // A saved condition names a field that is not a rule field (a retired name).
+    if (error instanceof UnknownRuleFactError) return invalid(res, 'conditions', error.message);
     // The rule, or a named condition it refers to, is gone.
     if (caughtText(error).includes('not found')) {
       return notFound(res, 'The rule, or a condition it uses, was not found');
@@ -500,7 +502,8 @@ router.post('/rules/evaluate', requirePermission('admin:full'), async (req: Requ
       matchCount: result.matchedRules.length,
       evaluationTimeMs: result.evaluationTimeMs
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof UnknownRuleFactError) return invalid(res, 'conditions', error.message);
     logger.error('Error evaluating rules', orgOf(req));
     return serverError(res, 'Failed to evaluate rules');
   }

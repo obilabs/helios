@@ -289,7 +289,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
       const [usersRes, templatesRes] = await Promise.all([
         // The wizard used to call /api/v1/users, which does not exist (404) — the page
         // then rendered "No users found" with no error. The staff list lives here.
-        loadPeople('userType=staff&platform=google_workspace').then(
+        loadPeople('person_type=staff&platform=google_workspace').then(
           (people): User[] => people.map((p) => ({
             id: p.id, firstName: p.firstName, lastName: p.lastName, email: p.email, jobTitle: p.jobTitle,
             department: p.department, managerId: p.reportingManagerId, managerName: p.reportingManagerName, photo_url: p.photo_url,

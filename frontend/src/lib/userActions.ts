@@ -1,5 +1,6 @@
 import { api, apiAll, apiPage, ApiError } from '../config/api';
 import { PEOPLE_PATH } from '../config/apiPaths';
+import { peopleTabQuery, type PeopleTab } from './peopleTabs';
 
 /**
  * Calls to the /organization/users routes Helios serves itself, which answer
@@ -12,10 +13,10 @@ export const USERS_BASE = PEOPLE_PATH;
 
 const one = (userId: string) => `${USERS_BASE}/${encodeURIComponent(userId)}`;
 
-/** People of one type who are not deleted. A refused count is 0, except a lapsed session. */
-export async function loadUserCount(userType: string): Promise<number> {
+/** People of one Users tab who are not deleted. A refused count is 0, except a lapsed session. */
+export async function loadUserCount(tab: PeopleTab): Promise<number> {
   try {
-    const data = await api<{ count: number }>(`${USERS_BASE}/count?userType=${encodeURIComponent(userType)}`);
+    const data = await api<{ count: number }>(`${USERS_BASE}/count?${new URLSearchParams(peopleTabQuery(tab))}`);
     return Number(data?.count) || 0;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) throw new Error('Session expired. Please log in again.');

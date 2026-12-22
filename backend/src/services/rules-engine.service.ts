@@ -95,11 +95,46 @@ export interface EvaluationContext {
   userId?: string;
 }
 
+/** A condition names a fact that is not a rule fact (see RULE_FACTS). */
+export class UnknownRuleFactError extends Error {
+  constructor(public readonly facts: string[]) {
+    super(`Unknown rule field: ${facts.join(', ')}`);
+    this.name = 'UnknownRuleFactError';
+  }
+}
+
 export interface EvaluationResult {
   matched: boolean;
   events: any[];
   almanac: Record<string, any>;
   evaluationTimeMs: number;
+}
+
+/**
+ * The facts a rule condition may name: what buildUserFacts gives, plus a
+ * custom field as `custom_<key>`. A condition naming anything else is refused
+ * when it is saved and fails when it is evaluated, so a rule written with a
+ * retired fact name (the four-value user type, now `personType` and
+ * `hasGuestAccount`) never quietly matches nobody.
+ */
+export const RULE_FACTS: ReadonlySet<string> = new Set([
+  'id', 'email', 'firstName', 'lastName', 'fullName',
+  'jobTitle', 'personType', 'hasGuestAccount', 'employeeType', 'userStatus', 'costCenter', 'organizationalUnit',
+  'department', 'departmentId', 'departmentAncestry',
+  'location', 'locationId',
+  'managerId', 'managerEmail', 'managerName', 'managerChain',
+  'hireDate', 'terminationDate', 'tenureDays',
+]);
+
+export function isRuleFact(fact: unknown): boolean {
+  return typeof fact === 'string' && (RULE_FACTS.has(fact) || /^custom_[A-Za-z0-9_]+$/.test(fact));
+}
+
+/** The fact names in a (resolved) condition tree that are not rule facts. */
+export function unknownRuleFacts(cond: ConditionGroup | ConditionProperties | NamedConditionReference): string[] {
+  if ('fact' in cond) return isRuleFact(cond.fact) ? [] : [String(cond.fact)];
+  if ('condition' in cond) return [];
+  return [...(cond.all ?? []), ...(cond.any ?? [])].flatMap(unknownRuleFacts);
 }
 
 // Constants
@@ -889,6 +924,7 @@ class RulesEngineService {
       // Leaf condition
       if ('fact' in cond) {
         conditionCount++;
+        if (!isRuleFact(cond.fact)) errors.push(`Unknown field "${cond.fact}"`);
         return depth;
       }
 
@@ -992,6 +1028,10 @@ class RulesEngineService {
     // Create engine and add rule
     const engine = new Engine();
     this.registerCustomOperators(engine);
+
+    // A rule saved with a field that is not a rule fact fails here, loudly.
+    const unknown = unknownRuleFacts(resolvedConditions);
+    if (unknown.length) throw new UnknownRuleFactError(unknown);
 
     engine.addRule({
       conditions: resolvedConditions as TopLevelCondition,
@@ -1162,7 +1202,8 @@ class RulesEngineService {
         ou.department_id,
         ou.location,
         ou.location_id,
-        ou.user_type,
+        ou.person_type,
+        ou.has_guest_account,
         ou.employment_type_name,
         ou.status AS user_status,
         ou.cost_center_name,
@@ -1206,7 +1247,8 @@ class RulesEngineService {
       lastName: user.last_name,
       fullName: `${user.first_name} ${user.last_name}`,
       jobTitle: user.job_title,
-      userType: user.user_type,
+      personType: user.person_type,
+      hasGuestAccount: user.has_guest_account === true,
       employeeType: user.employment_type_name,
       userStatus: user.user_status,
       costCenter: user.cost_center_name,
@@ -1324,7 +1366,8 @@ class RulesEngineService {
 
       // Job
       { fact: 'jobTitle', label: 'Job Title', type: 'string', operators: ['equal', 'notEqual', 'contains', 'in', 'notIn'], category: 'Job' },
-      { fact: 'userType', label: 'User Type', type: 'string', operators: ['equal', 'notEqual', 'in', 'notIn'], category: 'Job' },
+      { fact: 'personType', label: 'Person type (staff or contact)', type: 'string', operators: ['equal', 'notEqual', 'in', 'notIn'], category: 'Job' },
+      { fact: 'hasGuestAccount', label: 'Has a guest account', type: 'boolean', operators: ['equal', 'notEqual'], category: 'Job' },
       { fact: 'employeeType', label: 'Employee Type', type: 'string', operators: ['equal', 'notEqual', 'in', 'notIn'], category: 'Job' },
       { fact: 'userStatus', label: 'Status', type: 'string', operators: ['equal', 'notEqual', 'in'], category: 'Job' },
       { fact: 'costCenter', label: 'Cost Center', type: 'string', operators: ['equal', 'notEqual', 'in', 'notIn'], category: 'Job' },

@@ -13,6 +13,7 @@ import { appAccessActivitySync } from './app-access-activity-sync.service.js';
 import { googleScopeGrants } from './google-scope-grants.service.js';
 import { ABSENT_FROM_GOOGLE, shouldMarkDeleted, withinAbsenceGrace } from '../lib/sync-absence.js';
 import { linkDirectoryAccount, markPlatformAccountGone } from '../lib/directory-link.js';
+import { isGoogleGuest } from '../lib/google-classification.js';
 
 interface SyncConfig {
   minInterval: number; // Platform minimum in seconds
@@ -333,7 +334,9 @@ export class SyncSchedulerService {
         // Suspended in Google: the platform account says so and the person's
         // Helios account follows (database trigger). No Helios account is made.
         // Account purpose set in Google (Helios.AccountPurpose) reaches Helios; an
-        // absent attribute changes nothing.
+        // absent attribute changes nothing. A Workspace guest (isGuestUser) is
+        // recorded on the Google account and the person is filed from all their
+        // accounts: a person whose only accounts are guest accounts is a contact.
         const link = await linkDirectoryAccount({
           organizationId,
           source: 'google_workspace',
@@ -345,6 +348,7 @@ export class SyncSchedulerService {
           },
           platformState: user.suspended ? 'suspended' : 'active',
           accountPurpose: purposeFromGoogle(user.customSchemas),
+          isGuestAccount: isGoogleGuest(user),
         });
         if (link.restored) {
           logger.warn('Person the sync had marked deleted is listed by Google again; restored in Helios', { email: user.primaryEmail, googleId: user.id });
@@ -739,7 +743,6 @@ export class SyncSchedulerService {
   async getHeliosStats(organizationId: string): Promise<any> {
     const result = await db.query(
       `SELECT COUNT(*) as total_users,
-              COUNT(CASE WHEN is_guest = true THEN 1 END) as guest_users,
               COUNT(CASE WHEN is_active = true THEN 1 END) as active_users
        FROM person_directory
        WHERE organization_id = $1
@@ -753,7 +756,6 @@ export class SyncSchedulerService {
 
     return {
       totalUsers: parseInt(row.total_users) || 0,
-      guestUsers: parseInt(row.guest_users) || 0,
       activeUsers: parseInt(row.active_users) || 0
     };
   }
