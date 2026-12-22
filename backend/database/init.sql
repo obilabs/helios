@@ -83,7 +83,7 @@ BEGIN
     COALESCE(last_name, '') <> '' AS has_last_name,
     COALESCE(photo_url, '') <> '' AS has_photo,
     COALESCE(bio, '') <> '' AS has_bio,
-    COALESCE(job_title, '') <> '' AS has_title,
+    COALESCE(job_title_name, '') <> '' AS has_title,
     COALESCE(pronouns, '') <> '' AS has_pronouns
   INTO v_user
   FROM person_directory WHERE id = p_user_id;
@@ -227,16 +227,16 @@ $$;
 -- Name: get_org_hierarchy(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.get_org_hierarchy(root_user_id uuid DEFAULT NULL::uuid) RETURNS TABLE(user_id uuid, email text, first_name text, last_name text, job_title text, department text, photo_url text, reports_to_id uuid, level integer, path uuid[])
+CREATE FUNCTION public.get_org_hierarchy(root_user_id uuid DEFAULT NULL::uuid) RETURNS TABLE(user_id uuid, email text, first_name text, last_name text, job_title_name text, department text, photo_url text, reports_to_id uuid, level integer, path uuid[])
     LANGUAGE sql STABLE
     AS $$
   WITH RECURSIVE org_tree AS (
-    SELECT ou.id, ou.email, ou.first_name, ou.last_name, ou.job_title, ou.department, ou.photo_url,
+    SELECT ou.id, ou.email, ou.first_name, ou.last_name, ou.job_title_name, ou.department, ou.photo_url,
            ou.reports_to_id, 0 AS level, ARRAY[ou.id] AS path
       FROM org_chart_members ou
      WHERE (root_user_id IS NULL AND ou.reports_to_id IS NULL) OR ou.id = root_user_id
     UNION ALL
-    SELECT ou.id, ou.email, ou.first_name, ou.last_name, ou.job_title, ou.department, ou.photo_url,
+    SELECT ou.id, ou.email, ou.first_name, ou.last_name, ou.job_title_name, ou.department, ou.photo_url,
            ou.reports_to_id, ot.level + 1, ot.path || ou.id
       FROM org_chart_members ou
       JOIN org_tree ot ON ou.reports_to_id = ot.id
@@ -771,7 +771,7 @@ CREATE FUNCTION public.helios_group_rule_columns() RETURNS jsonb
     AS $$
   SELECT '{"department": "department", "department_id": "department_id",
            "location": "location", "location_id": "location_id",
-           "job_title": "job_title", "reports_to": "reports_to_id", "manager_id": "reports_to_id",
+           "job_title": "job_title_name", "reports_to": "reports_to_id", "manager_id": "reports_to_id",
            "org_unit_path": "organizational_unit", "employee_type": "employment_type_name",
            "person_type": "person_type", "has_guest_account": "has_guest_account", "cost_center": "cost_center_name", "email": "email"}'::jsonb;
 $$;
@@ -2217,7 +2217,7 @@ CREATE VIEW public.person_directory AS
     p.mobile_phone,
     p.photo_url,
     p.job_title_id,
-    jt.name AS job_title,
+    jt.name AS job_title_name,
     p.department_id,
     dep.name AS department,
     p.location_id,
@@ -3496,7 +3496,7 @@ CREATE VIEW public.org_chart_members AS
     mobile_phone,
     photo_url,
     job_title_id,
-    job_title,
+    job_title_name,
     department_id,
     department,
     location_id,
@@ -4606,7 +4606,7 @@ CREATE TABLE public.user_requests (
     start_date date,
     end_date date,
     template_id uuid,
-    job_title character varying(255),
+    job_title_name character varying(255),
     department_id uuid,
     reports_to_id uuid,
     location character varying(255),

@@ -15,7 +15,7 @@ interface OrgNode {
   userId: string;
   name: string;
   email: string;
-  title: string;
+  job_title_name: string;
   department: string;
   photo_url?: string;
   reports_to_id?: string | null;
@@ -252,7 +252,7 @@ const OrgChart: React.FC = () => {
 
     const matches = node.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                    node.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                   (node.title && node.title.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                   (node.job_title_name && node.job_title_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
                    (node.department && node.department.toLowerCase().includes(searchTerm.toLowerCase()));
 
     const filteredChildren = node.directReports

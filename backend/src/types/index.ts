@@ -187,7 +187,7 @@ export interface GoogleUser {
   isSuspended: boolean;
   orgUnitPath?: string;
   department?: string;
-  jobTitle?: string;
+  job_title_name?: string;
   lastLoginTime?: Date;
   creationTime?: Date;
   rawData?: Record<string, any>;

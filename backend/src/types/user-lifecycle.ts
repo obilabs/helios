@@ -483,7 +483,7 @@ export interface OnboardingConfig {
   firstName: string;
   lastName: string;
   personalEmail?: string;
-  jobTitle?: string;
+  job_title_name?: string;
   /** The person the new person reports to. */
   reports_to_id?: string;
   departmentId?: string;

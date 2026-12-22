@@ -54,7 +54,7 @@ export interface MatchingUser {
   firstName: string;
   lastName: string;
   department?: string;
-  jobTitle?: string;
+  job_title_name?: string;
 }
 
 const RULE_COLUMNS = `
@@ -204,7 +204,7 @@ class DynamicGroupService {
       if (matchingUserIds.length > 0) {
         const usersResult = await db.query(
           `SELECT id, email, first_name AS "firstName", last_name AS "lastName",
-                  department, job_title AS "jobTitle"
+                  department, job_title_name
              FROM person_directory
             WHERE id = ANY($1::uuid[])
             ORDER BY last_name, first_name

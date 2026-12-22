@@ -38,15 +38,16 @@ function app(): Express {
 }
 
 beforeEach(() => {
-  updateRequest.mockReset().mockResolvedValue({ id: 'r1', job_title: 'Engineer' });
+  updateRequest.mockReset().mockResolvedValue({ id: 'r1', job_title_name: 'Engineer' });
 });
 
 describe('PATCH /lifecycle/requests/:id takes only updatable fields', () => {
   it.each([
     ['a status', { status: 'approved' }],
     ['a column the request has but an update may not set', { organization_id: 'org-2' }],
-    ['a key that is not a column', { 'job_title = job_title, status': 'x' }],
-    ['a known field beside an unknown one', { job_title: 'Engineer', approved_by: 'u-admin' }],
+    ['a key that is not a column', { 'job_title_name = job_title_name, status': 'x' }],
+    ['a known field beside an unknown one', { job_title_name: 'Engineer', approved_by: 'u-admin' }],
+    ['the retired job title name', { job_title: 'Engineer' }], // vocabulary-allow: the retired name, sent to be refused
   ])('refuses %s with 400 invalid_field and does not update', async (_n, body) => {
     const res = await request(app()).patch('/api/v1/lifecycle/requests/r1').send(body);
     expect(res.status).toBe(400);
@@ -56,9 +57,9 @@ describe('PATCH /lifecycle/requests/:id takes only updatable fields', () => {
   });
 
   it('updates known fields as before', async () => {
-    const res = await request(app()).patch('/api/v1/lifecycle/requests/r1').send({ job_title: 'Engineer', metadata: { a: 1 } });
+    const res = await request(app()).patch('/api/v1/lifecycle/requests/r1').send({ job_title_name: 'Engineer', metadata: { a: 1 } });
     expect(res.status).toBe(200);
-    expect(updateRequest).toHaveBeenCalledWith('r1', 'org-1', { job_title: 'Engineer', metadata: { a: 1 } });
+    expect(updateRequest).toHaveBeenCalledWith('r1', 'org-1', { job_title_name: 'Engineer', metadata: { a: 1 } });
   });
 });
 

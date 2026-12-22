@@ -6,7 +6,7 @@ interface OrgNode {
   userId: string;
   name: string;
   email: string;
-  title: string;
+  job_title_name: string;
   department: string;
   photo_url?: string;
   reports_to_id?: string | null;
@@ -45,7 +45,7 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
     const matchesSearch = !searchTerm || (
       node.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       node.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (node.title && node.title.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (node.job_title_name && node.job_title_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (node.department && node.department.toLowerCase().includes(searchTerm.toLowerCase()))
     );
 
@@ -67,7 +67,7 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
     const matchesSearch = searchTerm && (
       node.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       node.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (node.title && node.title.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (node.job_title_name && node.job_title_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (node.department && node.department.toLowerCase().includes(searchTerm.toLowerCase()))
     );
 
@@ -89,7 +89,7 @@ const OrgChartCard: React.FC<OrgChartCardProps> = ({
           </div>
           <div className="card-info">
             <h3 className="card-name">{node.name}</h3>
-            <p className="card-title">{node.title || 'No title'}</p>
+            <p className="card-title">{node.job_title_name || 'No title'}</p>
           </div>
         </div>
 

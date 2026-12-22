@@ -16,6 +16,7 @@ import { created, fail, listReply, ok, pageOf, readListQuery, serverError } from
 import { serviceFailure, serviceReply } from '../lib/service-reply.js';
 import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 import { upsertPlatformAccount, type PersonContactBody } from '../lib/person-store.js';
+import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
 import { disconnectPlatform, GOOGLE_DISCONNECTED } from '../lib/directory-link.js';
 import { delegationSubject, forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 
@@ -1142,7 +1143,7 @@ router.post('/enable', requirePermission('admin:full'), [
  *                 type: string
  *               lastName:
  *                 type: string
- *               jobTitle:
+ *               job_title_name:
  *                 type: string
  *               department:
  *                 type: string
@@ -1171,7 +1172,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       email,
       firstName,
       lastName,
-      jobTitle,
+      job_title_name,
       department,
       orgUnitPath
     } = req.body;
@@ -1181,6 +1182,8 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     if (!email || !firstName || !lastName) {
       return fail(res, 400, 'fields_required', 'Email, first name, and last name are required');
     }
+    const retiredTitle = retiredJobTitleName(req.body);
+    if (retiredTitle) return fail(res, 400, 'invalid_request', retiredJobTitleMessage(retiredTitle));
 
     // Check if Google Workspace is enabled
     const gwStatus = await googleWorkspaceService.getSetupStatus(organizationId);
@@ -1199,7 +1202,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       lastName,
       password: tempPassword,
       orgUnitPath: orgUnitPath || '/',
-      jobTitle: jobTitle || undefined,
+      job_title_name: job_title_name || undefined,
       department: department || undefined,
       changePasswordAtNextLogin: true,
       phones: mobile_phone ? [{ type: 'mobile', value: mobile_phone }] : undefined

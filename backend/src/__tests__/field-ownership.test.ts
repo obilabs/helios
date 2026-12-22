@@ -61,7 +61,7 @@ describe('reading values from each side', () => {
   });
 
   it('decides all fields at once', () => {
-    const h = heliosFieldValues({ job_title: 'Team Lead', department: 'Eng' }, null);
+    const h = heliosFieldValues({ job_title_name: 'Team Lead', department: 'Eng' }, null);
     const g = googleFieldValues({ organizations: [{ title: 'Changed', department: 'Eng', primary: true }] });
     const byField = Object.fromEntries(decideAll(DEFAULT_FIELD_OWNERSHIP, h, g).map((d) => [d.field, d.action]));
     expect(byField).toEqual({ jobTitle: 'pull', department: 'none', manager: 'none', mobilePhone: 'none', workPhone: 'none', location: 'none' });

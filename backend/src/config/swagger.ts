@@ -271,7 +271,7 @@ For MSP/partner access with human attribution:
             firstName: { type: 'string' },
             lastName: { type: 'string' },
             displayName: { type: 'string' },
-            jobTitle: { type: 'string' },
+            job_title_name: { type: 'string' },
             department: { type: 'string' },
             department_id: { type: 'string', format: 'uuid' },
             role: {
@@ -300,7 +300,7 @@ For MSP/partner access with human attribution:
             email: { type: 'string', format: 'email' },
             firstName: { type: 'string', minLength: 1 },
             lastName: { type: 'string', minLength: 1 },
-            jobTitle: { type: 'string' },
+            job_title_name: { type: 'string' },
             department: { type: 'string' },
             department_id: { type: 'string', format: 'uuid' },
             role: { type: 'string', enum: ['admin', 'manager', 'user'] },

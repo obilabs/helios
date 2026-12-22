@@ -8,7 +8,7 @@ interface OrgNode {
   userId: string;
   name: string;
   email: string;
-  title: string;
+  job_title_name: string;
   department: string;
   photo_url?: string;
   reports_to_id?: string | null;
@@ -31,7 +31,7 @@ const matchesTerm = (node: OrgNode, term: string): boolean => {
   return (
     node.name.toLowerCase().includes(t) ||
     node.email.toLowerCase().includes(t) ||
-    (!!node.title && node.title.toLowerCase().includes(t)) ||
+    (!!node.job_title_name && node.job_title_name.toLowerCase().includes(t)) ||
     (!!node.department && node.department.toLowerCase().includes(t))
   );
 };
@@ -96,7 +96,7 @@ const OrgChartList: React.FC<OrgChartListProps> = ({
 
         <div className="row-main">
           <div className="row-name">{node.name}</div>
-          <div className="row-title">{node.title || 'No title'}</div>
+          <div className="row-title">{node.job_title_name || 'No title'}</div>
           <div className={`row-manager ${managerName ? '' : 'none'}`}>{reportsToLine(managerName)}</div>
         </div>
 

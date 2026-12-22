@@ -144,7 +144,7 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                 {profile.pronouns && (
                   <span className="pronouns">({profile.pronouns})</span>
                 )}
-                {profile.jobTitle && <p className="job-title">{profile.jobTitle}</p>}
+                {profile.job_title_name && <p className="job-title">{profile.job_title_name}</p>}
                 {profile.currentStatus && (
                   <p className="current-status">{profile.currentStatus}</p>
                 )}
@@ -283,8 +283,8 @@ export function PersonSlideOut({ personId, onClose, onViewProfile, onSearchSkill
                           <span className="manager-name">
                             {profile.manager.firstName} {profile.manager.lastName}
                           </span>
-                          {profile.manager.jobTitle && (
-                            <span className="manager-title">{profile.manager.jobTitle}</span>
+                          {profile.manager.job_title_name && (
+                            <span className="manager-title">{profile.manager.job_title_name}</span>
                           )}
                         </div>
                         <ChevronRight size={16} />

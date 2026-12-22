@@ -60,7 +60,7 @@ export interface PersonDetails {
     google_id: string;
     department: string | null;
     org_unit_path: string | null;
-    job_title: string | null;
+    job_title_name: string | null;
     last_sign_in_at: string | null;
     is_suspended: boolean;
   } | null;
@@ -94,14 +94,14 @@ export interface GoogleOnlyAccount {
   is_suspended: boolean;
   org_unit_path: string | null;
   department: string | null;
-  job_title: string | null;
+  job_title_name: string | null;
   last_sign_in_at: string | null;
   created_at: string | null;
 }
 
 /**
  * A person as the screens read them. The names are the ones the screens have
- * always used, so a screen reads `firstName`, `jobTitle`, `reports_to_id`
+ * always used, so a screen reads `firstName`, `job_title_name`, `reports_to_id`
  * whichever route the person came from.
  */
 export interface PersonView {
@@ -128,8 +128,8 @@ export interface PersonView {
   source?: string;
   /** The company a contact is linked to (core's company_name). */
   company?: string;
-  jobTitle?: string;
-  jobTitleId?: string;
+  job_title_name?: string;
+  job_title_id?: string;
   department?: string;
   department_id?: string;
   departmentName?: string;
@@ -176,7 +176,7 @@ export interface PersonView {
     googleId: string;
     department: string | null;
     orgUnitPath: string | null;
-    jobTitle: string | null;
+    job_title_name: string | null;
     last_sign_in_at: string | null;
     isSuspended: boolean;
   };
@@ -210,8 +210,8 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
     platforms: d?.platforms ?? ['local'],
     source: d?.source,
     company: opt(p.company_name),
-    jobTitle: opt(p.job_title_name),
-    jobTitleId: opt(p.job_title_id),
+    job_title_name: opt(p.job_title_name),
+    job_title_id: opt(p.job_title_id),
     department: opt(p.department_name),
     department_id: opt(p.department_id),
     departmentName: opt(p.department_name),
@@ -265,7 +265,7 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
       googleId: google.google_id,
       department: google.department,
       orgUnitPath: google.org_unit_path,
-      jobTitle: google.job_title,
+      job_title_name: google.job_title_name,
       last_sign_in_at: google.last_sign_in_at,
       isSuspended: google.is_suspended,
     } : undefined,
@@ -291,7 +291,7 @@ export function googleOnlyView(g: GoogleOnlyAccount): PersonView {
     source: 'google_workspace',
     department: opt(g.department),
     organizationalUnit: opt(g.org_unit_path),
-    jobTitle: opt(g.job_title),
+    job_title_name: opt(g.job_title_name),
     last_sign_in_at: opt(g.last_sign_in_at),
     createdAt: opt(g.created_at),
     googleOnly: true,

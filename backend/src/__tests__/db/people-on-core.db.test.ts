@@ -73,7 +73,7 @@ type Row = Record<string, unknown>;
 
 run('/organization/users person routes on core reply shapes (real database)', () => {
   const ids = { owner: '', tech: '', reader: '', ana: '', ben: '', cleo: '', linked: '', elsewhere: '' };
-  const refs = { jobTitle: '', department: '' };
+  const refs = { job_title_id: '', department: '' };
   let app: Express;
   const as = (who: string) => ({ Cookie: `session=${who}` });
   const BASE = '/api/v1/organization';
@@ -116,7 +116,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
        SELECT $1, id, true FROM modules WHERE slug = 'google_workspace'`,
       [org],
     );
-    refs.jobTitle = (await db.query(`INSERT INTO job_titles (organization_id, name) VALUES ($1, 'Engineer') RETURNING id`, [org])).rows[0].id;
+    refs.job_title_id = (await db.query(`INSERT INTO job_titles (organization_id, name) VALUES ($1, 'Engineer') RETURNING id`, [org])).rows[0].id;
     refs.department = (await db.query(`INSERT INTO departments (organization_id, name) VALUES ($1, 'Platform') RETURNING id`, [org])).rows[0].id;
 
     ids.owner = await person('owner');
@@ -125,7 +125,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     await setBuiltInRole(ids.tech, 'technician', ids.owner);
     ids.reader = await person('reader');
     await setBuiltInRole(ids.reader, 'reader', ids.owner);
-    ids.ana = await person('ana', { extra: { job_title_id: refs.jobTitle, department_id: refs.department } });
+    ids.ana = await person('ana', { extra: { job_title_id: refs.job_title_id, department_id: refs.department } });
     ids.ben = await person('ben', { extra: { reports_to_id: ids.ana } });
     ids.cleo = await person('cleo', { account: false });
     await updatePerson(ids.ana, { alternate_email: `ana.home@other-${domain}` } as any);
@@ -437,7 +437,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
       ['get', `/users/${ids.ana}`],
       ['get', `/users/${ids.ana}/details`],
       ['get', `/users/${ids.ben}/details`],
-      ['put', `/users/${ids.ben}`, { jobTitle: 'Engineer' }],
+      ['put', `/users/${ids.ben}`, { job_title_name: 'Engineer' }],
       ['post', '/users', { email: `sweep-${randomUUID().slice(0, 6)}@${domain}`, firstName: 'S', lastName: 'W', passwordSetupMethod: 'admin_set', password: SECRETS.password }],
       ['delete', `/users/${randomUUID()}`, {}],
       ['patch', `/users/${randomUUID()}/restore`, {}],

@@ -42,7 +42,7 @@ interface User {
   isActive: boolean;
   platforms: string[];
   last_sign_in_at?: string;
-  jobTitle?: string;
+  job_title_name?: string;
   department?: string;
   organizationalUnit?: string;
   location?: string;
@@ -644,7 +644,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
-        jobTitle: user.jobTitle,
+        job_title_name: user.job_title_name,
         department: user.department,
         orgUnitPath: user.organizationalUnit || '/'
       });
@@ -953,7 +953,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                 </div>
               </div>
 
-              {(isEditing || user.jobTitle || user.department || user.location || user.organizationalUnit || (user.accountPurpose && user.accountPurpose !== 'person')) && (
+              {(isEditing || user.job_title_name || user.department || user.location || user.organizationalUnit || (user.accountPurpose && user.accountPurpose !== 'person')) && (
                 <>
                   <h3>Profile Information</h3>
                   <div className="info-grid">
@@ -976,11 +976,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       {isEditing ? (
                         <input
                           type="text"
-                          value={editedUser.jobTitle || ''}
-                          onChange={(e) => setEditedUser({ ...editedUser, jobTitle: e.target.value })}
+                          value={editedUser.job_title_name || ''}
+                          onChange={(e) => setEditedUser({ ...editedUser, job_title_name: e.target.value })}
                         />
                       ) : (
-                        <div>{user.jobTitle || '-'}</div>
+                        <div>{user.job_title_name || '-'}</div>
                       )}
                     </div>
                     <div className="info-item">

@@ -341,9 +341,9 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="jobTitle">Default Job Title</label>
+                  <label htmlFor="defaultJobTitle">Default Job Title</label>
                   <input
-                    id="jobTitle"
+                    id="defaultJobTitle"
                     type="text"
                     value={template.defaultJobTitle}
                     onChange={(e) => setTemplate((prev) => ({ ...prev, defaultJobTitle: e.target.value }))}

@@ -71,7 +71,7 @@ interface OrgChartRow {
   email: string;
   first_name: string | null;
   last_name: string | null;
-  job_title: string | null;
+  job_title_name: string | null;
   department: string | null;
   photo_data: string | null;
   reports_to_id: string | null;
@@ -83,7 +83,7 @@ interface OrgChartNode {
   userId: string;
   name: string;
   email: string;
-  title: string | null;
+  job_title_name: string | null;
   department: string | null;
   photo_url: string | null;
   reports_to_id: string | null;
@@ -117,7 +117,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     // If no users or just 1 user (admin), return empty state
     if (userCount <= 1) {
       const singleUserQuery = `
-        SELECT id, email, first_name, last_name, job_title, department, photo_url AS photo_data
+        SELECT id, email, first_name, last_name, job_title_name, department, photo_url AS photo_data
         FROM org_chart_members
         WHERE organization_id = $1 AND is_active = true
         LIMIT 1
@@ -141,7 +141,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             userId: user.id,
             name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.email,
             email: user.email,
-            title: user.job_title || '',
+            job_title_name: user.job_title_name || '',
             department: user.department || '',
             photo_url: user.photo_data,
             reports_to_id: null,
@@ -172,7 +172,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     if (functionExists) {
       // Get the hierarchy using the PostgreSQL function
       const hierarchyQuery = `
-        SELECT user_id, email, first_name, last_name, job_title, department,
+        SELECT user_id, email, first_name, last_name, job_title_name, department,
                photo_url AS photo_data, reports_to_id, level, path
         FROM get_org_hierarchy(NULL)
         WHERE user_id IN (
@@ -191,7 +191,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             email,
             first_name,
             last_name,
-            job_title,
+            job_title_name,
             department,
             photo_url AS photo_data,
             reports_to_id,
@@ -209,7 +209,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             ou.email,
             ou.first_name,
             ou.last_name,
-            ou.job_title,
+            ou.job_title_name,
             ou.department,
             ou.photo_url AS photo_data,
             ou.reports_to_id,
@@ -234,7 +234,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         ou.email,
         ou.first_name,
         ou.last_name,
-        ou.job_title,
+        ou.job_title_name,
         ou.department,
         ou.photo_url AS photo_data,
         ou.reports_to_id
@@ -294,7 +294,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         userId: child.user_id,
         name: `${child.first_name || ''} ${child.last_name || ''}`.trim() || child.email,
         email: child.email,
-        title: child.job_title,
+        job_title_name: child.job_title_name,
         department: child.department,
         photo_url: child.photo_data,
         reports_to_id: child.reports_to_id,
@@ -310,7 +310,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       userId: root.user_id,
       name: `${root.first_name || ''} ${root.last_name || ''}`.trim() || root.email,
       email: root.email,
-      title: root.job_title,
+      job_title_name: root.job_title_name,
       department: root.department,
       photo_url: root.photo_data,
       reports_to_id: root.reports_to_id,
@@ -324,7 +324,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       userId: orphan.user_id,
       name: `${orphan.first_name || ''} ${orphan.last_name || ''}`.trim() || orphan.email,
       email: orphan.email,
-      title: orphan.job_title,
+      job_title_name: orphan.job_title_name,
       department: orphan.department,
       photo_url: orphan.photo_data,
       reports_to_id: orphan.reports_to_id,
@@ -338,7 +338,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           userId: 'root',
           name: 'Organization',
           email: '',
-          title: '',
+          job_title_name: '',
           department: '',
           photo_url: null,
           reports_to_id: null,
@@ -534,7 +534,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
  *                         type: string
  *                       email:
  *                         type: string
- *                       title:
+ *                       job_title_name:
  *                         type: string
  *                       directReportsCount:
  *                         type: integer
@@ -565,7 +565,7 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
         email,
         first_name,
         last_name,
-        job_title,
+        job_title_name,
         department,
         photo_url AS photo_data,
         get_direct_reports_count(id) as direct_reports_count
@@ -583,7 +583,7 @@ router.get('/users/:userId/direct-reports', requireAuth, async (req: Request, re
       userId: user.user_id,
       name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.email,
       email: user.email,
-      title: user.job_title,
+      job_title_name: user.job_title_name,
       department: user.department,
       photo_url: user.photo_data,
       directReportsCount: parseInt(user.direct_reports_count) || 0

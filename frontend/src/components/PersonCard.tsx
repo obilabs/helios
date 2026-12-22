@@ -35,7 +35,7 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
 
           <div className="person-info">
             <div className="person-name">{person.fullName}</div>
-            {person.jobTitle && <div className="person-title">{person.jobTitle}</div>}
+            {person.job_title_name && <div className="person-title">{person.job_title_name}</div>}
           </div>
         </div>
 
@@ -106,7 +106,7 @@ export function PersonCard({ person, onClick, viewMode = 'grid' }: PersonCardPro
 
       <div className="person-card-body">
         <h3 className="person-name">{person.fullName}</h3>
-        {person.jobTitle && <p className="person-title">{person.jobTitle}</p>}
+        {person.job_title_name && <p className="person-title">{person.job_title_name}</p>}
 
         <div className="person-meta">
           {person.department && (

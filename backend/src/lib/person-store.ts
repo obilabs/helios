@@ -4,7 +4,7 @@
  * Read people from the `person_directory` view.
  *
  * A write names fields by their column (core's names for core's fields). The
- * directory lists can also be given by name (`department`, `job_title`,
+ * directory lists can also be given by name (`department`, `job_title_name`,
  * `location`, `cost_center_name`, `employment_type_name`): the entry with that name is
  * used, made if it is missing, as a Google or Microsoft 365 sync needs.
  *
@@ -40,7 +40,7 @@ export const DETAIL_COLUMNS = [
 export const PREFERENCE_COLUMNS = ['default_view', 'preferences', 'user_preferences'] as const;
 
 /** Directory lists given by name. */
-export const LIST_NAMES = ['department', 'job_title', 'location', 'cost_center_name', 'employment_type_name'] as const;
+export const LIST_NAMES = ['department', 'job_title_name', 'location', 'cost_center_name', 'employment_type_name'] as const;
 
 type PeopleColumn = (typeof PEOPLE_COLUMNS)[number];
 type DetailColumn = (typeof DETAIL_COLUMNS)[number];
@@ -67,6 +67,8 @@ export interface PersonContactBody {
  */
 export interface PersonDirectoryBody {
   department_id?: string | null;
+  /** The person's job title, as text: the job title with that name is used, made if missing. */
+  job_title_name?: string | null;
   cost_center_name?: string | null;
   employment_type_name?: string | null;
   /** The person this person reports to (an id; null or empty clears it). */
@@ -82,7 +84,7 @@ export const SIGNATURE_FIELDS: ReadonlySet<string> = new Set([
 
 const LIST_TABLE: Record<ListName, { table: string; column: PeopleColumn }> = {
   department: { table: 'departments', column: 'department_id' },
-  job_title: { table: 'job_titles', column: 'job_title_id' },
+  job_title_name: { table: 'job_titles', column: 'job_title_id' },
   location: { table: 'locations', column: 'location_id' },
   cost_center_name: { table: 'cost_centers', column: 'cost_center_id' },
   employment_type_name: { table: 'employment_types', column: 'employment_type_id' },

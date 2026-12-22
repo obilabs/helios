@@ -65,7 +65,7 @@ interface Manager {
   firstName: string;
   lastName: string;
   email: string;
-  jobTitle?: string;
+  job_title_name?: string;
 }
 
 interface NewUserData {
@@ -73,7 +73,7 @@ interface NewUserData {
   lastName: string;
   email: string;
   personalEmail: string;
-  jobTitle: string;
+  job_title_name: string;
   department_id: string;
   reportsTo: string;
   startDate: string;
@@ -103,7 +103,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
     lastName: '',
     email: '',
     personalEmail: '',
-    jobTitle: '',
+    job_title_name: '',
     department_id: '',
     reportsTo: '',
     startDate: new Date().toISOString().split('T')[0],
@@ -246,7 +246,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         firstName: userData.firstName,
         lastName: userData.lastName,
         personalEmail: userData.personalEmail || undefined,
-        jobTitle: userData.jobTitle || undefined,
+        job_title_name: userData.job_title_name || undefined,
         departmentId: userData.department_id || undefined,
         reports_to_id: userData.reportsTo || undefined,
 
@@ -255,7 +255,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
 
         // Customizations
         configOverrides: {
-          jobTitle: userData.jobTitle || undefined,
+          job_title_name: userData.job_title_name || undefined,
           departmentId: userData.department_id || undefined,
           reports_to_id: userData.reportsTo || undefined,
           groupIds: customizations.groupIds,
@@ -381,7 +381,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                   lastName: '',
                   email: '',
                   personalEmail: '',
-                  jobTitle: '',
+                  job_title_name: '',
                   department_id: '',
                   reportsTo: '',
                   startDate: new Date().toISOString().split('T')[0],
@@ -491,12 +491,12 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
 
             <div className="form-row">
               <div className="form-group">
-                <label htmlFor="jobTitle">Job Title</label>
+                <label htmlFor="job_title_name">Job Title</label>
                 <input
-                  id="jobTitle"
+                  id="job_title_name"
                   type="text"
-                  value={userData.jobTitle}
-                  onChange={(e) => setUserData((prev) => ({ ...prev, jobTitle: e.target.value }))}
+                  value={userData.job_title_name}
+                  onChange={(e) => setUserData((prev) => ({ ...prev, job_title_name: e.target.value }))}
                   placeholder="Software Engineer"
                 />
               </div>
@@ -526,7 +526,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                   <option value="">Select manager...</option>
                   {managers.map((mgr) => (
                     <option key={mgr.id} value={mgr.id}>
-                      {mgr.firstName} {mgr.lastName} {mgr.jobTitle ? `(${mgr.jobTitle})` : ''}
+                      {mgr.firstName} {mgr.lastName} {mgr.job_title_name ? `(${mgr.job_title_name})` : ''}
                     </option>
                   ))}
                 </select>
@@ -615,10 +615,10 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                   <span className="label">Email</span>
                   <span className="value">{userData.email}</span>
                 </div>
-                {userData.jobTitle && (
+                {userData.job_title_name && (
                   <div className="review-item">
                     <span className="label">Job Title</span>
-                    <span className="value">{userData.jobTitle}</span>
+                    <span className="value">{userData.job_title_name}</span>
                   </div>
                 )}
                 {userData.department_id && (
@@ -740,10 +740,10 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                     <span className="label">Template</span>
                     <span className="value">{selectedTemplate?.name}</span>
                   </div>
-                  {userData.jobTitle && (
+                  {userData.job_title_name && (
                     <div className="summary-row">
                       <span className="label">Job Title</span>
-                      <span className="value">{userData.jobTitle}</span>
+                      <span className="value">{userData.job_title_name}</span>
                     </div>
                   )}
                   {userData.department_id && (

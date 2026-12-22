@@ -69,7 +69,7 @@ const upload = multer({
  *                           type: string
  *                         lastName:
  *                           type: string
- *                         jobTitle:
+ *                         job_title_name:
  *                           type: string
  *                         department:
  *                           type: string
@@ -101,7 +101,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
     // Get user profile with all editable fields
     const userResult = await db.query(
       `SELECT
-        id, email, first_name, last_name, job_title, department,
+        id, email, first_name, last_name, job_title_name, department,
         bio, pronouns, professional_designation, current_status, photo_url,
         mobile_phone, work_phone, timezone, preferred_language,
         location, organizational_unit, employment_type_name, start_date,
@@ -184,7 +184,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
           email: user.email,
           firstName: user.first_name,
           lastName: user.last_name,
-          jobTitle: user.job_title,
+          job_title_name: user.job_title_name,
           department: user.department,
           bio: user.bio,
           pronouns: user.pronouns,
@@ -756,7 +756,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     let manager = null;
     if (reportsTo) {
       const managerResult = await db.query(
-        `SELECT id, first_name, last_name, email, job_title, department, photo_url
+        `SELECT id, first_name, last_name, email, job_title_name, department, photo_url
          FROM person_directory WHERE id = $1 AND is_active = true`,
         [reportsTo]
       );
@@ -767,7 +767,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
           firstName: m.first_name,
           lastName: m.last_name,
           email: m.email,
-          jobTitle: m.job_title,
+          job_title_name: m.job_title_name,
           department: m.department,
           photo_url: m.photo_url
         };
@@ -778,7 +778,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
     let peers: any[] = [];
     if (reportsTo) {
       const peersResult = await db.query(
-        `SELECT id, first_name, last_name, email, job_title, department, photo_url
+        `SELECT id, first_name, last_name, email, job_title_name, department, photo_url
          FROM person_directory
          WHERE reports_to_id = $1 AND id != $2 AND is_active = true
          ORDER BY first_name, last_name`,
@@ -789,7 +789,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
         firstName: p.first_name,
         lastName: p.last_name,
         email: p.email,
-        jobTitle: p.job_title,
+        job_title_name: p.job_title_name,
         department: p.department,
         photo_url: p.photo_url
       }));
@@ -797,7 +797,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
 
     // Get direct reports
     const reportsResult = await db.query(
-      `SELECT id, first_name, last_name, email, job_title, department, photo_url
+      `SELECT id, first_name, last_name, email, job_title_name, department, photo_url
        FROM person_directory
        WHERE reports_to_id = $1 AND is_active = true
        ORDER BY first_name, last_name`,
@@ -808,7 +808,7 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
       firstName: r.first_name,
       lastName: r.last_name,
       email: r.email,
-      jobTitle: r.job_title,
+      job_title_name: r.job_title_name,
       department: r.department,
       photo_url: r.photo_url
     }));

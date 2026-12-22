@@ -16,7 +16,7 @@ interface TeamMember {
   firstName: string;
   lastName: string;
   email: string;
-  jobTitle: string | null;
+  job_title_name: string | null;
   department: string | null;
   photo_url: string | null;
 }
@@ -79,7 +79,7 @@ export function MyTeam({ organizationId: _organizationId, onViewPerson }: MyTeam
         </div>
         <div className="member-info">
           <h3 className="member-name">{fullName}</h3>
-          {member.jobTitle && <p className="member-title">{member.jobTitle}</p>}
+          {member.job_title_name && <p className="member-title">{member.job_title_name}</p>}
           {member.department && (
             <span className="member-department">{member.department}</span>
           )}

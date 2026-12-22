@@ -52,7 +52,7 @@ interface UserDataRow {
   preferred_name: string | null;
   pronouns: string | null;
   professional_designation: string | null;
-  job_title: string | null;
+  job_title_name: string | null;
   work_phone: string | null;
   mobile_phone: string | null;
   location: string | null;
@@ -751,7 +751,7 @@ class SignatureTemplateService {
       full_name_with_designation: `${`${user.first_name || ''} ${user.last_name || ''}`.trim()}${user.professional_designation ? `, ${user.professional_designation}` : ''}`,
 
       // Professional
-      job_title: user.job_title || '',
+      job_title: user.job_title_name || '',
       department: user.department_name || '',
       manager_name: user.manager_name || '',
 

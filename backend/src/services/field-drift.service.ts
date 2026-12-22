@@ -32,7 +32,7 @@ class FieldDriftService {
     const summary: ReconcileSummary = { pulled: 0, drifted: 0, converged: 0 };
     const row = (
       await db.query(
-        `SELECT u.job_title, u.department, u.mobile_phone, u.work_phone, u.location, m.email AS manager_email
+        `SELECT u.job_title_name, u.department, u.mobile_phone, u.work_phone, u.location, m.email AS manager_email
            FROM person_directory u
            LEFT JOIN person_directory m ON m.id = u.reports_to_id
           WHERE u.id = $1 AND u.organization_id = $2`,
@@ -144,8 +144,8 @@ class FieldDriftService {
     } else {
       if (!d.google_workspace_id) throw new Error('This person has no Google account to update');
       const value: string = d.helios_value || '';
-      const updates: any = {};
-      if (field === 'jobTitle') updates.jobTitle = value;
+      const updates: Parameters<typeof googleWorkspaceService.updateUser>[2] = {};
+      if (field === 'jobTitle') updates.job_title_name = value;
       if (field === 'department') updates.department = value;
       if (field === 'location') updates.location = value;
       if (field === 'mobilePhone') updates.phones = [{ type: 'mobile', value }];

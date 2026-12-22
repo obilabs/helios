@@ -350,6 +350,8 @@ const OUTCOMES: Case[] = [
   withCase('upload: rows fail validation (still 200)', 200, '', returns(csv.validateData, { success: false, data: [], errors: [{ row: 2, message: 'email is required' }], meta: { totalRows: 1, validRows: 0, errorRows: 1 } }),
     'post', `${B}/upload`, { operationType: 'user_update' }, CSV_FILE),
   withCase('upload: throws', 500, 'internal_error', throwsSync(csv.parseCSV), 'post', `${B}/upload`, { operationType: 'user_update' }, CSV_FILE),
+  withCase('upload: an old job title column', 400, 'validation_failed', returns(csv.parseCSV, { success: true, data: [], headers: ['email', 'jobTitle'] }), // vocabulary-allow: the old column, refused
+    'post', `${B}/upload`, { operationType: 'user_create' }, CSV_FILE),
   withCase('preview: bad body', 400, 'validation_failed', none, 'post', `${B}/preview`, { operationType: 'user_update' }),
   withCase('preview: unknown type', 400, 'validation_failed', none, 'post', `${B}/preview`, { operationType: 'nope', items: [] }),
   withCase('execute: bad body', 400, 'validation_failed', none, 'post', `${B}/execute`, { operationType: 'user_update', items: [] }),

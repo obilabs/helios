@@ -281,7 +281,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
           <h2>
             {profile.firstName} {profile.lastName}
           </h2>
-          <p className="job-title">{profile.jobTitle || 'No title set'}</p>
+          <p className="job-title">{profile.job_title_name || 'No title set'}</p>
           <p className="department">{profile.department || 'No department'}</p>
           <p className="email">{profile.email}</p>
         </div>

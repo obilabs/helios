@@ -20,7 +20,7 @@ export interface PersonProfile {
   firstName: string;
   lastName: string;
   fullName: string;
-  jobTitle?: string;
+  job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
@@ -40,7 +40,7 @@ export interface PersonProfile {
     firstName: string;
     lastName: string;
     email: string;
-    jobTitle?: string;
+    job_title_name?: string;
   };
   funFacts?: Array<{
     id: string;
@@ -72,7 +72,7 @@ export interface PersonCard {
   firstName: string;
   lastName: string;
   fullName: string;
-  jobTitle?: string;
+  job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
@@ -118,7 +118,7 @@ class PeopleService {
         conditions.push(`(
           LOWER(ou.first_name || ' ' || ou.last_name) LIKE LOWER($${paramIndex}) OR
           LOWER(ou.email) LIKE LOWER($${paramIndex}) OR
-          LOWER(ou.job_title) LIKE LOWER($${paramIndex})
+          LOWER(ou.job_title_name) LIKE LOWER($${paramIndex})
         )`);
         params.push(`%${search}%`);
         paramIndex++;
@@ -168,7 +168,7 @@ class PeopleService {
           ou.email,
           ou.first_name,
           ou.last_name,
-          ou.job_title,
+          ou.job_title_name,
           ou.department,
           ou.location,
           ou.photo_url,
@@ -194,7 +194,7 @@ class PeopleService {
         firstName: row.first_name,
         lastName: row.last_name,
         fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        jobTitle: row.job_title,
+        job_title_name: row.job_title_name,
         department: row.department,
         location: row.location,
         photo_url: row.photo_url,
@@ -226,7 +226,7 @@ class PeopleService {
       const userResult = await db.query(
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
-          ou.job_title, ou.department, ou.location,
+          ou.job_title_name, ou.department, ou.location,
           ou.photo_url, ou.pronouns, ou.bio, ou.current_status,
           ou.start_date, ou.mobile_phone, ou.work_phone,
           ou.timezone, ou.organizational_unit, ou.employment_type_name,
@@ -260,7 +260,7 @@ class PeopleService {
       let manager = undefined;
       if (user.reports_to_id) {
         const managerResult = await db.query(
-          `SELECT id, first_name, last_name, email, job_title
+          `SELECT id, first_name, last_name, email, job_title_name
            FROM person_directory WHERE id = $1 AND is_active = true`,
           [user.reports_to_id]
         );
@@ -271,7 +271,7 @@ class PeopleService {
             firstName: m.first_name,
             lastName: m.last_name,
             email: m.email,
-            jobTitle: m.job_title,
+            job_title_name: m.job_title_name,
           };
         }
       }
@@ -332,7 +332,7 @@ class PeopleService {
         firstName: user.first_name,
         lastName: user.last_name,
         fullName: `${user.first_name || ''} ${user.last_name || ''}`.trim(),
-        jobTitle: user.job_title,
+        job_title_name: user.job_title_name,
         department: user.department,
         location: user.location,
         photo_url: user.photo_url,
@@ -392,7 +392,7 @@ class PeopleService {
 
       if (searchFields.includes('name')) {
         searchConditions.push(`LOWER(ou.first_name || ' ' || ou.last_name) LIKE $2`);
-        searchConditions.push(`LOWER(ou.job_title) LIKE $2`);
+        searchConditions.push(`LOWER(ou.job_title_name) LIKE $2`);
       }
 
       if (searchFields.includes('skills')) {
@@ -418,7 +418,7 @@ class PeopleService {
       const result = await db.query(
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
-          ou.job_title, ou.department, ou.location, ou.photo_url,
+          ou.job_title_name, ou.department, ou.location, ou.photo_url,
           ou.start_date,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
@@ -438,7 +438,7 @@ class PeopleService {
         firstName: row.first_name,
         lastName: row.last_name,
         fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        jobTitle: row.job_title,
+        job_title_name: row.job_title_name,
         department: row.department,
         location: row.location,
         photo_url: row.photo_url,
@@ -519,7 +519,7 @@ class PeopleService {
         // topics from showing twice.)
         `SELECT
           ou.id, ou.email, ou.first_name, ou.last_name,
-          ou.job_title, ou.department, ou.location, ou.photo_url,
+          ou.job_title_name, ou.department, ou.location, ou.photo_url,
           ou.start_date, best.skill_level,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'voice_intro') as has_voice_intro,
           EXISTS(SELECT 1 FROM user_media um WHERE um.user_id = ou.id AND um.media_type = 'video_intro') as has_video_intro,
@@ -553,7 +553,7 @@ class PeopleService {
         firstName: row.first_name,
         lastName: row.last_name,
         fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        jobTitle: row.job_title,
+        job_title_name: row.job_title_name,
         department: row.department,
         location: row.location,
         photo_url: row.photo_url,

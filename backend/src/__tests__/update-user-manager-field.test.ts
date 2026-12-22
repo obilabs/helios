@@ -143,7 +143,7 @@ describe('PUT /users/:id with reports_to_id', () => {
 
 describe('PUT /users/:id without a manager in the request', () => {
   it('leaves the manager alone everywhere', async () => {
-    const res = await put({ jobTitle: 'Analyst' });
+    const res = await put({ job_title_name: 'Analyst' });
     expect(res.status).toBe(200);
     expect(storedManager()).toEqual({ value: null, provided: false });
     expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: undefined }));

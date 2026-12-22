@@ -34,7 +34,7 @@ export interface UserRequest {
   start_date?: string;
   end_date?: string;
   template_id?: string;
-  job_title?: string;
+  job_title_name?: string;
   department_id?: string;
   reports_to_id?: string;
   location?: string;
@@ -60,7 +60,7 @@ export interface CreateRequestDTO {
   start_date?: string;
   end_date?: string;
   template_id?: string;
-  job_title?: string;
+  job_title_name?: string;
   department_id?: string;
   reports_to_id?: string;
   location?: string;
@@ -76,7 +76,7 @@ export interface UpdateRequestDTO {
   start_date?: string;
   end_date?: string;
   template_id?: string;
-  job_title?: string;
+  job_title_name?: string;
   department_id?: string;
   reports_to_id?: string;
   location?: string;
@@ -111,7 +111,7 @@ class LifecycleRequestService {
       start_date,
       end_date,
       template_id,
-      job_title,
+      job_title_name,
       department_id,
       reports_to_id,
       location,
@@ -123,7 +123,7 @@ class LifecycleRequestService {
       `INSERT INTO user_requests (
         organization_id, request_type, email, first_name, last_name,
         personal_email, user_id, start_date, end_date, template_id,
-        job_title, department_id, reports_to_id, location, metadata, requested_by
+        job_title_name, department_id, reports_to_id, location, metadata, requested_by
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING *`,
       [
@@ -137,7 +137,7 @@ class LifecycleRequestService {
         start_date || null,
         end_date || null,
         template_id || null,
-        job_title || null,
+        job_title_name || null,
         department_id || null,
         reports_to_id || null,
         location || null,

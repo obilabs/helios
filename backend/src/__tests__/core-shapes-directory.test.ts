@@ -36,7 +36,7 @@ const MISSING = '99999999-0000-4000-8000-000000000000';
 
 const uuid = (prefix: string, i: number) => `${prefix}-0000-4000-8000-${String(i).padStart(12, '0')}`;
 
-function jobTitle(i: number): Row {
+function jobTitleRow(i: number): Row {
   return { id: uuid('40000000', i), name: `Title ${String(i).padStart(3, '0')}`, description: i % 2 ? null : 'Does things',
     is_active: true, created_at: T1, updated_at: T2 };
 }
@@ -65,7 +65,7 @@ function auditRow(i: number): Row {
 const TABLES = ['job_titles', 'cost_centers', 'departments', 'locations'] as const;
 type Table = (typeof TABLES)[number];
 const MAKERS: Record<Table, (i: number) => Row> = {
-  job_titles: jobTitle, cost_centers: costCenterRow, departments: department, locations: location,
+  job_titles: jobTitleRow, cost_centers: costCenterRow, departments: department, locations: location,
 };
 
 const state = {

@@ -47,7 +47,7 @@ async function main(): Promise<void> {
     lastName: `Proof ${stamp}`,
     password: crypto.randomBytes(12).toString('base64url'),
     orgUnitPath: '/',
-    jobTitle: 'Proof Engineer',
+    job_title_name: 'Proof Engineer',
     department: 'QA',
     managerEmail: admin,
     phones: [{ type: 'mobile', value: '+1 555 0100' }, { type: 'work', value: '+1 555 0101' }],

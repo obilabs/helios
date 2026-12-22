@@ -78,7 +78,7 @@ export interface WorkspaceUser {
   locations?: any[];
   customSchemas?: Record<string, any>;
   department?: string;
-  jobTitle?: string;
+  job_title_name?: string;
   managerEmail?: string;
   /** Google reports the account as a Workspace guest (lib/google-classification.ts). */
   isGuestUser?: boolean;
@@ -696,7 +696,7 @@ export class GoogleWorkspaceService {
         locations: user.locations || [],
         customSchemas: user.customSchemas || {},
         department: user.organizations?.[0]?.department || '',
-        jobTitle: user.organizations?.[0]?.title || '',
+        job_title_name: user.organizations?.[0]?.title || '',
         managerEmail: user.relations?.find((r: any) => r.type === 'manager')?.value || '',
         // Carried through so the sync can record a Workspace guest; absent is not a guest.
         isGuestUser: user.isGuestUser === true,
@@ -2100,7 +2100,7 @@ export class GoogleWorkspaceService {
     updates: {
       firstName?: string;
       lastName?: string;
-      jobTitle?: string;
+      job_title_name?: string;
       department?: string;
       reports_to_id?: string;
       managerEmail?: string;
@@ -2142,7 +2142,7 @@ export class GoogleWorkspaceService {
       // so a change to one field leaves the others as Google has them.
       const touchesMerged =
         updates.firstName !== undefined || updates.lastName !== undefined ||
-        updates.jobTitle !== undefined || updates.department !== undefined ||
+        updates.job_title_name !== undefined || updates.department !== undefined ||
         (updates.phones !== undefined && updates.phones.length > 0);
       const current: any = touchesMerged
         ? (await admin.users.get({ userKey: googleWorkspaceId, projection: 'full' })).data
@@ -2155,11 +2155,11 @@ export class GoogleWorkspaceService {
         };
       }
 
-      if (updates.jobTitle !== undefined || updates.department !== undefined) {
+      if (updates.job_title_name !== undefined || updates.department !== undefined) {
         const orgs: any[] = Array.isArray(current.organizations) ? current.organizations.map((o: any) => ({ ...o })) : [];
         let primary = orgs.find((o) => o.primary) ?? orgs[0];
         if (!primary) { primary = { primary: true }; orgs.push(primary); }
-        if (updates.jobTitle !== undefined) primary.title = updates.jobTitle;
+        if (updates.job_title_name !== undefined) primary.title = updates.job_title_name;
         if (updates.department !== undefined) primary.department = updates.department;
         primary.primary = true;
         requestBody.organizations = orgs;
@@ -2412,7 +2412,7 @@ export class GoogleWorkspaceService {
       lastName: string;
       password: string;
       orgUnitPath?: string;
-      jobTitle?: string;
+      job_title_name?: string;
       department?: string;
       managerEmail?: string;
       phones?: { type: string; value: string }[];
@@ -2462,9 +2462,9 @@ export class GoogleWorkspaceService {
       }
 
       // Set organization info
-      if (userData.jobTitle || userData.department) {
+      if (userData.job_title_name || userData.department) {
         requestBody.organizations = [{
-          title: userData.jobTitle || '',
+          title: userData.job_title_name || '',
           department: userData.department || '',
           primary: true
         }];
@@ -3310,7 +3310,7 @@ export class GoogleWorkspaceService {
           phones: user.phones || [],
           relations: user.relations || [],
           department: user.organizations?.[0]?.department || '',
-          jobTitle: user.organizations?.[0]?.title || '',
+          job_title_name: user.organizations?.[0]?.title || '',
           managerEmail: user.relations?.find((r: any) => r.type === 'manager')?.value || ''
         }
       };

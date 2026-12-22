@@ -126,7 +126,7 @@ export class SignatureSchedulerService {
           u.email,
           u.first_name,
           u.last_name,
-          u.job_title AS title,
+          u.job_title_name AS title,
           u.department,
           u.work_phone AS phone_number,
           o.name as company,

@@ -32,6 +32,7 @@ import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
+import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
 import {
   ORGANIZATION_ITEM_COLUMNS, organizationItem, PERSON_ITEM_COLUMNS, PERSON_ITEM_FROM, personItem,
 } from '../lib/core-items.js';
@@ -1004,7 +1005,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
         first_name,
         last_name,
         role,
-        job_title,
+        job_title_name,
         department,
         location,
         employee_id,
@@ -1059,7 +1060,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
           escapeCsvValue(user.first_name),
           escapeCsvValue(user.last_name),
           escapeCsvValue(user.role),
-          escapeCsvValue(user.job_title),
+          escapeCsvValue(user.job_title_name),
           escapeCsvValue(user.department),
           escapeCsvValue(user.location),
           escapeCsvValue(user.employee_id),
@@ -1143,8 +1144,8 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
         AND is_active = true
         AND status != 'deleted'
         AND reports_to_id IS NULL
-        AND job_title NOT LIKE '%Chief Executive%'
-        AND COALESCE(job_title, '') != 'CEO'
+        AND job_title_name NOT LIKE '%Chief Executive%'
+        AND COALESCE(job_title_name, '') != 'CEO'
     `, [organizationId]);
 
     // Get total active users
@@ -1428,7 +1429,6 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       passwordSetupMethod, // 'admin_set' or 'email_link'
       expiryHours,
       // Extended profile fields
-      jobTitle,
       department,
       organizationalUnit,
       location,
@@ -1459,9 +1459,11 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     } = req.body;
     // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
-    const { department_id, cost_center_name, employment_type_name, reports_to_id }: PersonDirectoryBody = req.body;
+    const { department_id, job_title_name, cost_center_name, employment_type_name, reports_to_id }: PersonDirectoryBody = req.body;
     const retiredReportsTo = retiredReportsToName(req.body);
     if (retiredReportsTo) return badRequest(res, retiredReportsToMessage(retiredReportsTo));
+    const retiredTitle = retiredJobTitleName(req.body);
+    if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
 
     // Validate required fields
     const method = passwordSetupMethod || 'admin_set';
@@ -1570,7 +1572,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
         lastName,
         password: googleFirstPassword,
         orgUnitPath: organizationalUnit || '/',
-        jobTitle: jobTitle || undefined,
+        job_title_name: job_title_name || undefined,
         department: department || undefined,
         managerEmail: createManagerEmail,
         changePasswordAtNextLogin: changePasswordAtNextLogin !== false,
@@ -1612,7 +1614,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
           first_name: firstName,
           last_name: lastName,
           ...(department_id ? { department_id } : { department: department || null }),
-          job_title: jobTitle || null,
+          job_title_name: job_title_name || null,
           location: location || null,
           cost_center_name: cost_center_name || null,
           employment_type_name: employment_type_name || 'Full Time',
@@ -1677,7 +1679,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 
         const created = await db.query(
           `SELECT id, email, first_name, last_name, role, is_active, alternate_email, status AS "userStatus",
-                  job_title, department, department_id, location, is_external_admin, created_at
+                  job_title_name, department, department_id, location, is_external_admin, created_at
              FROM person_directory WHERE id = $1`,
           [personId]
         );
@@ -1852,7 +1854,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
             userPrincipalName: upn,
             password: tempPassword,
             accountEnabled: true,
-            jobTitle: jobTitle || undefined,
+            jobTitle: job_title_name || undefined, // vocabulary-allow: Microsoft Graph user field
             department: department || undefined,
           });
           microsoft365UserId = created?.id || null;
@@ -2056,7 +2058,6 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       role,
       isActive,
       // Extended profile fields
-      jobTitle,
       department,
       organizationalUnit,
       location,
@@ -2080,9 +2081,11 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     } = req.body;
     // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
-    const { cost_center_name, employment_type_name, reports_to_id }: PersonDirectoryBody = req.body;
+    const { job_title_name, cost_center_name, employment_type_name, reports_to_id }: PersonDirectoryBody = req.body;
     const retiredReportsTo = retiredReportsToName(req.body);
     if (retiredReportsTo) return badRequest(res, retiredReportsToMessage(retiredReportsTo));
+    const retiredTitle = retiredJobTitleName(req.body);
+    if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -2189,7 +2192,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     if (given(email)) personFields.email = email;
     if (given(firstName)) personFields.first_name = firstName;
     if (given(lastName)) personFields.last_name = lastName;
-    if (given(jobTitle)) personFields.job_title = jobTitle;
+    if (given(job_title_name)) personFields.job_title_name = job_title_name;
     if (given(department)) personFields.department = department;
     if (given(organizationalUnit)) personFields.organizational_unit = organizationalUnit;
     if (given(location)) personFields.location = location;
@@ -2319,7 +2322,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
         {
           firstName,
           lastName,
-          jobTitle,
+          job_title_name,
           department,
           managerEmail,
           location: location !== undefined ? location : undefined,
@@ -2368,7 +2371,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
         await microsoftGraphService.initialize(organizationId);
 
         const graphUpdate: Record<string, unknown> = {};
-        if (jobTitle !== undefined) graphUpdate['jobTitle'] = jobTitle;
+        if (job_title_name !== undefined) graphUpdate['jobTitle'] = job_title_name; // vocabulary-allow: Microsoft Graph user field
         if (department !== undefined) graphUpdate['department'] = department;
         if (location !== undefined) graphUpdate['officeLocation'] = location;
         if (mobile_phone !== undefined) graphUpdate['mobilePhone'] = mobile_phone; // vocabulary-allow: Microsoft Graph user field

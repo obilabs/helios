@@ -24,7 +24,7 @@ interface FormData {
     mobile_phone: string;
     work_phone: string;
     // Work Info
-    jobTitle: string;
+    job_title_name: string;
     department: string;
     reportsTo: string;
     role: string;
@@ -56,7 +56,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         alternateEmail: '',
         mobile_phone: '',
         work_phone: '',
-        jobTitle: '',
+        job_title_name: '',
         department: '',
         reportsTo: '',
         role: 'user',
@@ -194,7 +194,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             };
 
             // Add optional fields
-            if (formData.jobTitle) payload.jobTitle = formData.jobTitle;
+            if (formData.job_title_name) payload.job_title_name = formData.job_title_name;
             if (formData.department) payload.department = formData.department;
             if (formData.reportsTo) payload.reports_to_id = formData.reportsTo;
             if (formData.alternateEmail) payload.alternateEmail = formData.alternateEmail;
@@ -357,8 +357,8 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                             <div className="form-group">
                                 <label>Job Title</label>
                                 <select
-                                    value={formData.jobTitle}
-                                    onChange={(e) => handleInputChange('jobTitle', e.target.value)}
+                                    value={formData.job_title_name}
+                                    onChange={(e) => handleInputChange('job_title_name', e.target.value)}
                                 >
                                     <option value="">Select job title...</option>
                                     {jobTitles.filter((jt: any) => jt.isActive !== false).map((jt: any) => (

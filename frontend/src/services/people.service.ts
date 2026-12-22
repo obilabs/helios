@@ -12,7 +12,7 @@ export interface PersonCard {
   firstName: string;
   lastName: string;
   fullName: string;
-  jobTitle?: string;
+  job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
@@ -30,7 +30,7 @@ export interface PersonProfile {
   firstName: string;
   lastName: string;
   fullName: string;
-  jobTitle?: string;
+  job_title_name?: string;
   department?: string;
   location?: string;
   photo_url?: string;
@@ -49,7 +49,7 @@ export interface PersonProfile {
     firstName: string;
     lastName: string;
     email: string;
-    jobTitle?: string;
+    job_title_name?: string;
   };
   funFacts?: Array<{
     id: string;

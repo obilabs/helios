@@ -82,7 +82,7 @@ const PERSON_ID = '11111111-1111-4111-8111-111111111111';
 const MANAGER_ID = '22222222-2222-4222-8222-222222222222';
 
 const PROFILE_ROW: Record<string, any> = {
-  id: 'u-member', email: 'member@example.com', first_name: 'Mem', last_name: 'Ber', job_title: 'Engineer', department: 'Eng',
+  id: 'u-member', email: 'member@example.com', first_name: 'Mem', last_name: 'Ber', job_title_name: 'Engineer', department: 'Eng',
   bio: null, pronouns: null, professional_designation: 'PhD', current_status: null, photo_url: null, mobile_phone: null,
   work_phone: null, timezone: null, preferred_language: null, location: null, organizational_unit: null, employment_type_name: null,
   start_date: null, profile_completeness: 40, profile_updated_at: null, created_at: '2026-01-01T00:00:00.000Z',
@@ -92,7 +92,7 @@ const GROUP_ROW: Record<string, any> = {
   external_url: null, created_at: '2026-01-01', role: 'member', membership_source: 'assigned', joined_at: '2026-01-02', member_count: 3,
 };
 const CARD: Record<string, any> = { id: PERSON_ID, email: 'pat@example.com', firstName: 'Pat', lastName: 'Lee', fullName: 'Pat Lee', hasMedia: false, hasVoiceIntro: false, hasVideoIntro: false, interestCount: 0, expertiseCount: 0, isNewJoiner: false };
-const REPORT_ROW: Record<string, any> = { user_id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', job_title: 'Engineer', department: 'Eng', photo_data: null, direct_reports_count: '0' };
+const REPORT_ROW: Record<string, any> = { user_id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', job_title_name: 'Engineer', department: 'Eng', photo_data: null, direct_reports_count: '0' };
 const MEDIA: Record<string, any> = { id: 'm1', mediaType: 'voice_intro', fileName: 'v.webm', durationSeconds: 5, transcription: null, presignedUrl: 'https://files.example.com/v', createdAt: '2026-01-01' };
 
 /** The default answer of each query, by SQL substring. */
@@ -108,7 +108,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('SELECT user_preferences')) return { rows: [{ user_preferences: { viewPreference: 'user' } }] };
   if (sql.includes('FROM groups g')) return { rows: [GROUP_ROW] };
   if (/department, photo_url\s*\n\s*FROM person_directory/.test(sql)) {
-    return { rows: [{ id: MANAGER_ID, first_name: 'Max', last_name: 'Boss', email: 'max@example.com', job_title: 'Lead', department: 'Eng', photo_url: null }] };
+    return { rows: [{ id: MANAGER_ID, first_name: 'Max', last_name: 'Boss', email: 'max@example.com', job_title_name: 'Lead', department: 'Eng', photo_url: null }] };
   }
   if (sql.includes('COUNT(*) as count FROM org_chart_members')) return { rows: [{ count: '0' }] };
   if (sql.includes('id = ANY($2::uuid[])')) return { rows: [{ id: PERSON_ID }, { id: MANAGER_ID }] };
@@ -271,7 +271,7 @@ const OUTCOMES: Case[] = [
   // Org chart
   { name: 'org chart, one person', status: 200, call: () => {
     query.mockImplementation(async (sql: string) => sql.includes('COUNT(*) as count') ? { rows: [{ count: '1' }] }
-      : sql.includes('LIMIT 1') ? { rows: [{ id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', job_title: null, department: null, photo_data: null }] }
+      : sql.includes('LIMIT 1') ? { rows: [{ id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', job_title_name: null, department: null, photo_data: null }] }
       : answer(sql));
     return send('get', `${O}/org-chart`, 'member');
   } },
@@ -291,7 +291,7 @@ const OUTCOMES: Case[] = [
 /** A three-person chart: Max manages Pat and Sam. */
 function treeAnswers() {
   const node = (id: string, first: string, manager: string | null, level: number): Record<string, any> =>
-    ({ user_id: id, email: `${first.toLowerCase()}@example.com`, first_name: first, last_name: 'X', job_title: null, department: null, photo_data: null, reports_to_id: manager, level });
+    ({ user_id: id, email: `${first.toLowerCase()}@example.com`, first_name: first, last_name: 'X', job_title_name: null, department: null, photo_data: null, reports_to_id: manager, level });
   query.mockImplementation(async (sql: string) => {
     if (sql.includes('COUNT(*) as count')) return { rows: [{ count: '3' }] };
     if (sql.includes('pg_proc')) return { rows: [{ exists: true }] };
@@ -355,7 +355,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
     const res = await send('put', `${M}/profile`, 'member', {
       firstName: 'Mem', userId: 'u-admin', id: 'u-admin', role: 'owner', status: 'suspended', isActive: false, is_active: false,
       organizationId: 'org-2', organization_id: 'org-2', email: 'evil@example.com', reportsToId: 'u-admin', reports_to_id: 'u-admin', // vocabulary-allow: an old name, must not be written either
-      jobTitle: 'CEO', department: 'Board', permissions: ['admin:full'],
+      job_title_name: 'CEO', department: 'Board', permissions: ['admin:full'],
     });
     expect(res.body).toEqual({ data: { updated: true } });
     expect(updatePerson).toHaveBeenCalledTimes(1);
@@ -448,7 +448,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
     expect(res.body.data.stats).toEqual({ totalUsers: 3, maxDepth: 2, avgSpan: 2 });
     expect(res.body.data.root.name).toBe('Max X');
     expect(res.body.data.root.directReports.map((n: any) => n.name)).toEqual(['Pat X', 'Sam X']);
-    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'directReports', 'email', 'level', 'name', 'photo_url', 'reports_to_id', 'title', 'totalReports', 'userId']);
+    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'directReports', 'email', 'job_title_name', 'level', 'name', 'photo_url', 'reports_to_id', 'totalReports', 'userId']);
     query.mockImplementation(async (sql: string) => answer(sql));
     const empty = await send('get', `${O}/org-chart`, 'member');
     expect(empty.body.data).toMatchObject({ root: null, isEmpty: true });
@@ -464,7 +464,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
     query.mockImplementationOnce(async () => ({ rows: [REPORT_ROW, { ...REPORT_ROW, user_id: 'p2' }] }));
     const res = await send('get', `${O}/users/${PERSON_ID}/direct-reports?limit=1`, 'member');
     expect(res.body).toEqual({
-      data: [{ userId: PERSON_ID, name: 'Pat Lee', email: 'pat@example.com', title: 'Engineer', department: 'Eng', photo_url: null, directReportsCount: 0 }],
+      data: [{ userId: PERSON_ID, name: 'Pat Lee', email: 'pat@example.com', job_title_name: 'Engineer', department: 'Eng', photo_url: null, directReportsCount: 0 }],
       next_cursor: expect.any(String),
     });
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
