@@ -607,7 +607,19 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                 </div>
               )}
 
-              {selectedAction.errorMessage && (
+              {selectedAction.errorMessage && selectedAction.status === 'completed' && (
+                <div className="detail-section">
+                  <h4>Not done by this run</h4>
+                  <div className="error-message">
+                    <AlertCircle size={16} />
+                    <ul>
+                      {selectedAction.errorMessage.split('\n').map((line, i) => <li key={i}>{line}</li>)}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {selectedAction.errorMessage && selectedAction.status !== 'completed' && (
                 <div className="detail-section">
                   <h4>Error</h4>
                   <div className="error-message">

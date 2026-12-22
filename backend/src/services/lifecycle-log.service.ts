@@ -152,6 +152,37 @@ class LifecycleLogService {
   }
 
   /**
+   * Log a step that was done but left something undone (a setting Google did
+   * not take, say). `message` says what, in words the admin can act on; the
+   * timeline shows it under the step.
+   */
+  async logWarning(
+    organizationId: string,
+    actionType: ActionType,
+    actionStep: string,
+    message: string,
+    options: {
+      actionId?: string;
+      userId?: string;
+      userEmail?: string;
+      stepDescription?: string;
+      stepOrder?: number;
+      durationMs?: number;
+      details?: Record<string, unknown>;
+      triggeredBy?: TriggeredBy;
+      triggeredByUserId?: string;
+    } = {}
+  ): Promise<UserLifecycleLog> {
+    return this.createLog(organizationId, {
+      actionType,
+      actionStep,
+      status: 'warning',
+      errorMessage: message,
+      ...options,
+    });
+  }
+
+  /**
    * Log a skipped step
    */
   async logSkipped(

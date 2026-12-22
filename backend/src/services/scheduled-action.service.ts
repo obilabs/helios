@@ -31,6 +31,24 @@ interface ProcessResult {
   skipped: number;
 }
 
+/** How one execution ended. `notDone`: what a successful run reports it did not do. */
+interface ExecOutcome {
+  success: boolean;
+  error?: string;
+  refused?: boolean;
+  notDone?: string[];
+}
+
+/**
+ * An onboarding or offboarding run's result as an outcome: a failed run's
+ * messages are its error, as before; a successful run's are what it left
+ * undone.
+ */
+function runOutcome(result: { success: boolean; errors: string[] }): ExecOutcome {
+  if (!result.success) return { success: false, error: result.errors.length > 0 ? result.errors.join('; ') : undefined };
+  return { success: true, notDone: result.errors };
+}
+
 class ScheduledActionService {
   // ==========================================
   // ACTION CRUD OPERATIONS
@@ -504,19 +522,9 @@ class ScheduledActionService {
 
         // Execute based on action type
         const execResult = await this.executeAction(action);
-
-        if (execResult.success) {
-          await this.updateStatus(action.id, 'completed');
-          result.succeeded++;
-        } else {
-          // A refusal by the target rule is final: retrying would not change it.
-          if (!execResult.refused && action.retryCount < action.maxRetries) {
-            await this.scheduleRetry(action);
-          } else {
-            await this.updateStatus(action.id, 'failed', execResult.error);
-          }
-          result.failed++;
-        }
+        await this.recordOutcome(action, execResult);
+        if (execResult.success) result.succeeded++;
+        else result.failed++;
 
         // Handle recurring actions
         if (action.isRecurring && action.recurrenceInterval) {
@@ -542,11 +550,32 @@ class ScheduledActionService {
   }
 
   /**
+   * Store how a run ended. A run that succeeded but left things undone (a
+   * group setting Google did not take, say) is completed, with those lines
+   * kept in error_message so the action shows them as "Not done by this run",
+   * as the run-now screen does. A failure is retried or marked failed, as
+   * before.
+   */
+  private async recordOutcome(action: ScheduledUserAction, execResult: ExecOutcome): Promise<void> {
+    if (execResult.success) {
+      const notDone = execResult.notDone ?? [];
+      await this.updateStatus(action.id, 'completed', notDone.length ? notDone.join('\n') : undefined);
+      return;
+    }
+    // A refusal by the target rule is final: retrying would not change it.
+    if (!execResult.refused && action.retryCount < action.maxRetries) {
+      await this.scheduleRetry(action);
+    } else {
+      await this.updateStatus(action.id, 'failed', execResult.error);
+    }
+  }
+
+  /**
    * Execute a single action
    */
   private async executeAction(
     action: ScheduledUserAction
-  ): Promise<{ success: boolean; error?: string; refused?: boolean }> {
+  ): Promise<ExecOutcome> {
     // The target rule again, as the person who scheduled it: who the target
     // is (an owner, the last administrator) may have changed since.
     if (action.userId && action.actionType !== 'onboard') {
@@ -587,7 +616,7 @@ class ScheduledActionService {
 
   private async executeOnboarding(
     action: ScheduledUserAction
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<ExecOutcome> {
     if (!action.targetEmail || !action.targetFirstName || !action.targetLastName) {
       return {
         success: false,
@@ -633,15 +662,12 @@ class ScheduledActionService {
       );
     }
 
-    return {
-      success: result.success,
-      error: result.errors.length > 0 ? result.errors.join('; ') : undefined,
-    };
+    return runOutcome(result);
   }
 
   private async executeOffboarding(
     action: ScheduledUserAction
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<ExecOutcome> {
     if (!action.userId) {
       return {
         success: false,
@@ -660,10 +686,7 @@ class ScheduledActionService {
       }
     );
 
-    return {
-      success: result.success,
-      error: result.errors.length > 0 ? result.errors.join('; ') : undefined,
-    };
+    return runOutcome(result);
   }
 
   private async executeSuspend(

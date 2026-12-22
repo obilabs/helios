@@ -613,21 +613,32 @@ export const BUILTIN_GROUP_SCENARIOS: readonly GroupScenario[] = [
 /**
  * The group an offboarding's "release the address" step leaves on the old
  * address: a quiet mail catcher. Not a scenario an admin picks; the
- * offboarding step applies it after creating the group and reports each field
- * that Google did not take. Values are from the Groups Settings API reference
+ * offboarding step applies these after adding the member and reports, in the
+ * words of `ifNotApplied`, each one Google did not take. Fields and values are
+ * from the Groups Settings API reference
  * (developers.google.com/workspace/admin/groups-settings/v1/reference/groups,
- * checked 2026-12-22).
- *   - anyone, outside the organization too, can send to it, so mail keeps
- *     arriving;
- *   - it is not in the global address list and only its members can find it;
- *   - nobody can join it on their own.
+ * checked 2026-12-22). One entry per setting: adding one is one line.
  */
-export const RELEASED_ADDRESS_GROUP_SETTINGS: Readonly<GroupSettings> = {
-  whoCanPostMessage: 'ANYONE_CAN_POST',
-  includeInGlobalAddressList: 'false',
-  whoCanDiscoverGroup: 'ALL_MEMBERS_CAN_DISCOVER',
-  whoCanJoin: 'INVITED_CAN_JOIN',
-};
+export interface ReleasedAddressGroupSetting {
+  field: GroupSettingKey;
+  value: string;
+  /** What it means for the admin when Google did not take this value. */
+  ifNotApplied: string;
+}
+
+export const RELEASED_ADDRESS_GROUP_SETTINGS: readonly ReleasedAddressGroupSetting[] = [
+  { field: 'whoCanPostMessage', value: 'ANYONE_CAN_POST', ifNotApplied: "Mail from outside the organization to the old address may bounce. The usual cause is the organization's sharing setting for groups (Admin console > Apps > Google Workspace > Groups for Business)." },
+  { field: 'includeInGlobalAddressList', value: 'false', ifNotApplied: "The group may appear in the organization's address list." },
+  { field: 'whoCanDiscoverGroup', value: 'ALL_MEMBERS_CAN_DISCOVER', ifNotApplied: 'People in the organization may find the group in the groups directory.' },
+  { field: 'whoCanJoin', value: 'INVITED_CAN_JOIN', ifNotApplied: 'People may be able to join the group on their own and receive its mail.' },
+  { field: 'whoCanViewGroup', value: 'ALL_MEMBERS_CAN_VIEW', ifNotApplied: 'People who are not members may be able to read the mail the group keeps.' },
+  { field: 'whoCanViewMembership', value: 'ALL_MEMBERS_CAN_VIEW', ifNotApplied: 'People who are not members may be able to see who receives the mail.' },
+];
+
+/** RELEASED_ADDRESS_GROUP_SETTINGS as the settings object the Groups Settings API takes. */
+export function releasedAddressGroupSettings(): GroupSettings {
+  return Object.fromEntries(RELEASED_ADDRESS_GROUP_SETTINGS.map((s) => [s.field, s.value])) as GroupSettings;
+}
 
 const BY_KEY: ReadonlyMap<string, GroupScenario> = new Map(BUILTIN_GROUP_SCENARIOS.map((s) => [s.key, s]));
 

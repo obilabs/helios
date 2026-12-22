@@ -28,6 +28,8 @@ jest.unstable_mockModule('../../middleware/auth.js', () => ({
 
 const { db } = await import('../../database/connection.js');
 const { default: lifecycleRoutes } = await import('../../routes/lifecycle.routes.js');
+const { DEFAULT_RELEASE_GROUP_NAME } = await import('../../lib/released-address-group-name.js');
+const { scheduledActionService } = await import('../../services/scheduled-action.service.js');
 
 function app(): Express {
   const a = express();
@@ -36,6 +38,15 @@ function app(): Express {
   return a;
 }
 const T = '/api/v1/lifecycle/offboarding-templates';
+
+// One cleanup for both blocks below: closing the pool inside the first block
+// would leave the second without a connection.
+afterAll(async () => {
+  if (process.env['HELIOS_DB_TESTS'] !== '1') return;
+  await db.query('DELETE FROM scheduled_user_actions WHERE organization_id = $1', [org]);
+  await db.query('DELETE FROM offboarding_templates WHERE organization_id = $1', [org]);
+  await db.close();
+});
 
 run('Offboarding template: group name for a released address (real database)', () => {
   beforeAll(async () => {
@@ -47,10 +58,6 @@ run('Offboarding template: group name for a released address (real database)', (
     );
   });
 
-  afterAll(async () => {
-    await db.query('DELETE FROM offboarding_templates WHERE organization_id = $1', [org]);
-    await db.close();
-  });
 
   it('stores the default when the field is missing or empty', async () => {
     const missing = await request(app()).post(T).send({ name: `Missing ${tag}` });
@@ -93,5 +100,56 @@ run('Offboarding template: group name for a released address (real database)', (
     expect(updated.status).toBe(400);
     const row = await db.query('SELECT email_release_group_name FROM offboarding_templates WHERE id = $1', [made.body.data.id]);
     expect(row.rows[0].email_release_group_name).toBe('Kept');
+  });
+
+  it('the column default is the backend constant, so a row written without the field gets the same name', async () => {
+    const id = randomUUID();
+    await db.query('INSERT INTO offboarding_templates (id, organization_id, name) VALUES ($1, $2, $3)', [id, org, `Bare ${tag}`]);
+    const row = await db.query('SELECT email_release_group_name FROM offboarding_templates WHERE id = $1', [id]);
+    expect(row.rows[0].email_release_group_name).toBe(DEFAULT_RELEASE_GROUP_NAME);
+  });
+});
+
+// A scheduled offboarding that completed with things it did not do (a group
+// setting Google did not take) keeps those lines on the action, and the API
+// returns them, as run-now shows them under "Not done by this run".
+run('Scheduled action: what a completed run did not do is kept (real database)', () => {
+  const lines = ['The group on old@release.example was not set to "Who can join group: Invited users only". Google: x', 'Second line'];
+
+  async function dueAction(): Promise<string> {
+    const id = randomUUID();
+    await db.query(
+      `INSERT INTO scheduled_user_actions (id, organization_id, action_type, scheduled_for, target_email, status)
+       VALUES ($1, $2, 'offboard', NOW() + interval '7 days', $3, 'in_progress')`,
+      [id, org, `target-${id.slice(0, 8)}@release.example`],
+    );
+    return id;
+  }
+
+  it('completed with lines: stored, and the action read through the API returns them', async () => {
+    const id = await dueAction();
+    const action = await scheduledActionService.getAction(id, org);
+    await (scheduledActionService as any).recordOutcome(action, { success: true, notDone: lines });
+    const row = await db.query('SELECT status, error_message FROM scheduled_user_actions WHERE id = $1', [id]);
+    expect(row.rows[0]).toEqual({ status: 'completed', error_message: lines.join('\n') });
+    const read = await request(app()).get(`/api/v1/lifecycle/scheduled-actions/${id}`);
+    expect(read.status).toBe(200);
+    expect(read.body.data).toMatchObject({ status: 'completed', errorMessage: lines.join('\n') });
+  });
+
+  it('completed cleanly: no message stored', async () => {
+    const id = await dueAction();
+    const action = await scheduledActionService.getAction(id, org);
+    await (scheduledActionService as any).recordOutcome(action, { success: true, notDone: [] });
+    const row = await db.query('SELECT status, error_message FROM scheduled_user_actions WHERE id = $1', [id]);
+    expect(row.rows[0]).toEqual({ status: 'completed', error_message: null });
+  });
+
+  it('a real failure with no retries left is stored as failed with its error, as before', async () => {
+    const id = await dueAction();
+    const action = await scheduledActionService.getAction(id, org);
+    await (scheduledActionService as any).recordOutcome({ ...action, retryCount: action!.maxRetries }, { success: false, error: 'Release address failed: x' });
+    const row = await db.query('SELECT status, error_message FROM scheduled_user_actions WHERE id = $1', [id]);
+    expect(row.rows[0]).toEqual({ status: 'failed', error_message: 'Release address failed: x' });
   });
 });

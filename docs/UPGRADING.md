@@ -148,13 +148,21 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   new field, `emailReleaseGroupName` (column `email_release_group_name`), a
   pattern with `{{full_name}}`, `{{first_name}}` and `{{last_name}}`; empty
   means the default `{{full_name}} (offboarded)`, which replaces the old
-  `Former: <name>` wording. After creating the group, the step sets it through
-  the Groups Settings API: anyone can post, not in the global address list,
-  visible to members only, invited only. Each setting and whether Google took it
-  is in the step's details; one not taken is listed in the run's messages and
-  does not fail the step. The step stays optional, and deleting a user still
-  does only the delete. Start from an empty database: a database from an
-  earlier build has no `email_release_group_name` column.
+  `Former: <name>` wording; Google's refused characters `=`, `<`, `>` are
+  refused in the pattern and dropped from a filled name. After adding the
+  member, the step sets the group through the Groups Settings API (the
+  optional `apps.groups.settings` scope and the Groups Settings API must be
+  enabled): anyone can post, not in the global address list, discoverable by
+  members only, invited only, and view settings set explicitly to members.
+  Each setting and whether Google took it is in the step's details; one not
+  taken is listed in plain words in the run's messages, shown as a warning on
+  the step, and does not fail the step. A scheduled action that completes with
+  such lines now keeps them (`errorMessage` on a `completed` action, shown as
+  "Not done by this run"); before, they were dropped. Re-running the step on
+  an account already renamed now finishes the group, member and settings
+  instead of reporting success without them. The step stays optional, and
+  deleting a user still does only the delete. Start from an empty database: a
+  database from an earlier build has no `email_release_group_name` column.
 - **A person's job title is `job_title_name` everywhere** (the title's text;
   Helios uses the job title with that name, and adds it to Job Titles if it is
   missing, as before). Values, permissions and behaviour do not change, except

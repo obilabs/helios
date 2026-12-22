@@ -20,7 +20,10 @@ import { assertNotProtectedAdmin } from './admin-protection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { fillTemplateVariables } from '../lib/template-variables.js';
 import { DEFAULT_RELEASE_GROUP_NAME, releaseGroupName, releaseGroupNameForStorage } from '../lib/released-address-group-name.js';
-import { RELEASED_ADDRESS_GROUP_SETTINGS } from '../config/group-scenarios.js';
+import { GROUP_SETTING_FIELDS, RELEASED_ADDRESS_GROUP_SETTINGS, releasedAddressGroupSettings } from '../config/group-scenarios.js';
+
+/** Retry delays for settings on a just-created group: about a minute in all. */
+const RELEASED_GROUP_SETTINGS_RETRY_MS = [5000, 10000, 15000, 30000];
 import { gatewayForOrganization } from './group-scenarios/google-groups.gateway.js';
 import { applyGroupSettings, type SettingOutcome } from './group-scenarios/group-scenario.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
@@ -1008,7 +1011,15 @@ class UserOffboardingService {
           // still arrives), but the admin is told which and why.
           const settingProblems = UserOffboardingService.groupSettingsProblems(rel.groupEmail, rel.groupSettings);
           result.errors.push(...settingProblems);
-          if (rel.success) {
+          if (rel.success && settingProblems.length) {
+            // Done, with something left undone: the timeline shows it as a
+            // warning with the sentences, a scheduled run keeps them on the
+            // action (scheduled-action.service recordOutcome).
+            await lifecycleLogService.logWarning(organizationId, 'offboard', 'release_address', settingProblems.join('\n'), {
+              ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
+            });
+            result.stepsCompleted.push('release_address');
+          } else if (rel.success) {
             await lifecycleLogService.logSuccess(organizationId, 'offboard', 'release_address', {
               ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
             });
@@ -1977,15 +1988,16 @@ class UserOffboardingService {
    *   1. rename the Google account to <prefix>.<local>@domain (Google keeps the
    *      old address as an alias),
    *   2. delete that alias so the old address is free,
-   *   3. create a group on the old address (when enabled), named from the
-   *      template's pattern, apply RELEASED_ADDRESS_GROUP_SETTINGS (anyone can
-   *      send, hidden from the address list, invited only) and add the
-   *      forwarding target, so mail keeps arriving after the account is
-   *      deleted. A setting Google does not take is reported in
+   *   3. when the template asks for it, create a group on the old address,
+   *      named from the template's pattern, add the forwarding target, then
+   *      apply RELEASED_ADDRESS_GROUP_SETTINGS, so mail keeps arriving after
+   *      the account is deleted. A setting Google does not take is reported in
    *      `groupSettings` and does not fail the step,
    *   4. move the Helios row and the sync cache to the new address.
-   * Idempotent enough to re-run: an account already renamed is left alone; an
-   * existing group is reused.
+   * Re-runnable: on an account already renamed (an earlier run stopped part
+   * way) the rename is skipped and the group, member and settings are
+   * finished; a group or member already there is kept. The step never reports
+   * success while the group it was asked for is missing.
    */
   async releaseAddress(
     organizationId: string,
@@ -1993,8 +2005,12 @@ class UserOffboardingService {
     localUser: { id: string; email: string; google_workspace_id: string | null } | null
   ): Promise<{
     success: boolean; oldEmail?: string; newEmail?: string; groupEmail?: string | null; groupMember?: string | null;
-    /** The group's display name, as sent to Google. */
+    /** False when the account already had the new address (a re-run). */
+    renamed?: boolean;
+    /** The group's display name, as sent to Google (or the existing group's, untouched, on a re-run). */
     groupName?: string;
+    /** True when this run created the group; false when it was already there. */
+    groupCreated?: boolean;
     /** Each group setting and whether Google holds it. */
     groupSettings?: SettingOutcome[];
     /** True once the forwarding target is a member; false if it could not be added; null when there was none to add. */
@@ -2003,46 +2019,136 @@ class UserOffboardingService {
     addressFree?: boolean;
     error?: string;
   }> {
-    const oldEmail = config.userEmail.toLowerCase();
+    const currentEmail = config.userEmail.toLowerCase();
     const googleId = localUser?.google_workspace_id;
     if (!googleId) return { success: false, error: 'User has no Google Workspace account' };
     const prefix = trimTrailing((config.emailReleasePrefix || 'deprovisioned').trim(), '.') || 'deprovisioned';
-    const [local, domain] = oldEmail.split('@');
-    if (!local || !domain) return { success: false, error: `Not a mailbox address: ${oldEmail}` };
-    if (local.startsWith(`${prefix}.`)) {
-      return { success: true, oldEmail, newEmail: oldEmail, groupEmail: null, groupMember: null };
+    const [currentLocal, domain] = currentEmail.split('@');
+    if (!currentLocal || !domain) return { success: false, error: `Not a mailbox address: ${currentEmail}` };
+    const wantGroup = config.emailReleaseGroupEnabled !== false;
+
+    // A re-run: an earlier run renamed the account and stopped later on.
+    const alreadyRenamed = currentLocal.startsWith(`${prefix}.`) && currentLocal.length > prefix.length + 1;
+    const local = alreadyRenamed ? currentLocal.slice(prefix.length + 1) : currentLocal;
+    const oldEmail = `${local}@${domain}`;
+    const newEmail = alreadyRenamed ? currentEmail : `${prefix}.${local}@${domain}`;
+    if (alreadyRenamed && !wantGroup) {
+      return { success: true, oldEmail, newEmail, renamed: false, groupEmail: null, groupMember: null };
     }
-    const newEmail = `${prefix}.${local}@${domain}`;
+    // On a re-run a group Google can read already holds the old address, so
+    // there is no alias left to remove.
+    const groupThere = alreadyRenamed && (await googleWorkspaceService.groupExists(organizationId, oldEmail)) === true;
 
-    const renamed = await googleWorkspaceService.renameUserPrimaryEmail(organizationId, googleId, newEmail);
-    if (!renamed.success) return { success: false, error: `Rename refused: ${renamed.error}` };
+    if (!alreadyRenamed) {
+      const renamed = await googleWorkspaceService.renameUserPrimaryEmail(organizationId, googleId, newEmail);
+      if (!renamed.success) return { success: false, error: `Rename refused: ${renamed.error}` };
 
-    // The account's address changed the moment Google accepted the rename.
-    // Record it now, before anything below can fail, and return newEmail on
-    // every path from here: later steps (the suspend above all) must use it.
-    // On 2026-12-01 a failure further down returned before this was recorded,
-    // the suspend looked up the old address, got "not found", and left the
-    // leaver's account active.
-    await updatePerson(localUser!.id, { email: newEmail });
-    await upsertPlatformAccount({ organization_id: organizationId, source: 'google_workspace', external_id: googleId, person_id: localUser!.id, email: newEmail });
-    await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
+      // The account's address changed the moment Google accepted the rename.
+      // Record it now, before anything below can fail, and return newEmail on
+      // every path from here: later steps (the suspend above all) must use it.
+      // On 2026-12-01 a failure further down returned before this was recorded,
+      // the suspend looked up the old address, got "not found", and left the
+      // leaver's account active.
+      await updatePerson(localUser!.id, { email: newEmail });
+      await upsertPlatformAccount({ organization_id: organizationId, source: 'google_workspace', external_id: googleId, person_id: localUser!.id, email: newEmail });
+      await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
+    }
+    const renamedNow = !alreadyRenamed;
 
-    // Google turns the old address into an alias as part of the rename, so the
-    // alias delete is always sent. Google's reads lag its writes by seconds: a
-    // read straight after the rename can still show the account as it was
-    // before, with no alias. Until 2026-12-06 such a read was taken as "alias
-    // already gone", the delete was never sent, and the group below could not
-    // take the address. Two rules follow:
-    //   - a read counts only if it already shows the rename, and only after a
-    //     delete has been sent;
-    //   - "not found" means the alias is gone only as Google's answer to a
-    //     delete.
-    // Observed live 2026-09-10: the delete can be refused for a while right
-    // after the rename, then succeeds, and reads keep listing the alias for up
-    // to ~2 minutes after that. The group cannot be created while the address
-    // is taken, so: delete (retrying a refusal), then wait until a read no
-    // longer lists the alias. Both waits are bounded and run inside the
-    // request; there is no background runner for a single offboarding step.
+    let addressFree = groupThere;
+    if (!groupThere) {
+      const freed = await this.freeOldAddress(organizationId, googleId, oldEmail, newEmail, wantGroup);
+      if (!freed.ok) return { success: false, oldEmail, newEmail, renamed: renamedNow, error: freed.error };
+      addressFree = freed.addressFree;
+    }
+
+    if (!wantGroup) {
+      logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, addressFree });
+      return { success: true, oldEmail, newEmail, renamed: renamedNow, groupEmail: null, groupMember: null, addressFree };
+    }
+
+    const groupEmail = oldEmail;
+    const groupMember = await this.resolveForwardTarget(config);
+    let groupName: string | undefined;
+    let groupCreated = false;
+    if (!groupThere) {
+      groupName = releaseGroupName(config.emailReleaseGroupName, await this.autoReplyVariables(organizationId, config), local);
+      let created = false;
+      let lastError = '';
+      for (let attempt = 0; attempt < 12 && !created; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 5000));
+        const g = await googleWorkspaceService.createGroup(organizationId, oldEmail, groupName, `Keeps mail to ${oldEmail} arriving after the account was offboarded.`);
+        lastError = String(g?.error || g?.message || '');
+        // "Entity already exists" right after a rename means the old address
+        // is still held by the account, not that the group exists (seen live
+        // 2026-12-01: treated as created, then a minute of "groupKey not
+        // found"). Only a group Google can read counts.
+        created = !!g?.success
+          || (/already exists|entity already/i.test(lastError) && (await googleWorkspaceService.groupExists(organizationId, oldEmail)) === true);
+      }
+      if (!created) return { success: false, oldEmail, newEmail, renamed: renamedNow, groupName, addressFree, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Create the group by hand or add the address as an alias.` };
+      groupCreated = true;
+      // The group holds the address now, so the account no longer does.
+      addressFree = true;
+    }
+
+    let groupMemberAdded: boolean | null = null;
+    let memberError = '';
+    if (groupMember) {
+      // A group created seconds ago answers "Resource Not Found: groupKey"
+      // to member writes until Google's reads catch up (observed live).
+      let added = false;
+      for (let attempt = 0; attempt < 10 && !added; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 6000));
+        const m = await googleWorkspaceService.addGroupMember(organizationId, oldEmail, groupMember);
+        added = !!m?.success || /already exists|member already/i.test(String(m?.error || m?.message || ''));
+        memberError = String(m?.error || m?.message || '');
+        if (!added && !/not found/i.test(memberError)) break;
+      }
+      groupMemberAdded = added;
+    }
+
+    // Settings go after the member add: by then Google has had the member
+    // loop's time to make the new group readable. They are applied whether or
+    // not the member could be added.
+    const groupSettings = await this.applyReleasedGroupSettings(organizationId, oldEmail);
+
+    const group = { groupEmail, groupMember, groupName, groupCreated, groupSettings, groupMemberAdded };
+    if (groupMember && !groupMemberAdded) {
+      return { success: false, oldEmail, newEmail, renamed: renamedNow, ...group, addressFree, error: `The group on ${oldEmail} ${groupCreated ? 'was created' : 'is there'} but ${groupMember} could not be added: ${memberError}` };
+    }
+    logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, renamed: renamedNow, ...group, addressFree });
+    return { success: true, oldEmail, newEmail, renamed: renamedNow, ...group, addressFree };
+  }
+
+  /**
+   * Remove the alias Google keeps on the old address after the rename, then
+   * wait until reads no longer list it.
+   *
+   * Google turns the old address into an alias as part of the rename, so the
+   * alias delete is always sent. Google's reads lag its writes by seconds: a
+   * read straight after the rename can still show the account as it was
+   * before, with no alias. Until 2026-12-06 such a read was taken as "alias
+   * already gone", the delete was never sent, and the group could not take the
+   * address. Two rules follow:
+   *   - a read counts only if it already shows the rename, and only after a
+   *     delete has been sent;
+   *   - "not found" means the alias is gone only as Google's answer to a
+   *     delete.
+   * Observed live 2026-09-10: the delete can be refused for a while right
+   * after the rename, then succeeds, and reads keep listing the alias for up
+   * to ~2 minutes after that. The group cannot be created while the address
+   * is taken, so: delete (retrying a refusal), then wait until a read no
+   * longer lists the alias. Both waits are bounded and run inside the
+   * request; there is no background runner for a single offboarding step.
+   */
+  private async freeOldAddress(
+    organizationId: string,
+    googleId: string,
+    oldEmail: string,
+    newEmail: string,
+    groupNext: boolean,
+  ): Promise<{ ok: boolean; addressFree: boolean; error?: string }> {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const aliasListed = async (): Promise<boolean | null> => {
       const read = await googleWorkspaceService.getUserRaw(organizationId, googleId);
@@ -2075,7 +2181,7 @@ class UserOffboardingService {
         logger.warn('Alias delete refused, retrying', { organizationId, oldEmail, attempt: attempt + 1, error: lastDeleteError });
       }
     }
-    if (!deleteAnswer) return { success: false, oldEmail, newEmail, error: `Old address is still an alias of the renamed account (${lastDeleteError})` };
+    if (!deleteAnswer) return { ok: false, addressFree: false, error: `Old address is still an alias of the renamed account (${lastDeleteError})` };
     logger.info('Alias delete answered by Google; waiting for the old address to be free', { organizationId, oldEmail, answer: deleteAnswer });
 
     let addressFree = false;
@@ -2097,74 +2203,28 @@ class UserOffboardingService {
     if (addressFree) {
       logger.info('Old address is free', { organizationId, oldEmail, waitedMs: Date.now() - releaseStart });
     } else {
-      logger.warn('Alias delete answered but reads still list the alias after the wait', { organizationId, oldEmail, waitedMs: Date.now() - releaseStart, groupNext: config.emailReleaseGroupEnabled !== false });
+      logger.warn('Alias delete answered but reads still list the alias after the wait', { organizationId, oldEmail, waitedMs: Date.now() - releaseStart, groupNext });
     }
-
-    let groupEmail: string | null = null;
-    let groupMember: string | null = null;
-    let groupName: string | undefined;
-    let groupSettings: SettingOutcome[] | undefined;
-    let groupMemberAdded: boolean | null | undefined;
-    if (config.emailReleaseGroupEnabled !== false) {
-      groupMember = await this.resolveForwardTarget(config);
-      groupEmail = oldEmail;
-      groupName = releaseGroupName(config.emailReleaseGroupName, await this.autoReplyVariables(organizationId, config), local);
-      let created = false;
-      let lastError = '';
-      for (let attempt = 0; attempt < 12 && !created; attempt++) {
-        if (attempt) await new Promise((r) => setTimeout(r, 5000));
-        const g = await googleWorkspaceService.createGroup(organizationId, oldEmail, groupName, `Keeps mail to ${oldEmail} arriving after the account was offboarded.`);
-        lastError = String(g?.error || g?.message || '');
-        // "Entity already exists" right after a rename means the old address
-        // is still held by the account, not that the group exists (seen live
-        // 2026-12-01: treated as created, then a minute of "groupKey not
-        // found"). Only a group Google can read counts.
-        created = !!g?.success
-          || (/already exists|entity already/i.test(lastError) && (await googleWorkspaceService.groupExists(organizationId, oldEmail)) === true);
-      }
-      if (!created) return { success: false, oldEmail, newEmail, groupName, addressFree, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Create the group by hand or add the address as an alias.` };
-      // The group holds the address now, so the account no longer does.
-      addressFree = true;
-      groupSettings = await this.applyReleasedGroupSettings(organizationId, oldEmail);
-      groupMemberAdded = null;
-      if (groupMember) {
-        // A group created seconds ago answers "Resource Not Found: groupKey"
-        // to member writes until Google's reads catch up (observed live).
-        let added = false;
-        let lastError = '';
-        for (let attempt = 0; attempt < 10 && !added; attempt++) {
-          if (attempt) await new Promise((r) => setTimeout(r, 6000));
-          const m = await googleWorkspaceService.addGroupMember(organizationId, oldEmail, groupMember);
-          added = !!m?.success || /already exists|member already/i.test(String(m?.error || m?.message || ''));
-          lastError = String(m?.error || m?.message || '');
-          if (!added && !/not found/i.test(lastError)) break;
-        }
-        if (!added) {
-          return { success: false, oldEmail, newEmail, groupEmail, groupName, groupSettings, groupMemberAdded: false, addressFree, error: `The group on ${oldEmail} was created but ${groupMember} could not be added: ${lastError}` };
-        }
-        groupMemberAdded = true;
-      }
-    }
-
-    logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, groupEmail, groupName, groupMember, groupMemberAdded, groupSettings, addressFree });
-    const group = groupEmail ? { groupName, groupSettings, groupMemberAdded } : {};
-    return { success: true, oldEmail, newEmail, groupEmail, groupMember, ...group, addressFree };
+    return { ok: true, addressFree };
   }
 
   /**
    * Apply RELEASED_ADDRESS_GROUP_SETTINGS to the group on a released address
    * through the Groups Settings gateway. Never throws: when Google is not
    * connected or the call fails, every setting is reported as not applied with
-   * the reason.
+   * the reason. A group created a moment ago can answer "not found" for about a
+   * minute (Google's Directory guide says to wait a minute before using a new
+   * group), so this caller retries for longer than group scenarios do.
    */
   private async applyReleasedGroupSettings(organizationId: string, groupEmail: string): Promise<SettingOutcome[]> {
+    const settings = releasedAddressGroupSettings();
     const notApplied = (reason: string): SettingOutcome[] =>
-      Object.entries(RELEASED_ADDRESS_GROUP_SETTINGS).map(([field, value]) => ({ field, value: String(value), status: 'not_applied', reason }));
+      Object.entries(settings).map(([field, value]) => ({ field, value: String(value), status: 'not_applied', reason }));
     let outcomes: SettingOutcome[];
     try {
       const gateway = await gatewayForOrganization(organizationId);
       outcomes = gateway
-        ? await applyGroupSettings(gateway, groupEmail, RELEASED_ADDRESS_GROUP_SETTINGS)
+        ? await applyGroupSettings(gateway, groupEmail, settings, { retryDelaysMs: RELEASED_GROUP_SETTINGS_RETRY_MS })
         : notApplied('Google Workspace is not connected.');
     } catch (error: any) {
       outcomes = notApplied(`Could not apply the group settings: ${error?.message || error}`);
@@ -2175,17 +2235,45 @@ class UserOffboardingService {
   }
 
   /**
-   * Sentences for the admin about the group on a released address: each
-   * setting Google did not take or that could not be read back. Empty when all
-   * were applied.
+   * Sentences for the admin about the group on a released address, in plain
+   * words with what it means, Google's reason last. Settings that failed for
+   * the same reason (the optional Groups Settings scope not authorised, say)
+   * share one sentence. Empty when every setting was applied.
    */
   static groupSettingsProblems(groupEmail: string | null | undefined, outcomes: SettingOutcome[] | undefined): string[] {
     if (!groupEmail || !outcomes) return [];
-    return outcomes
-      .filter((o) => o.status !== 'applied')
-      .map((o) => o.status === 'unconfirmed'
-        ? `Group ${groupEmail}: ${o.field} = ${o.value} was sent but could not be confirmed. ${o.reason ?? ''}`.trim()
-        : `Group ${groupEmail}: ${o.field} = ${o.value} was not applied. ${o.reason ?? ''}`.trim());
+    const missed = outcomes.filter((o) => o.status !== 'applied');
+    const byCause = new Map<string, SettingOutcome[]>();
+    for (const o of missed) {
+      const key = `${o.status}\u0000${o.reason ?? ''}`;
+      byCause.set(key, [...(byCause.get(key) ?? []), o]);
+    }
+    const fields = GROUP_SETTING_FIELDS as Record<string, { label: string; values: Readonly<Record<string, string>> | null }>;
+    const named = (o: SettingOutcome) => {
+      const def = fields[o.field];
+      return `"${def?.label ?? o.field}: ${def?.values?.[o.value] ?? o.value}"`;
+    };
+    const meaning = (o: SettingOutcome) => RELEASED_ADDRESS_GROUP_SETTINGS.find((s) => s.field === o.field)?.ifNotApplied ?? '';
+    const lines: string[] = [];
+    for (const group of byCause.values()) {
+      const unconfirmed = group[0].status === 'unconfirmed';
+      const reason = group[0].reason ? ` Google: ${group[0].reason}` : '';
+      if (group.length === 1) {
+        const o = group[0];
+        lines.push(unconfirmed
+          ? `The group on ${groupEmail} was sent ${named(o)} but Helios could not check that it took. ${meaning(o)}${reason}`
+          : `The group on ${groupEmail} was not set to ${named(o)}. ${meaning(o)}${reason}`);
+        continue;
+      }
+      const list = group.map(named).join(', ');
+      // Posting is what the group is for; say what it means even in a shared sentence.
+      const post = group.find((o) => o.field === 'whoCanPostMessage');
+      const postMeaning = post ? ` ${meaning(post)}` : '';
+      lines.push(unconfirmed
+        ? `The group on ${groupEmail} was sent ${group.length} settings (${list}) but Helios could not check that they took.${postMeaning}${reason}`
+        : `The group on ${groupEmail} was not set to ${list}, so it keeps Google's defaults for them.${postMeaning}${reason}`);
+    }
+    return lines;
   }
 
   private async resolveForwardTarget(config: OffboardingConfig): Promise<string | null> {

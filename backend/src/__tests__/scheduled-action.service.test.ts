@@ -797,6 +797,63 @@ describe('ScheduledActionService', () => {
         expect(result.failed).toBe(1);
       });
 
+      describe('an offboarding that completed with things not done', () => {
+        const offboardRow = () => ({
+          id: 'action-3',
+          organization_id: testOrgId,
+          user_id: 'departing-user-id',
+          created_by: 'admin-user-id',
+          action_type: 'offboard',
+          offboarding_template_id: 'template-1',
+          action_config: {},
+          config_overrides: {},
+          scheduled_for: new Date(Date.now() - 60000),
+          is_recurring: false,
+          status: 'pending',
+          total_steps: 0,
+          completed_steps: 0,
+          retry_count: 0,
+          max_retries: 3,
+          requires_approval: false,
+          created_at: new Date(),
+          updated_at: new Date(),
+        });
+        const statusWrites = () => mockQuery.mock.calls
+          .filter((c) => String(c[0]).startsWith('UPDATE scheduled_user_actions SET status'))
+          .map((c) => ({ sql: String(c[0]), params: c[1] }));
+
+        it('is completed, and keeps the lines it did not do on the action', async () => {
+          mockQuery.mockResolvedValueOnce({ rows: [offboardRow()] });
+          mockQuery.mockResolvedValue({ rowCount: 1 });
+          const notDone = ['The group on a@example.net was not set to "Who can post: Anyone on the web". Google: scope', 'Snapshot not taken: x'];
+          mockExecuteFromTemplate.mockResolvedValueOnce({ success: true, errors: notDone, stepsCompleted: ['release_address'], stepsFailed: [], stepsSkipped: [] });
+
+          const result = await scheduledActionService.processPendingActions();
+
+          expect(result.succeeded).toBe(1);
+          const last = statusWrites().at(-1)!;
+          expect(last.params).toEqual(['completed', notDone.join('\n'), 'action-3']);
+          expect(last.sql).toContain('error_message = $2');
+        });
+
+        it('a clean run stores no message', async () => {
+          mockQuery.mockResolvedValueOnce({ rows: [offboardRow()] });
+          mockQuery.mockResolvedValue({ rowCount: 1 });
+          mockExecuteFromTemplate.mockResolvedValueOnce({ success: true, errors: [], stepsCompleted: ['release_address'], stepsFailed: [], stepsSkipped: [] });
+          await scheduledActionService.processPendingActions();
+          expect(statusWrites().at(-1)!.params).toEqual(['completed', 'action-3']);
+        });
+
+        it('a real failure is reported as before: retried, then failed with the joined errors', async () => {
+          mockQuery.mockResolvedValueOnce({ rows: [{ ...offboardRow(), retry_count: 3 }] });
+          mockQuery.mockResolvedValue({ rowCount: 1 });
+          mockExecuteFromTemplate.mockResolvedValueOnce({ success: false, errors: ['Release address failed: x', 'second'], stepsCompleted: [], stepsFailed: ['release_address'], stepsSkipped: [] });
+          const result = await scheduledActionService.processPendingActions();
+          expect(result.failed).toBe(1);
+          expect(statusWrites().at(-1)!.params).toEqual(['failed', 'Release address failed: x; second', 'action-3']);
+        });
+      });
+
       it('should execute offboarding actions', async () => {
         const mockPendingAction = {
           id: 'action-2',

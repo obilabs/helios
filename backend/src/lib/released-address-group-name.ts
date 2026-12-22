@@ -12,6 +12,14 @@ export const DEFAULT_RELEASE_GROUP_NAME = '{{full_name}} (offboarded)';
 /** Longest pattern a template may store (the column is varchar(100)). */
 export const MAX_RELEASE_GROUP_NAME_PATTERN_LENGTH = 100;
 
+/**
+ * Characters Google's Admin help says not to use in a group name created by an
+ * admin: "don't use the equal sign (=) or brackets (<,>)"
+ * (knowledge.workspace.google.com/admin/groups/create-a-group-in-your-organization,
+ * read 2026-12-22). The API reference names none, so Helios keeps them out.
+ */
+const REFUSED_NAME_CHARACTERS = /[=<>]/g;
+
 export class ReleaseGroupNameError extends Error {}
 
 /**
@@ -27,13 +35,18 @@ export function releaseGroupNameForStorage(value: unknown): string {
   if (trimmed.length > MAX_RELEASE_GROUP_NAME_PATTERN_LENGTH) {
     throw new ReleaseGroupNameError(`The group name must be at most ${MAX_RELEASE_GROUP_NAME_PATTERN_LENGTH} characters.`);
   }
+  if (/[=<>]/.test(trimmed)) {
+    throw new ReleaseGroupNameError('Google does not accept =, < or > in a group name.');
+  }
   return trimmed;
 }
 
 /**
  * The group's name for one person. A person with no name on record is named by
  * the local part of their old address, so the group never ends up nameless or
- * named " (offboarded)". The result is cut to the length Google accepts.
+ * named " (offboarded)". Characters Google refuses (=, <, >), which a
+ * person's name can carry, are dropped. The result is cut to the length Google
+ * accepts.
  */
 export function releaseGroupName(
   pattern: string | null | undefined,
@@ -45,7 +58,8 @@ export function releaseGroupName(
   if (!vars.full_name?.trim()) vars.full_name = oldLocalPart;
   if (!vars.first_name?.trim()) vars.first_name = oldLocalPart;
   const filled = fillTemplateVariables(String(pattern || '').trim() || DEFAULT_RELEASE_GROUP_NAME, vars)
+    .replace(REFUSED_NAME_CHARACTERS, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return (filled || oldLocalPart).slice(0, MAX_GROUP_NAME_LENGTH).trim();
+  return (filled || oldLocalPart.replace(REFUSED_NAME_CHARACTERS, '')).slice(0, MAX_GROUP_NAME_LENGTH).trim();
 }
