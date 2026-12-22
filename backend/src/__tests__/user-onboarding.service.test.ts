@@ -668,7 +668,7 @@ describe('UserOnboardingService', () => {
       it("sends the manager to Google as a manager relation", async () => {
         answerQueries({ google: true, managerEmail: 'boss@obilabs.dev' });
         mockUsersInsert.mockResolvedValueOnce({ data: { id: 'google-user-id' } });
-        await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, managerId: 'manager-uuid' });
+        await userOnboardingService.executeOnboarding(testOrgId, { ...validConfig, reports_to_id: 'manager-uuid' });
         const body = mockUsersInsert.mock.calls[0]?.[0]?.requestBody;
         expect(body?.relations).toEqual([{ type: 'manager', value: 'boss@obilabs.dev' }]);
       });

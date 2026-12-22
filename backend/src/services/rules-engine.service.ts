@@ -1208,7 +1208,7 @@ class RulesEngineService {
         ou.status AS user_status,
         ou.cost_center_name,
         ou.organizational_unit,
-        ou.reports_to_id AS reporting_manager_id,
+        ou.reports_to_id,
         ou.start_date AS hire_date,
         ou.end_date AS termination_date,
         ou.custom_fields,
@@ -1264,7 +1264,7 @@ class RulesEngineService {
       locationId: user.location_id,
 
       // Manager
-      managerId: user.reporting_manager_id,
+      managerId: user.reports_to_id, // the rule fact's name is stored in saved rules
       managerEmail: user.manager_email,
       managerName: user.manager_first_name && user.manager_last_name
         ? `${user.manager_first_name} ${user.manager_last_name}`
@@ -1315,7 +1315,7 @@ class RulesEngineService {
   private async getManagerChain(organizationId: string, userId: string): Promise<string[]> {
     const result = await db.query(
       `WITH RECURSIVE manager_chain AS (
-        SELECT reports_to_id as manager_id, 1 as depth
+        SELECT reports_to_id, 1 as depth
         FROM person_directory
         WHERE id = $1 AND organization_id = $2
 
@@ -1323,14 +1323,14 @@ class RulesEngineService {
 
         SELECT ou.reports_to_id, mc.depth + 1
         FROM person_directory ou
-        JOIN manager_chain mc ON ou.id = mc.manager_id
-        WHERE ou.organization_id = $2 AND mc.depth < 20 AND mc.manager_id IS NOT NULL
+        JOIN manager_chain mc ON ou.id = mc.reports_to_id
+        WHERE ou.organization_id = $2 AND mc.depth < 20 AND mc.reports_to_id IS NOT NULL
       )
-      SELECT manager_id FROM manager_chain WHERE manager_id IS NOT NULL ORDER BY depth`,
+      SELECT reports_to_id FROM manager_chain WHERE reports_to_id IS NOT NULL ORDER BY depth`,
       [userId, organizationId]
     );
 
-    return result.rows.map((r: { manager_id: string }) => r.manager_id);
+    return result.rows.map((r: { reports_to_id: string }) => r.reports_to_id);
   }
 
   /**

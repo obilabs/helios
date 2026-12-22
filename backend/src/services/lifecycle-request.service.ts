@@ -36,7 +36,7 @@ export interface UserRequest {
   template_id?: string;
   job_title?: string;
   department_id?: string;
-  manager_id?: string;
+  reports_to_id?: string;
   location?: string;
   metadata?: Record<string, unknown>;
   requested_by?: string;
@@ -62,7 +62,7 @@ export interface CreateRequestDTO {
   template_id?: string;
   job_title?: string;
   department_id?: string;
-  manager_id?: string;
+  reports_to_id?: string;
   location?: string;
   metadata?: Record<string, unknown>;
   requested_by?: string;
@@ -78,7 +78,7 @@ export interface UpdateRequestDTO {
   template_id?: string;
   job_title?: string;
   department_id?: string;
-  manager_id?: string;
+  reports_to_id?: string;
   location?: string;
   metadata?: Record<string, unknown>;
 }
@@ -87,7 +87,7 @@ export interface ListRequestsOptions {
   status?: RequestStatus | RequestStatus[];
   request_type?: RequestType;
   requested_by?: string;
-  manager_id?: string;
+  reports_to_id?: string;
   from_date?: string;
   to_date?: string;
   search?: string;
@@ -113,7 +113,7 @@ class LifecycleRequestService {
       template_id,
       job_title,
       department_id,
-      manager_id,
+      reports_to_id,
       location,
       metadata,
       requested_by,
@@ -123,7 +123,7 @@ class LifecycleRequestService {
       `INSERT INTO user_requests (
         organization_id, request_type, email, first_name, last_name,
         personal_email, user_id, start_date, end_date, template_id,
-        job_title, department_id, manager_id, location, metadata, requested_by
+        job_title, department_id, reports_to_id, location, metadata, requested_by
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING *`,
       [
@@ -139,7 +139,7 @@ class LifecycleRequestService {
         template_id || null,
         job_title || null,
         department_id || null,
-        manager_id || null,
+        reports_to_id || null,
         location || null,
         JSON.stringify(metadata || {}),
         requested_by || null,
@@ -175,13 +175,13 @@ class LifecycleRequestService {
       `SELECT r.*,
         requester.first_name || ' ' || requester.last_name as requested_by_name,
         approver.first_name || ' ' || approver.last_name as approved_by_name,
-        mgr.first_name || ' ' || mgr.last_name as manager_name,
+        mgr.first_name || ' ' || mgr.last_name as reports_to_name,
         d.name as department_name,
         t.name as template_name
       FROM user_requests r
       LEFT JOIN person_directory requester ON r.requested_by = requester.id
       LEFT JOIN person_directory approver ON r.approved_by = approver.id
-      LEFT JOIN person_directory mgr ON r.manager_id = mgr.id
+      LEFT JOIN person_directory mgr ON r.reports_to_id = mgr.id
       LEFT JOIN departments d ON r.department_id = d.id
       LEFT JOIN onboarding_templates t ON r.template_id = t.id
       WHERE r.id = $1 AND r.organization_id = $2`,
@@ -202,7 +202,7 @@ class LifecycleRequestService {
       status,
       request_type,
       requested_by,
-      manager_id,
+      reports_to_id,
       from_date,
       to_date,
       search,
@@ -237,9 +237,9 @@ class LifecycleRequestService {
       paramIndex++;
     }
 
-    if (manager_id) {
-      whereClause += ` AND r.manager_id = $${paramIndex}`;
-      values.push(manager_id);
+    if (reports_to_id) {
+      whereClause += ` AND r.reports_to_id = $${paramIndex}`;
+      values.push(reports_to_id);
       paramIndex++;
     }
 
@@ -278,13 +278,13 @@ class LifecycleRequestService {
       SELECT r.*,
         requester.first_name || ' ' || requester.last_name as requested_by_name,
         approver.first_name || ' ' || approver.last_name as approved_by_name,
-        mgr.first_name || ' ' || mgr.last_name as manager_name,
+        mgr.first_name || ' ' || mgr.last_name as reports_to_name,
         d.name as department_name,
         t.name as template_name
       FROM user_requests r
       LEFT JOIN person_directory requester ON r.requested_by = requester.id
       LEFT JOIN person_directory approver ON r.approved_by = approver.id
-      LEFT JOIN person_directory mgr ON r.manager_id = mgr.id
+      LEFT JOIN person_directory mgr ON r.reports_to_id = mgr.id
       LEFT JOIN departments d ON r.department_id = d.id
       LEFT JOIN onboarding_templates t ON r.template_id = t.id
       WHERE ${whereClause}
@@ -590,10 +590,10 @@ class LifecycleRequestService {
   async getActiveOnboardings(organizationId: string): Promise<UserRequest[]> {
     const result = await db.query(
       `SELECT r.*,
-        mgr.first_name || ' ' || mgr.last_name as manager_name,
+        mgr.first_name || ' ' || mgr.last_name as reports_to_name,
         d.name as department_name
       FROM user_requests r
-      LEFT JOIN person_directory mgr ON r.manager_id = mgr.id
+      LEFT JOIN person_directory mgr ON r.reports_to_id = mgr.id
       LEFT JOIN departments d ON r.department_id = d.id
       WHERE r.organization_id = $1
         AND r.request_type = 'onboard'

@@ -78,9 +78,9 @@ describe('Org Chart Routes', () => {
       // Mock hierarchy query
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { user_id: '1', first_name: 'Jack', last_name: 'Chen', email: 'jack@obilabs.dev', job_title: 'CEO', department: 'Executive', level: 0, reporting_manager_id: null },
-          { user_id: '2', first_name: 'Sarah', last_name: 'Chen', email: 'sarah@obilabs.dev', job_title: 'CTO', department: 'Engineering', level: 1, reporting_manager_id: '1' },
-          { user_id: '3', first_name: 'Michael', last_name: 'Rodriguez', email: 'michael@obilabs.dev', job_title: 'VP Engineering', department: 'Engineering', level: 2, reporting_manager_id: '2' },
+          { user_id: '1', first_name: 'Jack', last_name: 'Chen', email: 'jack@obilabs.dev', job_title: 'CEO', department: 'Executive', level: 0, reports_to_id: null },
+          { user_id: '2', first_name: 'Sarah', last_name: 'Chen', email: 'sarah@obilabs.dev', job_title: 'CTO', department: 'Engineering', level: 1, reports_to_id: '1' },
+          { user_id: '3', first_name: 'Michael', last_name: 'Rodriguez', email: 'michael@obilabs.dev', job_title: 'VP Engineering', department: 'Engineering', level: 2, reports_to_id: '2' },
         ],
       });
 
@@ -131,14 +131,14 @@ describe('Org Chart Routes', () => {
       // Mock hierarchy query
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { user_id: '1', first_name: 'Jack', last_name: 'Chen', email: 'jack@obilabs.dev', job_title: 'CEO', department: 'Executive', level: 0, reporting_manager_id: null },
+          { user_id: '1', first_name: 'Jack', last_name: 'Chen', email: 'jack@obilabs.dev', job_title: 'CEO', department: 'Executive', level: 0, reports_to_id: null },
         ],
       });
 
       // Mock orphans query - users with invalid manager references
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { user_id: '101', first_name: 'Frank', last_name: 'Thompson', email: 'frank@obilabs.dev', job_title: 'Security Consultant', department: 'IT', reporting_manager_id: 'deleted-user-id' },
+          { user_id: '101', first_name: 'Frank', last_name: 'Thompson', email: 'frank@obilabs.dev', job_title: 'Security Consultant', department: 'IT', reports_to_id: 'deleted-user-id' },
         ],
       });
 
@@ -171,9 +171,9 @@ describe('Org Chart Routes', () => {
       // Mock hierarchy with multiple levels
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { user_id: 'ceo', first_name: 'John', last_name: 'CEO', email: 'ceo@obilabs.dev', job_title: 'CEO', department: 'Executive', level: 0, reporting_manager_id: null },
-          { user_id: 'cto', first_name: 'Jane', last_name: 'CTO', email: 'cto@obilabs.dev', job_title: 'CTO', department: 'Engineering', level: 1, reporting_manager_id: 'ceo' },
-          { user_id: 'dev1', first_name: 'Dev', last_name: 'One', email: 'dev1@obilabs.dev', job_title: 'Developer', department: 'Engineering', level: 2, reporting_manager_id: 'cto' },
+          { user_id: 'ceo', first_name: 'John', last_name: 'CEO', email: 'ceo@obilabs.dev', job_title: 'CEO', department: 'Executive', level: 0, reports_to_id: null },
+          { user_id: 'cto', first_name: 'Jane', last_name: 'CTO', email: 'cto@obilabs.dev', job_title: 'CTO', department: 'Engineering', level: 1, reports_to_id: 'ceo' },
+          { user_id: 'dev1', first_name: 'Dev', last_name: 'One', email: 'dev1@obilabs.dev', job_title: 'Developer', department: 'Engineering', level: 2, reports_to_id: 'cto' },
         ],
       });
 
@@ -211,20 +211,20 @@ describe('Org Chart Routes', () => {
       mockUpdatePerson.mockResolvedValueOnce(true);
       // Mock re-read from person_directory
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reporting_manager_id: 'manager-1' }],
+        rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reports_to_id: 'manager-1' }],
       });
 
       const response = await request(app)
         .put('/api/users/user-1/manager')
-        .send({ managerId: 'manager-1' })
+        .send({ reports_to_id: 'manager-1' })
         .expect(200);
 
       expect(response.body.data).toBeDefined();
-      expect(response.body.data.reporting_manager_id).toBe('manager-1');
+      expect(response.body.data.reports_to_id).toBe('manager-1');
       expect(mockUpdatePerson).toHaveBeenCalledWith('user-1', { reports_to_id: 'manager-1' });
       const sql = mockQuery.mock.calls.map((c) => String(c[0])).join('\n');
       expect(sql).not.toContain('organization_users');
-      expect(sql).toContain('reports_to_id AS reporting_manager_id');
+      expect(sql).toMatch(/SELECT id, email, first_name, last_name, reports_to_id\s/);
     });
 
     it('should reject circular manager references', async () => {
@@ -237,7 +237,7 @@ describe('Org Chart Routes', () => {
 
       const response = await request(app)
         .put('/api/users/user-1/manager')
-        .send({ managerId: 'manager-1' })
+        .send({ reports_to_id: 'manager-1' })
         .expect(400);
 
       expect(response.body.error.code).toEqual(expect.any(String));
@@ -255,7 +255,7 @@ describe('Org Chart Routes', () => {
 
       const response = await request(app)
         .put('/api/users/user-1/manager')
-        .send({ managerId: 'user-1' })
+        .send({ reports_to_id: 'user-1' })
         .expect(400);
 
       expect(response.body.error.code).toEqual(expect.any(String));
@@ -268,12 +268,12 @@ describe('Org Chart Routes', () => {
       });
       mockUpdatePerson.mockResolvedValueOnce(true);
       mockQuery.mockResolvedValueOnce({
-        rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reporting_manager_id: null }],
+        rows: [{ id: 'user-1', email: 'user@obilabs.dev', first_name: 'Test', last_name: 'User', reports_to_id: null }],
       });
 
       const response = await request(app)
         .put('/api/users/user-1/manager')
-        .send({ managerId: null })
+        .send({ reports_to_id: null })
         .expect(200);
 
       expect(response.body.data).toBeDefined();
@@ -326,23 +326,23 @@ describe('Org Chart Data Integrity', () => {
   describe('Hierarchy Validation', () => {
     it('should have single root (CEO) at level 0', () => {
       const hierarchy = [
-        { user_id: '1', job_title: 'CEO', level: 0, reporting_manager_id: null },
-        { user_id: '2', job_title: 'CTO', level: 1, reporting_manager_id: '1' },
-        { user_id: '3', job_title: 'CFO', level: 1, reporting_manager_id: '1' },
+        { user_id: '1', job_title: 'CEO', level: 0, reports_to_id: null },
+        { user_id: '2', job_title: 'CTO', level: 1, reports_to_id: '1' },
+        { user_id: '3', job_title: 'CFO', level: 1, reports_to_id: '1' },
       ];
 
-      const rootNodes = hierarchy.filter(u => u.reporting_manager_id === null);
+      const rootNodes = hierarchy.filter(u => u.reports_to_id === null);
       expect(rootNodes).toHaveLength(1);
       expect(rootNodes[0].level).toBe(0);
     });
 
     it('should have C-Suite at level 1', () => {
       const hierarchy = [
-        { user_id: '1', job_title: 'CEO', level: 0, reporting_manager_id: null },
-        { user_id: '2', job_title: 'CTO', level: 1, reporting_manager_id: '1' },
-        { user_id: '3', job_title: 'CFO', level: 1, reporting_manager_id: '1' },
-        { user_id: '4', job_title: 'CMO', level: 1, reporting_manager_id: '1' },
-        { user_id: '5', job_title: 'COO', level: 1, reporting_manager_id: '1' },
+        { user_id: '1', job_title: 'CEO', level: 0, reports_to_id: null },
+        { user_id: '2', job_title: 'CTO', level: 1, reports_to_id: '1' },
+        { user_id: '3', job_title: 'CFO', level: 1, reports_to_id: '1' },
+        { user_id: '4', job_title: 'CMO', level: 1, reports_to_id: '1' },
+        { user_id: '5', job_title: 'COO', level: 1, reports_to_id: '1' },
       ];
 
       const cSuite = hierarchy.filter(u => u.level === 1);
@@ -369,9 +369,9 @@ describe('Org Chart Data Integrity', () => {
 
     it('should have no circular references', () => {
       const hierarchy = [
-        { user_id: '1', job_title: 'CEO', reporting_manager_id: null },
-        { user_id: '2', job_title: 'CTO', reporting_manager_id: '1' },
-        { user_id: '3', job_title: 'VP', reporting_manager_id: '2' },
+        { user_id: '1', job_title: 'CEO', reports_to_id: null },
+        { user_id: '2', job_title: 'CTO', reports_to_id: '1' },
+        { user_id: '3', job_title: 'VP', reports_to_id: '2' },
       ];
 
       // Check that no user's manager chain leads back to themselves
@@ -380,9 +380,9 @@ describe('Org Chart Data Integrity', () => {
         visited.add(userId);
 
         const user = hierarchy.find(u => u.user_id === userId);
-        if (!user || !user.reporting_manager_id) return false;
+        if (!user || !user.reports_to_id) return false;
 
-        return checkCircular(user.reporting_manager_id, visited);
+        return checkCircular(user.reports_to_id, visited);
       };
 
       hierarchy.forEach(user => {
@@ -395,14 +395,14 @@ describe('Org Chart Data Integrity', () => {
   describe('Orphan Detection', () => {
     it('should identify users without managers (excluding CEO)', () => {
       const users = [
-        { user_id: '1', job_title: 'CEO', reporting_manager_id: null },
-        { user_id: '2', job_title: 'CTO', reporting_manager_id: '1' },
-        { user_id: '3', job_title: 'Contractor', reporting_manager_id: null }, // Orphan
-        { user_id: '4', job_title: 'New Hire', reporting_manager_id: null }, // Orphan
+        { user_id: '1', job_title: 'CEO', reports_to_id: null },
+        { user_id: '2', job_title: 'CTO', reports_to_id: '1' },
+        { user_id: '3', job_title: 'Contractor', reports_to_id: null }, // Orphan
+        { user_id: '4', job_title: 'New Hire', reports_to_id: null }, // Orphan
       ];
 
       const orphans = users.filter(
-        u => u.reporting_manager_id === null &&
+        u => u.reports_to_id === null &&
              !u.job_title.includes('CEO') &&
              !u.job_title.includes('Chief Executive')
       );
@@ -414,15 +414,15 @@ describe('Org Chart Data Integrity', () => {
 
     it('should identify users with invalid manager references', () => {
       const users = [
-        { user_id: '1', job_title: 'CEO', reporting_manager_id: null },
-        { user_id: '2', job_title: 'Employee', reporting_manager_id: 'deleted-user' },
+        { user_id: '1', job_title: 'CEO', reports_to_id: null },
+        { user_id: '2', job_title: 'Employee', reports_to_id: 'deleted-user' },
       ];
 
       const validUserIds = users.map(u => u.user_id);
 
       const invalidRefs = users.filter(
-        u => u.reporting_manager_id !== null &&
-             !validUserIds.includes(u.reporting_manager_id)
+        u => u.reports_to_id !== null &&
+             !validUserIds.includes(u.reports_to_id)
       );
 
       expect(invalidRefs).toHaveLength(1);

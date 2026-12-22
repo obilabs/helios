@@ -59,7 +59,7 @@ interface User {
   createdAt?: string;
   updatedAt?: string;
   /** The person's manager, under the name the API returns and accepts. */
-  reportingManagerId?: string;
+  reports_to_id?: string;
   /** Changes to this new Google account are paused until this time (this browser's clock). */
   googleSetupUntil?: number;
 }
@@ -286,14 +286,14 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   }, [activeTab, user.id]);
 
   useEffect(() => {
-    const managerId = user.reportingManagerId;
-    if (!managerId) {
+    const reportsTo = user.reports_to_id;
+    if (!reportsTo) {
       setManager(null);
       return;
     }
     let current = true;
     setManagerLookup('loading');
-    loadPerson(managerId)
+    loadPerson(reportsTo)
       .then((person) => {
         if (!current) return;
         setManager(person as any);
@@ -305,7 +305,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     return () => {
       current = false;
     };
-  }, [user.reportingManagerId]);
+  }, [user.reports_to_id]);
 
   // Fetch dropdown data when entering edit mode
   useEffect(() => {
@@ -1014,8 +1014,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       <label>Reporting Manager</label>
                       {isEditing ? (
                         <select
-                          value={editedUser.reportingManagerId || ''}
-                          onChange={(e) => setEditedUser({ ...editedUser, reportingManagerId: e.target.value })}
+                          value={editedUser.reports_to_id || ''}
+                          onChange={(e) => setEditedUser({ ...editedUser, reports_to_id: e.target.value })}
                         >
                           <option value="">No Manager</option>
                           {/* Never the person themselves; always the manager that is stored. */}
@@ -1026,7 +1026,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                           ))}
                         </select>
                       ) : (
-                        <div>{managerDisplay(user.reportingManagerId, manager, managerLookup)}</div>
+                        <div>{managerDisplay(user.reports_to_id, manager, managerLookup)}</div>
                       )}
                     </div>
                     <div className="info-item">

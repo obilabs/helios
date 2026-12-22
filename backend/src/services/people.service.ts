@@ -33,7 +33,8 @@ export interface PersonProfile {
   timezone?: string;
   organizationalUnit?: string;
   employment_type_name?: string;
-  reportingManagerId?: string;
+  /** The person this person reports to. */
+  reports_to_id?: string;
   manager?: {
     id: string;
     firstName: string;
@@ -229,7 +230,7 @@ class PeopleService {
           ou.photo_url, ou.pronouns, ou.bio, ou.current_status,
           ou.start_date, ou.mobile_phone, ou.work_phone,
           ou.timezone, ou.organizational_unit, ou.employment_type_name,
-          ou.reports_to_id AS reporting_manager_id, ou.profile_completeness,
+          ou.reports_to_id, ou.profile_completeness,
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
         FROM person_directory ou
         WHERE ou.id = $1 AND ou.organization_id = $2 AND ou.is_active = true`,
@@ -257,11 +258,11 @@ class PeopleService {
 
       // Get manager info if exists
       let manager = undefined;
-      if (user.reporting_manager_id) {
+      if (user.reports_to_id) {
         const managerResult = await db.query(
           `SELECT id, first_name, last_name, email, job_title
            FROM person_directory WHERE id = $1 AND is_active = true`,
-          [user.reporting_manager_id]
+          [user.reports_to_id]
         );
         if (managerResult.rows.length > 0) {
           const m = managerResult.rows[0];
@@ -342,7 +343,7 @@ class PeopleService {
         timezone: user.timezone,
         organizationalUnit: user.organizational_unit,
         employment_type_name: user.employment_type_name,
-        reportingManagerId: user.reporting_manager_id,
+        reports_to_id: user.reports_to_id,
         manager,
         funFacts,
         interests,

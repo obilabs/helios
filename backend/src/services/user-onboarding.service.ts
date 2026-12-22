@@ -805,7 +805,7 @@ class UserOnboardingService {
       lastName: string;
       personalEmail?: string;
       jobTitle?: string;
-      managerId?: string;
+      reports_to_id?: string;
       departmentId?: string;
     },
     options: {
@@ -833,7 +833,7 @@ class UserOnboardingService {
       lastName: userDetails.lastName,
       personalEmail: userDetails.personalEmail,
       jobTitle: userDetails.jobTitle || template.defaultJobTitle || undefined,
-      managerId: userDetails.managerId || template.defaultManagerId || undefined,
+      reports_to_id: userDetails.reports_to_id || template.defaultManagerId || undefined,
       departmentId: userDetails.departmentId || template.department_id || undefined,
       googleLicenseSku: template.googleLicenseSku || undefined,
       googleOrgUnitPath: template.googleOrgUnitPath || undefined,
@@ -888,7 +888,7 @@ class UserOnboardingService {
         last_name: config.lastName,
         job_title: config.jobTitle || undefined,
         department_id: config.departmentId || null,
-        reports_to_id: config.managerId || null,
+        reports_to_id: config.reports_to_id || null,
       });
       await createAccount({
         personId,
@@ -940,10 +940,10 @@ class UserOnboardingService {
     // Until 2026-12-01 onboarding stored it in Helios only, so Google's
     // directory showed the new person with no manager.
     let managerEmail: string | null = null;
-    if (config.managerId) {
+    if (config.reports_to_id) {
       const m = await db.query(
         'SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2',
-        [config.managerId, organizationId]
+        [config.reports_to_id, organizationId]
       );
       managerEmail = m.rows[0]?.email ?? null;
     }

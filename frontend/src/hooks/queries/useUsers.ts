@@ -18,7 +18,7 @@ export interface User {
   department?: string;
   organizationalUnit?: string;
   location?: string;
-  reportingManagerId?: string;
+  reports_to_id?: string;
   employeeId?: string;
   employment_type_name?: string;
   cost_center_name?: string;
@@ -93,7 +93,7 @@ function toUser(p: PersonView): User {
     department: p.department,
     organizationalUnit: p.organizationalUnit,
     location: p.location,
-    reportingManagerId: p.reportingManagerId,
+    reports_to_id: p.reports_to_id,
     employeeId: p.employeeId,
     employment_type_name: p.employment_type_name,
     cost_center_name: p.cost_center_name,

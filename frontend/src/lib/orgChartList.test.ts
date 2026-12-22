@@ -47,23 +47,23 @@ describe('flattenPeople', () => {
 
   it('records who each person reports to from the tree', () => {
     const byId = new Map(flattenPeople(tree()).map((x) => [x.node.userId, x]));
-    expect(byId.get('leah')).toMatchObject({ managerId: 'marcus', managerName: 'Marcus Chen' });
-    expect(byId.get('ava')).toMatchObject({ managerId: 'priya', managerName: 'Priya Raman' });
-    expect(byId.get('marcus')).toMatchObject({ managerId: 'mike', managerName: 'Michael Agu' });
+    expect(byId.get('leah')).toMatchObject({ reports_to_id: 'marcus', managerName: 'Marcus Chen' });
+    expect(byId.get('ava')).toMatchObject({ reports_to_id: 'priya', managerName: 'Priya Raman' });
+    expect(byId.get('marcus')).toMatchObject({ reports_to_id: 'mike', managerName: 'Michael Agu' });
   });
 
   it('treats children of the placeholder root as having no manager', () => {
     const byId = new Map(flattenPeople(tree()).map((x) => [x.node.userId, x]));
     for (const id of ['mike', 'admin', 'newhire']) {
-      expect(byId.get(id)).toMatchObject({ managerId: null, managerName: null });
+      expect(byId.get(id)).toMatchObject({ reports_to_id: null, managerName: null });
     }
   });
 
   it('keeps a real single root as a person with no manager', () => {
     const people = flattenPeople(p('ceo', 'Only Boss', [p('a', 'A Person')]));
     expect(people).toHaveLength(2);
-    expect(people[0]).toMatchObject({ managerId: null });
-    expect(people[1]).toMatchObject({ managerId: 'ceo', managerName: 'Only Boss' });
+    expect(people[0]).toMatchObject({ reports_to_id: null });
+    expect(people[1]).toMatchObject({ reports_to_id: 'ceo', managerName: 'Only Boss' });
   });
 
   it('returns nothing for a missing tree and survives a repeated person', () => {
@@ -109,7 +109,7 @@ describe('groupByManager', () => {
 
   it('sorts people by name inside a group and puts everyone in exactly one group', () => {
     const groups = groupByManager(flattenPeople(tree()));
-    const mike = groups.find((g) => g.managerId === 'mike')!;
+    const mike = groups.find((g) => g.reports_to_id === 'mike')!;
     expect(mike.people.map((x) => x.node.name)).toEqual(['Hana Brooks', 'Marcus Chen', 'Nia Adeyemi', 'Priya Raman']);
     const none = groups.find((g) => g.key === NO_MANAGER_KEY)!;
     expect(none.people.map((x) => x.node.name)).toEqual(['Claude Test Admin', 'Michael Agu', 'Test Newhire']);

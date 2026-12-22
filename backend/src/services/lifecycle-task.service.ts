@@ -293,7 +293,7 @@ class LifecycleTaskService {
 
     // Tasks where user is the manager of the request target
     assigneeCondition += ` OR (t.assignee_type = 'manager' AND EXISTS (
-      SELECT 1 FROM user_requests r WHERE r.id = t.request_id AND r.manager_id = $2
+      SELECT 1 FROM user_requests r WHERE r.id = t.request_id AND r.reports_to_id = $2
     ))`;
 
     // Tasks assigned to the user themselves (for onboarding users)

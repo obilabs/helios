@@ -154,7 +154,7 @@ export function AddUser() {
         department: user.department || '',
         organizationalUnit: user.organizationalUnit || '',
         location: user.location || '',
-        reportingManager: user.reportingManagerId || '',
+        reportingManager: user.reports_to_id || '',
         mobile_phone: user.mobile_phone || '',
         work_phone: user.work_phone || '',
         secondaryEmails: [],
@@ -544,7 +544,7 @@ export function AddUser() {
         department: formData.department,
         organizationalUnit: formData.organizationalUnit,
         location: formData.location,
-        reportingManagerId: formData.reportingManager || null,
+        reports_to_id: formData.reportingManager || null,
         mobile_phone: formData.mobile_phone,
         work_phone: formData.work_phone,
 

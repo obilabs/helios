@@ -101,7 +101,7 @@ export interface GoogleOnlyAccount {
 
 /**
  * A person as the screens read them. The names are the ones the screens have
- * always used, so a screen reads `firstName`, `jobTitle`, `reportingManagerId`
+ * always used, so a screen reads `firstName`, `jobTitle`, `reports_to_id`
  * whichever route the person came from.
  */
 export interface PersonView {
@@ -137,8 +137,8 @@ export interface PersonView {
   location_id?: string;
   cost_center_name?: string;
   employment_type_name?: string;
-  reportingManagerId?: string;
-  reportingManagerName?: string;
+  reports_to_id?: string;
+  reports_to_name?: string;
   employeeId?: string;
   startDate?: string;
   endDate?: string;
@@ -219,8 +219,8 @@ export function toPersonView(p: Person, d?: PersonDetails | null, receivedAt: nu
     location_id: opt(p.location_id),
     cost_center_name: opt(p.cost_center_name),
     employment_type_name: opt(p.employment_type_name),
-    reportingManagerId: opt(p.reports_to_id),
-    reportingManagerName: opt(p.reports_to_name),
+    reports_to_id: opt(p.reports_to_id),
+    reports_to_name: opt(p.reports_to_name),
     employeeId: opt(p.employee_id),
     startDate: opt(p.start_date),
     endDate: opt(p.end_date),

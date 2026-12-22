@@ -52,7 +52,7 @@ const { default: organizationRouter } = await import('../routes/organization.rou
 
 const PERSON = {
   id: 'u-1', email: 'leaver@example.com', first_name: 'Lee', last_name: 'Ver', role: 'user', status: 'active',
-  google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reporting_manager_id: null as string | null,
+  google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reports_to_id: null as string | null,
 };
 
 function primeDb(): void {

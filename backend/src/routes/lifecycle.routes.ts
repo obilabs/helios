@@ -41,6 +41,7 @@ import {
   serverError,
   unauthorized,
 } from '../lib/api-reply.js';
+import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
 
 // Every lifecycle route answers core's reply shapes (lib/api-reply.ts):
 // `{ data }`, `{ data, next_cursor }` and `{ error: { code, message } }`.
@@ -546,7 +547,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
       lastName,
       personalEmail,
       jobTitle,
-      managerId,
+      reports_to_id,
       departmentId,
       scheduledFor,
       configOverrides,
@@ -556,6 +557,8 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
     if (!email || !firstName || !lastName) {
       return badRequest(res, 'Email, firstName, and lastName are required.');
     }
+    const retired = retiredReportsToName(req.body) ?? retiredReportsToName(configOverrides);
+    if (retired) return badRequest(res, retiredReportsToMessage(retired));
 
     // If scheduledFor is provided, schedule the action
     if (scheduledFor) {
@@ -592,7 +595,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
           lastName,
           personalEmail,
           jobTitle,
-          managerId,
+          reports_to_id,
           departmentId,
         },
         {
@@ -610,7 +613,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
           lastName,
           personalEmail,
           jobTitle,
-          managerId,
+          reports_to_id,
           departmentId,
           groupIds: [],
           sharedDriveAccess: [],
@@ -1217,9 +1220,17 @@ router.get('/actions/:id/summary', requirePermission('lifecycle:read'), async (r
  *         name: search
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: reports_to_id
+ *         description: Only requests for a person who will report to this person.
+ *         schema:
+ *           type: string
+ *           format: uuid
  *     responses:
  *       200:
  *         description: Lifecycle requests
+ *       400:
+ *         description: The retired reports-to parameter name or a bad list query
  */
 router.get('/requests', requirePermission('lifecycle:read'), async (req: Request, res: Response) => {
   try {
@@ -1231,13 +1242,15 @@ router.get('/requests', requirePermission('lifecycle:read'), async (req: Request
     const statuses = readStatuses(req, res, REQUEST_STATUSES);
     if (statuses === null) return;
 
-    const { request_type, search, requested_by, manager_id, from_date, to_date } = req.query;
+    const retired = retiredReportsToName(req.query);
+    if (retired) return badRequest(res, retiredReportsToMessage(retired));
+    const { request_type, search, requested_by, reports_to_id, from_date, to_date } = req.query;
 
     const result = await lifecycleRequestService.listRequests(organizationId, {
       status: statuses as RequestStatus[] | undefined,
       request_type: request_type as RequestType,
       requested_by: requested_by as string,
-      manager_id: manager_id as string,
+      reports_to_id: reports_to_id as string,
       from_date: from_date as string,
       to_date: to_date as string,
       search: search as string,
@@ -1310,6 +1323,10 @@ router.get('/requests/counts', requirePermission('lifecycle:read'), async (req: 
  *                 type: string
  *               template_id:
  *                 type: string
+ *               reports_to_id:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The person the new person will report to
  *     responses:
  *       201:
  *         description: Request created
@@ -1331,7 +1348,7 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
       template_id,
       job_title,
       department_id,
-      manager_id,
+      reports_to_id,
       location,
       metadata,
     } = req.body;
@@ -1340,6 +1357,8 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
     if (!request_type || !email || !first_name || !last_name) {
       return badRequest(res, 'request_type, email, first_name, and last_name are required.');
     }
+    const retired = retiredReportsToName(req.body);
+    if (retired) return badRequest(res, retiredReportsToMessage(retired));
 
     const request = await lifecycleRequestService.createRequest({
       organization_id: organizationId,
@@ -1354,7 +1373,7 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
       template_id,
       job_title,
       department_id,
-      manager_id,
+      reports_to_id,
       location,
       metadata,
       requested_by: req.user?.userId,
@@ -2047,7 +2066,7 @@ router.get('/dashboard/active-onboardings', requirePermission('lifecycle:read'),
           start_date: request.start_date,
           template_name: request.template_name || 'Default Template',
           department: request.department_name,
-          manager_name: request.manager_name,
+          reports_to_name: request.reports_to_name,
           total_tasks: totalTasks,
           completed_tasks: completedTasks,
           overdue_tasks: overdueTasks,
@@ -2160,7 +2179,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
 
     // Get requests where current user is the manager
     const { requests: teamOnboardings, total: teamOnboardingsTotal } = await lifecycleRequestService.listRequests(organizationId, {
-      manager_id: userId,
+      reports_to_id: userId,
       status: ['approved', 'in_progress'] as RequestStatus[],
       request_type: 'onboard',
       limit: 10,
@@ -2178,7 +2197,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
     const today = new Date().toISOString().split('T')[0];
 
     const { requests: upcomingStarts } = await lifecycleRequestService.listRequests(organizationId, {
-      manager_id: userId,
+      reports_to_id: userId,
       status: ['approved', 'in_progress'] as RequestStatus[],
       request_type: 'onboard',
       from_date: today,
@@ -2271,7 +2290,7 @@ router.get('/dashboard/team-onboardings', async (req: Request, res: Response) =>
 
     // Get requests where current user is the manager
     const { requests } = await lifecycleRequestService.listRequests(organizationId, {
-      manager_id: userId,
+      reports_to_id: userId,
       status: ['approved', 'in_progress'] as RequestStatus[],
       request_type: 'onboard',
       limit: q.limit + 1,

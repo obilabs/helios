@@ -375,7 +375,7 @@ class TimelineGeneratorService {
   private resolveAssigneeId(request: UserRequest, assigneeType?: string): string | undefined {
     switch (assigneeType) {
       case 'manager':
-        return request.manager_id || undefined;
+        return request.reports_to_id || undefined;
       case 'user':
         return request.user_id || undefined;
       // HR and IT don't have specific IDs - they're role-based

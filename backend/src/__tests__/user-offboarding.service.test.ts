@@ -421,7 +421,7 @@ describe('UserOffboardingService', () => {
     const baseConfig: OffboardingConfig = {
       userId: 'user-to-offboard',
       userEmail: 'departing@obilabs.dev',
-      managerId: 'manager-id',
+      reports_to_id: 'manager-id',
       managerEmail: 'manager@obilabs.dev',
       driveAction: 'keep',
       emailAction: 'keep',
@@ -1488,7 +1488,7 @@ describe('UserOffboardingService', () => {
 
         // Mock user lookup
         mockQuery.mockResolvedValueOnce({
-          rows: [{ email: 'departing@obilabs.dev', reporting_manager_id: 'manager-id' }],
+          rows: [{ email: 'departing@obilabs.dev', reports_to_id: 'manager-id' }],
         });
 
         // Mock manager email lookup
@@ -1964,7 +1964,7 @@ describe('UserOffboardingService', () => {
       ({
         userId: 'user-to-offboard',
         userEmail: 'departing@obilabs.dev',
-        managerId: 'manager-id',
+        reports_to_id: 'manager-id',
         managerEmail: 'manager@obilabs.dev',
         driveAction: 'transfer_manager',
         emailAction: 'keep',

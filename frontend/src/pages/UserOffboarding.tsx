@@ -45,8 +45,8 @@ interface User {
   email: string;
   jobTitle?: string;
   department?: string;
-  managerId?: string;
-  managerName?: string;
+  reports_to_id?: string;
+  reports_to_name?: string;
   photo_url?: string;
   directReportCount?: number;
 }
@@ -261,10 +261,10 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
     setDirectReports(reports);
 
     // Auto-suggest the departing user's manager as target
-    if (selectedUser?.managerId) {
+    if (selectedUser?.reports_to_id) {
       setReassignment(prev => ({
         ...prev,
-        targetManagerId: selectedUser.managerId,
+        targetManagerId: selectedUser.reports_to_id,
       }));
     }
     setLoadingDirectReports(false);
@@ -292,7 +292,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         loadPeople('person_type=staff&platform=google_workspace').then(
           (people): User[] => people.map((p) => ({
             id: p.id, firstName: p.firstName, lastName: p.lastName, email: p.email, jobTitle: p.jobTitle,
-            department: p.department, managerId: p.reportingManagerId, managerName: p.reportingManagerName, photo_url: p.photo_url,
+            department: p.department, reports_to_id: p.reports_to_id, reports_to_name: p.reports_to_name, photo_url: p.photo_url,
           })),
           () => null,
         ),
@@ -526,9 +526,9 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
               </p>
             </div>
           )}
-          {customization.notifyManager && selectedUser?.managerName && (
+          {customization.notifyManager && selectedUser?.reports_to_name && (
             <p className="success-email">
-              Helios did not email {selectedUser.managerName}; let them know yourself.
+              Helios did not email {selectedUser.reports_to_name}; let them know yourself.
             </p>
           )}
           <div className="success-actions">
