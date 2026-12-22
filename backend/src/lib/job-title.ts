@@ -19,14 +19,31 @@ export function retiredJobTitleName(source: unknown): string | null {
   return null;
 }
 
-/** Bulk CSV files also took a bare `title` column for the job title. */
-const RETIRED_HEADERS = [...RETIRED_NAMES, 'title'];
+/**
+ * In a scheduled onboarding's `configOverrides` the template's own field name
+ * is refused as well: it once set the title there, and would now be stored and
+ * not read.
+ */
+const RETIRED_OVERRIDE_NAMES = [...RETIRED_NAMES, 'defaultJobTitle'];
 
-/** The first retired job title name among CSV column headers, or null. */
+/** The first retired job title name present in an onboarding's `configOverrides`, or null. */
+export function retiredJobTitleOverride(overrides: unknown): string | null {
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return null;
+  const obj = overrides as Record<string, unknown>;
+  return RETIRED_OVERRIDE_NAMES.find((name) => obj[name] !== undefined) ?? null;
+}
+
+/**
+ * Bulk CSV files also took a bare `title` column for the job title. Headers
+ * are compared without regard to case, so a spreadsheet's `Title` or
+ * `Job Title` is refused too, not dropped.
+ */
+const RETIRED_HEADERS = new Set([...RETIRED_NAMES, 'title', 'job title'].map((name) => name.toLowerCase()));
+
+/** The first retired job title column among CSV headers, as the file wrote it, or null. */
 export function retiredJobTitleHeader(headers: readonly string[] | undefined): string | null {
   if (!headers) return null;
-  const trimmed = new Set(headers.map((h) => String(h).trim()));
-  return RETIRED_HEADERS.find((name) => trimmed.has(name)) ?? null;
+  return headers.map((h) => String(h).trim()).find((h) => RETIRED_HEADERS.has(h.toLowerCase())) ?? null;
 }
 
 /** The refusal message for a retired name. */

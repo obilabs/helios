@@ -42,7 +42,7 @@ import {
   unauthorized,
 } from '../lib/api-reply.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
-import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
+import { retiredJobTitleName, retiredJobTitleOverride, retiredJobTitleMessage } from '../lib/job-title.js';
 
 // Every lifecycle route answers core's reply shapes (lib/api-reply.ts):
 // `{ data }`, `{ data, next_cursor }` and `{ error: { code, message } }`.
@@ -563,7 +563,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
     }
     const retired = retiredReportsToName(req.body) ?? retiredReportsToName(configOverrides);
     if (retired) return badRequest(res, retiredReportsToMessage(retired));
-    const retiredTitle = retiredJobTitleName(req.body) ?? retiredJobTitleName(configOverrides);
+    const retiredTitle = retiredJobTitleName(req.body) ?? retiredJobTitleOverride(configOverrides);
     if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
 
     // If scheduledFor is provided, schedule the action
@@ -935,6 +935,12 @@ router.put('/scheduled-actions/:id', requirePermission('admin:full'), async (req
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return noOrganization(res);
+    // configOverrides is merged into what the action stores, so a retired name
+    // there would be kept and never read.
+    const retired = retiredReportsToName(req.body?.configOverrides);
+    if (retired) return badRequest(res, retiredReportsToMessage(retired));
+    const retiredTitle = retiredJobTitleOverride(req.body?.configOverrides);
+    if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
     const action = await scheduledActionService.updateAction(req.params.id, req.body, organizationId);
     if (!action) return notFound(res, 'Action not found.');
     return ok(res, action);

@@ -43,7 +43,7 @@ The dashboard shows a connection status indicator:
 ### User Update CSV Format
 
 ```csv
-email,firstName,lastName,department,jobTitle,organizationalUnit
+email,firstName,lastName,department,job_title_name,organizationalUnit
 john.doe@company.com,John,Doe,Engineering,Senior Developer,/Engineering/Backend
 jane.smith@company.com,Jane,Smith,Marketing,Marketing Manager,/Marketing
 ```
@@ -55,13 +55,13 @@ jane.smith@company.com,Jane,Smith,Marketing,Marketing Manager,/Marketing
 - `firstName` - First name
 - `lastName` - Last name
 - `department` - Department name
-- `jobTitle` - Job title
+- `job_title_name` - Job title
 - `organizationalUnit` - OU path (Google Workspace format)
 
 ### User Create CSV Format
 
 ```csv
-email,firstName,lastName,password,department,jobTitle
+email,firstName,lastName,password,department,job_title_name
 newuser1@company.com,New,User1,CHANGE_ME,Engineering,Developer
 newuser2@company.com,New,User2,TempPass456!,Sales,Sales Rep
 ```
@@ -74,7 +74,7 @@ newuser2@company.com,New,User2,TempPass456!,Sales,Sales Rep
 
 **Optional columns:**
 - `department` - Department name
-- `jobTitle` - Job title
+- `job_title_name` - Job title
 - `organizationalUnit` - OU path
 
 ### User Suspend CSV Format

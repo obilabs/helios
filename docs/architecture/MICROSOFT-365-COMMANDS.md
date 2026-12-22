@@ -89,7 +89,7 @@ m365 users update <email> [options]
 - `--displayName` - Update display name
 - `--givenName` - Update first name
 - `--surname` - Update last name
-- `--jobTitle` - Update job title
+- `--job-title` - Update job title
 - `--department` - Update department
 - `--officeLocation` - Update office location
 - `--mobilePhone` - Update mobile phone

@@ -11,8 +11,8 @@ runs in your browser and suits everything else the console can do.
 
 ```
 csv load
-csv preview gw users update ~email --jobTitle=~title
-csv run gw users update ~email --jobTitle=~title
+csv preview gw users update ~email --job-title=~title
+csv run gw users update ~email --job-title=~title
 ```
 
 1. **`csv load`** opens a file chooser. The console prints the row count and

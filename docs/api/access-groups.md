@@ -478,7 +478,7 @@ POST /api/v1/organization/access-groups/:id/evaluate
         "firstName": "John",
         "lastName": "Doe",
         "department": "Engineering",
-        "jobTitle": "Software Engineer"
+        "job_title_name": "Software Engineer"
       }
     ],
     "evaluatedAt": "2025-01-15T12:00:00Z"

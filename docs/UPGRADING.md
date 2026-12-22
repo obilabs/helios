@@ -177,13 +177,18 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     as one that runs now does: `configOverrides` first, then the body, then the
     template's default job title (an empty value falls back to the template).
     A department sent in the body (`departmentId`) now reaches a scheduled
-    onboarding too. A scheduled onboarding stores the title as `job_title_name`;
+    onboarding too. `PUT /api/v1/lifecycle/scheduled-actions/{id}` takes
+    `job_title_name` in `configOverrides` and refuses the old job title and
+    manager names there; both routes also refuse `defaultJobTitle` in
+    `configOverrides` (it is the template's field, not an override). A scheduled onboarding stores the title as `job_title_name`;
     onboardings scheduled on an earlier build need to be scheduled again.
   - Bulk operations: the CSV column `jobTitle` (`title` and `job_title` were
     also read) is now `job_title_name`, in the templates too. A file with one
-    of the old job title columns is refused with 400 `validation_failed`, and a
-    row that still names the old field fails. The Add User screen's CSV reads
-    `job_title_name` (or `title`, `position`).
+    of the old job title columns (in any capitalisation, `Title` and
+    `Job Title` included) is refused with 400 `validation_failed`, and a row
+    that still names the old field fails. The Add User screen's CSV reads
+    `job_title_name` (or `position`) and refuses a file with one of the old
+    columns.
   - Schema: the `person_directory` and `org_chart_members` views' `job_title`
     and the column `get_org_hierarchy()` returns are now `job_title_name`. The
     OpenAPI document's `User` and `UserInput`: `jobTitle` is now
@@ -195,7 +200,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     own decision: the group rule field `job_title`, the automation rule fact
     `jobTitle`, the sync field-ownership key `jobTitle`, the signature value
     `{{job_title}}`, the workflow variable `{{user.jobTitle}}`, the profile
-    privacy field `job_title`, and the `job_title` column of the synced copies
+    privacy field `job_title`, the onboarding template's `defaultJobTitle`, and the `job_title` column of the synced copies
     of Google Workspace and Microsoft 365 users (and the lists that show those
     copies as they are).
 - **The person someone reports to is `reports_to_id` everywhere**, with

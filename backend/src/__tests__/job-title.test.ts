@@ -19,6 +19,9 @@ describe('the job title is job_title_name; the old names are refused', () => {
   it('finds an old CSV column, ignoring spaces around it', () => {
     expect(retiredJobTitleHeader(['email', ' jobTitle ', 'department'])).toBe('jobTitle'); // vocabulary-allow: the old column, refused
     expect(retiredJobTitleHeader(['email', 'title'])).toBe('title');
+    expect(retiredJobTitleHeader(['email', 'Title'])).toBe('Title');
+    expect(retiredJobTitleHeader(['email', 'Job Title'])).toBe('Job Title');
+    expect(retiredJobTitleHeader(['email', 'JobTitle'])).toBe('JobTitle'); // vocabulary-allow: the old column, refused
     expect(retiredJobTitleHeader(['email', 'job_title_name'])).toBeNull();
     expect(retiredJobTitleHeader(undefined)).toBeNull();
   });

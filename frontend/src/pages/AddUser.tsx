@@ -434,6 +434,14 @@ export function AddUser() {
       throw new Error(`CSV must include email, firstName, and lastName columns. Found headers: ${headers.join(', ')}`);
     }
 
+    // The job title column is job_title_name (or position). The names it had
+    // before are refused, as the bulk upload refuses them: a column that is
+    // not read would leave every job title blank.
+    const oldTitle = headers.find(h => ['jobtitle', 'job_title', 'jobtitleid', 'title', 'job title'].includes(h)); // vocabulary-allow: the old columns, refused
+    if (oldTitle) {
+      throw new Error(`The column "${oldTitle}" is no longer read. Name the job title column job_title_name.`);
+    }
+
     const getColumnValue = (row: string[], header: string, alternates: string[] = []): string => {
       const allHeaders = [header, ...alternates];
       for (const h of allHeaders) {
@@ -457,7 +465,7 @@ export function AddUser() {
         lastName: getColumnValue(values, 'lastname', ['last_name', 'family_name']),
         role: getColumnValue(values, 'role') || 'user',
         department: getColumnValue(values, 'department', ['dept']),
-        job_title_name: getColumnValue(values, 'job_title_name', ['title', 'position']),
+        job_title_name: getColumnValue(values, 'job_title_name', ['position']),
         isValid: false,
         errors: []
       };

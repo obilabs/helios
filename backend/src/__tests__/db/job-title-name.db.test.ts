@@ -112,6 +112,7 @@ run('A person\'s job title is job_title_name (real database)', () => {
     const load = async (file: string) => ((await import(`../../routes/${file}.routes.js`)) as { default: Router }).default;
     app = express();
     app.use(express.json());
+    app.use('/api/v1/organization/cost-centers', await load('cost-centers'));
     app.use('/api/v1/organization', await load('org-chart'));
     app.use('/api/v1/organization', await load('organization'));
     app.use('/api/v1/people', await load('people'));
@@ -185,6 +186,36 @@ run('A person\'s job title is job_title_name (real database)', () => {
       const row = (reports.body.data as Row[]).find((r) => r.userId === ids.ben);
       expect(row).toMatchObject({ job_title_name: 'Engineer' });
       expect(row).not.toHaveProperty('title');
+    });
+
+    it('the people search finds a person by job title and answers job_title_name', async () => {
+      const res = await request(app).get('/api/v1/people').query({ search: 'Chief Executive' }).set(as(ids.owner));
+      expect(res.status).toBe(200);
+      const found = (res.body.data as Row[]).find((p) => p.id === ids.owner);
+      expect(found).toMatchObject({ job_title_name: 'Chief Executive Officer' });
+      hasNoOldName(res.body);
+    });
+
+    it('GET /organization/users/stats counts people with no manager by job_title_name', async () => {
+      const res = await request(app).get('/api/v1/organization/users/stats').set(as(ids.owner));
+      expect(res.status).toBe(200);
+    });
+
+    it('GET /organization/cost-centers/{id}/users answers job_title_name', async () => {
+      const centre = (await db.query(
+        `INSERT INTO cost_centers (organization_id, name) VALUES ($1, 'Field') RETURNING id`, [org],
+      )).rows[0].id;
+      await db.query('UPDATE people SET cost_center_id = $1 WHERE id = $2', [centre, ids.ben]);
+      const res = await request(app).get(`/api/v1/organization/cost-centers/${centre}/users`).set(as(ids.owner));
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual([expect.objectContaining({ id: ids.ben, job_title_name: 'Engineer' })]);
+      hasNoOldName(res.body);
+    });
+
+    it('a rule reads the job title as the fact jobTitle', async () => {
+      const { rulesEngineService } = await import('../../services/rules-engine.service.js');
+      const facts = await rulesEngineService.buildUserFacts(org, ids.ben);
+      expect(facts.jobTitle).toBe('Engineer');
     });
 
     it('a signature shows the person\'s job title (the {{job_title}} value reads job_title_name)', async () => {
@@ -347,8 +378,39 @@ run('A person\'s job title is job_title_name (real database)', () => {
         refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, [name]: 'Body Title' }), name);
         refusedOldName(await request(app).post(ON).set(as(ids.owner)).send({ ...body, configOverrides: { [name]: 'Body Title' } }), name);
       }
+      // The template's own field name set a scheduled title once; in configOverrides it is refused too.
+      refusedOldName(
+        await request(app).post(ON).set(as(ids.owner)).send({ ...body, configOverrides: { defaultJobTitle: 'Body Title' } }),
+        'defaultJobTitle',
+      );
       const none = await db.query('SELECT 1 FROM scheduled_user_actions WHERE organization_id = $1 AND target_email = $2', [org, `lea@${domain}`]);
       expect(none.rows).toHaveLength(0);
+    });
+
+    it('a change to a scheduled onboarding takes configOverrides.job_title_name; an old name is refused and nothing changes', async () => {
+      const email = `uma@${domain}`;
+      const made = await request(app).post(ON).set(as(ids.owner)).send({
+        templateId, email, firstName: 'Uma', lastName: 'Test', scheduledFor: LATER,
+      });
+      expect(made.status).toBe(201);
+      const put = `/api/v1/lifecycle/scheduled-actions/${made.body.data.id}`;
+      const stored = async (): Promise<Row> =>
+        (await db.query('SELECT action_config FROM scheduled_user_actions WHERE id = $1', [made.body.data.id])).rows[0].action_config;
+
+      for (const name of [...OLD_NAMES, 'defaultJobTitle']) {
+        refusedOldName(await request(app).put(put).set(as(ids.owner)).send({ configOverrides: { [name]: 'Old Title' } }), name);
+      }
+      const manager = await request(app).put(put).set(as(ids.owner)).send({ configOverrides: { managerId: ids.owner } }); // vocabulary-allow: the old name, refused
+      expect(manager.status).toBe(400);
+      expect(manager.body.error.message).toBe('managerId is no longer accepted; use reports_to_id.'); // vocabulary-allow: the old name, quoted
+      expect((await stored()).job_title_name).toBe('Template Title');
+      hasNoOldName(await stored());
+
+      const set = await request(app).put(put).set(as(ids.owner)).send({ configOverrides: { job_title_name: 'Changed Title' } });
+      expect(set.status).toBe(200);
+      expect((await stored()).job_title_name).toBe('Changed Title');
+      expectOnlyGoogleMissing(await runScheduled(String(made.body.data.id)));
+      expect((await byEmail(email)).job_title_name).toBe('Changed Title');
     });
   });
 });
