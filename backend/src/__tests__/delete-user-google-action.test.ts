@@ -36,6 +36,14 @@ const gws = {
   deleteUser: jest.fn<any>(async () => ({ success: true })),
   createUser: jest.fn<any>(async () => ({ success: false, error: 'not in test' })),
   undeleteUser: jest.fn<any>(async () => ({ success: true })),
+  // Offboarding steps. A plain delete must call none of them.
+  renameUserPrimaryEmail: jest.fn<any>(async () => ({ success: true })),
+  deleteUserAlias: jest.fn<any>(async () => ({ success: true })),
+  createGroup: jest.fn<any>(async () => ({ success: true })),
+  addGroupMember: jest.fn<any>(async () => ({ success: true })),
+  setupEmailForwarding: jest.fn<any>(async () => ({ success: true })),
+  setVacationResponder: jest.fn<any>(async () => ({ success: true })),
+  addGmailDelegate: jest.fn<any>(async () => ({ success: true })),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws, GoogleWorkspaceService: class {} }));
 jest.unstable_mockModule('../services/microsoft-graph.service.js', () => ({ microsoftGraphService: { setAccountEnabled: jest.fn(async () => ({ success: true })) }, chooseUpnDomain: jest.fn(() => 'example.net') }));
@@ -108,6 +116,19 @@ describe('DELETE /users/:id', () => {
     const del = mockQuery.mock.calls.find((c) => String(c[0]).includes('helios_delete_person'));
     expect(del?.[1]).toEqual(['u-1', 'admin-1', null]);
     expect(mockQuery.mock.calls.some((c) => /DELETE FROM (people|accounts)\b/.test(String(c[0])))).toBe(false);
+  });
+
+  // Deleting a person is only that. Keeping the address, forwarding or a
+  // group on the old address are offboarding steps an admin puts in their own
+  // offboarding template.
+  it('does nothing in Google but the delete: no rename, no group, no forwarding', async () => {
+    primeDb(null);
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'delete' });
+    expect(res.status).toBe(200);
+    expect(gws.deleteUser).toHaveBeenCalledTimes(1);
+    for (const step of ['renameUserPrimaryEmail', 'deleteUserAlias', 'createGroup', 'addGroupMember', 'setupEmailForwarding', 'setVacationResponder', 'addGmailDelegate'] as const) {
+      expect(gws[step]).not.toHaveBeenCalled();
+    }
   });
 
   it('cancels the password setup links the person has not used', async () => {

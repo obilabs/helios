@@ -223,6 +223,9 @@ export const MEMBER_ROLES: readonly MemberRole[] = ['OWNER', 'MANAGER', 'MEMBER'
 /** Google's limit on alias addresses per group. */
 export const MAX_GROUP_ALIASES = 30;
 
+/** The longest group name Helios sends to Google. */
+export const MAX_GROUP_NAME_LENGTH = 73;
+
 /**
  * Local parts Google reserves. The KB says these refuse to be created as a
  * group address and recommends adding them as ALIASES of an existing group
@@ -606,6 +609,25 @@ export const BUILTIN_GROUP_SCENARIOS: readonly GroupScenario[] = [
     acceptsExternalMail: true,
   },
 ];
+
+/**
+ * The group an offboarding's "release the address" step leaves on the old
+ * address: a quiet mail catcher. Not a scenario an admin picks; the
+ * offboarding step applies it after creating the group and reports each field
+ * that Google did not take. Values are from the Groups Settings API reference
+ * (developers.google.com/workspace/admin/groups-settings/v1/reference/groups,
+ * checked 2026-12-22).
+ *   - anyone, outside the organization too, can send to it, so mail keeps
+ *     arriving;
+ *   - it is not in the global address list and only its members can find it;
+ *   - nobody can join it on their own.
+ */
+export const RELEASED_ADDRESS_GROUP_SETTINGS: Readonly<GroupSettings> = {
+  whoCanPostMessage: 'ANYONE_CAN_POST',
+  includeInGlobalAddressList: 'false',
+  whoCanDiscoverGroup: 'ALL_MEMBERS_CAN_DISCOVER',
+  whoCanJoin: 'INVITED_CAN_JOIN',
+};
 
 const BY_KEY: ReadonlyMap<string, GroupScenario> = new Map(BUILTIN_GROUP_SCENARIOS.map((s) => [s.key, s]));
 

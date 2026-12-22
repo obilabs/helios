@@ -65,6 +65,8 @@ interface OffboardingTemplate {
   emailReleaseAddress: boolean;
   emailReleasePrefix: string;
   emailReleaseGroupEnabled: boolean;
+  /** The group's display name: a pattern with {{full_name}}, {{first_name}}, {{last_name}}. Empty means the default. */
+  emailReleaseGroupName: string;
 
   // Calendar handling
   calendarDeclineFutureMeetings: boolean;
@@ -119,6 +121,9 @@ interface OffboardingTemplateEditorProps {
   onCancel?: () => void;
 }
 
+/** The group name an offboarding template starts with (the backend uses the same default). */
+const DEFAULT_RELEASE_GROUP_NAME = '{{full_name}} (offboarded)';
+
 const defaultTemplate: OffboardingTemplate = {
   name: '',
   description: '',
@@ -141,6 +146,7 @@ const defaultTemplate: OffboardingTemplate = {
   emailReleaseAddress: false,
   emailReleasePrefix: 'deprovisioned',
   emailReleaseGroupEnabled: true,
+  emailReleaseGroupName: DEFAULT_RELEASE_GROUP_NAME,
 
   // Calendar handling
   calendarDeclineFutureMeetings: true,
@@ -579,7 +585,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                   />
                   <span>Release the address: rename the account to <code>{template.emailReleasePrefix || 'deprovisioned'}.name@domain</code> and free the old address</span>
                 </label>
-                <p className="form-hint">Gmail forwarding stops when the account is deleted. With the address released, a group on the old address keeps delivering to the forwarding target after deletion.</p>
+                <p className="form-hint">Optional. Gmail forwarding stops when the account is deleted. With the address released, a group on the old address keeps delivering to the forwarding target after deletion. Deleting a user on its own never does this.</p>
                 {template.emailReleaseAddress && (
                   <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
                     <label>
@@ -600,6 +606,22 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                       />
                       <span>Create a group on the old address that delivers to the forwarding target</span>
                     </label>
+                    {template.emailReleaseGroupEnabled && (
+                      <label>
+                        <span>Group name</span>
+                        <input
+                          type="text"
+                          value={template.emailReleaseGroupName}
+                          onChange={(e) => setTemplate((prev) => ({ ...prev, emailReleaseGroupName: e.target.value }))}
+                          placeholder={DEFAULT_RELEASE_GROUP_NAME}
+                          maxLength={100}
+                        />
+                        <span className="form-hint">
+                          Available variables: {'{{full_name}}'}, {'{{first_name}}'}, {'{{last_name}}'}. Leave empty for {DEFAULT_RELEASE_GROUP_NAME}.
+                          Helios sets the group so anyone, outside the organization too, can send to it; it is left out of the global address list, only its members can find it, and nobody can join on their own. A setting Google does not take is listed in the offboarding's result.
+                        </span>
+                      </label>
+                    )}
                   </div>
                 )}
               </div>

@@ -3382,7 +3382,8 @@ CREATE TABLE public.offboarding_templates (
     email_delegate_enabled boolean DEFAULT true NOT NULL,
     email_release_address boolean DEFAULT false NOT NULL,
     email_release_prefix character varying(40) DEFAULT 'deprovisioned'::character varying NOT NULL,
-    email_release_group_enabled boolean DEFAULT true NOT NULL
+    email_release_group_enabled boolean DEFAULT true NOT NULL,
+    email_release_group_name character varying(100) DEFAULT '{{full_name}} (offboarded)'::character varying NOT NULL
 );
 
 --
@@ -3402,6 +3403,12 @@ COMMENT ON COLUMN public.offboarding_templates.email_release_address IS 'Rename 
 --
 
 COMMENT ON COLUMN public.offboarding_templates.email_release_group_enabled IS 'Create a group on the freed address delivering to the forwarding target';
+
+--
+-- Name: COLUMN offboarding_templates.email_release_group_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.offboarding_templates.email_release_group_name IS 'Display name of the group on the freed address: a pattern with {{full_name}}, {{first_name}}, {{last_name}}';
 
 --
 -- Name: onboarding_requests; Type: TABLE; Schema: public; Owner: -

@@ -1,7 +1,9 @@
 /**
  * Offboarding "release the address": rename the account, drop the alias Google
  * keeps on the old address, create a group on the old address delivering to
- * the forwarding target, move the Helios row. Offline; Google mocked.
+ * the forwarding target, apply its settings, move the Helios row. Offline;
+ * Google mocked (the Groups Settings calls go through the real gateway to a
+ * mocked googleapis client).
  */
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 
@@ -28,7 +30,14 @@ const gws = {
   groupExists: jest.fn<any>(async () => false),
 };
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws }));
-jest.unstable_mockModule('googleapis', () => ({ google: {} }));
+/** The Groups Settings API client the real gateway builds. */
+const settingsApi = {
+  patch: jest.fn<any>(),
+  get: jest.fn<any>(),
+};
+jest.unstable_mockModule('googleapis', () => ({
+  google: { groupssettings: () => ({ groups: settingsApi }), admin: () => ({}) },
+}));
 jest.unstable_mockModule('google-auth-library', () => ({ JWT: class {} }));
 
 const { userOffboardingService } = await import('../services/user-offboarding.service.js');
@@ -45,6 +54,14 @@ const read = {
   /** Shows the rename; the old address is no longer on the account. */
   aliasGone: { success: true, user: { primaryEmail: NEW, aliases: [] as string[] } },
 };
+/** What the group on the old address is set to. */
+const QUIET = {
+  whoCanPostMessage: 'ANYONE_CAN_POST',
+  includeInGlobalAddressList: 'false',
+  whoCanDiscoverGroup: 'ALL_MEMBERS_CAN_DISCOVER',
+  whoCanJoin: 'INVITED_CAN_JOIN',
+};
+const allApplied = Object.entries(QUIET).map(([field, value]) => ({ field, value, status: 'applied' }));
 const localUser = { id: 'u-1', email: 'todd@example.net', google_workspace_id: 'g-1' };
 const baseConfig: any = {
   userId: 'u-1',
@@ -62,6 +79,8 @@ beforeEach(() => {
     // The person store: the person being changed, and the platform account row.
     if (String(text).startsWith('SELECT * FROM people WHERE id = $1')) return { rows: [{ id: 'u-1', organization_id: ORG, email: OLD }], rowCount: 1 };
     if (String(text).includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };
+    // The Groups Settings gateway's credentials (an object is used as it is).
+    if (String(text).includes('FROM gw_credentials')) return { rows: [{ service_account_key: { client_email: 'sa@example.iam', private_key: 'k' }, admin_email: 'admin@example.net' }], rowCount: 1 };
     return { rows: [], rowCount: 1 };
   });
   gws.renameUserPrimaryEmail.mockResolvedValue({ success: true });
@@ -71,6 +90,10 @@ beforeEach(() => {
   gws.getUserRaw.mockResolvedValue(read.aliasGone);
   gws.createGroup.mockResolvedValue({ success: true });
   gws.addGroupMember.mockResolvedValue({ success: true });
+  settingsApi.patch.mockReset();
+  settingsApi.patch.mockResolvedValue({ data: {} });
+  settingsApi.get.mockReset();
+  settingsApi.get.mockResolvedValue({ data: { ...QUIET } });
   jest.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: any) => { fn(); return 0 as any; }) as any);
 });
 
@@ -78,10 +101,14 @@ describe('releaseAddress', () => {
   it('renames, drops the alias, creates the group with the forwarding target, moves the Helios row', async () => {
     const svc = userOffboardingService;
     const r = await svc.releaseAddress(ORG, baseConfig, localUser);
-    expect(r).toEqual({ success: true, oldEmail: 'todd@example.net', newEmail: 'deprovisioned.todd@example.net', groupEmail: 'todd@example.net', groupMember: 'mike@example.com', addressFree: true });
+    expect(r).toEqual({
+      success: true, oldEmail: 'todd@example.net', newEmail: 'deprovisioned.todd@example.net', groupEmail: 'todd@example.net', groupMember: 'mike@example.com',
+      groupName: 'todd (offboarded)', groupSettings: allApplied, groupMemberAdded: true, addressFree: true,
+    });
     expect(gws.renameUserPrimaryEmail).toHaveBeenCalledWith(ORG, 'g-1', 'deprovisioned.todd@example.net');
     expect(gws.deleteUserAlias).toHaveBeenCalledWith(ORG, 'g-1', 'todd@example.net');
-    expect(gws.createGroup).toHaveBeenCalledWith(ORG, 'todd@example.net', 'Former: todd', expect.stringContaining('todd@example.net'));
+    // No name on record: the old address's local part stands in for it.
+    expect(gws.createGroup).toHaveBeenCalledWith(ORG, 'todd@example.net', 'todd (offboarded)', expect.stringContaining('todd@example.net'));
     expect(gws.addGroupMember).toHaveBeenCalledWith(ORG, 'todd@example.net', 'mike@example.com');
     const rowMove = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET email = $2'));
     expect(rowMove?.[1]).toEqual(['u-1', 'deprovisioned.todd@example.net']);
@@ -242,5 +269,141 @@ describe('releaseAddress: the alias delete and the wait for the address', () => 
     gws.getUserRaw.mockResolvedValue(read.aliasListed);
     const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
     expect(r).toMatchObject({ success: true, addressFree: true, groupEmail: OLD });
+  });
+});
+
+describe('releaseAddress: the group\'s name', () => {
+  const withName = () => mockQuery.mockImplementation(async (text: string) => {
+    if (String(text).includes('FROM person_directory')) return { rows: [{ first_name: 'Todd', last_name: 'Example' }], rowCount: 1 };
+    if (String(text).includes('FROM gw_credentials')) return { rows: [{ service_account_key: { client_email: 'sa', private_key: 'k' }, admin_email: 'admin@example.net' }], rowCount: 1 };
+    if (String(text).startsWith('SELECT * FROM people WHERE id = $1')) return { rows: [{ id: 'u-1', organization_id: ORG, email: OLD }], rowCount: 1 };
+    if (String(text).includes('INSERT INTO platform_accounts')) return { rows: [{ id: 'pa-1' }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  });
+
+  it('defaults to "<name> (offboarded)" with the person\'s name', async () => {
+    withName();
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r.groupName).toBe('Todd Example (offboarded)');
+    expect(gws.createGroup).toHaveBeenCalledWith(ORG, OLD, 'Todd Example (offboarded)', expect.any(String));
+  });
+
+  it('uses the template\'s pattern', async () => {
+    withName();
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, emailReleaseGroupName: 'Mail for {{first_name}} {{last_name}}' }, localUser);
+    expect(r.groupName).toBe('Mail for Todd Example');
+  });
+});
+
+describe('releaseAddress: the group\'s settings', () => {
+  it('applies the quiet mail-catcher settings through Groups Settings and reads them back', async () => {
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(settingsApi.patch).toHaveBeenCalledWith({ groupUniqueId: OLD, requestBody: QUIET });
+    expect(settingsApi.get).toHaveBeenCalledWith(expect.objectContaining({ groupUniqueId: OLD }));
+    expect(r.groupSettings).toEqual(allApplied);
+  });
+
+  it('a refused settings call does not fail the step; each setting says why', async () => {
+    settingsApi.patch.mockRejectedValue({ response: { status: 403, data: { error: { message: 'Not Authorized to access this resource/api' } } } });
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r.success).toBe(true);
+    expect(r.groupMemberAdded).toBe(true);
+    expect(r.groupSettings).toHaveLength(4);
+    for (const o of r.groupSettings!) {
+      expect(o.status).toBe('not_applied');
+      expect(o.reason).toContain('Not Authorized to access this resource/api');
+    }
+  });
+
+  it('a setting Google holds differently is reported as not applied, the rest as applied', async () => {
+    settingsApi.get.mockResolvedValue({ data: { ...QUIET, includeInGlobalAddressList: 'true' } });
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r.success).toBe(true);
+    const gal = r.groupSettings!.find((o) => o.field === 'includeInGlobalAddressList');
+    expect(gal).toMatchObject({ status: 'not_applied', reason: 'Google holds true after the change.' });
+    expect(r.groupSettings!.filter((o) => o.status === 'applied')).toHaveLength(3);
+  });
+
+  it('settings Google accepted but that could not be read back are unconfirmed, not applied', async () => {
+    settingsApi.get.mockRejectedValue({ response: { status: 400, data: { error: { message: 'Bad Request' } } } });
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(r.groupSettings!.every((o) => o.status === 'unconfirmed')).toBe(true);
+  });
+
+  it('a group created a moment ago that answers 404 is retried, then configured', async () => {
+    settingsApi.patch
+      .mockRejectedValueOnce({ response: { status: 404, data: { error: { message: 'Resource Not Found: groupUniqueId' } } } })
+      .mockResolvedValue({ data: {} });
+    const r = await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(settingsApi.patch).toHaveBeenCalledTimes(2);
+    expect(r.groupSettings).toEqual(allApplied);
+  });
+
+  it('nothing is sent to Groups Settings when the group option is off', async () => {
+    const r = await userOffboardingService.releaseAddress(ORG, { ...baseConfig, emailReleaseGroupEnabled: false }, localUser);
+    expect(settingsApi.patch).not.toHaveBeenCalled();
+    expect(r.groupSettings).toBeUndefined();
+  });
+
+  it('a group that could not be created gets no settings call', async () => {
+    gws.createGroup.mockResolvedValue({ success: false, error: 'Backend Error' });
+    await userOffboardingService.releaseAddress(ORG, baseConfig, localUser);
+    expect(settingsApi.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('executeOffboarding: what the admin sees about the group\'s settings', () => {
+  it('lists each setting that did not apply; the step still counts as completed', () => {
+    const svcClass = (userOffboardingService as any).constructor;
+    const problems: string[] = svcClass.groupSettingsProblems(OLD, [
+      { field: 'whoCanPostMessage', value: 'ANYONE_CAN_POST', status: 'applied' },
+      { field: 'includeInGlobalAddressList', value: 'false', status: 'not_applied', reason: 'Google holds true after the change.' },
+      { field: 'whoCanJoin', value: 'INVITED_CAN_JOIN', status: 'unconfirmed', reason: 'Could not read the group settings back: Bad Request' },
+    ]);
+    expect(problems).toEqual([
+      `Group ${OLD}: includeInGlobalAddressList = false was not applied. Google holds true after the change.`,
+      `Group ${OLD}: whoCanJoin = INVITED_CAN_JOIN was sent but could not be confirmed. Could not read the group settings back: Bad Request`,
+    ]);
+    expect(svcClass.groupSettingsProblems(OLD, allApplied)).toEqual([]);
+    expect(svcClass.groupSettingsProblems(null, undefined)).toEqual([]);
+  });
+});
+
+describe('executeOffboarding: a group setting that did not apply', () => {
+  const runConfig: any = {
+    userId: 'u-1',
+    userEmail: OLD,
+    driveAction: 'keep',
+    emailAction: 'keep',
+    accountAction: 'keep_active',
+    licenseAction: 'keep',
+    emailReleaseAddress: true,
+    emailReleasePrefix: 'deprovisioned',
+    emailReleaseGroupEnabled: true,
+    emailForwardAddress: 'mike@example.com',
+  };
+
+  it('is listed for the admin, and the run and the step still succeed', async () => {
+    const policy = await import('../services/org-policy.service.js');
+    (policy.orgPolicyService.resolveLocalUser as any).mockResolvedValue(localUser);
+    settingsApi.get.mockResolvedValue({ data: { ...QUIET, whoCanJoin: 'ALL_IN_DOMAIN_CAN_JOIN' } });
+    const result = await userOffboardingService.executeOffboarding(ORG, { ...runConfig });
+    expect(result.stepsCompleted).toContain('release_address');
+    expect(result.stepsFailed).not.toContain('release_address');
+    expect(result.success).toBe(true);
+    expect(result.errors).toEqual([`Group ${OLD}: whoCanJoin = INVITED_CAN_JOIN was not applied. Google holds ALL_IN_DOMAIN_CAN_JOIN after the change.`]);
+    const logs = await import('../services/lifecycle-log.service.js');
+    const logged = (logs.lifecycleLogService.logSuccess as any).mock.calls.find((c: any[]) => c[2] === 'release_address');
+    expect(logged[3].details.groupSettings).toEqual(expect.arrayContaining([
+      { field: 'whoCanJoin', value: 'INVITED_CAN_JOIN', status: 'not_applied', reason: 'Google holds ALL_IN_DOMAIN_CAN_JOIN after the change.' },
+    ]));
+  });
+
+  it('adds nothing to the run\'s errors when every setting applied', async () => {
+    const policy = await import('../services/org-policy.service.js');
+    (policy.orgPolicyService.resolveLocalUser as any).mockResolvedValue(localUser);
+    const result = await userOffboardingService.executeOffboarding(ORG, { ...runConfig });
+    expect(result.stepsCompleted).toContain('release_address');
+    expect(result.errors).toEqual([]);
   });
 });

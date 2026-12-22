@@ -1,0 +1,97 @@
+/**
+ * The offboarding template's group name for a released address, through the
+ * real router and a real database (CI "Seed Schema Contract" job). Skipped
+ * unless HELIOS_DB_TESTS=1 and DB_* name that database.
+ *
+ * Proves the column exists, that an empty value stores the default, that a
+ * pattern round-trips through create, read and update, and that a value too
+ * long for the column is refused with a 400 error reply.
+ */
+import { jest, describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { randomUUID } from 'node:crypto';
+import express, { Express } from 'express';
+import request from 'supertest';
+
+const run = process.env['HELIOS_DB_TESTS'] === '1' ? describe : describe.skip;
+jest.setTimeout(60_000);
+
+const org = randomUUID();
+const person = randomUUID();
+const tag = org.slice(0, 8);
+
+jest.unstable_mockModule('../../middleware/auth.js', () => ({
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: person, organizationId: org, role: 'user', permissions: ['admin:full'] };
+    next();
+  },
+}));
+
+const { db } = await import('../../database/connection.js');
+const { default: lifecycleRoutes } = await import('../../routes/lifecycle.routes.js');
+
+function app(): Express {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/v1/lifecycle', lifecycleRoutes);
+  return a;
+}
+const T = '/api/v1/lifecycle/offboarding-templates';
+
+run('Offboarding template: group name for a released address (real database)', () => {
+  beforeAll(async () => {
+    await db.query('INSERT INTO organizations (id, name) VALUES ($1, $2)', [org, `Release group ${tag}`]);
+    await db.query(
+      `INSERT INTO people (id, organization_id, person_type, first_name, last_name, email)
+       VALUES ($1, $2, 'staff', 'Pat', 'Test', $3)`,
+      [person, org, `pat-${tag}@release.example`],
+    );
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM offboarding_templates WHERE organization_id = $1', [org]);
+    await db.close();
+  });
+
+  it('stores the default when the field is missing or empty', async () => {
+    const missing = await request(app()).post(T).send({ name: `Missing ${tag}` });
+    expect(missing.status).toBe(201);
+    expect(missing.body.data.emailReleaseGroupName).toBe('{{full_name}} (offboarded)');
+
+    const empty = await request(app()).post(T).send({ name: `Empty ${tag}`, emailReleaseGroupName: '   ' });
+    expect(empty.status).toBe(201);
+    const row = await db.query('SELECT email_release_group_name FROM offboarding_templates WHERE id = $1', [empty.body.data.id]);
+    expect(row.rows[0].email_release_group_name).toBe('{{full_name}} (offboarded)');
+  });
+
+  it('a pattern round-trips through create, read and update; empty on update means the default', async () => {
+    const made = await request(app()).post(T).send({ name: `Custom ${tag}`, emailReleaseGroupName: ' Mail for {{first_name}} ' });
+    expect(made.status).toBe(201);
+    const id = made.body.data.id;
+    expect(made.body.data.emailReleaseGroupName).toBe('Mail for {{first_name}}');
+
+    const read = await request(app()).get(`${T}/${id}`);
+    expect(read.body.data.emailReleaseGroupName).toBe('Mail for {{first_name}}');
+
+    const changed = await request(app()).put(`${T}/${id}`).send({ emailReleaseGroupName: '{{last_name}} archive' });
+    expect(changed.status).toBe(200);
+    expect(changed.body.data.emailReleaseGroupName).toBe('{{last_name}} archive');
+
+    const cleared = await request(app()).put(`${T}/${id}`).send({ emailReleaseGroupName: '' });
+    expect(cleared.body.data.emailReleaseGroupName).toBe('{{full_name}} (offboarded)');
+  });
+
+  it('refuses a name longer than the column, and writes nothing', async () => {
+    const tooLong = 'x'.repeat(101);
+    const created = await request(app()).post(T).send({ name: `Too long ${tag}`, emailReleaseGroupName: tooLong });
+    expect(created.status).toBe(400);
+    expect(created.body.error).toMatchObject({ code: 'invalid_release_group_name' });
+    const rows = await db.query('SELECT 1 FROM offboarding_templates WHERE organization_id = $1 AND name = $2', [org, `Too long ${tag}`]);
+    expect(rows.rows).toHaveLength(0);
+
+    const made = await request(app()).post(T).send({ name: `Keep ${tag}`, emailReleaseGroupName: 'Kept' });
+    const updated = await request(app()).put(`${T}/${made.body.data.id}`).send({ emailReleaseGroupName: tooLong });
+    expect(updated.status).toBe(400);
+    const row = await db.query('SELECT email_release_group_name FROM offboarding_templates WHERE id = $1', [made.body.data.id]);
+    expect(row.rows[0].email_release_group_name).toBe('Kept');
+  });
+});

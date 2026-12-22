@@ -19,6 +19,10 @@ import { activityTracker } from './activity-tracker.service.js';
 import { assertNotProtectedAdmin } from './admin-protection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { fillTemplateVariables } from '../lib/template-variables.js';
+import { DEFAULT_RELEASE_GROUP_NAME, releaseGroupName, releaseGroupNameForStorage } from '../lib/released-address-group-name.js';
+import { RELEASED_ADDRESS_GROUP_SETTINGS } from '../config/group-scenarios.js';
+import { gatewayForOrganization } from './group-scenarios/google-groups.gateway.js';
+import { applyGroupSettings, type SettingOutcome } from './group-scenarios/group-scenario.service.js';
 import { microsoftGraphService } from './microsoft-graph.service.js';
 import { DATA_TRANSFER_APPLICATION_IDS } from '../config/google-application-ids.js';
 import { googleScopesForPaths } from '../config/google-scopes.js';
@@ -172,8 +176,9 @@ class UserOffboardingService {
         created_by,
         email_release_address,
         email_release_prefix,
-        email_release_group_enabled
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44)
+        email_release_group_enabled,
+        email_release_group_name
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45)
       RETURNING *
     `;
 
@@ -222,6 +227,7 @@ class UserOffboardingService {
       dto.emailReleaseAddress ?? false,
       trimTrailing((dto.emailReleasePrefix || 'deprovisioned').trim(), '.'),
       dto.emailReleaseGroupEnabled ?? true,
+      releaseGroupNameForStorage(dto.emailReleaseGroupName),
     ];
 
     const result = await db.query(query, values);
@@ -266,6 +272,7 @@ class UserOffboardingService {
       emailReleaseAddress: 'email_release_address',
       emailReleasePrefix: 'email_release_prefix',
       emailReleaseGroupEnabled: 'email_release_group_enabled',
+      emailReleaseGroupName: 'email_release_group_name',
       calendarDeclineFutureMeetings: 'calendar_decline_future_meetings',
       calendarTransferMeetingOwnership: 'calendar_transfer_meeting_ownership',
       calendarTransferToManager: 'calendar_transfer_to_manager',
@@ -292,6 +299,11 @@ class UserOffboardingService {
       isActive: 'is_active',
       isDefault: 'is_default',
     };
+
+    // An empty group name means the default; refuse one too long to store.
+    if (dto.emailReleaseGroupName !== undefined) {
+      dto = { ...dto, emailReleaseGroupName: releaseGroupNameForStorage(dto.emailReleaseGroupName) };
+    }
 
     for (const [dtoKey, dbColumn] of Object.entries(fieldMappings)) {
       if (dto[dtoKey as keyof UpdateOffboardingTemplateDTO] !== undefined) {
@@ -992,6 +1004,10 @@ class UserOffboardingService {
           // Whatever happened after the rename, the account now has the new
           // address; every later step must use it.
           if (rel.newEmail) config.userEmail = rel.newEmail;
+          // A group setting Google did not take does not fail the step (mail
+          // still arrives), but the admin is told which and why.
+          const settingProblems = UserOffboardingService.groupSettingsProblems(rel.groupEmail, rel.groupSettings);
+          result.errors.push(...settingProblems);
           if (rel.success) {
             await lifecycleLogService.logSuccess(organizationId, 'offboard', 'release_address', {
               ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
@@ -1000,7 +1016,7 @@ class UserOffboardingService {
           } else {
             result.errors.push(`Release address failed: ${rel.error}`);
             await lifecycleLogService.logFailure(organizationId, 'offboard', 'release_address', rel.error || 'unknown', {
-              ...logOptions, stepOrder, durationMs: Date.now() - relStart,
+              ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
             });
             result.stepsFailed.push('release_address');
           }
@@ -1417,6 +1433,7 @@ class UserOffboardingService {
       emailReleaseAddress: template.emailReleaseAddress,
       emailReleasePrefix: template.emailReleasePrefix,
       emailReleaseGroupEnabled: template.emailReleaseGroupEnabled,
+      emailReleaseGroupName: template.emailReleaseGroupName,
 
       // Calendar
       calendarDeclineFutureMeetings: template.calendarDeclineFutureMeetings,
@@ -1960,9 +1977,12 @@ class UserOffboardingService {
    *   1. rename the Google account to <prefix>.<local>@domain (Google keeps the
    *      old address as an alias),
    *   2. delete that alias so the old address is free,
-   *   3. create a group on the old address with the forwarding target as its
-   *      member (when enabled), so mail keeps arriving after the account is
-   *      deleted,
+   *   3. create a group on the old address (when enabled), named from the
+   *      template's pattern, apply RELEASED_ADDRESS_GROUP_SETTINGS (anyone can
+   *      send, hidden from the address list, invited only) and add the
+   *      forwarding target, so mail keeps arriving after the account is
+   *      deleted. A setting Google does not take is reported in
+   *      `groupSettings` and does not fail the step,
    *   4. move the Helios row and the sync cache to the new address.
    * Idempotent enough to re-run: an account already renamed is left alone; an
    * existing group is reused.
@@ -1973,6 +1993,12 @@ class UserOffboardingService {
     localUser: { id: string; email: string; google_workspace_id: string | null } | null
   ): Promise<{
     success: boolean; oldEmail?: string; newEmail?: string; groupEmail?: string | null; groupMember?: string | null;
+    /** The group's display name, as sent to Google. */
+    groupName?: string;
+    /** Each group setting and whether Google holds it. */
+    groupSettings?: SettingOutcome[];
+    /** True once the forwarding target is a member; false if it could not be added; null when there was none to add. */
+    groupMemberAdded?: boolean | null;
     /** After the alias delete: true once Google no longer lists the old address on the account (or the group took it); false if it was still listed when the wait ended. */
     addressFree?: boolean;
     error?: string;
@@ -2076,14 +2102,18 @@ class UserOffboardingService {
 
     let groupEmail: string | null = null;
     let groupMember: string | null = null;
+    let groupName: string | undefined;
+    let groupSettings: SettingOutcome[] | undefined;
+    let groupMemberAdded: boolean | null | undefined;
     if (config.emailReleaseGroupEnabled !== false) {
       groupMember = await this.resolveForwardTarget(config);
       groupEmail = oldEmail;
+      groupName = releaseGroupName(config.emailReleaseGroupName, await this.autoReplyVariables(organizationId, config), local);
       let created = false;
       let lastError = '';
       for (let attempt = 0; attempt < 12 && !created; attempt++) {
         if (attempt) await new Promise((r) => setTimeout(r, 5000));
-        const g = await googleWorkspaceService.createGroup(organizationId, oldEmail, `Former: ${local}`, `Mail for the former account ${oldEmail} (offboarded)`);
+        const g = await googleWorkspaceService.createGroup(organizationId, oldEmail, groupName, `Keeps mail to ${oldEmail} arriving after the account was offboarded.`);
         lastError = String(g?.error || g?.message || '');
         // "Entity already exists" right after a rename means the old address
         // is still held by the account, not that the group exists (seen live
@@ -2092,9 +2122,11 @@ class UserOffboardingService {
         created = !!g?.success
           || (/already exists|entity already/i.test(lastError) && (await googleWorkspaceService.groupExists(organizationId, oldEmail)) === true);
       }
-      if (!created) return { success: false, oldEmail, newEmail, addressFree, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Create the group by hand or add the address as an alias.` };
+      if (!created) return { success: false, oldEmail, newEmail, groupName, addressFree, error: `The account was renamed to ${newEmail}, but no group could be created on the old address (${lastError}), so mail to ${oldEmail} is not delivered. Create the group by hand or add the address as an alias.` };
       // The group holds the address now, so the account no longer does.
       addressFree = true;
+      groupSettings = await this.applyReleasedGroupSettings(organizationId, oldEmail);
+      groupMemberAdded = null;
       if (groupMember) {
         // A group created seconds ago answers "Resource Not Found: groupKey"
         // to member writes until Google's reads catch up (observed live).
@@ -2108,13 +2140,52 @@ class UserOffboardingService {
           if (!added && !/not found/i.test(lastError)) break;
         }
         if (!added) {
-          return { success: false, oldEmail, newEmail, groupEmail, addressFree, error: `The group on ${oldEmail} was created but ${groupMember} could not be added: ${lastError}` };
+          return { success: false, oldEmail, newEmail, groupEmail, groupName, groupSettings, groupMemberAdded: false, addressFree, error: `The group on ${oldEmail} was created but ${groupMember} could not be added: ${lastError}` };
         }
+        groupMemberAdded = true;
       }
     }
 
-    logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, groupEmail, groupMember, addressFree });
-    return { success: true, oldEmail, newEmail, groupEmail, groupMember, addressFree };
+    logger.info('Address released during offboarding', { organizationId, oldEmail, newEmail, groupEmail, groupName, groupMember, groupMemberAdded, groupSettings, addressFree });
+    const group = groupEmail ? { groupName, groupSettings, groupMemberAdded } : {};
+    return { success: true, oldEmail, newEmail, groupEmail, groupMember, ...group, addressFree };
+  }
+
+  /**
+   * Apply RELEASED_ADDRESS_GROUP_SETTINGS to the group on a released address
+   * through the Groups Settings gateway. Never throws: when Google is not
+   * connected or the call fails, every setting is reported as not applied with
+   * the reason.
+   */
+  private async applyReleasedGroupSettings(organizationId: string, groupEmail: string): Promise<SettingOutcome[]> {
+    const notApplied = (reason: string): SettingOutcome[] =>
+      Object.entries(RELEASED_ADDRESS_GROUP_SETTINGS).map(([field, value]) => ({ field, value: String(value), status: 'not_applied', reason }));
+    let outcomes: SettingOutcome[];
+    try {
+      const gateway = await gatewayForOrganization(organizationId);
+      outcomes = gateway
+        ? await applyGroupSettings(gateway, groupEmail, RELEASED_ADDRESS_GROUP_SETTINGS)
+        : notApplied('Google Workspace is not connected.');
+    } catch (error: any) {
+      outcomes = notApplied(`Could not apply the group settings: ${error?.message || error}`);
+    }
+    const missed = outcomes.filter((o) => o.status !== 'applied');
+    if (missed.length) logger.warn('Group on a released address: settings not all applied', { organizationId, groupEmail, missed });
+    return outcomes;
+  }
+
+  /**
+   * Sentences for the admin about the group on a released address: each
+   * setting Google did not take or that could not be read back. Empty when all
+   * were applied.
+   */
+  static groupSettingsProblems(groupEmail: string | null | undefined, outcomes: SettingOutcome[] | undefined): string[] {
+    if (!groupEmail || !outcomes) return [];
+    return outcomes
+      .filter((o) => o.status !== 'applied')
+      .map((o) => o.status === 'unconfirmed'
+        ? `Group ${groupEmail}: ${o.field} = ${o.value} was sent but could not be confirmed. ${o.reason ?? ''}`.trim()
+        : `Group ${groupEmail}: ${o.field} = ${o.value} was not applied. ${o.reason ?? ''}`.trim());
   }
 
   private async resolveForwardTarget(config: OffboardingConfig): Promise<string | null> {
@@ -2157,7 +2228,7 @@ class UserOffboardingService {
    * (their mailbox owns the setting). Throws on failure so the orchestrator
    * records the step as failed.
    */
-  /** Values for the auto-reply template: the leaver, the company and the manager. */
+  /** Values for the auto-reply template and the released address's group name: the leaver, the company and the manager. */
   private async autoReplyVariables(organizationId: string, config: OffboardingConfig): Promise<Record<string, string>> {
     const vars: Record<string, string> = { manager_email: config.managerEmail || '' };
     try {
@@ -2547,6 +2618,7 @@ class UserOffboardingService {
       emailReleaseAddress: row.email_release_address ?? false,
       emailReleasePrefix: row.email_release_prefix || 'deprovisioned',
       emailReleaseGroupEnabled: row.email_release_group_enabled ?? true,
+      emailReleaseGroupName: row.email_release_group_name || DEFAULT_RELEASE_GROUP_NAME,
 
       // Calendar
       calendarDeclineFutureMeetings: row.calendar_decline_future_meetings,
