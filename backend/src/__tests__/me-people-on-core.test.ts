@@ -104,7 +104,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('INSERT INTO user_expertise_topics')) return { rows: [{ id: 'e1', topic: 'postgres', skill_level: null }], rowCount: 1 };
   if (sql.startsWith('DELETE')) return { rows: [{ id: 'x1' }], rowCount: 1 };
   if (sql.includes('FROM user_field_visibility')) return { rows: [{ field_name: 'bio', visibility: 'team' }] };
-  if (sql.includes('reports_to_id AS reporting_manager_id FROM person_directory WHERE id = $1')) return { rows: [{ reporting_manager_id: MANAGER_ID }] };
+  if (sql.includes('SELECT reports_to_id FROM person_directory WHERE id = $1')) return { rows: [{ reports_to_id: MANAGER_ID }] };
   if (sql.includes('SELECT user_preferences')) return { rows: [{ user_preferences: { viewPreference: 'user' } }] };
   if (sql.includes('FROM groups g')) return { rows: [GROUP_ROW] };
   if (/department, photo_url\s*\n\s*FROM person_directory/.test(sql)) {
@@ -113,7 +113,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('COUNT(*) as count FROM org_chart_members')) return { rows: [{ count: '0' }] };
   if (sql.includes('id = ANY($2::uuid[])')) return { rows: [{ id: PERSON_ID }, { id: MANAGER_ID }] };
   if (sql.includes('FROM person_directory') && sql.includes('organization_id = $2')) {
-    return { rows: [{ id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', reporting_manager_id: MANAGER_ID }] };
+    return { rows: [{ id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', reports_to_id: MANAGER_ID }] };
   }
   if (sql.includes('get_direct_reports_count')) return { rows: [REPORT_ROW] };
   return { rows: [] };
@@ -183,7 +183,7 @@ const ROUTES: Array<[string, string, string, object?, boolean?]> = [
   ['get', `${PE}/${PERSON_ID}`, 'employee'],
   ['get', `${PE}/${PERSON_ID}/media/voice_intro`, 'employee'],
   ['get', `${O}/org-chart`, 'signed-in'],
-  ['put', `${O}/users/${PERSON_ID}/manager`, 'people:write', { managerId: MANAGER_ID }],
+  ['put', `${O}/users/${PERSON_ID}/manager`, 'people:write', { reports_to_id: MANAGER_ID }],
   ['get', `${O}/users/${PERSON_ID}/direct-reports`, 'signed-in'],
 ];
 
@@ -278,12 +278,12 @@ const OUTCOMES: Case[] = [
   { name: 'org chart, a tree', status: 200, call: () => { treeAnswers(); return send('get', `${O}/org-chart`, 'member'); } },
   { name: 'org chart, no organization', status: 400, code: 'no_organization', call: () => send('get', `${O}/org-chart`, 'noorg') },
   { name: 'org chart fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('get', `${O}/org-chart`, 'member'); } },
-  { name: 'set manager, no organization', status: 400, code: 'no_organization', call: () => send('put', `${O}/users/${PERSON_ID}/manager`, 'noorg', { managerId: MANAGER_ID }) },
-  { name: 'set manager, unknown person', status: 400, code: 'invalid_person', call: () => { query.mockResolvedValueOnce({ rows: [{ id: PERSON_ID }] }); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { managerId: MANAGER_ID }); } },
-  { name: 'set manager, a loop', status: 400, code: 'reports_to_loop', call: () => { updatePerson.mockImplementation(loop); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { managerId: MANAGER_ID }); } },
-  { name: 'set manager, own manager', status: 400, code: 'own_manager', call: () => { updatePerson.mockImplementation(loop); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { managerId: PERSON_ID }); } },
-  { name: 'set manager, person gone', status: 404, code: 'not_found', call: () => { query.mockResolvedValueOnce({ rows: [{ id: PERSON_ID }] }); updatePerson.mockResolvedValue(false); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { managerId: null }); } },
-  { name: 'set manager fails', status: 500, code: 'internal_error', call: () => { updatePerson.mockRejectedValue(new Error(DB_TEXT)); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { managerId: MANAGER_ID }); } },
+  { name: 'set manager, no organization', status: 400, code: 'no_organization', call: () => send('put', `${O}/users/${PERSON_ID}/manager`, 'noorg', { reports_to_id: MANAGER_ID }) },
+  { name: 'set manager, unknown person', status: 400, code: 'invalid_person', call: () => { query.mockResolvedValueOnce({ rows: [{ id: PERSON_ID }] }); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { reports_to_id: MANAGER_ID }); } },
+  { name: 'set manager, a loop', status: 400, code: 'reports_to_loop', call: () => { updatePerson.mockImplementation(loop); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { reports_to_id: MANAGER_ID }); } },
+  { name: 'set manager, own manager', status: 400, code: 'own_manager', call: () => { updatePerson.mockImplementation(loop); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { reports_to_id: PERSON_ID }); } },
+  { name: 'set manager, person gone', status: 404, code: 'not_found', call: () => { query.mockResolvedValueOnce({ rows: [{ id: PERSON_ID }] }); updatePerson.mockResolvedValue(false); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { reports_to_id: null }); } },
+  { name: 'set manager fails', status: 500, code: 'internal_error', call: () => { updatePerson.mockRejectedValue(new Error(DB_TEXT)); return send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { reports_to_id: MANAGER_ID }); } },
   { name: 'direct reports, no organization', status: 400, code: 'no_organization', call: () => send('get', `${O}/users/${PERSON_ID}/direct-reports`, 'noorg') },
   { name: 'direct reports fail', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('get', `${O}/users/${PERSON_ID}/direct-reports`, 'member'); } },
 ];
@@ -291,7 +291,7 @@ const OUTCOMES: Case[] = [
 /** A three-person chart: Max manages Pat and Sam. */
 function treeAnswers() {
   const node = (id: string, first: string, manager: string | null, level: number): Record<string, any> =>
-    ({ user_id: id, email: `${first.toLowerCase()}@example.com`, first_name: first, last_name: 'X', job_title: null, department: null, photo_data: null, reporting_manager_id: manager, level });
+    ({ user_id: id, email: `${first.toLowerCase()}@example.com`, first_name: first, last_name: 'X', job_title: null, department: null, photo_data: null, reports_to_id: manager, level });
   query.mockImplementation(async (sql: string) => {
     if (sql.includes('COUNT(*) as count')) return { rows: [{ count: '3' }] };
     if (sql.includes('pg_proc')) return { rows: [{ exists: true }] };
@@ -354,7 +354,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
   it('saving the profile writes only the profile fields of the session\'s own person', async () => {
     const res = await send('put', `${M}/profile`, 'member', {
       firstName: 'Mem', userId: 'u-admin', id: 'u-admin', role: 'owner', status: 'suspended', isActive: false, is_active: false,
-      organizationId: 'org-2', organization_id: 'org-2', email: 'evil@example.com', reportsToId: 'u-admin', reports_to_id: 'u-admin',
+      organizationId: 'org-2', organization_id: 'org-2', email: 'evil@example.com', reportsToId: 'u-admin', reports_to_id: 'u-admin', // vocabulary-allow: an old name, must not be written either
       jobTitle: 'CEO', department: 'Board', permissions: ['admin:full'],
     });
     expect(res.body).toEqual({ data: { updated: true } });
@@ -448,15 +448,15 @@ describe('me, people and org chart routes: core reply shapes', () => {
     expect(res.body.data.stats).toEqual({ totalUsers: 3, maxDepth: 2, avgSpan: 2 });
     expect(res.body.data.root.name).toBe('Max X');
     expect(res.body.data.root.directReports.map((n: any) => n.name)).toEqual(['Pat X', 'Sam X']);
-    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'directReports', 'email', 'level', 'managerId', 'name', 'photo_url', 'title', 'totalReports', 'userId']);
+    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'directReports', 'email', 'level', 'name', 'photo_url', 'reports_to_id', 'title', 'totalReports', 'userId']);
     query.mockImplementation(async (sql: string) => answer(sql));
     const empty = await send('get', `${O}/org-chart`, 'member');
     expect(empty.body.data).toMatchObject({ root: null, isEmpty: true });
   });
 
   it('set manager: the changed row', async () => {
-    const res = await send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { managerId: MANAGER_ID });
-    expect(res.body).toEqual({ data: { id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', reporting_manager_id: MANAGER_ID } });
+    const res = await send('put', `${O}/users/${PERSON_ID}/manager`, 'admin', { reports_to_id: MANAGER_ID });
+    expect(res.body).toEqual({ data: { id: PERSON_ID, email: 'pat@example.com', first_name: 'Pat', last_name: 'Lee', reports_to_id: MANAGER_ID } });
     expect(updatePerson).toHaveBeenCalledWith(PERSON_ID, { reports_to_id: MANAGER_ID });
   });
 

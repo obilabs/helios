@@ -186,7 +186,7 @@ function primeDb(opts: {
     if (text.includes('SELECT id FROM person_directory WHERE lower(email)')) {
       return { rows: opts.emailTaken ? [{ id: 'existing-1' }] : [] };
     }
-    if (text.includes('reporting_manager_id = $2') || text.includes('reports_to_id = $2')) {
+    if (text.includes('reports_to_id = $2')) {
       return { rows: [] }; // no-orphans policy: nobody reports to the target in these cases
     }
     if (text.includes('SELECT account_id FROM person_directory')) {

@@ -146,9 +146,9 @@ describe('Seed Data Verification', () => {
       // Mock org hierarchy query
       const hierarchyData = [
         { id: '1', first_name: 'Jack', last_name: 'Chen', job_title: 'CEO', level: 0 },
-        { id: '2', first_name: 'Sarah', last_name: 'Chen', job_title: 'CTO', level: 1, reporting_manager_id: '1' },
-        { id: '3', first_name: 'Michael', last_name: 'Rodriguez', job_title: 'VP Engineering', level: 2, reporting_manager_id: '2' },
-        { id: '4', first_name: 'David', last_name: 'Kim', job_title: 'Engineering Manager', level: 3, reporting_manager_id: '3' },
+        { id: '2', first_name: 'Sarah', last_name: 'Chen', job_title: 'CTO', level: 1, reports_to_id: '1' },
+        { id: '3', first_name: 'Michael', last_name: 'Rodriguez', job_title: 'VP Engineering', level: 2, reports_to_id: '2' },
+        { id: '4', first_name: 'David', last_name: 'Kim', job_title: 'Engineering Manager', level: 3, reports_to_id: '3' },
       ];
 
       mockQuery.mockResolvedValueOnce({
@@ -158,15 +158,15 @@ describe('Seed Data Verification', () => {
       // Query to verify chain integrity (CEO -> CTO -> VP -> Manager)
       const query = `
         WITH RECURSIVE org_tree AS (
-          SELECT id, first_name, last_name, job_title, reporting_manager_id, 0 as level
+          SELECT id, first_name, last_name, job_title, reports_to_id, 0 as level
           FROM organization_users
-          WHERE reporting_manager_id IS NULL AND job_title LIKE '%CEO%'
+          WHERE reports_to_id IS NULL AND job_title LIKE '%CEO%'
 
           UNION ALL
 
-          SELECT ou.id, ou.first_name, ou.last_name, ou.job_title, ou.reporting_manager_id, ot.level + 1
+          SELECT ou.id, ou.first_name, ou.last_name, ou.job_title, ou.reports_to_id, ot.level + 1
           FROM organization_users ou
-          JOIN org_tree ot ON ou.reporting_manager_id = ot.id
+          JOIN org_tree ot ON ou.reports_to_id = ot.id
         )
         SELECT * FROM org_tree ORDER BY level
       `;
@@ -180,9 +180,9 @@ describe('Seed Data Verification', () => {
 
     it('should identify orphaned users correctly', async () => {
       const orphanedUsers = [
-        { id: '101', first_name: 'Frank', last_name: 'Thompson', job_title: 'Security Consultant', reporting_manager_id: null as string | null },
-        { id: '102', first_name: 'Grace', last_name: 'Liu', job_title: 'Data Analyst', reporting_manager_id: null },
-        { id: '103', first_name: 'Jake', last_name: 'Roberts', job_title: 'Marketing Intern', reporting_manager_id: null },
+        { id: '101', first_name: 'Frank', last_name: 'Thompson', job_title: 'Security Consultant', reports_to_id: null as string | null },
+        { id: '102', first_name: 'Grace', last_name: 'Liu', job_title: 'Data Analyst', reports_to_id: null },
+        { id: '103', first_name: 'Jake', last_name: 'Roberts', job_title: 'Marketing Intern', reports_to_id: null },
       ];
 
       mockQuery.mockResolvedValueOnce({
@@ -193,7 +193,7 @@ describe('Seed Data Verification', () => {
       orphanedUsers.forEach(user => {
         expect(user.job_title).not.toContain('CEO');
         expect(user.job_title).not.toContain('Chief Executive');
-        expect(user.reporting_manager_id).toBeNull();
+        expect(user.reports_to_id).toBeNull();
       });
     });
   });

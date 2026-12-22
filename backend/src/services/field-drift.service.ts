@@ -90,17 +90,17 @@ class FieldDriftService {
    */
   private async writeHeliosValue(organizationId: string, userId: string, field: OwnedField, value: string): Promise<boolean> {
     if (field === 'manager') {
-      let managerId: string | null = null;
+      let reportsTo: string | null = null;
       if (value) {
         const m = await db.query(
           'SELECT id FROM person_directory WHERE organization_id = $1 AND lower(email) = lower($2) AND deleted_at IS NULL',
           [organizationId, value],
         );
         if (m.rows.length === 0) return false;
-        managerId = m.rows[0].id;
+        reportsTo = m.rows[0].id;
       }
       // A manager that would make the reporting line loop is refused (PersonWriteError).
-      await updatePerson(userId, { reports_to_id: managerId });
+      await updatePerson(userId, { reports_to_id: reportsTo });
       return true;
     }
     // Department, job title and location are written by name (made if missing).

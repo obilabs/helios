@@ -234,7 +234,7 @@ describe('a new person is never listed without their Google link (2026-12-05)', 
 });
 
 describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => {
-  const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reporting_manager_id: null as string | null };
+  const PERSON = { id: 'u-1', email: 'new.hire@example.com', status: 'suspended', role: 'user', google_workspace_id: 'g-1', microsoft_365_id: null as string | null, reports_to_id: null as string | null };
   beforeEach(() => {
     mockQuery.mockImplementation(async (text: string) => {
       if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [PERSON], rowCount: 1 };

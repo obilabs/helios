@@ -51,8 +51,8 @@ interface LifecycleRequest {
   job_title?: string;
   department_id?: string;
   department_name?: string;
-  manager_id?: string;
-  manager_name?: string;
+  reports_to_id?: string;
+  reports_to_name?: string;
   location?: string;
   requested_by?: string;
   requested_by_name?: string;
@@ -551,7 +551,7 @@ const NewRequestModal = ({
     start_date: '',
     job_title: '',
     department_id: '',
-    manager_id: '',
+    reports_to_id: '',
     template_id: '',
   });
   const [departments, setDepartments] = useState<Array<{ id: string; name: string }>>([]);
@@ -702,8 +702,8 @@ const NewRequestModal = ({
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Manager</label>
             <select
-              value={formData.manager_id}
-              onChange={(e) => setFormData({ ...formData, manager_id: e.target.value })}
+              value={formData.reports_to_id}
+              onChange={(e) => setFormData({ ...formData, reports_to_id: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
             >
               <option value="">Select manager...</option>
@@ -841,7 +841,7 @@ const RequestDetailModal = ({
             </div>
             <div>
               <label className="text-xs text-gray-500 uppercase">Manager</label>
-              <div className="mt-1 text-sm text-gray-900">{request.manager_name || 'Not set'}</div>
+              <div className="mt-1 text-sm text-gray-900">{request.reports_to_name || 'Not set'}</div>
             </div>
             <div>
               <label className="text-xs text-gray-500 uppercase">Requested By</label>

@@ -746,19 +746,19 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
 
     // Get current user's manager
     const userResult = await db.query(
-      `SELECT reports_to_id AS reporting_manager_id FROM person_directory WHERE id = $1`,
+      `SELECT reports_to_id FROM person_directory WHERE id = $1`,
       [userId]
     );
 
-    const managerId = userResult.rows[0]?.reporting_manager_id;
+    const reportsTo: string | null = userResult.rows[0]?.reports_to_id ?? null;
 
     // Get manager info
     let manager = null;
-    if (managerId) {
+    if (reportsTo) {
       const managerResult = await db.query(
         `SELECT id, first_name, last_name, email, job_title, department, photo_url
          FROM person_directory WHERE id = $1 AND is_active = true`,
-        [managerId]
+        [reportsTo]
       );
       if (managerResult.rows.length > 0) {
         const m = managerResult.rows[0];
@@ -776,13 +776,13 @@ router.get('/team', async (req: express.Request, res: express.Response) => {
 
     // Get peers (same manager, excluding self)
     let peers: any[] = [];
-    if (managerId) {
+    if (reportsTo) {
       const peersResult = await db.query(
         `SELECT id, first_name, last_name, email, job_title, department, photo_url
          FROM person_directory
          WHERE reports_to_id = $1 AND id != $2 AND is_active = true
          ORDER BY first_name, last_name`,
-        [managerId, userId]
+        [reportsTo, userId]
       );
       peers = peersResult.rows.map((p: any) => ({
         id: p.id,

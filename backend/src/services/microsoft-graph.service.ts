@@ -817,13 +817,13 @@ export class MicrosoftGraphService {
   /**
    * Set user's manager
    */
-  async setUserManager(userId: string, managerId: string): Promise<void> {
+  async setUserManager(userId: string, managerMicrosoftId: string): Promise<void> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
     await this.graphClient.api(`/users/${userId}/manager/$ref`).put({
-      '@odata.id': `https://graph.microsoft.com/v1.0/users/${managerId}`,
+      '@odata.id': `https://graph.microsoft.com/v1.0/users/${managerMicrosoftId}`,
     });
   }
 

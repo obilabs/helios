@@ -192,7 +192,7 @@ beforeEach(() => {
     is_active: true,
     google_workspace_id: null,
     microsoft_365_id: null,
-    reporting_manager_id: null,
+    reports_to_id: null,
   };
   drivePermissionsDelete.mockClear();
   drivePermissionsDelete.mockImplementation(async () => ({}));

@@ -202,12 +202,15 @@ class ScheduledActionService {
     if (dto.actionType === 'onboard' && dto.onboardingTemplateId) {
       const template = await userOnboardingService.getTemplate(dto.onboardingTemplateId);
       if (template) {
-        // The stored config names the department `departmentId`, the name the
-        // executor reads; the template's own field is `department_id`.
-        const { department_id: templateDepartment, ...templateConfig } = template;
+        // The stored config names the department `departmentId` and the person
+        // the new person reports to `reports_to_id`, the names the executor
+        // reads; the template's own fields are `department_id` and
+        // `defaultManagerId`. The admin's choices (the overrides) win.
+        const { department_id: templateDepartment, defaultManagerId: templateReportsTo, ...templateConfig } = template;
         actionConfig = {
           ...templateConfig,
           departmentId: templateDepartment ?? undefined, // vocabulary-allow: the stored config's key
+          reports_to_id: templateReportsTo ?? undefined,
           ...actionConfig,
         };
       }
@@ -594,7 +597,7 @@ class ScheduledActionService {
         lastName: action.targetLastName,
         personalEmail: action.targetPersonalEmail || undefined,
         jobTitle: config.defaultJobTitle,
-        managerId: config.defaultManagerId,
+        reports_to_id: config.reports_to_id,
         departmentId: config.departmentId,
         googleLicenseSku: config.googleLicenseSku,
         googleOrgUnitPath: config.googleOrgUnitPath,

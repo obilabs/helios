@@ -9,7 +9,7 @@ interface OrgNode {
   title: string;
   department: string;
   photo_url?: string;
-  managerId?: string;
+  reports_to_id?: string | null;
   level: number;
   directReports: OrgNode[];
   totalReports: number;

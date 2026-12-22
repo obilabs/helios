@@ -1,11 +1,10 @@
 /**
- * A person's manager has one field name: `reportingManagerId`.
+ * The person someone reports to has one field name: `reports_to_id`.
  *
- * Every read returns the manager as `reportingManagerId`, and creating a person
- * takes it under that name. Updating a person stored `reportingManagerId` in
- * Helios but told Google and Microsoft 365 about the manager only when the
- * request used the older name `managerId`, so the same change reached the
- * platforms or not depending on which name the caller happened to use.
+ * Every read returns it under that name and creating or updating a person
+ * takes it under that name; Helios, Google and Microsoft 365 all get the one
+ * value. The names it had before are refused with 400, so an old caller is
+ * told instead of its change being dropped.
  */
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import express, { Express } from 'express';
@@ -113,16 +112,16 @@ beforeEach(() => {
   primeDb();
 });
 
-describe('PUT /users/:id with reportingManagerId', () => {
+describe('PUT /users/:id with reports_to_id', () => {
   it('stores the manager and tells Google who it is', async () => {
-    const res = await put({ reportingManagerId: MANAGER });
+    const res = await put({ reports_to_id: MANAGER });
     expect(res.status).toBe(200);
     expect(storedManager()).toEqual({ value: MANAGER, provided: true });
     expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: 'boss@example.com' }));
   });
 
   it('clears the manager in Helios and in Google when sent null', async () => {
-    const res = await put({ reportingManagerId: null });
+    const res = await put({ reports_to_id: null });
     expect(res.status).toBe(200);
     expect(storedManager()).toEqual({ value: null, provided: true });
     expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: null }));
@@ -130,14 +129,14 @@ describe('PUT /users/:id with reportingManagerId', () => {
 
   it('tells Microsoft 365 as well, for a person linked there', async () => {
     primeDb({ microsoft: true });
-    const res = await put({ reportingManagerId: MANAGER });
+    const res = await put({ reports_to_id: MANAGER });
     expect(res.status).toBe(200);
     expect(graph.setUserManager).toHaveBeenCalledWith('ms-1', 'ms-boss');
   });
 
   it('removes the Microsoft 365 manager when sent null', async () => {
     primeDb({ microsoft: true });
-    await put({ reportingManagerId: null });
+    await put({ reports_to_id: null });
     expect(graph.removeUserManager).toHaveBeenCalledWith('ms-1');
   });
 });
@@ -156,18 +155,22 @@ describe('PUT /users/:id without a manager in the request', () => {
 describe('PUT /users/:id with a manager that would make a loop', () => {
   it('answers 400 with the reason, and tells no platform', async () => {
     updatePerson.mockRejectedValueOnce(new PersonWriteError('reports_to_loop', 'That manager reports to this person: the reporting line would loop'));
-    const res = await put({ reportingManagerId: MANAGER });
+    const res = await put({ reports_to_id: MANAGER });
     expect(res.status).toBe(400);
     expect(res.body.error).toEqual({ code: 'invalid_request', message: expect.stringMatching(/would loop/) });
     expect(gws.updateUser).not.toHaveBeenCalled();
   });
 });
 
-describe('PUT /users/:id with the older name managerId', () => {
-  it('still behaves the same', async () => {
-    const res = await put({ managerId: MANAGER });
-    expect(res.status).toBe(200);
-    expect(storedManager()).toEqual({ value: MANAGER, provided: true });
-    expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({ managerEmail: 'boss@example.com' }));
+describe('PUT /users/:id with a retired name for the manager', () => {
+  it.each([
+    ['reportingManagerId'], // vocabulary-allow: the retired name, refused
+    ['managerId'], // vocabulary-allow: the retired name, refused
+  ])('answers 400 for %s and changes nothing', async (name) => {
+    const res = await put({ [name]: MANAGER });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'invalid_request', message: `${name} is no longer accepted; use reports_to_id.` });
+    expect(updatePerson).not.toHaveBeenCalled();
+    expect(gws.updateUser).not.toHaveBeenCalled();
   });
 });

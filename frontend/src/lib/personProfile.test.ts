@@ -10,14 +10,14 @@ const PERSON = {
   role: 'user',
   jobTitle: 'Analyst',
   organizationalUnit: '/Staff',
-  reportingManagerId: 'm-1',
+  reports_to_id: 'm-1',
 };
 
 const MANAGER = { id: 'm-1', email: 'boss@example.test', firstName: 'Sam', lastName: 'Okoye' };
 
 describe('managerDisplay (overview)', () => {
   it('shows the stored manager by name once their record is read', () => {
-    expect(managerDisplay(PERSON.reportingManagerId, MANAGER, 'loaded')).toBe('Sam Okoye (boss@example.test)');
+    expect(managerDisplay(PERSON.reports_to_id, MANAGER, 'loaded')).toBe('Sam Okoye (boss@example.test)');
   });
 
   it('shows "-" only when no manager is stored', () => {
@@ -68,18 +68,18 @@ describe('changedProfileFields (save body)', () => {
   });
 
   it('sends a new manager under the name the API reads and returns', () => {
-    const body = changedProfileFields(PERSON, { ...PERSON, reportingManagerId: 'm-2' });
-    expect(body).toEqual({ reportingManagerId: 'm-2' });
-    expect(body).not.toHaveProperty('managerId');
+    const body = changedProfileFields(PERSON, { ...PERSON, reports_to_id: 'm-2' });
+    expect(body).toEqual({ reports_to_id: 'm-2' });
+    expect(Object.keys(body)).toEqual(['reports_to_id']);
   });
 
   it('sends null when the stored manager is removed ("No Manager")', () => {
-    expect(changedProfileFields(PERSON, { ...PERSON, reportingManagerId: '' })).toEqual({ reportingManagerId: null });
+    expect(changedProfileFields(PERSON, { ...PERSON, reports_to_id: '' })).toEqual({ reports_to_id: null });
   });
 
   it('sends a first manager for a person who had none', () => {
-    const none = { ...PERSON, reportingManagerId: undefined };
-    expect(changedProfileFields(none, { ...none, reportingManagerId: 'm-1' })).toEqual({ reportingManagerId: 'm-1' });
+    const none = { ...PERSON, reports_to_id: undefined };
+    expect(changedProfileFields(none, { ...none, reports_to_id: 'm-1' })).toEqual({ reports_to_id: 'm-1' });
   });
 
   it('sends the organisational unit under its own name when it changes', () => {

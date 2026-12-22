@@ -26,7 +26,7 @@ interface FormData {
     // Work Info
     jobTitle: string;
     department: string;
-    managerId: string;
+    reportsTo: string;
     role: string;
     // Password
     passwordMethod: 'email' | 'manual';
@@ -58,7 +58,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         work_phone: '',
         jobTitle: '',
         department: '',
-        managerId: '',
+        reportsTo: '',
         role: 'user',
         passwordMethod: 'email',
         password: '',
@@ -196,7 +196,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
             // Add optional fields
             if (formData.jobTitle) payload.jobTitle = formData.jobTitle;
             if (formData.department) payload.department = formData.department;
-            if (formData.managerId) payload.reportingManagerId = formData.managerId;
+            if (formData.reportsTo) payload.reports_to_id = formData.reportsTo;
             if (formData.alternateEmail) payload.alternateEmail = formData.alternateEmail;
             if (formData.mobile_phone) payload.mobile_phone = formData.mobile_phone;
             if (formData.work_phone) payload.work_phone = formData.work_phone;
@@ -383,8 +383,8 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                             <div className="form-group">
                                 <label>Reports To</label>
                                 <select
-                                    value={formData.managerId}
-                                    onChange={(e) => handleInputChange('managerId', e.target.value)}
+                                    value={formData.reportsTo}
+                                    onChange={(e) => handleInputChange('reportsTo', e.target.value)}
                                 >
                                     <option value="">Select manager...</option>
                                     {managers.map((m: any) => (

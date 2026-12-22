@@ -287,7 +287,7 @@ For MSP/partner access with human attribution:
             photo_url: { type: 'string', format: 'uri' },
             phone: { type: 'string' },
             location: { type: 'string' },
-            reportingManagerId: { type: 'string', format: 'uuid' },
+            reports_to_id: { type: 'string', format: 'uuid' },
             last_sign_in_at: { type: 'string', format: 'date-time' },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' }
@@ -306,7 +306,7 @@ For MSP/partner access with human attribution:
             role: { type: 'string', enum: ['admin', 'manager', 'user'] },
             phone: { type: 'string' },
             location: { type: 'string' },
-            reportingManagerId: { type: 'string', format: 'uuid' }
+            reports_to_id: { type: 'string', format: 'uuid' }
           }
         },
         // Group/Access Group entity
@@ -345,7 +345,7 @@ For MSP/partner access with human attribution:
             id: { type: 'string', format: 'uuid' },
             name: { type: 'string' },
             description: { type: 'string' },
-            managerId: { type: 'string', format: 'uuid' },
+            managerId: { type: 'string', format: 'uuid' }, // vocabulary-allow: a department's manager, not a reports-to
             parentId: { type: 'string', format: 'uuid' },
             memberCount: { type: 'integer' },
             createdAt: { type: 'string', format: 'date-time' },

@@ -31,6 +31,7 @@ import { auditActorOf } from '../lib/audit-actor.js';
 import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
+import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
 import {
   ORGANIZATION_ITEM_COLUMNS, organizationItem, PERSON_ITEM_COLUMNS, PERSON_ITEM_FROM, personItem,
 } from '../lib/core-items.js';
@@ -1431,7 +1432,6 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       department,
       organizationalUnit,
       location,
-      reportingManagerId,
       employeeId,
       startDate,
       endDate,
@@ -1459,7 +1459,9 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     } = req.body;
     // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
-    const { department_id, cost_center_name, employment_type_name }: PersonDirectoryBody = req.body;
+    const { department_id, cost_center_name, employment_type_name, reports_to_id }: PersonDirectoryBody = req.body;
+    const retiredReportsTo = retiredReportsToName(req.body);
+    if (retiredReportsTo) return badRequest(res, retiredReportsToMessage(retiredReportsTo));
 
     // Validate required fields
     const method = passwordSetupMethod || 'admin_set';
@@ -1550,10 +1552,10 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       // The manager picked in the form is a Helios id; Google wants the
       // manager's email.
       let createManagerEmail: string | undefined;
-      if (reportingManagerId) {
+      if (reports_to_id) {
         const mgrRow = await db.query(
           'SELECT email FROM person_directory WHERE id = $1 AND organization_id = $2',
-          [reportingManagerId, organizationId]
+          [reports_to_id, organizationId]
         );
         createManagerEmail = mgrRow.rows[0]?.email || undefined;
       }
@@ -1614,7 +1616,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
           location: location || null,
           cost_center_name: cost_center_name || null,
           employment_type_name: employment_type_name || 'Full Time',
-          reports_to_id: reportingManagerId || null,
+          reports_to_id: reports_to_id || null,
           employee_id: employeeId || null,
           start_date: startDate || null,
           end_date: endDate || null,
@@ -2058,7 +2060,6 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       department,
       organizationalUnit,
       location,
-      reportingManagerId,
       employeeId,
       startDate,
       endDate,
@@ -2079,7 +2080,9 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     } = req.body;
     // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
-    const { cost_center_name, employment_type_name }: PersonDirectoryBody = req.body;
+    const { cost_center_name, employment_type_name, reports_to_id }: PersonDirectoryBody = req.body;
+    const retiredReportsTo = retiredReportsToName(req.body);
+    if (retiredReportsTo) return badRequest(res, retiredReportsToMessage(retiredReportsTo));
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -2163,19 +2166,16 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       externalAdminValue = newRole === 'admin' ? isExternalAdmin : false;
     }
 
-    // Manager: the field is `reportingManagerId`, as every read returns it;
-    // `managerId` is still accepted from older callers. Everything below (the
-    // column, Google, Microsoft 365) acts on the one resolved value, so both
-    // names behave the same. Only write the column when one was actually provided —
-    // a partial update that omits it must NOT wipe the existing manager. (The
-    // historical bug bound the always-undefined `reportingManagerId` to a
-    // non-COALESCE assignment, so every save from the UI nulled the manager.)
-    const managerProvided = req.body.managerId !== undefined || reportingManagerId !== undefined;
-    const managerIdValue = (req.body.managerId !== undefined ? req.body.managerId : reportingManagerId) || null;
-    if (managerIdValue) {
+    // The person this person reports to: `reports_to_id`. Everything below
+    // (the column, Google, Microsoft 365) acts on this one value. Only write
+    // the column when it was actually sent: a partial update that omits it
+    // must NOT wipe the existing manager.
+    const managerProvided = reports_to_id !== undefined;
+    const reportsTo: string | null = reports_to_id || null;
+    if (reportsTo) {
       const mgr = await db.query(
         'SELECT account_purpose FROM person_directory WHERE id = $1 AND organization_id = $2',
-        [managerIdValue, organizationId],
+        [reportsTo, organizationId],
       );
       if (mgr.rows[0] && mgr.rows[0].account_purpose !== 'person') {
         return badRequest(res, 'A manager must be a person, not a shared mailbox, service or resource account.');
@@ -2193,7 +2193,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     if (given(department)) personFields.department = department;
     if (given(organizationalUnit)) personFields.organizational_unit = organizationalUnit;
     if (given(location)) personFields.location = location;
-    if (managerProvided) personFields.reports_to_id = managerIdValue;
+    if (managerProvided) personFields.reports_to_id = reportsTo;
     if (given(employeeId)) personFields.employee_id = employeeId;
     if (given(employment_type_name)) personFields.employment_type_name = employment_type_name;
     if (given(cost_center_name)) personFields.cost_center_name = cost_center_name;
@@ -2296,10 +2296,10 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       // Get manager email if a manager was provided
       let managerEmail = undefined;
       if (managerProvided) {
-        if (managerIdValue) {
+        if (reportsTo) {
           const managerResult = await db.query(
             'SELECT email FROM person_directory WHERE id = $1',
-            [managerIdValue]
+            [reportsTo]
           );
           managerEmail = managerResult.rows[0]?.email;
         } else {
@@ -2410,16 +2410,16 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
 
         // Manager: set to the target user's M365 id, or clear it.
         if (managerProvided) {
-          if (managerIdValue) {
+          if (reportsTo) {
             const mgr = await db.query(
               'SELECT microsoft_365_id FROM person_directory WHERE id = $1 AND organization_id = $2',
-              [managerIdValue, organizationId]
+              [reportsTo, organizationId]
             );
             const managerMsId = mgr.rows[0]?.microsoft_365_id;
             if (managerMsId) {
               await microsoftGraphService.setUserManager(linkedMs365Id, managerMsId);
             } else {
-              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, managerId: managerIdValue });
+              logger.warn('M365 manager not set: manager has no microsoft_365_id', { userId, reportsTo });
             }
           } else {
             await microsoftGraphService.removeUserManager(linkedMs365Id);

@@ -1366,7 +1366,7 @@ class UserOffboardingService {
 
     // Get user details
     const userResult = await db.query(
-      `SELECT email, reports_to_id AS reporting_manager_id, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1`,
+      `SELECT email, reports_to_id, google_workspace_id, microsoft_365_id FROM person_directory WHERE id = $1`,
       [userId]
     );
 
@@ -1384,10 +1384,10 @@ class UserOffboardingService {
 
     // Get manager email if needed
     let managerEmail: string | undefined;
-    if (user.reporting_manager_id) {
+    if (user.reports_to_id) {
       const managerResult = await db.query(
         'SELECT email FROM person_directory WHERE id = $1',
-        [user.reporting_manager_id]
+        [user.reports_to_id]
       );
       managerEmail = managerResult.rows[0]?.email;
     }
@@ -1397,7 +1397,7 @@ class UserOffboardingService {
       userId,
       userEmail: user.email,
       platformHint: { google: !!user.google_workspace_id, microsoft: !!user.microsoft_365_id },
-      managerId: user.reporting_manager_id,
+      reports_to_id: user.reports_to_id,
       managerEmail,
       lastDay: options.lastDay,
 
@@ -1602,7 +1602,7 @@ class UserOffboardingService {
       userId: input.userId,
       userEmail: input.userEmail,
       platformHint: input.platformHint,
-      managerId: input.managerId,
+      reports_to_id: input.reports_to_id,
       managerEmail: input.managerEmail,
       lastDay: input.lastDay,
 

@@ -484,7 +484,8 @@ export interface OnboardingConfig {
   lastName: string;
   personalEmail?: string;
   jobTitle?: string;
-  managerId?: string;
+  /** The person the new person reports to. */
+  reports_to_id?: string;
   departmentId?: string;
 
   // Google Workspace settings
@@ -528,7 +529,8 @@ export interface OffboardingConfig {
    * them. Absent = unknown = run every step (fail open).
    */
   platformHint?: { google: boolean; microsoft: boolean };
-  managerId?: string;
+  /** The person the departing person reports to. */
+  reports_to_id?: string;
   managerEmail?: string;
   lastDay?: Date;
 

@@ -65,7 +65,7 @@ interface ActiveOnboarding {
   start_date: string;
   template_name: string;
   department?: string;
-  manager_name?: string;
+  reports_to_name?: string;
   total_tasks: number;
   completed_tasks: number;
   overdue_tasks: number;

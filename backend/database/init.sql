@@ -4608,7 +4608,7 @@ CREATE TABLE public.user_requests (
     template_id uuid,
     job_title character varying(255),
     department_id uuid,
-    manager_id uuid,
+    reports_to_id uuid,
     location character varying(255),
     metadata jsonb DEFAULT '{}'::jsonb,
     requested_by uuid,
@@ -8319,18 +8319,18 @@ ALTER TABLE ONLY public.user_requests
     ADD CONSTRAINT user_requests_department_id_fkey FOREIGN KEY (department_id) REFERENCES public.departments(id) ON DELETE SET NULL;
 
 --
--- Name: user_requests user_requests_manager_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_requests
-    ADD CONSTRAINT user_requests_manager_id_fkey FOREIGN KEY (manager_id) REFERENCES public.people(id) ON DELETE RESTRICT;
-
---
 -- Name: user_requests user_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.user_requests
     ADD CONSTRAINT user_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: user_requests user_requests_reports_to_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_requests
+    ADD CONSTRAINT user_requests_reports_to_id_fkey FOREIGN KEY (reports_to_id) REFERENCES public.people(id) ON DELETE RESTRICT;
 
 --
 -- Name: user_requests user_requests_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

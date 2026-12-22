@@ -43,7 +43,7 @@ export interface PersonProfile {
   timezone?: string;
   organizationalUnit?: string;
   employment_type_name?: string;
-  reportingManagerId?: string;
+  reports_to_id?: string;
   manager?: {
     id: string;
     firstName: string;

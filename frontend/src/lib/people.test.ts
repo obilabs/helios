@@ -100,7 +100,7 @@ describe('loadPeople', () => {
     });
     expect(people[0].googleSetupUntil).toBeGreaterThanOrEqual(before + 60_000);
     // Manager by id and name; Google's suspension shows as the status.
-    expect(people[1]).toMatchObject({ reportingManagerId: ID(1), reportingManagerName: 'Ann1 Lee', status: 'suspended', googleSetupUntil: undefined });
+    expect(people[1]).toMatchObject({ reports_to_id: ID(1), reports_to_name: 'Ann1 Lee', status: 'suspended', googleSetupUntil: undefined });
   });
 
   it('Google accounts no person holds come from their own list', async () => {

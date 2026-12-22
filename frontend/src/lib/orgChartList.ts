@@ -19,7 +19,7 @@ export interface OrgTreeNode<T extends OrgTreeNode<T>> {
 
 export interface ListPerson<T> {
   node: T;
-  managerId: string | null;
+  reports_to_id: string | null;
   managerName: string | null;
   managerEmail: string | null;
 }
@@ -27,7 +27,7 @@ export interface ListPerson<T> {
 export interface ReportingGroup<T> {
   /** Stable key: the manager's id, or NO_MANAGER_KEY. */
   key: string;
-  managerId: string | null;
+  reports_to_id: string | null;
   label: string;
   people: ListPerson<T>[];
 }
@@ -54,7 +54,7 @@ export function flattenPeople<T extends OrgTreeNode<T>>(root: T | null | undefin
     if (!placeholder) {
       out.push({
         node,
-        managerId: manager ? manager.userId : null,
+        reports_to_id: manager ? manager.userId : null,
         managerName: manager ? manager.name : null,
         managerEmail: manager ? manager.email : null,
       });
@@ -86,12 +86,12 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensiti
 export function groupByManager<T extends OrgTreeNode<T>>(people: ListPerson<T>[]): ReportingGroup<T>[] {
   const groups = new Map<string, ReportingGroup<T> & { managerName: string | null; managerEmail: string | null }>();
   for (const person of people) {
-    const key = person.managerId ?? NO_MANAGER_KEY;
+    const key = person.reports_to_id ?? NO_MANAGER_KEY;
     let group = groups.get(key);
     if (!group) {
       group = {
         key,
-        managerId: person.managerId,
+        reports_to_id: person.reports_to_id,
         managerName: person.managerName,
         managerEmail: person.managerEmail,
         label: reportsToLine(person.managerName),
@@ -123,5 +123,5 @@ export function groupByManager<T extends OrgTreeNode<T>>(people: ListPerson<T>[]
     return byName(a.label, b.label);
   });
 
-  return all.map(({ key, managerId, label, people: members }) => ({ key, managerId, label, people: members }));
+  return all.map(({ key, reports_to_id, label, people: members }) => ({ key, reports_to_id, label, people: members }));
 }

@@ -143,6 +143,35 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The person someone reports to is `reports_to_id` everywhere**, with
+  `reports_to_name` beside it where a reply shows the name. Values, permissions
+  and behaviour do not change, except that a scheduled onboarding now uses the
+  manager picked in the wizard (before, it always used the template's). The
+  old names are refused with 400, not ignored. Start from an empty database: a
+  database from an earlier build keeps the old column.
+  - `POST /api/v1/organization/users` and `PUT /api/v1/organization/users/{id}`:
+    the body field `reportingManagerId` (and, on `PUT`, `managerId`) is now
+    `reports_to_id`.
+  - `PUT /api/v1/organization/users/{id}/manager`: the body field `managerId`
+    is now `reports_to_id`, and the reply's `reporting_manager_id` is now
+    `reports_to_id`. `GET /api/v1/organization/org-chart`: each node's
+    `managerId` is now `reports_to_id`.
+  - `GET /api/v1/people/{id}`: `reportingManagerId` is now `reports_to_id`.
+  - Lifecycle requests (`/api/v1/lifecycle/requests`): the body field and the
+    list filter `manager_id` are now `reports_to_id`, and the replies'
+    `manager_name` is now `reports_to_name` (also on the HR dashboard's
+    onboardings). Schema: `user_requests.manager_id` is now
+    `user_requests.reports_to_id`.
+  - `POST /api/v1/lifecycle/onboard`: `managerId` (in the body and in
+    `configOverrides`) is now `reports_to_id`; a scheduled onboarding takes it
+    from either place, `configOverrides` first. A scheduled onboarding stores it
+    as `reports_to_id`; onboardings scheduled on an earlier build need to be
+    scheduled again. The raw offboarding settings' `managerId` (never read) is
+    now `reports_to_id`.
+  - Not renamed, because the names are stored in saved data and wait on their
+    own decision: the automation rule fact `managerId`, the group rule field
+    `manager_id`, and Microsoft 365's own `manager_id` in the synced copy of
+    its users.
 - **The telemetry settings use the names shared by every ObiLabs product.**
   `HELIOS_TELEMETRY_ENABLED` is now `TELEMETRY_USAGE_ENABLED` and
   `HELIOS_TELEMETRY_URL` is now `TELEMETRY_URL`. The old names are no longer
@@ -990,7 +1019,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **Updating a lifecycle request takes only its updatable fields**
   (`PATCH /api/v1/lifecycle/requests/{id}`): `email`, `first_name`,
   `last_name`, `personal_email`, `start_date`, `end_date`, `template_id`,
-  `job_title`, `department_id`, `manager_id`, `location` and `metadata`. Any
+  `job_title`, `department_id`, `reports_to_id` (named `manager_id` until the
+  reports-to rename above), `location` and `metadata`. Any
   other key is refused with 400 `invalid_field` (`details.fields`,
   `details.allowed`) and nothing is changed. A request's status changes only
   through approve, reject and cancel.
@@ -1537,10 +1567,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   overview and "No Manager" in the edit form for a person whose manager was
   stored, because it looked for the manager under a different field name than
   the one the API returns. Nothing stored was wrong and no migration is needed.
-  The manager's field is `reportingManagerId` everywhere; `PUT
-  /organization/users/:id` still accepts the older `managerId`, and now passes
-  the manager on to Google and Microsoft 365 under either name (it did so only
-  for `managerId`).
+  The manager's field was `reportingManagerId` at that point and has since
+  become `reports_to_id` (see the reports-to entry above); `PUT
+  /organization/users/:id` no longer accepts `managerId` or
+  `reportingManagerId`.
 - **A group created on the Groups page shows in the list at once.** The
   create succeeded in Google, but Helios then read Google's groups list, which
   can take a few minutes to include a new group, so the group was missing

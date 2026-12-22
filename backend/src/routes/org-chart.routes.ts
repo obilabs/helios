@@ -5,7 +5,8 @@ import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { updatePerson, PersonWriteError } from '../lib/person-store.js';
-import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { badRequest, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
 
 const router = Router();
 
@@ -64,6 +65,33 @@ const router = Router();
  * Read from the view; do not re-state the rule against person_directory. The
  * leftover is_active filters below are redundant with the view and harmless.
  */
+/** A person row of the chart queries; `reports_to_id` links a person to their manager. */
+interface OrgChartRow {
+  user_id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  job_title: string | null;
+  department: string | null;
+  photo_data: string | null;
+  reports_to_id: string | null;
+  level?: number;
+}
+
+/** A node of the chart reply. */
+interface OrgChartNode {
+  userId: string;
+  name: string;
+  email: string;
+  title: string | null;
+  department: string | null;
+  photo_url: string | null;
+  reports_to_id: string | null;
+  level: number;
+  directReports: OrgChartNode[];
+  totalReports: number;
+}
+
 /** How many levels a chart has, from the deepest 0-based level. */
 export function levelCount(totalUsers: unknown, deepestLevel: unknown): number {
   const users = parseInt(String(totalUsers ?? '0')) || 0;
@@ -116,7 +144,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             title: user.job_title || '',
             department: user.department || '',
             photo_url: user.photo_data,
-            managerId: null,
+            reports_to_id: null,
             level: 0,
             directReports: [],
             totalReports: 0
@@ -145,7 +173,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
       // Get the hierarchy using the PostgreSQL function
       const hierarchyQuery = `
         SELECT user_id, email, first_name, last_name, job_title, department,
-               photo_url AS photo_data, reports_to_id AS reporting_manager_id, level, path
+               photo_url AS photo_data, reports_to_id, level, path
         FROM get_org_hierarchy(NULL)
         WHERE user_id IN (
           SELECT id FROM person_directory
@@ -166,7 +194,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             job_title,
             department,
             photo_url AS photo_data,
-            reports_to_id AS reporting_manager_id,
+            reports_to_id,
             0 AS level,
             ARRAY[id] AS path
           FROM org_chart_members
@@ -184,7 +212,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
             ou.job_title,
             ou.department,
             ou.photo_url AS photo_data,
-            ou.reports_to_id AS reporting_manager_id,
+            ou.reports_to_id,
             ot.level + 1 AS level,
             ot.path || ou.id AS path
           FROM org_chart_members ou
@@ -209,7 +237,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         ou.job_title,
         ou.department,
         ou.photo_url AS photo_data,
-        ou.reports_to_id AS reporting_manager_id
+        ou.reports_to_id
       FROM org_chart_members ou
       WHERE ou.organization_id = $1
         AND ou.is_active = true
@@ -239,7 +267,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           AVG(report_count) as avg_span
         FROM (
           SELECT
-            reports_to_id AS reporting_manager_id,
+            reports_to_id,
             COUNT(*) as report_count
           FROM org_chart_members
           WHERE organization_id = $1
@@ -260,8 +288,8 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     const stats = statsResult.rows[0] || { total_users: 0, max_depth: 0, avg_span: 0 };
 
     // Build the tree structure
-    const buildTree = (nodes: any[], parentId: string | null = null): any[] => {
-      const children = nodes.filter(node => node.reporting_manager_id === parentId);
+    const buildTree = (nodes: OrgChartRow[], parentId: string | null = null): OrgChartNode[] => {
+      const children = nodes.filter(node => node.reports_to_id === parentId);
       return children.map(child => ({
         userId: child.user_id,
         name: `${child.first_name || ''} ${child.last_name || ''}`.trim() || child.email,
@@ -269,7 +297,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
         title: child.job_title,
         department: child.department,
         photo_url: child.photo_data,
-        managerId: child.reporting_manager_id,
+        reports_to_id: child.reports_to_id,
         level: child.level || 0,
         directReports: buildTree(nodes, child.user_id),
         totalReports: 0 // Will be calculated on frontend if needed
@@ -277,31 +305,31 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
     };
 
     // Find root nodes (users with no manager)
-    const rootNodes = hierarchyResult.rows.filter((node: any) => !node.reporting_manager_id);
-    const tree = rootNodes.map((root: any) => ({
+    const rootNodes = (hierarchyResult.rows as OrgChartRow[]).filter((node) => !node.reports_to_id);
+    const tree: OrgChartNode[] = rootNodes.map((root) => ({
       userId: root.user_id,
       name: `${root.first_name || ''} ${root.last_name || ''}`.trim() || root.email,
       email: root.email,
       title: root.job_title,
       department: root.department,
       photo_url: root.photo_data,
-      managerId: root.reporting_manager_id,
+      reports_to_id: root.reports_to_id,
       level: 0,
       directReports: buildTree(hierarchyResult.rows, root.user_id),
       totalReports: 0
     }));
 
     // Build orphans list
-    const orphans = orphansResult.rows.map((orphan: any) => ({
+    const orphans: OrgChartNode[] = (orphansResult.rows as OrgChartRow[]).map((orphan) => ({
       userId: orphan.user_id,
       name: `${orphan.first_name || ''} ${orphan.last_name || ''}`.trim() || orphan.email,
       email: orphan.email,
       title: orphan.job_title,
       department: orphan.department,
       photo_url: orphan.photo_data,
-      managerId: orphan.reporting_manager_id,
+      reports_to_id: orphan.reports_to_id,
       level: -1,
-      directReports: new Array<any>(),
+      directReports: [] as OrgChartNode[],
       totalReports: 0
     }));
 
@@ -313,7 +341,7 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
           title: '',
           department: '',
           photo_url: null,
-          managerId: null,
+          reports_to_id: null,
           level: -1,
           directReports: tree,
           totalReports: stats.total_users
@@ -358,16 +386,16 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *           schema:
  *             type: object
  *             properties:
- *               managerId:
+ *               reports_to_id:
  *                 type: string
  *                 format: uuid
  *                 nullable: true
- *                 description: New manager ID (null to remove manager)
+ *                 description: The person this person now reports to (null to remove the manager)
  *     responses:
  *       200:
- *         description: "Manager updated: `{ data: { id, email, first_name, last_name, reporting_manager_id } }`"
+ *         description: "Manager updated: `{ data: { id, email, first_name, last_name, reports_to_id } }`"
  *       400:
- *         description: "Unknown or inactive person (`invalid_person`), a loop (`reports_to_loop`), the person as their own manager (`own_manager`), or no organization (`no_organization`)"
+ *         description: "Unknown or inactive person (`invalid_person`), a loop (`reports_to_loop`), the person as their own manager (`own_manager`), a retired field name (`invalid_request`), or no organization (`no_organization`)"
  *       404:
  *         description: User not found (`not_found`)
  *       401:
@@ -375,14 +403,18 @@ router.get('/org-chart', requireAuth, async (req: Request, res: Response) => {
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-function managerIdIsSelf(req: Request): boolean {
-  return Boolean(req.body?.managerId) && req.body.managerId === req.params.userId;
+function reportsToIsSelf(req: Request): boolean {
+  return Boolean(req.body?.reports_to_id) && req.body.reports_to_id === req.params.userId;
 }
 
 router.put('/users/:userId/manager', requirePermission('people:write'), guardTarget('userId'), async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
-    const { managerId } = req.body;
+    // An absent reports_to_id removes the manager, so the retired name is
+    // refused rather than ignored (ignoring it would clear the manager).
+    const retired = retiredReportsToName(req.body);
+    if (retired) return badRequest(res, retiredReportsToMessage(retired));
+    const reportsTo: string | null = req.body?.reports_to_id || null;
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
@@ -401,8 +433,8 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
     `;
 
     const usersToValidate = [userId];
-    if (managerId) {
-      usersToValidate.push(managerId);
+    if (reportsTo) {
+      usersToValidate.push(reportsTo);
     }
 
     const validationResult = await db.query(validationQuery, [
@@ -415,10 +447,10 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
     }
 
     // Update the manager relationship (the person store refuses a loop)
-    const updated = await updatePerson(userId, { reports_to_id: managerId || null });
+    const updated = await updatePerson(userId, { reports_to_id: reportsTo });
     const updateResult = updated
       ? await db.query(
-          `SELECT id, email, first_name, last_name, reports_to_id AS reporting_manager_id
+          `SELECT id, email, first_name, last_name, reports_to_id
              FROM person_directory
             WHERE id = $1 AND organization_id = $2`,
           [userId, organizationId]
@@ -434,7 +466,7 @@ router.put('/users/:userId/manager', requirePermission('people:write'), guardTar
     console.error('Error updating manager:', error);
 
     if (error instanceof PersonWriteError && error.code === 'reports_to_loop') {
-      return managerIdIsSelf(req)
+      return reportsToIsSelf(req)
         ? fail(res, 400, 'own_manager', 'A user cannot be their own manager')
         : fail(res, 400, 'reports_to_loop', 'Cannot set manager: this would create a circular reporting structure');
     }

@@ -2,10 +2,9 @@
  * The person panel's profile fields: what it shows for the manager, and what a
  * save sends.
  *
- * A person's manager is `reportingManagerId` everywhere: the API returns it
- * under that name and accepts it under that name. The panel used to read and
- * write `managerId`, a name no read ever returned, so a stored manager showed
- * as "No Manager" in the form and "-" on the overview.
+ * The person someone reports to is `reports_to_id` everywhere: the API returns
+ * it under that name and accepts it under that name, so the form, the
+ * overview and a save all use the one name.
  */
 
 /** A person as the manager list and the single-person read return them. */
@@ -34,12 +33,12 @@ export function managerLabel(manager: ManagerRecord): string {
  * being read or could not be read.
  */
 export function managerDisplay(
-  reportingManagerId: string | null | undefined,
+  reportsTo: string | null | undefined,
   manager: ManagerRecord | null,
   lookup: ManagerLookup
 ): string {
-  if (!reportingManagerId) return '-';
-  if (manager && manager.id === reportingManagerId) return managerLabel(manager);
+  if (!reportsTo) return '-';
+  if (manager && manager.id === reportsTo) return managerLabel(manager);
   if (lookup === 'failed') return 'A manager is set, but their details could not be loaded';
   return 'Loading...';
 }
@@ -58,7 +57,7 @@ const TEXT_FIELDS = [
 ] as const;
 
 type ProfileValues = Partial<Record<(typeof TEXT_FIELDS)[number], string | null>> & {
-  reportingManagerId?: string | null;
+  reports_to_id?: string | null;
 };
 
 /**
@@ -71,8 +70,8 @@ export function changedProfileFields(original: ProfileValues, edited: ProfileVal
   for (const k of TEXT_FIELDS) {
     if ((edited?.[k] ?? '') !== (original?.[k] ?? '')) out[k] = edited?.[k] ?? '';
   }
-  if ((edited?.reportingManagerId || null) !== (original?.reportingManagerId || null)) {
-    out.reportingManagerId = edited?.reportingManagerId || null;
+  if ((edited?.reports_to_id || null) !== (original?.reports_to_id || null)) {
+    out.reports_to_id = edited?.reports_to_id || null;
   }
   return out;
 }

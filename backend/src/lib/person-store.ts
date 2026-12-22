@@ -62,13 +62,15 @@ export interface PersonContactBody {
 
 /**
  * The directory fields of a person write body that use the shared vocabulary names
- * (`POST`/`PUT /organization/users`). `department_id` is an id; the two `_name`
- * fields are names: the entry with that name is used, made if missing.
+ * (`POST`/`PUT /organization/users`). `department_id` and `reports_to_id` are ids; the
+ * two `_name` fields are names: the entry with that name is used, made if missing.
  */
 export interface PersonDirectoryBody {
   department_id?: string | null;
   cost_center_name?: string | null;
   employment_type_name?: string | null;
+  /** The person this person reports to (an id; null or empty clears it). */
+  reports_to_id?: string | null;
 }
 
 /** Fields a signature can show: a change to one queues the person's signature. */
@@ -192,13 +194,13 @@ async function writePreferences(q: Queryable, personId: string, preferences: Rec
 }
 
 /** Refuses a reports-to that would make the person their own manager, directly or up the chain. */
-export async function assertReportsTo(q: Queryable, personId: string | null, managerId: string | null | undefined): Promise<void> {
-  if (!managerId) return;
-  if (personId && managerId === personId) {
+export async function assertReportsTo(q: Queryable, personId: string | null, reportsTo: string | null | undefined): Promise<void> {
+  if (!reportsTo) return;
+  if (personId && reportsTo === personId) {
     throw new PersonWriteError('reports_to_loop', 'A person cannot be their own manager');
   }
   if (!personId) return;
-  const r = await q.query('SELECT helios_reports_to_loops($1, $2) AS loops', [personId, managerId]);
+  const r = await q.query('SELECT helios_reports_to_loops($1, $2) AS loops', [personId, reportsTo]);
   if (r.rows[0]?.loops) {
     throw new PersonWriteError('reports_to_loop', 'That manager reports to this person: the reporting line would loop');
   }

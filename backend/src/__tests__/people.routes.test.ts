@@ -414,7 +414,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
           email: 'employee@example.com',
           first_name: 'Employee',
           last_name: 'User',
-          reporting_manager_id: viewerId,
+          reports_to_id: viewerId,
           bio: 'Employee bio',
           mobile_phone: '123-456-7890',
           is_new_joiner: false,
@@ -434,7 +434,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         rows: [{ id: testTargetUserId }],
       });
 
-      // Mock manager info query (because reporting_manager_id exists)
+      // Mock manager info query (because reports_to_id exists)
       mockQuery.mockResolvedValueOnce({
         rows: [{
           id: viewerId,
@@ -486,7 +486,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
           email: 'teammate@example.com',
           first_name: 'Team',
           last_name: 'Mate',
-          reporting_manager_id: sharedManagerId,
+          reports_to_id: sharedManagerId,
           bio: 'Team member bio',
           mobile_phone: '123-456-7890',
           is_new_joiner: false,
@@ -510,7 +510,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
         rows: [{ id: 1 }], // Has result = same team
       });
 
-      // Mock manager info query (because reporting_manager_id exists)
+      // Mock manager info query (because reports_to_id exists)
       mockQuery.mockResolvedValueOnce({
         rows: [{
           id: sharedManagerId,

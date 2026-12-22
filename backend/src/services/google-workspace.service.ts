@@ -2102,7 +2102,7 @@ export class GoogleWorkspaceService {
       lastName?: string;
       jobTitle?: string;
       department?: string;
-      managerId?: string;
+      reports_to_id?: string;
       managerEmail?: string;
       organizationalUnit?: string;
       phones?: { type: string; value: string }[];

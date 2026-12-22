@@ -14,7 +14,7 @@ export const UPDATABLE_REQUEST_FIELDS = [
   'template_id',
   'job_title',
   'department_id',
-  'manager_id',
+  'reports_to_id',
   'location',
   'metadata',
 ] as const;

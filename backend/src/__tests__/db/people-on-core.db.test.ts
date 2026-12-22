@@ -345,7 +345,7 @@ run('/organization/users person routes on core reply shapes (real database)', ()
     expect(field.body).toEqual({ error: { code: 'forbidden', message: 'You do not have permission to change this field.', details: { permission: 'admin:full' } } });
     const grant = await call('put', `/users/${ids.ana}`, ids.owner, { role: 'admin' });
     expect(grant.body).toEqual({ error: { code: 'role_not_allowed', message: 'Administrator access cannot be granted by editing a user. Grant it in Settings > Roles & Admins.' } });
-    const loop = await call('put', `/users/${ids.ana}`, ids.owner, { reportingManagerId: ids.ben });
+    const loop = await call('put', `/users/${ids.ana}`, ids.owner, { reports_to_id: ids.ben });
     expect([loop.status, code(loop.body)]).toEqual([400, 'invalid_request']);
     const missing = await call('put', `/users/${randomUUID()}`, ids.owner, { firstName: 'X' });
     expect(missing.status).toBe(404);

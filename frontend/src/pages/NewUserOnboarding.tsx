@@ -75,7 +75,7 @@ interface NewUserData {
   personalEmail: string;
   jobTitle: string;
   department_id: string;
-  managerId: string;
+  reportsTo: string;
   startDate: string;
 }
 
@@ -105,7 +105,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
     personalEmail: '',
     jobTitle: '',
     department_id: '',
-    managerId: '',
+    reportsTo: '',
     startDate: new Date().toISOString().split('T')[0],
   });
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
@@ -248,7 +248,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         personalEmail: userData.personalEmail || undefined,
         jobTitle: userData.jobTitle || undefined,
         departmentId: userData.department_id || undefined,
-        managerId: userData.managerId || undefined,
+        reports_to_id: userData.reportsTo || undefined,
 
         // Template
         templateId: selectedTemplateId || undefined,
@@ -257,7 +257,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         configOverrides: {
           jobTitle: userData.jobTitle || undefined,
           departmentId: userData.department_id || undefined,
-          managerId: userData.managerId || undefined,
+          reports_to_id: userData.reportsTo || undefined,
           groupIds: customizations.groupIds,
           sendWelcomeEmail: customizations.sendWelcomeEmail,
         },
@@ -323,9 +323,9 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
     return departments.find((d) => d.id === deptId)?.name || deptId;
   };
 
-  const getManagerName = (managerId: string) => {
-    const manager = managers.find((m) => m.id === managerId);
-    return manager ? `${manager.firstName} ${manager.lastName}` : managerId;
+  const getManagerName = (reportsTo: string) => {
+    const manager = managers.find((m) => m.id === reportsTo);
+    return manager ? `${manager.firstName} ${manager.lastName}` : reportsTo;
   };
 
   if (loading) {
@@ -383,7 +383,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                   personalEmail: '',
                   jobTitle: '',
                   department_id: '',
-                  managerId: '',
+                  reportsTo: '',
                   startDate: new Date().toISOString().split('T')[0],
                 });
               }}
@@ -520,8 +520,8 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                 <label htmlFor="manager">Manager</label>
                 <select
                   id="manager"
-                  value={userData.managerId}
-                  onChange={(e) => setUserData((prev) => ({ ...prev, managerId: e.target.value }))}
+                  value={userData.reportsTo}
+                  onChange={(e) => setUserData((prev) => ({ ...prev, reportsTo: e.target.value }))}
                 >
                   <option value="">Select manager...</option>
                   {managers.map((mgr) => (
@@ -627,10 +627,10 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                     <span className="value">{getDepartmentName(userData.department_id)}</span>
                   </div>
                 )}
-                {userData.managerId && (
+                {userData.reportsTo && (
                   <div className="review-item">
                     <span className="label">Manager</span>
-                    <span className="value">{getManagerName(userData.managerId)}</span>
+                    <span className="value">{getManagerName(userData.reportsTo)}</span>
                   </div>
                 )}
                 <div className="review-item">
@@ -752,10 +752,10 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                       <span className="value">{getDepartmentName(userData.department_id)}</span>
                     </div>
                   )}
-                  {userData.managerId && (
+                  {userData.reportsTo && (
                     <div className="summary-row">
                       <span className="label">Reports To</span>
-                      <span className="value">{getManagerName(userData.managerId)}</span>
+                      <span className="value">{getManagerName(userData.reportsTo)}</span>
                     </div>
                   )}
                   <div className="summary-row">
