@@ -265,7 +265,7 @@ const ACCESS_CASES: AccessCase[] = [
     on: 'forwarded',
   },
   {
-    // What Settings > Advanced issues today. Not a relay pattern, so the
+    // A name Settings > Advanced once issued. Not a relay pattern, so the
     // relay's ceiling refuses it even with an allow rule in place.
     label: 'key without admin, issued users:read', // vocabulary-allow: the retired name, quoted to refuse it
     session: null,
