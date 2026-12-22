@@ -58,8 +58,9 @@ run('A person\'s job title is job_title_name (real database)', () => {
 
   async function person(name: string, title?: string): Promise<string> {
     const id = randomUUID();
-    const { listEntryId } = await import('../../lib/person-store.js');
-    const titleId = title ? await listEntryId(db, org, 'job_title_name', title) : null;
+    const titleId = title
+      ? (await db.query('INSERT INTO job_titles (organization_id, name) VALUES ($1, $2) RETURNING id', [org, title])).rows[0].id
+      : null;
     await db.query(
       `INSERT INTO people (id, organization_id, person_type, first_name, last_name, email, job_title_id)
        VALUES ($1, $2, 'staff', $3, 'Test', $4, $5)`,
