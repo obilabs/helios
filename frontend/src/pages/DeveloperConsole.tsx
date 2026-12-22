@@ -29,6 +29,7 @@ import {
   isKnownCommandWord,
   isConfirmed,
   buildUserUpdate,
+  retiredFlag,
   splitOrgUnitPath,
   formatLastLogin,
   parseSchemaCreate,
@@ -531,7 +532,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       default:
         addOutput('error', 'Usage: csv load | csv show | csv preview <command> | csv run [--stop-on-error] <command> | csv clear');
         addOutput('info', 'Write ~column in the command where a value from the file belongs. Example:');
-        addOutput('info', '  csv preview gw users update ~email --jobTitle=~title');
+        addOutput('info', '  csv preview gw users update ~email --job-title=~title');
     }
   };
 
@@ -540,6 +541,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       // Parse command: helios <verb> <resource> [args] OR helios <module> <resource> <action> [args]
       const parts = normalizeCommandWords(tokenizeCommand(command));
       parts.shift(); // Remove 'helios'
+      const retired = retiredFlag(parts);
+      if (retired) {
+        addOutput('error', `${retired.flag} is no longer accepted; use ${retired.use}.`);
+        return;
+      }
 
       if (parts.length === 0) {
         addOutput('error', 'Usage: <verb> <resource> [options]');
@@ -813,7 +819,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       addOutput('info', '  --password=auto     Auto-generate a strong random password');
       addOutput('info', '  --password=<pwd>    Set specific password');
       addOutput('info', '  --department=X      Department name');
-      addOutput('info', '  --jobTitle=X        Job title');
+      addOutput('info', '  --job-title=X       Job title');
       addOutput('info', '  --role=user|manager|admin  Role (default: user)');
       addOutput('info', '  --gw                Also create in Google Workspace');
       addOutput('info', '  --m365              Also create in Microsoft 365');
@@ -851,7 +857,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       password,
       inGoogle: createInGoogle,
       department: params.department,
-      jobTitle: params.jobTitle,
+      job_title_name: params['job-title'],
       role: params.role,
       ou: params.ou,
     }, addOutput);
@@ -940,7 +946,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', `  Role: ${user.role || 'user'}`);
         addOutput('info', `  Status: ${user.status || 'active'}`);
         addOutput('info', `  Department: ${user.department || '-'}`);
-        addOutput('info', `  Job Title: ${user.jobTitle || '-'}`);
+        addOutput('info', `  Job Title: ${user.job_title_name || '-'}`);
         addOutput('info', `  Platforms: ${(user.platforms || ['Local']).join(', ')}`);
         addOutput('info', `  Created: ${user.createdAt ? new Date(user.createdAt).toLocaleString() : '-'}`);
         addOutput('info', '='.repeat(60));
@@ -961,7 +967,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       addOutput('info', '  --firstName=X       Update first name');
       addOutput('info', '  --lastName=Y        Update last name');
       addOutput('info', '  --department=X      Update department');
-      addOutput('info', '  --jobTitle=X        Update job title');
+      addOutput('info', '  --job-title=X       Update job title');
       addOutput('info', '  --role=user|manager|admin  Update role');
       return;
     }
@@ -972,11 +978,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     if (params.firstName) body.firstName = params.firstName;
     if (params.lastName) body.lastName = params.lastName;
     if (params.department) body.department = params.department;
-    if (params.jobTitle) body.jobTitle = params.jobTitle;
+    if (params['job-title']) body.job_title_name = params['job-title'];
     if (params.role) body.role = params.role;
 
     if (Object.keys(body).length === 0) {
-      addOutput('error', 'No fields to update. Use --firstName, --lastName, --department, --jobTitle, or --role');
+      addOutput('error', 'No fields to update. Use --firstName, --lastName, --department, --job-title, or --role');
       return;
     }
 
@@ -1061,7 +1067,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             u.firstName || '',
             u.lastName || '',
             u.department || '',
-            u.jobTitle || '',
+            u.job_title_name || '',
             u.role || 'user',
             u.status || 'active',
             (u.platforms || []).join(';')
@@ -2005,7 +2011,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           password,
           inGoogle: true,
           department: params.department,
-          jobTitle: params.jobTitle,
+          job_title_name: params['job-title'],
           ou: params.ou,
           changePasswordAtNextLogin: params.changePassword !== 'false',
           googleOnlyIfAlreadyInHelios: true,
@@ -2023,7 +2029,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const params = parseArgs(args.slice(1));
 
         let existingOrganizations: any[] | undefined;
-        if (params.jobTitle !== undefined || params.title !== undefined || params.department !== undefined) {
+        if (params['job-title'] !== undefined || params.department !== undefined) {
           // Job title and department live in one list on the Google user; read
           // it first so the other entries and fields are kept.
           const current = await apiRequest('GET', `/api/v1/google/admin/directory/v1/users/${encodeURIComponent(email)}`);
@@ -2031,7 +2037,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         }
         const update = buildUserUpdate(params, existingOrganizations);
         if (update.fields.length === 0) {
-          addOutput('error', 'Nothing to update. Use one or more of: --firstName, --lastName, --jobTitle, --department, --ou');
+          addOutput('error', 'Nothing to update. Use one or more of: --firstName, --lastName, --job-title, --department, --ou');
           return;
         }
 
@@ -5177,7 +5183,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             formatField('Display Name', data.displayName),
             formatField('Given Name', data.givenName),
             formatField('Surname', data.surname),
-            formatField('Job Title', data.jobTitle),
+            formatField('Job Title', data.jobTitle), // vocabulary-allow: Microsoft Graph user field
             formatField('Department', data.department),
             formatField('Office Location', data.officeLocation),
             formatField('Mobile Phone', data.mobilePhone), // vocabulary-allow: Microsoft Graph user field
@@ -5234,7 +5240,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
       case 'update': {
         if (args.length < 2) {
-          addOutput('error', 'Usage: helios m365 users update <email> --displayName=<name> [--jobTitle=<title>]');
+          addOutput('error', 'Usage: helios m365 users update <email> --displayName=<name> [--job-title=<title>]');
           return;
         }
         const email = args[0];
@@ -5244,7 +5250,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (params.displayName) body.displayName = params.displayName;
         if (params.firstName) body.givenName = params.firstName;
         if (params.lastName) body.surname = params.lastName;
-        if (params.jobTitle) body.jobTitle = params.jobTitle;
+        if (params['job-title']) body.jobTitle = params['job-title']; // vocabulary-allow: Microsoft Graph user field
         if (params.department) body.department = params.department;
         if (params.officeLocation) body.officeLocation = params.officeLocation;
         if (params.mobilePhone) body.mobilePhone = params.mobilePhone;
@@ -5571,7 +5577,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', '  --password=auto     Auto-generate a strong random password');
           addOutput('info', '  --password=<pwd>    Set specific password');
           addOutput('info', '  --department=X      Department name');
-          addOutput('info', '  --jobTitle=X        Job title');
+          addOutput('info', '  --job-title=X       Job title');
           addOutput('info', '  --role=user|manager|admin  Role (default: user)');
           addOutput('info', '  --google            Also create in Google Workspace');
           addOutput('info', '  --m365              Also create in Microsoft 365');
@@ -5610,7 +5616,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           password,
           inGoogle: createInGoogle,
           department: params.department,
-          jobTitle: params.jobTitle,
+          job_title_name: params['job-title'],
           role: params.role,
           ou: params.ou,
         }, addOutput);
@@ -5636,7 +5642,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             addOutput('info', `  Role: ${user.role || 'user'}`);
             addOutput('info', `  Status: ${user.status || 'active'}`);
             addOutput('info', `  Department: ${user.department || '-'}`);
-            addOutput('info', `  Job Title: ${user.jobTitle || '-'}`);
+            addOutput('info', `  Job Title: ${user.job_title_name || '-'}`);
             addOutput('info', `  Platforms: ${(user.platforms || ['Local']).join(', ')}`);
             addOutput('info', `  Created: ${user.createdAt ? new Date(user.createdAt).toLocaleString() : '-'}`);
             addOutput('info', '='.repeat(60));
@@ -6031,7 +6037,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
                     </tr>
                     <tr>
                       <td className="command-name">csv preview &lt;command&gt;</td>
-                      <td className="command-desc">Show the commands that would run. Write ~column where a value belongs, for example: csv preview gw users update ~email --jobTitle=~title</td>
+                      <td className="command-desc">Show the commands that would run. Write ~column where a value belongs, for example: csv preview gw users update ~email --job-title=~title</td>
                     </tr>
                     <tr>
                       <td className="command-name">csv run [--stop-on-error] &lt;command&gt;</td>
@@ -6066,8 +6072,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
                       <td className="command-desc">Get detailed information about a user</td>
                     </tr>
                     <tr>
-                      <td className="command-name">update user &lt;email&gt; --firstName=X --jobTitle=Y</td>
-                      <td className="command-desc">Update user properties (firstName, lastName, department, jobTitle, role)</td>
+                      <td className="command-name">update user &lt;email&gt; --firstName=X --job-title=Y</td>
+                      <td className="command-desc">Update user properties (firstName, lastName, department, job title, role)</td>
                     </tr>
                     <tr>
                       <td className="command-name">delete user &lt;email&gt; [--gw] [--confirm]</td>
@@ -6514,7 +6520,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
                       <td className="command-desc">Create a new Microsoft 365 user</td>
                     </tr>
                     <tr>
-                      <td className="command-name">m365 users update &lt;email&gt; --displayName=X --jobTitle=Y</td>
+                      <td className="command-name">m365 users update &lt;email&gt; --displayName=X --job-title=Y</td>
                       <td className="command-desc">Update user properties</td>
                     </tr>
                     <tr>

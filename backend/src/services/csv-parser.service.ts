@@ -229,7 +229,7 @@ export class CSVParserService {
           lastName: row.lastName || row.family_name || row.last_name,
           password: row.password || undefined, // Include password for user_create
           department: row.department,
-          jobTitle: row.jobTitle || row.title || row.job_title,
+          job_title_name: row.job_title_name,
           organizationalUnit: row.organizationalUnit || row.orgUnitPath || row.org_unit_path,
           location: row.location,
           mobile_phone: row.mobile_phone,
@@ -262,8 +262,8 @@ export class CSVParserService {
    */
   public generateTemplate(operationType: string): string {
     const templates: Record<string, string> = {
-      user_update: 'email,firstName,lastName,department,jobTitle,organizationalUnit,action\njohn.doe@example.com,John,Doe,Engineering,Senior Developer,/Engineering,update',
-      user_create: 'email,firstName,lastName,password,department,jobTitle,organizationalUnit\njane.smith@example.com,Jane,Smith,Welcome123!,Marketing,Marketing Manager,/Marketing',
+      user_update: 'email,firstName,lastName,department,job_title_name,organizationalUnit,action\njohn.doe@example.com,John,Doe,Engineering,Senior Developer,/Engineering,update',
+      user_create: 'email,firstName,lastName,password,department,job_title_name,organizationalUnit\njane.smith@example.com,Jane,Smith,Welcome123!,Marketing,Marketing Manager,/Marketing',
       group_membership_add: 'groupEmail,userEmail\nengineering-team@example.com,john.doe@example.com',
       group_membership_remove: 'groupEmail,userEmail\nold-team@example.com,jane.smith@example.com',
       user_suspend: 'email\ninactive.user@example.com',

@@ -20,7 +20,7 @@ interface BulkUserRow {
   lastName: string;
   role: string;
   department: string;
-  jobTitle: string;
+  job_title_name: string;
   isValid: boolean;
   errors: string[];
 }
@@ -150,7 +150,7 @@ export function AddUser() {
         password: '',
         alternateEmail: user.alternateEmail || '',
         expiryHours: '48',
-        jobTitle: user.jobTitle || '',
+        job_title_name: user.job_title_name || '',
         department: user.department || '',
         organizationalUnit: user.organizationalUnit || '',
         location: user.location || '',
@@ -188,7 +188,7 @@ export function AddUser() {
     expiryHours: '48',
 
     // Profile Info
-    jobTitle: '',
+    job_title_name: '',
     department: '',
     organizationalUnit: '',
     location: '',
@@ -319,7 +319,7 @@ export function AddUser() {
       lastName: '',
       role: 'user',
       department: '',
-      jobTitle: '',
+      job_title_name: '',
       isValid: false,
       errors: ['Email is required', 'First name is required', 'Last name is required']
     };
@@ -374,7 +374,7 @@ export function AddUser() {
             lastName: user.lastName,
             role: user.role,
             department: user.department || null,
-            jobTitle: user.jobTitle || null,
+            job_title_name: user.job_title_name || null,
             passwordSetupMethod: 'email_link',
             alternateEmail: user.email, // Use same email as alternate for now
           });
@@ -457,7 +457,7 @@ export function AddUser() {
         lastName: getColumnValue(values, 'lastname', ['last_name', 'family_name']),
         role: getColumnValue(values, 'role') || 'user',
         department: getColumnValue(values, 'department', ['dept']),
-        jobTitle: getColumnValue(values, 'jobtitle', ['job_title', 'title', 'position']),
+        job_title_name: getColumnValue(values, 'job_title_name', ['title', 'position']),
         isValid: false,
         errors: []
       };
@@ -501,7 +501,7 @@ export function AddUser() {
   };
 
   const downloadCSVTemplate = () => {
-    const template = 'email,firstName,lastName,role,department,jobTitle\njohn.doe@example.com,John,Doe,user,Engineering,Software Engineer\njane.smith@example.com,Jane,Smith,manager,Sales,Sales Manager';
+    const template = 'email,firstName,lastName,role,department,job_title_name\njohn.doe@example.com,John,Doe,user,Engineering,Software Engineer\njane.smith@example.com,Jane,Smith,manager,Sales,Sales Manager';
     const blob = new Blob([template], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -540,7 +540,7 @@ export function AddUser() {
         role: formData.role,
 
         // Extended profile fields
-        jobTitle: formData.jobTitle,
+        job_title_name: formData.job_title_name,
         department: formData.department,
         organizationalUnit: formData.organizationalUnit,
         location: formData.location,
@@ -829,8 +829,8 @@ export function AddUser() {
             <label>Job Title</label>
             {jobTitles.length > 0 ? (
               <select
-                value={formData.jobTitle}
-                onChange={(e) => handleInputChange('jobTitle', e.target.value)}
+                value={formData.job_title_name}
+                onChange={(e) => handleInputChange('job_title_name', e.target.value)}
                 disabled={isSubmitting}
               >
                 <option value="">Select job title...</option>
@@ -841,8 +841,8 @@ export function AddUser() {
             ) : (
               <input
                 type="text"
-                value={formData.jobTitle}
-                onChange={(e) => handleInputChange('jobTitle', e.target.value)}
+                value={formData.job_title_name}
+                onChange={(e) => handleInputChange('job_title_name', e.target.value)}
                 placeholder="e.g., Program Manager"
                 disabled={isSubmitting}
               />
@@ -1204,8 +1204,8 @@ export function AddUser() {
                     <td data-label="Job Title">
                       <input
                         type="text"
-                        value={user.jobTitle}
-                        onChange={(e) => updateBulkRow(user.id, 'jobTitle', e.target.value)}
+                        value={user.job_title_name}
+                        onChange={(e) => updateBulkRow(user.id, 'job_title_name', e.target.value)}
                         placeholder="Job Title"
                       />
                     </td>
@@ -1309,7 +1309,7 @@ export function AddUser() {
         >
           <Upload size={48} />
           <p>Click to upload or drag and drop</p>
-          <p className="hint">CSV file with columns: email, firstName, lastName, role, department, jobTitle</p>
+          <p className="hint">CSV file with columns: email, firstName, lastName, role, department, job_title_name</p>
         </div>
       </div>
 

@@ -53,7 +53,7 @@ export const FIELD_LABELS: Record<OwnedField, string> = {
 
 /** The Helios column for each field. Manager is special: stored as an id, compared as an email. */
 export const HELIOS_COLUMN: Record<Exclude<OwnedField, 'manager'>, string> = {
-  jobTitle: 'job_title',
+  jobTitle: 'job_title_name',
   department: 'department',
   mobilePhone: 'mobile_phone',
   workPhone: 'work_phone',
@@ -87,7 +87,7 @@ export function googleFieldValues(u: any): FieldValues {
 /** Helios's value for each owned field. `managerEmail` is the manager row's email. */
 export function heliosFieldValues(row: any, managerEmail: string | null): FieldValues {
   return {
-    jobTitle: norm(row?.job_title, 'jobTitle'),
+    jobTitle: norm(row?.job_title_name, 'jobTitle'),
     department: norm(row?.department, 'department'),
     manager: norm(managerEmail, 'manager'),
     mobilePhone: norm(row?.mobile_phone, 'mobilePhone'),

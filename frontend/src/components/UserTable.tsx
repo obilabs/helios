@@ -202,7 +202,7 @@ export function UserTable({
         user.lastName.toLowerCase().includes(query) ||
         user.email.toLowerCase().includes(query) ||
         user.department?.toLowerCase().includes(query) ||
-        user.jobTitle?.toLowerCase().includes(query)
+        user.job_title_name?.toLowerCase().includes(query)
     );
   }, [users, searchQuery, advancedFilters]);
 
@@ -532,7 +532,7 @@ export function UserTable({
     if (tab === 'staff') {
       return [
         ...baseColumns,
-        columnHelper.accessor('jobTitle', {
+        columnHelper.accessor('job_title_name', {
           header: 'Job Title',
           size: 140,
           minSize: 100,
@@ -654,7 +654,7 @@ export function UserTable({
         minSize: 80,
         cell: (info) => info.getValue() || info.row.original.mobile_phone || '-',
       }),
-      columnHelper.accessor('jobTitle', {
+      columnHelper.accessor('job_title_name', {
         header: 'Title',
         size: 120,
         minSize: 80,

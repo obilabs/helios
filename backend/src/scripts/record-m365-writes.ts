@@ -83,8 +83,8 @@ async function main(): Promise<void> {
   };
 
   // --- USER writes (set-and-revert) ---
-  await run('user.update PATCH jobTitle', () => microsoftGraphService.updateUser(subject.ms_id, { jobTitle: 'Helios Record Test' } as any));
-  await run('user.update revert jobTitle', () => microsoftGraphService.updateUser(subject.ms_id, { jobTitle: originalTitle } as any));
+  await run('user.update PATCH jobTitle', () => microsoftGraphService.updateUser(subject.ms_id, { jobTitle: 'Helios Record Test' } as any)); // vocabulary-allow: Microsoft Graph user field
+  await run('user.update revert jobTitle', () => microsoftGraphService.updateUser(subject.ms_id, { jobTitle: originalTitle } as any)); // vocabulary-allow: Microsoft Graph user field
   await run('user.setManager PUT manager/$ref', () => microsoftGraphService.setUserManager(subject.ms_id, manager.ms_id));
   await run('user.removeManager DELETE manager/$ref', () => microsoftGraphService.removeUserManager(subject.ms_id));
 

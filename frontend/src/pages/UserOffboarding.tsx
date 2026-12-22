@@ -43,7 +43,7 @@ interface User {
   firstName: string;
   lastName: string;
   email: string;
-  jobTitle?: string;
+  job_title_name?: string;
   department?: string;
   reports_to_id?: string;
   reports_to_name?: string;
@@ -56,7 +56,7 @@ interface DirectReport {
   firstName: string;
   lastName: string;
   email: string;
-  jobTitle?: string;
+  job_title_name?: string;
   photo_url?: string;
   newManagerId?: string;
 }
@@ -66,7 +66,7 @@ interface DirectReportRow {
   userId: string;
   name: string | null;
   email: string;
-  title: string | null;
+  job_title_name: string | null;
   photo_url: string | null;
 }
 
@@ -247,14 +247,14 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
 
     // Transform API response to match DirectReport interface
     const reports = rows.map((r) => {
-      // Backend returns userId, name, title - need to transform
+      // Backend returns userId, name, job_title_name - need to transform
       const nameParts = (r.name || '').split(' ');
       return {
         id: r.userId,
         firstName: nameParts[0] || '',
         lastName: nameParts.slice(1).join(' ') || '',
         email: r.email,
-        jobTitle: r.title ?? undefined,
+        job_title_name: r.job_title_name ?? undefined,
         photo_url: r.photo_url ?? undefined,
       };
     });
@@ -291,7 +291,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
         // then rendered "No users found" with no error. The staff list lives here.
         loadPeople('person_type=staff&platform=google_workspace').then(
           (people): User[] => people.map((p) => ({
-            id: p.id, firstName: p.firstName, lastName: p.lastName, email: p.email, jobTitle: p.jobTitle,
+            id: p.id, firstName: p.firstName, lastName: p.lastName, email: p.email, job_title_name: p.job_title_name,
             department: p.department, reports_to_id: p.reports_to_id, reports_to_name: p.reports_to_name, photo_url: p.photo_url,
           })),
           () => null,
@@ -472,7 +472,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
       user.firstName.toLowerCase().includes(query) ||
       user.lastName.toLowerCase().includes(query) ||
       user.email.toLowerCase().includes(query) ||
-      user.jobTitle?.toLowerCase().includes(query) ||
+      user.job_title_name?.toLowerCase().includes(query) ||
       user.department?.toLowerCase().includes(query)
     );
   });
@@ -636,7 +636,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                       <h3>{user.firstName} {user.lastName}</h3>
                       <p>{user.email}</p>
                       <div className="user-meta">
-                        {user.jobTitle && <span>{user.jobTitle}</span>}
+                        {user.job_title_name && <span>{user.job_title_name}</span>}
                         {user.department && <span>{user.department}</span>}
                       </div>
                     </div>
@@ -757,7 +757,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                             </div>
                             <div className="manager-info">
                               <span className="manager-name">{user.firstName} {user.lastName}</span>
-                              <span className="manager-title">{user.jobTitle || user.email}</span>
+                              <span className="manager-title">{user.job_title_name || user.email}</span>
                             </div>
                             {reassignment.targetManagerId === user.id && <Check size={16} className="check-icon" />}
                           </div>
@@ -787,7 +787,7 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
                               </div>
                               <div>
                                 <span className="report-name">{report.firstName} {report.lastName}</span>
-                                <span className="report-title">{report.jobTitle || report.email}</span>
+                                <span className="report-title">{report.job_title_name || report.email}</span>
                               </div>
                             </div>
                             <div className="assignment-select">

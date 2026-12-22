@@ -135,8 +135,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
             AND is_active = true
             AND status != 'deleted'
             AND reports_to_id IS NULL
-            AND job_title NOT LIKE '%Chief Executive%'
-            AND COALESCE(job_title, '') NOT IN ('CEO', '')
+            AND job_title_name NOT LIKE '%Chief Executive%'
+            AND COALESCE(job_title_name, '') NOT IN ('CEO', '')
         `, [organizationId])
       ]);
 

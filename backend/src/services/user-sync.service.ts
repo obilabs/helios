@@ -63,7 +63,7 @@ export class UserSyncService {
           createFields: {
             first_name: u.given_name || null,
             last_name: u.surname || null,
-            job_title: u.job_title || null,
+            job_title_name: u.job_title || null,
             department: u.department || null,
             mobile_phone: u.mobile_phone || null,
           },

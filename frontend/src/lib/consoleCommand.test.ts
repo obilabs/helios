@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tokenizeCommand, normalizeCommandWords, isKnownCommandWord, isConfirmed, buildUserUpdate, splitOrgUnitPath, formatLastLogin, parseSchemaCreate } from './consoleCommand';
+import { tokenizeCommand, normalizeCommandWords, isKnownCommandWord, isConfirmed, buildUserUpdate, retiredFlag, splitOrgUnitPath, formatLastLogin, parseSchemaCreate } from './consoleCommand';
 
 describe('tokenizeCommand', () => {
   it('splits on whitespace and ignores repeated spaces', () => {
@@ -39,7 +39,7 @@ describe('tokenizeCommand', () => {
   });
 
   it('produces an empty argument for an empty quoted string', () => {
-    expect(tokenizeCommand('update user a@x.test --jobTitle=""')).toEqual(['update', 'user', 'a@x.test', '--jobTitle=']);
+    expect(tokenizeCommand('update user a@x.test --job-title=""')).toEqual(['update', 'user', 'a@x.test', '--job-title=']);
   });
 
   it('treats an unclosed quote as running to the end of the line', () => {
@@ -103,7 +103,7 @@ describe('buildUserUpdate', () => {
       { title: 'Old', department: 'Eng', costCenter: 'C1', primary: true }, // vocabulary-allow: Google's organizations[] field
       { title: 'Side', primary: false },
     ];
-    const out = buildUserUpdate({ jobTitle: 'New' }, existing);
+    const out = buildUserUpdate({ 'job-title': 'New' }, existing);
     expect(out.fields).toEqual(['job title']);
     expect(out.body.organizations).toEqual([
       { title: 'New', department: 'Eng', costCenter: 'C1', primary: true }, // vocabulary-allow: Google's organizations[] field
@@ -184,5 +184,17 @@ describe('parseSchemaCreate', () => {
     expect(parseSchemaCreate(['HR'])).toBeNull();
     expect(parseSchemaCreate(['HR', '--display=Human Resources'])).toBeNull();
     expect(parseSchemaCreate(['--display=Human Resources'])).toBeNull();
+  });
+});
+
+describe('retiredFlag', () => {
+  it('refuses the old job title flags and names the one to use', () => {
+    expect(retiredFlag(['update', 'user', 'a@x.test', '--jobTitle=Lead'])).toEqual({ flag: '--jobTitle', use: '--job-title' }); // vocabulary-allow: the retired flag
+    expect(retiredFlag(['gw', 'users', 'update', 'a@x.test', '--title=Lead'])).toEqual({ flag: '--title', use: '--job-title' });
+  });
+
+  it('accepts --job-title and ignores values that only look like the old flag', () => {
+    expect(retiredFlag(['update', 'user', 'a@x.test', '--job-title=Lead'])).toBeNull();
+    expect(retiredFlag(['update', 'user', 'a@x.test', '--department=--title'])).toBeNull();
   });
 });

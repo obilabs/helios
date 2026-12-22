@@ -28,7 +28,7 @@ export interface GoogleCacheView {
   google_id: string;
   department: string | null;
   org_unit_path: string | null;
-  job_title: string | null;
+  job_title_name: string | null;
   last_sign_in_at: string | null;
   is_suspended: boolean;
 }
@@ -179,7 +179,7 @@ export async function withGoogleCache(organizationId: string, rows: PersonDetail
         google_id: String(c.google_id),
         department: c.department || departmentFromOrgUnit(c.org_unit_path),
         org_unit_path: text(c.org_unit_path),
-        job_title: text(c.job_title),
+        job_title_name: text(c.job_title),
         last_sign_in_at: isoOrNull(c.last_login_time),
         is_suspended: c.is_suspended === true,
       },
@@ -204,7 +204,7 @@ export interface UnlinkedGoogleAccount {
   is_suspended: boolean;
   org_unit_path: string | null;
   department: string | null;
-  job_title: string | null;
+  job_title_name: string | null;
   last_sign_in_at: string | null;
   created_at: string | null;
 }
@@ -221,7 +221,7 @@ export function unlinkedGoogleAccount(row: any): UnlinkedGoogleAccount {
     is_suspended: row.is_suspended === true,
     org_unit_path: text(row.org_unit_path),
     department: row.department || departmentFromOrgUnit(row.org_unit_path),
-    job_title: text(row.job_title),
+    job_title_name: text(row.job_title),
     last_sign_in_at: isoOrNull(row.last_login_time),
     created_at: isoOrNull(row.creation_time),
   };

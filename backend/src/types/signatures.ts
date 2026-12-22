@@ -219,7 +219,7 @@ export const MERGE_FIELDS: MergeField[] = [
     description: 'The user\'s job title',
     category: 'Professional',
     example: 'Software Engineer',
-    databaseColumn: 'job_title',
+    databaseColumn: 'job_title_name',
   },
   {
     key: 'department',

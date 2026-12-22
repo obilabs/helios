@@ -64,7 +64,7 @@ describe('templates', () => {
   const columns = ['email', 'title', 'First Name', 'password'];
 
   it('lists the columns a command uses', () => {
-    expect(templateColumns('gw users update ~email --jobTitle=~title --x=~{First Name} ~~ ~email')).toEqual([
+    expect(templateColumns('gw users update ~email --job-title=~title --x=~{First Name} ~~ ~email')).toEqual([
       'email',
       'title',
       'First Name',
@@ -85,13 +85,13 @@ describe('templates', () => {
 
   it('expands a row into a command the tokenizer reads back as the same arguments', () => {
     const row = { email: 'a@x.test', title: 'Head of "Ops" \\ West', 'First Name': 'Ana Maria', password: 'p w' };
-    const line = expandRow('gw users update ~email --jobTitle=~title --firstName=~{First Name}', row, columns);
+    const line = expandRow('gw users update ~email --job-title=~title --firstName=~{First Name}', row, columns);
     expect(tokenizeCommand(line)).toEqual([
       'gw',
       'users',
       'update',
       'a@x.test',
-      '--jobTitle=Head of "Ops" \\ West',
+      '--job-title=Head of "Ops" \\ West',
       '--firstName=Ana Maria',
     ]);
   });
@@ -104,11 +104,11 @@ describe('templates', () => {
 
   it('keeps an empty value as an empty argument', () => {
     const row = { email: 'a@x.test', title: '', 'First Name': '', password: '' };
-    expect(tokenizeCommand(expandRow('update user ~email --jobTitle=~title', row, columns))).toEqual([
+    expect(tokenizeCommand(expandRow('update user ~email --job-title=~title', row, columns))).toEqual([
       'update',
       'user',
       'a@x.test',
-      '--jobTitle=',
+      '--job-title=',
     ]);
   });
 

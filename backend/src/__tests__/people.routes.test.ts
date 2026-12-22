@@ -69,7 +69,7 @@ describe('People Routes', () => {
             email: 'john@example.com',
             first_name: 'John',
             last_name: 'Doe',
-            job_title: 'Engineer',
+            job_title_name: 'Engineer',
             department: 'Engineering',
             location: 'New York',
             photo_url: null,
@@ -441,7 +441,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
           first_name: 'Manager',
           last_name: 'User',
           email: 'manager@example.com',
-          job_title: 'Manager',
+          job_title_name: 'Manager',
         }],
       });
 
@@ -517,7 +517,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
           first_name: 'Shared',
           last_name: 'Manager',
           email: 'shared.manager@example.com',
-          job_title: 'Team Lead',
+          job_title_name: 'Team Lead',
         }],
       });
 
@@ -619,7 +619,7 @@ describe('Privacy Filtering - GET /api/people/:id', () => {
           first_name: 'Public',
           last_name: 'User',
           bio: 'Public bio',
-          job_title: 'Engineer',
+          job_title_name: 'Engineer',
           department: 'Engineering',
           is_new_joiner: false,
         }],

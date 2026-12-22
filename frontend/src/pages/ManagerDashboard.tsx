@@ -30,7 +30,7 @@ interface TeamOnboarding {
   start_date: string | null;
   status: string;
   department?: string;
-  job_title?: string;
+  job_title_name?: string;
   progress_percentage: number;
 }
 
@@ -51,7 +51,7 @@ interface UpcomingStart {
   email: string;
   start_date: string;
   department?: string;
-  job_title?: string;
+  job_title_name?: string;
 }
 
 interface ManagerMetrics {
@@ -255,7 +255,7 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
                   <div className="onboarding-info">
                     <div className="onboarding-name">{onboarding.user_name}</div>
                     <div className="onboarding-details">
-                      {onboarding.job_title && <span>{onboarding.job_title}</span>}
+                      {onboarding.job_title_name && <span>{onboarding.job_title_name}</span>}
                       {onboarding.department && <span>{onboarding.department}</span>}
                     </div>
                   </div>
@@ -369,7 +369,7 @@ export default function ManagerDashboard({ onNavigate }: ManagerDashboardProps) 
                       <div className="upcoming-name">{start.user_name}</div>
                       <div className="upcoming-details">
                         <Briefcase size={12} />
-                        {start.job_title || 'New Hire'}
+                        {start.job_title_name || 'New Hire'}
                       </div>
                     </div>
                     <div className="upcoming-countdown">

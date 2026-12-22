@@ -6,7 +6,7 @@ interface OrgNode {
   userId: string;
   name: string;
   email: string;
-  title: string;
+  job_title_name: string;
   department: string;
   photo_url?: string;
   reports_to_id?: string | null;
@@ -271,7 +271,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
       .attr('y', 8)
       .style('font-size', '12px')
       .style('fill', '#4b5563')
-      .text((d: any) => truncateText(d.data.title || '', 20));
+      .text((d: any) => truncateText(d.data.job_title_name || '', 20));
 
     // Add department
     node.append('text')
@@ -312,7 +312,7 @@ const OrgChartTree: React.FC<OrgChartTreeProps> = ({
     const term = searchTerm.toLowerCase();
     return !!(node.name.toLowerCase().includes(term) ||
            node.email.toLowerCase().includes(term) ||
-           (node.title && node.title.toLowerCase().includes(term)) ||
+           (node.job_title_name && node.job_title_name.toLowerCase().includes(term)) ||
            (node.department && node.department.toLowerCase().includes(term)));
   };
 

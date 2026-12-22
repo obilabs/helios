@@ -180,7 +180,7 @@ router.post('/', requirePermission('job_titles:write'), [
         RETURNING id, name, description, is_active, created_at, updated_at
       `, [organizationId, name, description || null, userId]);
 
-      logger.info('Job title created', { jobTitleId: inserted.rows[0].id, name, createdBy: userId });
+      logger.info('Job title created', { job_title_id: inserted.rows[0].id, name, createdBy: userId });
       return created(res, jobTitleItem(inserted.rows[0]));
     } catch (error: any) {
       if (error?.code === '23505') return conflict(res, 'Job title with this name already exists');
@@ -236,7 +236,7 @@ router.put('/:id', requirePermission('job_titles:write'), [
         RETURNING id, name, description, is_active, created_at, updated_at
       `, [name, description, isActive, id, organizationId]);
 
-      logger.info('Job title updated', { jobTitleId: id, updatedBy: req.user?.userId });
+      logger.info('Job title updated', { job_title_id: id, updatedBy: req.user?.userId });
       return ok(res, jobTitleItem(updated.rows[0]));
     } catch (error: any) {
       if (error?.code === '23505') return conflict(res, 'Job title with this name already exists');
@@ -285,8 +285,8 @@ router.delete('/:id', requirePermission('job_titles:delete'), async (req: Reques
     await db.query('DELETE FROM job_titles WHERE id = $1 AND organization_id = $2', [id, organizationId]);
 
     logger.info('Job title deleted', {
-      jobTitleId: id,
-      jobTitleName: jtResult.rows[0].name,
+      job_title_id: id,
+      job_title_name: jtResult.rows[0].name,
       deletedBy: req.user?.userId
     });
     return noContent(res);

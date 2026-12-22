@@ -49,9 +49,9 @@ describe('bulk operations and Google Workspace', () => {
   it('update: pushes the same fields to Google for a linked account, then updates Helios', async () => {
     linked('g-123');
     updateUser.mockResolvedValue({ success: true });
-    const out = await run('user_update', { email: 'a@corp.test', jobTitle: 'Lead', department: 'Ops' });
+    const out = await run('user_update', { email: 'a@corp.test', job_title_name: 'Lead', department: 'Ops' });
 
-    expect(updateUser).toHaveBeenCalledWith('org-1', 'g-123', expect.objectContaining({ jobTitle: 'Lead', department: 'Ops' }));
+    expect(updateUser).toHaveBeenCalledWith('org-1', 'g-123', expect.objectContaining({ job_title_name: 'Lead', department: 'Ops' }));
     expect(wrote('UPDATE people SET')).toBe(true);
     expect(out.googleWorkspace).toBe('updated');
   });
@@ -60,20 +60,29 @@ describe('bulk operations and Google Workspace', () => {
     linked('g-123');
     updateUser.mockResolvedValue({ success: false, error: 'Invalid Input' });
 
-    await expect(run('user_update', { email: 'a@corp.test', jobTitle: 'Lead' })).rejects.toThrow(/Google Workspace refused.*Invalid Input.*Nothing was changed/);
+    await expect(run('user_update', { email: 'a@corp.test', job_title_name: 'Lead' })).rejects.toThrow(/Google Workspace refused.*Invalid Input.*Nothing was changed/);
     expect(wrote('UPDATE people SET')).toBe(false);
   });
 
   it('update: an account that is not linked is changed in Helios only, and says so', async () => {
     linked(null);
-    const out = await run('user_update', { email: 'a@corp.test', jobTitle: 'Lead' });
+    const out = await run('user_update', { email: 'a@corp.test', job_title_name: 'Lead' });
     expect(updateUser).not.toHaveBeenCalled();
     expect(out.googleWorkspace).toBe('not linked');
   });
 
+  it('update and create: the retired job title field is refused, not ignored', async () => {
+    linked('g-123');
+    await expect(run('user_update', { email: 'a@corp.test', jobTitle: 'Lead' })).rejects.toThrow(/jobTitle is no longer accepted; use job_title_name/); // vocabulary-allow: the retired name, sent to be refused
+    await expect(run('user_create', { email: 'b@corp.test', firstName: 'B', lastName: 'C', job_title: 'Lead' })).rejects.toThrow(/job_title is no longer accepted/); // vocabulary-allow: the retired name, sent to be refused
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(wrote('UPDATE people SET')).toBe(false);
+    expect(wrote('INSERT INTO people')).toBe(false);
+  });
+
   it('update: an unknown address fails before anything is sent to Google', async () => {
     query.mockResolvedValue({ rows: [] });
-    await expect(run('user_update', { email: 'nobody@corp.test', jobTitle: 'Lead' })).rejects.toThrow(/User not found/);
+    await expect(run('user_update', { email: 'nobody@corp.test', job_title_name: 'Lead' })).rejects.toThrow(/User not found/);
     expect(updateUser).not.toHaveBeenCalled();
   });
 

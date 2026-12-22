@@ -42,7 +42,7 @@ interface MatchingUser {
   firstName: string;
   lastName: string;
   department?: string;
-  jobTitle?: string;
+  job_title_name?: string;
 }
 
 

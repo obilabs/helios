@@ -11,7 +11,7 @@ export interface Profile {
   email: string;
   firstName: string;
   lastName: string;
-  jobTitle: string | null;
+  job_title_name: string | null;
   department: string | null;
   bio: string | null;
   pronouns: string | null;

@@ -42,6 +42,7 @@ import {
   unauthorized,
 } from '../lib/api-reply.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
+import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
 
 // Every lifecycle route answers core's reply shapes (lib/api-reply.ts):
 // `{ data }`, `{ data, next_cursor }` and `{ error: { code, message } }`.
@@ -522,6 +523,9 @@ router.delete('/offboarding-templates/:id', requirePermission('admin:full'), asy
  *                 type: string
  *               lastName:
  *                 type: string
+ *               job_title_name:
+ *                 type: string
+ *                 description: The job title (text); empty uses the template's. `configOverrides.job_title_name` wins.
  *               templateId:
  *                 type: string
  *               scheduledFor:
@@ -546,7 +550,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
       firstName,
       lastName,
       personalEmail,
-      jobTitle,
+      job_title_name,
       reports_to_id,
       departmentId,
       scheduledFor,
@@ -559,6 +563,8 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
     }
     const retired = retiredReportsToName(req.body) ?? retiredReportsToName(configOverrides);
     if (retired) return badRequest(res, retiredReportsToMessage(retired));
+    const retiredTitle = retiredJobTitleName(req.body) ?? retiredJobTitleName(configOverrides);
+    if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
 
     // If scheduledFor is provided, schedule the action
     if (scheduledFor) {
@@ -575,11 +581,13 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
           targetPersonalEmail: personalEmail,
           onboardingTemplateId: templateId,
           scheduledFor,
-          // The body's own reports_to_id reaches a scheduled onboarding as it
-          // reaches one that runs now (an empty value falls back to the
-          // template there too); configOverrides still wins.
+          // The body's own reports_to_id, job_title_name and departmentId reach
+          // a scheduled onboarding as they reach one that runs now (an empty
+          // value falls back to the template there too); configOverrides still wins.
           configOverrides: {
             ...(reports_to_id ? { reports_to_id } : {}),
+            ...(job_title_name ? { job_title_name } : {}),
+            ...(departmentId ? { departmentId } : {}),
             ...configOverrides,
           },
         },
@@ -600,7 +608,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
           firstName,
           lastName,
           personalEmail,
-          jobTitle,
+          job_title_name,
           reports_to_id,
           departmentId,
         },
@@ -618,7 +626,7 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
           firstName,
           lastName,
           personalEmail,
-          jobTitle,
+          job_title_name,
           reports_to_id,
           departmentId,
           groupIds: [],
@@ -1329,6 +1337,9 @@ router.get('/requests/counts', requirePermission('lifecycle:read'), async (req: 
  *                 type: string
  *               template_id:
  *                 type: string
+ *               job_title_name:
+ *                 type: string
+ *                 description: The new person's job title (text)
  *               reports_to_id:
  *                 type: string
  *                 format: uuid
@@ -1352,7 +1363,7 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
       start_date,
       end_date,
       template_id,
-      job_title,
+      job_title_name,
       department_id,
       reports_to_id,
       location,
@@ -1365,6 +1376,8 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
     }
     const retired = retiredReportsToName(req.body);
     if (retired) return badRequest(res, retiredReportsToMessage(retired));
+    const retiredTitle = retiredJobTitleName(req.body);
+    if (retiredTitle) return badRequest(res, retiredJobTitleMessage(retiredTitle));
 
     const request = await lifecycleRequestService.createRequest({
       organization_id: organizationId,
@@ -1377,7 +1390,7 @@ router.post('/requests', requirePermission('lifecycle:write'), async (req: Reque
       start_date,
       end_date,
       template_id,
-      job_title,
+      job_title_name,
       department_id,
       reports_to_id,
       location,
@@ -2233,7 +2246,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
             start_date: r.start_date,
             status: r.status,
             department: r.department_name,
-            job_title: r.job_title,
+            job_title_name: r.job_title_name,
             progress_percentage: progressByRequest.get(r.id) ?? 0,
           })),
           total: teamOnboardingsTotal,
@@ -2257,7 +2270,7 @@ router.get('/dashboard/manager', async (req: Request, res: Response) => {
           email: r.email,
           start_date: r.start_date,
           department: r.department_name,
-          job_title: r.job_title,
+          job_title_name: r.job_title_name,
         })),
         metrics: {
           teamOnboardingsCount: teamOnboardingsTotal,
@@ -2322,7 +2335,7 @@ router.get('/dashboard/team-onboardings', async (req: Request, res: Response) =>
           user_name: `${request.first_name} ${request.last_name}`,
           user_email: request.email,
           start_date: request.start_date,
-          job_title: request.job_title,
+          job_title_name: request.job_title_name,
           department: request.department_name,
           status: request.status,
           total_tasks: totalTasks,

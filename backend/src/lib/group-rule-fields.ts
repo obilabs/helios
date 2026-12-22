@@ -12,7 +12,7 @@ export const RULE_FIELD_COLUMNS: Readonly<Record<string, string>> = Object.freez
   department_id: 'department_id',
   location: 'location',
   location_id: 'location_id',
-  job_title: 'job_title',
+  job_title: 'job_title_name',
   reports_to: 'reports_to_id',
   manager_id: 'reports_to_id',
   org_unit_path: 'organizational_unit',

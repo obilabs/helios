@@ -143,6 +143,61 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **A person's job title is `job_title_name` everywhere** (the title's text;
+  Helios uses the job title with that name, and adds it to Job Titles if it is
+  missing, as before). Values, permissions and behaviour do not change, except
+  that a scheduled onboarding now uses the job title and the department given
+  when it was scheduled (before, it always used the template's job title and
+  dropped a department sent outside `configOverrides`). The old names are
+  refused with 400, not ignored. Start from an empty database: a database from
+  an earlier build keeps the old column names.
+  - `POST /api/v1/organization/users` and `PUT /api/v1/organization/users/{id}`:
+    the body field `jobTitle` is now `job_title_name`, and so is the create
+    reply's `job_title`. `POST /api/v1/google-workspace/users`: the body field
+    `jobTitle` is now `job_title_name`.
+  - `GET /api/v1/organization/users/export` (JSON), `/users/google-only` and a
+    person's Google Workspace details (`google`): `job_title` is now
+    `job_title_name`. The CSV export's header is unchanged.
+  - `GET /api/v1/people`, `/people/search`, `/people/new`,
+    `/people/by-skill/{topic}` and `/people/{id}` (also its `manager`),
+    `GET /api/v1/me/profile` (`profile`) and `GET /api/v1/me/team` (manager,
+    peers and direct reports): `jobTitle` is now `job_title_name`.
+  - `GET /api/v1/organization/org-chart` (every node) and
+    `GET /api/v1/organization/users/{id}/direct-reports`: `title` is now
+    `job_title_name`. `GET /api/v1/organization/cost-centers/{id}/users`,
+    `/organization/locations/{id}/users` and the people a group rule matches
+    (`POST /api/v1/organization/access-groups/{id}/evaluate`): `jobTitle` is
+    now `job_title_name`.
+  - Lifecycle requests (`/api/v1/lifecycle/requests`): the body field and the
+    replies' `job_title` are now `job_title_name` (also on the HR and manager
+    dashboards' onboardings). Schema: `user_requests.job_title` is now
+    `user_requests.job_title_name`.
+  - `POST /api/v1/lifecycle/onboard`: `jobTitle` (in the body and in
+    `configOverrides`) is now `job_title_name`. A scheduled onboarding takes it
+    as one that runs now does: `configOverrides` first, then the body, then the
+    template's default job title (an empty value falls back to the template).
+    A department sent in the body (`departmentId`) now reaches a scheduled
+    onboarding too. A scheduled onboarding stores the title as `job_title_name`;
+    onboardings scheduled on an earlier build need to be scheduled again.
+  - Bulk operations: the CSV column `jobTitle` (`title` and `job_title` were
+    also read) is now `job_title_name`, in the templates too. A file with one
+    of the old job title columns is refused with 400 `validation_failed`, and a
+    row that still names the old field fails. The Add User screen's CSV reads
+    `job_title_name` (or `title`, `position`).
+  - Schema: the `person_directory` and `org_chart_members` views' `job_title`
+    and the column `get_org_hierarchy()` returns are now `job_title_name`. The
+    OpenAPI document's `User` and `UserInput`: `jobTitle` is now
+    `job_title_name`.
+  - Developer Console: `--jobTitle` (and `--title` on `gw users update`) is now
+    `--job-title`; a command with an old flag is refused. `get user` and
+    `users get` now show the job title (they always showed "-").
+  - Not renamed, because the names are stored in your data and wait on their
+    own decision: the group rule field `job_title`, the automation rule fact
+    `jobTitle`, the sync field-ownership key `jobTitle`, the signature value
+    `{{job_title}}`, the workflow variable `{{user.jobTitle}}`, the profile
+    privacy field `job_title`, and the `job_title` column of the synced copies
+    of Google Workspace and Microsoft 365 users (and the lists that show those
+    copies as they are).
 - **The person someone reports to is `reports_to_id` everywhere**, with
   `reports_to_name` beside it where a reply shows the name. Values, permissions
   and behaviour do not change, except that a scheduled onboarding now uses the
@@ -1019,8 +1074,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 - **Updating a lifecycle request takes only its updatable fields**
   (`PATCH /api/v1/lifecycle/requests/{id}`): `email`, `first_name`,
   `last_name`, `personal_email`, `start_date`, `end_date`, `template_id`,
-  `job_title`, `department_id`, `reports_to_id` (named `manager_id` until the
-  reports-to rename above), `location` and `metadata`. Any
+  `job_title_name`, `department_id`, `reports_to_id` (named `job_title` and
+  `manager_id` until the job title and reports-to renames above), `location`
+  and `metadata`. Any
   other key is refused with 400 `invalid_field` (`details.fields`,
   `details.allowed`) and nothing is changed. A request's status changes only
   through approve, reject and cancel.

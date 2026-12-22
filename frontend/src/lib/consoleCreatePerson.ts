@@ -20,7 +20,7 @@ export interface NewPerson {
   password: string;
   inGoogle: boolean;
   department?: string;
-  jobTitle?: string;
+  job_title_name?: string;
   role?: string;
   ou?: string;
   /** Google only; Helios always asks for a new password after one an admin set. */
@@ -47,7 +47,7 @@ export async function createPersonFromConsole(api: ConsoleApi, p: NewPerson, out
     firstName: p.firstName,
     lastName: p.lastName,
     department: p.department || null,
-    jobTitle: p.jobTitle || null,
+    job_title_name: p.job_title_name || null,
     role: p.role || 'user',
     password: p.password,
     passwordSetupMethod: 'admin_set',

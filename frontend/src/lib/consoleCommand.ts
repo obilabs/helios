@@ -108,6 +108,25 @@ export function isKnownCommandWord(word: string): boolean {
   return CONSOLE_MODULES.includes(word) || CONSOLE_VERBS.includes(word);
 }
 
+/** Flags the console no longer reads; a command that uses one is refused, not run without it. */
+const RETIRED_FLAGS: Record<string, string> = {
+  jobTitle: '--job-title', // vocabulary-allow: the retired flag, quoted to refuse it
+  title: '--job-title',
+};
+
+/**
+ * The first retired flag among the command's tokens, with the flag to use
+ * instead (the old job title flags are now `--job-title`), or null.
+ */
+export function retiredFlag(tokens: string[]): { flag: string; use: string } | null {
+  for (const token of tokens) {
+    if (!token.startsWith('--')) continue;
+    const name = token.slice(2).split('=')[0];
+    if (Object.prototype.hasOwnProperty.call(RETIRED_FLAGS, name)) return { flag: `--${name}`, use: RETIRED_FLAGS[name] };
+  }
+  return null;
+}
+
 /** `--confirm` given, with or without a value. */
 export function isConfirmed(params: Record<string, string | undefined>): boolean {
   return params.confirm === '' || params.confirm === 'true';
@@ -144,7 +163,7 @@ export function buildUserUpdate(
     fields.push('org unit');
   }
 
-  const title = params.jobTitle ?? params.title;
+  const title = params['job-title'];
   const department = params.department;
   if (title !== undefined || department !== undefined) {
     const list = (existingOrganizations ?? []).map((o) => ({ ...o }));

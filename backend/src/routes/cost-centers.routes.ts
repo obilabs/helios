@@ -316,7 +316,7 @@ router.get('/:id/users', requirePermission(['cost_centers:read', 'people:read'])
         u.email,
         u.first_name as "firstName",
         u.last_name as "lastName",
-        u.job_title as "jobTitle",
+        u.job_title_name,
         u.department,
         u.status
       FROM person_directory u

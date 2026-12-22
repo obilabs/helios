@@ -599,7 +599,7 @@ async function syncUserResource(params: {
       responseData.givenName,
       responseData.surname,
       responseData.mail,
-      responseData.jobTitle,
+      responseData.jobTitle, // vocabulary-allow: Microsoft Graph user field
       responseData.department,
       responseData.officeLocation,
       responseData.companyName,
@@ -645,7 +645,7 @@ async function syncUserResource(params: {
       responseData.displayName,
       responseData.givenName,
       responseData.surname,
-      responseData.jobTitle,
+      responseData.jobTitle, // vocabulary-allow: Microsoft Graph user field
       responseData.department,
       responseData.accountEnabled,
       params.organizationId,
@@ -695,7 +695,7 @@ async function syncUserResource(params: {
         user.givenName,
         user.surname,
         user.mail,
-        user.jobTitle,
+        user.jobTitle, // vocabulary-allow: Microsoft Graph user field
         user.department,
         user.officeLocation,
         user.companyName,

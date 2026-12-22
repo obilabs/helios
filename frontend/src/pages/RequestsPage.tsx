@@ -48,7 +48,7 @@ interface LifecycleRequest {
   end_date?: string;
   template_id?: string;
   template_name?: string;
-  job_title?: string;
+  job_title_name?: string;
   department_id?: string;
   department_name?: string;
   reports_to_id?: string;
@@ -549,7 +549,7 @@ const NewRequestModal = ({
     email: '',
     personal_email: '',
     start_date: '',
-    job_title: '',
+    job_title_name: '',
     department_id: '',
     reports_to_id: '',
     template_id: '',
@@ -679,8 +679,8 @@ const NewRequestModal = ({
             <label className="block text-sm font-medium text-gray-700 mb-1">Job Title</label>
             <input
               type="text"
-              value={formData.job_title}
-              onChange={(e) => setFormData({ ...formData, job_title: e.target.value })}
+              value={formData.job_title_name}
+              onChange={(e) => setFormData({ ...formData, job_title_name: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
             />
           </div>
@@ -833,7 +833,7 @@ const RequestDetailModal = ({
             </div>
             <div>
               <label className="text-xs text-gray-500 uppercase">Job Title</label>
-              <div className="mt-1 text-sm text-gray-900">{request.job_title || 'Not set'}</div>
+              <div className="mt-1 text-sm text-gray-900">{request.job_title_name || 'Not set'}</div>
             </div>
             <div>
               <label className="text-xs text-gray-500 uppercase">Department</label>

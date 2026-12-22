@@ -46,7 +46,7 @@ export function managerDisplay(
 const TEXT_FIELDS = [
   'firstName',
   'lastName',
-  'jobTitle',
+  'job_title_name',
   'department',
   'location',
   'organizationalUnit',

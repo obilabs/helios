@@ -804,7 +804,7 @@ class UserOnboardingService {
       firstName: string;
       lastName: string;
       personalEmail?: string;
-      jobTitle?: string;
+      job_title_name?: string;
       reports_to_id?: string;
       departmentId?: string;
     },
@@ -832,7 +832,7 @@ class UserOnboardingService {
       firstName: userDetails.firstName,
       lastName: userDetails.lastName,
       personalEmail: userDetails.personalEmail,
-      jobTitle: userDetails.jobTitle || template.defaultJobTitle || undefined,
+      job_title_name: userDetails.job_title_name || template.defaultJobTitle || undefined,
       reports_to_id: userDetails.reports_to_id || template.defaultManagerId || undefined,
       departmentId: userDetails.departmentId || template.department_id || undefined,
       googleLicenseSku: template.googleLicenseSku || undefined,
@@ -886,7 +886,7 @@ class UserOnboardingService {
         email: config.email,
         first_name: config.firstName,
         last_name: config.lastName,
-        job_title: config.jobTitle || undefined,
+        job_title_name: config.job_title_name || undefined,
         department_id: config.departmentId || null,
         reports_to_id: config.reports_to_id || null,
       });
@@ -958,8 +958,8 @@ class UserOnboardingService {
         password: tempPassword,
         changePasswordAtNextLogin: true,
         orgUnitPath: config.googleOrgUnitPath || '/',
-        organizations: config.jobTitle ? [{
-          title: config.jobTitle,
+        organizations: config.job_title_name ? [{
+          title: config.job_title_name,
           primary: true,
         }] : undefined,
         relations: managerEmail ? [{ type: 'manager', value: managerEmail }] : undefined,
@@ -1030,7 +1030,7 @@ class UserOnboardingService {
       userPrincipalName: upn,
       password,
       accountEnabled: true,
-      jobTitle: config.jobTitle || undefined,
+      jobTitle: config.job_title_name || undefined, // vocabulary-allow: Microsoft Graph user field
     });
     const id = created?.id;
     if (!id) throw new Error('Microsoft 365 create returned no id');

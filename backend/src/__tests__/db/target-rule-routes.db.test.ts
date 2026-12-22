@@ -117,10 +117,10 @@ run('The target rule through the routes (real database)', () => {
       request(await app('organization.routes.js')).put(`/r/users/${target}`).set(as(who)).send(body);
 
     it('a profile field is changed (the route works for a technician)', async () => {
-      const res = await put(ids.tech, ids.member, { jobTitle: 'Coordinator' });
+      const res = await put(ids.tech, ids.member, { job_title_name: 'Coordinator' });
       expect(res.status).toBe(200);
-      const p = await db.query('SELECT job_title FROM person_directory WHERE id = $1', [ids.member]);
-      expect(p.rows[0].job_title).toBe('Coordinator');
+      const p = await db.query('SELECT job_title_name FROM person_directory WHERE id = $1', [ids.member]);
+      expect(p.rows[0].job_title_name).toBe('Coordinator');
     });
 
     it('cannot suspend: isActive needs accounts:write', async () => {

@@ -2,8 +2,8 @@
  * Running one console command per row of a CSV file.
  *
  *   csv load                                   choose a file
- *   csv preview gw users update ~email --jobTitle=~title
- *   csv run     gw users update ~email --jobTitle=~title
+ *   csv preview gw users update ~email --job-title=~title
+ *   csv run     gw users update ~email --job-title=~title
  *
  * `~column` in the command is replaced by that column's value for each row.
  * A column name with spaces is written `~{First Name}`; `~~` is a literal `~`.

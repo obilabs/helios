@@ -1428,10 +1428,10 @@ function AppContent() {
                           <span className="info-label">Email</span>
                           <span className="info-value">{currentUser.email}</span>
                         </div>
-                        {currentUser.jobTitle && (
+                        {currentUser.job_title_name && (
                           <div className="info-row">
                             <span className="info-label">Job Title</span>
-                            <span className="info-value">{currentUser.jobTitle}</span>
+                            <span className="info-value">{currentUser.job_title_name}</span>
                           </div>
                         )}
                         {currentUser.department && (

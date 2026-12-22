@@ -366,7 +366,7 @@ describe('UserOnboardingService', () => {
       firstName: 'John',
       lastName: 'Doe',
       personalEmail: 'john.doe@personal.com',
-      jobTitle: 'Software Engineer',
+      job_title_name: 'Software Engineer',
       groupIds: [],
       sharedDriveAccess: [],
       calendarSubscriptions: [],

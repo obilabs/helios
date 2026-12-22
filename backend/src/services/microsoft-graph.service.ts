@@ -32,7 +32,7 @@ export interface MicrosoftUser {
   givenName?: string;
   surname?: string;
   mail?: string;
-  jobTitle?: string;
+  jobTitle?: string; // vocabulary-allow: Microsoft Graph user field
   department?: string;
   officeLocation?: string;
   companyName?: string;
@@ -50,7 +50,7 @@ export interface MicrosoftUser {
 
 /** The user fields Helios reads. One list, so the list and single-user reads agree. */
 const USER_SELECT = [
-  'id,userPrincipalName,displayName,givenName,surname,mail,jobTitle,department,officeLocation,companyName',
+  'id,userPrincipalName,displayName,givenName,surname,mail,jobTitle,department,officeLocation,companyName', // vocabulary-allow: Microsoft Graph user fields
   'mobilePhone', // vocabulary-allow: Microsoft Graph user field
   'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState', // vocabulary-allow: Microsoft Graph user fields
 ].join(',');
@@ -441,7 +441,7 @@ export class MicrosoftGraphService {
     userPrincipalName: string;
     password: string;
     accountEnabled?: boolean;
-    jobTitle?: string;
+    jobTitle?: string; // vocabulary-allow: Microsoft Graph user field
     department?: string;
   }): Promise<MicrosoftUser> {
     if (!this.graphClient) {
@@ -457,7 +457,7 @@ export class MicrosoftGraphService {
         password: userData.password,
       },
       accountEnabled: userData.accountEnabled ?? true,
-      jobTitle: userData.jobTitle,
+      jobTitle: userData.jobTitle, // vocabulary-allow: Microsoft Graph user field
       department: userData.department,
     };
 

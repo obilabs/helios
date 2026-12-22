@@ -25,7 +25,7 @@ export const CONSOLE_COMMANDS: ConsoleCommandGroup[] = [
       { command: 'gw users list --ou=/Staff', does: 'List only users in that organizational unit' },
       { command: 'gw users get <email>', does: 'Show one user in detail' },
       { command: 'gw users create <email> --firstName=X --lastName=Y --password=auto', does: 'Create a user; `auto` generates a password' },
-      { command: 'gw users update <email> --jobTitle="X" --department=Y', does: 'Change name, job title or department' },
+      { command: 'gw users update <email> --job-title="X" --department=Y', does: 'Change name, job title or department' },
       { command: 'gw users move <email> --ou=/Staff/Sales', does: 'Move a user to another organizational unit' },
       { command: 'gw users suspend <email>', does: 'Suspend a user' },
       { command: 'gw users restore <email>', does: 'Restore a suspended user' },
@@ -97,7 +97,7 @@ export const CONSOLE_COMMANDS: ConsoleCommandGroup[] = [
     title: 'One command per row of a CSV file (`csv`)',
     commands: [
       { command: 'csv load', does: 'Choose a CSV file with a header line; it stays in the browser' },
-      { command: 'csv preview <command>', does: 'Show what would run; write ~column where a value from the file belongs, e.g. `csv preview gw users update ~email --jobTitle=~title`' },
+      { command: 'csv preview <command>', does: 'Show what would run; write ~column where a value from the file belongs, e.g. `csv preview gw users update ~email --job-title=~title`' },
       { command: 'csv run <command>', does: 'Run the previewed command once per row and report the rows that failed' },
     ],
   },

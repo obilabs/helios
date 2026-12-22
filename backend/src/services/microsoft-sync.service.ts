@@ -204,7 +204,7 @@ class MicrosoftSyncService {
           user.givenName,
           user.surname,
           user.mail,
-          user.jobTitle,
+          user.jobTitle, // vocabulary-allow: Microsoft Graph user field
           user.department,
           user.officeLocation,
           user.companyName,
@@ -235,7 +235,7 @@ class MicrosoftSyncService {
         user.givenName,
         user.surname,
         user.mail,
-        user.jobTitle,
+        user.jobTitle, // vocabulary-allow: Microsoft Graph user field
         user.department,
         user.officeLocation,
         user.companyName,

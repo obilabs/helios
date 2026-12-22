@@ -12,7 +12,7 @@ export const UPDATABLE_REQUEST_FIELDS = [
   'start_date',
   'end_date',
   'template_id',
-  'job_title',
+  'job_title_name',
   'department_id',
   'reports_to_id',
   'location',

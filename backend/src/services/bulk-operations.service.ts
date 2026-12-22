@@ -10,6 +10,7 @@ import { googleWorkspaceService } from './google-workspace.service.js';
 import { endSessions } from '../lib/session-gate.js';
 import { createPerson, updatePerson, setPlatformState, type PersonFields } from '../lib/person-store.js';
 import { suspendAccount } from '../lib/accounts.js';
+import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
 
 export interface BulkOperation {
   id: string;
@@ -407,11 +408,13 @@ export class BulkOperationsService {
    * Update a user
    */
   private async updateUser(item: any, organizationId: string, pushToGoogle = true, actor: string | null = null): Promise<any> {
+    const retiredTitle = retiredJobTitleName(item);
+    if (retiredTitle) throw new Error(`'${item.email}': ${retiredJobTitleMessage(retiredTitle)}`);
     const fields: PersonFields = {};
     if (item.firstName) fields.first_name = item.firstName;
     if (item.lastName) fields.last_name = item.lastName;
     if (item.department) fields.department = item.department;
-    if (item.jobTitle) fields.job_title = item.jobTitle;
+    if (item.job_title_name) fields.job_title_name = item.job_title_name;
     if (item.organizationalUnit) fields.organizational_unit = item.organizationalUnit;
 
     if (Object.keys(fields).length === 0) {
@@ -428,7 +431,7 @@ export class BulkOperationsService {
       const pushed = await googleWorkspaceService.updateUser(organizationId, googleWorkspaceId, {
         firstName: item.firstName || undefined,
         lastName: item.lastName || undefined,
-        jobTitle: item.jobTitle || undefined,
+        job_title_name: item.job_title_name || undefined,
         department: item.department || undefined,
         organizationalUnit: item.organizationalUnit || undefined,
       });
@@ -503,6 +506,8 @@ export class BulkOperationsService {
     if (item.userType !== undefined) { // vocabulary-allow: the retired item field, refused by name
       throw new Error(`'${email}': the person type field is person_type (staff or contact)`);
     }
+    const retiredTitle = retiredJobTitleName(item);
+    if (retiredTitle) throw new Error(`'${email}': ${retiredJobTitleMessage(retiredTitle)}`);
     const personType = item.person_type ?? 'staff';
     if (personType !== 'staff' && personType !== 'contact') {
       throw new Error(`Invalid person_type '${personType}' for '${email}': staff or contact`);
@@ -514,7 +519,7 @@ export class BulkOperationsService {
       first_name: item.firstName,
       last_name: item.lastName,
       department: item.department || undefined,
-      job_title: item.jobTitle || undefined,
+      job_title_name: item.job_title_name || undefined,
       organizational_unit: item.organizationalUnit || undefined,
     });
 
@@ -1060,7 +1065,7 @@ export class BulkOperationsService {
         updates: {
           firstName: item.firstName,
           lastName: item.lastName,
-          jobTitle: item.jobTitle,
+          job_title_name: item.job_title_name,
           department: item.department,
           managerEmail: item.managerEmail,
           organizationalUnit: item.organizationalUnit,

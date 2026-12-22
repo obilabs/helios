@@ -37,7 +37,7 @@ export interface BulkUserUpdate {
   updates: {
     firstName?: string;
     lastName?: string;
-    jobTitle?: string;
+    job_title_name?: string;
     department?: string;
     managerEmail?: string;
     organizationalUnit?: string;
@@ -435,10 +435,10 @@ export class GoogleWorkspaceBatchService {
       if (updates.lastName) body.name.familyName = updates.lastName;
     }
 
-    if (updates.jobTitle || updates.department) {
+    if (updates.job_title_name || updates.department) {
       body.organizations = [{
         primary: true,
-        title: updates.jobTitle,
+        title: updates.job_title_name,
         department: updates.department
       }];
     }

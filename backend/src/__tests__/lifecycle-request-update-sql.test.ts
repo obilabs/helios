@@ -19,16 +19,16 @@ beforeEach(() => {
 
 describe('updateRequest', () => {
   it('sets the known fields it was given', async () => {
-    await lifecycleRequestService.updateRequest('r1', 'org-1', { job_title: 'Engineer', metadata: { a: 1 } });
+    await lifecycleRequestService.updateRequest('r1', 'org-1', { job_title_name: 'Engineer', metadata: { a: 1 } });
     const [sql, values] = query.mock.calls[0];
-    expect(String(sql)).toMatch(/SET job_title = \$1, metadata = \$2, updated_at = NOW\(\)/);
+    expect(String(sql)).toMatch(/SET job_title_name = \$1, metadata = \$2, updated_at = NOW\(\)/);
     expect(values).toEqual(['Engineer', '{"a":1}', 'r1', 'org-1']);
   });
 
   it.each([
     [{ status: 'approved' }],
-    [{ organization_id: 'org-2', job_title: 'x' }],
-    [{ 'job_title = job_title, status': 'x' }],
+    [{ organization_id: 'org-2', job_title_name: 'x' }],
+    [{ 'job_title_name = job_title_name, status': 'x' }],
   ])('refuses %j without querying', async (body) => {
     await expect(lifecycleRequestService.updateRequest('r1', 'org-1', body as any)).rejects.toThrow(/updatable field/);
     expect(query).not.toHaveBeenCalled();

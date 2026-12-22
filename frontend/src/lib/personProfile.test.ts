@@ -8,7 +8,7 @@ const PERSON = {
   firstName: 'Pat',
   lastName: 'Lee',
   role: 'user',
-  jobTitle: 'Analyst',
+  job_title_name: 'Analyst',
   organizationalUnit: '/Staff',
   reports_to_id: 'm-1',
 };
@@ -56,7 +56,7 @@ describe('changedProfileFields (save body)', () => {
   });
 
   it('leaves the manager out when only another field changed', () => {
-    expect(changedProfileFields(PERSON, { ...PERSON, jobTitle: 'Senior Analyst' })).toEqual({ jobTitle: 'Senior Analyst' });
+    expect(changedProfileFields(PERSON, { ...PERSON, job_title_name: 'Senior Analyst' })).toEqual({ job_title_name: 'Senior Analyst' });
   });
 
   it('sends changed phones as mobile_phone and work_phone, the names PUT /organization/users reads', () => {
@@ -89,7 +89,7 @@ describe('changedProfileFields (save body)', () => {
   });
 
   it('sends an emptied text field as an empty string', () => {
-    expect(changedProfileFields(PERSON, { ...PERSON, jobTitle: '' })).toEqual({ jobTitle: '' });
+    expect(changedProfileFields(PERSON, { ...PERSON, job_title_name: '' })).toEqual({ job_title_name: '' });
   });
 });
 

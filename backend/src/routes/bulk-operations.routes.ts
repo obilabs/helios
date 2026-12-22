@@ -8,6 +8,7 @@ import { logger } from '../utils/logger.js';
 import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 import { invalid, orgOf } from '../lib/signature-replies.js';
+import { retiredJobTitleHeader, retiredJobTitleMessage } from '../lib/job-title.js';
 
 const router = Router();
 
@@ -150,7 +151,7 @@ function unknownOperationType(operationType: unknown): string | null {
  *                       items:
  *                         type: string
  *       400:
- *         description: Missing file or type (`validation_failed`), or the CSV could not be read (`csv_invalid`, `details.errors`)
+ *         description: Missing file or type, or an old job title column name (`validation_failed`), or the CSV could not be read (`csv_invalid`, `details.errors`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -172,6 +173,10 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), a
     if (!parseResult.success) {
       return fail(res, 400, 'csv_invalid', 'Failed to parse CSV', { errors: parseResult.errors });
     }
+    // Person rows name the job title job_title_name; an old column would be dropped.
+    const personRows = operationType === 'user_update' || operationType === 'user_create';
+    const retiredTitle = personRows ? retiredJobTitleHeader(parseResult.headers) : null;
+    if (retiredTitle) return invalid(res, retiredTitle, retiredJobTitleMessage(retiredTitle));
 
     // Define validation rules based on operation type
     const validationRules = getValidationRules(operationType);
@@ -1286,7 +1291,7 @@ function getValidationRules(operationType: string): ValidationRule[] {
         { field: 'firstName', required: operationType === 'user_create' },
         { field: 'lastName', required: operationType === 'user_create' },
         { field: 'department', required: false },
-        { field: 'jobTitle', required: false },
+        { field: 'job_title_name', required: false },
         { field: 'organizationalUnit', required: false },
       ];
 
