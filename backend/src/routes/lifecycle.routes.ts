@@ -575,7 +575,12 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
           targetPersonalEmail: personalEmail,
           onboardingTemplateId: templateId,
           scheduledFor,
-          configOverrides,
+          // The body's own reports_to_id reaches a scheduled onboarding as it
+          // reaches one that runs now; configOverrides still wins.
+          configOverrides: {
+            ...(reports_to_id !== undefined ? { reports_to_id } : {}),
+            ...configOverrides,
+          },
         },
         req.user?.userId
       );

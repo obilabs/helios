@@ -286,6 +286,22 @@ run('The person someone reports to is reports_to_id (real database)', () => {
       expect(await reportsToByEmail(email)).toBe(ids.ana);
     });
 
+    it('a scheduled onboarding takes reports_to_id from the body alone, over the template and with no template', async () => {
+      for (const [local, withTemplate] of [['mia', true], ['noa', false]] as const) {
+        const email = `${local}@${domain}`;
+        const res = await request(app).post(ON).set(as(ids.owner)).send({
+          ...(withTemplate ? { templateId } : {}), email, firstName: local, lastName: 'Test',
+          scheduledFor: '2099-01-01T09:00:00Z', reports_to_id: ids.ana,
+        });
+        expect(res.status).toBe(201);
+        const stored = await db.query('SELECT action_config FROM scheduled_user_actions WHERE id = $1', [res.body.data.id]);
+        expect(stored.rows[0].action_config.reports_to_id).toBe(ids.ana);
+        const ran = await runScheduled(String(res.body.data.id));
+        expectOnlyGoogleMissing(ran);
+        expect(await reportsToByEmail(email)).toBe(ids.ana);
+      }
+    });
+
     it('an onboarding run now takes reports_to_id', async () => {
       const email = `kim@${domain}`;
       const res = await request(app).post(ON).set(as(ids.owner)).send({
