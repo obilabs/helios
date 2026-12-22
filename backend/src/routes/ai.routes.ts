@@ -1102,7 +1102,7 @@ ${config.instruction}
    - \`query_ms365_users\` - Query Microsoft 365 users
    - \`get_sync_status\` - Check synchronization status
 
-## YOUR CAPABILITIES
+## WHAT YOU CAN DO
 ${config.capabilities.map(c => `- ${c}`).join('\n')}
 
 ## YOUR LIMITATIONS

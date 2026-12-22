@@ -9,10 +9,11 @@
  *   - ON by default. Sends ONLY the install id (`helios_<random>`, made on first
  *     boot) and the Helios version. No users, domains, modules or counts.
  *   - TELEMETRY_ENABLED=false turns it off, along with every other report.
- *     HELIOS_TELEMETRY_ENABLED=false (the older setting) turns it off too.
+ *     It is the only off switch: TELEMETRY_USAGE_ENABLED controls the usage
+ *     report alone.
  *   - Skipped when a licence key is set: the licence check already counts the
  *     install.
- *   - Skipped when the opt-in usage report (HELIOS_TELEMETRY_ENABLED=true) is on:
+ *   - Skipped when the opt-in usage report (TELEMETRY_USAGE_ENABLED=true) is on:
  *     that report already carries the install id, so a second ping adds nothing.
  */
 
@@ -22,18 +23,13 @@ const DEFAULT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const FLOOR_INTERVAL_MS = 60 * 60 * 1000;
 export const PUBLIC_HEARTBEAT_URL = 'https://api.obilabs.dev/api/instances/heartbeat';
 
-/**
- * The one off switch shared by every ObiLabs product. An explicit
- * HELIOS_TELEMETRY_ENABLED=false is honoured as off too: older releases
- * documented that line as "telemetry disabled", and an install that kept it
- * must not start sending after an upgrade.
- */
+/** The one off switch shared by every ObiLabs product. */
 export function telemetryAllowed(env: Env = process.env): boolean {
-  return env.TELEMETRY_ENABLED !== 'false' && env.HELIOS_TELEMETRY_ENABLED !== 'false';
+  return env.TELEMETRY_ENABLED !== 'false';
 }
 
 export function heartbeatUrl(env: Env = process.env): string {
-  return env.TELEMETRY_URL || env.HELIOS_TELEMETRY_URL || PUBLIC_HEARTBEAT_URL;
+  return env.TELEMETRY_URL || PUBLIC_HEARTBEAT_URL;
 }
 
 export function intervalMs(env: Env = process.env): number {
@@ -45,7 +41,7 @@ export function intervalMs(env: Env = process.env): number {
 export function skipReason(env: Env = process.env): 'off' | 'licensed' | 'usage-report-on' | null {
   if (!telemetryAllowed(env)) return 'off';
   if (env.HELIOS_LICENSE_KEY) return 'licensed';
-  if (env.HELIOS_TELEMETRY_ENABLED === 'true') return 'usage-report-on';
+  if (env.TELEMETRY_USAGE_ENABLED === 'true') return 'usage-report-on';
   return null;
 }
 

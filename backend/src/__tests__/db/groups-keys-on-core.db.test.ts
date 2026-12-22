@@ -256,9 +256,9 @@ run('Groups and API keys on core reply shapes (real database)', () => {
 
     it('a scope that is not a core permission name is refused with 400 at create and update', async () => {
       const before = (await db.query('SELECT count(*)::int AS n FROM api_keys WHERE organization_id = $1', [org])).rows[0].n;
-      const res = await create({ name: `Old ${tag}`, permissions: ['people:read', 'users:read'] });
+      const res = await create({ name: `Old ${tag}`, permissions: ['people:read', 'users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
       expect([res.status, code(res.body)]).toEqual([400, 'invalid_scope']);
-      expect(errorReply.parse(res.body).error.details).toEqual({ invalid_permissions: ['users:read'] });
+      expect(errorReply.parse(res.body).error.details).toEqual({ invalid_permissions: ['users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
       expect((await db.query('SELECT count(*)::int AS n FROM api_keys WHERE organization_id = $1', [org])).rows[0].n).toBe(before);
 
       const key = parseCoreReply('api_keys.create', (await create({ name: `Good ${tag}`, permissions: ['people:read'] })).body).data;
@@ -271,7 +271,7 @@ run('Groups and API keys on core reply shapes (real database)', () => {
     it('a stored name that is not a permission grants nothing: the key is refused and the item does not list it', async () => {
       const key = parseCoreReply('api_keys.create', (await create({ name: `Stored ${tag}`, permissions: ['people:read'] })).body).data;
       // As a key made before the move to core's names would hold it.
-      await db.query(`UPDATE api_keys SET scopes = ARRAY['people:read', 'users:read'] WHERE id = $1`, [key.id]);
+      await db.query(`UPDATE api_keys SET scopes = ARRAY['people:read', 'users:read'] WHERE id = $1`, [key.id]); // vocabulary-allow: the retired name, quoted to refuse it
 
       const { authenticateApiKey } = await import('../../middleware/api-key-auth.js');
       const keyed = express();
@@ -283,7 +283,7 @@ run('Groups and API keys on core reply shapes (real database)', () => {
       const item = await request(app).get(`${KEYS}/${key.id}`).set(as(ids.owner));
       expect(parseCoreReply('api_keys.get', item.body).data.scopes).toEqual(['people:read']);
       const details = await request(app).get(`${KEYS}/details`).set(as(ids.owner));
-      expect((details.body.data as Row[]).find((d) => d.id === key.id)).toMatchObject({ outdated_permissions: ['users:read'] });
+      expect((details.body.data as Row[]).find((d) => d.id === key.id)).toMatchObject({ outdated_permissions: ['users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
       const renew = await request(app).post(`${KEYS}/${key.id}/renew`).set(as(ids.owner)).send({});
       expect([renew.status, code(renew.body)]).toEqual([409, 'outdated_permissions']);
     });

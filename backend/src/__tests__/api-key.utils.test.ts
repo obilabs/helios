@@ -189,8 +189,8 @@ describe('API Key Utilities', () => {
       expect(API_SCOPES).toHaveProperty('groups:read');
       expect(API_SCOPES).toHaveProperty('mtp:read');
       expect(API_SCOPES).toHaveProperty('admin:full');
-      expect(API_SCOPES).not.toHaveProperty('users:read');
-      expect(API_SCOPES).not.toHaveProperty('read:users');
+      expect(API_SCOPES).not.toHaveProperty('users:read'); // vocabulary-allow: the retired name, quoted to refuse it
+      expect(API_SCOPES).not.toHaveProperty('read:users'); // vocabulary-allow: the retired name, quoted to refuse it
     });
   });
 
@@ -204,7 +204,7 @@ describe('API Key Utilities', () => {
     });
 
     it('refuses the replaced names and anything else', () => {
-      for (const old of ['users:read', 'users:write', 'mtp:poll', 'mtp:offboard', 'read:training', 'write:training-completions', 'read:users']) {
+      for (const old of ['users:read', 'users:write', 'mtp:poll', 'mtp:offboard', 'read:training', 'write:training-completions', 'read:users']) { // vocabulary-allow: the retired name, quoted to refuse it
         expect(isValidScope(old)).toBe(false);
       }
       expect(isValidScope('invalid:scope')).toBe(false);
@@ -218,7 +218,7 @@ describe('API Key Utilities', () => {
     });
 
     it('reports replaced names, bare wildcards and non-strings', () => {
-      expect(invalidKeyPermissions(['users:read', '*', 42, 'people:read'])).toEqual(['users:read', '*', '42']);
+      expect(invalidKeyPermissions(['users:read', '*', 42, 'people:read'])).toEqual(['users:read', '*', '42']); // vocabulary-allow: the retired name, quoted to refuse it
     });
 
     it('reports a value that is not a list', () => {

@@ -244,13 +244,6 @@ beforeEach(() => {
     }
     if (text.includes('FROM person_directory WHERE id = $1')) return { rows: [person] };
     if (text.includes('helios_delete_person')) return { rows: [{ done: true }], rowCount: 1 };
-    if (text.includes('SELECT id FROM organization_users WHERE email')) return { rows: [] };
-    if (text.includes('SELECT id FROM organization_users WHERE LOWER(email)')) return { rows: [] };
-    if (text.includes('INSERT INTO organization_users')) {
-      return { rows: [{ ...person, id: NEW_PERSON_ID, email: 'new@corp.test', created_at: new Date().toISOString() }] };
-    }
-    if (text.includes('UPDATE organization_users')) return { rows: [person], rowCount: 1 };
-    if (text.includes('FROM organization_users WHERE id = $1')) return { rows: [person] };
     return { rows: [], rowCount: 0 };
   });
 });

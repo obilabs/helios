@@ -22,7 +22,7 @@ export const REQUIRED_OBJECTS: ReadonlyArray<{ kind: 'table' | 'view' | 'functio
 ];
 
 /** Tables of an earlier audit design that this build does not use. */
-export const RETIRED_TABLES = ['security_audit_logs'];
+export const RETIRED_TABLES = ['security_audit_logs']; // vocabulary-allow: the retired table, quoted to check it is gone
 
 /** What the database lacks or still holds from an earlier build, or an empty list. */
 export async function schemaProblems(client: Queryable): Promise<string[]> {

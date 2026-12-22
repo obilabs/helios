@@ -2,7 +2,7 @@
  * Telemetry Service
  *
  * Sends anonymous usage data to api.obilabs.dev for usage-driven development.
- * - Opt-in (HELIOS_TELEMETRY_ENABLED=true). The two-field alive ping that is
+ * - Opt-in (TELEMETRY_USAGE_ENABLED=true). The two-field alive ping that is
  *   on by default lives in alive-ping.service.ts.
  * - Collects anonymous aggregate data only
  * - Never collects PII, credentials, or organization-specific data
@@ -45,7 +45,7 @@ class TelemetryService {
   private heartbeatInterval: NodeJS.Timeout | null = null;
 
   // Helios web endpoint
-  private readonly TELEMETRY_ENDPOINT = process.env.TELEMETRY_URL || process.env.HELIOS_TELEMETRY_URL || 'https://api.obilabs.dev/api/instances/heartbeat';
+  private readonly TELEMETRY_ENDPOINT = process.env.TELEMETRY_URL || 'https://api.obilabs.dev/api/instances/heartbeat';
 
   constructor() {
     // Will be initialized async in init()
@@ -58,11 +58,11 @@ class TelemetryService {
   async init(): Promise<void> {
     // Check if telemetry is enabled
     // Opt-in; TELEMETRY_ENABLED=false (the switch shared by every ObiLabs
-    // product) turns it off even when HELIOS_TELEMETRY_ENABLED=true.
-    this.enabled = process.env.HELIOS_TELEMETRY_ENABLED === 'true' && process.env.TELEMETRY_ENABLED !== 'false';
+    // product) turns it off even when TELEMETRY_USAGE_ENABLED=true.
+    this.enabled = process.env.TELEMETRY_USAGE_ENABLED === 'true' && process.env.TELEMETRY_ENABLED !== 'false';
 
     if (!this.enabled) {
-      console.log('[Telemetry] Disabled - set HELIOS_TELEMETRY_ENABLED=true to enable');
+      console.log('[Telemetry] Disabled - set TELEMETRY_USAGE_ENABLED=true to enable');
       return;
     }
 

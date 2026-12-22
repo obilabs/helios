@@ -141,7 +141,7 @@ describe('after a password change', () => {
     expect(accountParams[0]).toBe('u-3');
     expect(await bcrypt.compare('brand-new-password', accountParams[1])).toBe(true);
     expect(calls(/UPDATE accounts SET must_change_password/)).toEqual([[expect.any(String), ['u-3', false]]]);
-    expect(calls(/organization_users/)).toEqual([]);
+    expect(calls(/organization_users/)).toEqual([]); // vocabulary-allow: the retired table, quoted to check it is gone
   });
 
   it('ends no session when the current password is wrong', async () => {

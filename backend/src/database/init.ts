@@ -42,7 +42,7 @@ export async function prepareSchema(): Promise<void> {
   const client = await db.getClient();
   try {
     const legacy = await client.query(
-      "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'organization_users'",
+      "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'organization_users'", // vocabulary-allow: the retired table, looked for to detect an old install
     );
     if (legacy.rowCount) {
       throw new Error(

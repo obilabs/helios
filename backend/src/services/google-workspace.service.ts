@@ -4539,7 +4539,7 @@ export class GoogleWorkspaceService {
           productName: 'Google Vault',
           skus: [
             { id: 'Google-Vault', name: 'Vault' },
-            { id: 'Google-Vault-Former-Employee', name: 'Vault Former Employee' }
+            { id: 'Google-Vault-Former-Employee', name: 'Vault Former Employee' } // vocabulary-allow: Google's own SKU id and name
           ]
         },
         {

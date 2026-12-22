@@ -171,6 +171,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     own decision: the automation rule fact `managerId`, the group rule field
     `manager_id`, and Microsoft 365's own `manager_id` in the synced copy of
     its users.
+- **The telemetry settings use the names shared by every ObiLabs product.**
+  `HELIOS_TELEMETRY_ENABLED` is now `TELEMETRY_USAGE_ENABLED` and
+  `HELIOS_TELEMETRY_URL` is now `TELEMETRY_URL`. The old names are no longer
+  read. `TELEMETRY_USAGE_ENABLED=true` opts in to the usage report, as before.
+  **`HELIOS_TELEMETRY_ENABLED=false` no longer turns the alive ping off**, and
+  `TELEMETRY_USAGE_ENABLED=false` does not either: it controls the usage report
+  only. To send nothing at all (no alive ping, no usage report, no licence
+  check), set `TELEMETRY_ENABLED=false`. Rename the lines in your `.env`; if you
+  set `HELIOS_TELEMETRY_URL`, set `TELEMETRY_URL` instead, or reports go to the
+  default ObiLabs address. The start-up log prints where the alive ping is sent.
 
 - **Everyone who is not staff is a contact; a guest is a contact whose Google
   Workspace or Microsoft 365 account the vendor reports as a guest.** Whether an
@@ -1367,9 +1377,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   its random install ID and the Helios version, nothing else, so installs
   can be counted. It is skipped when a licence key is set. Set
   `TELEMETRY_ENABLED=false` to turn it off; that also skips the licence check and the opt-in
-  usage report. If your `.env` still has `HELIOS_TELEMETRY_ENABLED=false`
-  from an older `.env.example`, that is kept as off too, so nothing new is
-  sent. See Privacy & Telemetry in the README.
+  usage report. An old `HELIOS_TELEMETRY_ENABLED=false` line does not turn it
+  off: that name is no longer read (see the telemetry settings entry above).
+  See Privacy & Telemetry in the README.
 
 - **My Account, in the menu under your initials, holds your password and
   two-factor authentication.** It replaces the menu's Change Password item
@@ -1967,13 +1977,14 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `csv preview` and `csv run`. The file is read in the browser and is not
   uploaded or stored. See `docs/guides/console-csv.md`.
 - **More settings in `.env` now take effect.** Usage reporting
-  (`HELIOS_TELEMETRY_ENABLED`, off unless you set it to `true`), the licence
+  (`HELIOS_TELEMETRY_ENABLED`, since renamed `TELEMETRY_USAGE_ENABLED`, off
+  unless you set it to `true`), the licence
   key and its server address, the log level, and the intervals and on/off
   switches for scheduled actions, signature sync and campaigns were documented
   in `.env.example` but never passed to the backend, so changing them did
   nothing. They are passed now, with the same defaults as before. **Check your
   `.env` before upgrading:** a value you set earlier and forgot, for example
-  `HELIOS_TELEMETRY_ENABLED=true` or a job switched off, starts to apply.
+  `TELEMETRY_USAGE_ENABLED=true` or a job switched off, starts to apply.
 - **Licence changes Google refuses.** When Google refuses to assign or remove
   one person's licence because automatic licensing is on, Helios now says so
   for both wordings Google uses, names the right place in the Admin console
