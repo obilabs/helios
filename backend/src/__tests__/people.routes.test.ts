@@ -159,7 +159,7 @@ describe('People Routes', () => {
       ['desc', 'DESC'],
       ['DESC', 'DESC'],
       ['asc', 'ASC'],
-      ["asc; DROP TABLE organization_users; --", 'ASC'],
+      ["asc; DROP TABLE people; --", 'ASC'],
     ])('sortOrder=%s sorts %s and nothing else reaches the SQL', async (sortOrder, keyword) => {
       mockQuery.mockResolvedValueOnce({ rows: [] });
 

@@ -9,8 +9,8 @@
  *
  * This test reads the source: nothing else inserts into audit_logs or calls
  * helios_audit_write, nothing updates or deletes audit rows, and the tables
- * the log replaced (activity_logs, security_audit_logs, the
- * audit_logs_unified view, bulk_operation_audit, signature_permission_audit)
+ * the log replaced (activity_logs, security_audit_logs, the vocabulary-allow: the retired table, quoted to check it is gone
+ * audit_logs_unified view, bulk_operation_audit, signature_permission_audit) vocabulary-allow: the retired table, quoted to check it is gone
  * are gone from the schema and from the code.
  */
 import { describe, it, expect } from '@jest/globals';
@@ -51,7 +51,7 @@ function sqlFunctions(): Array<{ name: string; body: string }> {
 const INSERTS_AUDIT = /INSERT\s+INTO\s+(?:public\.)?audit_logs\b/i;
 const CHANGES_AUDIT = /\b(?:UPDATE\s+(?:public\.)?audit_logs\b|DELETE\s+FROM\s+(?:public\.)?audit_logs\b|TRUNCATE\s+(?:TABLE\s+)?(?:public\.)?audit_logs\b)/i;
 const CALLS_WRITER = /helios_audit_write\s*\(/;
-const REPLACED = /\b(?:activity_logs|security_audit_logs|audit_logs_unified|bulk_operation_audit|signature_permission_audit|verify_security_audit_chain|log_activity|calculate_audit_hash)\b/;
+const REPLACED = /\b(?:activity_logs|security_audit_logs|audit_logs_unified|bulk_operation_audit|signature_permission_audit|verify_security_audit_chain|log_activity|calculate_audit_hash)\b/; // vocabulary-allow: the retired table, quoted to check it is gone
 
 describe('The audit log has one writer', () => {
   it('no TypeScript inserts into audit_logs', () => {

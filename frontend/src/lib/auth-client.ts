@@ -9,10 +9,6 @@
  * - Session management with automatic cookie handling
  * - Sign out via signOutUser()
  * - Future: SSO providers (Azure AD, Google, Okta)
- *
- * Migration (2025-12-26):
- * Passwords migrated from organization_users to auth_accounts table.
- * better-auth now handles authentication with httpOnly session cookies.
  */
 
 import { createAuthClient } from 'better-auth/react';

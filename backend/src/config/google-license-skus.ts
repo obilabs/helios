@@ -56,7 +56,7 @@ export const GOOGLE_WORKSPACE_SKUS: Record<string, GoogleSku> = {
 /** Vault add-on lives under productId 101031 (separate from the base edition). */
 export const GOOGLE_VAULT_SKUS: Record<string, GoogleSku> = {
   'Google-Vault': { name: 'Vault', tier: 'addon' },
-  'Google-Vault-Former-Employee': { name: 'Vault Former Employee', tier: 'addon' },
+  'Google-Vault-Former-Employee': { name: 'Vault Former Employee', tier: 'addon' }, // vocabulary-allow: Google's own SKU id and name
 };
 
 /** Human-readable SKU name; falls back to the raw id if unknown (never guesses a tier). */

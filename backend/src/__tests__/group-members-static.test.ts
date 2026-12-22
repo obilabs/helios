@@ -83,11 +83,11 @@ describe('Group membership changes go through one place', () => {
   });
 
   it('the old group tables are gone', () => {
-    for (const table of ['access_groups', 'access_group_members', 'dynamic_group_rules']) {
+    for (const table of ['access_groups', 'access_group_members', 'dynamic_group_rules']) { // vocabulary-allow: the retired table, quoted to check it is gone
       expect(INIT_SQL).not.toMatch(new RegExp(`CREATE TABLE public\\.${table}\\b`));
     }
     const code = tsFiles(SRC).filter((file) =>
-      /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:public\.)?(?:access_groups|access_group_members|dynamic_group_rules)\b/i
+      /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:public\.)?(?:access_groups|access_group_members|dynamic_group_rules)\b/i // vocabulary-allow: the retired table, quoted to check it is gone
         .test(readFileSync(file, 'utf8')));
     expect(code.map((f) => relative(SRC, f))).toEqual([]);
   });

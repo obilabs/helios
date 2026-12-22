@@ -3,8 +3,8 @@
  *
  * Every name Helios checks, grants or offers (route guards, API key scopes,
  * the MTP pairing default, the API key form) must be one of Helios's
- * permission names in core. The names core replaced (`users:*`, `mtp:poll`,
- * `mtp:offboard`, the training names, the verb-first names) appear nowhere.
+ * permission names in core. The names core replaced (`users:*`, `mtp:poll`, vocabulary-allow: the retired name, quoted to refuse it
+ * `mtp:offboard`, the training names, the verb-first names) appear nowhere. vocabulary-allow: the retired name, quoted to refuse it
  *
  * There is one permission guard, middleware/require-permission.ts. It is the
  * only export named requirePermission, every route imports it from there, and
@@ -66,11 +66,11 @@ function backendNames(): Array<{ name: string; where: string }> {
 
 /** The names core replaced; none may appear in Helios source. */
 const REPLACED = [
-  'users:read', 'users:write', 'users:delete',
-  'mtp:poll', 'mtp:offboard',
-  'read:training', 'write:training', 'write:training-completions',
-  'read:users', 'write:users', 'read:groups', 'write:groups',
-  'read:organization', 'write:organization', 'read:audit',
+  'users:read', 'users:write', 'users:delete', // vocabulary-allow: the retired name, quoted to refuse it
+  'mtp:poll', 'mtp:offboard', // vocabulary-allow: the retired name, quoted to refuse it
+  'read:training', 'write:training', 'write:training-completions', // vocabulary-allow: the retired name, quoted to refuse it
+  'read:users', 'write:users', 'read:groups', 'write:groups', // vocabulary-allow: the retired name, quoted to refuse it
+  'read:organization', 'write:organization', 'read:audit', // vocabulary-allow: the retired name, quoted to refuse it
 ];
 
 describe('permission names come from @obilabs/core', () => {
@@ -123,7 +123,7 @@ describe('one permission guard, and it fails closed', () => {
 
   it('no other guard checks permissions or scopes by name', () => {
     const offenders = backendFiles
-      .filter((f) => /export\s+(const|function)\s+(requireMtpScope|requireScope|requireCapability|require\w*Permission\w*)\b/.test(read(f)))
+      .filter((f) => /export\s+(const|function)\s+(requireMtpScope|requireScope|requireCapability|require\w*Permission\w*)\b/.test(read(f))) // vocabulary-allow: the retired name, quoted to refuse it
       .map(rel)
       .filter((f) => f !== 'middleware/require-permission.ts');
     expect(offenders).toEqual([]);
@@ -141,7 +141,7 @@ describe('one permission guard, and it fails closed', () => {
   });
 
   it('a name core does not have is refused when the route is defined', () => {
-    for (const bad of ['admin', 'users:read', 'mtp:poll', '', 'people:Read']) {
+    for (const bad of ['admin', 'users:read', 'mtp:poll', '', 'people:Read']) { // vocabulary-allow: the retired name, quoted to refuse it
       expect(() => requirePermission(bad as never)).toThrow(/not a Helios permission/);
     }
   });

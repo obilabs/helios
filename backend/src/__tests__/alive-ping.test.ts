@@ -18,23 +18,28 @@ describe('alive ping', () => {
     expect(skipReason({ TELEMETRY_ENABLED: 'false' })).toBe('off');
   });
 
-  it('an explicit HELIOS_TELEMETRY_ENABLED=false (the older setting) also turns it off', () => {
-    expect(skipReason({ HELIOS_TELEMETRY_ENABLED: 'false' })).toBe('off');
-    expect(skipReason({ HELIOS_TELEMETRY_ENABLED: '' })).toBeNull();
+  it('TELEMETRY_USAGE_ENABLED=false does not turn it off (it controls the usage report only)', () => {
+    expect(skipReason({ TELEMETRY_USAGE_ENABLED: 'false' })).toBeNull();
+    expect(skipReason({ TELEMETRY_USAGE_ENABLED: '' })).toBeNull();
+  });
+
+  it('the retired setting names are not read', () => {
+    expect(skipReason({ HELIOS_TELEMETRY_ENABLED: 'false' })).toBeNull(); // vocabulary-allow: the retired name, quoted to show it is ignored
+    expect(skipReason({ HELIOS_TELEMETRY_ENABLED: 'true' })).toBeNull(); // vocabulary-allow: the retired name, quoted to show it is ignored
+    expect(heartbeatUrl({ HELIOS_TELEMETRY_URL: 'b' })).toBe(PUBLIC_HEARTBEAT_URL); // vocabulary-allow: the retired name, quoted to show it is ignored
   });
 
   it('is skipped when licensed or when the usage report is on', () => {
     expect(skipReason({ HELIOS_LICENSE_KEY: 'k' })).toBe('licensed');
-    expect(skipReason({ HELIOS_TELEMETRY_ENABLED: 'true' })).toBe('usage-report-on');
+    expect(skipReason({ TELEMETRY_USAGE_ENABLED: 'true' })).toBe('usage-report-on');
   });
 
   it('sends exactly two fields', () => {
     expect(Object.keys(buildAlivePing('helios_abc', '1.2.3')).sort()).toEqual(['instance_id', 'version']);
   });
 
-  it('target: TELEMETRY_URL, then HELIOS_TELEMETRY_URL, then the public API', () => {
-    expect(heartbeatUrl({ TELEMETRY_URL: 'a', HELIOS_TELEMETRY_URL: 'b' })).toBe('a');
-    expect(heartbeatUrl({ HELIOS_TELEMETRY_URL: 'b' })).toBe('b');
+  it('target: TELEMETRY_URL, then the public API', () => {
+    expect(heartbeatUrl({ TELEMETRY_URL: 'a' })).toBe('a');
     expect(heartbeatUrl({})).toBe(PUBLIC_HEARTBEAT_URL);
   });
 

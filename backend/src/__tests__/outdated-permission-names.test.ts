@@ -80,11 +80,11 @@ beforeEach(() => {
 
 describe('which names are outdated', () => {
   it('reports the names Helios no longer has', () => {
-    expect(outdatedKeyPermissions(['users:read', 'people:read', 'mtp:poll'])).toEqual(['users:read', 'mtp:poll']);
+    expect(outdatedKeyPermissions(['users:read', 'people:read', 'mtp:poll'])).toEqual(['users:read', 'mtp:poll']); // vocabulary-allow: the retired name, quoted to refuse it
     expect(outdatedKeyPermissions(['people:read', 'admin.directory.users:GET'])).toEqual([]);
     expect(outdatedKeyPermissions(null)).toEqual([]);
     expect(outdatedKeyPermissions('["people:read"]')).toHaveLength(1);
-    expect(outdatedPairingScopes(['mtp:offboard'])).toEqual(['mtp:offboard']);
+    expect(outdatedPairingScopes(['mtp:offboard'])).toEqual(['mtp:offboard']); // vocabulary-allow: the retired name, quoted to refuse it
     expect(outdatedPairingScopes(['mtp:read', 'people:offboard'])).toEqual([]);
     // A relay pattern means nothing on a pairing.
     expect(outdatedPairingScopes(['admin.directory.users:GET'])).toHaveLength(1);
@@ -93,10 +93,10 @@ describe('which names are outdated', () => {
 
 describe('an API key holding an old name', () => {
   it('is refused with the reason and the names', async () => {
-    query.mockResolvedValue({ rows: [storedKey(['users:read', 'people:write'])] });
+    query.mockResolvedValue({ rows: [storedKey(['users:read', 'people:write'])] }); // vocabulary-allow: the retired name, quoted to refuse it
     const res = await request(keyApp()).get('/x').set('X-API-Key', KEY);
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatchObject({ code: 'outdated_permissions', details: { outdated_permissions: ['users:read'] } });
+    expect(res.body.error).toMatchObject({ code: 'outdated_permissions', details: { outdated_permissions: ['users:read'] } }); // vocabulary-allow: the retired name, quoted to refuse it
     expect(res.body.error.message).toMatch(/issue a new key/i);
   });
 
@@ -117,10 +117,10 @@ describe('an API key holding an old name', () => {
 
 describe('an MTP pairing holding an old name', () => {
   it('is refused as a key to replace, with the reason', async () => {
-    query.mockResolvedValue({ rows: [storedKey(['mtp:poll', 'mtp:offboard'], { type: 'helios-mtp-pairing' })] });
+    query.mockResolvedValue({ rows: [storedKey(['mtp:poll', 'mtp:offboard'], { type: 'helios-mtp-pairing' })] }); // vocabulary-allow: the retired name, quoted to refuse it
     const res = await request(pairingApp()).get('/x').set('Authorization', `Bearer ${KEY}`);
     expect(res.status).toBe(401);
-    expect(res.body).toMatchObject({ kind: 'invalid_key', outdatedPermissions: ['mtp:poll', 'mtp:offboard'] });
+    expect(res.body).toMatchObject({ kind: 'invalid_key', outdatedPermissions: ['mtp:poll', 'mtp:offboard'] }); // vocabulary-allow: the retired name, quoted to refuse it
     expect(res.body.message).toMatch(/pair again/i);
   });
 
@@ -133,26 +133,26 @@ describe('an MTP pairing holding an old name', () => {
 
 describe('managing keys that hold old names', () => {
   it('the key details flag them', async () => {
-    query.mockResolvedValue({ rows: [storedKey(['users:read']), { ...storedKey(['people:read']), id: 'key-2' }] });
+    query.mockResolvedValue({ rows: [storedKey(['users:read']), { ...storedKey(['people:read']), id: 'key-2' }] }); // vocabulary-allow: the retired name, quoted to refuse it
     const res = await request(adminApp()).get('/keys/details');
     expect(res.status).toBe(200);
     const keys = res.body.data;
     const byId = Object.fromEntries(keys.map((k: any) => [k.id, k.outdated_permissions]));
-    expect(byId).toEqual({ 'key-1': ['users:read'], 'key-2': [] });
+    expect(byId).toEqual({ 'key-1': ['users:read'], 'key-2': [] }); // vocabulary-allow: the retired name, quoted to refuse it
   });
 
   it('the core item lists only permission names: an old name is never a scope', async () => {
-    query.mockResolvedValue({ rows: [coreKeyRow(NEW_KEY, ['users:read', 'people:read'])] });
+    query.mockResolvedValue({ rows: [coreKeyRow(NEW_KEY, ['users:read', 'people:read'])] }); // vocabulary-allow: the retired name, quoted to refuse it
     const res = await request(adminApp()).get('/keys/key-1');
     expect(res.status).toBe(200);
     expect(parseCoreReply('api_keys.get', res.body).data.scopes).toEqual(['people:read']);
   });
 
   it('renewal is refused and no new key is made', async () => {
-    query.mockResolvedValue({ rows: [storedKey(['users:read'])] });
+    query.mockResolvedValue({ rows: [storedKey(['users:read'])] }); // vocabulary-allow: the retired name, quoted to refuse it
     const res = await request(adminApp()).post('/keys/key-1/renew').send({});
     expect(res.status).toBe(409);
-    expect(errorReply.parse(res.body).error).toMatchObject({ code: 'outdated_permissions', details: { outdated_permissions: ['users:read'] } });
+    expect(errorReply.parse(res.body).error).toMatchObject({ code: 'outdated_permissions', details: { outdated_permissions: ['users:read'] } }); // vocabulary-allow: the retired name, quoted to refuse it
     expect(query.mock.calls.some(([sql]) => /INSERT INTO api_keys/.test(sql))).toBe(false);
     expect(query.mock.calls.some(([sql]) => /SET is_active = false/.test(sql))).toBe(false);
   });
@@ -179,19 +179,19 @@ describe('scopes are core permission names', () => {
   ];
   it.each(writes)('%s refuses a name that is not a permission with 400 invalid_scope, writing nothing', async (_n, method, path, body) => {
     query.mockResolvedValue({ rows: [storedKey(['people:read'])] });
-    const res = await request(adminApp())[method](path).send({ ...body, permissions: ['people:read', 'users:read'] });
+    const res = await request(adminApp())[method](path).send({ ...body, permissions: ['people:read', 'users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
     expect(res.status).toBe(400);
-    expect(errorReply.parse(res.body).error).toMatchObject({ code: 'invalid_scope', details: { invalid_permissions: ['users:read'] } });
+    expect(errorReply.parse(res.body).error).toMatchObject({ code: 'invalid_scope', details: { invalid_permissions: ['users:read'] } }); // vocabulary-allow: the retired name, quoted to refuse it
     expect(query.mock.calls.some(([sql]) => /INSERT INTO|UPDATE api_keys/.test(sql))).toBe(false);
   });
 
   it('a stored name that is not a permission grants nothing for it', () => {
-    expect(grantedKeyPermissions(['users:read', 'people:read', 'admin:full '], ['admin.directory.users:GET', 'users:read']))
+    expect(grantedKeyPermissions(['users:read', 'people:read', 'admin:full '], ['admin.directory.users:GET', 'users:read'])) // vocabulary-allow: the retired name, quoted to refuse it
       .toEqual(['people:read', 'admin.directory.users:GET']);
     // A relay pattern stored as a scope is not a permission name either.
     expect(grantedKeyPermissions(['admin.directory.users:GET'], [])).toEqual([]);
     expect(grantedKeyPermissions(null, null)).toEqual([]);
-    expect(grantedPairingScopes(['mtp:poll', 'mtp:read'])).toEqual(['mtp:read']);
+    expect(grantedPairingScopes(['mtp:poll', 'mtp:read'])).toEqual(['mtp:read']); // vocabulary-allow: the retired name, quoted to refuse it
   });
 
   it('the key a request carries holds only permission names and relay patterns', async () => {

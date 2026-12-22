@@ -125,10 +125,10 @@ jobs:
 
             -- The tables the core replaced, and removed ones, must not come back.
             SELECT string_agg(t, ', ') INTO missing
-              FROM unnest(ARRAY['organization_users','contacts','access_groups','access_group_members',
-                                'dynamic_group_rules','activity_logs','security_audit_logs',
-                                'bulk_operation_audit','audit_logs_unified','signature_permission_audit',
-                                'organization_domains','ms_licenses',
+              FROM unnest(ARRAY['organization_users','contacts','access_groups','access_group_members', -- vocabulary-allow: the retired table, quoted to check it is gone
+                                'dynamic_group_rules','activity_logs','security_audit_logs', -- vocabulary-allow: the retired table, quoted to check it is gone
+                                'bulk_operation_audit','audit_logs_unified','signature_permission_audit', -- vocabulary-allow: the retired table, quoted to check it is gone
+                                'organization_domains','ms_licenses', -- vocabulary-allow: the retired table, quoted to check it is gone
                                 'oauth_apps' -- vocabulary-allow: the retired name, which must stay gone
                                 ]) AS t
              WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = t);

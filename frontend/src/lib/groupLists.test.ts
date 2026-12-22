@@ -128,14 +128,14 @@ describe('API keys', () => {
       [`${KEYS}?limit=500&status=active`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(1)], next_cursor: 'o:1' } } },
       [`${KEYS}?limit=500&status=active&cursor=o%3A1`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(2, { key_type: 'vendor' })], next_cursor: null } } },
       [`${KEYS}/details`]: { reply: { body: { data: [
-        { id: ID(401), type: 'service', status: 'expiring_soon', outdated_permissions: ['users:read'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { systemName: 'HR' } },
+        { id: ID(401), type: 'service', status: 'expiring_soon', outdated_permissions: ['users:read'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { systemName: 'HR' } }, // vocabulary-allow: the retired name, quoted to refuse it
       ] } } },
     });
     const keys = await apiKeysService.listApiKeys({ status: 'active' });
     expect(calls).toContain(`GET ${KEYS}?limit=500&status=active&cursor=o%3A1`);
     expect(keys[0]).toMatchObject({
       id: ID(401), type: 'service', keyPrefix: 'hk_1', status: 'expiring_soon',
-      permissions: ['people:read', 'GET:google/*'], outdatedPermissions: ['users:read'], serviceConfig: { systemName: 'HR' },
+      permissions: ['people:read', 'GET:google/*'], outdatedPermissions: ['users:read'], serviceConfig: { systemName: 'HR' }, // vocabulary-allow: the retired name, quoted to refuse it
     });
     expect(keys[1]).toMatchObject({ id: ID(402), type: 'vendor', status: 'active', outdatedPermissions: [] });
   });
@@ -150,10 +150,10 @@ describe('API keys', () => {
 
   it('refuses a name that is not a permission with the reply message', async () => {
     stubRoutes({
-      [`POST ${KEYS}`]: { reply: { status: 400, body: { error: { code: 'invalid_scope', message: 'Unknown permission: users:read' } } } },
+      [`POST ${KEYS}`]: { reply: { status: 400, body: { error: { code: 'invalid_scope', message: 'Unknown permission: users:read' } } } }, // vocabulary-allow: the retired name, quoted to refuse it
     });
-    await expect(apiKeysService.createApiKey({ name: 'x', type: 'service', permissions: ['users:read'] }))
-      .rejects.toThrow('Unknown permission: users:read');
+    await expect(apiKeysService.createApiKey({ name: 'x', type: 'service', permissions: ['users:read'] })) // vocabulary-allow: the retired name, quoted to refuse it
+      .rejects.toThrow('Unknown permission: users:read'); // vocabulary-allow: the retired name, quoted to refuse it
   });
 
   it('revokes a key (core revoke replies with the revoked item)', async () => {

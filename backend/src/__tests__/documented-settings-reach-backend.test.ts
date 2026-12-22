@@ -96,16 +96,15 @@ describe('documented settings reach the backend', () => {
   });
 
   it('passes the usage-reporting switch and the licence key', () => {
-    for (const name of ['HELIOS_TELEMETRY_ENABLED', 'HELIOS_TELEMETRY_URL', 'HELIOS_LICENSE_KEY', 'HELIOS_LICENSE_BASE_URL']) {
+    for (const name of ['TELEMETRY_ENABLED', 'TELEMETRY_USAGE_ENABLED', 'TELEMETRY_URL', 'HELIOS_LICENSE_KEY', 'HELIOS_LICENSE_BASE_URL']) {
       expect(passed.has(name)).toBe(true);
     }
   });
 
   it('keeps usage reporting off unless it is switched on', () => {
-    // Unset by default (the report needs an explicit "true"); an older
-    // "false" is still honoured as off by the alive ping.
-    expect(read('docker-compose.yml')).toMatch(/HELIOS_TELEMETRY_ENABLED: \$\{HELIOS_TELEMETRY_ENABLED:-\}/);
-    expect(read('.env.example')).not.toMatch(/^HELIOS_TELEMETRY_ENABLED=true$/m);
-    expect(read('backend/src/services/telemetry.service.ts')).toMatch(/HELIOS_TELEMETRY_ENABLED === 'true'/);
+    // Unset by default: the report needs an explicit "true".
+    expect(read('docker-compose.yml')).toMatch(/TELEMETRY_USAGE_ENABLED: \$\{TELEMETRY_USAGE_ENABLED:-\}/);
+    expect(read('.env.example')).not.toMatch(/^TELEMETRY_USAGE_ENABLED=true$/m);
+    expect(read('backend/src/services/telemetry.service.ts')).toMatch(/TELEMETRY_USAGE_ENABLED === 'true'/);
   });
 });
