@@ -1,11 +1,11 @@
 /**
  * The person someone reports to is `reports_to_id` in every write body, reply
  * and filter (the shared vocabulary), with `reports_to_name` beside it where a
- * reply shows the name. Before, it was `reportingManagerId`, `managerId` or
- * `manager_id` depending on the route, and the user_requests column was
- * `manager_id`. The old names are refused with 400: an ignored manager would
- * leave a person without one (PUT .../manager would even clear it), and an
- * ignored filter would list every request.
+ * reply shows the name. Before, it had a different name depending on the route
+ * (listed in OLD_NAMES), and so did the user_requests column. The old names
+ * are refused with 400: an ignored manager would leave a person without one
+ * (PUT .../manager would even clear it), and an ignored filter would list
+ * every request.
  *
  * Against a real database (CI "Seed Schema Contract" job); skipped unless
  * HELIOS_DB_TESTS=1 and DB_* name that database. Each field is followed from
@@ -153,7 +153,7 @@ run('The person someone reports to is reports_to_id (real database)', () => {
   });
 
   describe('the org chart', () => {
-    it('PUT .../manager takes and answers reports_to_id; managerId is refused, not read as "no manager"', async () => {
+    it('PUT .../manager takes and answers reports_to_id; the old name is refused, not read as "no manager"', async () => {
       const set = await request(app).put(`/api/v1/organization/users/${ids.cal}/manager`).set(as(ids.owner)).send({ reports_to_id: ids.ana });
       expect(set.status).toBe(200);
       expect(set.body.data).toMatchObject({ id: ids.cal, reports_to_id: ids.ana });
