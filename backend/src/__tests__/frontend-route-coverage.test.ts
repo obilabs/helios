@@ -38,7 +38,6 @@ const ROUTES_DIR = join(BACKEND_SRC, 'routes');
  */
 const KNOWN_BROKEN = new Set([
   '/groups',
-  '/organization/domains',
   '/templates',
   '/training/courses',
   '/user/2fa/disable',
