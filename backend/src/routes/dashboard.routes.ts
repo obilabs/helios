@@ -120,12 +120,11 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
           [organizationId],
         ),
         db.query('SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND google_workspace_id IS NOT NULL AND deleted_at IS NULL', [organizationId]),
-        // Local = not in Google. Contacts (shared mailboxes, external people) were
-        // never part of this count.
-        db.query("SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND google_workspace_id IS NULL AND deleted_at IS NULL AND user_type <> 'contact'", [organizationId]),
-        // Guest users are classified by user_type ('guest'); the legacy is_guest
-        // boolean is not maintained by the sync path, so count on user_type.
-        db.query("SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND user_type = 'guest' AND deleted_at IS NULL", [organizationId]),
+        // Staff not in Google. Contacts (guests among them) are not part of this count.
+        db.query("SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND google_workspace_id IS NULL AND deleted_at IS NULL AND person_type = 'staff'", [organizationId]),
+        // Guests: contacts whose Google Workspace or Microsoft 365 account the
+        // vendor reports as a guest (the Users screen's Guests tab).
+        db.query("SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND person_type = 'contact' AND has_guest_account AND deleted_at IS NULL", [organizationId]),
         db.query('SELECT COUNT(*) as count FROM person_directory WHERE organization_id = $1 AND role = \'admin\' AND deleted_at IS NULL', [organizationId]),
         // Orphaned users: no manager assigned, not CEO. Counted from the org chart's own
         // definition of who belongs on it, so guests, contacts, shared mailboxes and

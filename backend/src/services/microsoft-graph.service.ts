@@ -41,7 +41,7 @@ export interface MicrosoftUser {
   accountEnabled: boolean;
   assignedLicenses?: Array<{ skuId: string }>;
   /** Member or Guest. */
-  userType?: string | null;
+  userType?: string | null; // vocabulary-allow: Microsoft Graph user field
   /** Invitation for B2B guests; null for accounts created in the tenant. */
   creationType?: string | null;
   /** PendingAcceptance or Accepted for external users. */
@@ -52,7 +52,7 @@ export interface MicrosoftUser {
 const USER_SELECT = [
   'id,userPrincipalName,displayName,givenName,surname,mail,jobTitle,department,officeLocation,companyName',
   'mobilePhone', // vocabulary-allow: Microsoft Graph user field
-  'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState',
+  'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState', // vocabulary-allow: Microsoft Graph user fields
 ].join(',');
 
 /**

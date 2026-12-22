@@ -5520,12 +5520,17 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       case 'list': {
         const params = parseArgs(restArgs);
         const status = params.status || 'all';
-        // Don't filter by userType by default - show all users
-        const userType = params.type || '';
-
-        let query = `status=${status}`;
-        if (userType) query += `&userType=${userType}`;
-        const data = await listPeopleForConsole(query);
+        // No filter by default: everyone. --type=staff or --type=contact
+        // filters by person type; --type=guest lists contacts with a guest account.
+        const type = params.type || '';
+        const query = new URLSearchParams({ status });
+        if (type === 'guest') {
+          query.set('person_type', 'contact');
+          query.set('has_guest_account', 'true');
+        } else if (type) {
+          query.set('person_type', type);
+        }
+        const data = await listPeopleForConsole(query.toString());
         if (data.success) {
           const users = data.data.map((u: any) => {
             const email = (u.email || '').padEnd(30);

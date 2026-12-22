@@ -292,16 +292,16 @@
     {
       "id": "feature-guests",
       "type": "feature",
-      "title": "Guest Users",
+      "title": "Guests",
       "category": "users",
       "subcategory": "types",
-      "summary": "External users with limited, time-bound access to your organization",
-      "content": "Guest users are external people given limited access to your organization's resources.\n\n**Typical Guest Use Cases**:\n- Contractors and consultants\n- Partner organization members\n- Temporary project collaborators\n- External auditors\n- Vendor representatives\n\n**Key Differences from Staff**:\n- Have an expiration date\n- Limited access permissions\n- Not synced from workspace platforms\n- Associated with a company/organization\n- Don't count toward license quotas\n\n**Guest Properties**:\n- Name and email\n- Company/organization affiliation\n- Access level (what they can access)\n- Expiration date (when access ends)\n- Invited by (who created the guest)\n\n**Access**:\nView and manage guests by navigating to Directory > Users and selecting the 'Guests' tab.\n\n**Creating Guests**:\nUse Quick Add with 'Guest' user type selected.",
+      "summary": "Contacts whose Google Workspace or Microsoft 365 account the vendor reports as a guest account",
+      "content": "A guest is a contact (someone outside the organization) whose Google Workspace or Microsoft 365 account the vendor reports as a guest account.\n\n**How Helios knows**:\n- Microsoft 365: the account's member type is Guest, it was created by an invitation, or it has an external-user state\n- Google Workspace: Google reports the account as a Workspace guest\n\nThe directory sync records this on each account and updates it on every sync. Nobody marks a guest by hand.\n\n**Staff or contact**:\n- A person whose only accounts are guest accounts is a contact, shown under Guests\n- A person who also has a regular (non-guest) account stays staff; their guest account is shown on their profile\n- When an account stops being a guest, the next sync clears it; when the account is removed or the platform disconnected, the fact goes with it\n\n**Access**:\nView guests in Directory > Users, on the 'Guests' tab. Guests are not offboarded and are not offered as managers.",
       "keywords": ["guest", "external", "contractor", "consultant", "temporary", "partner", "vendor"],
       "aliases": ["external users", "contractors", "temporary users", "partner access"],
       "examples": [],
       "relatedIds": ["feature-contacts", "feature-user-directory"],
-      "lastUpdated": "2025-12-26T00:00:00Z"
+      "lastUpdated": "2026-12-21T00:00:00Z"
     },
     {
       "id": "feature-contacts",

@@ -133,7 +133,7 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
   {
     id: 'helios-guests',
     category: 'helios',
-    title: 'Guest Users',
+    title: 'Guests',
     icon: <UserPlus size={16} />,
     gridColumn: 3,
     enabled: false, // A count; the Users page has it

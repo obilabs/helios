@@ -80,6 +80,8 @@ export interface WorkspaceUser {
   department?: string;
   jobTitle?: string;
   managerEmail?: string;
+  /** Google reports the account as a Workspace guest (lib/google-classification.ts). */
+  isGuestUser?: boolean;
 }
 
 export interface ConnectionTestResult {
@@ -695,7 +697,9 @@ export class GoogleWorkspaceService {
         customSchemas: user.customSchemas || {},
         department: user.organizations?.[0]?.department || '',
         jobTitle: user.organizations?.[0]?.title || '',
-        managerEmail: user.relations?.find((r: any) => r.type === 'manager')?.value || ''
+        managerEmail: user.relations?.find((r: any) => r.type === 'manager')?.value || '',
+        // Carried through so the sync can record a Workspace guest; absent is not a guest.
+        isGuestUser: user.isGuestUser === true,
       }));
 
       logger.info('Retrieved Google Workspace users via DWD', {

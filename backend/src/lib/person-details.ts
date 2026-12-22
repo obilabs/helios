@@ -11,11 +11,13 @@ import { isoOrNull } from './core-items.js';
 import { googleSetupRemainingMs } from './google-setup.js';
 
 /** The Helios columns of a person (FROM person_directory ou). */
-export const PERSON_DETAILS_COLUMNS = `ou.id, ou.status, ou.is_active, ou.role, ou.role_names, ou.user_type, ou.is_guest,
+export const PERSON_DETAILS_COLUMNS = `ou.id, ou.status, ou.is_active, ou.role, ou.role_names, ou.has_guest_account,
   ou.is_external_admin, ou.account_purpose, ou.account_status,
   ou.google_workspace_id, ou.google_workspace_state, ou.google_workspace_sync_status, ou.google_workspace_last_sync,
+  ou.google_workspace_is_guest_account,
   ou.microsoft_365_id, ou.microsoft_365_upn, ou.microsoft_365_sync_status, ou.microsoft_365_last_sync,
-  ou.last_sign_in_at, ou.guest_expires_at, ou.guest_invited_by, ou.guest_invited_at,
+  ou.microsoft_365_is_guest_account,
+  ou.last_sign_in_at,
   ou.bio, ou.timezone, ou.preferred_language, ou.work_phone_extension, ou.professional_designations,
   ou.organizational_unit,
   (SELECT dd.org_unit_path FROM helios_department_details dd WHERE dd.department_id = ou.department_id) AS org_unit_path,
@@ -37,8 +39,11 @@ export interface PersonDetails {
   is_active: boolean;
   role: string | null;
   role_names: string[];
-  user_type: string;
-  is_guest: boolean;
+  /**
+   * Google Workspace or Microsoft 365 reports one of the person's accounts as a
+   * guest. Whether they are staff or a contact is `person_type` on the person item.
+   */
+  has_guest_account: boolean;
   is_external_admin: boolean;
   account_purpose: string;
   account_status: string | null;
@@ -48,14 +53,15 @@ export interface PersonDetails {
   google_workspace_state: string | null;
   google_workspace_sync_status: string | null;
   google_workspace_last_sync: string | null;
+  /** Null without a Google Workspace account. */
+  google_workspace_is_guest_account: boolean | null;
   microsoft_365_id: string | null;
   microsoft_365_upn: string | null;
   microsoft_365_sync_status: string | null;
   microsoft_365_last_sync: string | null;
+  /** Null without a Microsoft 365 account. */
+  microsoft_365_is_guest_account: boolean | null;
   last_sign_in_at: string | null;
-  guest_expires_at: string | null;
-  guest_invited_by: string | null;
-  guest_invited_at: string | null;
   bio: string | null;
   timezone: string | null;
   preferred_language: string | null;
@@ -77,20 +83,19 @@ export interface PersonDetails {
 const text = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
 /** A person_directory row (PERSON_DETAILS_COLUMNS) as details, before the Google cache is read. */
-export function personDetails(row: any): PersonDetails {
+export function personDetails(row: Record<string, unknown>): PersonDetails {
   const platforms: string[] = [];
   if (row.google_workspace_id) platforms.push('google_workspace');
   if (row.microsoft_365_id) platforms.push('microsoft_365');
   if (platforms.length === 0) platforms.push('local');
   const left = row.email ? googleSetupRemainingMs(String(row.email)) : 0;
   return {
-    id: row.id,
+    id: String(row.id),
     status: String(row.status ?? 'active'),
     is_active: row.is_active === true,
     role: text(row.role),
     role_names: Array.isArray(row.role_names) ? row.role_names.map(String) : [],
-    user_type: String(row.user_type ?? 'local'),
-    is_guest: row.is_guest === true,
+    has_guest_account: row.has_guest_account === true,
     is_external_admin: row.is_external_admin === true,
     account_purpose: String(row.account_purpose ?? 'person'),
     account_status: text(row.account_status),
@@ -100,14 +105,13 @@ export function personDetails(row: any): PersonDetails {
     google_workspace_state: text(row.google_workspace_state),
     google_workspace_sync_status: text(row.google_workspace_sync_status),
     google_workspace_last_sync: isoOrNull(row.google_workspace_last_sync),
+    google_workspace_is_guest_account: row.google_workspace_id ? row.google_workspace_is_guest_account === true : null,
     microsoft_365_id: text(row.microsoft_365_id),
     microsoft_365_upn: text(row.microsoft_365_upn),
     microsoft_365_sync_status: text(row.microsoft_365_sync_status),
     microsoft_365_last_sync: isoOrNull(row.microsoft_365_last_sync),
+    microsoft_365_is_guest_account: row.microsoft_365_id ? row.microsoft_365_is_guest_account === true : null,
     last_sign_in_at: isoOrNull(row.last_sign_in_at),
-    guest_expires_at: isoOrNull(row.guest_expires_at),
-    guest_invited_by: text(row.guest_invited_by),
-    guest_invited_at: isoOrNull(row.guest_invited_at),
     bio: text(row.bio),
     timezone: text(row.timezone),
     preferred_language: text(row.preferred_language),

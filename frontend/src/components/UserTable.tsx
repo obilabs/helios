@@ -56,13 +56,15 @@ import type { FilterOptions } from './FilterPanel';
 import './UserTable.css';
 import { roleBadge } from '../lib/userRoles';
 import { selectedInView } from '../lib/selectedInView';
+import { guestAccountLabel, type PeopleTab } from '../lib/peopleTabs';
 
 // Column helper for type-safe column definitions
 const columnHelper = createColumnHelper<User>();
 
 interface UserTableProps {
   organizationId: string;
-  userType: 'staff' | 'guests' | 'contacts';
+  /** Staff, guests (contacts with a Google or Microsoft guest account) or the other contacts. */
+  tab: PeopleTab;
   statusFilter?: string;
   platformFilter?: string;
   purposeFilter?: string;
@@ -76,7 +78,7 @@ interface UserTableProps {
 
 export function UserTable({
   organizationId,
-  userType,
+  tab,
   statusFilter = 'all',
   platformFilter = 'all',
   purposeFilter = 'all',
@@ -132,14 +134,11 @@ export function UserTable({
   // A different tab or status filter is a different list: start with nothing ticked.
   useEffect(() => {
     setRowSelection({});
-  }, [userType, statusFilter]);
-
-  // Convert userType to API format
-  const apiUserType = userType === 'guests' ? 'guest' : userType === 'contacts' ? 'contact' : 'staff';
+  }, [tab, statusFilter]);
 
   // Query filters
   const filters: UserFilters = {
-    userType: apiUserType as 'staff' | 'guest' | 'contact',
+    tab,
     status: statusFilter !== 'all' ? statusFilter : undefined,
     platform: platformFilter !== 'all' ? platformFilter : undefined,
     purpose: purposeFilter !== 'all' ? purposeFilter : undefined,
@@ -168,7 +167,7 @@ export function UserTable({
   }, [users]);
 
   // Fetch status counts and departments
-  const { data: countsData } = useUserStatusCounts(apiUserType);
+  const { data: countsData } = useUserStatusCounts(tab);
 
   // Mutations
   const updateStatusMutation = useUpdateUserStatus();
@@ -461,7 +460,7 @@ export function UserTable({
             </button>
           )}
 
-          {canOffboard(user, userType) && (
+          {canOffboard(user) && (
             <button
               className="menu-item-warning"
               disabled={paused}
@@ -530,7 +529,7 @@ export function UserTable({
       }),
     ];
 
-    if (userType === 'staff') {
+    if (tab === 'staff') {
       return [
         ...baseColumns,
         columnHelper.accessor('jobTitle', {
@@ -601,7 +600,7 @@ export function UserTable({
       ];
     }
 
-    if (userType === 'guests') {
+    if (tab === 'guests') {
       return [
         ...baseColumns,
         columnHelper.accessor('company', {
@@ -616,14 +615,13 @@ export function UserTable({
           minSize: 80,
           cell: (info) => getRoleBadge(info.getValue()),
         }),
-        columnHelper.accessor('guestExpiresAt', {
-          header: 'Expires',
-          size: 100,
-          minSize: 80,
-          cell: (info) => {
-            const expires = info.getValue();
-            return expires ? new Date(expires).toLocaleDateString() : 'No expiry';
-          },
+        // Which vendor reports the account as a guest (Google Workspace, Microsoft 365, or both).
+        columnHelper.display({
+          id: 'guestAccount',
+          header: 'Guest account',
+          size: 140,
+          minSize: 100,
+          cell: (info) => guestAccountLabel(info.row.original) || '-',
         }),
         columnHelper.accessor('status', {
           header: 'Status',
@@ -670,7 +668,7 @@ export function UserTable({
       }),
       createActionsColumn(renderActions),
     ];
-  }, [userType, actionMenuOpen, onNavigate, navigate, now]);
+  }, [tab, actionMenuOpen, onNavigate, navigate, now]);
 
   // Handle row click
   const handleRowClick = useCallback((user: User) => {

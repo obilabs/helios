@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import { UserTable } from './UserTable';
+import { fakeApi, ok, page, renderPage, type FakeCall } from '../test/renderPage';
+
+/**
+ * The Users tabs ask the API by person type: Staff (person_type=staff), Guests
+ * (contacts with a guest account) and Contacts (contacts without one). The
+ * Guests tab says which vendor reports the guest account and shows no expiry
+ * (no vendor field Helios reads gives one).
+ */
+const USERS = 'GET /api/v1/organization/users';
+const DETAILS = 'GET /api/v1/organization/users/details';
+const T = '2026-12-01T10:00:00.000Z';
+const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+const item = (n: number, personType: 'staff' | 'contact') => ({
+  id: ID(n), person_type: personType, company_id: null, company_name: personType === 'contact' ? 'Acme' : null,
+  first_name: `Pat${n}`, last_name: 'Lee', preferred_name: null, pronouns: null, email: `pat${n}@example.com`,
+  work_phone: null, mobile_phone: null, photo_url: null, job_title_id: null, job_title_name: null,
+  department_id: null, department_name: null, location_id: null, location_name: null,
+  employment_type_id: null, employment_type_name: null, cost_center_id: null, cost_center_name: null,
+  reports_to_id: null, reports_to_name: null, employee_id: null, start_date: null, end_date: null,
+  created_at: T, updated_at: T, deleted_at: null,
+});
+
+const details = (n: number, extra: Record<string, unknown> = {}) => ({
+  id: ID(n), status: 'active', is_active: true, role: null, role_names: [], has_guest_account: false,
+  is_external_admin: false, account_purpose: 'person', account_status: null, platforms: ['local'], source: 'local',
+  google_workspace_id: null, google_workspace_state: null, google_workspace_sync_status: null, google_workspace_last_sync: null,
+  google_workspace_is_guest_account: null, microsoft_365_id: null, microsoft_365_upn: null, microsoft_365_sync_status: null,
+  microsoft_365_last_sync: null, microsoft_365_is_guest_account: null, last_sign_in_at: null,
+  google: null, google_setup_remaining_ms: null, ...extra,
+});
+
+/** Answers each list call with the people its query selects. */
+function people(rows: Array<{ n: number; personType: 'staff' | 'contact'; guest: boolean; extra?: Record<string, unknown> }>) {
+  const select = (call: FakeCall) => {
+    const q = new URL(call.url, 'http://localhost').searchParams;
+    return rows.filter((r) => (!q.get('person_type') || q.get('person_type') === r.personType)
+      && (!q.has('has_guest_account') || (q.get('has_guest_account') === 'true') === r.guest));
+  };
+  return {
+    [USERS]: (call: FakeCall) => page(select(call).map((r) => item(r.n, r.personType))),
+    [DETAILS]: (call: FakeCall) => page(select(call).map((r) => details(r.n, { has_guest_account: r.guest, ...r.extra }))),
+    'GET /api/v1/organization/users/google-only': page([]),
+    'GET /api/v1/organization/sync-settings': ok({ deletionDefault: 'delete' }),
+  };
+}
+
+const ROWS = [
+  { n: 1, personType: 'staff' as const, guest: false },
+  { n: 2, personType: 'contact' as const, guest: true, extra: { microsoft_365_id: 'm-2', microsoft_365_is_guest_account: true } },
+  { n: 3, personType: 'contact' as const, guest: false },
+];
+
+describe('Users tabs', () => {
+  it('Guests: contacts with a guest account, with the vendor that reports it and no Expires column', async () => {
+    const api = fakeApi(people(ROWS));
+    renderPage(<UserTable organizationId="org-1" tab="guests" />, { permissions: ['admin:full'] });
+
+    expect(await screen.findByText('pat2@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('pat1@example.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('pat3@example.com')).not.toBeInTheDocument();
+    expect(screen.getByText('Guest account')).toBeInTheDocument();
+    expect(screen.getByText('Microsoft 365')).toBeInTheDocument();
+    expect(screen.queryByText('Expires')).not.toBeInTheDocument();
+    expect(screen.queryByText('No expiry')).not.toBeInTheDocument();
+    const listCalls = api.calls.filter((c) => c.key === USERS).map((c) => c.url);
+    expect(listCalls.every((u) => u.includes('person_type=contact') && u.includes('has_guest_account=true'))).toBe(true);
+  });
+
+  it('Contacts: contacts with no guest account', async () => {
+    fakeApi(people(ROWS));
+    renderPage(<UserTable organizationId="org-1" tab="contacts" />, { permissions: ['admin:full'] });
+    expect(await screen.findByText('pat3@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('pat2@example.com')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Acme').length).toBeGreaterThan(0);
+  });
+
+  it('Staff: person_type=staff only', async () => {
+    const api = fakeApi(people(ROWS));
+    renderPage(<UserTable organizationId="org-1" tab="staff" />, { permissions: ['admin:full'] });
+    expect(await screen.findByText('pat1@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('pat2@example.com')).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => c.key === USERS).every((c) => c.url.includes('person_type=staff'))).toBe(true);
+  });
+});

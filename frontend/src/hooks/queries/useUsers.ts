@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deletionDefaultOf, loadSyncSettings } from '../../lib/organizationSettings';
 import { changeUserStatus, loadUserCount } from '../../lib/userActions';
 import { deletePerson, loadGoogleOnlyAccounts, loadNotices, loadPeople, type PersonView } from '../../lib/people';
+import { peopleTabQuery, type PeopleTab } from '../../lib/peopleTabs';
 
 // Types
 export interface User {
@@ -31,17 +32,22 @@ export interface User {
   updatedAt?: string;
   status?: string;
   source?: string;
-  userType?: 'staff' | 'guest' | 'contact';
+  /** Staff or contact. */
+  personType?: 'staff' | 'contact';
+  /** One of the person's Google Workspace or Microsoft 365 accounts is a guest account. */
+  hasGuestAccount?: boolean;
+  googleWorkspaceIsGuestAccount?: boolean;
+  microsoft365IsGuestAccount?: boolean;
   /** What the account is for: person, shared_mailbox, service, resource. */
   accountPurpose?: string;
   company?: string;
-  guestExpiresAt?: string;
   /** Changes to this new Google account are paused until this time (this browser's clock). */
   googleSetupUntil?: number;
 }
 
 export interface UserFilters {
-  userType: 'staff' | 'guest' | 'contact';
+  /** The Users tab: staff, guests (contacts with a guest account) or the other contacts. */
+  tab: PeopleTab;
   status?: string;
   platform?: string;
   /** Account purpose; omitted means every purpose. */
@@ -65,8 +71,8 @@ export const userKeys = {
   lists: () => [...userKeys.all, 'list'] as const,
   list: (filters: UserFilters) => [...userKeys.lists(), filters] as const,
   counts: () => [...userKeys.all, 'counts'] as const,
-  count: (userType: string) => [...userKeys.counts(), userType] as const,
-  statusCounts: (userType: string) => [...userKeys.all, 'statusCounts', userType] as const,
+  count: (tab: PeopleTab) => [...userKeys.counts(), tab] as const,
+  statusCounts: (tab: PeopleTab) => [...userKeys.all, 'statusCounts', tab] as const,
   details: () => [...userKeys.all, 'detail'] as const,
   detail: (id: string) => [...userKeys.details(), id] as const,
   departments: () => [...userKeys.all, 'departments'] as const,
@@ -101,16 +107,19 @@ function toUser(p: PersonView): User {
     updatedAt: p.updatedAt,
     status: normalizeUserStatus(p),
     source: p.source,
-    userType: p.userType as User['userType'],
+    personType: p.personType,
+    hasGuestAccount: p.hasGuestAccount,
+    googleWorkspaceIsGuestAccount: p.googleWorkspaceIsGuestAccount,
+    microsoft365IsGuestAccount: p.microsoft365IsGuestAccount,
     accountPurpose: p.accountPurpose,
-    guestExpiresAt: p.guestExpiresAt,
+    company: p.company,
     googleSetupUntil: p.googleSetupUntil,
   };
 }
 
 // Fetch users with filters
 async function fetchUsers(filters: UserFilters): Promise<User[]> {
-  const params = new URLSearchParams({ userType: filters.userType });
+  const params = new URLSearchParams(peopleTabQuery(filters.tab));
   const status = filters.status && filters.status !== 'all' ? filters.status : 'all';
   const platform = filters.platform && filters.platform !== 'all' ? filters.platform : 'all';
 
@@ -121,7 +130,7 @@ async function fetchUsers(filters: UserFilters): Promise<User[]> {
   }
 
   // Staff on the All tab also lists Google accounts no person holds yet.
-  const withGoogleOnly = filters.userType === 'staff' && status === 'all' && (platform === 'all' || platform === 'google_workspace');
+  const withGoogleOnly = filters.tab === 'staff' && status === 'all' && (platform === 'all' || platform === 'google_workspace');
   const [people, googleOnly] = await Promise.all([
     loadPeople(params),
     withGoogleOnly ? loadGoogleOnlyAccounts() : Promise.resolve([]),
@@ -147,12 +156,12 @@ export function normalizeUserStatus(user: any): string {
   return STAGED_STATUSES.includes(status) ? 'staged' : status;
 }
 
-async function fetchAllUsersForCounts(userType: string): Promise<{ users: User[]; statusCounts: StatusCounts; departments: string[] }> {
+async function fetchAllUsersForCounts(tab: PeopleTab): Promise<{ users: User[]; statusCounts: StatusCounts; departments: string[] }> {
   const params = new URLSearchParams({
-    userType,
+    ...peopleTabQuery(tab),
     includeDeleted: 'true',
   });
-  const withGoogleOnly = userType === 'staff';
+  const withGoogleOnly = tab === 'staff';
   const [people, googleOnly] = await Promise.all([
     loadPeople(params),
     withGoogleOnly ? loadGoogleOnlyAccounts() : Promise.resolve([]),
@@ -182,9 +191,9 @@ async function fetchAllUsersForCounts(userType: string): Promise<{ users: User[]
   return { users, statusCounts, departments };
 }
 
-// Fetch user counts by type
-function fetchUserCount(userType: string): Promise<number> {
-  return loadUserCount(userType);
+// Fetch the count of one Users tab
+function fetchUserCount(tab: PeopleTab): Promise<number> {
+  return loadUserCount(tab);
 }
 
 // Update user status
@@ -227,10 +236,10 @@ export function useUsers(filters: UserFilters) {
 /**
  * Fetch status counts and departments for a user type
  */
-export function useUserStatusCounts(userType: string) {
+export function useUserStatusCounts(tab: PeopleTab) {
   return useQuery({
-    queryKey: userKeys.statusCounts(userType),
-    queryFn: () => fetchAllUsersForCounts(userType),
+    queryKey: userKeys.statusCounts(tab),
+    queryFn: () => fetchAllUsersForCounts(tab),
     // Refresh less frequently since this is aggregate data
     staleTime: 30 * 1000, // 30 seconds
   });
@@ -248,13 +257,13 @@ export function useUserCounts() {
   });
 
   const guestCount = useQuery({
-    queryKey: userKeys.count('guest'),
-    queryFn: () => fetchUserCount('guest'),
+    queryKey: userKeys.count('guests'),
+    queryFn: () => fetchUserCount('guests'),
   });
 
   const contactCount = useQuery({
-    queryKey: userKeys.count('contact'),
-    queryFn: () => fetchUserCount('contact'),
+    queryKey: userKeys.count('contacts'),
+    queryFn: () => fetchUserCount('contacts'),
   });
 
   return {

@@ -6,12 +6,12 @@ echo "Signing in..."
 helios_sign_in "${HELIOS_EMAIL:-testproxy@obilabs.dev}" "${HELIOS_PASSWORD:-password123}" || exit 1
 
 
-# Test API call with status=all, userType=staff
+# Test API call with status=all, person_type=staff
 echo ""
-echo "=== Test 1: status=all, userType=staff ==="
-helios_curl -X GET "$HELIOS_API/api/v1/organization/users?status=all&userType=staff" | head -100
+echo "=== Test 1: status=all, person_type=staff ==="
+helios_curl -X GET "$HELIOS_API/api/v1/organization/users?status=all&person_type=staff" | head -100
 
 echo ""
 echo ""
-echo "=== Test 2: status=active, userType=staff ==="
-helios_curl -X GET "$HELIOS_API/api/v1/organization/users?status=active&userType=staff" | head -100
+echo "=== Test 2: status=active, person_type=staff ==="
+helios_curl -X GET "$HELIOS_API/api/v1/organization/users?status=active&person_type=staff" | head -100

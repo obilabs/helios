@@ -51,6 +51,10 @@ interface User {
   photo_url?: string;
   googleWorkspaceId?: string;
   microsoft365Id?: string;
+  /** Google Workspace reports this person's account as a guest account. */
+  googleWorkspaceIsGuestAccount?: boolean;
+  /** Microsoft 365 reports this person's account as a guest account. */
+  microsoft365IsGuestAccount?: boolean;
   status?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -313,7 +317,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
   const fetchDropdownData = async () => {
     // Fetch available managers (all active users)
     try {
-      setAvailableManagers(await loadPeople('userType=staff&purpose=person') as any);
+      setAvailableManagers(await loadPeople('person_type=staff&purpose=person') as any);
     } catch (error) {
       console.error('Error fetching managers:', error);
     }
@@ -381,7 +385,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
       // Staff list for the delegate picker (delegates must be in the same
       // Google Workspace; picking from a list is the house rule).
-      const staff = await loadPeople('userType=staff&platform=google_workspace');
+      const staff = await loadPeople('person_type=staff&platform=google_workspace');
       setDelegateCandidates(
         staff
           .filter((u) => u.id !== user.id && u.email && u.googleWorkspaceId)
@@ -1718,6 +1722,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                           <label>Google Workspace ID:</label>
                           <code>{user.googleWorkspaceId}</code>
                         </div>
+                        {user.googleWorkspaceIsGuestAccount && (
+                          <div className="info-row">
+                            <label>Account type:</label>
+                            <span>Guest (as Google Workspace reports it)</span>
+                          </div>
+                        )}
                         <div className="info-row">
                           <label>Sync Source:</label>
                           <span>Imported from Google Workspace</span>
@@ -1810,6 +1820,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                           <label>Microsoft 365 ID:</label>
                           <code>{user.microsoft365Id}</code>
                         </div>
+                        {user.microsoft365IsGuestAccount && (
+                          <div className="info-row">
+                            <label>Account type:</label>
+                            <span>Guest (as Microsoft 365 reports it)</span>
+                          </div>
+                        )}
                         {user.updatedAt && (
                           <div className="info-row">
                             <label>Last updated:</label>

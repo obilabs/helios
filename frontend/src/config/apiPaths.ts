@@ -11,7 +11,7 @@ export const GROUPS_LIST_PATH = '/api/v1/organization/access-groups';
 export const PEOPLE_PATH = '/api/v1/organization/users';
 
 /** Active people who can be picked as a manager or a preview user (a query for lib/people). */
-export const PEOPLE_PICKER_QUERY = 'status=active&userType=staff&purpose=person';
+export const PEOPLE_PICKER_QUERY = 'status=active&person_type=staff&purpose=person';
 
 /** Signatures: templates, assignments, deployment and campaigns (read them through lib/signaturesApi). */
 export const SIGNATURE_TEMPLATES_PATH = '/api/v1/signatures/templates';

@@ -54,7 +54,7 @@ export function Directory({ organizationId }: DirectoryProps) {
 
       <div className="directory-content">
         {activeTab === 'users' && (
-          <UserTable organizationId={organizationId} userType="staff" />
+          <UserTable organizationId={organizationId} tab="staff" />
         )}
 
         {activeTab === 'groups' && (

@@ -773,7 +773,7 @@ CREATE FUNCTION public.helios_group_rule_columns() RETURNS jsonb
            "location": "location", "location_id": "location_id",
            "job_title": "job_title", "reports_to": "reports_to_id", "manager_id": "reports_to_id",
            "org_unit_path": "organizational_unit", "employee_type": "employee_type",
-           "user_type": "user_type", "cost_center": "cost_center", "email": "email"}'::jsonb;
+           "person_type": "person_type", "has_guest_account": "has_guest_account", "cost_center": "cost_center", "email": "email"}'::jsonb;
 $$;
 
 --
@@ -2147,10 +2147,6 @@ CREATE TABLE public.helios_person_details (
     scheduled_creation_date timestamp without time zone,
     sync_to_google boolean DEFAULT false NOT NULL,
     sync_to_microsoft365 boolean DEFAULT false NOT NULL,
-    is_guest boolean DEFAULT false NOT NULL,
-    guest_expires_at timestamp with time zone,
-    guest_invited_by uuid,
-    guest_invited_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -2185,6 +2181,7 @@ CREATE TABLE public.platform_accounts (
     external_id text NOT NULL,
     email text,
     account_purpose text DEFAULT 'person'::text NOT NULL,
+    is_guest_account boolean DEFAULT false NOT NULL,
     platform_state text DEFAULT 'active'::text NOT NULL,
     state_changed_at timestamp with time zone,
     sync_status text,
@@ -2195,6 +2192,12 @@ CREATE TABLE public.platform_accounts (
     CONSTRAINT platform_accounts_source_check CHECK ((source = ANY (ARRAY['google_workspace'::text, 'microsoft_365'::text]))),
     CONSTRAINT platform_accounts_state_check CHECK ((platform_state = ANY (ARRAY['active'::text, 'suspended'::text, 'deleted'::text])))
 );
+
+--
+-- Name: COLUMN platform_accounts.is_guest_account; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.platform_accounts.is_guest_account IS 'The vendor reports this account as a guest (Microsoft 365: a Guest account, an invitation or an external-user state; Google Workspace: a Workspace guest). Written by the directory sync only. A person with any live guest account has has_guest_account in person_directory.';
 
 --
 -- Name: person_directory; Type: VIEW; Schema: public; Owner: -
@@ -2255,25 +2258,18 @@ CREATE VIEW public.person_directory AS
              JOIN public.roles r ON ((r.id = ar.role_id)))
           WHERE ((ar.account_id = a.id) AND r.is_built_in AND (r.name = 'owner'::text)))) AS is_owner,
     ((p.person_type = 'contact'::text) AND COALESCE(public.core_account_holds_admin(a.id), false)) AS is_external_admin,
-        CASE
-            WHEN (p.person_type = 'contact'::text) THEN
-            CASE
-                WHEN COALESCE(d.is_guest, false) THEN 'guest'::text
-                ELSE 'contact'::text
-            END
-            WHEN ((g.id IS NOT NULL) OR (m.id IS NOT NULL)) THEN 'staff'::text
-            ELSE 'local'::text
-        END AS user_type,
-    COALESCE(d.is_guest, false) AS is_guest,
+    (COALESCE(g.is_guest_account, false) OR COALESCE(m.is_guest_account, false)) AS has_guest_account,
     g.id AS google_platform_account_id,
     g.external_id AS google_workspace_id,
     g.platform_state AS google_workspace_state,
+    g.is_guest_account AS google_workspace_is_guest_account,
     g.sync_status AS google_workspace_sync_status,
     g.last_synced_at AS google_workspace_last_sync,
     m.id AS microsoft_platform_account_id,
     m.external_id AS microsoft_365_id,
     m.email AS microsoft_365_upn,
     m.platform_state AS microsoft_365_state,
+    m.is_guest_account AS microsoft_365_is_guest_account,
     m.sync_status AS microsoft_365_sync_status,
     m.last_synced_at AS microsoft_365_last_sync,
     COALESCE(g.account_purpose, m.account_purpose, 'person'::text) AS account_purpose,
@@ -2307,9 +2303,6 @@ CREATE VIEW public.person_directory AS
     d.scheduled_creation_date,
     COALESCE(d.sync_to_google, false) AS sync_to_google,
     COALESCE(d.sync_to_microsoft365, false) AS sync_to_microsoft365,
-    d.guest_expires_at,
-    d.guest_invited_by,
-    d.guest_invited_at,
     ap.default_view,
     COALESCE(ap.preferences, '{}'::jsonb) AS preferences,
     COALESCE(ap.user_preferences, '{}'::jsonb) AS user_preferences,
@@ -3537,17 +3530,18 @@ CREATE VIEW public.org_chart_members AS
     role,
     is_owner,
     is_external_admin,
-    user_type,
-    is_guest,
+    has_guest_account,
     google_platform_account_id,
     google_workspace_id,
     google_workspace_state,
+    google_workspace_is_guest_account,
     google_workspace_sync_status,
     google_workspace_last_sync,
     microsoft_platform_account_id,
     microsoft_365_id,
     microsoft_365_upn,
     microsoft_365_state,
+    microsoft_365_is_guest_account,
     microsoft_365_sync_status,
     microsoft_365_last_sync,
     account_purpose,
@@ -3574,9 +3568,6 @@ CREATE VIEW public.org_chart_members AS
     scheduled_creation_date,
     sync_to_google,
     sync_to_microsoft365,
-    guest_expires_at,
-    guest_invited_by,
-    guest_invited_at,
     default_view,
     preferences,
     user_preferences
@@ -7521,13 +7512,6 @@ ALTER TABLE ONLY public.helios_location_details
 
 ALTER TABLE ONLY public.helios_organization_details
     ADD CONSTRAINT helios_organization_details_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: helios_person_details helios_person_details_guest_invited_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.helios_person_details
-    ADD CONSTRAINT helios_person_details_guest_invited_by_fkey FOREIGN KEY (guest_invited_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: helios_person_details helios_person_details_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

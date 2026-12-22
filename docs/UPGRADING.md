@@ -143,6 +143,72 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Everyone who is not staff is a contact; a guest is a contact whose Google
+  Workspace or Microsoft 365 account the vendor reports as a guest.** Whether an
+  account is a guest is now stored on that account, exactly as the vendor
+  reports it, and staff or contact is core's `person_type`. Start from an empty
+  database: a database from an earlier build keeps the old view columns.
+  - **The filing rule.** After a directory sync writes an account, the person is
+    filed from their live Google Workspace and Microsoft 365 accounts: any
+    account that is not a guest account makes them staff; guest accounts only
+    make them a contact. A person with no live account (made in Helios, or whose
+    accounts were removed) keeps their filing. So a person created from a guest
+    account is a contact, and a person who is staff through another, non-guest
+    account stays staff (their guest account still shows on their profile). The
+    fact clears on the next sync when the vendor stops reporting a guest, and
+    goes with the account when the account is removed or the platform
+    disconnected. This also applies to people who have both a Google and a
+    Microsoft account (before, Microsoft filing skipped them), and a contact
+    added by bulk import with a member Google account becomes staff on the next
+    sync.
+  - **Google Workspace guests** are read from the Directory API's `isGuestUser`
+    (absent means not a guest). This is built from Google's documentation and
+    has not yet been checked against a tenant that has a Workspace guest. No
+    Google scope is added.
+  - **Schema.** New: `platform_accounts.is_guest_account` (boolean, default
+    false). Removed: `helios_person_details.is_guest`, `guest_expires_at`,
+    `guest_invited_by` and `guest_invited_at` (nothing wrote an expiry or an
+    inviter; people previously marked as guests by hand become plain contacts).
+    `person_directory` and `org_chart_members`: `user_type` and `is_guest` are
+    removed; `person_type` (core), `has_guest_account`,
+    `google_workspace_is_guest_account` and `microsoft_365_is_guest_account` are
+    added (the last two are null when the person has no account on that
+    platform).
+  - **Query parameters** on `GET /api/v1/organization/users`, `/users/details`,
+    `/users/count` and `/users/export`: `userType` is now `person_type`
+    (`staff` or `contact`) and `guestOnly` is now `has_guest_account` (`true` or
+    `false`). The values `guest` and `local` are gone; any other value is refused
+    with 400 instead of listing nobody. The export defaults to staff and is named
+    `users-staff-…`, `users-guests-…` or `users-contacts-…`.
+  - **Replies.** `GET /users/details` and `/users/{id}/details`: `user_type`,
+    `is_guest`, `guest_expires_at`, `guest_invited_by` and `guest_invited_at`
+    are removed; `has_guest_account`, `google_workspace_is_guest_account` and
+    `microsoft_365_is_guest_account` are added. The dashboard's `guestUsers`
+    keeps its name and now counts contacts with a guest account (it counted
+    people marked as guests by hand); its local user count counts staff only.
+  - **Group rules.** The rule field `user_type` is now `person_type` and
+    `has_guest_account` (compared as `true`/`false`). A saved rule that uses
+    `user_type` fails with an error when evaluated and must be re-created.
+  - **Automation rules.** The fact `userType` is now `personType` (`staff`,
+    `contact`) and `hasGuestAccount` (boolean). A rule naming a fact that does
+    not exist is refused when validated and fails with an error when tested or
+    evaluated; a saved rule using `userType` or the values `local`/`guest` must
+    be re-created.
+  - **Bulk import** (create user): the item field `userType` is refused; send
+    `person_type` (`staff`, the default, or `contact`).
+  - **Screens.** Users has Staff, Guests (contacts with a guest account) and
+    Contacts (contacts without one) tabs; the Guests tab shows which vendor
+    reports the guest account in place of the always-empty Expires column and
+    has no Expired tab. A person's profile shows "Account type: Guest" under
+    the Google Workspace or Microsoft 365 account the vendor reports as a
+    guest. People pickers, offboarding and the people directory list staff
+    only. The Developer Console's `users list --type` takes `staff`, `contact`
+    or `guest`.
+  - **MTP.** The poll's staff count (`person_type = 'staff'`) can go down after
+    the first sync on this build, because Google Workspace guests, and people
+    whose only accounts are guest accounts, are now contacts. Its shape and
+    names do not change.
+
 - **Counts use the shared names inside Helios; no reply, column or parameter
   changes.** The count of Google Workspace or Microsoft 365 accounts Helios has
   synced is named `platform_account_count` where it is read from the database

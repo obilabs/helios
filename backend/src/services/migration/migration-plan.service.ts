@@ -161,7 +161,6 @@ export class MigrationPlanService {
     const ms = await db.query(
       `SELECT microsoft_365_id,
               microsoft_365_upn,
-              user_type,
               account_purpose,
               LOWER(email) AS email,
               COALESCE(NULLIF(TRIM(CONCAT(first_name, ' ', last_name)), ''), email) AS name
@@ -185,7 +184,7 @@ export class MigrationPlanService {
       const sameIdentityEligible = sameEmailExists || workspaceDomains.has(srcDomain);
       const targetGoogleEmail = sameIdentityEligible ? r.email : null;
       // Shared mailbox: what Microsoft reports, else what an admin recorded in
-      // Helios. (It used to read user_type === 'contact', which stopped meaning
+      // Helios. (It used to read the person's type as contact, which stopped meaning
       // anything in #130 — an unlicensed Microsoft member is staff now.) Default a
       // shared mailbox to a delegated licensed Google mailbox, which keeps the
       // history; the admin can switch it to a Group to save the seat.

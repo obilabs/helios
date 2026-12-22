@@ -38,7 +38,6 @@ const svc = new MigrationPlanService();
 const MS_ROW = {
   microsoft_365_id: 'm1',
   microsoft_365_upn: 'todd@example.org',
-  user_type: 'staff',
   email: 'todd@example.org',
   name: 'Todd Example',
 };

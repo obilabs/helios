@@ -21,7 +21,7 @@ import {
 } from '../lib/microsoftApi';
 
 // Dynamic group types
-type DynamicGroupField = 'department' | 'location' | 'job_title' | 'reports_to' | 'org_unit_path' | 'employee_type' | 'user_type' | 'email' | 'cost_center';
+type DynamicGroupField = 'department' | 'location' | 'job_title' | 'reports_to' | 'org_unit_path' | 'employee_type' | 'person_type' | 'has_guest_account' | 'email' | 'cost_center';
 type DynamicGroupOperator = 'equals' | 'not_equals' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'in_list' | 'is_empty' | 'is_not_empty' | 'is_under';
 type RuleLogic = 'and' | 'or';
 
@@ -110,7 +110,8 @@ const FIELD_OPTIONS: { value: DynamicGroupField; label: string }[] = [
   { value: 'reports_to', label: 'Reports To' },
   { value: 'org_unit_path', label: 'Org Unit Path' },
   { value: 'employee_type', label: 'Employee Type' },
-  { value: 'user_type', label: 'User Type' },
+  { value: 'person_type', label: 'Person type (staff or contact)' },
+  { value: 'has_guest_account', label: 'Has a guest account (true or false)' },
   { value: 'email', label: 'Email' },
   { value: 'cost_center', label: 'Cost Center' }
 ];
@@ -290,7 +291,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
       // directory and normalize to {id, first_name, last_name, email}.
       if (!isMicrosoft) {
         const memberIds = new Set(members.map(m => m.user_id));
-        const people = await searchPersonItems(new URLSearchParams({ search: query, userType: 'staff' }), 50);
+        const people = await searchPersonItems(new URLSearchParams({ search: query, person_type: 'staff' }), 50);
         setAvailableUsers(people
           .filter((p) => !memberIds.has(p.id))
           .map((p) => ({ id: p.id, firstName: p.first_name ?? '', lastName: p.last_name ?? '', email: p.email ?? '' })) as any);

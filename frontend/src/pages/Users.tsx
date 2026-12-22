@@ -14,6 +14,7 @@ import { useEntityLabels } from '../contexts/LabelsContext';
 import { ENTITIES } from '../config/entities';
 import { authFetch } from '../config/api';
 import { loadUserCount } from '../lib/userActions';
+import { peopleTabQuery, type PeopleTab } from '../lib/peopleTabs';
 import './Users.css';
 import { useToast } from '../contexts/ToastContext';
 import { usePermissions } from '../contexts/PermissionsContext';
@@ -23,7 +24,7 @@ interface UsersProps {
   onNavigate?: (page: string) => void;
 }
 
-type UserType = 'staff' | 'guests' | 'contacts';
+type UserType = PeopleTab;
 
 type StatusFilter = 'all' | 'active' | 'pending' | 'suspended' | 'expired' | 'deleted';
 
@@ -110,11 +111,11 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
 
   const fetchCounts = async () => {
     try {
-      // Fetch counts for each user type (a refused count is 0)
+      // Fetch the count of each tab (a refused count is 0)
       const [staff, guests, contacts] = await Promise.all([
         loadUserCount('staff'),
-        loadUserCount('guest'),
-        loadUserCount('contact'),
+        loadUserCount('guests'),
+        loadUserCount('contacts'),
       ]);
       setCounts({ staff, guests, contacts });
     } catch (error) {
@@ -154,11 +155,9 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
       setIsExporting(true);
       setShowExportDropdown(false);
 
-      const apiUserType = activeTab === 'guests' ? 'guest' : activeTab === 'contacts' ? 'contact' : 'staff';
-
-      const response = await authFetch(
-        `/api/v1/organization/users/export?userType=${apiUserType}&format=${format}${statusFilter !== 'all' ? `&status=${statusFilter}` : ''}`
-      );
+      const query = new URLSearchParams({ ...peopleTabQuery(activeTab), format });
+      if (statusFilter !== 'all') query.set('status', statusFilter);
+      const response = await authFetch(`/api/v1/organization/users/export?${query}`);
 
       if (!response.ok) {
         throw new Error('Export failed');
@@ -168,7 +167,7 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `users-${apiUserType}-${new Date().toISOString().split('T')[0]}.${format}`;
+      a.download = `users-${activeTab}-${new Date().toISOString().split('T')[0]}.${format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -200,10 +199,10 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
         { id: 'deleted' as StatusFilter, label: 'Deleted', count: statusCounts.deleted }
       ];
     } else if (activeTab === 'guests') {
+      // No vendor field Helios reads gives a guest an expiry, so there is no Expired tab.
       return [
         { id: 'all' as StatusFilter, label: 'All', count: statusCounts.all },
         { id: 'active' as StatusFilter, label: 'Active', count: statusCounts.active },
-        { id: 'expired' as StatusFilter, label: 'Expired', count: statusCounts.expired },
         { id: 'pending' as StatusFilter, label: 'Staged', count: statusCounts.pending }
       ];
     } else {
@@ -268,8 +267,10 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
             and open the staff forms, which created a regular member of staff. */}
         {activeTab !== 'staff' && (
           <p className="users-tab-note">
-            {activeTab === 'guests' ? 'Guests' : 'Contacts'} are filed here by the directory sync.
-            To add a member of staff, use the {userLabels.plural} tab.
+            {activeTab === 'guests'
+              ? 'Guests are contacts whose Google Workspace or Microsoft 365 account is a guest account. The directory sync files them here.'
+              : 'Contacts are people outside the organization with no guest account.'}
+            {' '}To add a member of staff, use the {userLabels.plural} tab.
           </p>
         )}
         <div className="add-user-dropdown" ref={addDropdownRef} style={activeTab !== 'staff' || !canAdd ? { display: 'none' } : undefined}>
@@ -471,7 +472,7 @@ export function Users({ organizationId, onNavigate }: UsersProps) {
         <FieldDriftPanel isAdmin />
         <UserTable
           organizationId={organizationId}
-          userType={activeTab}
+          tab={activeTab}
           searchQuery={searchQuery}
           statusFilter={statusFilter}
           platformFilter={platformFilter}

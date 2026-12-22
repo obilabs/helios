@@ -59,7 +59,7 @@ const router = Router();
  */
 /*
  * Who appears on the org chart is defined ONCE, by the org_chart_members view
- * (migration 094): active, not deleted, staff or local. Guests and contacts are
+ * (migration 094): active, not deleted, person_type staff. Contacts (guests among them) are
  * outside the organization and must never be drawn as part of its structure.
  * Read from the view; do not re-state the rule against person_directory. The
  * leftover is_active filters below are redundant with the view and harmless.

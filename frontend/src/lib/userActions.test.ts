@@ -36,8 +36,8 @@ const BASE = '/api/v1/organization/users';
 describe('reads', () => {
   it('count and stats come from { data }', async () => {
     const calls = stub({ body: { data: { count: 7 } } });
-    await expect(loadUserCount('guest')).resolves.toBe(7);
-    expect(calls[0].url).toBe(`${BASE}/count?userType=guest`);
+    await expect(loadUserCount('guests')).resolves.toBe(7);
+    expect(calls[0].url).toBe(`${BASE}/count?person_type=contact&has_guest_account=true`);
 
     stub({ body: { data: { total: 3, byRole: { owner: 1 } } } });
     await expect(loadUserStats()).resolves.toEqual({ total: 3, byRole: { owner: 1 } });

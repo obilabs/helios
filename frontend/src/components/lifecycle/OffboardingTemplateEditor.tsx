@@ -287,7 +287,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
     try {
       // '/api/v1/users' never existed; every transfer/forward/calendar target
       // list in this editor was empty (2026-09-08). Staff only, active only.
-      setUsers(await loadPeople('userType=staff&platform=google_workspace') as any);
+      setUsers(await loadPeople('person_type=staff&platform=google_workspace') as any);
     } catch (err) {
       console.error('Error fetching users:', err);
     }
