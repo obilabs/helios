@@ -716,6 +716,11 @@ router.put('/sync-settings', requirePermission('settings:write'), async (req: Re
 export function personTypeFilter(
   query: Request['query'], params: unknown[],
 ): { sql: string; personType: 'staff' | 'contact' | null; hasGuestAccount: boolean | null } | { error: string } {
+  // The names these replaced are refused, not ignored: an ignored filter would
+  // answer with everyone.
+  for (const retired of ['userType', 'guestOnly']) { // vocabulary-allow: the retired parameter names
+    if (query[retired] !== undefined) return { error: `${retired} is no longer accepted; use person_type and has_guest_account` };
+  }
   const rawType = query.person_type;
   const rawGuest = query.has_guest_account;
   let sql = '';

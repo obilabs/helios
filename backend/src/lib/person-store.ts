@@ -354,12 +354,14 @@ export async function upsertPlatformAccount(input: PlatformAccountInput, q: Quer
 
 /**
  * Files a person as staff or contact from their live Google Workspace and
- * Microsoft 365 accounts, after a directory sync has written one of them:
+ * Microsoft 365 accounts, after a directory sync has written one of them.
+ * Only accounts whose purpose is a person count; a shared mailbox, service or
+ * resource account never files anyone:
  *
- *   - any live account the vendor does not report as a guest: staff;
- *   - every live account is a guest account: contact (a guest);
- *   - no live account: left as it is (a person made in Helios, or one whose
- *     accounts were removed, keeps their filing).
+ *   - any live person account the vendor does not report as a guest: staff;
+ *   - every live person account is a guest account: contact (a guest);
+ *   - no live person account: left as it is (a person made in Helios, one
+ *     whose accounts were removed, or a shared mailbox keeps their filing).
  *
  * So a person made by a sync from a guest account is a contact, and a person
  * who is staff through another, non-guest account stays staff. Returns the new
@@ -370,7 +372,7 @@ export async function filePersonByPlatformAccounts(personId: string, q: Queryabl
     `WITH filing AS (
        SELECT CASE WHEN bool_or(NOT pa.is_guest_account) THEN 'staff' ELSE 'contact' END AS person_type
          FROM platform_accounts pa
-        WHERE pa.person_id = $1 AND pa.platform_state <> 'deleted'
+        WHERE pa.person_id = $1 AND pa.platform_state <> 'deleted' AND pa.account_purpose = 'person'
        HAVING count(*) > 0)
      UPDATE people p SET person_type = f.person_type
        FROM filing f

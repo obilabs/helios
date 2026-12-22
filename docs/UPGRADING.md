@@ -204,10 +204,17 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     guest. People pickers, offboarding and the people directory list staff
     only. The Developer Console's `users list --type` takes `staff`, `contact`
     or `guest`.
-  - **MTP.** The poll's staff count (`person_type = 'staff'`) can go down after
-    the first sync on this build, because Google Workspace guests, and people
-    whose only accounts are guest accounts, are now contacts. Its shape and
+  - **MTP.** The poll's staff count (`person_type = 'staff'`) can change after
+    the first sync on this build. It goes down for Google Workspace guests and
+    for people whose only accounts are guest accounts, who are now contacts. It
+    goes up for a contact who has a Google Workspace or Microsoft 365 account
+    the vendor does not report as a guest, who is now staff. Its shape and
     names do not change.
+  - **Only person accounts file anyone.** An account marked as a shared
+    mailbox, service or resource does not make its owner staff or a contact;
+    a migration's shared-mailbox destination is marked a shared mailbox and
+    stays a contact.
+  - **The retired query parameters `userType` and `guestOnly` answer 400.**
 
 - **A person's department, cost center and employment type, a department's
   parent and an onboarding template's department use the shared vocabulary

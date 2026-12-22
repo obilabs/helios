@@ -415,7 +415,9 @@ export class MigrationPlanService {
         source: 'google_workspace',
         externalId: googleUserId,
         email: lower,
-        // A shared-mailbox destination stays a contact; a regular mailbox is staff.
+        // A shared-mailbox destination is a contact and its account is marked a
+        // shared mailbox, so a later sync does not file it as staff.
+        accountPurpose: destinationType === 'mailbox' ? undefined : 'shared_mailbox',
         createFields: {
           first_name: firstName,
           last_name: lastName,

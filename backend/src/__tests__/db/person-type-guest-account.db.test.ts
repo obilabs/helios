@@ -213,6 +213,33 @@ run('person type and guest accounts (real database)', () => {
     expect(refused.status).toBe(400);
   });
 
+  it('the retired parameter names are refused, not ignored', async () => {
+    for (const path of [
+      '/users?userType=contact', // vocabulary-allow: the retired parameter name
+      '/users?guestOnly=true',
+      '/users/count?userType=guest', // vocabulary-allow: the retired parameter name
+    ]) {
+      const res = await call(path);
+      expect([path, res.status]).toEqual([path, 400]);
+    }
+  });
+
+  it('a shared-mailbox account does not file a contact as staff', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const linked = await linkDirectoryAccount({
+      organizationId: org, source: 'google_workspace', externalId: `g-shared-${tag}`,
+      email: `shared-${tag}@obilabs.test`, accountPurpose: 'shared_mailbox',
+      createFields: { first_name: 'Shared', last_name: 'Mailbox', person_type: 'contact' },
+      platformState: 'active',
+    });
+    // The next sync reports the account as an ordinary member and gives no purpose.
+    await linkDirectoryAccount({
+      organizationId: org, source: 'google_workspace', externalId: `g-shared-${tag}`,
+      email: `shared-${tag}@obilabs.test`, platformState: 'active', isGuestAccount: false,
+    });
+    expect((await directory(linked.personId)).person_type).toBe('contact');
+  });
+
   it('a group rule on person_type or on has_guest_account matches; an unknown field is an error', async () => {
     const match = async (field: string, value: string): Promise<string[]> => {
       const r = await db.query('SELECT helios_group_rule_matches($1, $2, $3, $4, $5, $6) AS ids',
