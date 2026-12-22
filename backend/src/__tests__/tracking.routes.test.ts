@@ -322,6 +322,6 @@ describe('Tracking Analytics Routes', () => {
   describe('Protected Endpoints (require auth)', () => {
     it.todo('should require authentication for /api/tracking/my-stats');
     it.todo('should require authentication for /api/tracking/my-stats/daily');
-    it.todo('should require admin role for /api/admin/tracking/organization-stats');
+    it.todo('should require admin role for /api/v1/admin/tracking/organization-stats');
   });
 });

@@ -67,7 +67,7 @@ class LicenseService {
     }
 
     // Setting a licence key IS the opt-in to validate it, so — unlike usage
-    // telemetry (HELIOS_TELEMETRY_ENABLED, default off) — the licence heartbeat
+    // telemetry (TELEMETRY_USAGE_ENABLED, default off) — the licence heartbeat
     // runs whenever a key is present. A community install (no key) never phones
     // home from here.
     this.cachedSnapshot = await this.loadCachedSnapshot();

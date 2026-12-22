@@ -168,7 +168,7 @@ beforeEach(() => {
     if (text.includes('FROM groups g LEFT JOIN helios_group_details d')) {
       return { rows: [group] };
     }
-    if (text.includes('FROM organization_users WHERE id = $1') || text.includes('FROM person_directory WHERE id = $1')) {
+    if (text.includes('FROM person_directory WHERE id = $1')) {
       return { rows: [{ id: MEMBER_ID, email: 'pat@corp.test', first_name: 'Pat', last_name: 'Lee' }] };
     }
     if (text.includes('FROM group_members gm JOIN person_directory pd')) {

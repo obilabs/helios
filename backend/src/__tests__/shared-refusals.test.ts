@@ -99,7 +99,7 @@ const KEY_ROWS: Record<string, Record<string, unknown>> = {
   [hash(KEY.reader)]: keyRow({}),
   [hash(KEY.revoked)]: keyRow({ is_active: false }),
   [hash(KEY.expired)]: keyRow({ expires_at: '2020-01-01T00:00:00.000Z' }),
-  [hash(KEY.outdated)]: keyRow({ permissions: ['users:read'], scopes: ['users:read'] }),
+  [hash(KEY.outdated)]: keyRow({ permissions: ['users:read'], scopes: ['users:read'] }), // vocabulary-allow: the retired name, quoted to refuse it
   [hash(KEY.addressBound)]: keyRow({ ip_whitelist: ['203.0.113.9'] }),
   [hash(KEY.vendor)]: keyRow({ type: 'vendor', vendor_config: {} }),
   [hash(KEY.vendorListed)]: keyRow({ type: 'vendor', vendor_config: { allowedActors: ['listed@vendor.test'] } }),
@@ -310,7 +310,7 @@ describe('shared refusals: core error shape', () => {
   });
 
   it('outdated key permissions and an expiry are in details, in snake_case', () => {
-    expect((observed['key: outdated permission names']?.body as any).error.details).toEqual({ outdated_permissions: ['users:read'] });
+    expect((observed['key: outdated permission names']?.body as any).error.details).toEqual({ outdated_permissions: ['users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
     expect((observed['key: expired']?.body as any).error.details).toEqual({ expires_at: '2020-01-01T00:00:00.000Z' });
   });
 

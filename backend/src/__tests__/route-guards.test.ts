@@ -279,7 +279,7 @@ describe('Route Guards', () => {
   describe('Combined middleware scenarios', () => {
     beforeEach(() => {
       // Admin-only route
-      app.get('/api/admin/users', requireAuth, requireAdmin, (req: Request, res: Response) => {
+      app.get('/api/test/admin-users', requireAuth, requireAdmin, (req: Request, res: Response) => {
         res.json({ success: true, route: 'admin-users' });
       });
 
@@ -299,7 +299,7 @@ describe('Route Guards', () => {
 
       // Can access admin route
       let response = await request(app)
-        .get('/api/admin/users')
+        .get('/api/test/admin-users')
         .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('admin-users');
@@ -324,7 +324,7 @@ describe('Route Guards', () => {
 
       // Can access admin route
       let response = await request(app)
-        .get('/api/admin/users')
+        .get('/api/test/admin-users')
         .set('Cookie', token)
         .expect(200);
       expect(response.body.route).toBe('admin-users');
@@ -349,7 +349,7 @@ describe('Route Guards', () => {
 
       // CANNOT access admin route
       let response = await request(app)
-        .get('/api/admin/users')
+        .get('/api/test/admin-users')
         .set('Cookie', token)
         .expect(403);
       expect(typeof response.body.error?.code).toBe('string');

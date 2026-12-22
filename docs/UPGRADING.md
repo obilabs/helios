@@ -143,6 +143,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The telemetry settings use the names shared by every ObiLabs product.**
+  `HELIOS_TELEMETRY_ENABLED` is now `TELEMETRY_USAGE_ENABLED` and
+  `HELIOS_TELEMETRY_URL` is now `TELEMETRY_URL`. The old names are no longer
+  read. `TELEMETRY_USAGE_ENABLED=true` opts in to the usage report, as before.
+  **`HELIOS_TELEMETRY_ENABLED=false` no longer turns the alive ping off**, and
+  `TELEMETRY_USAGE_ENABLED=false` does not either: it controls the usage report
+  only. To send nothing at all (no alive ping, no usage report, no licence
+  check), set `TELEMETRY_ENABLED=false`. Rename the lines in your `.env`; if you
+  set `HELIOS_TELEMETRY_URL`, set `TELEMETRY_URL` instead.
+
 - **Everyone who is not staff is a contact; a guest is a contact whose Google
   Workspace or Microsoft 365 account the vendor reports as a guest.** Whether an
   account is a guest is now stored on that account, exactly as the vendor

@@ -134,7 +134,7 @@ Once a day a free install sends two things to `api.obilabs.dev`: its random inst
 
 ### Opt-in: the usage report
 
-Off unless you set `HELIOS_TELEMETRY_ENABLED=true`. When on, it is sent instead of the alive ping (daily, or hourly when a licence key is set) and contains:
+Off unless you set `TELEMETRY_USAGE_ENABLED=true`. When on, it is sent instead of the alive ping (daily, or hourly when a licence key is set) and contains:
 - A random instance ID, the Helios version and uptime
 - A user count range and the list of enabled modules
 - Last sync status (success / error / none)
@@ -153,7 +153,7 @@ The payloads are defined in [`backend/src/services/alive-ping-config.ts`](backen
 ```env
 # In your .env file
 TELEMETRY_ENABLED=false         # Nothing is sent: no alive ping, usage report or licence check
-HELIOS_TELEMETRY_ENABLED=true   # Opts in to the usage report (default: off)
+TELEMETRY_USAGE_ENABLED=true    # Opts in to the usage report (default: off)
 ```
 
 ### Other optional outbound connections

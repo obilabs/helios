@@ -1,7 +1,7 @@
 /**
  * People, accounts and sign-in live in the @obilabs/core tables. The tables
  * they replaced are gone, so no backend SQL may name them again:
- *   - organization_users (people + accounts, read through person_directory);
+ *   - organization_users (people + accounts, read through person_directory); vocabulary-allow: the retired table, quoted to check it is gone
  *   - contacts (people with person_type 'contact');
  *   - user_id on the sign-in tables (core names it account_id).
  * Nor may the backend hard-delete a person or an account, or sign someone
@@ -41,7 +41,7 @@ function findings(pattern: RegExp): string[] {
 }
 
 describe('backend SQL uses the core identity tables', () => {
-  it('never names organization_users', () => {
+  it('never names organization_users', () => { // vocabulary-allow: the retired table, quoted to check it is gone
     // database/init.ts names it once: start-up refuses a database made before
     // the move to @obilabs/core.
     expect(findings(/\borganization_users\b/).filter((hit) => !/^database[\\/]init\.ts:/.test(hit))).toEqual([]);

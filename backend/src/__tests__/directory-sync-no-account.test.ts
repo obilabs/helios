@@ -78,7 +78,7 @@ describe('a Google sync of a new user', () => {
 
   it('issues no INSERT INTO accounts', () => {
     expect(sql().some((t) => /INSERT INTO accounts\b/i.test(t))).toBe(false);
-    expect(sql().some((t) => /organization_users/.test(t))).toBe(false);
+    expect(sql().some((t) => /organization_users/.test(t))).toBe(false); // vocabulary-allow: the retired table, quoted to check it is gone
   });
 });
 

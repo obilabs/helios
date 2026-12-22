@@ -222,8 +222,7 @@ services:
 
       # Usage reporting (optional, OFF unless you turn it on). Anonymous counts
       # only; see the Telemetry section of .env.example for exactly what is sent.
-      HELIOS_TELEMETRY_ENABLED: ${HELIOS_TELEMETRY_ENABLED:-}
-      HELIOS_TELEMETRY_URL: ${HELIOS_TELEMETRY_URL:-https://api.obilabs.dev/api/instances/heartbeat}
+      TELEMETRY_USAGE_ENABLED: ${TELEMETRY_USAGE_ENABLED:-}
 
       # Licence key (optional). Nothing is gated without one. With a key set,
       # the install checks in with the licence server; without one it never does.

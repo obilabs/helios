@@ -267,9 +267,9 @@ const ACCESS_CASES: AccessCase[] = [
   {
     // What Settings > Advanced issues today. Not a relay pattern, so the
     // relay's ceiling refuses it even with an allow rule in place.
-    label: 'key without admin, issued users:read',
+    label: 'key without admin, issued users:read', // vocabulary-allow: the retired name, quoted to refuse it
     session: null,
-    key: ['users:read'],
+    key: ['users:read'], // vocabulary-allow: the retired name, quoted to refuse it
     off: 'admin-required',
     on: 'relay-denied',
   },
@@ -364,7 +364,7 @@ describe('Google proxy: the refusal does not depend on the audit write', () => {
 
   it('answers 500, forwarding nothing, when the enforcement state cannot be read', async () => {
     mockIsEnabled.mockRejectedValue(new Error('flags unavailable'));
-    const res = await request(buildApp(['users:read'])).get(USERS);
+    const res = await request(buildApp(['users:read'])).get(USERS); // vocabulary-allow: the retired name, quoted to refuse it
     expect(res.status).toBe(500);
     expect(res.body.error.code).toBe('internal_error');
     expect(upstreamCalls()).toBe(0);
@@ -423,7 +423,7 @@ describe.each([
     ['key with admin:full', null, ['admin:full'], 'key-refused'],
     ['key with a bare "admin", which is not a scope', null, ['admin'], 'key-refused'],
     ['key without admin', null, ['admin.directory.users:GET'], 'key-refused'],
-    ['key issued users:read', null, ['users:read'], 'key-refused'],
+    ['key issued users:read', null, ['users:read'], 'key-refused'], // vocabulary-allow: the retired name, quoted to refuse it
   ];
 
   it.each(cases)('%s', async (_label, session, key, expected) => {

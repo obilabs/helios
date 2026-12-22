@@ -115,7 +115,7 @@ describe('start-up schema check', () => {
   });
 
   it('refuses a database still holding the earlier audit table', async () => {
-    await expect(assertSchemaCurrent(database([], ['security_audit_logs']))).rejects.toThrow(/security_audit_logs/);
+    await expect(assertSchemaCurrent(database([], ['security_audit_logs']))).rejects.toThrow(/security_audit_logs/); // vocabulary-allow: the retired table, quoted to check it is gone
   });
 
   it('passes a database with every audit object', async () => {
