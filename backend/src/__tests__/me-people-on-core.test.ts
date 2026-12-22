@@ -448,7 +448,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
     expect(res.body.data.stats).toEqual({ totalUsers: 3, maxDepth: 2, avgSpan: 2 });
     expect(res.body.data.root.name).toBe('Max X');
     expect(res.body.data.root.directReports.map((n: any) => n.name)).toEqual(['Pat X', 'Sam X']);
-    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'directReports', 'email', 'level', 'name', 'photo_url', 'reports_to_id', 'title', 'totalReports', 'userId']);
+    expect(Object.keys(res.body.data.root).sort()).toEqual(['department', 'directReports', 'email', 'job_title_name', 'level', 'name', 'photo_url', 'reports_to_id', 'totalReports', 'userId']);
     query.mockImplementation(async (sql: string) => answer(sql));
     const empty = await send('get', `${O}/org-chart`, 'member');
     expect(empty.body.data).toMatchObject({ root: null, isEmpty: true });
@@ -464,7 +464,7 @@ describe('me, people and org chart routes: core reply shapes', () => {
     query.mockImplementationOnce(async () => ({ rows: [REPORT_ROW, { ...REPORT_ROW, user_id: 'p2' }] }));
     const res = await send('get', `${O}/users/${PERSON_ID}/direct-reports?limit=1`, 'member');
     expect(res.body).toEqual({
-      data: [{ userId: PERSON_ID, name: 'Pat Lee', email: 'pat@example.com', title: 'Engineer', department: 'Eng', photo_url: null, directReportsCount: 0 }],
+      data: [{ userId: PERSON_ID, name: 'Pat Lee', email: 'pat@example.com', job_title_name: 'Engineer', department: 'Eng', photo_url: null, directReportsCount: 0 }],
       next_cursor: expect.any(String),
     });
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
