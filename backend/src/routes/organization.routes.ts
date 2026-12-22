@@ -50,7 +50,7 @@ import { isGoogleSetupRefusal, waitForGoogleSetup } from '../lib/google-setup.js
 import { endSessions, forgetRequestAccess } from '../lib/session-gate.js';
 import {
   createPerson, updatePerson, deletePerson, restorePerson, PersonWriteError,
-  upsertPlatformAccount, unlinkPlatformAccount, setPlatformState, type PersonContactBody,
+  upsertPlatformAccount, unlinkPlatformAccount, setPlatformState, type PersonContactBody, type PersonDirectoryBody,
 } from '../lib/person-store.js';
 import {
   createAccount, setPassword, bootstrapOwner, grantRole, revokeRole,
@@ -991,7 +991,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
         department,
         location,
         employee_id,
-        employee_type,
+        employment_type_name,
         mobile_phone,
         work_phone,
         status,
@@ -1046,7 +1046,7 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
           escapeCsvValue(user.department),
           escapeCsvValue(user.location),
           escapeCsvValue(user.employee_id),
-          escapeCsvValue(user.employee_type),
+          escapeCsvValue(user.employment_type_name),
           escapeCsvValue(user.mobile_phone),
           escapeCsvValue(user.work_phone),
           escapeCsvValue(user.status),
@@ -1101,11 +1101,11 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
     // Get counts by employee type
     const employeeTypeResult = await db.query(`
       SELECT
-        COALESCE(employee_type, 'Unknown') as employee_type,
+        COALESCE(employment_type_name, 'Unknown') as employment_type_name,
         COUNT(*) as count
       FROM person_directory
       WHERE organization_id = $1 AND is_active = true AND status != 'deleted'
-      GROUP BY employee_type
+      GROUP BY employment_type_name
     `, [organizationId]);
 
     // Get managers count (users who have direct reports)
@@ -1146,7 +1146,7 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
     // Build employee type counts object
     const employeeTypeCounts: Record<string, number> = {};
     employeeTypeResult.rows.forEach((row: any) => {
-      employeeTypeCounts[row.employee_type] = parseInt(row.count);
+      employeeTypeCounts[row.employment_type_name] = parseInt(row.count);
     });
 
     return ok(res, {
@@ -1413,13 +1413,10 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       // Extended profile fields
       jobTitle,
       department,
-      departmentId,
       organizationalUnit,
       location,
       reportingManagerId,
       employeeId,
-      employeeType,
-      costCenter,
       startDate,
       endDate,
       bio,
@@ -1444,8 +1441,9 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       // License assignment
       licenseId
     } = req.body;
-    // Phones and photo use the shared vocabulary names (VOCABULARY.md).
+    // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
+    const { department_id, cost_center_name, employment_type_name }: PersonDirectoryBody = req.body;
 
     // Validate required fields
     const method = passwordSetupMethod || 'admin_set';
@@ -1595,11 +1593,11 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
           email: email.toLowerCase(),
           first_name: firstName,
           last_name: lastName,
-          ...(departmentId ? { department_id: departmentId } : { department: department || null }),
+          ...(department_id ? { department_id } : { department: department || null }),
           job_title: jobTitle || null,
           location: location || null,
-          cost_center: costCenter || null,
-          employee_type: employeeType || 'Full Time',
+          cost_center_name: cost_center_name || null,
+          employment_type_name: employment_type_name || 'Full Time',
           reports_to_id: reportingManagerId || null,
           employee_id: employeeId || null,
           start_date: startDate || null,
@@ -2046,8 +2044,6 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       location,
       reportingManagerId,
       employeeId,
-      employeeType,
-      costCenter,
       startDate,
       endDate,
       bio,
@@ -2065,8 +2061,9 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       // Admin type
       isExternalAdmin
     } = req.body;
-    // Phones and photo use the shared vocabulary names (VOCABULARY.md).
+    // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
+    const { cost_center_name, employment_type_name }: PersonDirectoryBody = req.body;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -2182,8 +2179,8 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     if (given(location)) personFields.location = location;
     if (managerProvided) personFields.reports_to_id = managerIdValue;
     if (given(employeeId)) personFields.employee_id = employeeId;
-    if (given(employeeType)) personFields.employee_type = employeeType;
-    if (given(costCenter)) personFields.cost_center = costCenter;
+    if (given(employment_type_name)) personFields.employment_type_name = employment_type_name;
+    if (given(cost_center_name)) personFields.cost_center_name = cost_center_name;
     // Written only when the caller sent them. They were assigned unconditionally,
     // so every save from the edit form (which never sends them) blanked a user's
     // start date, end date and bio.

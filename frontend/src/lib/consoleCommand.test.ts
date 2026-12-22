@@ -100,13 +100,13 @@ describe('buildUserUpdate', () => {
 
   it('edits the primary organization entry and keeps its other fields', () => {
     const existing = [
-      { title: 'Old', department: 'Eng', costCenter: 'C1', primary: true },
+      { title: 'Old', department: 'Eng', costCenter: 'C1', primary: true }, // vocabulary-allow: Google's organizations[] field
       { title: 'Side', primary: false },
     ];
     const out = buildUserUpdate({ jobTitle: 'New' }, existing);
     expect(out.fields).toEqual(['job title']);
     expect(out.body.organizations).toEqual([
-      { title: 'New', department: 'Eng', costCenter: 'C1', primary: true },
+      { title: 'New', department: 'Eng', costCenter: 'C1', primary: true }, // vocabulary-allow: Google's organizations[] field
       { title: 'Side', primary: false },
     ]);
     expect(existing[0].title).toBe('Old');
@@ -155,11 +155,11 @@ describe('parseSchemaCreate', () => {
   });
 
   it('keeps every field, and never takes a field for the schema name', () => {
-    expect(parseSchemaCreate(['HR', 'employeeId:STRING', 'costCenter:STRING', 'startDate:DATE'])).toEqual({
+    expect(parseSchemaCreate(['HR', 'employeeId:STRING', 'budgetCode:STRING', 'startDate:DATE'])).toEqual({
       schemaName: 'HR',
       fields: [
         { fieldName: 'employeeId', fieldType: 'STRING' },
-        { fieldName: 'costCenter', fieldType: 'STRING' },
+        { fieldName: 'budgetCode', fieldType: 'STRING' },
         { fieldName: 'startDate', fieldType: 'DATE' },
       ],
     });

@@ -294,6 +294,67 @@ describe('ScheduledActionService', () => {
         expect(action.actionType).toBe('onboard');
       });
 
+      it("stores the template's department under the name the executor reads", async () => {
+        mockGetOnboardingTemplate.mockResolvedValueOnce({
+          id: 'template-1',
+          department_id: 'dept-engineering',
+          groupIds: ['group-1'],
+        });
+        mockQuery.mockResolvedValueOnce({
+          rows: [{
+            id: 'a1', organization_id: testOrgId, target_email: 'n@obilabs.dev', action_type: 'onboard',
+            action_config: {}, config_overrides: {}, scheduled_for: new Date('2025-01-15'), status: 'pending',
+            created_at: new Date(), updated_at: new Date(),
+          }],
+        });
+
+        await scheduledActionService.scheduleAction(testOrgId, {
+          targetEmail: 'n@obilabs.dev',
+          targetFirstName: 'New',
+          targetLastName: 'Starter',
+          actionType: 'onboard',
+          onboardingTemplateId: 'template-1',
+          scheduledFor: new Date('2025-01-15'),
+        } as CreateScheduledActionDTO, testUserId);
+
+        const values = mockQuery.mock.calls[0][1] as unknown[];
+        const stored = values
+          .filter((v): v is string => typeof v === 'string' && v.startsWith('{'))
+          .map((v) => JSON.parse(v))
+          .find((c) => Array.isArray(c.groupIds));
+        expect(stored).toBeDefined();
+        expect(stored.departmentId).toBe('dept-engineering'); // vocabulary-allow: the stored config's key
+        expect(stored).not.toHaveProperty('department_id');
+      });
+
+      it('a department chosen when scheduling wins over the template', async () => {
+        mockGetOnboardingTemplate.mockResolvedValueOnce({ id: 'template-1', department_id: 'dept-engineering', groupIds: [] });
+        mockQuery.mockResolvedValueOnce({
+          rows: [{
+            id: 'a2', organization_id: testOrgId, target_email: 'n@obilabs.dev', action_type: 'onboard',
+            action_config: {}, config_overrides: {}, scheduled_for: new Date('2025-01-15'), status: 'pending',
+            created_at: new Date(), updated_at: new Date(),
+          }],
+        });
+
+        await scheduledActionService.scheduleAction(testOrgId, {
+          targetEmail: 'n@obilabs.dev',
+          targetFirstName: 'New',
+          targetLastName: 'Starter',
+          actionType: 'onboard',
+          onboardingTemplateId: 'template-1',
+          scheduledFor: new Date('2025-01-15'),
+          configOverrides: { departmentId: 'dept-sales' }, // vocabulary-allow: the stored config's key
+        } as CreateScheduledActionDTO, testUserId);
+
+        const values = mockQuery.mock.calls[0][1] as unknown[];
+        const stored = values
+          .filter((v): v is string => typeof v === 'string' && v.startsWith('{'))
+          .map((v) => JSON.parse(v))
+          .find((c) => Array.isArray(c.groupIds));
+        expect(stored.departmentId).toBe('dept-sales'); // vocabulary-allow: the stored config's key
+      });
+
       it('should schedule action with template config', async () => {
         const mockTemplate = {
           id: 'template-1',

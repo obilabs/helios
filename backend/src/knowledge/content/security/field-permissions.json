@@ -278,7 +278,7 @@
           "affectsOrgChart": true
         },
         {
-          "field": "costCenter",
+          "field": "cost_center_id",
           "label": "Cost Center",
           "description": "Financial cost center code",
           "syncToGoogle": true,

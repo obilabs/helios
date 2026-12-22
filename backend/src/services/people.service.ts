@@ -32,7 +32,7 @@ export interface PersonProfile {
   work_phone?: string;
   timezone?: string;
   organizationalUnit?: string;
-  employeeType?: string;
+  employment_type_name?: string;
   reportingManagerId?: string;
   manager?: {
     id: string;
@@ -229,7 +229,7 @@ class PeopleService {
           ou.job_title, ou.department, ou.location,
           ou.photo_url, ou.pronouns, ou.bio, ou.current_status,
           ou.start_date, ou.mobile_phone, ou.work_phone,
-          ou.timezone, ou.organizational_unit, ou.employee_type,
+          ou.timezone, ou.organizational_unit, ou.employment_type_name,
           ou.reports_to_id AS reporting_manager_id, ou.profile_completeness,
           CASE WHEN ou.start_date >= NOW() - INTERVAL '30 days' THEN true ELSE false END as is_new_joiner
         FROM person_directory ou
@@ -342,7 +342,7 @@ class PeopleService {
         startDate: user.start_date,
         timezone: user.timezone,
         organizationalUnit: user.organizational_unit,
-        employeeType: user.employee_type,
+        employment_type_name: user.employment_type_name,
         reportingManagerId: user.reporting_manager_id,
         manager,
         funFacts,
