@@ -576,9 +576,10 @@ router.post('/onboard', requirePermission(['lifecycle:write', 'people:write', 'p
           onboardingTemplateId: templateId,
           scheduledFor,
           // The body's own reports_to_id reaches a scheduled onboarding as it
-          // reaches one that runs now; configOverrides still wins.
+          // reaches one that runs now (an empty value falls back to the
+          // template there too); configOverrides still wins.
           configOverrides: {
-            ...(reports_to_id !== undefined ? { reports_to_id } : {}),
+            ...(reports_to_id ? { reports_to_id } : {}),
             ...configOverrides,
           },
         },
