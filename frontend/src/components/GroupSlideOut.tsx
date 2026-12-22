@@ -10,7 +10,7 @@ import { GROUPS_BASE, loadGroup, loadGroupMembers, loadGroupRules } from '../lib
 import './GroupSlideOut.css';
 import { useMicrosoftConnected } from '../hooks/useMicrosoftConnected';
 import { useToast } from '../contexts/ToastContext';
-import { loadDepartments } from '../lib/directoryLists';
+import { loadDepartments, type DepartmentRow } from '../lib/directoryLists';
 import {
   addMicrosoftGroupMember,
   deleteMicrosoftGroup,
@@ -45,13 +45,6 @@ interface MatchingUser {
   jobTitle?: string;
 }
 
-interface Department {
-  id: string;
-  name: string;
-  parent_department_id?: string | null;
-  parentDepartmentId?: string | null;
-  userCount?: number;
-}
 
 interface GroupMember {
   id: string;
@@ -171,7 +164,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
   const [isMembershipTypeChanging, setIsMembershipTypeChanging] = useState(false);
 
   // Departments for dropdown
-  const [departments, setDepartments] = useState<Department[]>([]);
+  const [departments, setDepartments] = useState<DepartmentRow[]>([]);
 
   // Confirm dialogs state
   const [memberToRemove, setMemberToRemove] = useState<{ userId: string; name: string } | null>(null);
@@ -929,7 +922,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
                               data={departments.map(d => ({
                                 id: d.id,
                                 name: d.name,
-                                parentId: d.parentDepartmentId || d.parent_department_id || null,
+                                parentId: d.parentId,
                                 userCount: d.userCount
                               }))}
                               placeholder="Select department..."

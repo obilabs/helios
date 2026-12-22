@@ -42,7 +42,7 @@ interface OnboardingTemplate {
   id: string;
   name: string;
   description?: string;
-  departmentId?: string;
+  department_id?: string;
   departmentName?: string;
   groupIds: string[];
   isDefault: boolean;
@@ -74,7 +74,7 @@ interface NewUserData {
   email: string;
   personalEmail: string;
   jobTitle: string;
-  departmentId: string;
+  department_id: string;
   managerId: string;
   startDate: string;
 }
@@ -104,7 +104,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
     email: '',
     personalEmail: '',
     jobTitle: '',
-    departmentId: '',
+    department_id: '',
     managerId: '',
     startDate: new Date().toISOString().split('T')[0],
   });
@@ -247,7 +247,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         lastName: userData.lastName,
         personalEmail: userData.personalEmail || undefined,
         jobTitle: userData.jobTitle || undefined,
-        departmentId: userData.departmentId || undefined,
+        departmentId: userData.department_id || undefined,
         managerId: userData.managerId || undefined,
 
         // Template
@@ -256,7 +256,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
         // Customizations
         configOverrides: {
           jobTitle: userData.jobTitle || undefined,
-          departmentId: userData.departmentId || undefined,
+          departmentId: userData.department_id || undefined,
           managerId: userData.managerId || undefined,
           groupIds: customizations.groupIds,
           sendWelcomeEmail: customizations.sendWelcomeEmail,
@@ -382,7 +382,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                   email: '',
                   personalEmail: '',
                   jobTitle: '',
-                  departmentId: '',
+                  department_id: '',
                   managerId: '',
                   startDate: new Date().toISOString().split('T')[0],
                 });
@@ -504,8 +504,8 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                 <label htmlFor="department">Department</label>
                 <select
                   id="department"
-                  value={userData.departmentId}
-                  onChange={(e) => setUserData((prev) => ({ ...prev, departmentId: e.target.value }))}
+                  value={userData.department_id}
+                  onChange={(e) => setUserData((prev) => ({ ...prev, department_id: e.target.value }))}
                 >
                   <option value="">Select department...</option>
                   {departments.map((dept) => (
@@ -621,10 +621,10 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                     <span className="value">{userData.jobTitle}</span>
                   </div>
                 )}
-                {userData.departmentId && (
+                {userData.department_id && (
                   <div className="review-item">
                     <span className="label">Department</span>
-                    <span className="value">{getDepartmentName(userData.departmentId)}</span>
+                    <span className="value">{getDepartmentName(userData.department_id)}</span>
                   </div>
                 )}
                 {userData.managerId && (
@@ -746,10 +746,10 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({
                       <span className="value">{userData.jobTitle}</span>
                     </div>
                   )}
-                  {userData.departmentId && (
+                  {userData.department_id && (
                     <div className="summary-row">
                       <span className="label">Department</span>
-                      <span className="value">{getDepartmentName(userData.departmentId)}</span>
+                      <span className="value">{getDepartmentName(userData.department_id)}</span>
                     </div>
                   )}
                   {userData.managerId && (

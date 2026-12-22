@@ -32,7 +32,7 @@ interface OnboardingTemplate {
   id: string;
   name: string;
   description?: string;
-  departmentId?: string;
+  department_id?: string;
   departmentName?: string;
   googleOrgUnitPath?: string;
   groupIds: string[];
@@ -117,7 +117,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
       const copy = await saveTemplate<OnboardingTemplate>('onboarding', {
           name: `${template.name} (Copy)`,
           description: template.description,
-          departmentId: template.departmentId,
+          department_id: template.department_id,
           groupIds: template.groupIds,
           sendWelcomeEmail: template.sendWelcomeEmail,
           isActive: false, // Start as inactive
@@ -170,7 +170,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
     }
 
     // Department filter
-    if (filterDepartment !== 'all' && template.departmentId !== filterDepartment) {
+    if (filterDepartment !== 'all' && template.department_id !== filterDepartment) {
       return false;
     }
 
@@ -185,9 +185,9 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
     return true;
   });
 
-  const getDepartmentName = (departmentId?: string) => {
-    if (!departmentId) return 'All Departments';
-    const dept = departments.find((d) => d.id === departmentId);
+  const getDepartmentName = (department_id?: string) => {
+    if (!department_id) return 'All Departments';
+    const dept = departments.find((d) => d.id === department_id);
     return dept?.name || 'Unknown';
   };
 
@@ -333,7 +333,7 @@ const OnboardingTemplates: React.FC<OnboardingTemplatesProps> = ({
               <div className="card-details">
                 <div className="detail-item">
                   <Building2 size={14} />
-                  <span>{getDepartmentName(template.departmentId)}</span>
+                  <span>{getDepartmentName(template.department_id)}</span>
                 </div>
                 <div className="detail-item">
                   <Users size={14} />

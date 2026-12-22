@@ -772,8 +772,8 @@ CREATE FUNCTION public.helios_group_rule_columns() RETURNS jsonb
   SELECT '{"department": "department", "department_id": "department_id",
            "location": "location", "location_id": "location_id",
            "job_title": "job_title", "reports_to": "reports_to_id", "manager_id": "reports_to_id",
-           "org_unit_path": "organizational_unit", "employee_type": "employee_type",
-           "person_type": "person_type", "has_guest_account": "has_guest_account", "cost_center": "cost_center", "email": "email"}'::jsonb;
+           "org_unit_path": "organizational_unit", "employee_type": "employment_type_name",
+           "person_type": "person_type", "has_guest_account": "has_guest_account", "cost_center": "cost_center_name", "email": "email"}'::jsonb;
 $$;
 
 --
@@ -2223,9 +2223,9 @@ CREATE VIEW public.person_directory AS
     p.location_id,
     loc.name AS location,
     p.employment_type_id,
-    et.name AS employee_type,
+    et.name AS employment_type_name,
     p.cost_center_id,
-    cc.name AS cost_center,
+    cc.name AS cost_center_name,
     p.reports_to_id,
     p.employee_id,
     p.start_date,
@@ -3502,9 +3502,9 @@ CREATE VIEW public.org_chart_members AS
     location_id,
     location,
     employment_type_id,
-    employee_type,
+    employment_type_name,
     cost_center_id,
-    cost_center,
+    cost_center_name,
     reports_to_id,
     employee_id,
     start_date,

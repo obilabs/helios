@@ -84,7 +84,7 @@ const MANAGER_ID = '22222222-2222-4222-8222-222222222222';
 const PROFILE_ROW: Record<string, any> = {
   id: 'u-member', email: 'member@example.com', first_name: 'Mem', last_name: 'Ber', job_title: 'Engineer', department: 'Eng',
   bio: null, pronouns: null, professional_designation: 'PhD', current_status: null, photo_url: null, mobile_phone: null,
-  work_phone: null, timezone: null, preferred_language: null, location: null, organizational_unit: null, employee_type: null,
+  work_phone: null, timezone: null, preferred_language: null, location: null, organizational_unit: null, employment_type_name: null,
   start_date: null, profile_completeness: 40, profile_updated_at: null, created_at: '2026-01-01T00:00:00.000Z',
 };
 const GROUP_ROW: Record<string, any> = {

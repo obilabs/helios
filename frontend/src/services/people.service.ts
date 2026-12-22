@@ -42,7 +42,7 @@ export interface PersonProfile {
   work_phone?: string;
   timezone?: string;
   organizationalUnit?: string;
-  employeeType?: string;
+  employment_type_name?: string;
   reportingManagerId?: string;
   manager?: {
     id: string;

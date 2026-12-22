@@ -165,7 +165,7 @@ export function AddUser() {
           jumpcloudId: user.jumpcloudUserId || '',
           slackId: user.slackUserId || '',
           associateId: user.associateId || '',
-          employmentType: user.employeeType || 'Full Time',
+          employmentType: user.employment_type_name || 'Full Time',
         }
       });
 
@@ -553,7 +553,7 @@ export function AddUser() {
         slackUserId: formData.customFields.slackId,
         jumpcloudUserId: formData.customFields.jumpcloudId,
         associateId: formData.customFields.associateId,
-        employeeType: formData.customFields.employmentType,
+        employment_type_name: formData.customFields.employmentType,
 
         // Secondary emails and groups (will handle separately)
         secondaryEmails: formData.secondaryEmails,

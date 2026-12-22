@@ -2645,7 +2645,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // helios gw users set-schema <email> <schemaName> <field=value> [<field=value>...]
         if (args.length < 3 || args[0].startsWith('--')) {
           addOutput('error', 'Usage: helios gw users set-schema <email> <schemaName> <field=value> [<field=value> ...]');
-          addOutput('info', 'Example: helios gw users set-schema john@company.com HR employeeId=E-1042 costCenter=RD');
+          addOutput('info', 'Example: helios gw users set-schema john@company.com HR employeeId=E-1042 budgetCode=RD');
           addOutput('info', 'Values that look like true/false or a number are coerced; everything else is sent as text.');
           return;
         }
@@ -3448,7 +3448,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('error', 'Usage: helios gw schemas create <schemaName> <field:type> [<field:type> ...]');
           addOutput('info', 'Types: STRING (default), INT64, BOOL, DATE, DOUBLE, EMAIL, PHONE');
           addOutput('info', 'Append ":multi" for a multi-valued field, e.g. certifications:STRING:multi');
-          addOutput('info', 'Example: helios gw schemas create HR employeeId:STRING costCenter:STRING startDate:DATE');
+          addOutput('info', 'Example: helios gw schemas create HR employeeId:STRING budgetCode:STRING startDate:DATE');
           return;
         }
         const { schemaName, fields } = schema;

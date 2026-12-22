@@ -104,7 +104,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
         id, email, first_name, last_name, job_title, department,
         bio, pronouns, professional_designation, current_status, photo_url,
         mobile_phone, work_phone, timezone, preferred_language,
-        location, organizational_unit, employee_type, start_date,
+        location, organizational_unit, employment_type_name, start_date,
         profile_completeness, profile_updated_at, created_at
        FROM person_directory
        WHERE id = $1 AND is_active = true`,
@@ -197,7 +197,7 @@ router.get('/profile', async (req: express.Request, res: express.Response) => {
           preferredLanguage: user.preferred_language,
           location: user.location,
           organizationalUnit: user.organizational_unit,
-          employeeType: user.employee_type,
+          employment_type_name: user.employment_type_name,
           startDate: user.start_date,
           profileCompleteness: user.profile_completeness || 0,
           profileUpdatedAt: user.profile_updated_at,

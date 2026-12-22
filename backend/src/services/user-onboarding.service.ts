@@ -81,7 +81,7 @@ class UserOnboardingService {
    */
   async getTemplates(
     organizationId: string,
-    options: { isActive?: boolean; departmentId?: string } = {}
+    options: { isActive?: boolean; department_id?: string } = {}
   ): Promise<OnboardingTemplate[]> {
     let query = `
       SELECT * FROM onboarding_templates
@@ -96,9 +96,9 @@ class UserOnboardingService {
       paramIndex++;
     }
 
-    if (options.departmentId) {
+    if (options.department_id) {
       query += ` AND department_id = $${paramIndex}`;
-      values.push(options.departmentId);
+      values.push(options.department_id);
       paramIndex++;
     }
 
@@ -173,7 +173,7 @@ class UserOnboardingService {
       organizationId,
       dto.name,
       dto.description || null,
-      dto.departmentId || null,
+      dto.department_id || null,
       dto.googleLicenseSku || null,
       dto.googleOrgUnitPath || null,
       JSON.stringify(dto.googleServices || {
@@ -230,7 +230,7 @@ class UserOnboardingService {
     const fieldMappings: Record<string, string> = {
       name: 'name',
       description: 'description',
-      departmentId: 'department_id',
+      department_id: 'department_id',
       googleLicenseSku: 'google_license_sku',
       googleOrgUnitPath: 'google_org_unit_path',
       createInMicrosoft: 'create_in_microsoft',
@@ -834,7 +834,7 @@ class UserOnboardingService {
       personalEmail: userDetails.personalEmail,
       jobTitle: userDetails.jobTitle || template.defaultJobTitle || undefined,
       managerId: userDetails.managerId || template.defaultManagerId || undefined,
-      departmentId: userDetails.departmentId || template.departmentId || undefined,
+      departmentId: userDetails.departmentId || template.department_id || undefined,
       googleLicenseSku: template.googleLicenseSku || undefined,
       googleOrgUnitPath: template.googleOrgUnitPath || undefined,
       googleServices: template.googleServices,
@@ -1350,7 +1350,7 @@ Welcome to the team!`;
       timeline: timelineFromRow(row.timeline),
       name: row.name,
       description: row.description,
-      departmentId: row.department_id,
+      department_id: row.department_id,
       googleLicenseSku: row.google_license_sku,
       googleOrgUnitPath: row.google_org_unit_path,
       googleServices: row.google_services || {},

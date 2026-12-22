@@ -25,8 +25,8 @@ export interface DepartmentRow {
   id: string;
   name: string;
   description: string | null;
-  parentDepartmentId: string | null;
-  parentDepartmentName: string | null;
+  parentId: string | null;
+  parentName: string | null;
   orgUnitId: string | null;
   orgUnitPath: string | null;
   autoSyncToOu: boolean;
@@ -131,8 +131,8 @@ export async function loadDepartments(): Promise<DepartmentRow[]> {
       id: d.id,
       name: d.name,
       description: d.description,
-      parentDepartmentId: d.parent_id,
-      parentDepartmentName: d.parent_id ? names.get(d.parent_id) ?? null : null,
+      parentId: d.parent_id,
+      parentName: d.parent_id ? names.get(d.parent_id) ?? null : null,
       orgUnitId: x?.org_unit_id ?? null,
       orgUnitPath: x?.org_unit_path ?? null,
       autoSyncToOu: x?.auto_sync_to_ou ?? false,

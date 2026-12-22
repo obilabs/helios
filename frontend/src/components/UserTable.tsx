@@ -574,7 +574,7 @@ export function UserTable({
           minSize: 80,
           cell: (info) => renderStatus(info.row.original),
         }),
-        columnHelper.accessor('employeeType', {
+        columnHelper.accessor('employment_type_name', {
           header: 'Employee Type',
           size: 115,
           minSize: 90,

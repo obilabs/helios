@@ -202,8 +202,12 @@ class ScheduledActionService {
     if (dto.actionType === 'onboard' && dto.onboardingTemplateId) {
       const template = await userOnboardingService.getTemplate(dto.onboardingTemplateId);
       if (template) {
+        // The stored config names the department `departmentId`, the name the
+        // executor reads; the template's own field is `department_id`.
+        const { department_id: templateDepartment, ...templateConfig } = template;
         actionConfig = {
-          ...template,
+          ...templateConfig,
+          departmentId: templateDepartment ?? undefined, // vocabulary-allow: the stored config's key
           ...actionConfig,
         };
       }

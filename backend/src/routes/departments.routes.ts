@@ -23,8 +23,8 @@ const router = Router();
  * .update, .delete). Replies are core's department item. The Google org-unit
  * link (org_unit_id, org_unit_path, auto_sync_to_ou, in
  * helios_department_details) and the number of people are on GET /details.
- * Request bodies keep their field names (parentDepartmentId, orgUnitPath,
- * autoSyncToOu, isActive).
+ * Request bodies name the parent department `parent_id` (as core's item
+ * does) and keep the other field names (orgUnitPath, autoSyncToOu, isActive).
  */
 
 function invalid(req: Request, res: Response): boolean {
@@ -153,7 +153,7 @@ router.get('/:id', requirePermission('departments:read'), async (req: Request, r
  * /organization/departments:
  *   post:
  *     summary: Create a department
- *     description: Core departments.create. Body `{ name, description?, parentDepartmentId?, orgUnitId?, orgUnitPath?, autoSyncToOu? }`.
+ *     description: Core departments.create. Body `{ name, description?, parent_id?, orgUnitId?, orgUnitPath?, autoSyncToOu? }`.
  *     tags: [Departments]
  *     security:
  *       - SessionCookie: []
@@ -168,7 +168,7 @@ router.get('/:id', requirePermission('departments:read'), async (req: Request, r
 router.post('/', requirePermission('departments:write'), [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
-    body('parentDepartmentId').optional().isUUID(),
+    body('parent_id').optional().isUUID(),
     body('orgUnitId').optional().trim(),
     body('orgUnitPath').optional().trim(),
     body('autoSyncToOu').optional().isBoolean(),
@@ -178,7 +178,7 @@ router.post('/', requirePermission('departments:write'), [
     try {
       const organizationId = req.user?.organizationId;
       const userId = req.user?.userId;
-      const { name, description, parentDepartmentId, orgUnitId, orgUnitPath, autoSyncToOu } = req.body;
+      const { name, description, parent_id, orgUnitId, orgUnitPath, autoSyncToOu } = req.body;
 
       const existing = await db.query(
         'SELECT id FROM departments WHERE organization_id = $1 AND LOWER(name) = LOWER($2)',
@@ -191,16 +191,16 @@ router.post('/', requirePermission('departments:write'), [
           INSERT INTO departments (organization_id, name, description, parent_id, created_by)
           VALUES ($1, $2, $3, $4, $5)
           RETURNING id
-        `, [organizationId, name, description || null, parentDepartmentId || null, userId]);
-        const departmentId = inserted.rows[0].id;
+        `, [organizationId, name, description || null, parent_id || null, userId]);
+        const department_id = inserted.rows[0].id;
         await db.query(`
           INSERT INTO helios_department_details (department_id, org_unit_id, org_unit_path, auto_sync_to_ou)
           VALUES ($1, $2, $3, $4)
-        `, [departmentId, orgUnitId || null, orgUnitPath || null, autoSyncToOu || false]);
-        return readDepartment(departmentId, organizationId);
+        `, [department_id, orgUnitId || null, orgUnitPath || null, autoSyncToOu || false]);
+        return readDepartment(department_id, organizationId);
       });
 
-      logger.info('Department created', { departmentId: item?.id, name, createdBy: userId });
+      logger.info('Department created', { department_id: item?.id, name, createdBy: userId });
       return created(res, item);
     } catch (error: any) {
       if (error?.code === '23505') return conflict(res, 'Department with this name already exists');
@@ -230,7 +230,7 @@ router.post('/', requirePermission('departments:write'), [
 router.put('/:id', requirePermission('departments:write'), [
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
-    body('parentDepartmentId').optional().isUUID(),
+    body('parent_id').optional().isUUID(),
     body('orgUnitId').optional().trim(),
     body('orgUnitPath').optional().trim(),
     body('autoSyncToOu').optional().isBoolean(),
@@ -241,7 +241,7 @@ router.put('/:id', requirePermission('departments:write'), [
     try {
       const { id } = req.params;
       const organizationId = req.user?.organizationId;
-      const { name, description, parentDepartmentId, orgUnitId, orgUnitPath, autoSyncToOu, isActive } = req.body;
+      const { name, description, parent_id, orgUnitId, orgUnitPath, autoSyncToOu, isActive } = req.body;
 
       const existing = await db.query(
         'SELECT id FROM departments WHERE id = $1 AND organization_id = $2',
@@ -258,7 +258,7 @@ router.put('/:id', requirePermission('departments:write'), [
             is_active = COALESCE($4, is_active),
             updated_at = now()
           WHERE id = $5 AND organization_id = $6
-        `, [name, description, parentDepartmentId, isActive, id, organizationId]);
+        `, [name, description, parent_id, isActive, id, organizationId]);
         await db.query(`
           INSERT INTO helios_department_details (department_id, org_unit_id, org_unit_path, auto_sync_to_ou)
           VALUES ($1, $2, $3, COALESCE($4, false))
@@ -270,7 +270,7 @@ router.put('/:id', requirePermission('departments:write'), [
         return readDepartment(id, organizationId);
       });
 
-      logger.info('Department updated', { departmentId: id, updatedBy: req.user?.userId });
+      logger.info('Department updated', { department_id: id, updatedBy: req.user?.userId });
       return ok(res, item);
     } catch (error: any) {
       if (error?.code === '23505') return conflict(res, 'Department with this name already exists');
@@ -317,7 +317,7 @@ router.delete('/:id', requirePermission('departments:delete'), async (req: Reque
     await db.query('DELETE FROM departments WHERE id = $1 AND organization_id = $2', [id, organizationId]);
 
     logger.info('Department deleted', {
-      departmentId: id,
+      department_id: id,
       departmentName: deptResult.rows[0].name,
       deletedBy: req.user?.userId
     });
