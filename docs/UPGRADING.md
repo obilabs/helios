@@ -152,7 +152,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   only. To send nothing at all (no alive ping, no usage report, no licence
   check), set `TELEMETRY_ENABLED=false`. Rename the lines in your `.env`; if you
   set `HELIOS_TELEMETRY_URL`, set `TELEMETRY_URL` instead, or reports go to the
-  default ObiLabs address. The start-up log prints where they are sent.
+  default ObiLabs address. The start-up log prints where the alive ping is sent.
 
 - **Everyone who is not staff is a contact; a guest is a contact whose Google
   Workspace or Microsoft 365 account the vendor reports as a guest.** Whether an
