@@ -167,6 +167,12 @@ export interface OffboardingTemplate {
   emailReleaseAddress: boolean;
   emailReleasePrefix: string;
   emailReleaseGroupEnabled: boolean;
+  /**
+   * Display name of the group left on the old address: a pattern with the
+   * auto-reply's placeholders ({{full_name}}, {{first_name}}, {{last_name}}),
+   * default "{{full_name}} (offboarded)".
+   */
+  emailReleaseGroupName: string;
 
   // Calendar handling
   calendarDeclineFutureMeetings: boolean;
@@ -239,6 +245,7 @@ export interface CreateOffboardingTemplateDTO {
   emailReleaseAddress?: boolean;
   emailReleasePrefix?: string;
   emailReleaseGroupEnabled?: boolean;
+  emailReleaseGroupName?: string;
 
   // Calendar handling
   calendarDeclineFutureMeetings?: boolean;
@@ -550,6 +557,7 @@ export interface OffboardingConfig {
   emailReleaseAddress?: boolean;
   emailReleasePrefix?: string;
   emailReleaseGroupEnabled?: boolean;
+  emailReleaseGroupName?: string;
   /**
    * Explicit forwarding target email. Overrides the manager / forward-user
    * resolution when set — lets the caller (e.g. the `gw offboard --forward=`

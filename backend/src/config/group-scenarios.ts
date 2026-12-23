@@ -223,6 +223,9 @@ export const MEMBER_ROLES: readonly MemberRole[] = ['OWNER', 'MANAGER', 'MEMBER'
 /** Google's limit on alias addresses per group. */
 export const MAX_GROUP_ALIASES = 30;
 
+/** The longest group name Helios sends to Google. */
+export const MAX_GROUP_NAME_LENGTH = 73;
+
 /**
  * Local parts Google reserves. The KB says these refuse to be created as a
  * group address and recommends adding them as ALIASES of an existing group
@@ -606,6 +609,40 @@ export const BUILTIN_GROUP_SCENARIOS: readonly GroupScenario[] = [
     acceptsExternalMail: true,
   },
 ];
+
+/**
+ * The group an offboarding's "release the address" step leaves on the old
+ * address: a quiet mail catcher. Not a scenario an admin picks; the
+ * offboarding step applies these after adding the member and reports, in the
+ * words of `ifNotApplied`, each one Google did not take. Fields and values are
+ * from the Groups Settings API reference
+ * (developers.google.com/workspace/admin/groups-settings/v1/reference/groups,
+ * checked 2026-12-22). One entry per setting: adding one is one line.
+ */
+export interface ReleasedAddressGroupSetting {
+  field: GroupSettingKey;
+  value: string;
+  /** What it means for the admin when Google did not take this value. */
+  ifNotApplied: string;
+  /** Without this value mail to the old address can be lost: said even when several settings share one sentence. */
+  affectsMail?: true;
+}
+
+export const RELEASED_ADDRESS_GROUP_SETTINGS: readonly ReleasedAddressGroupSetting[] = [
+  { field: 'whoCanPostMessage', value: 'ANYONE_CAN_POST', affectsMail: true, ifNotApplied: "Mail from outside the organization to the old address may bounce. The usual cause is the organization's sharing setting for groups (Admin console > Apps > Google Workspace > Groups for Business)." },
+  { field: 'includeInGlobalAddressList', value: 'false', ifNotApplied: "The group may appear in the organization's address list." },
+  { field: 'whoCanDiscoverGroup', value: 'ALL_MEMBERS_CAN_DISCOVER', ifNotApplied: 'People in the organization may find the group in the groups directory.' },
+  { field: 'whoCanJoin', value: 'INVITED_CAN_JOIN', ifNotApplied: 'People may be able to join the group on their own and receive its mail.' },
+  { field: 'whoCanViewGroup', value: 'ALL_MEMBERS_CAN_VIEW', ifNotApplied: 'People who are not members may be able to read the mail the group keeps.' },
+  { field: 'whoCanViewMembership', value: 'ALL_MEMBERS_CAN_VIEW', ifNotApplied: 'People who are not members may be able to see who receives the mail.' },
+  { field: 'messageModerationLevel', value: 'MODERATE_NONE', affectsMail: true, ifNotApplied: 'Messages may be held for a moderator; nobody moderates this group, so they would not be seen.' },
+  { field: 'spamModerationLevel', value: 'ALLOW', affectsMail: true, ifNotApplied: 'Messages Google suspects of spam may be held for a moderator; nobody moderates this group, so they would not be seen.' },
+];
+
+/** RELEASED_ADDRESS_GROUP_SETTINGS as the settings object the Groups Settings API takes. */
+export function releasedAddressGroupSettings(): GroupSettings {
+  return Object.fromEntries(RELEASED_ADDRESS_GROUP_SETTINGS.map((s) => [s.field, s.value])) as GroupSettings;
+}
 
 const BY_KEY: ReadonlyMap<string, GroupScenario> = new Map(BUILTIN_GROUP_SCENARIOS.map((s) => [s.key, s]));
 

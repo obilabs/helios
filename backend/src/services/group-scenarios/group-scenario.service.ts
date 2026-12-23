@@ -11,6 +11,7 @@
 import {
   BUILTIN_GROUP_SCENARIOS,
   MAX_GROUP_ALIASES,
+  MAX_GROUP_NAME_LENGTH,
   MEMBER_DELIVERY_VALUES,
   MEMBER_ROLES,
   RESERVED_GROUP_LOCAL_PARTS,
@@ -134,7 +135,6 @@ export interface ServiceDeps {
 }
 
 const MAX_MEMBERS = 50;
-const MAX_NAME = 73;
 
 const normaliseEmail = (s: string) => String(s || '').trim().toLowerCase();
 
@@ -158,6 +158,97 @@ export function diffAliases(expected: string[], actual: string[]): Mismatch[] {
   return expected
     .filter((a) => !have.has(normaliseEmail(a)))
     .map((a): Mismatch => ({ area: 'alias', field: a, expected: 'present', actual: null }));
+}
+
+/**
+ * Run a Groups Settings or Directory call, retrying what Google answers for a
+ * group created a moment ago (404 while it propagates) and server errors.
+ */
+export async function withTransientRetry<T>(
+  fn: () => Promise<T>,
+  delaysMs: number[],
+  sleep: (ms: number) => Promise<void>,
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= delaysMs.length; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      const { status } = googleErrorInfo(error);
+      const transient = status === 404 || (status !== null && status >= 500);
+      if (!transient || attempt === delaysMs.length) throw error;
+      await sleep(delaysMs[attempt]);
+    }
+  }
+  throw lastError;
+}
+
+/** One sentence for a failed Groups Settings call, naming the usual causes. */
+export function describeGroupsSettingsFailure(error: unknown, action: string): string {
+  if (isUnauthorisedClient(error)) return `Could not ${action}: the Groups Settings scope is not authorised for this workspace.`;
+  if (isApiNotEnabled(error)) return `Could not ${action}: the Groups Settings API is not enabled in the service account's Google Cloud project.`;
+  return `Could not ${action}: ${googleErrorInfo(error).message}`;
+}
+
+/**
+ * What happened to one setting: `applied` (Google holds the value),
+ * `not_applied` (Google refused it or holds something else; `reason` says
+ * which) or `unconfirmed` (Google accepted the change but it could not be read
+ * back).
+ */
+export interface SettingOutcome {
+  field: string;
+  value: string;
+  status: 'applied' | 'not_applied' | 'unconfirmed';
+  reason?: string;
+}
+
+const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 8000];
+const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Apply settings to a group, read them back, and say for each field whether it
+ * took. Never throws: a refusal is reported per field.
+ */
+export async function applyGroupSettings(
+  gateway: GroupsGateway,
+  groupEmail: string,
+  settings: GroupSettings,
+  opts: {
+    /** Delays between tries of the write, while a new group may still answer "not found". */
+    retryDelaysMs?: number[];
+    /** Delays for the read-back after the write succeeded; defaults to the short schedule. */
+    readRetryDelaysMs?: number[];
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<SettingOutcome[]> {
+  const delays = opts.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  // Once the write went through the group is readable: a failed read is
+  // retried on the short schedule only.
+  const readDelays = opts.readRetryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const sleep = opts.sleep ?? realSleep;
+  const entries = Object.entries(settings) as Array<[string, string]>;
+  try {
+    await withTransientRetry(() => gateway.patchSettings(groupEmail, settings as Record<string, string>), delays, sleep);
+  } catch (error) {
+    const reason = describeGroupsSettingsFailure(error, 'apply the group settings');
+    return entries.map(([field, value]) => ({ field, value, status: 'not_applied', reason }));
+  }
+  let actual: Record<string, unknown>;
+  try {
+    actual = await withTransientRetry(() => gateway.getSettings(groupEmail), readDelays, sleep);
+  } catch (error) {
+    const reason = describeGroupsSettingsFailure(error, 'read the group settings back');
+    return entries.map(([field, value]) => ({ field, value, status: 'unconfirmed', reason }));
+  }
+  const wrong = new Map(diffSettings(settings, actual).map((m) => [m.field, m]));
+  return entries.map(([field, value]) => {
+    const m = wrong.get(field);
+    return m
+      ? { field, value, status: 'not_applied', reason: `Google holds ${m.actual ?? 'no value'} after the change.` }
+      : { field, value, status: 'applied' };
+  });
 }
 
 function rowToScenario(row: any): GroupScenario & { disabled: boolean; baseKey: string | null } {
@@ -225,8 +316,8 @@ export class GroupScenarioService {
   private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(private readonly deps: ServiceDeps) {
-    this.retryDelays = deps.settingsRetryDelaysMs ?? [2000, 4000, 8000];
-    this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.retryDelays = deps.settingsRetryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    this.sleep = deps.sleep ?? realSleep;
   }
 
   // ── Reading ───────────────────────────────────────────────────────────────
@@ -421,7 +512,7 @@ export class GroupScenarioService {
     }
     const name = String(input.name || '').trim();
     if (!name) problems.push({ field: 'name', message: 'Group name is required' });
-    if (name.length > MAX_NAME) problems.push({ field: 'name', message: `Group name must be at most ${MAX_NAME} characters` });
+    if (name.length > MAX_GROUP_NAME_LENGTH) problems.push({ field: 'name', message: `Group name must be at most ${MAX_GROUP_NAME_LENGTH} characters` });
     if (input.description !== undefined && typeof input.description !== 'string') {
       problems.push({ field: 'description', message: 'description must be a string' });
     }
@@ -459,19 +550,7 @@ export class GroupScenarioService {
   }
 
   private async withSettingsRetry<T>(fn: () => Promise<T>): Promise<T> {
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= this.retryDelays.length; attempt++) {
-      try {
-        return await fn();
-      } catch (error) {
-        lastError = error;
-        const { status } = googleErrorInfo(error);
-        const transient = status === 404 || (status !== null && status >= 500);
-        if (!transient || attempt === this.retryDelays.length) throw error;
-        await this.sleep(this.retryDelays[attempt]);
-      }
-    }
-    throw lastError;
+    return withTransientRetry(fn, this.retryDelays, this.sleep);
   }
 
   async createFromScenario(organizationId: string, key: string, input: CreateFromScenarioInput): Promise<CreateFromScenarioResult> {
@@ -613,8 +692,6 @@ export class GroupScenarioService {
   }
 
   private describeGoogleFailure(error: unknown, action: string): string {
-    if (isUnauthorisedClient(error)) return `Could not ${action}: the Groups Settings scope is not authorised for this workspace.`;
-    if (isApiNotEnabled(error)) return `Could not ${action}: the Groups Settings API is not enabled in the service account's Google Cloud project.`;
-    return `Could not ${action}: ${googleErrorInfo(error).message}`;
+    return describeGroupsSettingsFailure(error, action);
   }
 }

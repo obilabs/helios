@@ -143,6 +143,36 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The group an offboarding leaves on a released address is named by the
+  template and set up as a quiet mail catcher.** The offboarding template has a
+  new field, `emailReleaseGroupName` (column `email_release_group_name`), a
+  pattern with `{{full_name}}`, `{{first_name}}` and `{{last_name}}`; empty
+  means the default `{{full_name}} (offboarded)`, which replaces the old
+  `Former: <name>` wording; Google's refused characters `=`, `<`, `>` are
+  refused in the pattern and dropped from a filled name. After adding the
+  member, the step sets the group through the Groups Settings API (the
+  optional `apps.groups.settings` scope and the Groups Settings API must be
+  enabled), eight settings in all: anyone can post, not in the global address
+  list, discoverable by members only, invited only, conversations and member
+  list visible to members, no message moderation, and suspected spam posted
+  rather than held (the member's own mailbox spam filter still applies).
+  Each setting and whether Google took it is in the step's details; one not
+  taken is listed in plain words in the run's messages, shown as a warning on
+  the step, and does not fail the step. A scheduled action that completes with
+  such lines now keeps them (`errorMessage` on a `completed` action, shown as
+  "Not done by this run"); before, they were dropped. Whether the step already
+  ran is read from its own log record (by the Google account id), never from
+  the address prefix: a re-run after a partial run finishes the group, member
+  and settings from that record; after a finished release it changes nothing;
+  a group on the old address with a description the step did not write is
+  left alone and the step fails. The record is written as soon as Google
+  accepts the rename (status `pending`, settled with the outcome on the same
+  row). An account renamed in Google after a finished release is released as
+  new; one renamed while its newest release is unfinished is refused until
+  that release is finished. A finished release without a group never adds a
+  group later; the run lists that as not done. The step stays optional, and
+  deleting a user still does only the delete. Start from an empty database: a
+  database from an earlier build has no `email_release_group_name` column.
 - **A person's job title is `job_title_name` everywhere** (the title's text;
   Helios uses the job title with that name, and adds it to Job Titles if it is
   missing, as before). Values, permissions and behaviour do not change, except

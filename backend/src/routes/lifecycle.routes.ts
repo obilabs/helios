@@ -27,6 +27,7 @@ import { enrichAuditLog } from '../lib/audit-enrichment.js';
 import { logger } from '../utils/logger.js';
 import { UPDATABLE_REQUEST_FIELDS, unknownRequestFields } from '../lib/lifecycle-request-fields.js';
 import { TemplateTimelineError } from '../lib/template-timeline.js';
+import { ReleaseGroupNameError } from '../lib/released-address-group-name.js';
 import { isBeforeToday } from '../lib/date-only.js';
 import {
   badRequest,
@@ -59,6 +60,7 @@ function noOrganization(res: Response): Response {
 function templateWriteFailure(res: Response, error: any, logLine: string, message: string): Response {
   logger.error(logLine, { error: error?.message });
   if (error instanceof TemplateTimelineError) return fail(res, 400, 'invalid_timeline', error.message);
+  if (error instanceof ReleaseGroupNameError) return fail(res, 400, 'invalid_release_group_name', error.message);
   return serverError(res, message);
 }
 

@@ -13,6 +13,7 @@ import {
   Search,
   RefreshCw,
   AlertCircle,
+  AlertTriangle,
   Clock,
   CheckCircle,
   XCircle,
@@ -244,6 +245,12 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
             </span>
             {action.requiresApproval && status === 'pending' && !action.approvedAt && (
               <span className="approval-badge">Needs Approval</span>
+            )}
+            {status === 'completed' && action.errorMessage && (
+              <span className="not-done-badge" aria-label="Completed, with items not done" title="Open the action to see what this run did not do.">
+                <AlertTriangle size={12} />
+                Items not done
+              </span>
             )}
           </div>
         );
@@ -607,7 +614,19 @@ const ScheduledActions: React.FC<ScheduledActionsProps> = ({ organizationId: _or
                 </div>
               )}
 
-              {selectedAction.errorMessage && (
+              {selectedAction.errorMessage && selectedAction.status === 'completed' && (
+                <div className="detail-section">
+                  <h4>Not done by this run</h4>
+                  <div className="error-message">
+                    <AlertCircle size={16} />
+                    <ul>
+                      {selectedAction.errorMessage.split('\n').map((line, i) => <li key={i}>{line}</li>)}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {selectedAction.errorMessage && selectedAction.status !== 'completed' && (
                 <div className="detail-section">
                   <h4>Error</h4>
                   <div className="error-message">

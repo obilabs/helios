@@ -142,7 +142,7 @@ const ActionTimeline: React.FC<ActionTimelineProps> = ({
           {actionType === 'onboard' ? 'Onboarding' : actionType === 'offboard' ? 'Offboarding' : actionType.charAt(0).toUpperCase() + actionType.slice(1)} Steps
         </h4>
         <span className="step-count">
-          {sortedSteps.filter((s) => s.status === 'success').length} / {sortedSteps.length} completed
+          {sortedSteps.filter((s) => s.status === 'success' || s.status === 'warning').length} / {sortedSteps.length} completed
         </span>
       </div>
 
@@ -182,7 +182,11 @@ const ActionTimeline: React.FC<ActionTimelineProps> = ({
               {step.errorMessage && (
                 <div className="step-error">
                   <AlertTriangle size={14} />
-                  <span>{step.errorMessage}</span>
+                  <span>
+                    {step.errorMessage.split('\n').map((line, i) => (
+                      <React.Fragment key={i}>{i > 0 && <br />}{line}</React.Fragment>
+                    ))}
+                  </span>
                   {onRetry && step.status === 'failed' && (
                     <button
                       className="retry-btn"
