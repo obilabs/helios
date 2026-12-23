@@ -303,11 +303,18 @@ run('/organization/users person routes on core reply shapes (real database)', ()
   });
 
   it('create in Google: core people.create; a refused step is partially_applied without what Google said', async () => {
+    // The chosen licence is one the Google sync stored: by its id, or by productId/skuId.
+    const { asLicenseSync } = await import('../../lib/platform-licenses.js');
+    const licenseId = await asLicenseSync('google_workspace', async () => (await db.query(
+      `INSERT INTO platform_licenses (organization_id, source, external_id, name, last_synced_at)
+       VALUES ($1, 'google_workspace', 'Google-Apps/1010020027', 'A Google licence', now()) RETURNING id`, [org])).rows[0].id);
+    const assign = jest.mocked(googleWorkspaceService.assignGoogleLicense);
     const ok = await call('post', '/users', ids.owner, {
       email: `gus@${domain}`, firstName: 'Gus', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
-      createInGoogle: true, licenseId: 'gw-Google-Apps-1010020027',
+      createInGoogle: true, licenseId,
     });
     expect(ok.status).toBe(201);
+    expect(assign).toHaveBeenLastCalledWith(org, `gus@${domain}`, '1010020027', 'Google-Apps');
     const gus = parseCoreReply('people.create', ok.body).data as Row;
     const gusDetails = await call('get', `/users/${gus.id}/details`, ids.owner);
     expect(gusDetails.body.data.platforms).toContain('google_workspace');
@@ -317,11 +324,19 @@ run('/organization/users person routes on core reply shapes (real database)', ()
       ({ success: false, error: SECRETS.googleText }) as any);
     const partial = await call('post', '/users', ids.owner, {
       email: `hal@${domain}`, firstName: 'Hal', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
-      createInGoogle: true, licenseId: 'gw-Google-Apps-1010020027',
+      createInGoogle: true, licenseId: 'Google-Apps/1010020027',
     });
     expect(licence).toHaveBeenCalled();
     expect([partial.status, code(partial.body)]).toEqual([502, 'partially_applied']);
     expect(partial.body.error.details.failed_steps).toEqual(['google_licence']);
+    // A licence the workspace does not have: said, never passed over.
+    const unknown = await call('post', '/users', ids.owner, {
+      email: `uma@${domain}`, firstName: 'Uma', lastName: 'Test', passwordSetupMethod: 'admin_set', password: SECRETS.password,
+      createInGoogle: true, licenseId: randomUUID(),
+    });
+    expect([unknown.status, unknown.body.error.details.failed_steps]).toEqual([502, ['google_licence']]);
+    expect(licence).toHaveBeenCalledTimes(2);
+
     const hal = await call('get', `/users/${partial.body.error.details.person_id}`, ids.owner);
     expect(parseCoreReply('people.get', hal.body).data).toMatchObject({ email: `hal@${domain}` });
   });

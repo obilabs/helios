@@ -135,8 +135,9 @@ a different story.
 - [ ] **Dashboard suspended count** is sane (see Known Issues #3).
 - [ ] **External Sharing** (Drive audit) loads without a 403.
 - [ ] **Gmail settings** action (e.g. signature) works without `unauthorized_client`.
-- [ ] **Licenses** page loads (values may be N/A on Cloud Identity Free with no paid
-      licenses — that's expected, not a failure).
+- [ ] **Licenses** page loads after a sync (on Cloud Identity Free with no paid
+      licenses the list may be empty; a seat total reads "Not reported by Google" for
+      most editions — that's expected, not a failure).
 - [ ] **Create-user write path** — create a user in Helios; confirm it appears in the
       Google Admin console; confirm the action is in the audit log.
 - [ ] **Offboard / suspend** a **throwaway** user only; confirm the admin-protection

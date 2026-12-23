@@ -143,6 +143,48 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Google Workspace licences are stored by the Google sync, with the date of
+  each seat total.** Opening the Licenses page or the dashboard no longer calls
+  Google. Start from an empty database, then run a Google sync: until it has
+  run, the Licenses page says the licences have not been synced yet.
+  - The sync stores the assignments per licence in `platform_licenses`, and
+    removes a licence Google no longer reports. No new Google permission is
+    needed: it uses **Licences** and, for seat totals, **Usage reports**, both
+    optional and both already in the list Helios asks for.
+  - `seat_count` for a Google licence is the total in Google's customer usage
+    report, which is a few days behind. The report's date is in the new field
+    (and column) `seat_count_reported_on`, shown as "as of" that date. Google
+    lists a total for G Suite Basic, G Suite Business, Enterprise Plus
+    (formerly G Suite Enterprise) and Vault only; for every other licence
+    `seat_count` is `null`, shown as "Not reported by Google".
+  - Before, when Google refused or did not answer, the page and
+    `GET /api/v1/organization/licenses` listed five to eight standard editions
+    the workspace may not have had. Now the last stored licences stay, and
+    the reply's new `google_workspace_sync` (`{ status, last_synced_at, error }`,
+    `null` when Google is not connected) says how the last licence sync went.
+    The outcome is stored in `gw_credentials` (`licenses_sync_status`,
+    `licenses_sync_error`, `licenses_last_synced_at`).
+  - A Google licence's `id` is now the stored row's id (was
+    `gw-<productId>-<skuId>`), and `last_synced_at` is always set. The
+    `licenseId` when creating a user takes that `id`, or the `external_id`
+    (`productId/skuId`); one that is not found is reported in the reply.
+    `GET /organization/licenses/{id}` answers 404 for an id that is not a
+    stored licence (was 500 for one that was not a UUID).
+  - `GET /api/v1/dashboard/stats`: `google.licenses` is `{ used, total,
+    seat_count_reported_on, sku_name, seats_assigned, admin_limit, sync }`.
+    `used` counts licence assignments (was: people with a Google account),
+    `total` is Google's own total or `null`, and the limit entered in Settings
+    is `admin_limit`, no longer answered as the total. `providerTotal` and
+    `reportDate` are gone from it. The Microsoft 365 part is unchanged.
+  - `GET /api/v1/organization/stats` and
+    `/google-workspace/organization-stats/{organizationId}` no longer answer
+    `google.licenses`.
+  - Google Vault licences are read under Google's product id `Google-Vault`
+    (was the Education product's id), so they are listed, and a person's Vault
+    licence can be assigned and removed. Education and archived user licences
+    show Google's names. Licence names are Google's full names, for example
+    "Google Workspace Business Plus".
+  - Disconnecting Google Workspace removes its licences from Helios.
 - **The synced copies of Google and Microsoft users, the Microsoft connection
   and the groups API use the shared names.** Values and permissions do not
   change. Start from an empty database: a database from an earlier build keeps
@@ -481,8 +523,6 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - `GET /api/v1/microsoft/licenses` answers the same licence fields, and
     `GET /api/v1/microsoft/users/{id}/licenses` answers `{ id, external_id,
     sku_code, name }` per licence.
-  - Google Workspace licences are still read from Google on each request
-    (`last_synced_at` is `null`); storing them is a later change.
   - The Microsoft 365 licence in an onboarding template, and the `licenseId`
     when creating a user, may now also be the SKU's part number (for example
     `ENTERPRISEPACK`), as the template editor's hint already said; before,

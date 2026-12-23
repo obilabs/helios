@@ -122,8 +122,8 @@ export const provisionMigration = <T = unknown>(execute: boolean): Promise<T> =>
 
 /**
  * One licence in the overview: what Google Workspace or Microsoft 365 reports
- * for the tenant (`platform_licenses`). Seat fields are null when the vendor
- * does not report them; `last_synced_at` is null for a licence read live.
+ * for the tenant (`platform_licenses`), as the last sync stored it. Seat
+ * fields are null when the vendor does not report them.
  */
 export interface LicenseRow {
   id: string;
@@ -136,13 +136,25 @@ export interface LicenseRow {
   seat_count: number | null;
   seats_assigned: number | null;
   seats_available: number | null;
-  last_synced_at: string | null;
+  /** The day (YYYY-MM-DD) `seat_count` is for, when it is for a past day (Google's usage report). */
+  seat_count_reported_on: string | null;
+  last_synced_at: string;
   features: string[];
 }
 
-export interface LicenseOverview<L = LicenseRow> {
-  licenses: L[];
+/** How the last licence sync from Google went. */
+export interface GoogleLicensesSync {
+  status: 'never' | 'completed' | 'partial' | 'failed';
+  last_synced_at: string | null;
+  /** What was not read, for people. */
+  error: string | null;
+}
+
+export interface LicenseOverview {
+  licenses: LicenseRow[];
   summary: { total: number; google_workspace: number; microsoft_365: number };
+  /** Null when Google Workspace is not connected. */
+  google_workspace_sync: GoogleLicensesSync | null;
 }
 
 /**
@@ -160,7 +172,7 @@ export function googleLicenseChoices(licenses: LicenseRow[]): Array<{ skuId: str
 }
 
 /** Every licence across the connected platforms, with counts per platform. */
-export const licenseOverview = <L = LicenseRow>(): Promise<LicenseOverview<L>> => api<LicenseOverview<L>>(LICENSES_PATH);
+export const licenseOverview = (): Promise<LicenseOverview> => api<LicenseOverview>(LICENSES_PATH);
 
 /** Everyone holding a Google licence, every page. */
 export const listLicenseUsers = <T = unknown>(productId: string, skuId: string): Promise<T[]> =>

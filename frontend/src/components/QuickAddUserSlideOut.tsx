@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { X, UserPlus, Loader2, CheckCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { api, authFetch } from '../config/api';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
-import { licenseOverview } from '../lib/microsoftApi';
+import { licenseOverview, type LicenseRow } from '../lib/microsoftApi';
+import { licenseOptionText } from '../lib/licenseText';
 import { createPersonWithOutcome, loadPeople } from '../lib/people';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT } from '../lib/userRoles';
 import './QuickAddUserSlideOut.css';
@@ -81,7 +82,7 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
     const [departments, setDepartments] = useState<any[]>([]);
     const [jobTitles, setJobTitles] = useState<any[]>([]);
     const [managers, setManagers] = useState<any[]>([]);
-    const [licenses, setLicenses] = useState<any[]>([]);
+    const [licenses, setLicenses] = useState<LicenseRow[]>([]);
     const [googleEnabled, setGoogleEnabled] = useState(false);
     const [microsoftEnabled, setMicrosoftEnabled] = useState(false);
     const [orgDomain, setOrgDomain] = useState('');
@@ -533,10 +534,9 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
                                                 onChange={(e) => handleInputChange('licenseId', e.target.value)}
                                             >
                                                 <option value="">No license</option>
-                                                {licenses.map((lic: any) => (
+                                                {licenses.map((lic) => (
                                                     <option key={lic.id} value={lic.id}>
-                                                        {lic.name} ({lic.source === 'google_workspace' ? 'Google' : 'Microsoft'})
-                                                        {lic.seats_available != null && lic.seats_available >= 0 && ` - ${lic.seats_available} available`}
+                                                        {licenseOptionText(lic)}
                                                     </option>
                                                 ))}
                                             </select>

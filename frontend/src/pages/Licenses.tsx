@@ -2,13 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { Key, Building2, RefreshCw, Users, ChevronRight, X, AlertCircle } from 'lucide-react';
 import './Licenses.css';
 import { messageOf } from '../config/api';
-import { licenseOverview, listLicenseUsers, type LicenseRow } from '../lib/microsoftApi';
+import { licenseOverview, listLicenseUsers, type GoogleLicensesSync, type LicenseRow } from '../lib/microsoftApi';
+import { notReported, seatTotalText } from '../lib/licenseText';
 
 /**
  * The licences Google Workspace and Microsoft 365 report for the tenant.
- * Every number here is filled by a sync (or, for Google, read from Google),
- * never entered in Helios, so the page only shows them: nothing is editable.
- * A number the vendor does not report says so; it is never shown as 0.
+ * Every number here is filled by a sync, never entered in Helios, so the page
+ * only shows them: nothing is editable. A number the vendor does not report
+ * says so; it is never shown as 0. Google's seat totals come from its usage
+ * report, which is days behind, so each shows its date.
  */
 
 type License = LicenseRow;
@@ -24,14 +26,20 @@ const PLATFORM: Record<Source, { short: string; long: string; badge: string }> =
   microsoft_365: { short: 'Microsoft', long: 'Microsoft 365', badge: 'microsoft' },
 };
 
-const NOT_REPORTED = 'Not reported';
+const formatCount = (count: number | null, source: Source) => (count === null ? notReported(source) : count.toLocaleString());
 
-const formatCount = (count: number | null) => (count === null ? NOT_REPORTED : count.toLocaleString());
+const formatTime = (time: string) => new Date(time).toLocaleString();
 
-const formatSynced = (license: License) =>
-  license.last_synced_at
-    ? new Date(license.last_synced_at).toLocaleString()
-    : `Read live from ${PLATFORM[license.source].long}`;
+/** What the reader must know about the Google rows: nothing read yet, or not everything read. */
+const googleNotice = (sync: GoogleLicensesSync | null): string | null => {
+  if (!sync || sync.status === 'completed') return null;
+  if (sync.status === 'never') return 'Google Workspace licenses have not been synced yet. They appear after the next Google Workspace sync.';
+  if (sync.status === 'partial') return sync.error;
+  const shown = sync.last_synced_at
+    ? `The Google licenses shown are from ${formatTime(sync.last_synced_at)}.`
+    : 'No Google licenses have been stored yet.';
+  return `The last Google license sync failed. ${sync.error ?? ''} ${shown}`.replace(/\s+/g, ' ');
+};
 
 const getUsagePercentage = (assigned: number | null, seats: number | null) => {
   if (seats === null || seats <= 0 || assigned === null || assigned < 0) return null;
@@ -53,6 +61,8 @@ const Licenses: React.FC = () => {
   const [selectedLicense, setSelectedLicense] = useState<License | null>(null);
   const [licenseUsers, setLicenseUsers] = useState<LicenseUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [googleSync, setGoogleSync] = useState<GoogleLicensesSync | null>(null);
   const [summary, setSummary] = useState({ total: 0, google_workspace: 0, microsoft_365: 0 });
 
   const fetchLicenses = async () => {
@@ -61,6 +71,7 @@ const Licenses: React.FC = () => {
     try {
       const data = await licenseOverview();
       setLicenses(data.licenses || []);
+      setGoogleSync(data.google_workspace_sync ?? null);
       setSummary({
         total: data.summary?.total || 0,
         google_workspace: data.summary?.google_workspace || 0,
@@ -68,6 +79,7 @@ const Licenses: React.FC = () => {
       });
     } catch (err) {
       setLicenses([]);
+      setGoogleSync(null);
       setError(messageOf(err, 'Failed to fetch licenses'));
     } finally {
       setLoading(false);
@@ -76,13 +88,15 @@ const Licenses: React.FC = () => {
 
   const fetchLicenseUsers = async (license: License) => {
     setLoadingUsers(true);
+    setUsersError(null);
     try {
       // A Google licence's external_id is productId/skuId.
       const [productId, skuId] = license.external_id.split('/');
       // Every holder, every page.
       setLicenseUsers(await listLicenseUsers<LicenseUser>(productId, skuId ?? ''));
-    } catch {
+    } catch (err) {
       setLicenseUsers([]);
+      setUsersError(messageOf(err, 'Could not read the users from Google Workspace'));
     } finally {
       setLoadingUsers(false);
     }
@@ -101,6 +115,7 @@ const Licenses: React.FC = () => {
   const filteredLicenses = licenses.filter(lic =>
     filter === 'all' || lic.source === filter
   );
+  const notice = filter === 'microsoft_365' ? null : googleNotice(googleSync);
 
   return (
     <div className="licenses-page">
@@ -183,6 +198,13 @@ const Licenses: React.FC = () => {
         </div>
       )}
 
+      {!error && !loading && notice && (
+        <div className="notice-banner" role="status">
+          <AlertCircle size={16} />
+          {notice}
+        </div>
+      )}
+
       {/* Loading State */}
       {loading ? (
         <div className="loading-state">
@@ -236,10 +258,10 @@ const Licenses: React.FC = () => {
                         </span>
                       </td>
                       <td className="count-cell" data-label="Assigned">
-                        {formatCount(license.seats_assigned)}
+                        {formatCount(license.seats_assigned, license.source)}
                       </td>
                       <td className="count-cell" data-label="Seats">
-                        {formatCount(license.seat_count)}
+                        {seatTotalText(license)}
                       </td>
                       <td data-label="Usage">
                         {percentage !== null ? (
@@ -254,10 +276,10 @@ const Licenses: React.FC = () => {
                             <span className="usage-text">{percentage}%</span>
                           </div>
                         ) : (
-                          <span className="usage-na">{NOT_REPORTED}</span>
+                          <span className="usage-na">{license.seat_count === null ? notReported(license.source) : 'No seats'}</span>
                         )}
                       </td>
-                      <td data-label="Last synced">{formatSynced(license)}</td>
+                      <td data-label="Last synced">{formatTime(license.last_synced_at)}</td>
                       <td data-label="">
                         <ChevronRight size={16} className="row-chevron" />
                       </td>
@@ -289,21 +311,21 @@ const Licenses: React.FC = () => {
             <div className="license-stats">
               <div className="stat-item">
                 <span className="stat-label">Seats</span>
-                <span className="stat-value">{formatCount(selectedLicense.seat_count)}</span>
+                <span className="stat-value">{seatTotalText(selectedLicense)}</span>
               </div>
               <div className="stat-item">
                 <span className="stat-label">Assigned</span>
-                <span className="stat-value">{formatCount(selectedLicense.seats_assigned)}</span>
+                <span className="stat-value">{formatCount(selectedLicense.seats_assigned, selectedLicense.source)}</span>
               </div>
               <div className="stat-item">
                 <span className="stat-label">Available</span>
-                <span className="stat-value">{formatCount(selectedLicense.seats_available)}</span>
+                <span className="stat-value">{selectedLicense.seats_available === null && selectedLicense.seat_count !== null
+                    ? 'More assigned since the total was reported'
+                    : formatCount(selectedLicense.seats_available, selectedLicense.source)}</span>
               </div>
             </div>
             <p className="license-description">
-              {selectedLicense.last_synced_at
-                ? `From ${PLATFORM[selectedLicense.source].long}, synced ${formatSynced(selectedLicense)}`
-                : formatSynced(selectedLicense)}
+              {`From ${PLATFORM[selectedLicense.source].long}, synced ${formatTime(selectedLicense.last_synced_at)}`}
             </p>
 
             <div className="users-section">
@@ -317,10 +339,12 @@ const Licenses: React.FC = () => {
                   <RefreshCw size={16} className="spinning" />
                   Loading users...
                 </div>
+              ) : usersError && selectedLicense.source === 'google_workspace' ? (
+                <div className="no-users" role="alert">{usersError}</div>
               ) : licenseUsers.length === 0 ? (
                 <div className="no-users">
                   {selectedLicense.source === 'google_workspace'
-                    ? 'No users found or Licensing API scope not delegated'
+                    ? 'Nobody holds this license'
                     : 'User list not available for Microsoft licenses'}
                 </div>
               ) : (

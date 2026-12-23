@@ -286,9 +286,16 @@ describe('PATCH /users/:id/status when Google is not ready (2026-12-05)', () => 
 
 describe('a new Google account is still being set up (2026-12-05)', () => {
   const SETUP = { success: false, error: 'User creation is not complete.' };
-  // A Google licence id as the licence list gives it (product Google-Apps, SKU 1010020025).
-  const LICENCE_ID = 'gw-Google-Apps-1010020025';
-  beforeEach(() => resetGoogleSetupState());
+  // A Google licence as the licence list gives it (its row id).
+  const LICENCE_ID = 'license-1';
+  beforeEach(() => {
+    resetGoogleSetupState();
+    const base = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (text: string, params?: unknown[]) =>
+      text.includes('FROM platform_licenses') && params?.[1] === LICENCE_ID
+        ? { rows: [{ external_id: 'Google-Apps/1010020025' }], rowCount: 1 }
+        : (base as any)(text, params));
+  });
 
   it('the licence chosen at create waits for Google instead of failing', async () => {
     assignGoogleLicense.mockResolvedValueOnce(SETUP).mockResolvedValueOnce(SETUP).mockResolvedValueOnce({ success: true });

@@ -6,14 +6,15 @@ import { authenticateToken } from '../middleware/auth.js';
 import { googleWorkspaceService } from '../services/google-workspace.service.js';
 import { fail, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { PLATFORM_LICENSE_COLUMNS, PlatformLicense } from '../lib/platform-licenses.js';
+import { googleLicensesSync } from '../lib/google-license-summary.js';
 
 /**
  * Licences across Google Workspace and Microsoft 365 (`platform_licenses`,
  * lib/platform-licenses.ts), on core's reply shapes (lib/api-reply.ts). The
  * overview (`GET /`) is one object, `{ licenses, summary }`; the users of a
- * Google licence are a list (`{ data, next_cursor }`). Errors from Google and
- * from the database are never logged or sent. Nothing here writes a licence:
- * the table is filled by sync only.
+ * Google licence are a list (`{ data, next_cursor }`), and the only thing here
+ * read live from Google. Errors from Google and from the database are never
+ * logged or sent. Nothing here writes a licence: the table is filled by sync only.
  */
 
 const router = Router();
@@ -24,21 +25,6 @@ type LicenseInfo = PlatformLicense & { features: string[] };
 const featureNames = (servicePlans: unknown): string[] =>
   Array.isArray(servicePlans) ? servicePlans.map((sp: any) => sp?.servicePlanName).filter((n): n is string => typeof n === 'string') : [];
 
-/** A Google licence read live (until the Google sync stores them). Google does not report seat totals. */
-const liveGoogleLicense = (id: string, external_id: string, name: string, seatsAssigned: number | null): LicenseInfo => ({
-  id,
-  source: 'google_workspace',
-  external_id,
-  name,
-  sku_code: null,
-  seat_unit: 'seat',
-  seat_count: null,
-  seats_assigned: seatsAssigned,
-  seats_available: null,
-  last_synced_at: null,
-  features: [],
-});
-
 /**
  * @openapi
  * /organization/licenses:
@@ -46,10 +32,11 @@ const liveGoogleLicense = (id: string, external_id: string, name: string, seatsA
  *     summary: List all available licenses
  *     description: |
  *       The licences Google Workspace and Microsoft 365 report for the tenant.
- *       Microsoft 365 licences are Helios's copy, written by the sync
- *       (`last_synced_at`); Google Workspace licences are still read from Google
- *       on each request. `seat_count` and `seats_available` are null when the
- *       vendor does not report them.
+ *       They are Helios's copy, written by each platform's sync
+ *       (`last_synced_at`); this request calls neither vendor. `seat_count` and
+ *       `seats_available` are null when the vendor does not report them. A
+ *       Google seat total comes from Google's usage report, which is for a past
+ *       day (`seat_count_reported_on`).
  *     tags: [Licenses]
  *     security:
  *       - SessionCookie: []
@@ -77,6 +64,21 @@ const liveGoogleLicense = (id: string, external_id: string, name: string, seatsA
  *                           type: integer
  *                         microsoft_365:
  *                           type: integer
+ *                     google_workspace_sync:
+ *                       type: object
+ *                       nullable: true
+ *                       description: How the last licence sync from Google went; null when Google Workspace is not connected
+ *                       properties:
+ *                         status:
+ *                           type: string
+ *                           enum: [never, completed, partial, failed]
+ *                         last_synced_at:
+ *                           type: string
+ *                           format: date-time
+ *                           nullable: true
+ *                         error:
+ *                           type: string
+ *                           nullable: true
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       500:
@@ -100,79 +102,7 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
     );
     const licenses: LicenseInfo[] = stored.rows.map(({ service_plans, ...row }: any) => ({ ...row, features: featureNames(service_plans) }));
 
-    // Define standard Google Workspace license SKUs with defaults
-    // Note: Google doesn't have a direct license API like Microsoft.
-    // These are the common Google Workspace editions available for user assignment.
-    const googleLicenseSKUs = [
-      {
-        skuId: 'Google-Apps-For-Business',
-        displayName: 'Google Workspace Business Starter',
-      },
-      {
-        skuId: 'Google-Apps-Unlimited',
-        displayName: 'Google Workspace Business Standard',
-      },
-      {
-        skuId: 'Google-Apps-For-Business-Plus',
-        displayName: 'Google Workspace Business Plus',
-      },
-      {
-        skuId: 'Google-Apps-Enterprise',
-        displayName: 'Google Workspace Enterprise Standard',
-      },
-      {
-        skuId: 'Google-Apps-Enterprise-Plus',
-        displayName: 'Google Workspace Enterprise Plus',
-      },
-      // Canonical numeric SKU ids — see config/google-license-skus.ts.
-      // (Previously 1010020020=Enterprise Plus was mislabeled "Essentials" and
-      // 1010020025=Business Plus was mislabeled "Frontline Starter".)
-      {
-        skuId: '1010020025',
-        displayName: 'Google Workspace Business Plus',
-      },
-      {
-        skuId: '1010020026',
-        displayName: 'Google Workspace Enterprise Standard',
-      },
-      {
-        skuId: '1010020020',
-        displayName: 'Google Workspace Enterprise Plus',
-      }
-    ];
-
-    // Check if Google Workspace is enabled and get real license data
-    try {
-      const gwResult = await db.query(`
-        SELECT id FROM gw_credentials
-        WHERE organization_id = $1
-      `, [organizationId]);
-
-      if (gwResult.rows.length > 0) {
-        // Try to get real license inventory from Google Licensing API
-        const inventoryResult = await googleWorkspaceService.getLicenseInventory(organizationId);
-
-        if (inventoryResult.success && inventoryResult.licenses && inventoryResult.licenses.length > 0) {
-          // Use real data from Licensing API
-          for (const lic of inventoryResult.licenses) {
-            licenses.push(liveGoogleLicense(
-              `gw-${lic.productId}-${lic.skuId}`,
-              `${lic.productId}/${lic.skuId}`,
-              `${lic.productName} ${lic.skuName}`,
-              lic.assignedCount,
-            ));
-          }
-        } else {
-          // Fallback to static SKU list if Licensing API fails (scope not delegated)
-          logger.debug('Licensing API not available, using static SKU list', { organizationId });
-          for (const sku of googleLicenseSKUs) {
-            licenses.push(liveGoogleLicense(`gw-${sku.skuId}`, `Google-Apps/${sku.skuId}`, sku.displayName, null));
-          }
-        }
-      }
-    } catch {
-      logger.debug('No Google Workspace credentials or error checking', { organizationId });
-    }
+    const google_workspace_sync = await googleLicensesSync(organizationId);
 
     const count = (source: string) => licenses.filter((l) => l.source === source).length;
     ok(res, {
@@ -181,7 +111,8 @@ router.get('/', requirePermission('platform_licenses:read'), async (req: Request
         total: licenses.length,
         google_workspace: count('google_workspace'),
         microsoft_365: count('microsoft_365'),
-      }
+      },
+      google_workspace_sync,
     });
   } catch {
     logger.error('Failed to fetch licenses', { organizationId: req.user?.organizationId });
@@ -220,28 +151,10 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
 
-    // Check if it's a Google license (starts with gw-)
-    if (id.startsWith('gw-')) {
-      const skuId = id.replace('gw-', '');
-      const googleLicenseSKUs: Record<string, string> = {
-        'Google-Apps-For-Business': 'Google Workspace Business Starter',
-        'Google-Apps-Unlimited': 'Google Workspace Business Standard',
-        'Google-Apps-For-Business-Plus': 'Google Workspace Business Plus',
-        'Google-Apps-Enterprise': 'Google Workspace Enterprise Standard',
-        'Google-Apps-Enterprise-Plus': 'Google Workspace Enterprise Plus',
-      };
-
-      const name = googleLicenseSKUs[skuId];
-      if (name) {
-        return ok(res, { ...liveGoogleLicense(id, `Google-Apps/${skuId}`, name, null), service_plans: [], raw_data: null });
-      }
-      return notFound(res, 'License not found');
-    }
-
     const result = await db.query(
       `SELECT ${PLATFORM_LICENSE_COLUMNS}, service_plans, raw_data
          FROM platform_licenses
-        WHERE id = $1 AND organization_id = $2`,
+        WHERE id::text = $1 AND organization_id = $2`,
       [id, organizationId],
     );
 
@@ -262,7 +175,9 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
  * /organization/licenses/{productId}/{skuId}/users:
  *   get:
  *     summary: Get users assigned to a license
- *     description: Lists all users who have a specific license assigned.
+ *     description: |
+ *       Everyone who holds one Google Workspace licence, read live from Google:
+ *       Helios stores the count of assignments, not who holds each.
  *     tags: [Licenses]
  *     security:
  *       - SessionCookie: []
@@ -272,13 +187,13 @@ router.get('/:id', requirePermission('platform_licenses:read'), async (req: Requ
  *         required: true
  *         schema:
  *           type: string
- *         description: Product ID (e.g., Google-Apps)
+ *         description: Product ID, the part of a Google licence's `external_id` before the slash
  *       - in: path
  *         name: skuId
  *         required: true
  *         schema:
  *           type: string
- *         description: SKU ID (e.g., Google-Apps-For-Business)
+ *         description: SKU ID, the part of a Google licence's `external_id` after the slash
  *     responses:
  *       200:
  *         description: "`{ data: [...users], next_cursor }`; takes `limit` (1 to 500, default 100) and `cursor`"

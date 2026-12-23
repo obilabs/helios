@@ -18,6 +18,7 @@ import { Settings } from './components/Settings'
 // import { PlatformCard } from './components/PlatformCard'
 import { MetricCard } from './components/MetricCard'
 import { LicenseBanner } from './components/LicenseBanner'
+import type { GoogleLicenseCard } from './lib/licenseText'
 import { DashboardCustomizer } from './components/DashboardCustomizer'
 import { Administrators } from './components/Administrators'
 import { Users } from './pages/Users'
@@ -102,25 +103,13 @@ interface OrganizationConfig {
   supportEmail?: string;      // Support email address
 }
 
-interface LicenseData {
-  reportDate: string;
-  total: number;
-  used: number;
-  byEdition: {
-    [key: string]: {
-      total: number;
-      used: number;
-    };
-  };
-}
-
 interface GoogleWorkspaceStats {
   connected: boolean;
   totalUsers: number;
   suspendedUsers: number;
   adminUsers: number;
   lastSync: string | null;
-  licenses: LicenseData | null;
+  licenses: GoogleLicenseCard | null;
 }
 
 interface Microsoft365Stats {

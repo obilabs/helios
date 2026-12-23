@@ -14,6 +14,7 @@ import {
   listGoogleOrgUnits,
 } from '../lib/googleWorkspaceApi';
 import { licenseOverview } from '../lib/microsoftApi';
+import { asOf } from '../lib/licenseText';
 import { fromGraphLicense, fromGraphUser, toGraphUserChanges } from '../lib/graphUser';
 import * as google from '../lib/googleApiRequests';
 import { buildOffboardConfigPayload } from '../lib/offboardConfig';
@@ -1453,28 +1454,30 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       addOutput('info', '');
       addOutput('info', 'Organization Licenses');
       addOutput('info', '═'.repeat(90));
-      addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}SEATS${' '.repeat(3)}ASSIGNED${' '.repeat(2)}AVAILABLE`);
+      addOutput('info', `PROVIDER${' '.repeat(4)}LICENSE NAME${' '.repeat(28)}${'SEATS'.padStart(14)}${'ASSIGNED'.padStart(14)}${'AVAILABLE'.padStart(14)}`);
       addOutput('info', '─'.repeat(90));
 
       if (licenses.length === 0) {
         addOutput('info', '  No licenses found');
       } else {
         for (const lic of licenses) {
-          // A number the vendor does not report is N/A, never 0.
-          const count = (n: number | null, width: number) => (n === null ? 'N/A' : String(n)).padStart(width);
+          // A number the vendor does not report says so, never 0.
+          const count = (n: number | null) => (n === null ? 'not reported' : String(n)).padStart(14);
           const provider = (lic.source === 'google_workspace' ? 'google' : 'microsoft').padEnd(12);
           const name = (lic.name || lic.external_id).substring(0, 38).padEnd(40);
-          const total = count(lic.seat_count, 8);
-          const used = count(lic.seats_assigned, 8);
-          const available = count(lic.seats_available, 10);
-          addOutput('info', `${provider}${name}${total}${used}${available}`);
+          const total = count(lic.seat_count);
+          const used = count(lic.seats_assigned);
+          const available = count(lic.seats_available);
+          addOutput('info', `${provider}${name}${total}${used}${available}${lic.seat_count !== null ? asOf(lic.seat_count_reported_on) : ''}`);
         }
       }
 
       addOutput('info', '');
       addOutput('info', `Summary: ${overview.summary.google_workspace} Google, ${overview.summary.microsoft_365} Microsoft`);
       addOutput('info', 'Filter: --provider=google|microsoft');
-      addOutput('info', 'Note: Google license counts require Enterprise API access');
+      const sync = overview.google_workspace_sync;
+      if (sync?.status === 'never') addOutput('info', 'Google licenses have not been synced yet.');
+      else if (sync?.error) addOutput('info', `Google licenses, last sync: ${sync.error}`);
     } catch (err) {
       addOutput('error', `Error: ${err instanceof Error ? err.message : 'Failed to fetch licenses'}`);
     }

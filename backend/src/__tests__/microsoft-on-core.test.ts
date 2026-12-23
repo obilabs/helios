@@ -102,7 +102,7 @@ function answer(sql: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('FROM ms_group_memberships m')) return { rows: [{ id: 'u1', display_name: 'Pat' }] };
   if (sql.includes('FROM platform_licenses') && sql.includes('ANY(')) return { rows: [{ id: 'l1', external_id: 's1', sku_code: 'SPE_E3', name: 'E3' }] };
   if (sql.includes('FROM platform_licenses')) return { rows: [LICENSE] };
-  if (sql.includes('FROM gw_credentials')) return { rows: [] };
+  if (sql.includes('FROM gw_credentials')) return { rows: [{ licenses_sync_status: 'failed', licenses_last_synced_at: '2026-12-20T08:00:00.000Z', licenses_sync_error: 'Google did not answer the licence request.' }] };
   if (sql.includes('FROM groups WHERE')) return { rows: [{ id: 'hg1' }] };
   if (sql.includes('INSERT INTO workspaces')) return { rows: [WORKSPACE] };
   if (sql.includes('FROM workspaces WHERE id = $1')) return { rows: [WORKSPACE] };
@@ -289,8 +289,6 @@ const OUTCOMES: Case[] = [
   withCase('provision: throws', 500, 'internal_error', throws(plan.provisionMigrationDestinations), 'post', `${M}/migration/provision`, {}),
   withCase('migration status: throws', 500, 'internal_error', throws(gws.fetchDataMigrationActivity), 'get', `${M}/migration/status`),
   // Licence overview
-  withCase('licence: unknown Google SKU', 404, 'not_found', none, 'get', `${L}/gw-Unknown-Sku`),
-  withCase('licence: Google SKU', 200, '', none, 'get', `${L}/gw-Google-Apps-For-Business`),
   withCase('licence: no Microsoft row', 404, 'not_found', () => query.mockResolvedValue({ rows: [] }), 'get', `${L}/l1`),
   withCase('licence: throws', 500, 'internal_error', dbThrows, 'get', `${L}/l1`),
   withCase('licence overview: the stored licences cannot be read', 500, 'internal_error', dbThrows, 'get', L),
@@ -451,6 +449,9 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
     expect(overview.body.data.summary).toEqual({ total: 1, google_workspace: 0, microsoft_365: 1 });
     const { service_plans: _plans, ...row } = LICENSE;
     expect(overview.body.data.licenses).toEqual([{ ...row, features: ['EXCHANGE_S_ENTERPRISE'] }]);
+    expect(overview.body.data.google_workspace_sync).toEqual({ status: 'failed', last_synced_at: '2026-12-20T08:00:00.000Z', error: 'Google did not answer the licence request.' });
+    // Read from the table: the Google service is not asked.
+    expect(gws.getLicenseInventory).not.toHaveBeenCalled();
     const one = await send('get', `${L}/l1`, 'admin');
     expect(one.body.data).toMatchObject({ ...row, features: ['EXCHANGE_S_ENTERPRISE'], service_plans: LICENSE.service_plans });
     // Nothing on these routes writes a licence (the table is filled by sync only).

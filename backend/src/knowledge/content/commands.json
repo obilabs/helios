@@ -1546,7 +1546,7 @@
       "category": "developer-console",
       "subcategory": "helios",
       "summary": "List organization licenses",
-      "content": "Lists all available licenses across Google Workspace and Microsoft 365. Shows license name, total seats, used seats, and available seats.\n\nOptions:\n- `--provider <provider>` - Filter by provider: google, microsoft, or all (default: all)",
+      "content": "Lists the licenses Google Workspace and Microsoft 365 reported at the last sync. Shows license name, seats, assigned seats and available seats. Google reports a seat total for only a few editions, some days late: such a total shows its date, and any other shows \"not reported\".\n\nOptions:\n- `--provider <provider>` - Filter by provider: google, microsoft, or all (default: all)",
       "keywords": ["licenses", "subscriptions", "seats", "google", "microsoft", "skus"],
       "aliases": ["licenses", "show licenses"],
       "examples": [

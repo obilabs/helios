@@ -6,8 +6,8 @@ import { errorText } from '../lib/errorText';
 /**
  * Per-platform "available licenses" configuration. The dashboard uses these to
  * warn as you approach the limit and to flag accounts left without a license.
- * Blank means: use the provider-reported total (Microsoft) or don't track
- * (Google, whose seat cap is not reliably exposed via API). Display-only —
+ * Blank means: use the total the platform reports. A Google limit is always
+ * shown as the limit entered here, never as Google's total. Display-only —
  * Helios never enforces a hard cap.
  */
 export function LicenseLimitsSection() {
@@ -69,7 +69,7 @@ export function LicenseLimitsSection() {
       </div>
       <div className="settings-form">
         <div className="form-group">
-          <label>Google Workspace — available licenses</label>
+          <label>Google Workspace — your limit</label>
           <input
             type="number"
             min={0}
@@ -80,8 +80,9 @@ export function LicenseLimitsSection() {
             disabled={loading}
           />
           <div className="form-hint">
-            Google does not reliably expose a seat cap via API — enter your subscription's seat count
-            so the dashboard can track usage. Leave blank to skip tracking.
+            Google reports a seat total for only a few editions, and a few days late. Enter your own
+            limit to be warned as you approach it; the dashboard shows it as the limit entered here,
+            beside what Google reports. Leave blank for no limit.
           </div>
         </div>
         <div className="form-group">

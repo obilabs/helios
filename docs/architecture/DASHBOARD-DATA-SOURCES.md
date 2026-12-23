@@ -58,36 +58,25 @@ WHERE (user_status = 'active' OR is_active = true)
 
 ### 3. Licenses
 **Icon:** Shield + Google Workspace badge
-**Data Source:** Google Workspace Reports API
-**Update Frequency:** Once per day (Google's limitation)
-**Data Delay:** 2 days (Google Reports API requirement)
-**Scope:** `https://www.googleapis.com/auth/admin.reports.usage.readonly`
+**Data Source:** `platform_licenses` table, filled by the Google sync
+**Used:** licence assignments, from the Licensing API (scope `apps.licensing`)
+**Total:** Google's customer usage report (scope `admin.reports.usage.readonly`),
+which is a few days behind. The card shows the report's date.
 
-**API Endpoint:**
-```
-GET /admin/reports/v1/usage/customers/my_customer/dates/{YYYY-MM-DD}
-Parameters:
-  - accounts:gsuite_unlimited_total_licenses
-  - accounts:gsuite_unlimited_used_licenses
-  - accounts:gsuite_basic_total_licenses
-  - accounts:gsuite_basic_used_licenses
-  - accounts:gsuite_enterprise_total_licenses
-  - accounts:gsuite_enterprise_used_licenses
-```
+Google's report holds a total for these editions only; for any other the card
+says "Seat total not reported by Google":
 
-**How to Verify:**
-```bash
-# Google Admin Console
-1. Go to Admin Console > Billing > Subscriptions
-2. Check license counts manually
+| Report parameter | Licence |
+|---|---|
+| `accounts:gsuite_basic_total_licenses` | G Suite Basic |
+| `accounts:gsuite_unlimited_total_licenses` | G Suite Business |
+| `accounts:gsuite_enterprise_total_licenses` | Enterprise Plus (formerly G Suite Enterprise) |
+| `accounts:vault_total_licenses` | Google Vault (Licenses page only) |
 
-# GAM (command-line tool)
-gam info domain
+A limit entered in Settings > License limits is shown beside it as "Limit entered
+in Settings", never as Google's total.
 
-# Shows:
-# accounts:gsuite_basic_total_licenses: 250
-# accounts:gsuite_basic_used_licenses: 245
-```
+**How to Verify:** Google Admin Console > Billing > Subscriptions.
 
 ---
 
@@ -248,15 +237,11 @@ helios gw sync now
 
 ### License Count Missing
 **Possible Causes:**
-1. Reports API scope not granted
-2. Domain has no licenses
-3. API call failed
+1. The edition is not one Google reports a total for (see Licenses above)
+2. The Licences or Usage reports permission is not granted
+3. No Google sync has run since the workspace was connected
 
-**Solution:**
-1. Check service account scopes include:
-   `https://www.googleapis.com/auth/admin.reports.usage.readonly`
-2. Check Google Admin Console for actual license count
-3. Check backend logs for API errors
+**Solution:** open the Licenses page. It says what the last sync could not read.
 
 ---
 
@@ -305,8 +290,8 @@ GET https://admin.googleapis.com/admin/directory/v1/users
 
 ### License Data
 ```
-GET https://admin.googleapis.com/admin/reports/v1/usage/customers/my_customer/dates/{date}
-  ?parameters=accounts:gsuite_*_total_licenses,accounts:gsuite_*_used_licenses
+GET https://licensing.googleapis.com/apps/licensing/v1/product/{productId}/users
+GET https://admin.googleapis.com/admin/reports/v1/usage/dates/{date}
 ```
 
 ---

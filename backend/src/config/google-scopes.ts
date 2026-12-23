@@ -128,7 +128,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
   {
     id: 'usage_reports',
     name: 'Usage reports',
-    does: "Reads Google's usage reports. Helios uses them for licence totals: how many licences you have and how many are in use.",
+    does: "Reads Google's usage reports. Helios uses them for licence totals: how many licences you have, for the editions Google reports a total for.",
     withoutIt: 'Licence totals are not shown.',
     required: false,
     api: GOOGLE_APIS.admin,

@@ -207,7 +207,7 @@ run('platform_licenses: filled by sync only (real database)', () => {
       expect(ms).toEqual({
         id: expect.any(String), source: 'microsoft_365', external_id: `sku-1-${tag}`, name: 'Microsoft 365 E3',
         sku_code: 'ENTERPRISEPACK', seat_unit: 'seat', seat_count: 30, seats_assigned: 21, seats_available: 9,
-        last_synced_at: expect.any(String), features: ['EXCHANGE_S_ENTERPRISE'],
+        seat_count_reported_on: null, last_synced_at: expect.any(String), features: ['EXCHANGE_S_ENTERPRISE'],
       });
       expect(res.body.data.summary).toEqual({ total: 2, google_workspace: 1, microsoft_365: 1 });
 

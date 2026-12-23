@@ -1970,7 +1970,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       </select>
                       <button className="btn-primary" disabled={gBusy || !gSkuChoice} onClick={applyGoogleLicense}>Apply</button>
                     </div>
-                    <p className="form-hint">Google does not expose seat totals; a licence is assigned whenever the subscription allows it.</p>
+                    <p className="form-hint">The list holds the licences in Helios's last Google sync. Google assigns one whenever the subscription allows it.</p>
                   </div>
                 </div>
               )}

@@ -2,6 +2,7 @@ import { google } from 'googleapis';
 import { JWT } from 'google-auth-library';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { googleLicenseSyncService } from './google-license-sync.service.js';
 import { telemetryService } from './telemetry.service.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
 import { fromGoogleUser, type GoogleUserLists } from '../lib/google-user.js';
@@ -86,6 +87,9 @@ export class GoogleWorkspaceSyncService {
 
         return { userResult, groupResult, orgUnitResult };
       });
+
+      // The licences Google reports: stores its own outcome, never fails the sync.
+      await googleLicenseSyncService.syncLicenses(organizationId);
 
       const duration = Date.now() - startTime;
       logger.info('Google Workspace sync completed', {

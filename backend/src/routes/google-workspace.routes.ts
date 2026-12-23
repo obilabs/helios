@@ -18,6 +18,7 @@ import { googleScopeGrants } from '../services/google-scope-grants.service.js';
 import { upsertPlatformAccount, type PersonContactBody } from '../lib/person-store.js';
 import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
 import { disconnectPlatform, GOOGLE_DISCONNECTED } from '../lib/directory-link.js';
+import { googleLicenseSyncService } from '../services/google-license-sync.service.js';
 import { delegationSubject, forgetAllowedImpersonationDomains } from '../lib/google-delegation-subject.js';
 
 const router = Router();
@@ -1032,6 +1033,13 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
       } catch (e: any) {
         logger.warn(`disconnect: could not clear ${table}`, { error: e?.message });
       }
+    }
+
+    // The old workspace's licences, removed by the sync that owns them.
+    try {
+      counts.platform_licenses = await googleLicenseSyncService.forgetLicenses(organizationId);
+    } catch (e: any) {
+      logger.warn('disconnect: could not clear platform_licenses', { error: e?.message });
     }
 
     // 5. Reset the stale migration plan — its Google destinations belonged to the
