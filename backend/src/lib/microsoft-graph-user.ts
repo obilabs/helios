@@ -1,9 +1,8 @@
 /**
  * The one place that reads and writes Microsoft Graph's own field names for a
- * user and a licence. The
- * rest of Helios uses the shared vocabulary, which is also what the synced copy
- * (`ms_synced_users`) stores. A new Graph user field is added here, never read
- * from Graph's object somewhere else.
+ * user and a licence. The rest of Helios uses the shared vocabulary, which is
+ * also what the synced copy (`ms_synced_users`) stores. A new Graph user field
+ * is added here, never read from Graph's object somewhere else.
  *
  * (The Developer Console talks to Graph through the relay and has the same
  * mapping for the browser in frontend/src/lib/graphUser.ts.)
