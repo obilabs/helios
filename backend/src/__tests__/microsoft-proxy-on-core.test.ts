@@ -56,7 +56,7 @@ function primeDb(opts: { credentials?: boolean; systemGroup?: boolean; tenant?: 
   mockQuery.mockImplementation(async (text: string) => {
     if (isAuditWrite(text)) return { rows: [{ id: 'audit-1' }] };
     if (text.includes('FROM ms_credentials')) {
-      return { rows: opts.credentials === false ? [] : [{ tenant_id: opts.tenant ?? 't-0', client_id: 'c-1', client_secret_encrypted: 'enc' }] };
+      return { rows: opts.credentials === false ? [] : [{ microsoft_tenant_id: opts.tenant ?? 't-0', client_id: 'c-1', client_secret_encrypted: 'enc' }] };
     }
     if (text.includes('FROM groups') && text.includes('is_system')) return { rows: opts.systemGroup ? [{ '?column?': 1 }] : [] };
     return { rows: [] };

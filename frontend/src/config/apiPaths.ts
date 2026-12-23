@@ -5,7 +5,7 @@
  */
 
 /** The Groups routes (core's groups; read them through lib/groupLists). */
-export const GROUPS_LIST_PATH = '/api/v1/organization/access-groups';
+export const GROUPS_LIST_PATH = '/api/v1/organization/groups';
 
 /** The people routes (core's people; read them through lib/people). */
 export const PEOPLE_PATH = '/api/v1/organization/users';

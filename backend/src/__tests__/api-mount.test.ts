@@ -167,6 +167,17 @@ describe('old unversioned paths answer 404', () => {
     expect(res.status).not.toBe(404);
   });
 
+  it("the groups API's earlier address says where it went", async () => {
+    const at = async (path: string) => request(app).get(path).set('Cookie', session('admin'));
+    expect((await at('/api/v1/organization/groups')).status).not.toBe(404);
+    expectCoreError(await request(app).get('/api/v1/organization/access-groups'), 401);
+    for (const path of ['/api/v1/organization/access-groups', '/api/v1/organization/access-groups/x/members']) {
+      const res = await at(path);
+      expectCoreError(res, 404, 'not_found');
+      expect(res.body.error.message).toBe('The groups API is at /api/v1/organization/groups.');
+    }
+  });
+
   it('sign-in, the tracking pixel and the asset proxy stay outside /api/v1', async () => {
     const signIn = await request(app).post('/api/auth/sign-in/email').set(CSRF_HEADER, TOKEN).send({});
     expect(signIn.body).toEqual({ library: true });

@@ -154,7 +154,7 @@ export function getActionName(method: string, path: string): string {
   }
 
   // Organization actions. Named after the sub-resource and the method:
-  // "organization.access_groups.members.create", "organization.delegations.delete".
+  // "organization.groups.members.create", "organization.delegations.delete".
   // Every POST and DELETE under /organization used to be "organization.read",
   // so adding a group member or a mail delegate was stored as a read.
   if (path.includes('/organization/setup')) return 'organization.setup';

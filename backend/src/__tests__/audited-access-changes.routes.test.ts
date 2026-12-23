@@ -113,7 +113,7 @@ const { default: organizationRouter } = await import('../routes/organization.rou
 function buildApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/organization/access-groups', accessGroupsRouter);
+  app.use('/api/v1/organization/groups', accessGroupsRouter);
   app.use('/api/v1/organization', organizationRouter);
   return app;
 }
@@ -237,7 +237,7 @@ function pair(action: string): { requested: AuditRow; outcome: AuditRow } {
 describe('group changes are written to the audit log by name', () => {
   it('create: names the new group and its address', async () => {
     const res = await request(buildApp())
-      .post('/api/v1/organization/access-groups')
+      .post('/api/v1/organization/groups')
       .send({ name: 'Finance', email: 'finance@corp.test', description: 'Finance team' });
 
     expect(res.status).toBe(201);
@@ -250,7 +250,7 @@ describe('group changes are written to the audit log by name', () => {
 
   it('update: names the group and records what changed', async () => {
     const res = await request(buildApp())
-      .put(`/api/v1/organization/access-groups/${GROUP_ID}`)
+      .put(`/api/v1/organization/groups/${GROUP_ID}`)
       .send({ name: 'Finance and Payroll' });
 
     expect(res.status).toBe(200);
@@ -269,7 +269,7 @@ describe('group changes are written to the audit log by name', () => {
   it('delete: names the group, and the request is recorded before Google is asked', async () => {
     group = { ...group, external_source: 'google_workspace', external_id: 'g-123' };
 
-    const res = await request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`);
+    const res = await request(buildApp()).delete(`/api/v1/organization/groups/${GROUP_ID}`);
 
     expect(res.status).toBe(204);
     expect(sequence).toEqual([
@@ -289,7 +289,7 @@ describe('group changes are written to the audit log by name', () => {
     group = { ...group, external_source: 'google_workspace', external_id: 'g-123' };
     google.deleteGroup.mockImplementationOnce(async () => ({ success: false, error: 'Not authorised' }));
 
-    const res = await request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`);
+    const res = await request(buildApp()).delete(`/api/v1/organization/groups/${GROUP_ID}`);
 
     expect(res.status).toBe(502);
     expect(sequence).toEqual(['audit:group.delete.requested', 'audit:group.delete']);
@@ -300,7 +300,7 @@ describe('group changes are written to the audit log by name', () => {
 
   it('add member: names the group address and the member', async () => {
     const res = await request(buildApp())
-      .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
+      .post(`/api/v1/organization/groups/${GROUP_ID}/members`)
       .send({ userId: MEMBER_ID });
 
     expect(res.status).toBe(201);
@@ -319,7 +319,7 @@ describe('group changes are written to the audit log by name', () => {
     google.addUserToGroup.mockImplementationOnce(async () => ({ success: false, error: 'Not Authorized' }));
 
     const res = await request(buildApp())
-      .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
+      .post(`/api/v1/organization/groups/${GROUP_ID}/members`)
       .send({ userId: MEMBER_ID });
 
     expect(res.status).toBe(502);
@@ -332,7 +332,7 @@ describe('group changes are written to the audit log by name', () => {
 
   it('remove member: names the group address and the member', async () => {
     const res = await request(buildApp())
-      .delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`);
+      .delete(`/api/v1/organization/groups/${GROUP_ID}/members/${MEMBER_ID}`);
 
     expect(res.status).toBe(204);
     expect(sequence).toEqual([
@@ -348,11 +348,11 @@ describe('group changes are written to the audit log by name', () => {
   });
 
   it.each([
-    ['create', 'group.create', () => request(buildApp()).post('/api/v1/organization/access-groups').send({ name: 'Finance' })],
-    ['update', 'group.update', () => request(buildApp()).put(`/api/v1/organization/access-groups/${GROUP_ID}`).send({ name: 'X' })],
-    ['delete', 'group.delete', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}`)],
-    ['add member', 'group_member.add', () => request(buildApp()).post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: MEMBER_ID })],
-    ['remove member', 'group_member.remove', () => request(buildApp()).delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${MEMBER_ID}`)],
+    ['create', 'group.create', () => request(buildApp()).post('/api/v1/organization/groups').send({ name: 'Finance' })],
+    ['update', 'group.update', () => request(buildApp()).put(`/api/v1/organization/groups/${GROUP_ID}`).send({ name: 'X' })],
+    ['delete', 'group.delete', () => request(buildApp()).delete(`/api/v1/organization/groups/${GROUP_ID}`)],
+    ['add member', 'group_member.add', () => request(buildApp()).post(`/api/v1/organization/groups/${GROUP_ID}/members`).send({ userId: MEMBER_ID })],
+    ['remove member', 'group_member.remove', () => request(buildApp()).delete(`/api/v1/organization/groups/${GROUP_ID}/members/${MEMBER_ID}`)],
   ])('%s is refused, and nothing changes, when the request cannot be recorded', async (_name, action, send) => {
     group = { ...group, external_source: 'google_workspace', external_id: 'g-123' };
     failAuditAction = `${action}.requested`;
@@ -373,7 +373,7 @@ describe('group changes are written to the audit log by name', () => {
     });
 
     const res = await request(buildApp())
-      .post(`/api/v1/organization/access-groups/${GROUP_ID}/members`)
+      .post(`/api/v1/organization/groups/${GROUP_ID}/members`)
       .send({ userId: MEMBER_ID });
 
     expect(res.status).toBe(500);

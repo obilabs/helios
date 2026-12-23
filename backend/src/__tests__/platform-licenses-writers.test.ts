@@ -8,7 +8,7 @@
  *     lib/platform-licenses.ts, run as a sync (asLicenseSync);
  *   - that file is used to write only by the sync services;
  *   - the sources in the TS list are the sources the table's CHECK allows;
- *   - ms_licenses, the table it replaced, is gone from the schema and the code.
+ *   - the per-vendor licence table it replaced is gone from the schema and the code.
  */
 import { describe, it, expect } from '@jest/globals';
 import { readdirSync, readFileSync, statSync } from 'fs';
@@ -69,8 +69,9 @@ describe('platform_licenses is written by sync only', () => {
     );
   });
 
-  it('ms_licenses is gone from the schema and the code', () => {
-    expect(INIT_SQL).not.toMatch(/\bms_licenses\b/);
-    expect(sources().filter((f) => /\bms_licenses\b/.test(readFileSync(f, 'utf8'))).map(rel)).toEqual([]);
+  it('the table it replaced is gone from the schema and the code', () => {
+    const RETIRED = /\bms_licenses\b/; // vocabulary-allow: the retired table, named to prove it is gone
+    expect(INIT_SQL).not.toMatch(RETIRED);
+    expect(sources().filter((f) => RETIRED.test(readFileSync(f, 'utf8'))).map(rel)).toEqual([]);
   });
 });

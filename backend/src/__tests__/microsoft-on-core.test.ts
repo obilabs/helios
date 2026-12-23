@@ -81,7 +81,7 @@ function app(): Express {
 
 // Built at run time so no fixture looks like a stored secret.
 const SECRET = ['fixture', 'client', 'value'].join('-');
-const CREDS = { tenantId: 't-1', clientId: 'c-1', clientSecret: SECRET };
+const CREDS = { microsoft_tenant_id: 't-1', clientId: 'c-1', clientSecret: SECRET };
 const DB_TEXT = 'relation "ms_synced_users" does not exist';
 const GRAPH_TEXT = 'Request_ResourceNotFound: graph said no';
 
@@ -225,7 +225,7 @@ const OUTCOMES: Case[] = [
   withCase('workspaces: no organization', 400, 'no_organization', none, 'get', W, undefined, 'noorg'),
   // Connection
   withCase('status: throws', 500, 'internal_error', throws(msSync.getSyncStatus, DB_TEXT), 'get', `${M}/status`),
-  withCase('connect: a credential missing', 400, 'validation_failed', none, 'post', `${M}/connect`, { tenantId: 't-1' }),
+  withCase('connect: a credential missing', 400, 'validation_failed', none, 'post', `${M}/connect`, { microsoft_tenant_id: 't-1' }),
   withCase('connect: Microsoft refuses', 400, 'connection_failed', fails(ms.testConnection, { success: false, message: 'Invalid client ID or secret', error: 'invalid_client' }), 'post', `${M}/connect`, CREDS),
   withCase('connect: not stored', 500, 'internal_error', fails(ms.storeCredentials, { success: false, message: `Failed to save credentials: ${DB_TEXT}` }), 'post', `${M}/connect`, CREDS),
   withCase('connect: throws', 500, 'internal_error', throws(ms.testConnection), 'post', `${M}/connect`, CREDS),
@@ -372,7 +372,7 @@ describe('Microsoft, licence and workspace routes: core reply shapes', () => {
   });
 
   it('a validation refusal names the field and the rule, never the value', async () => {
-    const res = await send('post', `${M}/connect`, 'admin', { tenantId: 't-1', clientSecret: SECRET });
+    const res = await send('post', `${M}/connect`, 'admin', { microsoft_tenant_id: 't-1', clientSecret: SECRET });
     expect(res.body).toEqual({ error: {
       code: 'validation_failed',
       message: 'Tenant ID, Client ID, and Client Secret are required',

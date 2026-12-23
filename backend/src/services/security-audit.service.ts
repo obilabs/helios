@@ -424,7 +424,7 @@ class SecurityAuditService {
           organizationId: params.organizationId,
           action: 'audit_review.update',
           actionCategory: 'security',
-          targetType: 'audit_log',
+          targetType: 'audit_logs',
           targetId: params.auditLogId,
           changesBefore: result.rows[0].state_before,
           changesAfter: result.rows[0].state_after,

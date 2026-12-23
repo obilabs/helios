@@ -574,7 +574,7 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
     // Google, outside any database transaction, so the request is recorded
     // first and the revoke is refused if that write fails. Both entries carry
     // the same request id. The app is named by its client id in
-    // target_identifier (target_id holds uuids only).
+    // target_name (target_id holds uuids only).
     const audit = {
       organizationId,
       actorId: req.user?.userId,

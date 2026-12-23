@@ -647,7 +647,7 @@ router.get('/google-workspace/users', requirePermission('people:read'), async (r
         is_suspended,
         org_unit_path,
         department,
-        job_title,
+        job_title_name,
         last_login_time,
         creation_time,
         last_sync_at

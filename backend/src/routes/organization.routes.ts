@@ -32,6 +32,7 @@ import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
+import type { MicrosoftUserChanges } from '../lib/microsoft-graph-user.js';
 import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
 import {
   ORGANIZATION_ITEM_COLUMNS, organizationItem, PERSON_ITEM_COLUMNS, PERSON_ITEM_FROM, personItem,
@@ -874,7 +875,7 @@ router.get('/users/google-only', requirePermission('people:read'), async (req: R
     if (!(await googleModuleEnabled(organizationId))) return listReply(res, [], q);
     const result = await db.query(
       `SELECT g.id, g.google_id, g.email, g.given_name, g.family_name, g.full_name, g.is_admin, g.is_suspended,
-              g.org_unit_path, g.department, g.job_title, g.last_login_time, g.creation_time
+              g.org_unit_path, g.department, g.job_title_name, g.last_login_time, g.creation_time
          FROM gw_synced_users g
         WHERE g.organization_id = $1
           AND NOT EXISTS (SELECT 1 FROM person_directory ou
@@ -1849,12 +1850,12 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
           upnForResponse = upn;
           const tempPassword = crypto.randomBytes(16).toString('base64').slice(0, 16) + 'Aa1!';
           const created: any = await microsoftGraphService.createUser({
-            displayName: `${firstName} ${lastName}`.trim(),
-            mailNickname: localPart,
-            userPrincipalName: upn,
+            display_name: `${firstName} ${lastName}`.trim(),
+            mail_nickname: localPart,
+            upn,
             password: tempPassword,
-            accountEnabled: true,
-            jobTitle: job_title_name || undefined, // vocabulary-allow: Microsoft Graph user field
+            is_account_enabled: true,
+            job_title_name: job_title_name || undefined,
             department: department || undefined,
           });
           microsoft365UserId = created?.id || null;
@@ -1898,7 +1899,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
                   try {
                     const country = await microsoftGraphService.getTenantCountry();
                     if (country) {
-                      await microsoftGraphService.updateUser(microsoft365UserId, { usageLocation: country } as any);
+                      await microsoftGraphService.updateUser(microsoft365UserId, { usage_location: country });
                     }
                   } catch (locErr) {
                     logger.warn('Could not set usageLocation before license assignment', { error: (locErr as Error).message });
@@ -2370,15 +2371,17 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       try {
         await microsoftGraphService.initialize(organizationId);
 
-        const graphUpdate: Record<string, unknown> = {};
-        if (job_title_name !== undefined) graphUpdate['jobTitle'] = job_title_name; // vocabulary-allow: Microsoft Graph user field
-        if (department !== undefined) graphUpdate['department'] = department;
-        if (location !== undefined) graphUpdate['officeLocation'] = location;
-        if (mobile_phone !== undefined) graphUpdate['mobilePhone'] = mobile_phone; // vocabulary-allow: Microsoft Graph user field
-        if (firstName !== undefined) graphUpdate['givenName'] = firstName;
-        if (lastName !== undefined) graphUpdate['surname'] = lastName;
-        if (Object.keys(graphUpdate).length > 0) {
-          await microsoftGraphService.updateUser(linkedMs365Id, graphUpdate as any);
+        // Only the fields this request carries are sent.
+        const microsoftChanges: MicrosoftUserChanges = {
+          job_title_name,
+          department,
+          office_location: location,
+          mobile_phone,
+          given_name: firstName,
+          surname: lastName,
+        };
+        if (Object.values(microsoftChanges).some((value) => value !== undefined)) {
+          await microsoftGraphService.updateUser(linkedMs365Id, microsoftChanges);
         }
 
         // Custom fields (pronouns / certifications / professional designations)

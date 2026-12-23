@@ -128,7 +128,7 @@ describe('allowed addresses', () => {
     query.mockResolvedValue({ rows: [storedKey({ is_active: false })] });
     const res = await request(keyApp()).get('/x').set('X-API-Key', KEY);
     expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe('api_key_revoked');
+    expect(res.body.error.code).toBe('api_key_revoked'); // vocabulary-allow: an error code
   });
 });
 

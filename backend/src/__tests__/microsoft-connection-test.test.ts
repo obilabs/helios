@@ -28,10 +28,10 @@ describe('Microsoft testConnection', () => {
     };
     jest.spyOn(microsoftGraphService as any, 'createClient').mockReturnValue(client);
 
-    const r = await microsoftGraphService.testConnection({ tenantId: 't', clientId: 'c', clientSecret: 's' });
+    const r = await microsoftGraphService.testConnection({ microsoftTenantId: 't', clientId: 'c', clientSecret: 's' });
 
     expect(r.success).toBe(true);
     expect(paths).toEqual(['/organization', '/users', '/groups']);
-    expect(r.details).toEqual({ tenantId: 't', displayName: 'Example Ltd' });
+    expect(r.details).toEqual({ microsoft_tenant_id: 't', displayName: 'Example Ltd' });
   });
 });

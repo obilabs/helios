@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   if (!ok) throw new Error(`Failed to initialize Microsoft Graph for org ${orgId} (no credentials?)`);
 
   const users = await db.query(
-    `SELECT ms_id, display_name, job_title FROM ms_synced_users
+    `SELECT ms_id, display_name, job_title_name FROM ms_synced_users
      WHERE organization_id = $1 AND ms_id IS NOT NULL
      ORDER BY display_name LIMIT 2`,
     [orgId],
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   if (users.rows.length < 2) throw new Error('Need at least 2 M365 users (subject + manager) to record manager set/clear');
   const subject = users.rows[0];
   const manager = users.rows[1];
-  const originalTitle: string | null = subject.job_title ?? null;
+  const originalTitle: string | null = subject.job_title_name ?? null;
   console.log(`Subject: ${subject.display_name} (${subject.ms_id}), title="${originalTitle}"`);
   console.log(`Manager: ${manager.display_name} (${manager.ms_id})`);
 
@@ -83,8 +83,8 @@ async function main(): Promise<void> {
   };
 
   // --- USER writes (set-and-revert) ---
-  await run('user.update PATCH jobTitle', () => microsoftGraphService.updateUser(subject.ms_id, { jobTitle: 'Helios Record Test' } as any)); // vocabulary-allow: Microsoft Graph user field
-  await run('user.update revert jobTitle', () => microsoftGraphService.updateUser(subject.ms_id, { jobTitle: originalTitle } as any)); // vocabulary-allow: Microsoft Graph user field
+  await run('user.update PATCH job title', () => microsoftGraphService.updateUser(subject.ms_id, { job_title_name: 'Helios Record Test' }));
+  await run('user.update revert job title', () => microsoftGraphService.updateUser(subject.ms_id, { job_title_name: originalTitle }));
   await run('user.setManager PUT manager/$ref', () => microsoftGraphService.setUserManager(subject.ms_id, manager.ms_id));
   await run('user.removeManager DELETE manager/$ref', () => microsoftGraphService.removeUserManager(subject.ms_id));
 

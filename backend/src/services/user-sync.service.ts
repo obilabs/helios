@@ -1,6 +1,6 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
-import { isMicrosoftGuest } from '../lib/microsoft-classification.js';
+import { isMicrosoftGuest } from '../lib/microsoft-graph-user.js';
 import { linkDirectoryAccount } from '../lib/directory-link.js';
 
 /**
@@ -28,11 +28,8 @@ export class UserSyncService {
     organizationId: string,
   ): Promise<{ linked: number; created: number }> {
     const msUsers = await db.query(
-      `SELECT ms_id, upn, email, given_name, surname, job_title, department,
-              mobile_phone, is_account_enabled, is_admin, assigned_licenses,
-              raw_data->>'userType' AS ms_user_type, -- vocabulary-allow: Microsoft Graph's field
-              raw_data->>'creationType' AS creation_type,
-              raw_data->>'externalUserState' AS external_user_state
+      `SELECT ms_id, upn, email, given_name, surname, job_title_name, department,
+              mobile_phone, is_account_enabled, is_admin, assigned_licenses, raw_data
          FROM ms_synced_users WHERE organization_id = $1`,
       [organizationId],
     );
@@ -46,12 +43,8 @@ export class UserSyncService {
         const email = String(u.email || u.upn || '').toLowerCase();
         if (!email || !u.ms_id) continue;
 
-        const isGuestAccount = isMicrosoftGuest({
-          userType: u.ms_user_type, // vocabulary-allow: Microsoft Graph's field
-          creationType: u.creation_type,
-          externalUserState: u.external_user_state,
-          userPrincipalName: u.upn,
-        });
+        // raw_data is the account as Graph sent it (empty for one Helios made since the last sync).
+        const isGuestAccount = isMicrosoftGuest({ ...u.raw_data, userPrincipalName: u.upn });
 
         const result = await linkDirectoryAccount({
           organizationId,
@@ -63,7 +56,7 @@ export class UserSyncService {
           createFields: {
             first_name: u.given_name || null,
             last_name: u.surname || null,
-            job_title_name: u.job_title || null,
+            job_title_name: u.job_title_name || null,
             department: u.department || null,
             mobile_phone: u.mobile_phone || null,
           },

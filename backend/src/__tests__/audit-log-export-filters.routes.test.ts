@@ -41,7 +41,7 @@ function auditQuery(): [string, unknown[]] {
 const FILTERS = 'search=nia&technician=sam&ticketReference=T-42&outcome=failure';
 
 beforeEach(() => {
-  // The export records itself (audit_log.export) before sending the file.
+  // The export records itself (audit_logs.export) before sending the file.
   query.mockReset().mockImplementation(async (text: string) =>
     (/helios_audit_write/.test(text) ? { rows: [{ id: 'audit-row' }] } : { rows: [] }));
 });
@@ -56,6 +56,14 @@ describe('audit log export', () => {
     expect(sql).toMatch(/_audit'->>'reported_name' ILIKE/);
     expect(sql).toMatch(/_audit'->>'ticket_reference' ILIKE/);
     expect(params).toEqual(['org-1', '%nia%', '%sam%', '%T-42%', 'failure']);
+  });
+
+  it('records itself as audit_logs.export on the target type audit_logs', async () => {
+    await request(app()).get('/audit-logs/export');
+    const written = query.mock.calls.filter(([text]) => /helios_audit_write/.test(text));
+    expect(written).toHaveLength(1);
+    // AUDIT_WRITE_SQL: $6 is the action, $8 the target type.
+    expect([written[0]![1]![5], written[0]![1]![7]]).toEqual(['audit_logs.export', 'audit_logs']);
   });
 
   it('filters exactly like the table', async () => {

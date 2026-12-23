@@ -38,7 +38,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => ({
 
 const { db } = await import('../../database/connection.js');
 const { linkDirectoryAccount, disconnectPlatform, MICROSOFT_DISCONNECTED } = await import('../../lib/directory-link.js');
-const { isMicrosoftGuest } = await import('../../lib/microsoft-classification.js');
+const { isMicrosoftGuest } = await import('../../lib/microsoft-graph-user.js');
 const { isGoogleGuest } = await import('../../lib/google-classification.js');
 
 type Row = Record<string, any>;

@@ -38,7 +38,8 @@ export interface MicrosoftStatus {
 
 export const microsoftStatus = (): Promise<MicrosoftStatus> => api<MicrosoftStatus>(MICROSOFT_STATUS_PATH);
 
-export interface MicrosoftCredentials { tenantId: string; clientId: string; clientSecret: string }
+/** `microsoft_tenant_id` is Microsoft's Directory (tenant) ID. */
+export interface MicrosoftCredentials { microsoft_tenant_id: string; clientId: string; clientSecret: string }
 
 /** Test credentials without saving them; a refusal throws (400 `connection_failed`, the reason for people). */
 export const testMicrosoftConnection = <T = unknown>(creds: MicrosoftCredentials): Promise<{ message: string; details?: T }> =>
@@ -60,7 +61,7 @@ export interface MicrosoftUserRow {
   upn: string | null;
   display_name: string | null;
   email: string | null;
-  job_title?: string | null;
+  job_title_name?: string | null;
   [field: string]: unknown;
 }
 
@@ -79,7 +80,7 @@ export interface MicrosoftGroupRow {
 
 /** A group with the members Helios knows of. */
 export interface MicrosoftGroupDetail extends MicrosoftGroupRow {
-  members: Array<Pick<MicrosoftUserRow, 'id' | 'display_name' | 'email'> & { job_title?: string | null }>;
+  members: Array<Pick<MicrosoftUserRow, 'id' | 'display_name' | 'email'> & { job_title_name?: string | null }>;
 }
 
 /** Every Microsoft 365 user in the last sync, every page. */

@@ -432,7 +432,7 @@ export class SyncSchedulerService {
               config = config || $3::jsonb,
               updated_at = NOW()
           WHERE organization_id = $1 AND module_id = $2
-        `, [organizationId, moduleId, JSON.stringify({ user_count: users.length })]);
+        `, [organizationId, moduleId, JSON.stringify({ platform_account_count: users.length })]);
       }
 
       logger.info('Sync completed successfully', {
@@ -775,7 +775,7 @@ export class SyncSchedulerService {
         family_name,
         org_unit_path,
         department,
-        job_title,
+        job_title_name,
         is_admin,
         is_suspended,
         last_login_time,

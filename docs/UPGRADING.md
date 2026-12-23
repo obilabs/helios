@@ -143,6 +143,40 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The synced copies of Google and Microsoft users, the Microsoft connection
+  and the groups API use the shared names.** Values and permissions do not
+  change. Start from an empty database: a database from an earlier build keeps
+  the old column names.
+  - The groups API moved from `/api/v1/organization/access-groups` to
+    `/api/v1/organization/groups` (every route below it too; methods, bodies
+    and replies are the same). The old address answers 404 `not_found` with the
+    new one in the message. New audit entries of its requests are named
+    `organization.groups.*` (was `organization.access_groups.*`); entries
+    written before keep their names.
+  - `POST /api/v1/microsoft/connect` and `/microsoft/test`: the body field
+    `tenantId` is now `microsoft_tenant_id` (Microsoft's Directory (tenant) ID),
+    and so is `details.tenantId` in the reply. The old name (or `tenant_id`) is
+    refused with 400.
+  - `GET /api/v1/microsoft/users`, `/microsoft/users/{id}`, the members of
+    `/microsoft/groups/{id}`, `GET /api/v1/modules/google-workspace/users` and
+    `GET /api/v1/google-workspace/cached-users/{organizationId}`: `job_title`
+    is now `job_title_name`.
+  - Schema: `gw_synced_users.job_title` and `ms_synced_users.job_title` are now
+    `job_title_name`, `ms_credentials.tenant_id` is now `microsoft_tenant_id`,
+    and `ms_synced_users.manager_id`, which nothing filled or read, is gone.
+  - Developer Console: `--mobilePhone` on `m365 users update` is now
+    `--mobile-phone`; a command with the old flag is refused.
+  - The feature flag `security.audit_log` is `security.audit_logs`. A stored
+    override of the old key no longer applies (it is ignored, not an error).
+    An audit log export is recorded as `audit_logs.export` on the target type
+    `audit_logs` (was `audit_log.export`, `audit_log`), and a review of an entry
+    (`audit_review.update`) carries that target type too.
+  - In the Google permission status, the permission group `audit_log` is now
+    `audit_logs` (`features[].id` and `missingPermissions`).
+  - The Google Workspace module's stored `config`, as the module list shows it:
+    the scheduled sync now writes `platform_account_count` (was `user_count`).
+  - The assistant's Microsoft 365 user query reads the synced copy; before, it
+    named a table Helios does not have and always failed.
 - **The group an offboarding leaves on a released address is named by the
   template and set up as a quiet mail catcher.** The offboarding template has a
   new field, `emailReleaseGroupName` (column `email_release_group_name`), a
@@ -196,7 +230,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `GET /api/v1/organization/users/{id}/direct-reports`: `title` is now
     `job_title_name`. `GET /api/v1/organization/cost-centers/{id}/users`,
     `/organization/locations/{id}/users` and the people a group rule matches
-    (`POST /api/v1/organization/access-groups/{id}/evaluate`): `jobTitle` is
+    (`POST /api/v1/organization/groups/{id}/evaluate`): `jobTitle` is
     now `job_title_name`.
   - Lifecycle requests (`/api/v1/lifecycle/requests`): the body field and the
     replies' `job_title` are now `job_title_name` (also on the HR and manager
@@ -230,9 +264,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     own decision: the group rule field `job_title`, the automation rule fact
     `jobTitle`, the sync field-ownership key `jobTitle`, the signature value
     `{{job_title}}`, the workflow variable `{{user.jobTitle}}`, the profile
-    privacy field `job_title`, the onboarding template's `defaultJobTitle`, and the `job_title` column of the synced copies
-    of Google Workspace and Microsoft 365 users (and the lists that show those
-    copies as they are).
+    privacy field `job_title`, and the onboarding template's `defaultJobTitle`.
 - **The person someone reports to is `reports_to_id` everywhere**, with
   `reports_to_name` beside it where a reply shows the name. Values, permissions
   and behaviour do not change, except that a scheduled onboarding now uses the
@@ -1189,10 +1221,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `GET /api/v1/settings/email/config`. Scripts that read these routes need
   updating; paths, methods and request bodies are unchanged.
 - **Groups and API keys answer in the `@obilabs/core` shapes**, like the lists
-  above. `GET /api/v1/organization/access-groups/:id` is the group alone; its
+  above. `GET /api/v1/organization/groups/:id` is the group alone; its
   members are `GET .../:id/members` (a paged list), and each member's address
   and Google role are on `GET .../:id/members/details`. A group's type, link
-  and sync time are on `GET .../access-groups/details`, and its rule logic is
+  and sync time are on `GET .../groups/details`, and its rule logic is
   on the group. Deleting a group, a rule or a member answers 204; adding a
   member answers 201 (200 when the person was already a member). An API key is
   core's key item (`key_type`, `scopes`, `allowed_ips`, ...); creating or
@@ -1278,7 +1310,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `audit_review.update` row; nobody reviews an entry about themselves (403).
   A request that sends both a session cookie and an API key is refused with
   400. Rows that mention an erased person show their details redacted. The
-  export is recorded (`audit_log.export`) and capped at 50,000 rows
+  export is recorded (`audit_logs.export`) and capped at 50,000 rows
   (`X-Export-Truncated` says when). A database made by an earlier build of
   this change is refused at start-up; start from an empty one. The list
   and export serve core's audit item fields; the filters are `actorType`
@@ -1434,7 +1466,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   `<thing>.<verb>` with words joined by `_`: `auth.sign_in.success` (was
   `auth.login.success`), `auth.two_factor.*` (was `auth.mfa.*`), `api_key.*`,
   `person.*` and `account.*` (was `user.*`), `group_member.*`,
-  `organization.access_groups.*` (was `organization.access-groups.*`). Entries
+  `organization.groups.*` (was `organization.access-groups.*`). Entries
   written before keep their names; filter on both when searching across the
   change.
 - **The old `audit_logs` table is removed, with its rows** (migration 132).

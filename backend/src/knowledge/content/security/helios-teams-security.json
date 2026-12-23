@@ -229,7 +229,7 @@
     "title": "Automatic Security Alerts in Helios Teams",
     "alerts": [
       {
-        "type": "password_changed",
+        "type": "auth.password.change",
         "severity": "high",
         "message": "Admin password changed: {admin_email}. Account restricted for 24 hours.",
         "icon": "key",

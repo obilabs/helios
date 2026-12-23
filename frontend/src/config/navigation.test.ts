@@ -4,6 +4,7 @@ import {
   ADMIN_NAV,
   USER_NAV,
   PAGES,
+  SEARCH_PAGES,
   NOT_FOUND_PAGE,
   getPageFromPath,
   getPathForPage,
@@ -40,6 +41,14 @@ describe('every page and nav item is tied to a registered feature flag', () => {
   it('every employee nav item maps to a registered flag', () => {
     for (const item of navItems(USER_NAV)) {
       expect(REGISTERED.has(PAGES[item.page].flag)).toBe(true);
+    }
+  });
+
+  it('universal search offers the Audit log and every other entry under its page\'s registered flag', () => {
+    expect(SEARCH_PAGES.find((p) => p.id === 'audit-logs')).toMatchObject({ path: '/admin/audit-logs', flag: 'security.audit_logs' });
+    for (const { id, path, flag } of SEARCH_PAGES) {
+      expect(REGISTERED.has(flag), `search entry ${id} -> unregistered flag "${flag}"`).toBe(true);
+      expect(pages.some(([, def]) => def.adminPath === path && def.flag === flag), `search entry ${id} matches no page`).toBe(true);
     }
   });
 

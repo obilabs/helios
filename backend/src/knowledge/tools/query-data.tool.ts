@@ -379,33 +379,33 @@ export async function executeQueryMs365Users(
     // Build query
     let query = `
       SELECT
-        id, user_principal_name, display_name,
-        mail, department, job_title,
-        account_enabled
-      FROM microsoft_users
+        id, upn, display_name,
+        email, department, job_title_name,
+        is_account_enabled
+      FROM ms_synced_users
       WHERE organization_id = $1
     `;
     const queryParams: any[] = [organizationId];
     let paramIndex = 2;
 
     if (filter === 'active') {
-      query += ` AND account_enabled = true`;
+      query += ` AND is_account_enabled = true`;
     } else if (filter === 'disabled') {
-      query += ` AND account_enabled = false`;
+      query += ` AND is_account_enabled = false`;
     }
 
     if (search) {
       query += ` AND (
-        LOWER(user_principal_name) LIKE LOWER($${paramIndex}) OR
+        LOWER(upn) LIKE LOWER($${paramIndex}) OR
         LOWER(display_name) LIKE LOWER($${paramIndex}) OR
-        LOWER(mail) LIKE LOWER($${paramIndex})
+        LOWER(email) LIKE LOWER($${paramIndex})
       )`;
       queryParams.push(`%${search}%`);
       paramIndex++;
     }
 
     // Get count
-    const countQuery = query.replace(/SELECT.*FROM/, 'SELECT COUNT(*) as count FROM');
+    const countQuery = query.replace(/SELECT[\s\S]*?FROM/, 'SELECT COUNT(*) as count FROM');
     const countResult = await db.query(countQuery, queryParams);
     const totalCount = parseInt(countResult.rows[0]?.count || '0');
 
@@ -413,10 +413,10 @@ export async function executeQueryMs365Users(
       // Get stats
       const statsQuery = `
         SELECT
-          COUNT(*) FILTER (WHERE account_enabled = true) as active_count,
-          COUNT(*) FILTER (WHERE account_enabled = false) as disabled_count,
+          COUNT(*) FILTER (WHERE is_account_enabled = true) as active_count,
+          COUNT(*) FILTER (WHERE is_account_enabled = false) as disabled_count,
           COUNT(*) as total_count
-        FROM microsoft_users
+        FROM ms_synced_users
         WHERE organization_id = $1
       `;
       const statsResult = await db.query(statsQuery, [organizationId]);
@@ -446,11 +446,11 @@ export async function executeQueryMs365Users(
     output += `**Showing ${result.rows.length} of ${totalCount} users:**\n\n`;
 
     for (const user of result.rows) {
-      const status = user.account_enabled ? '' : '(Disabled)';
+      const status = user.is_account_enabled ? '' : '(Disabled)';
       const dept = user.department ? `| ${user.department}` : '';
 
-      output += `- **${user.display_name || user.user_principal_name}** ${status}\n`;
-      output += `  ${user.mail || user.user_principal_name} ${dept}\n`;
+      output += `- **${user.display_name || user.upn}** ${status}\n`;
+      output += `  ${user.email || user.upn} ${dept}\n`;
     }
 
     return output;
@@ -508,7 +508,7 @@ export async function executeGetSyncStatus(
       const msResult = await db.query(
         `SELECT
           is_configured, is_active, last_sync_at,
-          (SELECT COUNT(*) FROM microsoft_users WHERE organization_id = $1) as platform_account_count,
+          (SELECT COUNT(*) FROM ms_synced_users WHERE organization_id = $1) as platform_account_count,
           (SELECT COUNT(*) FROM microsoft_groups WHERE organization_id = $1) as group_count
         FROM microsoft_config
         WHERE organization_id = $1`,

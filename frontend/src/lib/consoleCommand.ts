@@ -112,11 +112,12 @@ export function isKnownCommandWord(word: string): boolean {
 const RETIRED_FLAGS: Record<string, string> = {
   jobTitle: '--job-title', // vocabulary-allow: the retired flag, quoted to refuse it
   title: '--job-title',
+  mobilePhone: '--mobile-phone', // vocabulary-allow: the retired flag, quoted to refuse it
 };
 
 /**
  * The first retired flag among the command's tokens, with the flag to use
- * instead (the old job title flags are now `--job-title`), or null.
+ * instead (`--job-title`, `--mobile-phone`), or null.
  */
 export function retiredFlag(tokens: string[]): { flag: string; use: string } | null {
   for (const token of tokens) {

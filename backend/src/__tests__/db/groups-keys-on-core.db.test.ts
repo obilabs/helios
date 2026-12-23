@@ -11,9 +11,9 @@
  * not list it).
  *
  * Served core endpoints (Helios path -> core endpoint):
- *   /organization/access-groups                 groups.list/.get/.create/.update/.delete
- *   /organization/access-groups/:id/members     groups.members.list/.add/.remove
- *   /organization/access-groups/:id/rules       groups.rules.list/.create/.update/.delete
+ *   /organization/groups                 groups.list/.get/.create/.update/.delete
+ *   /organization/groups/:id/members     groups.members.list/.add/.remove
+ *   /organization/groups/:id/rules       groups.rules.list/.create/.update/.delete
  *   /organization/api-keys                      api_keys.list/.get/.create/.update/.revoke
  */
 import { jest, describe, it, expect, beforeAll, afterAll } from '@jest/globals';
@@ -45,7 +45,7 @@ jest.unstable_mockModule('../../lib/auth.js', () => ({
 const { db } = await import('../../database/connection.js');
 
 type Row = Record<string, unknown>;
-const GROUPS = '/api/v1/organization/access-groups';
+const GROUPS = '/api/v1/organization/groups';
 const KEYS = '/api/v1/organization/api-keys';
 const MISSING = randomUUID();
 

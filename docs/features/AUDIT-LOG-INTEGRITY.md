@@ -130,7 +130,7 @@ they fail. Each of these is a `<action>.requested` row first, then the
 outcome under the same request id: access changes (groups, delegations),
 deleting and restoring a person, a data transfer, mail forwarding and
 delegates, creating and revoking an API key, a proxied call, a review, and
-an export of the log (`audit_log.export`, capped at 50,000 rows). An outcome
+an export of the log (`audit_logs.export`, capped at 50,000 rows). An outcome
 row that cannot be written is retried by a later close of the same request,
 and otherwise logged and counted like any other failed write.
 

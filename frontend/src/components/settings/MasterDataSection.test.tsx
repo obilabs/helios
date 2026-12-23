@@ -49,3 +49,22 @@ describe('Master data person counts', () => {
     expect(api.unhandled).toEqual([]);
   });
 });
+
+describe('Master data quality list', () => {
+  it('shows how many people hold an unmatched value and the suggested match, as the API names them', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}/departments`]: page([]),
+      [`GET ${BASE}/departments/details`]: ok([]),
+      [`GET ${BASE}/data-quality/orphans`]: page([
+        { field: 'department', value: 'Slaes', userCount: 4, suggestedMatch: 'Sales', users: [] },
+      ]),
+    });
+    const { user } = renderPage(<MasterDataSection organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await user.click(await screen.findByRole('button', { name: /Data Quality/ }));
+    const issue = (await screen.findByText('"Slaes"')).closest('.issue-card') as HTMLElement;
+    expect(within(issue).getByText('4 users affected')).toBeInTheDocument();
+    expect(within(issue).getByText('Sales')).toBeInTheDocument();
+    expect(api.unhandled).toEqual([]);
+  });
+});

@@ -69,8 +69,8 @@ interface CostCenter {
 interface DataQualityIssue {
   field: string;
   value: string;
-  user_count: number;
-  suggested_match?: string;
+  userCount: number;
+  suggestedMatch?: string;
 }
 
 type MasterDataTab = 'departments' | 'locations' | 'costcenters' | 'quality';
@@ -709,10 +709,10 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
                             <span className="issue-value">"{issue.value}"</span>
                           </div>
                           <div className="issue-details">
-                            <span className="user-count">{issue.user_count} users affected</span>
-                            {issue.suggested_match && (
+                            <span className="user-count">{issue.userCount} users affected</span>
+                            {issue.suggestedMatch && (
                               <span className="suggested-match">
-                                Did you mean: <strong>{issue.suggested_match}</strong>?
+                                Did you mean: <strong>{issue.suggestedMatch}</strong>?
                               </span>
                             )}
                           </div>
