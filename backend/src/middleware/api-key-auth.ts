@@ -171,7 +171,7 @@ export const authenticateApiKey = async (
         keyId: key.id,
         keyName: key.name
       });
-      refuseKey(req, res, 401, 'api_key_revoked', 'This API key has been revoked.', {
+      refuseKey(req, res, 401, 'api_key_revoked', 'This API key has been revoked.', { // vocabulary-allow: an error code
         success: false,
         error: 'API key revoked',
         message: 'This API key has been revoked',

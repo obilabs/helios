@@ -1,29 +1,15 @@
 import { db } from '../database/connection.js';
 import { deleteGroup, peopleByMicrosoftId, syncGroupMembers, upsertExternalGroup } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
-import { microsoftGraphService, MicrosoftUser, MicrosoftGroup, MicrosoftLicense } from './microsoft-graph.service.js';
+import { fromGraphLicense, fromGraphUser, type GraphLicense, type GraphUser } from '../lib/microsoft-graph-user.js';
+import { microsoftGraphService, MicrosoftGroup } from './microsoft-graph.service.js';
 import crypto from 'crypto';
 import { userSyncService } from './user-sync.service.js';
 import { replaceReportedLicenses, ReportedLicense } from '../lib/platform-licenses.js';
 
-/**
- * One Graph subscribedSku as Helios stores it. Graph's own field names stay
- * here, in the one mapper.
- */
-export function reportedMicrosoftLicense(sku: MicrosoftLicense): ReportedLicense {
-  const seatCount = Number(sku.prepaidUnits?.enabled ?? 0);
-  const seatsAssigned = Number(sku.consumedUnits ?? 0); // vocabulary-allow: Graph's field name
-  return {
-    external_id: sku.skuId,
-    name: microsoftGraphService.getSkuFriendlyName(sku.skuPartNumber) || sku.skuPartNumber || sku.skuId,
-    sku_code: sku.skuPartNumber || null,
-    seat_count: seatCount,
-    seats_assigned: seatsAssigned,
-    // Negative when more seats are assigned than the tenant has (Graph's warning state).
-    seats_available: seatCount - seatsAssigned,
-    service_plans: sku.servicePlans || [],
-    raw_data: sku,
-  };
+/** One Graph subscribedSku as Helios stores it, under Helios's name for the SKU. */
+export function reportedMicrosoftLicense(sku: GraphLicense): ReportedLicense {
+  return fromGraphLicense(sku, microsoftGraphService.getSkuFriendlyName(sku.skuPartNumber));
 }
 
 /**
@@ -156,8 +142,10 @@ class MicrosoftSyncService {
    */
   private async upsertUser(
     organizationId: string,
-    user: MicrosoftUser
+    user: GraphUser
   ): Promise<'created' | 'updated' | 'unchanged'> {
+    const fields = fromGraphUser(user);
+
     // Create hash of user data to detect changes
     const dataHash = crypto
       .createHash('md5')
@@ -183,7 +171,7 @@ class MicrosoftSyncService {
            given_name = $5,
            surname = $6,
            email = $7,
-           job_title = $8,
+           job_title_name = $8,
            department = $9,
            office_location = $10,
            company_name = $11,
@@ -199,19 +187,19 @@ class MicrosoftSyncService {
         [
           organizationId,
           user.id,
-          user.userPrincipalName,
-          user.displayName,
-          user.givenName,
-          user.surname,
-          user.mail,
-          user.jobTitle, // vocabulary-allow: Microsoft Graph user field
-          user.department,
-          user.officeLocation,
-          user.companyName,
-          user.mobilePhone, // vocabulary-allow: Microsoft Graph user field
-          JSON.stringify(user.businessPhones || []),
-          user.accountEnabled,
-          JSON.stringify(user.assignedLicenses || []),
+          fields.upn,
+          fields.display_name,
+          fields.given_name,
+          fields.surname,
+          fields.email,
+          fields.job_title_name,
+          fields.department,
+          fields.office_location,
+          fields.company_name,
+          fields.mobile_phone,
+          JSON.stringify(fields.business_phones),
+          fields.is_account_enabled,
+          JSON.stringify(fields.assigned_licenses),
           JSON.stringify(user),
           dataHash,
         ]
@@ -223,26 +211,26 @@ class MicrosoftSyncService {
     await db.query(
       `INSERT INTO ms_synced_users (
          organization_id, ms_id, upn, display_name, given_name, surname,
-         email, job_title, department, office_location, company_name,
+         email, job_title_name, department, office_location, company_name,
          mobile_phone, business_phones, is_account_enabled, assigned_licenses,
          raw_data, sync_hash, last_sync_at
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())`,
       [
         organizationId,
         user.id,
-        user.userPrincipalName,
-        user.displayName,
-        user.givenName,
-        user.surname,
-        user.mail,
-        user.jobTitle, // vocabulary-allow: Microsoft Graph user field
-        user.department,
-        user.officeLocation,
-        user.companyName,
-        user.mobilePhone, // vocabulary-allow: Microsoft Graph user field
-        JSON.stringify(user.businessPhones || []),
-        user.accountEnabled,
-        JSON.stringify(user.assignedLicenses || []),
+        fields.upn,
+        fields.display_name,
+        fields.given_name,
+        fields.surname,
+        fields.email,
+        fields.job_title_name,
+        fields.department,
+        fields.office_location,
+        fields.company_name,
+        fields.mobile_phone,
+        JSON.stringify(fields.business_phones),
+        fields.is_account_enabled,
+        JSON.stringify(fields.assigned_licenses),
         JSON.stringify(user),
         dataHash,
       ]

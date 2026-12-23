@@ -442,7 +442,7 @@ class GAMParityTester {
     try {
       // Call Helios create group API
       console.log('   📡 Calling Helios CREATE GROUP API...');
-      const heliosResponse = await this.callHeliosAPI('POST', '/api/v1/organization/access-groups', {
+      const heliosResponse = await this.callHeliosAPI('POST', '/api/v1/organization/groups', {
         name: 'Test Group',
         email: testEmail,
         description: 'Test group for GAM parity testing'

@@ -223,7 +223,7 @@ router.use(authenticateToken);
 
 /**
  * @openapi
- * /organization/access-groups:
+ * /organization/groups:
  *   get:
  *     summary: List groups
  *     description: |
@@ -269,7 +269,7 @@ router.get('/', requirePermission('groups:read'), async (req: Request, res: Resp
 
 /**
  * @openapi
- * /organization/access-groups/details:
+ * /organization/groups/details:
  *   get:
  *     summary: Helios's own fields of each group
  *     description: |
@@ -304,7 +304,7 @@ router.get('/details', requirePermission('groups:read'), async (req: Request, re
 
 /**
  * @openapi
- * /organization/access-groups/{id}:
+ * /organization/groups/{id}:
  *   get:
  *     summary: Get a group
  *     description: |
@@ -345,7 +345,7 @@ router.get('/:id', requirePermission('groups:read'), async (req: Request, res: R
 
 /**
  * @openapi
- * /organization/access-groups/{id}/members:
+ * /organization/groups/{id}/members:
  *   get:
  *     summary: List a group's members
  *     description: Core's group members, by name, paged with limit and cursor.
@@ -385,7 +385,7 @@ router.get('/:id/members', requirePermission('groups:read'), async (req: Request
 
 /**
  * @openapi
- * /organization/access-groups/{id}/members/details:
+ * /organization/groups/{id}/members/details:
  *   get:
  *     summary: Helios's own fields of each member
  *     description: |
@@ -424,7 +424,7 @@ router.get('/:id/members/details', requirePermission('groups:read'), async (req:
 
 /**
  * @openapi
- * /organization/access-groups/{id}:
+ * /organization/groups/{id}:
  *   put:
  *     summary: Update a group
  *     description: Change the name, description or address. A Google group is changed in Google first.
@@ -538,7 +538,7 @@ router.put('/:id', requirePermission('groups:write'), async (req: Request, res: 
 
 /**
  * @openapi
- * /organization/access-groups/{id}:
+ * /organization/groups/{id}:
  *   delete:
  *     summary: Delete a group
  *     description: |
@@ -614,7 +614,7 @@ router.delete('/:id', requirePermission('groups:delete'), async (req: Request, r
 
 /**
  * @openapi
- * /organization/access-groups:
+ * /organization/groups:
  *   post:
  *     summary: Create a group
  *     description: A group kept in Helios (not in Google Workspace or Microsoft 365).
@@ -705,7 +705,7 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
 });
 
 /**
- * POST /api/v1/organization/access-groups/:id/members  { userId, role? }
+ * POST /api/v1/organization/groups/:id/members  { userId, role? }
  * Add a person to a group. A Google group is changed in Google first and the
  * member is recorded as synced; Helios is not changed when Google refuses.
  */
@@ -799,7 +799,7 @@ router.post('/:id/members', requirePermission('groups:write'), guardKnownTarget(
 });
 
 /**
- * DELETE /api/v1/organization/access-groups/:id/members/:userId
+ * DELETE /api/v1/organization/groups/:id/members/:userId
  * Remove a person from a group: the membership row is deleted and the audit
  * row holds it. A Google group is changed in Google first.
  */
@@ -878,7 +878,7 @@ function refuseRulesOnExternalGroup(res: Response, group: { external_source?: st
 }
 
 /**
- * GET /api/v1/organization/access-groups/:id/rules
+ * GET /api/v1/organization/groups/:id/rules
  */
 router.get('/:id/rules', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -918,7 +918,7 @@ function refuseRuleGroup(res: Response, group: any): boolean {
 }
 
 /**
- * POST /api/v1/organization/access-groups/:id/rules
+ * POST /api/v1/organization/groups/:id/rules
  * Add a rule. Refused when, applied, the rules would add or remove someone
  * the caller may not act on (or remove anyone without groups:delete).
  */
@@ -988,7 +988,7 @@ router.post('/:id/rules', requirePermission('groups:write'), async (req: Request
 });
 
 /**
- * PUT /api/v1/organization/access-groups/:id/rules/:ruleId
+ * PUT /api/v1/organization/groups/:id/rules/:ruleId
  * Change a rule; checked like adding one.
  */
 router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
@@ -1051,7 +1051,7 @@ router.put('/:id/rules/:ruleId', requirePermission('groups:write'), async (req: 
 });
 
 /**
- * DELETE /api/v1/organization/access-groups/:id/rules/:ruleId
+ * DELETE /api/v1/organization/groups/:id/rules/:ruleId
  * Delete a rule; checked like adding one.
  */
 router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (req: Request, res: Response): Promise<void> => {
@@ -1105,7 +1105,7 @@ router.delete('/:id/rules/:ruleId', requirePermission('groups:delete'), async (r
 });
 
 /**
- * POST /api/v1/organization/access-groups/:id/evaluate
+ * POST /api/v1/organization/groups/:id/evaluate
  * Who the rules match now (a preview: nothing changes).
  */
 router.post('/:id/evaluate', requirePermission('groups:write'), async (req: Request, res: Response): Promise<void> => {
@@ -1132,7 +1132,7 @@ router.post('/:id/evaluate', requirePermission('groups:write'), async (req: Requ
 });
 
 /**
- * POST /api/v1/organization/access-groups/:id/apply-rules
+ * POST /api/v1/organization/groups/:id/apply-rules
  * Make a dynamic group's members the people its rules match. Refused when
  * that would add or remove someone the caller may not act on, or remove
  * anyone without groups:delete. Each member added or removed is audited by
@@ -1188,7 +1188,7 @@ router.post('/:id/apply-rules', requirePermission('groups:write'), async (req: R
 });
 
 /**
- * PUT /api/v1/organization/access-groups/:id/membership-type
+ * PUT /api/v1/organization/groups/:id/membership-type
  * { membershipType: 'assigned' | 'dynamic', ruleLogic?: 'and' | 'or', refreshIntervalMinutes? }
  * Checked like a rule change. The refresh interval is stored; Helios does
  * not yet re-apply rules on a schedule (apply them with apply-rules).
@@ -1263,7 +1263,7 @@ router.put('/:id/membership-type', requirePermission('groups:write'), async (req
 // =====================================================
 
 /**
- * POST /api/v1/organization/access-groups/:id/sync/google
+ * POST /api/v1/organization/groups/:id/sync/google
  * Read the group's members from Google Workspace now. Google's members become
  * the group's synced members; members added in Helios by hand or by a rule stay.
  */
@@ -1313,7 +1313,7 @@ router.post('/:id/sync/google', requirePermission('sync:write'), async (req: Req
 });
 
 /**
- * GET /api/v1/organization/access-groups/:id/sync/status
+ * GET /api/v1/organization/groups/:id/sync/status
  */
 router.get('/:id/sync/status', requirePermission('groups:read'), async (req: Request, res: Response): Promise<void> => {
   try {

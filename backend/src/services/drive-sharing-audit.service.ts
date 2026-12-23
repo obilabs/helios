@@ -544,7 +544,7 @@ export class DriveSharingAuditService {
     // permission now, not as the page sent it. It is written before the
     // permission is removed, and the removal is refused if it cannot be
     // written; the outcome follows under the same request id.
-    // The Audit Log page shows target_identifier as the description, so it
+    // The Audit Log page shows target_name as the description, so it
     // carries the file and who loses access; the full detail is in changes_before.
     const share = await this.describeShare(drive, fileId, permissionId);
     const file = share.fileName ? `${share.fileName} (${fileId})` : fileId;

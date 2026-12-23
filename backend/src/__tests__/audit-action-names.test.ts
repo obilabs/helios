@@ -79,7 +79,7 @@ describe('audit action names for writes', () => {
     expect(routes).toContainEqual({ method: 'POST', path: '/api/v1/organization/delegations' });
     expect(routes).toContainEqual({
       method: 'DELETE',
-      path: '/api/v1/organization/access-groups/3f2a1c9e-8b7d-4e6f-9a1b-2c3d4e5f6a7b/members/3f2a1c9e-8b7d-4e6f-9a1b-2c3d4e5f6a7b',
+      path: '/api/v1/organization/groups/3f2a1c9e-8b7d-4e6f-9a1b-2c3d4e5f6a7b/members/3f2a1c9e-8b7d-4e6f-9a1b-2c3d4e5f6a7b',
     });
   });
 
@@ -100,11 +100,11 @@ describe('audit action names for writes', () => {
 
   const id = '3f2a1c9e-8b7d-4e6f-9a1b-2c3d4e5f6a7b';
   it.each([
-    ['POST', '/api/v1/organization/access-groups', 'organization.access_groups.create'],
-    ['PUT', `/api/v1/organization/access-groups/${id}`, 'organization.access_groups.update'],
-    ['DELETE', `/api/v1/organization/access-groups/${id}`, 'organization.access_groups.delete'],
-    ['POST', `/api/v1/organization/access-groups/${id}/members`, 'organization.access_groups.members.create'],
-    ['DELETE', `/api/v1/organization/access-groups/${id}/members/${id}`, 'organization.access_groups.members.delete'],
+    ['POST', '/api/v1/organization/groups', 'organization.groups.create'],
+    ['PUT', `/api/v1/organization/groups/${id}`, 'organization.groups.update'],
+    ['DELETE', `/api/v1/organization/groups/${id}`, 'organization.groups.delete'],
+    ['POST', `/api/v1/organization/groups/${id}/members`, 'organization.groups.members.create'],
+    ['DELETE', `/api/v1/organization/groups/${id}/members/${id}`, 'organization.groups.members.delete'],
     ['POST', '/api/v1/organization/delegations', 'organization.delegations.create'],
     ['DELETE', '/api/v1/organization/delegations', 'organization.delegations.delete'],
     ['POST', '/api/v1/organization/security/oauth-apps/sync', 'organization.security.oauth_apps.sync.create'], // vocabulary-allow: built from the API path, which is unchanged
@@ -123,7 +123,7 @@ describe('audit action names for writes', () => {
   });
 
   it('still names a read a read', () => {
-    expect(getActionName('GET', '/api/v1/organization/access-groups')).toBe('organization.access_groups.read');
+    expect(getActionName('GET', '/api/v1/organization/groups')).toBe('organization.groups.read');
     expect(getActionName('GET', '/api/v1/settings/email')).toBe('settings.read');
   });
 

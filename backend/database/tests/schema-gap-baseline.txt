@@ -9,7 +9,6 @@ table gw_synced_groups <- knowledge/tools/query-data.tool.ts
 table microsoft365_credentials <- services/sync-scheduler.service.ts
 table microsoft_config <- knowledge/tools/query-data.tool.ts
 table microsoft_groups <- knowledge/tools/query-data.tool.ts
-table microsoft_users <- knowledge/tools/query-data.tool.ts
 table organization_tracking_summary <- services/user-tracking.service.ts
 table sync_logs <- services/telemetry.service.ts
 table user_tracking_summary <- services/user-tracking.service.ts

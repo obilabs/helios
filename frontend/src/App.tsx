@@ -263,7 +263,7 @@ function AppContent() {
     { id: 'users-page', label: 'Users', path: '/admin/users', flag: 'core.users' },
     { id: 'groups-page', label: 'Groups', path: '/admin/groups', flag: 'directory.groups' },
     { id: 'org-chart', label: 'Org Chart', path: '/admin/org-chart', flag: 'directory.org_chart' },
-    { id: 'audit-logs', label: 'Audit log', path: '/admin/audit-logs', flag: 'security.audit_log' },
+    { id: 'audit-logs', label: 'Audit log', path: '/admin/audit-logs', flag: 'security.audit_logs' },
     { id: 'signatures', label: 'Email Signatures', path: '/admin/signatures', flag: 'signatures' },
   ].filter(p => isEnabled(p.flag));
 

@@ -55,7 +55,7 @@ jest.unstable_mockModule('../config/swagger.js', () => ({
       '/organization/departments': {
         get: { operationId: 'listDepartments', summary: 'List departments', tags: ['Departments'], responses: {} },
       },
-      '/api/v1/organization/access-groups': {
+      '/api/v1/organization/groups': {
         get: { operationId: 'listGroups', summary: 'List groups', tags: ['Groups'], responses: {} },
       },
     },
@@ -76,7 +76,7 @@ function buildApp(): Express {
     res.json({ success: true, data: { from: label, caller: req.user?.userId ?? null, role: req.user?.role ?? null } });
   app.get('/api/v1/organization/current', optionalAuth, whoAmI('organization'));
   app.get('/api/v1/organization/users', requireAdmin, whoAmI('users'));
-  app.get('/api/v1/organization/access-groups', requireAdmin, whoAmI('groups'));
+  app.get('/api/v1/organization/groups', requireAdmin, whoAmI('groups'));
   app.get('/api/v1/organization/departments', authenticateToken, whoAmI('departments'));
   app.use('/api/v1/mcp', mcpRouter);
   return app;
@@ -85,7 +85,7 @@ function buildApp(): Express {
 const RESOURCES: Array<[string, string]> = [
   ['helios://organization', '/api/v1/organization/current'],
   ['helios://users', '/api/v1/organization/users?limit=500'],
-  ['helios://groups', '/api/v1/organization/access-groups'],
+  ['helios://groups', '/api/v1/organization/groups'],
   ['helios://departments', '/api/v1/organization/departments'],
 ];
 

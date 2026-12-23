@@ -4,6 +4,7 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { telemetryService } from './telemetry.service.js';
 import { forgetRequestAccess } from '../lib/session-gate.js';
+import { fromGoogleUser, type GoogleUserLists } from '../lib/google-user.js';
 
 interface GoogleUser {
   id: string;
@@ -21,10 +22,7 @@ interface GoogleUser {
   lastLoginTime?: string;
   thumbnailPhotoUrl?: string;
   customSchemas?: any;
-  organizations?: Array<{
-    title?: string;
-    department?: string;
-  }>;
+  organizations?: GoogleUserLists['organizations'];
   // 2FA fields
   isEnrolledIn2Sv?: boolean;
   isEnforcedIn2Sv?: boolean;
@@ -186,6 +184,7 @@ export class GoogleWorkspaceSyncService {
 
         for (const user of users as GoogleUser[]) {
           processedIds.add(user.id);
+          const profile = fromGoogleUser(user);
 
           // Check if user exists
           if (existingUsers.has(user.id)) {
@@ -200,7 +199,7 @@ export class GoogleWorkspaceSyncService {
                 is_suspended = $8,
                 org_unit_path = $9,
                 department = $10,
-                job_title = $11,
+                job_title_name = $11,
                 last_login_time = $12,
                 creation_time = $13,
                 raw_data = $14,
@@ -219,8 +218,8 @@ export class GoogleWorkspaceSyncService {
               user.isAdmin || false,
               user.suspended || false,
               user.orgUnitPath || null,
-              user.organizations?.[0]?.department || null,
-              user.organizations?.[0]?.title || null,
+              profile.department || null,
+              profile.job_title_name || null,
               user.lastLoginTime ? new Date(user.lastLoginTime) : null,
               user.creationTime ? new Date(user.creationTime) : null,
               JSON.stringify(user),
@@ -234,7 +233,7 @@ export class GoogleWorkspaceSyncService {
               INSERT INTO gw_synced_users (
                 organization_id, google_id, email, given_name, family_name,
                 full_name, is_admin, is_suspended, org_unit_path, department,
-                job_title, last_login_time, creation_time, raw_data,
+                job_title_name, last_login_time, creation_time, raw_data,
                 is_enrolled_2sv, is_enforced_2sv,
                 last_sync_at, created_at, updated_at
               ) VALUES (
@@ -251,8 +250,8 @@ export class GoogleWorkspaceSyncService {
               user.isAdmin || false,
               user.suspended || false,
               user.orgUnitPath || null,
-              user.organizations?.[0]?.department || null,
-              user.organizations?.[0]?.title || null,
+              profile.department || null,
+              profile.job_title_name || null,
               user.lastLoginTime ? new Date(user.lastLoginTime) : null,
               user.creationTime ? new Date(user.creationTime) : null,
               JSON.stringify(user),

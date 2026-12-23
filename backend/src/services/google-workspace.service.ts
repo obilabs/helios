@@ -23,6 +23,7 @@ import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.j
 import { isNoCalendarError } from '../lib/google-calendar-errors.js';
 import { googleConnectionErrorMessage } from '../utils/google-connection-error.js';
 import { readAllPages } from '../lib/list-paging.js';
+import { fromGoogleUser, toGoogleManager, toGoogleOrganizations, type GoogleUserLists } from '../lib/google-user.js';
 
 /** What Google says about a person's live account (GoogleWorkspaceService.findLiveAccount). */
 export type LiveAccountAnswer =
@@ -82,6 +83,12 @@ export interface WorkspaceUser {
   managerEmail?: string;
   /** Google reports the account as a Workspace guest (lib/google-classification.ts). */
   isGuestUser?: boolean;
+}
+
+/** Google's profile fields under the names WorkspaceUser gives them. */
+function googleProfile(user: GoogleUserLists): Required<Pick<WorkspaceUser, 'department' | 'job_title_name' | 'managerEmail'>> {
+  const { department, job_title_name, manager_email } = fromGoogleUser(user);
+  return { department, job_title_name, managerEmail: manager_email };
 }
 
 export interface ConnectionTestResult {
@@ -695,9 +702,7 @@ export class GoogleWorkspaceService {
         relations: user.relations || [],
         locations: user.locations || [],
         customSchemas: user.customSchemas || {},
-        department: user.organizations?.[0]?.department || '',
-        job_title_name: user.organizations?.[0]?.title || '',
-        managerEmail: user.relations?.find((r: any) => r.type === 'manager')?.value || '',
+        ...googleProfile(user),
         // Carried through so the sync can record a Workspace guest; absent is not a guest.
         isGuestUser: user.isGuestUser === true,
       }));
@@ -2179,13 +2184,10 @@ export class GoogleWorkspaceService {
       }
 
       if (updates.job_title_name !== undefined || updates.department !== undefined) {
-        const orgs: any[] = Array.isArray(current.organizations) ? current.organizations.map((o: any) => ({ ...o })) : [];
-        let primary = orgs.find((o) => o.primary) ?? orgs[0];
-        if (!primary) { primary = { primary: true }; orgs.push(primary); }
-        if (updates.job_title_name !== undefined) primary.title = updates.job_title_name;
-        if (updates.department !== undefined) primary.department = updates.department;
-        primary.primary = true;
-        requestBody.organizations = orgs;
+        requestBody.organizations = toGoogleOrganizations(
+          { job_title_name: updates.job_title_name, department: updates.department },
+          current.organizations,
+        );
       }
 
       // Location: Google keeps a structured locations[] list; we carry the
@@ -2203,10 +2205,7 @@ export class GoogleWorkspaceService {
 
       // Update manager relationship
       if (updates.managerEmail !== undefined) {
-        requestBody.relations = updates.managerEmail ? [{
-          value: updates.managerEmail,
-          type: 'manager'
-        }] : [];
+        requestBody.relations = toGoogleManager(updates.managerEmail);
       }
 
       // Update organizational unit
@@ -2486,19 +2485,15 @@ export class GoogleWorkspaceService {
 
       // Set organization info
       if (userData.job_title_name || userData.department) {
-        requestBody.organizations = [{
-          title: userData.job_title_name || '',
+        requestBody.organizations = toGoogleOrganizations({
+          job_title_name: userData.job_title_name || '',
           department: userData.department || '',
-          primary: true
-        }];
+        });
       }
 
       // Set manager relationship
       if (userData.managerEmail) {
-        requestBody.relations = [{
-          value: userData.managerEmail,
-          type: 'manager'
-        }];
+        requestBody.relations = toGoogleManager(userData.managerEmail);
       }
 
       // Location, alternate emails, custom ids (2026-09-08: the form collected
@@ -3332,9 +3327,7 @@ export class GoogleWorkspaceService {
           organizations: user.organizations || [],
           phones: user.phones || [],
           relations: user.relations || [],
-          department: user.organizations?.[0]?.department || '',
-          job_title_name: user.organizations?.[0]?.title || '',
-          managerEmail: user.relations?.find((r: any) => r.type === 'manager')?.value || ''
+          ...googleProfile(user)
         }
       };
     } catch (error: any) {

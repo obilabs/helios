@@ -155,7 +155,7 @@ export async function withGoogleCache(organizationId: string, rows: PersonDetail
   const googleIds = rows.map((r) => r.google_workspace_id).filter((x): x is string => !!x);
   const addresses = [...emails.values()].map((e) => e.toLowerCase());
   const cache = await db.query(
-    `SELECT google_id, LOWER(email) AS email, department, org_unit_path, job_title, last_login_time, is_suspended
+    `SELECT google_id, LOWER(email) AS email, department, org_unit_path, job_title_name, last_login_time, is_suspended
        FROM gw_synced_users
       WHERE organization_id = $1 AND (google_id = ANY($2::text[]) OR LOWER(email) = ANY($3::text[]))`,
     [organizationId, googleIds, addresses],
@@ -179,7 +179,7 @@ export async function withGoogleCache(organizationId: string, rows: PersonDetail
         google_id: String(c.google_id),
         department: c.department || departmentFromOrgUnit(c.org_unit_path),
         org_unit_path: text(c.org_unit_path),
-        job_title_name: text(c.job_title),
+        job_title_name: text(c.job_title_name),
         last_sign_in_at: isoOrNull(c.last_login_time),
         is_suspended: c.is_suspended === true,
       },
@@ -221,7 +221,7 @@ export function unlinkedGoogleAccount(row: any): UnlinkedGoogleAccount {
     is_suspended: row.is_suspended === true,
     org_unit_path: text(row.org_unit_path),
     department: row.department || departmentFromOrgUnit(row.org_unit_path),
-    job_title_name: text(row.job_title),
+    job_title_name: text(row.job_title_name),
     last_sign_in_at: isoOrNull(row.last_login_time),
     created_at: isoOrNull(row.creation_time),
   };

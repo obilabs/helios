@@ -172,7 +172,7 @@ const { userOffboardingService } = await import('../services/user-offboarding.se
 function api() {
   const app: Express = express();
   app.use(express.json());
-  app.use('/api/v1/organization/access-groups', accessGroupsRouter);
+  app.use('/api/v1/organization/groups', accessGroupsRouter);
   app.use('/api/v1/organization', organizationRouter);
   app.use('/api/v1/google-workspace', googleWorkspaceRouter);
   app.use('/api/v1/external-sharing', externalSharingRouter);
@@ -315,12 +315,12 @@ const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
       .send({ organizationId: ORG_ID, email: 'finance@corp.test', name: 'Finance' })
       .expect(200),
   'group.updated': () =>
-    api().put(`/api/v1/organization/access-groups/${GROUP_ID}`).send({ name: 'Finance and Payroll' }).expect(200),
-  'group.deleted': () => api().delete(`/api/v1/organization/access-groups/${GROUP_ID}`).expect(204),
+    api().put(`/api/v1/organization/groups/${GROUP_ID}`).send({ name: 'Finance and Payroll' }).expect(200),
+  'group.deleted': () => api().delete(`/api/v1/organization/groups/${GROUP_ID}`).expect(204),
   'group.member_added': () =>
-    api().post(`/api/v1/organization/access-groups/${GROUP_ID}/members`).send({ userId: PERSON_ID }).expect(201),
+    api().post(`/api/v1/organization/groups/${GROUP_ID}/members`).send({ userId: PERSON_ID }).expect(201),
   'group.member_removed': () =>
-    api().delete(`/api/v1/organization/access-groups/${GROUP_ID}/members/${PERSON_ID}`).expect(204),
+    api().delete(`/api/v1/organization/groups/${GROUP_ID}/members/${PERSON_ID}`).expect(204),
   'share.revoked': () => {
     googleConnected = true;
     return api().post('/api/v1/external-sharing/revoke').send({ fileId: 'file-9', permissionId: 'p-out' }).expect(200);

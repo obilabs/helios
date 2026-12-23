@@ -6,7 +6,7 @@
  * person-type-guest-account.db.test.ts files the person from it.
  */
 import { describe, it, expect } from '@jest/globals';
-import { isMicrosoftGuest } from '../lib/microsoft-classification.js';
+import { isMicrosoftGuest } from '../lib/microsoft-graph-user.js';
 
 describe('Microsoft guest accounts', () => {
   it('a Guest is a guest', () => {

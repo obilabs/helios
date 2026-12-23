@@ -19,6 +19,7 @@ import { addGroupMember, deleteGroup, isSystemProviderGroup, proxiedGroupKey, pe
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from './auth.js';
 import { encryptionService } from '../services/encryption.service.js';
+import { fromGraphUser } from '../lib/microsoft-graph-user.js';
 // Record/replay seam for the two outbound Microsoft calls below (token exchange
 // + Graph API call). In production (and any test that does not opt in) this is a
 // straight passthrough to axios — no behavior change. Tests activate replay via
@@ -49,7 +50,7 @@ interface ProxyRequest {
 
 
 interface MicrosoftCredentials {
-  tenantId: string;
+  microsoftTenantId: string;
   clientId: string;
   clientSecret: string;
 }
@@ -360,7 +361,7 @@ async function getMicrosoftCredentials(organizationId?: string): Promise<Microso
 
   try {
     const result = await db.query(
-      `SELECT tenant_id, client_id, client_secret_encrypted
+      `SELECT microsoft_tenant_id, client_id, client_secret_encrypted
        FROM ms_credentials
        WHERE organization_id = $1 AND is_active = true`,
       [organizationId]
@@ -374,7 +375,7 @@ async function getMicrosoftCredentials(organizationId?: string): Promise<Microso
     const clientSecret = await encryptionService.decrypt(row.client_secret_encrypted);
 
     return {
-      tenantId: row.tenant_id,
+      microsoftTenantId: row.microsoft_tenant_id,
       clientId: row.client_id,
       clientSecret
     };
@@ -388,7 +389,7 @@ async function getMicrosoftCredentials(organizationId?: string): Promise<Microso
  * Get or refresh access token for Microsoft Graph
  */
 async function getAccessToken(credentials: MicrosoftCredentials): Promise<string> {
-  const cacheKey = `${credentials.tenantId}:${credentials.clientId}`;
+  const cacheKey = `${credentials.microsoftTenantId}:${credentials.clientId}`;
   const cached = tokenCache.get(cacheKey);
 
   // Return cached token if still valid (with 5 minute buffer)
@@ -397,7 +398,7 @@ async function getAccessToken(credentials: MicrosoftCredentials): Promise<string
   }
 
   // Request new token using client credentials flow
-  const tokenUrl = `https://login.microsoftonline.com/${credentials.tenantId}/oauth2/v2.0/token`;
+  const tokenUrl = `https://login.microsoftonline.com/${credentials.microsoftTenantId}/oauth2/v2.0/token`;
 
   const params = new URLSearchParams();
   params.append('client_id', credentials.clientId);
@@ -562,6 +563,7 @@ async function syncUserResource(params: {
 
   // CREATE USER (POST)
   if (method === 'POST' && responseData?.id) {
+    const fields = fromGraphUser(responseData);
     await db.query(`
       INSERT INTO ms_synced_users (
         organization_id,
@@ -571,7 +573,7 @@ async function syncUserResource(params: {
         given_name,
         surname,
         email,
-        job_title,
+        job_title_name,
         department,
         office_location,
         company_name,
@@ -587,29 +589,29 @@ async function syncUserResource(params: {
         given_name = EXCLUDED.given_name,
         surname = EXCLUDED.surname,
         email = EXCLUDED.email,
-        job_title = EXCLUDED.job_title,
+        job_title_name = EXCLUDED.job_title_name,
         department = EXCLUDED.department,
         is_account_enabled = EXCLUDED.is_account_enabled,
         last_sync_at = NOW()
     `, [
       params.organizationId,
       responseData.id,
-      responseData.userPrincipalName,
-      responseData.displayName,
-      responseData.givenName,
-      responseData.surname,
-      responseData.mail,
-      responseData.jobTitle, // vocabulary-allow: Microsoft Graph user field
-      responseData.department,
-      responseData.officeLocation,
-      responseData.companyName,
-      responseData.mobilePhone, // vocabulary-allow: Microsoft Graph user field
-      JSON.stringify(responseData.businessPhones || []),
-      responseData.accountEnabled !== false
+      fields.upn,
+      fields.display_name,
+      fields.given_name,
+      fields.surname,
+      fields.email,
+      fields.job_title_name,
+      fields.department,
+      fields.office_location,
+      fields.company_name,
+      fields.mobile_phone,
+      JSON.stringify(fields.business_phones),
+      fields.is_account_enabled !== false
     ]);
 
     logger.info('Synced Microsoft user creation', {
-      upn: responseData.userPrincipalName,
+      upn: fields.upn,
       msId: responseData.id
     });
   }
@@ -629,25 +631,26 @@ async function syncUserResource(params: {
 
   // UPDATE USER (PATCH)
   else if (method === 'PATCH' && responseData?.id) {
+    const fields = fromGraphUser(responseData);
     await db.query(`
       UPDATE ms_synced_users
       SET
         display_name = COALESCE($1, display_name),
         given_name = COALESCE($2, given_name),
         surname = COALESCE($3, surname),
-        job_title = COALESCE($4, job_title),
+        job_title_name = COALESCE($4, job_title_name),
         department = COALESCE($5, department),
         is_account_enabled = COALESCE($6, is_account_enabled),
         last_sync_at = NOW()
       WHERE organization_id = $7
         AND ms_id = $8
     `, [
-      responseData.displayName,
-      responseData.givenName,
-      responseData.surname,
-      responseData.jobTitle, // vocabulary-allow: Microsoft Graph user field
-      responseData.department,
-      responseData.accountEnabled,
+      fields.display_name,
+      fields.given_name,
+      fields.surname,
+      fields.job_title_name,
+      fields.department,
+      fields.is_account_enabled,
       params.organizationId,
       responseData.id
     ]);
@@ -658,6 +661,7 @@ async function syncUserResource(params: {
   // LIST USERS (GET)
   else if (method === 'GET' && responseData?.value && Array.isArray(responseData.value)) {
     for (const user of responseData.value) {
+      const fields = fromGraphUser(user);
       await db.query(`
         INSERT INTO ms_synced_users (
           organization_id,
@@ -667,7 +671,7 @@ async function syncUserResource(params: {
           given_name,
           surname,
           email,
-          job_title,
+          job_title_name,
           department,
           office_location,
           company_name,
@@ -683,25 +687,25 @@ async function syncUserResource(params: {
           given_name = EXCLUDED.given_name,
           surname = EXCLUDED.surname,
           email = EXCLUDED.email,
-          job_title = EXCLUDED.job_title,
+          job_title_name = EXCLUDED.job_title_name,
           department = EXCLUDED.department,
           is_account_enabled = EXCLUDED.is_account_enabled,
           last_sync_at = NOW()
       `, [
         params.organizationId,
         user.id,
-        user.userPrincipalName,
-        user.displayName,
-        user.givenName,
-        user.surname,
-        user.mail,
-        user.jobTitle, // vocabulary-allow: Microsoft Graph user field
-        user.department,
-        user.officeLocation,
-        user.companyName,
-        user.mobilePhone, // vocabulary-allow: Microsoft Graph user field
-        JSON.stringify(user.businessPhones || []),
-        user.accountEnabled !== false
+        fields.upn,
+        fields.display_name,
+        fields.given_name,
+        fields.surname,
+        fields.email,
+        fields.job_title_name,
+        fields.department,
+        fields.office_location,
+        fields.company_name,
+        fields.mobile_phone,
+        JSON.stringify(fields.business_phones),
+        fields.is_account_enabled !== false
       ]);
     }
 

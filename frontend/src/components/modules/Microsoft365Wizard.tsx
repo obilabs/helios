@@ -14,7 +14,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
   onSuccess
 }) => {
   const [currentStep, setCurrentStep] = useState(1);
-  const [tenantId, setTenantId] = useState('');
+  const [microsoftTenantId, setMicrosoftTenantId] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [showSecret, setShowSecret] = useState(false);
@@ -54,7 +54,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
     setTestDetails(null);
 
     try {
-      const result = await testMicrosoftConnection<{ displayName?: string }>({ tenantId, clientId, clientSecret });
+      const result = await testMicrosoftConnection<{ displayName?: string }>({ microsoft_tenant_id: microsoftTenantId, clientId, clientSecret });
       setTestStatus('success');
       setTestDetails(result.details ?? null);
     } catch (err) {
@@ -76,7 +76,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
     setShowOverwriteDialog(false);
 
     try {
-      await connectMicrosoft({ tenantId, clientId, clientSecret });
+      await connectMicrosoft({ microsoft_tenant_id: microsoftTenantId, clientId, clientSecret });
       onSuccess();
     } catch (err) {
       setError(messageOf(err, 'Failed to save configuration. Please try again.'));
@@ -95,7 +95,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
       case 1:
         return true; // Instructions step
       case 2:
-        return isValidGuid(tenantId) && isValidGuid(clientId) && clientSecret.length > 0;
+        return isValidGuid(microsoftTenantId) && isValidGuid(clientId) && clientSecret.length > 0;
       case 3:
         return testStatus === 'success';
       case 4:
@@ -198,13 +198,13 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                   <input
                     type="text"
                     placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                    value={tenantId}
-                    onChange={(e) => setTenantId(e.target.value.trim())}
+                    value={microsoftTenantId}
+                    onChange={(e) => setMicrosoftTenantId(e.target.value.trim())}
                   />
                   <small>
                     Found in: Azure Portal &rarr; Azure Active Directory &rarr; Overview &rarr; <strong>Tenant ID</strong>
                   </small>
-                  {tenantId && !isValidGuid(tenantId) && (
+                  {microsoftTenantId && !isValidGuid(microsoftTenantId) && (
                     <small style={{ color: '#dc2626' }}>Invalid format. Should be a GUID like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</small>
                   )}
                 </div>
@@ -292,7 +292,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                     <h4><CheckCircle size={16} style={{ color: '#10b981', verticalAlign: 'middle', marginRight: 6 }} /> Connection Verified!</h4>
                     <p>Successfully connected to Microsoft 365</p>
                     {testDetails.displayName && <p>Organization: {testDetails.displayName}</p>}
-                    <p>Tenant ID: {tenantId}</p>
+                    <p>Tenant ID: {microsoftTenantId}</p>
                   </div>
                 )}
 
@@ -315,7 +315,7 @@ const Microsoft365Wizard: React.FC<Microsoft365WizardProps> = ({
                 <h4>Configuration Summary:</h4>
                 <dl>
                   <dt>Tenant ID:</dt>
-                  <dd>{tenantId}</dd>
+                  <dd>{microsoftTenantId}</dd>
                   <dt>Client ID:</dt>
                   <dd>{clientId}</dd>
                   <dt>Client Secret:</dt>

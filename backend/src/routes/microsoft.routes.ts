@@ -12,7 +12,7 @@ import { AuditActions } from '../services/security-audit.service.js';
 import { addGroupMember, deleteGroup, peopleByMicrosoftId, removeGroupMember, requestActor, requestContext } from '../lib/group-members.js';
 import { disconnectPlatform, MICROSOFT_DISCONNECTED } from '../lib/directory-link.js';
 import { logger } from '../utils/logger.js';
-import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { badRequest, fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { PLATFORM_LICENSE_COLUMNS } from '../lib/platform-licenses.js';
 
 /**
@@ -113,6 +113,16 @@ router.get('/status', requirePermission('settings:read'), async (req: Request, r
   }
 });
 
+/** The names the Microsoft tenant ID had in these bodies; answered with the new one, not "missing". */
+const RETIRED_TENANT_NAMES = ['tenantId', 'tenant_id']; // vocabulary-allow: the retired names, quoted to refuse them
+
+/** Answers 400 when a credentials body still uses a retired name; true when it did. */
+function refusedTenantName(req: Request, res: Response): boolean {
+  const retired = RETIRED_TENANT_NAMES.find((name) => req.body?.[name] !== undefined);
+  if (retired) badRequest(res, `${retired} is no longer accepted; use microsoft_tenant_id.`);
+  return retired !== undefined;
+}
+
 /**
  * @openapi
  * /microsoft/connect:
@@ -129,13 +139,13 @@ router.get('/status', requirePermission('settings:read'), async (req: Request, r
  *           schema:
  *             type: object
  *             required:
- *               - tenantId
+ *               - microsoft_tenant_id
  *               - clientId
  *               - clientSecret
  *             properties:
- *               tenantId:
+ *               microsoft_tenant_id:
  *                 type: string
- *                 description: Azure AD Tenant ID
+ *                 description: Microsoft's Directory (tenant) ID
  *               clientId:
  *                 type: string
  *                 description: Application (Client) ID
@@ -154,22 +164,24 @@ router.post('/connect', requirePermission('admin:full'), async (req: Request, re
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const { tenantId, clientId, clientSecret } = req.body;
+    const { microsoft_tenant_id: microsoftTenantId, clientId, clientSecret } = req.body;
 
     if (!organizationId) {
       noOrganization(res);
       return;
     }
 
+    if (refusedTenantName(req, res)) return;
+
     // Validate required fields
-    if (!tenantId || !clientId || !clientSecret) {
+    if (!microsoftTenantId || !clientId || !clientSecret) {
       invalid(res, 'credentials', 'Tenant ID, Client ID, and Client Secret are required');
       return;
     }
 
     // Test the connection first
     const testResult = await microsoftGraphService.testConnection({
-      tenantId,
+      microsoftTenantId,
       clientId,
       clientSecret,
     });
@@ -182,7 +194,7 @@ router.post('/connect', requirePermission('admin:full'), async (req: Request, re
     // Store the credentials
     const storeResult = await microsoftGraphService.storeCredentials(
       organizationId,
-      { tenantId, clientId, clientSecret },
+      { microsoftTenantId, clientId, clientSecret },
       userId
     );
 
@@ -219,11 +231,11 @@ router.post('/connect', requirePermission('admin:full'), async (req: Request, re
  *           schema:
  *             type: object
  *             required:
- *               - tenantId
+ *               - microsoft_tenant_id
  *               - clientId
  *               - clientSecret
  *             properties:
- *               tenantId:
+ *               microsoft_tenant_id:
  *                 type: string
  *               clientId:
  *                 type: string
@@ -237,15 +249,16 @@ router.post('/connect', requirePermission('admin:full'), async (req: Request, re
  */
 router.post('/test', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
   try {
-    const { tenantId, clientId, clientSecret } = req.body;
+    const { microsoft_tenant_id: microsoftTenantId, clientId, clientSecret } = req.body;
 
-    if (!tenantId || !clientId || !clientSecret) {
+    if (refusedTenantName(req, res)) return;
+    if (!microsoftTenantId || !clientId || !clientSecret) {
       invalid(res, 'credentials', 'Tenant ID, Client ID, and Client Secret are required');
       return;
     }
 
     const result = await microsoftGraphService.testConnection({
-      tenantId,
+      microsoftTenantId,
       clientId,
       clientSecret,
     });
@@ -369,7 +382,7 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
 
     const result = await db.query(
       `SELECT id, ms_id, upn, display_name, given_name, surname, email,
-              job_title, department, office_location, company_name,
+              job_title_name, department, office_location, company_name,
               mobile_phone, business_phones, is_account_enabled, is_admin,
               assigned_licenses, last_sync_at
        FROM ms_synced_users
@@ -419,7 +432,7 @@ router.get('/users/:id', requirePermission('people:read'), async (req: Request, 
 
     const result = await db.query(
       `SELECT id, ms_id, upn, display_name, given_name, surname, email,
-              job_title, department, office_location, company_name,
+              job_title_name, department, office_location, company_name,
               mobile_phone, business_phones, is_account_enabled, is_admin,
               assigned_licenses, raw_data, last_sync_at
        FROM ms_synced_users
@@ -532,7 +545,7 @@ router.get('/groups/:id', requirePermission('groups:read'), async (req: Request,
 
     // Get members
     const membersResult = await db.query(
-      `SELECT u.id, u.display_name, u.email, u.job_title
+      `SELECT u.id, u.display_name, u.email, u.job_title_name
        FROM ms_group_memberships m
        JOIN ms_synced_users u ON m.user_id = u.id
        WHERE m.group_id = $1

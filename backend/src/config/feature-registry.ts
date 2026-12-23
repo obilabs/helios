@@ -85,7 +85,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = [
   { key: 'security.connected_apps', name: 'Connected apps', description: 'Third-party apps with access to the workspace', category: 'security', maturity: 'stable' },
   { key: 'security.app_register', name: 'App register', description: 'Access requests, refused sign-ins and app decisions read from Google, with the workspace setting for unconfigured apps', category: 'security', maturity: 'preview' },
   { key: 'security.external_sharing', name: 'External sharing', description: 'Files shared outside the organization', category: 'security', maturity: 'stable' },
-  { key: 'security.audit_log', name: 'Audit log', description: 'Administrative audit trail', category: 'security', maturity: 'stable' },
+  { key: 'security.audit_logs', name: 'Audit log', description: 'Administrative audit trail', category: 'security', maturity: 'stable' },
   // Rebuilt to D-050 / D-083 (search, move to Trash or back, recorded). Preview until it
   // has passed on a real tenant; then stable. Its mail permission is opt-in either way.
   { key: 'security.mail_search', name: 'Mail Search', description: 'Find a named message in every mailbox and move copies to Trash (opt-in Google permission)', category: 'security', maturity: 'preview' },

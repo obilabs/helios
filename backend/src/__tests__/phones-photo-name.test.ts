@@ -132,7 +132,7 @@ describe('PUT /organization/users/{id} takes mobile_phone, work_phone and photo_
     expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-1', expect.objectContaining({
       phones: [{ type: 'mobile', value: '+1 555 0100' }, { type: 'work', value: '+1 555 0101' }],
     }));
-    expect(graph.updateUser).toHaveBeenCalledWith('ms-1', expect.objectContaining({ mobilePhone: '+1 555 0100' })); // vocabulary-allow: Microsoft Graph user field
+    expect(graph.updateUser).toHaveBeenCalledWith('ms-1', expect.objectContaining({ mobile_phone: '+1 555 0100' }));
   });
 
   it('does not read the old names', async () => {

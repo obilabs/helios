@@ -26,6 +26,8 @@
  * whether an admin may change a value on purpose.
  */
 
+import { googleOwnedValues } from './google-user.js';
+
 export const OWNED_FIELDS = ['jobTitle', 'department', 'manager', 'mobilePhone', 'workPhone', 'location'] as const;
 export type OwnedField = (typeof OWNED_FIELDS)[number];
 
@@ -69,18 +71,14 @@ const norm = (v: unknown, field: OwnedField): string => {
 
 /** Google's value for each owned field, from a users.list / users.get record. */
 export function googleFieldValues(u: any): FieldValues {
-  const orgs: any[] = Array.isArray(u?.organizations) ? u.organizations : [];
-  const primaryOrg = orgs.find((o) => o?.primary) ?? orgs[0] ?? {};
-  const phones: any[] = Array.isArray(u?.phones) ? u.phones : [];
-  const relations: any[] = Array.isArray(u?.relations) ? u.relations : [];
-  const locations: any[] = Array.isArray(u?.locations) ? u.locations : [];
+  const google = googleOwnedValues(u);
   return {
-    jobTitle: norm(primaryOrg.title, 'jobTitle'),
-    department: norm(primaryOrg.department, 'department'),
-    manager: norm(relations.find((r) => r?.type === 'manager')?.value, 'manager'),
-    mobilePhone: norm(phones.find((p) => p?.type === 'mobile')?.value, 'mobilePhone'),
-    workPhone: norm(phones.find((p) => p?.type === 'work')?.value, 'workPhone'),
-    location: norm(locations[0]?.area, 'location'),
+    jobTitle: norm(google.job_title_name, 'jobTitle'),
+    department: norm(google.department, 'department'),
+    manager: norm(google.manager_email, 'manager'),
+    mobilePhone: norm(google.mobile_phone, 'mobilePhone'),
+    workPhone: norm(google.work_phone, 'workPhone'),
+    location: norm(google.location, 'location'),
   };
 }
 

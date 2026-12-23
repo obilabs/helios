@@ -92,7 +92,7 @@ m365 users update <email> [options]
 - `--job-title` - Update job title
 - `--department` - Update department
 - `--officeLocation` - Update office location
-- `--mobilePhone` - Update mobile phone
+- `--mobile-phone` - Update mobile phone
 
 **API Endpoint:** `PATCH /v1.0/users/{email}`
 

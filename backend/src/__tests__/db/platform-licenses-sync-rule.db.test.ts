@@ -74,7 +74,7 @@ const rowsOf = async (org: string) =>
 const sku = (n: number, enabled: number, consumed: number) => ({
   skuId: `sku-${n}-${tag}`,
   skuPartNumber: n === 1 ? 'ENTERPRISEPACK' : `PART_${n}_${tag}`,
-  consumedUnits: consumed,
+  consumedUnits: consumed, // vocabulary-allow: Microsoft Graph subscribedSku field
   prepaidUnits: { enabled, suspended: 0, warning: 0 },
   servicePlans: [{ servicePlanName: 'EXCHANGE_S_ENTERPRISE' }],
 });

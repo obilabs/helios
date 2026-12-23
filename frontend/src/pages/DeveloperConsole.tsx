@@ -14,6 +14,7 @@ import {
   listGoogleOrgUnits,
 } from '../lib/googleWorkspaceApi';
 import { licenseOverview } from '../lib/microsoftApi';
+import { fromGraphLicense, fromGraphUser, toGraphUserChanges } from '../lib/graphUser';
 import * as google from '../lib/googleApiRequests';
 import { buildOffboardConfigPayload } from '../lib/offboardConfig';
 import './DeveloperConsole.css';
@@ -5145,10 +5146,11 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         if (data.value && data.value.length > 0) {
           const users = data.value.map((u: any) => {
-            const email = (u.userPrincipalName || '').padEnd(35);
-            const displayName = (u.displayName || '').substring(0, 25).padEnd(25);
-            const enabled = u.accountEnabled ? 'Enabled ' : 'Disabled';
-            const licenses = (u.assignedLicenses?.length || 0).toString().padStart(3);
+            const user = fromGraphUser(u);
+            const email = (user.upn || '').padEnd(35);
+            const displayName = (user.display_name || '').substring(0, 25).padEnd(25);
+            const enabled = user.is_account_enabled ? 'Enabled ' : 'Disabled';
+            const licenses = user.assigned_license_count.toString().padStart(3);
             return `${email} ${displayName} ${enabled} ${licenses} licenses`;
           }).join('\n');
           addOutput('success', `\nUSER PRINCIPAL NAME${' '.repeat(16)}DISPLAY NAME${' '.repeat(13)}STATUS    LICENSES\n${'='.repeat(95)}\n${users}`);
@@ -5172,6 +5174,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         if (format === 'json') {
           addOutput('success', JSON.stringify(data, null, 2));
         } else {
+          const user = fromGraphUser(data);
           const formatField = (label: string, value: any) => {
             return value !== undefined && value !== null ? `  ${label.padEnd(25)}: ${value}` : '';
           };
@@ -5179,19 +5182,19 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           const output = [
             '\nUser Details:',
             '='.repeat(80),
-            formatField('User Principal Name', data.userPrincipalName),
-            formatField('Display Name', data.displayName),
-            formatField('Given Name', data.givenName),
-            formatField('Surname', data.surname),
-            formatField('Job Title', data.jobTitle), // vocabulary-allow: Microsoft Graph user field
-            formatField('Department', data.department),
-            formatField('Office Location', data.officeLocation),
-            formatField('Mobile Phone', data.mobilePhone), // vocabulary-allow: Microsoft Graph user field
-            formatField('Business Phones', data.businessPhones?.join(', ')),
-            formatField('Account Enabled', data.accountEnabled ? 'Yes' : 'No'),
-            formatField('Mail', data.mail),
-            formatField('Licenses', data.assignedLicenses?.length || 0),
-            formatField('Created', data.createdDateTime ? new Date(data.createdDateTime).toLocaleString() : ''),
+            formatField('User Principal Name', user.upn),
+            formatField('Display Name', user.display_name),
+            formatField('Given Name', user.given_name),
+            formatField('Surname', user.surname),
+            formatField('Job Title', user.job_title_name),
+            formatField('Department', user.department),
+            formatField('Office Location', user.office_location),
+            formatField('Mobile Phone', user.mobile_phone),
+            formatField('Business Phones', user.business_phones?.join(', ')),
+            formatField('Account Enabled', user.is_account_enabled ? 'Yes' : 'No'),
+            formatField('Mail', user.email),
+            formatField('Licenses', user.assigned_license_count),
+            formatField('Created', user.created_at ? new Date(user.created_at).toLocaleString() : ''),
             '='.repeat(80),
             '',
             'Use --format=json for full details'
@@ -5246,14 +5249,15 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         const email = args[0];
         const params = parseArgs(args.slice(1));
 
-        const body: any = {};
-        if (params.displayName) body.displayName = params.displayName;
-        if (params.firstName) body.givenName = params.firstName;
-        if (params.lastName) body.surname = params.lastName;
-        if (params['job-title']) body.jobTitle = params['job-title']; // vocabulary-allow: Microsoft Graph user field
-        if (params.department) body.department = params.department;
-        if (params.officeLocation) body.officeLocation = params.officeLocation;
-        if (params.mobilePhone) body.mobilePhone = params.mobilePhone;
+        const body = toGraphUserChanges({
+          display_name: params.displayName,
+          given_name: params.firstName,
+          surname: params.lastName,
+          job_title_name: params['job-title'],
+          department: params.department,
+          office_location: params.officeLocation,
+          mobile_phone: params['mobile-phone'],
+        });
 
         await apiRequest('PATCH', `/api/v1/microsoft/graph/v1.0/users/${email}`, body);
         addOutput('success', `[OK]User updated: ${email}`);
@@ -5342,9 +5346,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           data.value.forEach((sku: any) => {
             const skuId = (sku.skuId || '').substring(0, 36).padEnd(37);
             const name = (sku.skuPartNumber || '').substring(0, 30).padEnd(31);
-            const enabled = (sku.prepaidUnits?.enabled || 0).toString().padStart(5);
-            const consumed = (sku.consumedUnits || 0).toString().padStart(5);
-            const available = ((sku.prepaidUnits?.enabled || 0) - (sku.consumedUnits || 0)).toString().padStart(5);
+            const seats = fromGraphLicense(sku);
+            const enabled = seats.seat_count.toString().padStart(5);
+            const consumed = seats.seats_assigned.toString().padStart(5);
+            const available = seats.seats_available.toString().padStart(5);
 
             addOutput('success', `${skuId} ${name} Enabled: ${enabled} Used: ${consumed} Available: ${available}`);
           });

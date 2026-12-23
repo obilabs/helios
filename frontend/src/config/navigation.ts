@@ -104,7 +104,7 @@ export const PAGES = {
   'security-events': { title: 'Security events', flag: 'security.events', permission: 'security:read', adminPath: '/admin/security-events' },
   'oauth-apps': { title: 'Connected apps', flag: 'security.connected_apps', permission: 'security:read', adminPath: '/admin/security/oauth-apps' },
   'external-sharing': { title: 'External sharing', flag: 'security.external_sharing', permission: 'security:read', adminPath: '/admin/external-sharing' },
-  'audit-logs': { title: 'Audit log', flag: 'security.audit_log', permission: 'audit:read', adminPath: '/admin/audit-logs' },
+  'audit-logs': { title: 'Audit log', flag: 'security.audit_logs', permission: 'audit:read', adminPath: '/admin/audit-logs' },
   'email-security': { title: 'Mail Search', flag: 'security.mail_search', permission: 'mail_messages:read', adminPath: '/admin/email-security' },
   'licenses': { title: 'Licenses', flag: 'security.licenses', permission: 'platform_licenses:read', adminPath: '/admin/licenses' },
 

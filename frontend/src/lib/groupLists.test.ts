@@ -34,7 +34,7 @@ afterEach(() => {
 
 const T = '2026-12-01T10:00:00.000Z';
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const GROUPS = '/api/v1/organization/access-groups';
+const GROUPS = '/api/v1/organization/groups';
 const KEYS = '/api/v1/organization/api-keys';
 
 const group = (n: number, source: string | null = null) => ({

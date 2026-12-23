@@ -179,7 +179,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
 
   // Rules (dynamic membership) don't apply to M365 groups — the tab is hidden,
   // but the persisted tab key is shared, so a stored 'rules' tab would otherwise
-  // fire access-groups rule calls against the M365 (foreign) id-space. Reset it.
+  // fire group rule calls against the M365 (foreign) id-space. Reset it.
   useEffect(() => {
     if (isMicrosoft && activeTab === 'rules') setActiveTab('overview');
   }, [isMicrosoft, activeTab]);
@@ -205,7 +205,7 @@ export function GroupSlideOut({ groupId, platform, organizationId: _organization
     setError(null);
     try {
       // Microsoft 365 groups live in a separate table/id-space and are served by
-      // the /microsoft endpoints — the access-groups route would 404 for them.
+      // the /microsoft endpoints — the groups route would 404 for them.
       if (isMicrosoft) {
         const g = await microsoftGroup(groupId);
         const isUnified = Array.isArray(g.group_types) && g.group_types.includes('Unified');

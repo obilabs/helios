@@ -13,6 +13,7 @@ import { JWT } from 'google-auth-library';
 import { logger } from '../utils/logger.js';
 import { decodeServiceAccountKey } from './gw-credentials.js';
 import { db } from '../database/connection.js';
+import { toGoogleManager, toGoogleOrganizations } from '../lib/google-user.js';
 
 export interface BatchRequest {
   id: string;
@@ -436,17 +437,14 @@ export class GoogleWorkspaceBatchService {
     }
 
     if (updates.job_title_name || updates.department) {
-      body.organizations = [{
-        primary: true,
-        title: updates.job_title_name,
-        department: updates.department
-      }];
+      body.organizations = toGoogleOrganizations({
+        job_title_name: updates.job_title_name,
+        department: updates.department,
+      });
     }
 
     if (updates.managerEmail !== undefined) {
-      body.relations = updates.managerEmail
-        ? [{ type: 'manager', value: updates.managerEmail }]
-        : [];
+      body.relations = toGoogleManager(updates.managerEmail);
     }
 
     if (updates.organizationalUnit) {

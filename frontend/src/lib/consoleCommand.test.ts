@@ -193,6 +193,11 @@ describe('retiredFlag', () => {
     expect(retiredFlag(['gw', 'users', 'update', 'a@x.test', '--title=Lead'])).toEqual({ flag: '--title', use: '--job-title' });
   });
 
+  it('refuses the old mobile phone flag of m365 users update', () => {
+    expect(retiredFlag(['m365', 'users', 'update', 'a@x.test', '--mobilePhone=5'])).toEqual({ flag: '--mobilePhone', use: '--mobile-phone' }); // vocabulary-allow: the retired flag
+    expect(retiredFlag(['m365', 'users', 'update', 'a@x.test', '--mobile-phone=5'])).toBeNull();
+  });
+
   it('accepts --job-title and ignores values that only look like the old flag', () => {
     expect(retiredFlag(['update', 'user', 'a@x.test', '--job-title=Lead'])).toBeNull();
     expect(retiredFlag(['update', 'user', 'a@x.test', '--department=--title'])).toBeNull();

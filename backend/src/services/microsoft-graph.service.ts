@@ -12,48 +12,26 @@ import { encryptionService } from './encryption.service.js';
 // (OFF mode is a straight passthrough); tests opt in via useGraphReplay() and
 // HELIOS_GRAPH_RECORD=1 captures sanitized fixtures. See testing/graph-replay.ts.
 import { GraphRecordReplayHandler } from '../testing/graph-replay.js';
+// Graph's own field names for a user and a licence live in the mapper only.
+import {
+  GRAPH_USER_SELECT,
+  toGraphNewUser,
+  toGraphUserChanges,
+  type GraphLicense,
+  type GraphUser,
+  type MicrosoftUserChanges,
+  type NewMicrosoftUser,
+} from '../lib/microsoft-graph-user.js';
 
 /**
  * Microsoft 365 credentials structure
  */
 export interface MicrosoftCredentials {
-  tenantId: string;
+  /** Microsoft's Directory (tenant) ID. */
+  microsoftTenantId: string;
   clientId: string;
   clientSecret: string;
 }
-
-/**
- * Microsoft Graph user object
- */
-export interface MicrosoftUser {
-  id: string;
-  userPrincipalName: string;
-  displayName: string;
-  givenName?: string;
-  surname?: string;
-  mail?: string;
-  jobTitle?: string; // vocabulary-allow: Microsoft Graph user field
-  department?: string;
-  officeLocation?: string;
-  companyName?: string;
-  mobilePhone?: string; // vocabulary-allow: Microsoft Graph user field
-  businessPhones?: string[];
-  accountEnabled: boolean;
-  assignedLicenses?: Array<{ skuId: string }>;
-  /** Member or Guest. */
-  userType?: string | null; // vocabulary-allow: Microsoft Graph user field
-  /** Invitation for B2B guests; null for accounts created in the tenant. */
-  creationType?: string | null;
-  /** PendingAcceptance or Accepted for external users. */
-  externalUserState?: string | null;
-}
-
-/** The user fields Helios reads. One list, so the list and single-user reads agree. */
-const USER_SELECT = [
-  'id,userPrincipalName,displayName,givenName,surname,mail,jobTitle,department,officeLocation,companyName', // vocabulary-allow: Microsoft Graph user fields
-  'mobilePhone', // vocabulary-allow: Microsoft Graph user field
-  'businessPhones,accountEnabled,assignedLicenses,userType,creationType,externalUserState', // vocabulary-allow: Microsoft Graph user fields
-].join(',');
 
 /**
  * Microsoft Graph group object
@@ -69,28 +47,13 @@ export interface MicrosoftGroup {
 }
 
 /**
- * Microsoft license SKU
- */
-export interface MicrosoftLicense {
-  skuId: string;
-  skuPartNumber: string;
-  consumedUnits: number;
-  prepaidUnits: {
-    enabled: number;
-    suspended: number;
-    warning: number;
-  };
-  servicePlans?: any[];
-}
-
-/**
  * Connection test result
  */
 export interface ConnectionTestResult {
   success: boolean;
   message: string;
   details?: {
-    tenantId: string;
+    microsoft_tenant_id: string;
     displayName?: string;
   };
   error?: string;
@@ -208,7 +171,7 @@ export class MicrosoftGraphService {
    */
   private createClient(credentials: MicrosoftCredentials): Client {
     const credential = new ClientSecretCredential(
-      credentials.tenantId,
+      credentials.microsoftTenantId,
       credentials.clientId,
       credentials.clientSecret
     );
@@ -235,7 +198,7 @@ export class MicrosoftGraphService {
   async initialize(organizationId: string): Promise<boolean> {
     try {
       const result = await db.query(
-        `SELECT tenant_id, client_id, client_secret_encrypted
+        `SELECT microsoft_tenant_id, client_id, client_secret_encrypted
          FROM ms_credentials
          WHERE organization_id = $1 AND is_active = true`,
         [organizationId]
@@ -250,7 +213,7 @@ export class MicrosoftGraphService {
       const clientSecret = await encryptionService.decrypt(row.client_secret_encrypted);
 
       this.credentials = {
-        tenantId: row.tenant_id,
+        microsoftTenantId: row.microsoft_tenant_id,
         clientId: row.client_id,
         clientSecret,
       };
@@ -282,7 +245,7 @@ export class MicrosoftGraphService {
         success: true,
         message: 'Successfully connected to Microsoft 365',
         details: {
-          tenantId: credentials.tenantId,
+          microsoft_tenant_id: credentials.microsoftTenantId,
           displayName: org.value?.[0]?.displayName || 'Unknown',
         },
       };
@@ -322,16 +285,16 @@ export class MicrosoftGraphService {
 
       // Upsert credentials
       await db.query(
-        `INSERT INTO ms_credentials (organization_id, tenant_id, client_id, client_secret_encrypted, created_by)
+        `INSERT INTO ms_credentials (organization_id, microsoft_tenant_id, client_id, client_secret_encrypted, created_by)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (organization_id)
          DO UPDATE SET
-           tenant_id = $2,
+           microsoft_tenant_id = $2,
            client_id = $3,
            client_secret_encrypted = $4,
            is_active = true,
            updated_at = NOW()`,
-        [organizationId, credentials.tenantId, credentials.clientId, encryptedSecret, userId]
+        [organizationId, credentials.microsoftTenantId, credentials.clientId, encryptedSecret, userId]
       );
 
       // Initialize the client
@@ -368,12 +331,12 @@ export class MicrosoftGraphService {
   /**
    * Get all users from Entra ID
    */
-  async listUsers(): Promise<MicrosoftUser[]> {
+  async listUsers(): Promise<GraphUser[]> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
-    const users: MicrosoftUser[] = [];
+    const users: GraphUser[] = [];
     let nextLink: string | undefined = undefined;
 
     do {
@@ -381,7 +344,7 @@ export class MicrosoftGraphService {
         ? await this.graphClient.api(nextLink).get()
         : await this.graphClient
             .api('/users')
-            .select(USER_SELECT)
+            .select(GRAPH_USER_SELECT)
             .top(100)
             .get();
 
@@ -414,7 +377,7 @@ export class MicrosoftGraphService {
   /**
    * Get a single user by ID
    */
-  async getUser(userId: string): Promise<MicrosoftUser | null> {
+  async getUser(userId: string): Promise<GraphUser | null> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
@@ -422,7 +385,7 @@ export class MicrosoftGraphService {
     try {
       return await this.graphClient
         .api(`/users/${userId}`)
-        .select(USER_SELECT)
+        .select(GRAPH_USER_SELECT)
         .get();
     } catch (error: any) {
       if (error.statusCode === 404) {
@@ -435,33 +398,12 @@ export class MicrosoftGraphService {
   /**
    * Create a new user in Entra ID
    */
-  async createUser(userData: {
-    displayName: string;
-    mailNickname: string;
-    userPrincipalName: string;
-    password: string;
-    accountEnabled?: boolean;
-    jobTitle?: string; // vocabulary-allow: Microsoft Graph user field
-    department?: string;
-  }): Promise<MicrosoftUser> {
+  async createUser(user: NewMicrosoftUser): Promise<GraphUser> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
-    const newUser = {
-      displayName: userData.displayName,
-      mailNickname: userData.mailNickname,
-      userPrincipalName: userData.userPrincipalName,
-      passwordProfile: {
-        forceChangePasswordNextSignIn: true,
-        password: userData.password,
-      },
-      accountEnabled: userData.accountEnabled ?? true,
-      jobTitle: userData.jobTitle, // vocabulary-allow: Microsoft Graph user field
-      department: userData.department,
-    };
-
-    return await this.graphClient.api('/users').post(newUser);
+    return await this.graphClient.api('/users').post(toGraphNewUser(user));
   }
 
   /**
@@ -502,12 +444,12 @@ export class MicrosoftGraphService {
   /**
    * Update a user in Entra ID
    */
-  async updateUser(userId: string, updates: Partial<MicrosoftUser>): Promise<void> {
+  async updateUser(userId: string, changes: MicrosoftUserChanges): Promise<void> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
-    await this.graphClient.api(`/users/${userId}`).patch(updates);
+    await this.graphClient.api(`/users/${userId}`).patch(toGraphUserChanges(changes));
   }
 
   /**
@@ -629,12 +571,12 @@ export class MicrosoftGraphService {
   /**
    * Get group members
    */
-  async getGroupMembers(groupId: string): Promise<MicrosoftUser[]> {
+  async getGroupMembers(groupId: string): Promise<GraphUser[]> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
 
-    const members: MicrosoftUser[] = [];
+    const members: GraphUser[] = [];
     let nextLink: string | undefined = undefined;
 
     do {
@@ -735,7 +677,7 @@ export class MicrosoftGraphService {
   /**
    * Get available licenses (subscribed SKUs)
    */
-  async getSubscribedSkus(): Promise<MicrosoftLicense[]> {
+  async getSubscribedSkus(): Promise<GraphLicense[]> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }
@@ -799,7 +741,7 @@ export class MicrosoftGraphService {
   /**
    * Get user's manager
    */
-  async getUserManager(userId: string): Promise<MicrosoftUser | null> {
+  async getUserManager(userId: string): Promise<GraphUser | null> {
     if (!this.graphClient) {
       throw new Error('Microsoft Graph client not initialized');
     }

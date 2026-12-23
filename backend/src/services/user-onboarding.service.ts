@@ -22,6 +22,7 @@ import { microsoftGraphService } from './microsoft-graph.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { GOOGLE_WORKSPACE_SKUS } from '../config/google-license-skus.js';
 import { storeInitialPassword } from '../lib/initial-password-store.js';
+import { toGoogleManager, toGoogleOrganizations } from '../lib/google-user.js';
 import { EMAIL_NOT_CONFIGURED_MESSAGE, isEmailConfigured, listRecentAttempts } from './email-delivery.service.js';
 import { PasswordSetupService } from './password-setup.service.js';
 import { queuedReasonText } from './email-queue.service.js';
@@ -958,11 +959,8 @@ class UserOnboardingService {
         password: tempPassword,
         changePasswordAtNextLogin: true,
         orgUnitPath: config.googleOrgUnitPath || '/',
-        organizations: config.job_title_name ? [{
-          title: config.job_title_name,
-          primary: true,
-        }] : undefined,
-        relations: managerEmail ? [{ type: 'manager', value: managerEmail }] : undefined,
+        organizations: config.job_title_name ? toGoogleOrganizations({ job_title_name: config.job_title_name }) : undefined,
+        relations: managerEmail ? toGoogleManager(managerEmail) : undefined,
       },
     });
     markGoogleAccountCreated(config.email);
@@ -1025,12 +1023,12 @@ class UserOnboardingService {
 
     const password = config.tempPassword || this.generateTempPassword();
     const created: any = await microsoftGraphService.createUser({
-      displayName: `${config.firstName} ${config.lastName}`.trim(),
-      mailNickname: localPart,
-      userPrincipalName: upn,
+      display_name: `${config.firstName} ${config.lastName}`.trim(),
+      mail_nickname: localPart,
+      upn,
       password,
-      accountEnabled: true,
-      jobTitle: config.job_title_name || undefined, // vocabulary-allow: Microsoft Graph user field
+      is_account_enabled: true,
+      job_title_name: config.job_title_name || undefined,
     });
     const id = created?.id;
     if (!id) throw new Error('Microsoft 365 create returned no id');
@@ -1046,7 +1044,7 @@ class UserOnboardingService {
       if (skuId) {
         try {
           const country = await microsoftGraphService.getTenantCountry();
-          if (country) await microsoftGraphService.updateUser(id, { usageLocation: country } as any);
+          if (country) await microsoftGraphService.updateUser(id, { usage_location: country });
         } catch {
           // best-effort
         }

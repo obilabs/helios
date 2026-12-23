@@ -104,7 +104,7 @@ export const PERMISSION_FEATURES: PermissionFeature[] = [
     ],
   },
   {
-    id: 'audit_log',
+    id: 'audit_logs',
     name: 'Activity and audit log',
     does: "Reads Google's admin and sign-in logs: the activity feed, sign-in history, and app access requests and decisions for the app register.",
     withoutIt: 'No activity feed, no sign-in history, and the app register cannot show requests or decisions.',

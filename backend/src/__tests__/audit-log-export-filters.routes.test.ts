@@ -41,7 +41,7 @@ function auditQuery(): [string, unknown[]] {
 const FILTERS = 'search=nia&technician=sam&ticketReference=T-42&outcome=failure';
 
 beforeEach(() => {
-  // The export records itself (audit_log.export) before sending the file.
+  // The export records itself (audit_logs.export) before sending the file.
   query.mockReset().mockImplementation(async (text: string) =>
     (/helios_audit_write/.test(text) ? { rows: [{ id: 'audit-row' }] } : { rows: [] }));
 });

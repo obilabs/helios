@@ -240,7 +240,11 @@ export function mountApi(app: Express): void {
   apiRouter.use('/organization/api-keys', apiKeysRoutes);
   apiRouter.use('/organization/labels', labelsRoutes);
   apiRouter.use('/organization/workspaces', workspacesRoutes);
-  apiRouter.use('/organization/access-groups', accessGroupsRoutes);
+  apiRouter.use('/organization/groups', accessGroupsRoutes);
+  // The address the groups API had before: say where it went, to a script that still calls it.
+  apiRouter.use('/organization/access-groups', (_req: express.Request, res: express.Response) => {
+    notFound(res, 'The groups API is at /api/v1/organization/groups.');
+  });
   apiRouter.use('/organization/security-events', securityEventsRoutes);
   apiRouter.use('/organization/security', securityRoutes);
   apiRouter.use('/organization/audit-logs', auditLogsRoutes);

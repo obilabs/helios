@@ -83,7 +83,7 @@ run('Organization and settings routes on core reply shapes (real database)', () 
       [org, SECRETS.serviceAccountKey, `owner@${domain}`, domain],
     );
     await db.query(
-      `INSERT INTO ms_credentials (organization_id, tenant_id, client_id, client_secret_encrypted, access_token_encrypted)
+      `INSERT INTO ms_credentials (organization_id, microsoft_tenant_id, client_id, client_secret_encrypted, access_token_encrypted)
        VALUES ($1, 'tenant', 'client', $2, $3)`,
       [org, SECRETS.clientSecret, SECRETS.accessToken],
     );

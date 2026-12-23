@@ -23,7 +23,7 @@ const B = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
 describe('the request middleware target', () => {
   it('is the last id in the path', () => {
-    expect(pathTargetId(`/api/v1/organization/access-groups/${A}/members/${B}`)).toBe(B);
+    expect(pathTargetId(`/api/v1/organization/groups/${A}/members/${B}`)).toBe(B);
     expect(pathTargetId(`/api/v1/organization/users/${A.toUpperCase()}/restore`)).toBe(A);
   });
 

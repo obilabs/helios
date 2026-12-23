@@ -51,14 +51,14 @@ describe('Microsoft 365 connection', () => {
 
   it('a refused connection test throws with the reason written for people', async () => {
     stub({ [`POST ${M}/test`]: { status: 400, body: { error: { code: 'connection_failed', message: 'Invalid client ID or secret' } } } });
-    const err = await testMicrosoftConnection({ tenantId: 't', clientId: 'c', clientSecret: 's' }).catch((e) => e);
+    const err = await testMicrosoftConnection({ microsoft_tenant_id: 't', clientId: 'c', clientSecret: 's' }).catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect([err.status, err.code, err.message]).toEqual([400, 'connection_failed', 'Invalid client ID or secret']);
   });
 
   it('a passed test answers the tenant details', async () => {
     stub({ [`POST ${M}/test`]: { body: { data: { message: 'ok', details: { displayName: 'Contoso' } } } } });
-    await expect(testMicrosoftConnection({ tenantId: 't', clientId: 'c', clientSecret: 's' })).resolves.toEqual({ message: 'ok', details: { displayName: 'Contoso' } });
+    await expect(testMicrosoftConnection({ microsoft_tenant_id: 't', clientId: 'c', clientSecret: 's' })).resolves.toEqual({ message: 'ok', details: { displayName: 'Contoso' } });
   });
 
   it('a sync answers at once that it started', async () => {

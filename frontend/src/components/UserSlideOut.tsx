@@ -706,7 +706,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       for (const groupId of selectedNewGroupIds) {
         try {
           const response = await authFetch(
-            `/api/v1/organization/access-groups/${groupId}/members`,
+            `/api/v1/organization/groups/${groupId}/members`,
             {
               method: 'POST',
               headers: {
@@ -764,7 +764,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
     try {
       const response = await authFetch(
-        `/api/v1/organization/access-groups/${groupToRemove}/members/${user.id}`,
+        `/api/v1/organization/groups/${groupToRemove}/members/${user.id}`,
         {
           method: 'DELETE'
         }

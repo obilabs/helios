@@ -264,7 +264,7 @@ router.get('/export', requirePermission('audit:read'), async (req: Request, res:
     // The export is itself recorded, before the file is sent.
     const actor = auditActorOf(req);
     await securityAudit.logRequired({
-      action: 'audit_log.export',
+      action: 'audit_logs.export',
       actionCategory: 'security',
       actorType: actor.actorType,
       actorId: actor.actorId,
@@ -274,7 +274,7 @@ router.get('/export', requirePermission('audit:read'), async (req: Request, res:
       actorUserAgent: req.get('User-Agent') || undefined,
       organizationId,
       requestId: auditRequestId(req),
-      targetType: 'audit_log',
+      targetType: 'audit_logs',
       outcome: 'success',
       changesAfter: {
         filters: Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')),

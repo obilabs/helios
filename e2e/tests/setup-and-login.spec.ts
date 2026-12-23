@@ -354,7 +354,7 @@ test.describe('First-run: setup wizard and login form', () => {
 
     const [created] = await Promise.all([
       page.waitForResponse(
-        (r) => r.url().endsWith('/api/v1/organization/access-groups') && r.request().method() === 'POST',
+        (r) => r.url().endsWith('/api/v1/organization/groups') && r.request().method() === 'POST',
       ),
       page.locator('button.btn-primary', { hasText: 'Create Group' }).last().click(),
     ]);
@@ -372,9 +372,9 @@ test.describe('First-run: setup wizard and login form', () => {
 
     // Stored as a Helios-only group: no email, nothing in Google or Microsoft 365.
     // The group is core's item; Helios's own fields (group_type) are on /details.
-    const read = await page.request.get(`/api/v1/organization/access-groups/${groupId}`);
+    const read = await page.request.get(`/api/v1/organization/groups/${groupId}`);
     const group = (await read.json()).data;
-    const details = await page.request.get('/api/v1/organization/access-groups/details');
+    const details = await page.request.get('/api/v1/organization/groups/details');
     const mine = ((await details.json()).data as Array<{ id: string; group_type: string }>).find((d) => d.id === groupId);
     expect(group.external_source).toBeNull();
     expect(mine?.group_type).toBe('helios');

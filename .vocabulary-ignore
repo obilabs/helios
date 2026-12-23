@@ -1,0 +1,9 @@
+# Files the vocabulary check does not read. Only recorded provider replies go here:
+# their field names are the provider's, and JSON has no room for a marker.
+# Source files never do; a vendor field name in code carries a `vocabulary-allow`
+# marker in the one mapper that reads it (backend/src/lib/microsoft-graph-user.ts,
+# backend/src/lib/google-user.ts, frontend/src/lib/graphUser.ts).
+
+# Microsoft Graph replies, recorded by backend/src/scripts/record-m365-writes.ts and
+# replayed by backend/src/testing/graph-replay.ts.
+backend/src/__tests__/fixtures/graph/**/*.json
