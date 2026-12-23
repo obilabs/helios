@@ -208,6 +208,21 @@ run('the synced copies of Google and Microsoft users (real database)', () => {
       expect(person.rows).toEqual([{ job_title_name: 'Lead Analyst', mobile_phone: '+1 555 0100' }]);
     });
 
+    it('a guest account is recorded as one, a member account is not', async () => {
+      const guest = { ...graphUser('ms-gus', 'gus', 'Advisor'), userType: 'Guest' }; // vocabulary-allow: Microsoft Graph user field
+      await syncMicrosoft([graphUser('ms-ana', 'ana', 'Lead Analyst'), guest]);
+      await userSyncService.reconcileMicrosoftUsersToOrgUsers(org);
+      const accounts = await db.query(
+        `SELECT external_id, is_guest_account FROM platform_accounts
+          WHERE organization_id = $1 AND source = 'microsoft_365' ORDER BY external_id`,
+        [org],
+      );
+      expect(accounts.rows).toEqual([
+        { external_id: 'ms-ana', is_guest_account: false },
+        { external_id: 'ms-gus', is_guest_account: true },
+      ]);
+    });
+
     it('the relay writes the copy when a user is made, changed and listed, signing in with the stored tenant ID', async () => {
       graphCall.mockResolvedValueOnce({ status: 201, headers: {}, data: graphUser('ms-ben', 'ben', 'Engineer') });
       const made = await request(app).post(`${GRAPH}/users`).send({ displayName: 'ben Test' });
@@ -230,7 +245,7 @@ run('the synced copies of Google and Microsoft users (real database)', () => {
       expect(found).not.toContain(mail('ana'));
       expect(found).toContain('**Showing 1 of 1 users:**');
       expect(await executeDataQueryTool('query_ms365_users', org, { filter: 'disabled' })).toMatch(/No .*users/i);
-      expect(await executeDataQueryTool('query_ms365_users', org, { countOnly: true })).toMatch(/Active[^0-9]*2/i);
+      expect(await executeDataQueryTool('query_ms365_users', org, { countOnly: true })).toMatch(/Active[^0-9]*3/i);
     });
   });
 

@@ -162,15 +162,19 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `GET /api/v1/google-workspace/cached-users/{organizationId}`: `job_title`
     is now `job_title_name`.
   - Schema: `gw_synced_users.job_title` and `ms_synced_users.job_title` are now
-    `job_title_name`, `ms_synced_users.manager_id` is now `reports_to_ms_id`
-    (the manager's Microsoft id; nothing fills it yet), and
-    `ms_credentials.tenant_id` is now `microsoft_tenant_id`.
+    `job_title_name`, `ms_credentials.tenant_id` is now `microsoft_tenant_id`,
+    and `ms_synced_users.manager_id`, which nothing filled or read, is gone.
   - Developer Console: `--mobilePhone` on `m365 users update` is now
     `--mobile-phone`; a command with the old flag is refused.
   - The feature flag `security.audit_log` is `security.audit_logs`. A stored
     override of the old key no longer applies (it is ignored, not an error).
     An audit log export is recorded as `audit_logs.export` on the target type
-    `audit_logs` (was `audit_log.export`, `audit_log`).
+    `audit_logs` (was `audit_log.export`, `audit_log`), and a review of an entry
+    (`audit_review.update`) carries that target type too.
+  - In the Google permission status, the permission group `audit_log` is now
+    `audit_logs` (`features[].id` and `missingPermissions`).
+  - The Google Workspace module's stored `config`, as the module list shows it:
+    the scheduled sync now writes `platform_account_count` (was `user_count`).
   - The assistant's Microsoft 365 user query reads the synced copy; before, it
     named a table Helios does not have and always failed.
 - **The group an offboarding leaves on a released address is named by the

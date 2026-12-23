@@ -127,6 +127,26 @@ export const PAGES = {
 
 export type PageId = keyof typeof PAGES;
 
+/** What universal search calls each entry; its route and flag are the page's own. */
+const SEARCH_LABELS: Array<{ id: string; label: string; page: PageId }> = [
+  { id: 'modules', label: 'Google Workspace connection', page: 'settings' },
+  { id: 'organization', label: 'Organization Settings', page: 'settings' },
+  { id: 'security', label: 'Security Settings', page: 'settings' },
+  { id: 'email', label: 'Email settings', page: 'settings' },
+  { id: 'advanced', label: 'Advanced - Sync, Features & API keys', page: 'settings' },
+  { id: 'users-page', label: 'Users', page: 'users' },
+  { id: 'groups-page', label: 'Groups', page: 'groups' },
+  { id: 'org-chart', label: 'Org Chart', page: 'orgChart' },
+  { id: 'audit-logs', label: 'Audit log', page: 'audit-logs' },
+  { id: 'signatures', label: 'Email Signatures', page: 'signatures' },
+];
+
+/** The admin pages universal search offers. */
+export const SEARCH_PAGES = SEARCH_LABELS.map(({ id, label, page }) => {
+  const def: PageDef = PAGES[page];
+  return { id, label, path: def.adminPath ?? '/admin', flag: def.flag };
+});
+
 /** Returned for a URL no page claims. */
 export const NOT_FOUND_PAGE = 'not-found';
 

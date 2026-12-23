@@ -116,3 +116,20 @@ describe('Developer console: security and module commands', () => {
     expect(screen.queryByText(/No connected apps/i)).not.toBeInTheDocument();
   });
 });
+
+describe('Developer console: Microsoft 365 users', () => {
+  it('m365 users update sends every field it was given, under Microsoft Graph\'s names', async () => {
+    const PATCH = 'PATCH /api/v1/microsoft/graph/v1.0/users/pat@example.com';
+    const api = fakeApi({ ...AUDIT, [PATCH]: { status: 204 } });
+    const { user } = renderPage(<DeveloperConsole organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await run(user, 'm365 users update pat@example.com --displayName=Pat --job-title=Lead --officeLocation=HQ --mobile-phone=5550100');
+    expect(await screen.findByText(/User updated: pat@example.com/)).toBeInTheDocument();
+    expect(api.calls.find((call) => call.key === PATCH)?.body).toEqual({
+      displayName: 'Pat',
+      jobTitle: 'Lead', // vocabulary-allow: Microsoft Graph user field
+      officeLocation: 'HQ',
+      mobilePhone: '5550100', // vocabulary-allow: Microsoft Graph user field
+    });
+  });
+});

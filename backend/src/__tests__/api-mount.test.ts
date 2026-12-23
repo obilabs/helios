@@ -170,6 +170,7 @@ describe('old unversioned paths answer 404', () => {
   it("the groups API's earlier address says where it went", async () => {
     const at = async (path: string) => request(app).get(path).set('Cookie', session('admin'));
     expect((await at('/api/v1/organization/groups')).status).not.toBe(404);
+    expectCoreError(await request(app).get('/api/v1/organization/access-groups'), 401);
     for (const path of ['/api/v1/organization/access-groups', '/api/v1/organization/access-groups/x/members']) {
       const res = await at(path);
       expectCoreError(res, 404, 'not_found');

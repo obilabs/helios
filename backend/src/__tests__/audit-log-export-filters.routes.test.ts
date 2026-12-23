@@ -58,6 +58,14 @@ describe('audit log export', () => {
     expect(params).toEqual(['org-1', '%nia%', '%sam%', '%T-42%', 'failure']);
   });
 
+  it('records itself as audit_logs.export on the target type audit_logs', async () => {
+    await request(app()).get('/audit-logs/export');
+    const written = query.mock.calls.filter(([text]) => /helios_audit_write/.test(text));
+    expect(written).toHaveLength(1);
+    // AUDIT_WRITE_SQL: $6 is the action, $8 the target type.
+    expect([written[0]![1]![5], written[0]![1]![7]]).toEqual(['audit_logs.export', 'audit_logs']);
+  });
+
   it('filters exactly like the table', async () => {
     await request(app()).get(`/audit-logs?${FILTERS}`);
     const [listSql, listParams] = auditQuery();

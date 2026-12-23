@@ -3289,7 +3289,6 @@ CREATE TABLE public.ms_synced_users (
     business_phones jsonb,
     is_account_enabled boolean DEFAULT true,
     is_admin boolean DEFAULT false,
-    reports_to_ms_id character varying(64),
     assigned_licenses jsonb,
     raw_data jsonb,
     last_sync_at timestamp with time zone,

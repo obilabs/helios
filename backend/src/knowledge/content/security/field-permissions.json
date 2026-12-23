@@ -281,8 +281,7 @@
           "field": "cost_center_id",
           "label": "Cost Center",
           "description": "Financial cost center code",
-          "syncToGoogle": true,
-          "googleField": "organizations[0].costCenter"
+          "syncToGoogle": false
         },
         {
           "field": "employeeId",

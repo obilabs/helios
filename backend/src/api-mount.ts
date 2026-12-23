@@ -47,6 +47,7 @@ import meRoutes from './routes/me.routes.js';
 import peopleRoutes from './routes/people.routes.js';
 import bulkOperationsRoutes from './routes/bulk-operations.routes.js';
 import { authenticateApiKey } from './middleware/api-key-auth.js';
+import { authenticateToken } from './middleware/auth.js';
 import transparentProxyRouter from './middleware/transparent-proxy.js';
 import microsoftTransparentProxyRouter from './middleware/microsoft-transparent-proxy.js';
 import assetProxyRoutes from './routes/asset-proxy.routes.js';
@@ -241,8 +242,8 @@ export function mountApi(app: Express): void {
   apiRouter.use('/organization/labels', labelsRoutes);
   apiRouter.use('/organization/workspaces', workspacesRoutes);
   apiRouter.use('/organization/groups', accessGroupsRoutes);
-  // The address the groups API had before: say where it went, to a script that still calls it.
-  apiRouter.use('/organization/access-groups', (_req: express.Request, res: express.Response) => {
+  // The address the groups API had before: say where it went, to a signed-in script that still calls it.
+  apiRouter.use('/organization/access-groups', authenticateToken, (_req: express.Request, res: express.Response) => {
     notFound(res, 'The groups API is at /api/v1/organization/groups.');
   });
   apiRouter.use('/organization/security-events', securityEventsRoutes);

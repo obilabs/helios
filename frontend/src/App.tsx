@@ -76,7 +76,7 @@ import { LoginMapWidget } from './components/widgets/LoginMapWidget'
 import { getWidgetData } from './utils/widget-data'
 import { getEnabledWidgets, type WidgetId } from './config/widgets'
 import { UserPlus, UserCheck, UserMinus, AppWindow, Upload, RefreshCw, AlertCircle, Info, Edit3, Building, Building2, HelpCircle, Search, Users as UsersIcon, Loader2, MessageSquare, User, Network, Settings as SettingsIcon, Menu, X } from 'lucide-react'
-import { getPageFromPath, getPageDef, getPathForPage, pathAfterSignIn, adminPathForShortPath, canOpenPage } from './config/navigation'
+import { getPageFromPath, getPageDef, getPathForPage, pathAfterSignIn, adminPathForShortPath, canOpenPage, SEARCH_PAGES } from './config/navigation'
 import { FeatureNotEnabled } from './components/FeatureNotEnabled'
 import { SetupChecklist, isSetupComplete } from './components/SetupChecklist'
 import { useToast } from './contexts/ToastContext'
@@ -252,20 +252,8 @@ function AppContent() {
   const [chatInitialMessage, setChatInitialMessage] = useState<string | undefined>(undefined);
   const [aiEnabled, setAiEnabled] = useState(false);
 
-  // Settings pages for universal search
-  // Each entry is gated by the same flag as the page it opens.
-  const settingsPages = [
-    { id: 'modules', label: 'Google Workspace connection', path: '/admin/settings', flag: 'core.settings' },
-    { id: 'organization', label: 'Organization Settings', path: '/admin/settings', flag: 'core.settings' },
-    { id: 'security', label: 'Security Settings', path: '/admin/settings', flag: 'core.settings' },
-    { id: 'email', label: 'Email settings', path: '/admin/settings', flag: 'core.settings' },
-    { id: 'advanced', label: 'Advanced - Sync, Features & API keys', path: '/admin/settings', flag: 'core.settings' },
-    { id: 'users-page', label: 'Users', path: '/admin/users', flag: 'core.users' },
-    { id: 'groups-page', label: 'Groups', path: '/admin/groups', flag: 'directory.groups' },
-    { id: 'org-chart', label: 'Org Chart', path: '/admin/org-chart', flag: 'directory.org_chart' },
-    { id: 'audit-logs', label: 'Audit log', path: '/admin/audit-logs', flag: 'security.audit_logs' },
-    { id: 'signatures', label: 'Email Signatures', path: '/admin/signatures', flag: 'signatures' },
-  ].filter(p => isEnabled(p.flag));
+  // Pages universal search offers, each only while its feature is on.
+  const settingsPages = SEARCH_PAGES.filter(p => isEnabled(p.flag));
 
   // Universal search effect
   useEffect(() => {

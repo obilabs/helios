@@ -32,6 +32,7 @@ import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
+import type { MicrosoftUserChanges } from '../lib/microsoft-graph-user.js';
 import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
 import {
   ORGANIZATION_ITEM_COLUMNS, organizationItem, PERSON_ITEM_COLUMNS, PERSON_ITEM_FROM, personItem,
@@ -2371,7 +2372,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
         await microsoftGraphService.initialize(organizationId);
 
         // Only the fields this request carries are sent.
-        const microsoftChanges = {
+        const microsoftChanges: MicrosoftUserChanges = {
           job_title_name,
           department,
           office_location: location,

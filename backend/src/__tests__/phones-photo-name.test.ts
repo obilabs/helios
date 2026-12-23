@@ -135,6 +135,18 @@ describe('PUT /organization/users/{id} takes mobile_phone, work_phone and photo_
     expect(graph.updateUser).toHaveBeenCalledWith('ms-1', expect.objectContaining({ mobile_phone: '+1 555 0100' }));
   });
 
+  it('sends Microsoft 365 the six fields it keeps, each under the name the mapper reads', async () => {
+    primeLinkedPerson();
+    const res = await request(app()).put(`/api/v1/organization/users/${PERSON}`).send({
+      firstName: 'Pat', lastName: 'Lee', job_title_name: 'Analyst', department: 'Operations', location: 'Room 4', mobile_phone: '+1 555 0100',
+    });
+    expect(res.status).toBe(200);
+    expect(graph.updateUser).toHaveBeenCalledTimes(1);
+    expect(graph.updateUser).toHaveBeenCalledWith('ms-1', {
+      given_name: 'Pat', surname: 'Lee', job_title_name: 'Analyst', department: 'Operations', office_location: 'Room 4', mobile_phone: '+1 555 0100',
+    });
+  });
+
   it('does not read the old names', async () => {
     primeLinkedPerson();
     const old = Object.fromEntries(OLD_NAMES.map((n) => [n, 'x']));

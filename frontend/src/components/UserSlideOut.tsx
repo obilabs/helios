@@ -6,6 +6,7 @@ import { ClipboardList, Users, BarChart3, Settings, Trash2, CheckCircle, AlertTr
 import { UserSignatureStatus } from './signatures';
 import { useToast } from '../contexts/ToastContext';
 import { api, ApiError, authFetch, messageOf } from '../config/api';
+import { GROUPS_LIST_PATH } from '../config/apiPaths';
 import {
   assignGoogleLicense, changeUserRole, changeUserStatus, loadEmailSettings, loadGoogleLicenses,
   loadUserActivity, loadUserGroups, removeGoogleLicense as removeUserGoogleLicense, saveEmailSettings, sendPasswordReset,
@@ -706,7 +707,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
       for (const groupId of selectedNewGroupIds) {
         try {
           const response = await authFetch(
-            `/api/v1/organization/groups/${groupId}/members`,
+            `${GROUPS_LIST_PATH}/${groupId}/members`,
             {
               method: 'POST',
               headers: {
@@ -764,7 +765,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
     try {
       const response = await authFetch(
-        `/api/v1/organization/groups/${groupToRemove}/members/${user.id}`,
+        `${GROUPS_LIST_PATH}/${groupToRemove}/members/${user.id}`,
         {
           method: 'DELETE'
         }
