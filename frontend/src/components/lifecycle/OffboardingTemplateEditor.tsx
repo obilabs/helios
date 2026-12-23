@@ -618,7 +618,7 @@ const OffboardingTemplateEditor: React.FC<OffboardingTemplateEditorProps> = ({
                         />
                         <span className="form-hint">
                           Available variables: {'{{full_name}}'}, {'{{first_name}}'}, {'{{last_name}}'}. Leave empty for {DEFAULT_RELEASE_GROUP_NAME}.
-                          Helios sets the group so anyone, outside the organization too, can send to it; it is left out of the global address list, only its members can find it or read its mail and member list, and nobody can join on their own. These settings need the optional Groups Settings permission (the apps.groups.settings scope in domain-wide delegation, and the Groups Settings API turned on in the Google Cloud project); without it the group keeps Google's defaults. A setting Google does not take is listed in the offboarding's result, scheduled runs included.
+                          Helios sets the group so anyone, outside the organization too, can send to it; it is left out of the global address list, only its members can find it or read its mail and member list, nobody can join on their own, and nothing is held for a moderator, suspected spam included (the member's own mailbox spam filter still applies). These settings need the optional Groups Settings permission (the apps.groups.settings scope in domain-wide delegation, and the Groups Settings API turned on in the Google Cloud project); without it the group keeps Google's defaults, which hold suspected spam for a moderator. A setting Google does not take is listed in the offboarding's result, scheduled runs included.
                         </span>
                       </label>
                     )}

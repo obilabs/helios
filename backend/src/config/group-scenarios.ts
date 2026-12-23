@@ -624,15 +624,19 @@ export interface ReleasedAddressGroupSetting {
   value: string;
   /** What it means for the admin when Google did not take this value. */
   ifNotApplied: string;
+  /** Without this value mail to the old address can be lost: said even when several settings share one sentence. */
+  affectsMail?: true;
 }
 
 export const RELEASED_ADDRESS_GROUP_SETTINGS: readonly ReleasedAddressGroupSetting[] = [
-  { field: 'whoCanPostMessage', value: 'ANYONE_CAN_POST', ifNotApplied: "Mail from outside the organization to the old address may bounce. The usual cause is the organization's sharing setting for groups (Admin console > Apps > Google Workspace > Groups for Business)." },
+  { field: 'whoCanPostMessage', value: 'ANYONE_CAN_POST', affectsMail: true, ifNotApplied: "Mail from outside the organization to the old address may bounce. The usual cause is the organization's sharing setting for groups (Admin console > Apps > Google Workspace > Groups for Business)." },
   { field: 'includeInGlobalAddressList', value: 'false', ifNotApplied: "The group may appear in the organization's address list." },
   { field: 'whoCanDiscoverGroup', value: 'ALL_MEMBERS_CAN_DISCOVER', ifNotApplied: 'People in the organization may find the group in the groups directory.' },
   { field: 'whoCanJoin', value: 'INVITED_CAN_JOIN', ifNotApplied: 'People may be able to join the group on their own and receive its mail.' },
   { field: 'whoCanViewGroup', value: 'ALL_MEMBERS_CAN_VIEW', ifNotApplied: 'People who are not members may be able to read the mail the group keeps.' },
   { field: 'whoCanViewMembership', value: 'ALL_MEMBERS_CAN_VIEW', ifNotApplied: 'People who are not members may be able to see who receives the mail.' },
+  { field: 'messageModerationLevel', value: 'MODERATE_NONE', affectsMail: true, ifNotApplied: 'Messages may be held for a moderator; nobody moderates this group, so they would not be seen.' },
+  { field: 'spamModerationLevel', value: 'ALLOW', affectsMail: true, ifNotApplied: 'Messages Google suspects of spam may be held for a moderator; nobody moderates this group, so they would not be seen.' },
 ];
 
 /** RELEASED_ADDRESS_GROUP_SETTINGS as the settings object the Groups Settings API takes. */

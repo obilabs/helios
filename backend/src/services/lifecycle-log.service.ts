@@ -152,6 +152,38 @@ class LifecycleLogService {
   }
 
   /**
+   * Settle a step whose record was written before it finished (status
+   * 'pending'): the same row takes the final status, message, details and
+   * duration, so the timeline shows one row for the step.
+   */
+  async updateLog(
+    organizationId: string,
+    id: string,
+    update: { status: LogStatus; errorMessage?: string | null; details?: Record<string, unknown>; durationMs?: number; stepOrder?: number },
+  ): Promise<UserLifecycleLog | null> {
+    const result = await db.query(
+      `UPDATE user_lifecycle_logs
+          SET status = $3,
+              error_message = $4,
+              details = COALESCE($5::jsonb, details),
+              duration_ms = COALESCE($6, duration_ms),
+              step_order = COALESCE($7, step_order)
+        WHERE organization_id = $1 AND id = $2
+        RETURNING *`,
+      [
+        organizationId,
+        id,
+        update.status,
+        update.errorMessage ?? null,
+        update.details ? JSON.stringify(update.details) : null,
+        update.durationMs ?? null,
+        update.stepOrder ?? null,
+      ],
+    );
+    return result.rows[0] ? this.mapRowToLog(result.rows[0]) : null;
+  }
+
+  /**
    * Log a step that was done but left something undone (a setting Google did
    * not take, say). `message` says what, in words the admin can act on; the
    * timeline shows it under the step.

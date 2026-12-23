@@ -50,6 +50,7 @@ import {
   DEFAULT_OFFBOARDING_POLICY,
   CreateOffboardingTemplateDTO,
   UpdateOffboardingTemplateDTO,
+  TriggeredBy,
 } from '../types/user-lifecycle.js';
 import { trimTrailing } from '../utils/strings.js';
 import { readAllPages } from '../lib/list-paging.js';
@@ -1005,32 +1006,45 @@ class UserOffboardingService {
         stepOrder++;
         const relStart = Date.now();
         try {
-          const rel = await this.releaseAddress(organizationId, config, localUser);
+          const rel = await this.releaseAddress(organizationId, config, localUser, { ...logOptions, stepOrder });
           // Whatever happened after the rename, the account now has the new
           // address; every later step must use it.
           if (rel.newEmail) config.userEmail = rel.newEmail;
-          // A group setting Google did not take does not fail the step (mail
-          // still arrives), but the admin is told which and why.
-          const settingProblems = UserOffboardingService.groupSettingsProblems(rel.groupEmail, rel.groupSettings);
-          result.errors.push(...settingProblems);
-          if (rel.success && settingProblems.length) {
+          // A group setting Google did not take, or a group this run did not
+          // make, does not fail the step (mail still arrives), but the admin
+          // is told which and why.
+          const notDone = [
+            ...(rel.note ? [rel.note] : []),
+            ...UserOffboardingService.groupSettingsProblems(rel.groupEmail, rel.groupSettings),
+          ];
+          result.errors.push(...notDone);
+          // The step's record: the row written at the rename (status
+          // pending) takes the final outcome, so the timeline shows one row.
+          const { recordId, ...details } = rel;
+          const settle = async (status: 'success' | 'warning' | 'failed', message?: string) => {
+            const durationMs = Date.now() - relStart;
+            if (recordId) {
+              await lifecycleLogService.updateLog(organizationId, recordId, { status, errorMessage: message ?? null, details, durationMs, stepOrder });
+            } else if (status === 'warning') {
+              await lifecycleLogService.logWarning(organizationId, 'offboard', 'release_address', message!, { ...logOptions, stepOrder, durationMs, details });
+            } else if (status === 'success') {
+              await lifecycleLogService.logSuccess(organizationId, 'offboard', 'release_address', { ...logOptions, stepOrder, durationMs, details });
+            } else {
+              await lifecycleLogService.logFailure(organizationId, 'offboard', 'release_address', message || 'unknown', { ...logOptions, stepOrder, durationMs, details });
+            }
+          };
+          if (rel.success && notDone.length) {
             // Done, with something left undone: the timeline shows it as a
             // warning with the sentences, a scheduled run keeps them on the
             // action (scheduled-action.service recordOutcome).
-            await lifecycleLogService.logWarning(organizationId, 'offboard', 'release_address', settingProblems.join('\n'), {
-              ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
-            });
+            await settle('warning', notDone.join('\n'));
             result.stepsCompleted.push('release_address');
           } else if (rel.success) {
-            await lifecycleLogService.logSuccess(organizationId, 'offboard', 'release_address', {
-              ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
-            });
+            await settle('success');
             result.stepsCompleted.push('release_address');
           } else {
             result.errors.push(`Release address failed: ${rel.error}`);
-            await lifecycleLogService.logFailure(organizationId, 'offboard', 'release_address', rel.error || 'unknown', {
-              ...logOptions, stepOrder, durationMs: Date.now() - relStart, details: rel,
-            });
+            await settle('failed', rel.error || 'unknown');
             result.stepsFailed.push('release_address');
           }
         } catch (error: any) {
@@ -2004,9 +2018,11 @@ class UserOffboardingService {
    *     finished: nothing is done, the step succeeds;
    *   - such a record from a run that stopped part way: the rename is skipped
    *     and the rest finished, with the old address taken from the record;
-   *   - records for this account, none with its current address (changed
-   *     outside Helios since): nothing is done and the step fails, saying so;
-   *   - no record: a first release.
+   *   - no such record, and the account's newest one is from a run that
+   *     stopped part way at another address: nothing is done and the step
+   *     fails, saying how to finish that release;
+   *   - otherwise (no record, or renamed outside Helios since a finished
+   *     release, a re-hire say): a first release.
    * A group already on the old address is used only if its description is
    * the one this step writes; any other group there is left untouched and
    * the step fails.
@@ -2014,11 +2030,20 @@ class UserOffboardingService {
   async releaseAddress(
     organizationId: string,
     config: OffboardingConfig,
-    localUser: { id: string; email: string; google_workspace_id: string | null } | null
+    localUser: { id: string; email: string; google_workspace_id: string | null } | null,
+    /** Who and what the step's log record belongs to (the executor's log options). */
+    logContext: {
+      actionId?: string; userId?: string; userEmail?: string; stepOrder?: number;
+      triggeredBy?: TriggeredBy; triggeredByUserId?: string;
+    } = {},
   ): Promise<{
     success: boolean; oldEmail?: string; newEmail?: string; groupEmail?: string | null; groupMember?: string | null;
     /** The Google account's id: how a later run finds this record. */
     googleId?: string;
+    /** The step's log row written right after the rename; the caller settles it with the outcome. */
+    recordId?: string;
+    /** Something the run did not do that the admin should know, without failing the step. */
+    note?: string;
     /** True when this run renamed the account; false when an earlier run had. */
     renamed?: boolean;
     /** True when an earlier run had already finished and this one did nothing. */
@@ -2045,10 +2070,16 @@ class UserOffboardingService {
 
     const record = await this.releaseRecord(organizationId, googleId, currentEmail);
     if (record.kind === 'finished') {
-      return { success: true, googleId, oldEmail: record.oldEmail, newEmail: currentEmail, renamed: false, alreadyReleased: true, groupEmail: record.groupEmail, groupMember: null };
+      // Nothing is done after a finished release. If that release made no
+      // group and this template asks for one, no group is made now either:
+      // the address may have been given to someone or something else since.
+      const note = wantGroup && !record.groupEmail
+        ? `${record.oldEmail} was released earlier without a group, so no group was made on it now. Create one in Google if mail to that address should still arrive.`
+        : undefined;
+      return { success: true, googleId, oldEmail: record.oldEmail, newEmail: currentEmail, renamed: false, alreadyReleased: true, groupEmail: record.groupEmail, groupMember: null, ...(note ? { note } : {}) };
     }
     if (record.kind === 'elsewhere') {
-      return { success: false, googleId, error: `Helios released this account earlier as ${record.newEmail}, but it is now ${currentEmail}. Nothing was changed; check the account in Google before running this step again.` };
+      return { success: false, googleId, error: `An earlier release of this account stopped part way: it was renamed to ${record.newEmail}, and ${record.oldEmail} may still have no group. The account is now ${currentEmail}, so Helios changed nothing. To finish that release, rename the account back to ${record.newEmail} in Google and run this step again. Until then this step will not release ${currentEmail}.` };
     }
 
     const resuming = record.kind === 'unfinished';
@@ -2059,24 +2090,39 @@ class UserOffboardingService {
     if (!resuming) {
       const renamed = await googleWorkspaceService.renameUserPrimaryEmail(organizationId, googleId, newEmail);
       if (!renamed.success) return { success: false, googleId, error: `Rename refused: ${renamed.error}` };
-
-      // The account's address changed the moment Google accepted the rename.
-      // Record it now, before anything below can fail, and return newEmail on
-      // every path from here: later steps (the suspend above all) must use it.
-      // On 2026-12-01 a failure further down returned before this was recorded,
-      // the suspend looked up the old address, got "not found", and left the
-      // leaver's account active.
-      await updatePerson(localUser!.id, { email: newEmail });
-      await upsertPlatformAccount({ organization_id: organizationId, source: 'google_workspace', external_id: googleId, person_id: localUser!.id, email: newEmail });
-      await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
     }
     const base = { googleId, oldEmail, newEmail, renamed: !resuming };
+    let recordId: string | undefined;
     // From here the result always carries the addresses, a thrown error
     // included, so the step's log record lets a later run carry on.
     try {
-      return await this.finishRelease(organizationId, config, base, local, wantGroup, resuming);
+      if (!resuming) {
+        // The step's record, written the moment Google accepted the rename:
+        // if the process stops before the end, the next run finds it
+        // (pending reads as unfinished) and resumes instead of renaming
+        // again. The caller settles this row with the outcome.
+        const pending = await lifecycleLogService.createLog(organizationId, {
+          actionType: 'offboard', actionStep: 'release_address', status: 'pending',
+          actionId: logContext.actionId, userId: logContext.userId, userEmail: logContext.userEmail ?? currentEmail,
+          stepOrder: logContext.stepOrder, triggeredBy: logContext.triggeredBy, triggeredByUserId: logContext.triggeredByUserId,
+          details: { ...base, phase: 'renamed' },
+        });
+        recordId = pending?.id;
+
+        // The account's address changed the moment Google accepted the rename.
+        // Record it now, before anything below can fail, and return newEmail on
+        // every path from here: later steps (the suspend above all) must use it.
+        // On 2026-12-01 a failure further down returned before this was recorded,
+        // the suspend looked up the old address, got "not found", and left the
+        // leaver's account active.
+        await updatePerson(localUser!.id, { email: newEmail });
+        await upsertPlatformAccount({ organization_id: organizationId, source: 'google_workspace', external_id: googleId, person_id: localUser!.id, email: newEmail });
+        await db.query('UPDATE gw_synced_users SET email = $3, updated_at = NOW() WHERE organization_id = $1 AND google_id = $2', [organizationId, googleId, newEmail]);
+      }
+      const done = await this.finishRelease(organizationId, config, base, local, wantGroup, resuming);
+      return recordId ? { ...done, recordId } : done;
     } catch (error: any) {
-      return { success: false, ...base, error: error?.message || String(error) };
+      return { success: false, ...base, ...(recordId ? { recordId } : {}), error: error?.message || String(error) };
     }
   }
 
@@ -2186,18 +2232,19 @@ class UserOffboardingService {
    * newest first, read against the account's current address:
    *   - `finished`: the newest record whose new address is the current one
    *     is from a run that succeeded;
-   *   - `unfinished`: that record is from a run that failed after the rename;
+   *   - `unfinished`: that record is from a run that failed after the rename,
+   *     or that stopped (`pending`, written at the rename and never settled);
    *     it carries the old address;
-   *   - `elsewhere`: Helios renamed this account before, but never to the
-   *     address it has now;
-   *   - `none`: no record of a rename.
+   *   - `elsewhere`: no record has the current address, and the newest one is
+   *     unfinished;
+   *   - `none`: no record of a rename, or the newest is finished and the
+   *     account was renamed outside Helios since.
    * A run that failed before renaming records no new address and does not
-   * count. If the process stopped between the rename and the log write there
-   * is no record and the next run is a first release.
+   * count.
    */
   private async releaseRecord(organizationId: string, googleId: string, currentEmail: string): Promise<
     | { kind: 'none' }
-    | { kind: 'elsewhere'; newEmail: string }
+    | { kind: 'elsewhere'; newEmail: string; oldEmail: string }
     | { kind: 'finished' | 'unfinished'; oldEmail: string; groupEmail: string | null }
   > {
     const rows = await db.query(
@@ -2210,10 +2257,18 @@ class UserOffboardingService {
     );
     const list = rows.rows as Array<{ status: string; details: any }>;
     if (!list.length) return { kind: 'none' };
-    const mine = list.find((r) => String(r.details?.newEmail).toLowerCase() === currentEmail);
-    if (!mine || !mine.details?.oldEmail) return { kind: 'elsewhere', newEmail: String(list[0].details.newEmail) };
-    const finished = mine.status === 'success' || mine.status === 'warning';
-    return { kind: finished ? 'finished' : 'unfinished', oldEmail: String(mine.details.oldEmail).toLowerCase(), groupEmail: mine.details.groupEmail ?? null };
+    const isFinished = (r: { status: string }) => r.status === 'success' || r.status === 'warning';
+    const mine = list.find((r) => String(r.details?.newEmail).toLowerCase() === currentEmail && r.details?.oldEmail);
+    if (mine) {
+      return { kind: isFinished(mine) ? 'finished' : 'unfinished', oldEmail: String(mine.details.oldEmail).toLowerCase(), groupEmail: mine.details.groupEmail ?? null };
+    }
+    // The account has an address no record gave it: it was renamed outside
+    // Helios since. After a finished release that is a new start (a person
+    // re-hired under their old address, say). After a release that stopped
+    // part way, its old address may still be half done: refuse.
+    const newest = list[0];
+    if (isFinished(newest)) return { kind: 'none' };
+    return { kind: 'elsewhere', newEmail: String(newest.details.newEmail).toLowerCase(), oldEmail: String(newest.details?.oldEmail ?? '').toLowerCase() };
   }
 
   /**
@@ -2348,7 +2403,8 @@ class UserOffboardingService {
       const def = fields[o.field];
       return `"${def?.label ?? o.field}: ${def?.values?.[o.value] ?? o.value}"`;
     };
-    const meaning = (o: SettingOutcome) => RELEASED_ADDRESS_GROUP_SETTINGS.find((s) => s.field === o.field)?.ifNotApplied ?? '';
+    const setting = (o: SettingOutcome) => RELEASED_ADDRESS_GROUP_SETTINGS.find((s) => s.field === o.field);
+    const meaning = (o: SettingOutcome) => setting(o)?.ifNotApplied ?? '';
     const lines: string[] = [];
     for (const group of byCause.values()) {
       const unconfirmed = group[0].status === 'unconfirmed';
@@ -2361,12 +2417,12 @@ class UserOffboardingService {
         continue;
       }
       const list = group.map(named).join(', ');
-      // Posting is what the group is for; say what it means even in a shared sentence.
-      const post = group.find((o) => o.field === 'whoCanPostMessage');
-      const postMeaning = post ? ` ${meaning(post)}` : '';
+      // Catching mail is what the group is for: say what the settings that can
+      // lose mail mean, even in a shared sentence.
+      const mailMeaning = group.filter((o) => setting(o)?.affectsMail).map((o) => ` ${meaning(o)}`).join('');
       lines.push(unconfirmed
-        ? `The group on ${groupEmail} was sent ${group.length} settings (${list}) but Helios could not check that they took.${postMeaning}${reason}`
-        : `The group on ${groupEmail} was not set to ${list}, so it keeps Google's defaults for them.${postMeaning}${reason}`);
+        ? `The group on ${groupEmail} was sent ${group.length} settings (${list}) but Helios could not check that they took.${mailMeaning}${reason}`
+        : `The group on ${groupEmail} was not set to ${list}, so it keeps Google's defaults for them.${mailMeaning}${reason}`);
     }
     return lines;
   }

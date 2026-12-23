@@ -152,8 +152,10 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   refused in the pattern and dropped from a filled name. After adding the
   member, the step sets the group through the Groups Settings API (the
   optional `apps.groups.settings` scope and the Groups Settings API must be
-  enabled): anyone can post, not in the global address list, discoverable by
-  members only, invited only, and view settings set explicitly to members.
+  enabled), eight settings in all: anyone can post, not in the global address
+  list, discoverable by members only, invited only, conversations and member
+  list visible to members, no message moderation, and suspected spam posted
+  rather than held (the member's own mailbox spam filter still applies).
   Each setting and whether Google took it is in the step's details; one not
   taken is listed in plain words in the run's messages, shown as a warning on
   the step, and does not fail the step. A scheduled action that completes with
@@ -163,7 +165,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   the address prefix: a re-run after a partial run finishes the group, member
   and settings from that record; after a finished release it changes nothing;
   a group on the old address with a description the step did not write is
-  left alone and the step fails. The step stays optional, and
+  left alone and the step fails. The record is written as soon as Google
+  accepts the rename (status `pending`, settled with the outcome on the same
+  row). An account renamed in Google after a finished release is released as
+  new; one renamed while its newest release is unfinished is refused until
+  that release is finished. A finished release without a group never adds a
+  group later; the run lists that as not done. The step stays optional, and
   deleting a user still does only the delete. Start from an empty database: a
   database from an earlier build has no `email_release_group_name` column.
 - **A person's job title is `job_title_name` everywhere** (the title's text;

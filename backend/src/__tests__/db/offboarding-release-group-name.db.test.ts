@@ -186,6 +186,30 @@ run('Release step: the record a later run reads (real database)', () => {
     await log('warning', { googleId: g, oldEmail: OLD, newEmail: NEW, groupEmail: OLD }, 10);
     expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD });
 
-    expect(await record(g, `someone-${tag}@release.example`)).toEqual({ kind: 'elsewhere', newEmail: NEW });
+    // Renamed outside Helios since a finished release (a re-hire): a new start.
+    expect(await record(g, `someone-${tag}@release.example`)).toEqual({ kind: 'none' });
+  });
+
+  it('a pending row written at the rename reads as unfinished; settled, it reads as finished, still one row', async () => {
+    const { lifecycleLogService } = await import('../../services/lifecycle-log.service.js');
+    const g = `p-${tag}`;
+    const OLD = `pat-${tag}@release.example`;
+    const NEW = `deprovisioned.pat-${tag}@release.example`;
+    const pending = await lifecycleLogService.createLog(org, {
+      actionType: 'offboard', actionStep: 'release_address', status: 'pending',
+      details: { googleId: g, oldEmail: OLD, newEmail: NEW, renamed: true, phase: 'renamed' },
+    });
+    expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null });
+    // While that release is half done, an address no record gave is refused.
+    expect(await record(g, `elsewhere-${tag}@release.example`)).toEqual({ kind: 'elsewhere', newEmail: NEW, oldEmail: OLD });
+
+    await lifecycleLogService.updateLog(org, pending.id, {
+      status: 'success', errorMessage: null, durationMs: 1234, stepOrder: 3,
+      details: { googleId: g, oldEmail: OLD, newEmail: NEW, renamed: true, groupEmail: OLD, groupMemberAdded: true },
+    });
+    expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD });
+    const rows = await db.query(
+      `SELECT status, duration_ms, step_order FROM user_lifecycle_logs WHERE organization_id = $1 AND details->>'googleId' = $2`, [org, g]);
+    expect(rows.rows).toEqual([{ status: 'success', duration_ms: 1234, step_order: 3 }]);
   });
 });
