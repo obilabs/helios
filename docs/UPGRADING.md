@@ -158,9 +158,12 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   taken is listed in plain words in the run's messages, shown as a warning on
   the step, and does not fail the step. A scheduled action that completes with
   such lines now keeps them (`errorMessage` on a `completed` action, shown as
-  "Not done by this run"); before, they were dropped. Re-running the step on
-  an account already renamed now finishes the group, member and settings
-  instead of reporting success without them. The step stays optional, and
+  "Not done by this run"); before, they were dropped. Whether the step already
+  ran is read from its own log record (by the Google account id), never from
+  the address prefix: a re-run after a partial run finishes the group, member
+  and settings from that record; after a finished release it changes nothing;
+  a group on the old address with a description the step did not write is
+  left alone and the step fails. The step stays optional, and
   deleting a user still does only the delete. Start from an empty database: a
   database from an earlier build has no `email_release_group_name` column.
 - **A person's job title is `job_title_name` everywhere** (the title's text;

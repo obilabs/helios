@@ -461,6 +461,19 @@
   border-radius: 10px;
 }
 
+/* A completed run that left something undone; the lines are in the detail panel. */
+.not-done-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--color-warning-light);
+  color: var(--color-warning-hover, var(--color-warning));
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 10px;
+}
+
 /* Progress Cell */
 .progress-cell {
   width: 140px;

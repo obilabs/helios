@@ -1178,6 +1178,29 @@ export class GoogleWorkspaceService {
     }
   }
 
+  /**
+   * The group whose primary address is exactly `email`, with its description:
+   * `{ exists: false }` when Google answers not found, null when Google could
+   * not be asked or answered something else.
+   */
+  async readGroup(organizationId: string, email: string): Promise<{ exists: boolean; description?: string } | null> {
+    try {
+      const credResult = await db.query(
+        'SELECT service_account_key, admin_email FROM gw_credentials WHERE organization_id = $1',
+        [organizationId]
+      );
+      if (credResult.rows.length === 0) return null;
+      const { service_account_key, admin_email } = credResult.rows[0];
+      const adminClient = this.createAdminClient(decodeServiceAccountKey(service_account_key), admin_email);
+      const res = await adminClient.groups.get({ groupKey: email });
+      if (String(res.data?.email || '').toLowerCase() !== email.toLowerCase()) return { exists: false };
+      return { exists: true, description: String(res.data?.description ?? '') };
+    } catch (error: any) {
+      if (googleStatusOf(error) === 404) return { exists: false };
+      return null;
+    }
+  }
+
   async createGroup(organizationId: string, email: string, name: string, description: string): Promise<any> {
     try {
       const credResult = await db.query(

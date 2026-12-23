@@ -215,9 +215,18 @@ export async function applyGroupSettings(
   gateway: GroupsGateway,
   groupEmail: string,
   settings: GroupSettings,
-  opts: { retryDelaysMs?: number[]; sleep?: (ms: number) => Promise<void> } = {},
+  opts: {
+    /** Delays between tries of the write, while a new group may still answer "not found". */
+    retryDelaysMs?: number[];
+    /** Delays for the read-back after the write succeeded; defaults to the short schedule. */
+    readRetryDelaysMs?: number[];
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
 ): Promise<SettingOutcome[]> {
   const delays = opts.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  // Once the write went through the group is readable: a failed read is
+  // retried on the short schedule only.
+  const readDelays = opts.readRetryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   const sleep = opts.sleep ?? realSleep;
   const entries = Object.entries(settings) as Array<[string, string]>;
   try {
@@ -228,7 +237,7 @@ export async function applyGroupSettings(
   }
   let actual: Record<string, unknown>;
   try {
-    actual = await withTransientRetry(() => gateway.getSettings(groupEmail), delays, sleep);
+    actual = await withTransientRetry(() => gateway.getSettings(groupEmail), readDelays, sleep);
   } catch (error) {
     const reason = describeGroupsSettingsFailure(error, 'read the group settings back');
     return entries.map(([field, value]) => ({ field, value, status: 'unconfirmed', reason }));

@@ -30,6 +30,7 @@ const { db } = await import('../../database/connection.js');
 const { default: lifecycleRoutes } = await import('../../routes/lifecycle.routes.js');
 const { DEFAULT_RELEASE_GROUP_NAME } = await import('../../lib/released-address-group-name.js');
 const { scheduledActionService } = await import('../../services/scheduled-action.service.js');
+const { userOffboardingService } = await import('../../services/user-offboarding.service.js');
 
 function app(): Express {
   const a = express();
@@ -44,6 +45,7 @@ const T = '/api/v1/lifecycle/offboarding-templates';
 afterAll(async () => {
   if (process.env['HELIOS_DB_TESTS'] !== '1') return;
   await db.query('DELETE FROM scheduled_user_actions WHERE organization_id = $1', [org]);
+  await db.query('DELETE FROM user_lifecycle_logs WHERE organization_id = $1', [org]);
   await db.query('DELETE FROM offboarding_templates WHERE organization_id = $1', [org]);
   await db.close();
 });
@@ -151,5 +153,39 @@ run('Scheduled action: what a completed run did not do is kept (real database)',
     await (scheduledActionService as any).recordOutcome({ ...action, retryCount: action!.maxRetries }, { success: false, error: 'Release address failed: x' });
     const row = await db.query('SELECT status, error_message FROM scheduled_user_actions WHERE id = $1', [id]);
     expect(row.rows[0]).toEqual({ status: 'failed', error_message: 'Release address failed: x' });
+  });
+});
+
+// The release step resumes only from its own log record, read from the real
+// table by the account's Google id.
+run('Release step: the record a later run reads (real database)', () => {
+  const record = (googleId: string, current: string) => (userOffboardingService as any).releaseRecord(org, googleId, current);
+  async function log(status: string, details: Record<string, unknown>, minutesAgo: number) {
+    await db.query(
+      `INSERT INTO user_lifecycle_logs (organization_id, action_type, action_step, status, details, executed_at)
+       VALUES ($1, 'offboard', 'release_address', $2, $3, NOW() - make_interval(mins => $4))`,
+      [org, status, JSON.stringify(details), minutesAgo],
+    );
+  }
+
+  it('reads none, unfinished, finished and elsewhere from the stored rows', async () => {
+    const g = `g-${tag}`;
+    const OLD = `todd-${tag}@release.example`;
+    const NEW = `deprovisioned.todd-${tag}@release.example`;
+    expect(await record(g, NEW)).toEqual({ kind: 'none' });
+
+    // A refused rename records no new address and does not count.
+    await log('failed', { googleId: g }, 30);
+    expect(await record(g, NEW)).toEqual({ kind: 'none' });
+
+    await log('failed', { googleId: g, oldEmail: OLD, newEmail: NEW, renamed: true }, 20);
+    expect(await record(g, NEW)).toEqual({ kind: 'unfinished', oldEmail: OLD, groupEmail: null });
+    // Another account's record is never read.
+    expect(await record(`other-${tag}`, NEW)).toEqual({ kind: 'none' });
+
+    await log('warning', { googleId: g, oldEmail: OLD, newEmail: NEW, groupEmail: OLD }, 10);
+    expect(await record(g, NEW)).toEqual({ kind: 'finished', oldEmail: OLD, groupEmail: OLD });
+
+    expect(await record(g, `someone-${tag}@release.example`)).toEqual({ kind: 'elsewhere', newEmail: NEW });
   });
 });

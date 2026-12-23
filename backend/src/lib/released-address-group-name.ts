@@ -63,3 +63,13 @@ export function releaseGroupName(
     .trim();
   return (filled || oldLocalPart.replace(REFUSED_NAME_CHARACTERS, '')).slice(0, MAX_GROUP_NAME_LENGTH).trim();
 }
+
+/**
+ * The description the release step gives the group it creates on an old
+ * address. It is also how the step knows a group is its own: on a re-run it
+ * adds a member to, or changes the settings of, only a group with exactly
+ * this description.
+ */
+export function releasedGroupDescription(oldEmail: string): string {
+  return `Keeps mail to ${oldEmail.toLowerCase()} arriving after the account was offboarded.`;
+}
