@@ -258,7 +258,7 @@ Response:
 
 #### List Audit Logs
 ```http
-GET /api/v1/organization/audit-logs?action=user.create&startDate=2025-11-01&limit=50
+GET /api/v1/organization/audit-logs?action=user.create&start_date=2025-11-01&limit=50
 Authorization: Bearer <token>
 
 Response:
@@ -284,7 +284,7 @@ Response:
 
 #### Export Audit Logs
 ```http
-GET /api/v1/organization/audit-logs/export?startDate=2025-11-01&endDate=2025-11-02
+GET /api/v1/organization/audit-logs/export?start_date=2025-11-01&end_date=2025-11-02
 Authorization: Bearer <token>
 
 Response: CSV file download

@@ -19,6 +19,7 @@ import { trainingService, type ContentType } from '../services/training.service.
 import { logger } from '../utils/logger.js';
 import { created, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refusePermission } from '../lib/refusals.js';
+import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 import { orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
@@ -27,6 +28,15 @@ const noOrganization = (res: Response, message = 'Organization ID required') =>
   fail(res, 400, 'no_organization', message);
 const noUser = (res: Response) => fail(res, 400, 'no_user', 'User ID required');
 const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', `Invalid ${what} ID`);
+
+/** Field names this API had before they were snake_case: refused, naming the new one. */
+const refuseOldAssignNames = refuseRetiredNames({
+  userId: 'user_id', contentId: 'content_id', dueDate: 'due_date', requestId: 'request_id',
+});
+const refuseOldProgressNames = refuseRetiredNames({ progressPercent: 'progress_percent', timeSpentSeconds: 'time_spent_seconds' });
+const refuseOldSignatureName = refuseRetiredNames({ signatureData: 'signature_data' });
+/** The same for the answers offered in a question's `options`. */
+const refusedOldOption = retiredNamesCheck({ isCorrect: 'is_correct' });
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -163,6 +173,7 @@ router.delete('/content/:id', requirePermission('admin:full'), async (req: Reque
 router.post('/content/:id/questions', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     if (!isUuid(req.params.id)) return invalidId(res, 'content');
+    if (refusedOldOption(res, req.body?.options)) return;
     const question = await trainingService.addQuizQuestion(req.params.id, req.body);
     return created(res, question);
   } catch {
@@ -196,6 +207,7 @@ router.get('/content/:id/questions', requirePermission('admin:full'), async (req
 router.put('/questions/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
   try {
     if (!isUuid(req.params.id)) return invalidId(res, 'question');
+    if (refusedOldOption(res, req.body?.options)) return;
     const question = await trainingService.updateQuizQuestion(req.params.id, req.body);
     if (!question) return notFound(res, 'Question not found');
     return ok(res, question);
@@ -257,14 +269,14 @@ router.get('/my-progress', async (req: Request, res: Response) => {
  * Assign content to user (Admin only)
  * POST /api/v1/training/assign
  */
-router.post('/assign', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/assign', requirePermission('admin:full'), refuseOldAssignNames, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const assignedBy = req.user?.userId;
 
     if (!organizationId) return noOrganization(res);
 
-    const { userId, contentId, dueDate, requestId } = req.body;
+    const { user_id: userId, content_id: contentId, due_date: dueDate, request_id: requestId } = req.body;
 
     const progress = await trainingService.assignToUser(organizationId, userId, contentId, {
       assignedBy,
@@ -303,13 +315,13 @@ router.post('/progress/:contentId/start', async (req: Request, res: Response) =>
  * Update progress
  * POST /api/v1/training/progress/:contentId/update
  */
-router.post('/progress/:contentId/update', async (req: Request, res: Response) => {
+router.post('/progress/:contentId/update', refuseOldProgressNames, async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return noUser(res);
     if (!isUuid(req.params.contentId)) return invalidId(res, 'content');
 
-    const { progressPercent, timeSpentSeconds } = req.body;
+    const { progress_percent: progressPercent, time_spent_seconds: timeSpentSeconds } = req.body;
 
     const progress = await trainingService.updateProgress(
       userId,
@@ -351,13 +363,13 @@ router.post('/progress/:contentId/complete', async (req: Request, res: Response)
  * Acknowledge/sign terms
  * POST /api/v1/training/progress/:contentId/acknowledge
  */
-router.post('/progress/:contentId/acknowledge', async (req: Request, res: Response) => {
+router.post('/progress/:contentId/acknowledge', refuseOldSignatureName, async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return noUser(res);
     if (!isUuid(req.params.contentId)) return invalidId(res, 'content');
 
-    const { signatureData } = req.body;
+    const { signature_data: signatureData } = req.body;
     const ipAddress = req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
 

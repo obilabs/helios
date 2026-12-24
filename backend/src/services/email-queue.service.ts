@@ -551,20 +551,20 @@ export async function stopEmailQueueWorker(): Promise<void> {
 export interface QueueItemView {
   id: string;
   purpose: string;
-  toEmail: string;
+  to_email: string;
   status: QueueStatus;
   attempts: number;
-  maxAttempts: number;
-  nextAttemptAt: Date | null;
-  lastErrorCode: string | null;
-  lastError: string | null;
-  createdAt: Date;
+  max_attempts: number;
+  next_attempt_at: Date | null;
+  last_error_code: string | null;
+  last_error: string | null;
+  created_at: Date;
 }
 
 export interface QueueOverview {
   paused: boolean;
-  pausedAt: Date | null;
-  ratePerMinute: number;
+  paused_at: Date | null;
+  rate_per_minute: number;
   /** Jobs of each status kept now (finished jobs are kept 90 days). */
   counts: Record<QueueStatus, number>;
   /** Jobs not sent: waiting, sending, given up on or cancelled, the ones an admin may act on. */
@@ -594,23 +594,23 @@ export async function getQueueOverview(organizationId: string, limit = 100): Pro
     items.push({
       id: job.id,
       purpose: job.data?.purpose ?? '',
-      toEmail: job.data?.to ?? '',
+      to_email: job.data?.to ?? '',
       status,
       attempts: attemptsOf(job),
-      maxAttempts: Number(job.retryLimit) + 1,
-      nextAttemptAt: status === 'pending' && job.startAfter ? new Date(job.startAfter) : null,
-      lastErrorCode: out.code ?? null,
-      lastError: out.message ?? null,
-      createdAt: new Date(job.createdOn),
+      max_attempts: Number(job.retryLimit) + 1,
+      next_attempt_at: status === 'pending' && job.startAfter ? new Date(job.startAfter) : null,
+      last_error_code: out.code ?? null,
+      last_error: out.message ?? null,
+      created_at: new Date(job.createdOn),
     });
   }
   items.sort(
-    (a, b) => LIST_ORDER[a.status] - LIST_ORDER[b.status] || b.createdAt.getTime() - a.createdAt.getTime(),
+    (a, b) => LIST_ORDER[a.status] - LIST_ORDER[b.status] || b.created_at.getTime() - a.created_at.getTime(),
   );
   return {
     paused: s?.queue_paused === true,
-    pausedAt: s?.queue_paused_at ?? null,
-    ratePerMinute: clampRate(s?.queue_rate_per_minute),
+    paused_at: s?.queue_paused_at ?? null,
+    rate_per_minute: clampRate(s?.queue_rate_per_minute),
     counts,
     items: items.slice(0, capped),
   };

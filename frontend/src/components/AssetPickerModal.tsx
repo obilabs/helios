@@ -9,12 +9,11 @@ interface Asset {
   id: string;
   name: string;
   filename: string;
-  mimeType: string;
-  sizeBytes: number;
+  mime_type: string;
+  size_bytes: number;
   category?: string;
-  publicUrl?: string;
-  thumbnailUrl?: string;
-  createdAt: string;
+  public_url?: string;
+  created_at: string;
 }
 
 interface Folder {
@@ -73,7 +72,7 @@ export function AssetPickerModal({
       // Filter by accepted types if specified
       if (acceptedTypes && acceptedTypes.length > 0) {
         assetList = assetList.filter((a: Asset) =>
-          acceptedTypes.some(t => a.mimeType.startsWith(t.replace('/*', '')))
+          acceptedTypes.some(t => a.mime_type.startsWith(t.replace('/*', '')))
         );
       }
 
@@ -257,9 +256,9 @@ export function AssetPickerModal({
                     onClick={() => setSelectedAsset(asset)}
                     onDoubleClick={() => onSelect(asset)}
                   >
-                    {isImage(asset.mimeType) ? (
+                    {isImage(asset.mime_type) ? (
                       <img
-                        src={asset.publicUrl || asset.thumbnailUrl}
+                        src={asset.public_url}
                         alt={asset.name}
                         className="asset-thumbnail"
                       />
@@ -269,7 +268,7 @@ export function AssetPickerModal({
                       </div>
                     )}
                     <div className="asset-name">{asset.name}</div>
-                    <div className="asset-size">{formatSize(asset.sizeBytes)}</div>
+                    <div className="asset-size">{formatSize(asset.size_bytes)}</div>
                   </div>
                 ))}
               </div>
@@ -280,9 +279,9 @@ export function AssetPickerModal({
           {selectedAsset && (
             <div className="asset-detail-panel">
               <h3>Selected Asset</h3>
-              {isImage(selectedAsset.mimeType) && (
+              {isImage(selectedAsset.mime_type) && (
                 <img
-                  src={selectedAsset.publicUrl}
+                  src={selectedAsset.public_url}
                   alt={selectedAsset.name}
                   className="detail-preview"
                 />
@@ -294,25 +293,25 @@ export function AssetPickerModal({
                 </div>
                 <div className="detail-row">
                   <span className="label">Type:</span>
-                  <span className="value">{selectedAsset.mimeType}</span>
+                  <span className="value">{selectedAsset.mime_type}</span>
                 </div>
                 <div className="detail-row">
                   <span className="label">Size:</span>
-                  <span className="value">{formatSize(selectedAsset.sizeBytes)}</span>
+                  <span className="value">{formatSize(selectedAsset.size_bytes)}</span>
                 </div>
               </div>
-              {selectedAsset.publicUrl && (
+              {selectedAsset.public_url && (
                 <div className="url-section">
                   <label>Public URL:</label>
                   <div className="url-box">
                     <input
                       type="text"
-                      value={selectedAsset.publicUrl}
+                      value={selectedAsset.public_url}
                       readOnly
                     />
                     <button
                       className="btn-icon"
-                      onClick={() => handleCopyUrl(selectedAsset.publicUrl!)}
+                      onClick={() => handleCopyUrl(selectedAsset.public_url!)}
                     >
                       {copied ? <Check size={16} /> : <Copy size={16} />}
                     </button>

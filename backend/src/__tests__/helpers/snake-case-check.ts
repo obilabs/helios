@@ -55,6 +55,9 @@
  * Every marker that allowed something is returned, and the test holds the list
  * of those it accepts. A marker without a reason allows nothing.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 export interface Finding {
@@ -181,6 +184,25 @@ function neverReachesReply(root: ts.Expression, checker: ts.TypeChecker): boolea
   return uses.length > 0 && uses.every((use) => isOtherCallsArgument(use, checker) && !isSentOrReturned(use, checker));
 }
 
+let googleApis: Set<string> | undefined;
+/**
+ * The Google APIs this repository names, as `google.drive(` or `drive_v3`. The
+ * googleapis package types over 300, some 190 MB of source: reading them all
+ * runs the check out of memory, so the others are read as empty files.
+ */
+function usedGoogleApis(): Set<string> {
+  if (googleApis) return googleApis;
+  googleApis = new Set();
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    if (!file.endsWith('.ts')) continue;
+    for (const match of readFileSync(join(root, file), 'utf8').matchAll(/\bgoogle\.(\w+)\(|\b([a-z]+)_(?:[a-z]+_)?v\d/g)) {
+      googleApis.add(match[1] ?? match[2]);
+    }
+  }
+  return googleApis;
+}
+
 /** Findings for the given route files, and what their markers allowed. `overlay` replaces or adds file contents (absolute path -> source), for tests. */
 export function findCamelCaseFields(
   files: string[],
@@ -194,7 +216,8 @@ export function findCamelCaseFields(
   host.fileExists = (file) => texts.has(key(file)) || fileExists.call(host, file);
   host.readFile = (file) => texts.get(key(file)) ?? readFile.call(host, file);
   host.getSourceFile = (file, version, ...rest) => {
-    const text = texts.get(key(file));
+    const api = /\/googleapis\/build\/src\/apis\/(\w+)\//.exec(key(file))?.[1];
+    const text = api && !usedGoogleApis().has(api) ? 'export {};' : texts.get(key(file));
     return text === undefined ? getSourceFile.call(host, file, version, ...rest) : ts.createSourceFile(file, text, version, true);
   };
   const program = ts.createProgram(files, compilerOptions, host);

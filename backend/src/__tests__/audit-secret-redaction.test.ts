@@ -81,7 +81,7 @@ describe('console audit route', () => {
   it('stores and logs the command with the password hidden', async () => {
     await request(buildApp())
       .post('/api/v1/organization/audit-logs/console')
-      .send({ command: `gw users create a@corp.test --firstName=A --lastName=B --password=${SECRET}`, durationMs: 5, resultStatus: 'success' })
+      .send({ command: `gw users create a@corp.test --firstName=A --lastName=B --password=${SECRET}`, duration_ms: 5, result_status: 'success' })
       .expect(201);
 
     const insert = mockQuery.mock.calls.find((c) => String(c[0]).includes('helios_audit_write('));
@@ -94,7 +94,7 @@ describe('console audit route', () => {
   it('hides a password inside an error message too', async () => {
     await request(buildApp())
       .post('/api/v1/organization/audit-logs/console')
-      .send({ command: 'gw users reset-password a@corp.test', resultStatus: 'error', errorMessage: `refused --password=${SECRET}` })
+      .send({ command: 'gw users reset-password a@corp.test', result_status: 'error', error_message: `refused --password=${SECRET}` })
       .expect(201);
     expect(JSON.stringify(mockQuery.mock.calls)).not.toContain(SECRET);
   });

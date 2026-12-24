@@ -4,7 +4,7 @@
  * and `revoke token`.
  */
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { DeveloperConsole } from './DeveloperConsole';
 import { fakeApi, ok, page, refuse, renderPage } from '../test/renderPage';
 
@@ -42,6 +42,20 @@ describe('Developer console: security and module commands', () => {
     await run(user, 'sync gw');
     expect(await screen.findByText(/Sync failed: The sync did not finish/)).toBeInTheDocument();
     expect(screen.queryByText('Sync completed successfully')).not.toBeInTheDocument();
+  });
+
+  it('each command is recorded with how long it took and how it ended', async () => {
+    const api = fakeApi({ ...AUDIT, [`GET ${SEC}/oauth-apps`]: page([]) });
+    const { user } = renderPage(<DeveloperConsole organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await run(user, 'list tokens');
+    await waitFor(() => expect(api.calls.filter((call) => call.key in AUDIT)).toHaveLength(1));
+    await run(user, 'frobnicate');
+    await waitFor(() => expect(api.calls.filter((call) => call.key in AUDIT)).toHaveLength(2));
+    expect(api.calls.filter((call) => call.key in AUDIT).map((call) => call.body)).toEqual([
+      { command: 'list tokens', duration_ms: expect.any(Number), result_status: 'success' },
+      { command: 'frobnicate', duration_ms: expect.any(Number), result_status: 'error', error_message: 'Unknown command: frobnicate' },
+    ]);
   });
 
   it('a refused sync gives the refusal', async () => {

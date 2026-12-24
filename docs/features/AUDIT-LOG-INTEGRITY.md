@@ -123,7 +123,7 @@ because its audit row could not be written. A failed write is never silent:
 
 - it is logged at `error` as `Audit write failed: this action was not recorded
   in the audit log`, with the action, the actor and a fixed error word;
-- it is counted, and `GET /health` reports the count as `auditWriteFailures`.
+- it is counted, and `GET /health` reports the count as `audit_write_failures`.
 
 Writes that must happen before the act (`logRequired`) refuse the act when
 they fail. Each of these is a `<action>.requested` row first, then the

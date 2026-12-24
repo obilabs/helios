@@ -239,7 +239,7 @@ describe('POST /test and GET /attempts', () => {
 
     const list = await request(app()).get('/api/v1/settings/email/attempts');
     expect(list.status).toBe(200);
-    expect(list.body.data[0]).toMatchObject({ purpose: 'test', toAddress: ADMIN.email, status: 'failed' });
+    expect(list.body.data[0]).toMatchObject({ purpose: 'test', to_address: ADMIN.email, status: 'failed' });
     expect(JSON.stringify(list.body)).not.toContain(SECRET);
   });
 
@@ -298,14 +298,14 @@ describe('outgoing queue', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.counts).toMatchObject({ pending: 1, sent: 1 });
     expect(res.body.data.items).toHaveLength(1);
-    expect(res.body.data.items[0]).toMatchObject({ id: WAITING, status: 'pending', toEmail: 'person@example.org' });
+    expect(res.body.data.items[0]).toMatchObject({ id: WAITING, status: 'pending', to_email: 'person@example.org' });
     expect(JSON.stringify(res.body)).not.toContain('Collect the laptop');
   });
 
   it.each([
-    [{ ratePerMinute: 0 }],
-    [{ ratePerMinute: 601 }],
-    [{ ratePerMinute: 2.5 }],
+    [{ rate_per_minute: 0 }],
+    [{ rate_per_minute: 601 }],
+    [{ rate_per_minute: 2.5 }],
     [{ paused: 'yes' }],
     [{}],
   ])('refuses %j with 400 and changes nothing', async (body) => {

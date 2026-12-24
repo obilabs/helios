@@ -241,7 +241,7 @@ describe('retries', () => {
     const overview = await queue.getQueueOverview(ORG);
     expect(overview.counts.failed).toBe(1);
     expect(overview.items[0]).toMatchObject({
-      status: 'failed', attempts: cap, maxAttempts: cap, lastError: 'Connection refused', toEmail: 'manager@example.org',
+      status: 'failed', attempts: cap, max_attempts: cap, last_error: 'Connection refused', to_email: 'manager@example.org',
     });
 
     script.push({ sent: true });
@@ -416,6 +416,6 @@ describe('intent, not message', () => {
     expect(mockSendEmail).not.toHaveBeenCalled();
     expect(tokens).toEqual([]);
     const overview = await queue.getQueueOverview(ORG);
-    expect(overview.items[0]).toMatchObject({ status: 'cancelled', lastErrorCode: 'no-longer-applies' });
+    expect(overview.items[0]).toMatchObject({ status: 'cancelled', last_error_code: 'no-longer-applies' });
   });
 });

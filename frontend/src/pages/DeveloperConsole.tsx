@@ -359,9 +359,9 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         },
         body: JSON.stringify({
           command,
-          durationMs,
-          resultStatus,
-          errorMessage
+          duration_ms: durationMs,
+          result_status: resultStatus,
+          error_message: errorMessage
         })
       }).catch(() => {
         // Silently ignore audit logging failures

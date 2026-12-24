@@ -39,15 +39,15 @@ export interface CreateApiKeyRequest {
   type: 'service' | 'vendor';
   permissions: string[];
   /** Days until it expires; none for a key that does not expire. */
-  expiresInDays?: number | null;
+  expires_in_days?: number | null;
   /** Stored as given (the wizard's service fields). */
-  serviceConfig?: Record<string, unknown>;
+  service_config?: Record<string, unknown>;
   /** Stored as given (the wizard's vendor fields). */
-  vendorConfig?: Record<string, unknown>;
-  ipWhitelist?: string[];
-  rateLimitConfig?: {
-    requestsPerMinute: number;
-    requestsPerHour: number;
+  vendor_config?: Record<string, unknown>;
+  allowed_ips?: string[];
+  rate_limit_config?: {
+    requests_per_minute: number;
+    requests_per_hour: number;
   };
 }
 
@@ -157,7 +157,7 @@ class ApiKeysService {
 
   /** Revoke a key and issue a new one with the same settings. */
   async renewApiKey(id: string, expiresInDays?: number): Promise<CreateApiKeyResponse> {
-    return toCreated(await api<ApiKeyCreated>(`${BASE}/${id}/renew`, { method: 'POST', json: { expiresInDays } }));
+    return toCreated(await api<ApiKeyCreated>(`${BASE}/${id}/renew`, { method: 'POST', json: { expires_in_days: expiresInDays } }));
   }
 
   /** A key's requests, newest first (all pages). */

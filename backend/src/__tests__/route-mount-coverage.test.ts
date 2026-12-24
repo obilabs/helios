@@ -36,7 +36,8 @@ import { fileURLToPath } from 'url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROUTES_DIR = join(HERE, '..', 'routes');
-const INDEX_TS = join(HERE, '..', 'api-mount.ts');
+/** The API's routers, and the pages served outside it (GET /health). */
+const MOUNT_FILES = ['api-mount.ts', 'index.ts'].map((file) => join(HERE, '..', file));
 
 /**
  * Route files that are deliberately NOT mounted, with the reason. Every one is
@@ -51,7 +52,7 @@ const KNOWN_UNMOUNTED: Record<string, string> = {
 };
 
 const routeFiles = readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.routes.ts'));
-const indexSource = readFileSync(INDEX_TS, 'utf8');
+const indexSource = MOUNT_FILES.map((file) => readFileSync(file, 'utf8')).join('\n');
 
 /**
  * A router is "mounted" if index.ts imports it by filename on a NON-COMMENTED

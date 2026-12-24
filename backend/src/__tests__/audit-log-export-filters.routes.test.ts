@@ -38,7 +38,7 @@ function auditQuery(): [string, unknown[]] {
   return [call![0], call![1] ?? []];
 }
 
-const FILTERS = 'search=nia&technician=sam&ticketReference=T-42&outcome=failure';
+const FILTERS = 'search=nia&technician=sam&ticket_reference=T-42&outcome=failure';
 
 beforeEach(() => {
   // The export records itself (audit_logs.export) before sending the file.
@@ -96,8 +96,8 @@ describe('auditLogFilterSql', () => {
 
   it('a value outside core\'s lists, or an actor id that is not a uuid, matches nothing', () => {
     const params: unknown[] = ['org-1'];
-    expect(auditLogFilterSql({ outcome: 'denied', actorType: 'vendor' }, params)).toBe(' AND false AND false');
-    expect(auditLogFilterSql({ actorId: 'not-a-uuid' }, params)).toBe(' AND false');
+    expect(auditLogFilterSql({ outcome: 'denied', actor_type: 'vendor' }, params)).toBe(' AND false AND false');
+    expect(auditLogFilterSql({ actor_id: 'not-a-uuid' }, params)).toBe(' AND false');
     expect(params).toEqual(['org-1']);
   });
 

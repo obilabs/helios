@@ -8,6 +8,7 @@ import { mediaAssetStorageService, DEFAULT_ALLOWED_MIME_TYPES } from '../service
 import { mediaAssetCacheService } from '../services/media-asset-cache.service.js';
 import { googleDriveService } from '../services/google-drive.service.js';
 import { assetStorageReady, isServableImageType, sniffImageType } from '../lib/asset-images.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { created, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import type {
   MediaAsset,
@@ -43,23 +44,23 @@ const router = Router();
  *         id:
  *           type: string
  *           format: uuid
- *         organizationId:
+ *         organization_id:
  *           type: string
  *           format: uuid
- *         storageType:
+ *         storage_type:
  *           type: string
  *           enum: [google_drive, minio, local]
- *         storagePath:
+ *         storage_path:
  *           type: string
  *         name:
  *           type: string
  *         filename:
  *           type: string
- *         mimeType:
+ *         mime_type:
  *           type: string
- *         sizeBytes:
+ *         size_bytes:
  *           type: integer
- *         folderId:
+ *         folder_id:
  *           type: string
  *           format: uuid
  *           nullable: true
@@ -67,18 +68,18 @@ const router = Router();
  *           type: string
  *           enum: [logo, icon, banner, signature, other]
  *           nullable: true
- *         accessToken:
+ *         access_token:
  *           type: string
- *         isPublic:
+ *         is_public:
  *           type: boolean
- *         accessCount:
+ *         access_count:
  *           type: integer
- *         publicUrl:
+ *         public_url:
  *           type: string
- *         createdAt:
+ *         created_at:
  *           type: string
  *           format: date-time
- *         updatedAt:
+ *         updated_at:
  *           type: string
  *           format: date-time
  *     MediaAssetFolder:
@@ -91,11 +92,11 @@ const router = Router();
  *           type: string
  *         path:
  *           type: string
- *         parentId:
+ *         parent_id:
  *           type: string
  *           format: uuid
  *           nullable: true
- *         driveFolderId:
+ *         drive_folder_id:
  *           type: string
  *           nullable: true
  *         children:
@@ -103,6 +104,9 @@ const router = Router();
  *           items:
  *             $ref: '#/components/schemas/MediaAssetFolder'
  */
+
+/** Field names this API had before they were snake_case: refused, naming the new one. */
+const refuseOldNames = refuseRetiredNames({ folderId: 'folder_id', deleteFile: 'delete_file', parentPath: 'parent_path' });
 
 // Configure multer for file uploads
 const upload = multer({
@@ -136,28 +140,28 @@ function getPublicUrl(accessToken: string, filename?: string): string {
 
 /** An asset row with its public URL (the /a/ asset proxy). */
 function withUrl(row: MediaAsset): MediaAssetWithUrl {
-  return { ...row, publicUrl: getPublicUrl(row.accessToken, row.filename) };
+  return { ...row, public_url: getPublicUrl(row.access_token, row.filename) };
 }
 
 /** The columns of an asset as the routes answer them. */
 const ASSET_COLUMNS = `
   id,
-  organization_id as "organizationId",
-  storage_type as "storageType",
-  storage_path as "storagePath",
+  organization_id,
+  storage_type,
+  storage_path,
   name,
   filename,
-  mime_type as "mimeType",
-  size_bytes as "sizeBytes",
-  folder_id as "folderId",
+  mime_type,
+  size_bytes,
+  folder_id,
   category,
-  access_token as "accessToken",
-  is_public as "isPublic",
-  access_count as "accessCount",
-  last_accessed_at as "lastAccessedAt",
-  created_by as "createdBy",
-  created_at as "createdAt",
-  updated_at as "updatedAt"`;
+  access_token,
+  is_public,
+  access_count,
+  last_accessed_at,
+  created_by,
+  created_at,
+  updated_at`;
 
 /** The 500 for a failed storage setup: fixed text, never what Google or storage said. */
 const SETUP_FAILED =
@@ -178,7 +182,7 @@ const SETUP_FAILED =
  *       - SessionCookie: []
  *     parameters:
  *       - in: query
- *         name: folderId
+ *         name: folder_id
  *         schema:
  *           type: string
  *           format: uuid
@@ -227,11 +231,11 @@ const SETUP_FAILED =
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/', requirePermission('signatures:read'), refuseOldNames, async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const q = readListQuery(req, res);
   if (!q) return;
-  const { folderId, category, search } = req.query as ListMediaAssetsQuery;
+  const { folder_id: folderId, category, search } = req.query as ListMediaAssetsQuery;
   if (folderId && !isUuid(folderId)) {
     return fail(res, 400, 'invalid_id', 'Invalid folder ID');
   }
@@ -289,7 +293,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  *           format: uuid
  *         description: Asset ID
  *       - in: query
- *         name: deleteFile
+ *         name: delete_file
  *         schema:
  *           type: boolean
  *           default: false
@@ -314,7 +318,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.delete('/:id', requirePermission('signatures:delete'), async (req: Request, res: Response, next) => {
+router.delete('/:id', requirePermission('signatures:delete'), refuseOldNames, async (req: Request, res: Response, next) => {
   const { id } = req.params;
 
   // Not a UUID: not an asset id.
@@ -340,7 +344,7 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
     const asset = assetResult.rows[0];
 
     // Delete from storage (optional - might want to keep file)
-    const deleteFromStorage = req.query.deleteFile === 'true';
+    const deleteFromStorage = req.query.delete_file === 'true';
     if (deleteFromStorage) {
       await mediaAssetStorageService.deleteFile(
         organizationId,
@@ -375,7 +379,7 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  * /api/v1/media-files/upload:
  *   post:
  *     summary: Upload a new asset
- *     description: Upload an image (PNG, JPEG, GIF or WebP, read from the file itself) and register it as a media asset. The asset records who uploaded it (`createdBy`).
+ *     description: Upload an image (PNG, JPEG, GIF or WebP, read from the file itself) and register it as a media asset. The asset records who uploaded it (`created_by`).
  *     tags: [Media Files]
  *     security:
  *       - SessionCookie: []
@@ -395,7 +399,7 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  *               name:
  *                 type: string
  *                 description: Display name (defaults to filename)
- *               folderId:
+ *               folder_id:
  *                 type: string
  *                 format: uuid
  *                 description: Target folder ID
@@ -413,13 +417,14 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  *                 data:
  *                   $ref: '#/components/schemas/MediaAsset'
  *       400:
- *         description: "No file (`validation_failed`), a file type the settings do not allow (`file_type_not_allowed`, `details.allowed_types`) a file over the size limit (`file_too_large`, `details.max_size_mb`), or a `folderId` that is not a UUID (`invalid_id`)"
+ *         description: "No file (`validation_failed`), a file type the settings do not allow (`file_type_not_allowed`, `details.allowed_types`) a file over the size limit (`file_too_large`, `details.max_size_mb`), or a `folder_id` that is not a UUID (`invalid_id`)"
  *       409:
  *         description: "Media storage is not set up with an assets location and MinIO is not available to set it up (`not_configured`), or the chosen folder is not in the assets location (`folder_outside_storage`); nothing is stored"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/upload', requirePermission('signatures:write'), upload.single('file'), async (req: Request, res: Response) => {
+// The form's fields are read by multer, so the old names are refused after it.
+router.post('/upload', requirePermission('signatures:write'), upload.single('file'), refuseOldNames, async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const userId = getUserId(req);
 
@@ -427,7 +432,7 @@ router.post('/upload', requirePermission('signatures:write'), upload.single('fil
     return fail(res, 400, 'validation_failed', 'No file provided', { fields: [{ field: 'file', message: 'No file provided' }] });
   }
 
-  const { name, folderId, category } = req.body ?? {};
+  const { name, folder_id: folderId, category } = req.body ?? {};
   const file = req.file;
 
   if (folderId && !isUuid(folderId)) {
@@ -577,13 +582,13 @@ router.get('/folders', requirePermission('signatures:read'), async (req: Request
     const result = await db.query(
       `SELECT
         id,
-        organization_id as "organizationId",
+        organization_id,
         name,
         path,
-        parent_id as "parentId",
-        drive_folder_id as "driveFolderId",
-        created_at as "createdAt",
-        updated_at as "updatedAt"
+        parent_id,
+        drive_folder_id,
+        created_at,
+        updated_at
       FROM media_asset_folders
       WHERE organization_id = $1
       ORDER BY path, id`,
@@ -601,7 +606,7 @@ router.get('/folders', requirePermission('signatures:read'), async (req: Request
         id: folder.id,
         name: folder.name,
         path: folder.path,
-        driveFolderId: folder.driveFolderId,
+        drive_folder_id: folder.drive_folder_id,
         children: [],
       });
     }
@@ -609,8 +614,8 @@ router.get('/folders', requirePermission('signatures:read'), async (req: Request
     // Second pass: build tree
     for (const folder of folders) {
       const node = folderMap.get(folder.id)!;
-      if (folder.parentId && folderMap.has(folder.parentId)) {
-        folderMap.get(folder.parentId)!.children.push(node);
+      if (folder.parent_id && folderMap.has(folder.parent_id)) {
+        folderMap.get(folder.parent_id)!.children.push(node);
       } else {
         rootFolders.push(node);
       }
@@ -644,7 +649,7 @@ router.get('/folders', requirePermission('signatures:read'), async (req: Request
  *             properties:
  *               name:
  *                 type: string
- *               parentPath:
+ *               parent_path:
  *                 type: string
  *                 description: Path of parent folder (e.g., "/logos")
  *     responses:
@@ -664,7 +669,7 @@ router.get('/folders', requirePermission('signatures:read'), async (req: Request
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/folders', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.post('/folders', requirePermission('signatures:write'), refuseOldNames, async (req: Request, res: Response) => {
   const organizationId = getOrganizationId(req);
   const body: CreateMediaAssetFolderRequest = req.body ?? {};
 
@@ -678,10 +683,10 @@ router.post('/folders', requirePermission('signatures:write'), async (req: Reque
     let parentId: string | null = null;
     let parentPath = '';
 
-    if (body.parentPath) {
+    if (body.parent_path) {
       const parentResult = await db.query(
         'SELECT id, path FROM media_asset_folders WHERE organization_id = $1 AND path = $2',
-        [organizationId, body.parentPath]
+        [organizationId, body.parent_path]
       );
       if (parentResult.rows.length > 0) {
         parentId = parentResult.rows[0].id;
@@ -719,13 +724,13 @@ router.post('/folders', requirePermission('signatures:write'), async (req: Reque
        VALUES ($1, $2, $3, $4, $5)
        RETURNING
          id,
-         organization_id as "organizationId",
+         organization_id,
          name,
          path,
-         parent_id as "parentId",
-         drive_folder_id as "driveFolderId",
-         created_at as "createdAt",
-         updated_at as "updatedAt"`,
+         parent_id,
+         drive_folder_id,
+         created_at,
+         updated_at`,
       [organizationId, body.name, folderPath, parentId, driveFolderId]
     );
 
@@ -761,27 +766,27 @@ router.post('/folders', requirePermission('signatures:write'), async (req: Reque
  *                 data:
  *                   type: object
  *                   properties:
- *                     organizationId:
+ *                     organization_id:
  *                       type: string
  *                       format: uuid
- *                     storageBackend:
+ *                     storage_backend:
  *                       type: string
  *                       enum: [google_drive, minio, local]
- *                     driveSharedDriveId:
+ *                     drive_shared_drive_id:
  *                       type: string
  *                       nullable: true
- *                     driveRootFolderId:
+ *                     drive_root_folder_id:
  *                       type: string
  *                       nullable: true
- *                     cacheTtlSeconds:
+ *                     cache_ttl_seconds:
  *                       type: integer
- *                     maxFileSizeMb:
+ *                     max_file_size_mb:
  *                       type: integer
- *                     allowedMimeTypes:
+ *                     allowed_mime_types:
  *                       type: array
  *                       items:
  *                         type: string
- *                     isConfigured:
+ *                     is_configured:
  *                       type: boolean
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
@@ -795,18 +800,29 @@ router.get('/settings', requirePermission('settings:read'), async (req: Request,
     if (!settings) {
       // Not set up yet: the defaults.
       return ok(res, {
-        organizationId,
-        storageBackend: 'google_drive',
-        driveSharedDriveId: null,
-        driveRootFolderId: null,
-        cacheTtlSeconds: 3600,
-        maxFileSizeMb: 10,
-        allowedMimeTypes: [...DEFAULT_ALLOWED_MIME_TYPES],
-        isConfigured: false,
+        organization_id: organizationId,
+        storage_backend: 'google_drive',
+        drive_shared_drive_id: null,
+        drive_root_folder_id: null,
+        cache_ttl_seconds: 3600,
+        max_file_size_mb: 10,
+        allowed_mime_types: [...DEFAULT_ALLOWED_MIME_TYPES],
+        is_configured: false,
       });
     }
 
-    return ok(res, settings);
+    return ok(res, {
+      organization_id: settings.organizationId,
+      storage_backend: settings.storageBackend,
+      drive_shared_drive_id: settings.driveSharedDriveId,
+      drive_root_folder_id: settings.driveRootFolderId,
+      cache_ttl_seconds: settings.cacheTtlSeconds,
+      max_file_size_mb: settings.maxFileSizeMb,
+      allowed_mime_types: settings.allowedMimeTypes,
+      is_configured: settings.isConfigured,
+      created_at: settings.createdAt,
+      updated_at: settings.updatedAt,
+    });
   } catch {
     logger.error('Failed to read media storage settings', { organizationId });
     return serverError(res, 'Failed to get settings');
@@ -833,19 +849,19 @@ router.get('/settings', requirePermission('settings:read'), async (req: Request,
  *                 data:
  *                   type: object
  *                   properties:
- *                     isConfigured:
+ *                     is_configured:
  *                       type: boolean
- *                     storageBackend:
+ *                     storage_backend:
  *                       type: string
- *                     hasGoogleWorkspace:
+ *                     has_google_workspace:
  *                       type: boolean
- *                     hasDriveAccess:
+ *                     has_drive_access:
  *                       type: boolean
- *                     sharedDriveName:
+ *                     shared_drive_name:
  *                       type: string
- *                     folderCount:
+ *                     folder_count:
  *                       type: integer
- *                     assetCount:
+ *                     asset_count:
  *                       type: integer
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
@@ -887,13 +903,13 @@ router.get('/status', requirePermission('signatures:read'), async (req: Request,
     }
 
     const setupStatus: MediaAssetSetupStatus = {
-      isConfigured: status.isConfigured,
-      storageBackend: status.backend,
-      hasGoogleWorkspace,
-      hasDriveAccess,
-      sharedDriveName: settings?.driveSharedDriveId ? 'Helios Assets' : undefined,
-      folderCount: parseInt(folderCountResult.rows[0]?.count || '0'),
-      assetCount: parseInt(assetCountResult.rows[0]?.count || '0'),
+      is_configured: status.isConfigured,
+      storage_backend: status.backend,
+      has_google_workspace: hasGoogleWorkspace,
+      has_drive_access: hasDriveAccess,
+      shared_drive_name: settings?.driveSharedDriveId ? 'Helios Assets' : undefined,
+      folder_count: parseInt(folderCountResult.rows[0]?.count || '0'),
+      asset_count: parseInt(assetCountResult.rows[0]?.count || '0'),
     };
 
     return ok(res, setupStatus);
@@ -947,7 +963,13 @@ router.post('/setup', requirePermission('admin:full'), async (req: Request, res:
     const status = await mediaAssetStorageService.getStatus(organizationId);
 
     logger.info('Asset storage setup complete', { organizationId, backend });
-    return ok(res, status);
+    return ok(res, {
+      is_configured: status.isConfigured,
+      backend: status.backend,
+      shared_drive_id: status.sharedDriveId,
+      can_upload: status.canUpload,
+      error: status.error,
+    });
   } catch {
     logger.error('Failed to set up media storage', { organizationId });
     return serverError(res, SETUP_FAILED);

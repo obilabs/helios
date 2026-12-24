@@ -98,9 +98,9 @@ import { fakeApi, ok, page, refuse, renderPage } from '../test/renderPage';
 
 it('lists files for a reader', async () => {
   const api = fakeApi({
-    'GET /api/v1/media-files/status': ok({ isConfigured: true }),
+    'GET /api/v1/media-files/status': ok({ is_configured: true }),
     'GET /api/v1/media-files/settings': refuse(403, 'forbidden', 'Not allowed.'),
-    'GET /api/v1/media-files': page([{ id: '1', name: 'Logo', mimeType: 'image/png' }]),
+    'GET /api/v1/media-files': page([{ id: '1', name: 'Logo', mime_type: 'image/png' }]),
     'GET /api/v1/media-files/folders': ok([]),
   });
   const { user } = renderPage(<MediaFiles organizationId="org-1" />, { permissions: ['signatures:read'] });

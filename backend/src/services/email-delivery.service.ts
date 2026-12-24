@@ -105,12 +105,12 @@ export interface EmailAttempt {
   id: string;
   provider: string;
   purpose: string | null;
-  toAddress: string;
+  to_address: string;
   subject: string | null;
   status: Status;
-  errorCode: string | null;
-  errorMessage: string | null;
-  attemptedAt: Date;
+  error_code: string | null;
+  error_message: string | null;
+  attempted_at: Date;
 }
 
 // ---------------------------------------------------------------------------
@@ -601,12 +601,12 @@ export async function listRecentAttempts(organizationId: string, limit = 25): Pr
     id: r.id,
     provider: r.provider,
     purpose: r.purpose,
-    toAddress: r.to_address,
+    to_address: r.to_address,
     subject: r.subject,
     status: r.status,
-    errorCode: r.error_code,
-    errorMessage: r.error_message,
-    attemptedAt: r.attempted_at,
+    error_code: r.error_code,
+    error_message: r.error_message,
+    attempted_at: r.attempted_at,
   }));
 }
 

@@ -86,6 +86,7 @@ const KEY = {
   addressBound: keyOf('A'),
   vendor: keyOf('D'),
   vendorListed: keyOf('L'),
+  vendorNoActor: keyOf('N'),
   pairing: keyOf('P'),
   unknown: keyOf('U'),
 };
@@ -102,7 +103,8 @@ const KEY_ROWS: Record<string, Record<string, unknown>> = {
   [hash(KEY.outdated)]: keyRow({ permissions: ['users:read'], scopes: ['users:read'] }), // vocabulary-allow: the retired name, quoted to refuse it
   [hash(KEY.addressBound)]: keyRow({ ip_whitelist: ['203.0.113.9'] }),
   [hash(KEY.vendor)]: keyRow({ type: 'vendor', vendor_config: {} }),
-  [hash(KEY.vendorListed)]: keyRow({ type: 'vendor', vendor_config: { allowedActors: ['listed@vendor.test'] } }),
+  [hash(KEY.vendorListed)]: keyRow({ type: 'vendor', vendor_config: { allowed_actors: ['listed@vendor.test'] } }),
+  [hash(KEY.vendorNoActor)]: keyRow({ type: 'vendor', vendor_config: { requires_actor: false } }),
   [hash(KEY.pairing)]: keyRow({ type: 'helios-mtp-pairing' }),
 };
 
@@ -261,6 +263,7 @@ const CASES: Case[] = [
   { name: 'key: outdated permission names', status: 403, code: 'outdated_permissions', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.outdated) },
   { name: 'key: address not allowed', status: 403, code: 'address_not_allowed', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.addressBound) },
   { name: 'key: vendor without actor headers', status: 400, code: 'actor_required', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.vendor) },
+  { name: 'key: vendor that need not name an actor', status: 200, call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.vendorNoActor) },
   { name: 'key: vendor actor not approved', status: 403, code: 'actor_not_allowed', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.vendorListed).set('X-Actor-Name', 'Ann').set('X-Actor-Email', 'other@vendor.test') },
   { name: 'key: vendor actor approved', status: 200, call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.vendorListed).set('X-Actor-Name', 'Ann').set('X-Actor-Email', 'listed@vendor.test') },
   { name: 'key: pairing key off the MTP surface', status: 403, code: 'wrong_key_type', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.pairing) },

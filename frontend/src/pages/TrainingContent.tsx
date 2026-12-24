@@ -42,10 +42,10 @@ interface TrainingContent {
 }
 
 interface ContentStats {
-  totalAssigned: number;
+  total_assigned: number;
   completed: number;
-  inProgress: number;
-  avgScore?: number;
+  in_progress: number;
+  avg_score?: number;
 }
 
 type ContentType = 'all' | 'video' | 'document' | 'terms' | 'quiz' | 'link' | 'checklist';
@@ -324,16 +324,16 @@ const TrainingContentPage: React.FC = () => {
                     <div className="content-stats">
                       <div className="stat">
                         <Users size={12} />
-                        <span>{stats[item.id].totalAssigned} assigned</span>
+                        <span>{stats[item.id].total_assigned} assigned</span>
                       </div>
                       <div className="stat">
                         <CheckSquare size={12} />
                         <span>{stats[item.id].completed} completed</span>
                       </div>
-                      {stats[item.id].avgScore !== undefined && (
+                      {stats[item.id].avg_score !== undefined && (
                         <div className="stat">
                           <BarChart2 size={12} />
-                          <span>{Math.round(stats[item.id].avgScore!)}% avg score</span>
+                          <span>{Math.round(stats[item.id].avg_score!)}% avg score</span>
                         </div>
                       )}
                     </div>

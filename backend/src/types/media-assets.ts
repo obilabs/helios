@@ -14,45 +14,45 @@ export type AssetCategory = 'brand' | 'signature' | 'profile' | 'campaign';
 
 export interface MediaAsset {
   id: string;
-  organizationId: string;
+  organization_id: string;
 
   // Storage
-  storageType: StorageBackend;
-  storagePath: string; // Google Drive file ID or MinIO path
+  storage_type: StorageBackend;
+  storage_path: string; // Google Drive file ID or MinIO path
 
   // Metadata
   name: string;
   filename: string;
-  mimeType: string;
-  sizeBytes: number | null;
+  mime_type: string;
+  size_bytes: number | null;
 
   // Organization
-  folderId: string | null;
+  folder_id: string | null;
   category: AssetCategory | null;
 
   // Access
-  accessToken: string; // URL-safe token for public URL
-  isPublic: boolean;
+  access_token: string; // URL-safe token for public URL
+  is_public: boolean;
 
   // Tracking
-  accessCount: number;
-  lastAccessedAt: Date | null;
+  access_count: number;
+  last_accessed_at: Date | null;
 
   // Audit
-  createdBy: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  created_by: string | null;
+  created_at: Date;
+  updated_at: Date;
 }
 
 export interface MediaAssetFolder {
   id: string;
-  organizationId: string;
+  organization_id: string;
   name: string;
   path: string; // e.g., '/brand', '/signatures/banners'
-  parentId: string | null;
-  driveFolderId: string | null; // Google Drive folder ID
-  createdAt: Date;
-  updatedAt: Date;
+  parent_id: string | null;
+  drive_folder_id: string | null; // Google Drive folder ID
+  created_at: Date;
+  updated_at: Date;
 }
 
 export interface MediaAssetSettings {
@@ -75,18 +75,18 @@ export interface MediaAssetSettings {
 // Upload Asset (multipart form data)
 export interface UploadMediaAssetRequest {
   name: string;
-  folderId?: string;
+  folder_id?: string;
   category?: AssetCategory;
 }
 
 // Asset with public URL
 export interface MediaAssetWithUrl extends MediaAsset {
-  publicUrl: string;
+  public_url: string;
 }
 
 // List Assets Query
 export interface ListMediaAssetsQuery {
-  folderId?: string;
+  folder_id?: string;
   category?: AssetCategory;
   search?: string;
   limit?: number;
@@ -104,7 +104,7 @@ export interface ListMediaAssetsResponse {
 // Create Folder
 export interface CreateMediaAssetFolderRequest {
   name: string;
-  parentPath?: string; // e.g., '/signatures'
+  parent_path?: string; // e.g., '/signatures'
 }
 
 // Folder Tree Node (for UI)
@@ -112,19 +112,19 @@ export interface FolderTreeNode {
   id: string;
   name: string;
   path: string;
-  driveFolderId: string | null;
+  drive_folder_id: string | null;
   children: FolderTreeNode[];
 }
 
 // Setup Status
 export interface MediaAssetSetupStatus {
-  isConfigured: boolean;
-  storageBackend: StorageBackend;
-  hasGoogleWorkspace: boolean;
-  hasDriveAccess: boolean;
-  sharedDriveName?: string;
-  folderCount: number;
-  assetCount: number;
+  is_configured: boolean;
+  storage_backend: StorageBackend;
+  has_google_workspace: boolean;
+  has_drive_access: boolean;
+  shared_drive_name?: string;
+  folder_count: number;
+  asset_count: number;
 }
 
 // ============================================================================

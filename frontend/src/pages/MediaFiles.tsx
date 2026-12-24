@@ -42,52 +42,52 @@ interface MediaFilesProps {
 }
 
 interface SetupStatus {
-  isConfigured: boolean;
-  storageBackend: string | null;
-  hasGoogleWorkspace: boolean;
-  hasDriveAccess: boolean;
-  sharedDriveName?: string;
-  folderCount: number;
-  assetCount: number;
+  is_configured: boolean;
+  storage_backend: string | null;
+  has_google_workspace: boolean;
+  has_drive_access: boolean;
+  shared_drive_name?: string;
+  folder_count: number;
+  asset_count: number;
 }
 
 interface Settings {
-  organizationId: string;
-  storageBackend: string;
-  driveSharedDriveId: string | null;
-  driveRootFolderId: string | null;
-  cacheTtlSeconds: number;
-  maxFileSizeMb: number;
-  allowedMimeTypes: string[];
-  isConfigured: boolean;
+  organization_id: string;
+  storage_backend: string;
+  drive_shared_drive_id: string | null;
+  drive_root_folder_id: string | null;
+  cache_ttl_seconds: number;
+  max_file_size_mb: number;
+  allowed_mime_types: string[];
+  is_configured: boolean;
 }
 
 interface MediaAsset {
   id: string;
-  organizationId: string;
-  storageType: string;
-  storagePath: string;
+  organization_id: string;
+  storage_type: string;
+  storage_path: string;
   name: string;
   filename: string;
-  mimeType: string;
-  sizeBytes: number;
-  folderId: string | null;
+  mime_type: string;
+  size_bytes: number;
+  folder_id: string | null;
   category: string | null;
-  accessToken: string;
-  isPublic: boolean;
-  accessCount: number;
-  lastAccessedAt: string | null;
-  createdBy: string | null;
-  createdAt: string;
-  updatedAt: string;
-  publicUrl: string;
+  access_token: string;
+  is_public: boolean;
+  access_count: number;
+  last_accessed_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  public_url: string;
 }
 
 interface FolderTreeNode {
   id: string;
   name: string;
   path: string;
-  driveFolderId?: string;
+  drive_folder_id?: string;
   children: FolderTreeNode[];
 }
 
@@ -173,11 +173,11 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
   }, [fetchStorage]);
 
   useEffect(() => {
-    if (status?.isConfigured && activeTab === 'assets') {
+    if (status?.is_configured && activeTab === 'assets') {
       fetchAssets(selectedFolder);
       fetchFolders();
     }
-  }, [status?.isConfigured, activeTab, selectedFolder, fetchAssets, fetchFolders]);
+  }, [status?.is_configured, activeTab, selectedFolder, fetchAssets, fetchFolders]);
 
   const handleSetup = async () => {
     setIsSettingUp(true);
@@ -291,7 +291,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
           <h1>Media Files</h1>
           <p>Manage images and files for signatures and templates</p>
         </div>
-        {status?.isConfigured && (
+        {status?.is_configured && (
           <button className="btn-primary" onClick={() => setShowUploadModal(true)}>
             <Upload size={16} /> Upload File
           </button>
@@ -310,7 +310,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
         <button
           className={`tab-btn ${activeTab === 'assets' ? 'active' : ''}`}
           onClick={() => setActiveTab('assets')}
-          disabled={!status?.isConfigured}
+          disabled={!status?.is_configured}
         >
           <FolderOpen size={16} />
           <span>Files</span>
@@ -333,40 +333,40 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
           <div className="status-card">
             <div className="status-header">
               <div className="status-icon-wrapper">
-                {status?.isConfigured ? (
+                {status?.is_configured ? (
                   <CheckCircle size={24} className="status-icon success" />
                 ) : (
                   <AlertCircle size={24} className="status-icon warning" />
                 )}
               </div>
               <div className="status-info">
-                <h3>{status?.isConfigured ? 'Storage Configured' : 'Setup Required'}</h3>
+                <h3>{status?.is_configured ? 'Storage Configured' : 'Setup Required'}</h3>
                 <p>
-                  {status?.isConfigured
-                    ? `Using ${status.storageBackend === 'google_drive' ? 'Google Drive' : 'MinIO'} for file storage`
+                  {status?.is_configured
+                    ? `Using ${status.storage_backend === 'google_drive' ? 'Google Drive' : 'MinIO'} for file storage`
                     : 'Configure storage to start managing files'}
                 </p>
               </div>
-              {!status?.isConfigured && (
+              {!status?.is_configured && (
                 <button className="btn-primary" onClick={() => setShowSetupWizard(true)}>
                   Configure Storage
                 </button>
               )}
             </div>
 
-            {status?.isConfigured && (
+            {status?.is_configured && (
               <div className="status-stats">
                 <div className="stat-item">
-                  <span className="stat-value">{status.assetCount}</span>
+                  <span className="stat-value">{status.asset_count}</span>
                   <span className="stat-label">Total Files</span>
                 </div>
                 <div className="stat-item">
-                  <span className="stat-value">{status.folderCount}</span>
+                  <span className="stat-value">{status.folder_count}</span>
                   <span className="stat-label">Folders</span>
                 </div>
                 <div className="stat-item">
                   <span className="stat-value">
-                    {status.storageBackend === 'google_drive' ? 'Google Drive' : 'MinIO'}
+                    {status.storage_backend === 'google_drive' ? 'Google Drive' : 'MinIO'}
                   </span>
                   <span className="stat-label">Storage Backend</span>
                 </div>
@@ -378,25 +378,25 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
           <div className="prereq-card">
             <h3>Prerequisites</h3>
             <ul className="prereq-list">
-              <li className={status?.hasGoogleWorkspace ? 'complete' : ''}>
-                {status?.hasGoogleWorkspace ? (
+              <li className={status?.has_google_workspace ? 'complete' : ''}>
+                {status?.has_google_workspace ? (
                   <CheckCircle size={16} className="prereq-icon success" />
                 ) : (
                   <AlertCircle size={16} className="prereq-icon warning" />
                 )}
                 <span>Google Workspace Integration</span>
-                {!status?.hasGoogleWorkspace && (
+                {!status?.has_google_workspace && (
                   <span className="prereq-note">Enable in Settings &rarr; Modules</span>
                 )}
               </li>
-              <li className={status?.hasDriveAccess ? 'complete' : ''}>
-                {status?.hasDriveAccess ? (
+              <li className={status?.has_drive_access ? 'complete' : ''}>
+                {status?.has_drive_access ? (
                   <CheckCircle size={16} className="prereq-icon success" />
                 ) : (
                   <AlertCircle size={16} className="prereq-icon warning" />
                 )}
                 <span>Google Drive API Access</span>
-                {!status?.hasDriveAccess && (
+                {!status?.has_drive_access && (
                   <span className="prereq-note">Service account needs Drive API scope</span>
                 )}
               </li>
@@ -439,7 +439,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
       )}
 
       {/* Assets Tab */}
-      {activeTab === 'assets' && status?.isConfigured && (
+      {activeTab === 'assets' && status?.is_configured && (
         <div className="tab-content assets-tab">
           <div className="assets-layout">
             {/* Sidebar - Folders */}
@@ -514,10 +514,10 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                       onClick={() => setSelectedAsset(asset)}
                     >
                       <div className="asset-preview">
-                        {asset.mimeType.startsWith('image/') ? (
-                          <img src={asset.publicUrl} alt={asset.name} />
+                        {asset.mime_type.startsWith('image/') ? (
+                          <img src={asset.public_url} alt={asset.name} />
                         ) : (
-                          <div className="asset-icon">{getFileIcon(asset.mimeType)}</div>
+                          <div className="asset-icon">{getFileIcon(asset.mime_type)}</div>
                         )}
                       </div>
                       <div className="asset-info">
@@ -525,7 +525,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                           {asset.name}
                         </span>
                         <span className="asset-meta">
-                          {formatFileSize(asset.sizeBytes)} &middot; {formatDate(asset.createdAt)}
+                          {formatFileSize(asset.size_bytes)} &middot; {formatDate(asset.created_at)}
                         </span>
                       </div>
                     </div>
@@ -545,10 +545,10 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                 </div>
 
                 <div className="detail-preview">
-                  {selectedAsset.mimeType.startsWith('image/') ? (
-                    <img src={selectedAsset.publicUrl} alt={selectedAsset.name} />
+                  {selectedAsset.mime_type.startsWith('image/') ? (
+                    <img src={selectedAsset.public_url} alt={selectedAsset.name} />
                   ) : (
-                    <div className="preview-icon">{getFileIcon(selectedAsset.mimeType)}</div>
+                    <div className="preview-icon">{getFileIcon(selectedAsset.mime_type)}</div>
                   )}
                 </div>
 
@@ -563,31 +563,31 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                   </div>
                   <div className="detail-row">
                     <span className="detail-label">Type</span>
-                    <span className="detail-value">{selectedAsset.mimeType}</span>
+                    <span className="detail-value">{selectedAsset.mime_type}</span>
                   </div>
                   <div className="detail-row">
                     <span className="detail-label">Size</span>
-                    <span className="detail-value">{formatFileSize(selectedAsset.sizeBytes)}</span>
+                    <span className="detail-value">{formatFileSize(selectedAsset.size_bytes)}</span>
                   </div>
                   <div className="detail-row">
                     <span className="detail-label">Accessed</span>
-                    <span className="detail-value">{selectedAsset.accessCount} times</span>
+                    <span className="detail-value">{selectedAsset.access_count} times</span>
                   </div>
                   <div className="detail-row">
                     <span className="detail-label">Created</span>
-                    <span className="detail-value">{formatDate(selectedAsset.createdAt)}</span>
+                    <span className="detail-value">{formatDate(selectedAsset.created_at)}</span>
                   </div>
                 </div>
 
                 <div className="detail-url">
                   <span className="detail-label">Public URL</span>
                   <div className="url-box">
-                    <input type="text" value={selectedAsset.publicUrl} readOnly />
+                    <input type="text" value={selectedAsset.public_url} readOnly />
                     <button
                       className="btn-icon-small"
                       title="Copy URL"
                       onClick={() => {
-                        copyToClipboard(selectedAsset.publicUrl);
+                        copyToClipboard(selectedAsset.public_url);
                         showSuccess('URL copied!');
                       }}
                     >
@@ -598,7 +598,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
 
                 <div className="detail-actions">
                   <a
-                    href={selectedAsset.publicUrl}
+                    href={selectedAsset.public_url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-secondary"
@@ -627,16 +627,16 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
               <div className="form-group">
                 <label>Storage Backend</label>
                 <div className="storage-options">
-                  <label className={`storage-option ${settings?.storageBackend === 'minio' || !settings?.storageBackend ? 'selected' : ''}`}>
-                    <input type="radio" name="backend" value="minio" checked={settings?.storageBackend === 'minio' || !settings?.storageBackend} readOnly />
+                  <label className={`storage-option ${settings?.storage_backend === 'minio' || !settings?.storage_backend ? 'selected' : ''}`}>
+                    <input type="radio" name="backend" value="minio" checked={settings?.storage_backend === 'minio' || !settings?.storage_backend} readOnly />
                     <HardDrive size={20} />
                     <div>
                       <strong>MinIO / S3</strong>
                       <span>Self-hosted object storage (default)</span>
                     </div>
                   </label>
-                  <label className={`storage-option ${settings?.storageBackend === 'google_drive' ? 'selected' : ''}`}>
-                    <input type="radio" name="backend" value="google_drive" checked={settings?.storageBackend === 'google_drive'} readOnly />
+                  <label className={`storage-option ${settings?.storage_backend === 'google_drive' ? 'selected' : ''}`}>
+                    <input type="radio" name="backend" value="google_drive" checked={settings?.storage_backend === 'google_drive'} readOnly />
                     <Cloud size={20} />
                     <div>
                       <strong>Google Drive</strong>
@@ -650,7 +650,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                 <label>Cache TTL (seconds)</label>
                 <input
                   type="number"
-                  value={settings?.cacheTtlSeconds || 3600}
+                  value={settings?.cache_ttl_seconds || 3600}
                   onChange={() => {}}
                   disabled
                 />
@@ -661,7 +661,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                 <label>Max File Size (MB)</label>
                 <input
                   type="number"
-                  value={settings?.maxFileSizeMb || 10}
+                  value={settings?.max_file_size_mb || 10}
                   onChange={() => {}}
                   disabled
                 />
@@ -670,7 +670,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
               <div className="form-group">
                 <label>Allowed File Types</label>
                 <div className="allowed-types">
-                  {(settings?.allowedMimeTypes || []).map((type) => (
+                  {(settings?.allowed_mime_types || []).map((type) => (
                     <span key={type} className="type-badge">
                       {type.split('/')[1]}
                     </span>
@@ -680,7 +680,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
             </div>
           </div>
 
-          {status?.isConfigured && (
+          {status?.is_configured && (
             <div className="settings-card danger-zone">
               <h3>Danger Zone</h3>
               <p>These actions are destructive and cannot be undone.</p>
@@ -729,8 +729,8 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                   <div className="prereq-check">
                     <h4>Requirements</h4>
                     <ul>
-                      <li className={status?.hasGoogleWorkspace ? 'complete' : 'incomplete'}>
-                        {status?.hasGoogleWorkspace ? (
+                      <li className={status?.has_google_workspace ? 'complete' : 'incomplete'}>
+                        {status?.has_google_workspace ? (
                           <CheckCircle size={16} />
                         ) : (
                           <AlertCircle size={16} />
@@ -769,7 +769,7 @@ export function MediaFiles({ organizationId: _organizationId }: MediaFilesProps)
                     handleSetup();
                   }
                 }}
-                disabled={isSettingUp || !status?.hasGoogleWorkspace}
+                disabled={isSettingUp || !status?.has_google_workspace}
               >
                 {isSettingUp ? (
                   <>

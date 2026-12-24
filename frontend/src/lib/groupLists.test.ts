@@ -128,14 +128,14 @@ describe('API keys', () => {
       [`${KEYS}?limit=500&status=active`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(1)], next_cursor: 'o:1' } } },
       [`${KEYS}?limit=500&status=active&cursor=o%3A1`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(2, { key_type: 'vendor' })], next_cursor: null } } },
       [`${KEYS}/details`]: { reply: { body: { data: [
-        { id: ID(401), type: 'service', status: 'expiring_soon', outdated_permissions: ['users:read'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { systemName: 'HR' } }, // vocabulary-allow: the retired name, quoted to refuse it
+        { id: ID(401), type: 'service', status: 'expiring_soon', outdated_permissions: ['users:read'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { system_name: 'HR' } }, // vocabulary-allow: the retired name, quoted to refuse it
       ] } } },
     });
     const keys = await apiKeysService.listApiKeys({ status: 'active' });
     expect(calls).toContain(`GET ${KEYS}?limit=500&status=active&cursor=o%3A1`);
     expect(keys[0]).toMatchObject({
       id: ID(401), type: 'service', keyPrefix: 'hk_1', status: 'expiring_soon',
-      permissions: ['people:read', 'GET:google/*'], outdatedPermissions: ['users:read'], serviceConfig: { systemName: 'HR' }, // vocabulary-allow: the retired name, quoted to refuse it
+      permissions: ['people:read', 'GET:google/*'], outdatedPermissions: ['users:read'], serviceConfig: { system_name: 'HR' }, // vocabulary-allow: the retired name, quoted to refuse it
     });
     expect(keys[1]).toMatchObject({ id: ID(402), type: 'vendor', status: 'active', outdatedPermissions: [] });
   });
@@ -146,6 +146,16 @@ describe('API keys', () => {
     });
     const created = await apiKeysService.createApiKey({ name: 'Key 3', type: 'service', permissions: ['people:read'] });
     expect(created).toMatchObject({ key: 'hk_3_secret', id: ID(403), name: 'Key 3', type: 'service', keyPrefix: 'hk_3', expiresAt: null });
+  });
+
+  it('renews a key for a number of days', async () => {
+    let sent: unknown;
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ data: { ...key(4), key: 'hk_4_secret' } }), { status: 201 });
+    }));
+    await expect(apiKeysService.renewApiKey(ID(403), 90)).resolves.toMatchObject({ key: 'hk_4_secret' });
+    expect(sent).toEqual({ expires_in_days: 90 });
   });
 
   it('refuses a name that is not a permission with the reply message', async () => {

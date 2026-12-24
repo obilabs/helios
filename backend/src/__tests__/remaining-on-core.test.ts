@@ -26,16 +26,16 @@ import { errorReply } from '@obilabs/core';
 const SECRET = 'provider said: token ya29.secret-value';
 
 const asset: Record<string, unknown> = {
-  id: 'a0000000-0000-4000-8000-000000000001', organizationId: 'org-1', storageType: 'minio', storagePath: 'assets/logo.png',
-  name: 'Logo', filename: 'logo.png', mimeType: 'image/png', sizeBytes: 10, folderId: null, category: 'signatures',
-  accessToken: 'tok-public', isPublic: true, accessCount: 0, lastAccessedAt: null, createdBy: null,
-  createdAt: new Date(), updatedAt: new Date(),
+  id: 'a0000000-0000-4000-8000-000000000001', organization_id: 'org-1', storage_type: 'minio', storage_path: 'assets/logo.png',
+  name: 'Logo', filename: 'logo.png', mime_type: 'image/png', size_bytes: 10, folder_id: null, category: 'signatures',
+  access_token: 'tok-public', is_public: true, access_count: 0, last_accessed_at: null, created_by: null,
+  created_at: new Date(), updated_at: new Date(),
 };
 const assets: Record<string, Record<string, unknown>> = {
   'tok-public': asset,
-  'tok-private': { ...asset, accessToken: 'tok-private', isPublic: false },
-  'tok-offline': { ...asset, accessToken: 'tok-offline', storagePath: 'assets/offline.png' },
-  'tok-throws': { ...asset, accessToken: 'tok-throws', storagePath: 'assets/throws.png' },
+  'tok-private': { ...asset, access_token: 'tok-private', is_public: false },
+  'tok-offline': { ...asset, access_token: 'tok-offline', storage_path: 'assets/offline.png' },
+  'tok-throws': { ...asset, access_token: 'tok-throws', storage_path: 'assets/throws.png' },
 };
 
 const mockQuery = jest.fn(async (text: string, params?: unknown[]): Promise<{ rows: unknown[]; rowCount: number }> => {
@@ -175,7 +175,7 @@ const withSetup = (state: typeof setup, send: () => Promise<Got>) => async () =>
 
 const CASES: Case[] = [
   // The asset proxy (public, in sent mail).
-  { name: 'asset proxy health', status: 200, expect: { data: { service: 'asset-proxy', cache: { connected: true, keyCount: 3 } } }, run: get('/a/_health') },
+  { name: 'asset proxy health', status: 200, expect: { data: { service: 'asset-proxy', cache: { connected: true, key_count: 3 } } }, run: get('/a/_health') },
   { name: 'asset: unknown token', status: 404, expect: { code: 'not_found', message: 'Asset not found.' }, run: get('/a/tok-none') },
   { name: 'asset: unknown token with a filename', status: 404, expect: { code: 'not_found', message: 'Asset not found.' }, run: get('/a/tok-none/logo.png') },
   { name: 'asset: not public', status: 403, expect: { code: 'forbidden', message: 'This asset is not public.' }, run: get('/a/tok-private') },

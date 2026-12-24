@@ -34,28 +34,34 @@ import {
   getQueueOverview,
   retryQueuedEmail,
   setQueueControls,
+  type EmailOutcome,
 } from '../services/email-queue.service.js';
 import { MAX_RATE_PER_MINUTE, MIN_RATE_PER_MINUTE } from '../lib/email-queue-policy.js';
 import { securityAudit } from '../services/security-audit.service.js';
 import { badRequest, fail, notFound, ok, serverError } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { logger } from '../utils/logger.js';
 
 const router = Router();
+
+/** Field names this API had before they were snake_case: refused, naming the new one. */
+const refuseOldNames = refuseRetiredNames({ ratePerMinute: 'rate_per_minute' });
 
 // Test sends: at most 5 per admin per rolling hour (per process).
 const TEST_WINDOW_MS = 60 * 60 * 1000;
 const TEST_MAX = 5;
 const testSends = new Map<string, number[]>();
 
-function consumeTestSend(userId: string): { ok: boolean; retryAfterSeconds: number } {
+/** Counts a test send; answers how many seconds to wait when there were too many, or 0. */
+function consumeTestSend(userId: string): number {
   const now = Date.now();
   const recent = (testSends.get(userId) ?? []).filter((t) => now - t < TEST_WINDOW_MS);
   if (recent.length >= TEST_MAX) {
-    return { ok: false, retryAfterSeconds: Math.ceil((recent[0] + TEST_WINDOW_MS - now) / 1000) };
+    return Math.max(1, Math.ceil((recent[0] + TEST_WINDOW_MS - now) / 1000));
   }
   recent.push(now);
   testSends.set(userId, recent);
-  return { ok: true, retryAfterSeconds: 0 };
+  return 0;
 }
 
 /** Test hook. */
@@ -196,14 +202,14 @@ router.post('/test', requirePermission('settings:write'), async (req: Request, r
     if (!organizationId || !to) {
       return badRequest(res, 'No organization or email address for this account');
     }
-    const limit = consumeTestSend(req.user!.userId);
-    if (!limit.ok) {
-      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+    const waitSeconds = consumeTestSend(req.user!.userId);
+    if (waitSeconds > 0) {
+      res.setHeader('Retry-After', String(waitSeconds));
       return fail(
         res,
         429,
         'rate_limited',
-        `Too many test emails. Try again in ${Math.ceil(limit.retryAfterSeconds / 60)} minutes.`,
+        `Too many test emails. Try again in ${Math.ceil(waitSeconds / 60)} minutes.`,
       );
     }
     const result = await sendTestEmail(organizationId, to);
@@ -251,6 +257,23 @@ router.get('/attempts', requirePermission('settings:read'), async (req: Request,
     return serverError(res, 'Failed to list email attempts');
   }
 });
+
+/** Where a retried email stands, as this API answers it. */
+function retryOutcome(outcome: EmailOutcome) {
+  switch (outcome.state) {
+    case 'sent':
+      return { state: outcome.state, queue_id: outcome.queueId };
+    case 'queued':
+      return {
+        state: outcome.state, queue_id: outcome.queueId, reason: outcome.reason,
+        next_attempt_at: outcome.nextAttemptAt, last_error: outcome.lastError,
+      };
+    case 'failed':
+      return { state: outcome.state, queue_id: outcome.queueId, code: outcome.code, message: outcome.message };
+    case 'duplicate':
+      return { state: outcome.state, queue_id: outcome.queueId, existing_status: outcome.existingStatus };
+  }
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -308,7 +331,7 @@ router.get('/queue', requirePermission('settings:read'), async (req: Request, re
  * /settings/email/queue:
  *   put:
  *     summary: Pause or resume sending, or change the sending limit
- *     description: Body `{ paused?: boolean, ratePerMinute?: number }`. Admin only.
+ *     description: "Body `{ paused?: boolean, rate_per_minute?: number }`. Admin only."
  *     tags: [Settings]
  *     security: [{ SessionCookie: [] }]
  *     responses:
@@ -316,13 +339,13 @@ router.get('/queue', requirePermission('settings:read'), async (req: Request, re
  *       400: { $ref: '#/components/responses/ValidationError' }
  *       409: { description: Email has not been set up yet }
  */
-router.put('/queue', requirePermission('settings:write'), async (req: Request, res: Response) => {
+router.put('/queue', requirePermission('settings:write'), refuseOldNames, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return badRequest(res, 'No organization context');
     }
-    const { paused, ratePerMinute } = req.body ?? {};
+    const { paused, rate_per_minute: ratePerMinute } = req.body ?? {};
     const errors: Array<{ field: string; message: string }> = [];
     if (paused !== undefined && typeof paused !== 'boolean') {
       errors.push({ field: 'paused', message: 'Must be true or false' });
@@ -332,12 +355,12 @@ router.put('/queue', requirePermission('settings:write'), async (req: Request, r
       (!Number.isInteger(ratePerMinute) || ratePerMinute < MIN_RATE_PER_MINUTE || ratePerMinute > MAX_RATE_PER_MINUTE)
     ) {
       errors.push({
-        field: 'ratePerMinute',
+        field: 'rate_per_minute',
         message: `Must be a whole number from ${MIN_RATE_PER_MINUTE} to ${MAX_RATE_PER_MINUTE}`,
       });
     }
     if (paused === undefined && ratePerMinute === undefined) {
-      errors.push({ field: 'body', message: 'Give paused or ratePerMinute' });
+      errors.push({ field: 'body', message: 'Give paused or rate_per_minute' });
     }
     if (errors.length > 0) return badRequest(res, 'Validation failed', errors);
 
@@ -347,7 +370,7 @@ router.put('/queue', requirePermission('settings:write'), async (req: Request, r
     }
     await auditQueueAction(req, paused === true ? 'email.queue_paused' : paused === false ? 'email.queue_resumed' : 'email.queue_limit_changed', {
       paused,
-      ratePerMinute,
+      rate_per_minute: ratePerMinute,
     });
     return ok(res, await getQueueOverview(organizationId));
   } catch (error: any) {
@@ -385,7 +408,7 @@ router.post('/queue/:id/retry', requirePermission('settings:write'), async (req:
       return fail(res, 409, 'conflict', 'An equal email is already waiting to be sent.');
     }
     await auditQueueAction(req, 'email.queue_retry', { state: result.outcome.state }, id);
-    return ok(res, result.outcome);
+    return ok(res, retryOutcome(result.outcome));
   } catch (error: any) {
     logger.error('Failed to retry a queued email', { error: error?.message });
     return serverError(res, 'Failed to retry the email');

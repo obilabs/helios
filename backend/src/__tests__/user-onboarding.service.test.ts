@@ -757,8 +757,8 @@ describe('UserOnboardingService', () => {
         mockIsEmailConfigured.mockResolvedValue(true);
         mockSendPasswordSetupEmail.mockResolvedValue(NOT_SENT);
         mockListRecentAttempts.mockResolvedValue([
-          { purpose: 'test', toAddress: PERSONAL, status: 'failed', errorCode: 'x', errorMessage: 'a different email', attemptedAt: new Date() },
-          { purpose: 'password_setup', toAddress: PERSONAL, status: 'failed', errorCode: 'auth-failed', errorMessage: 'The mail server refused the sign-in.', attemptedAt: new Date() },
+          { purpose: 'test', to_address: PERSONAL, status: 'failed', error_code: 'x', error_message: 'a different email', attempted_at: new Date() },
+          { purpose: 'password_setup', to_address: PERSONAL, status: 'failed', error_code: 'auth-failed', error_message: 'The mail server refused the sign-in.', attempted_at: new Date() },
         ]);
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
@@ -775,12 +775,25 @@ describe('UserOnboardingService', () => {
         expect(logs.failure[0][3]).toBe(expected);
       });
 
+      it('gives the code of the failure when the send log has no message', async () => {
+        googleCreated();
+        mockIsEmailConfigured.mockResolvedValue(true);
+        mockSendPasswordSetupEmail.mockResolvedValue(NOT_SENT);
+        mockListRecentAttempts.mockResolvedValue([
+          { purpose: 'password_setup', to_address: PERSONAL, status: 'failed', error_code: 'auth-failed', error_message: null, attempted_at: new Date() },
+        ]);
+
+        const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);
+
+        expect(result.welcomeEmail?.message).toContain('was not sent: auth-failed.');
+      });
+
       it('does not quote an older failure when this run recorded no attempt', async () => {
         answerQueries({ google: false });
         mockIsEmailConfigured.mockResolvedValue(true);
         mockSendPasswordSetupEmail.mockResolvedValue(NOT_SENT);
         mockListRecentAttempts.mockResolvedValue([
-          { purpose: 'password_setup', toAddress: PERSONAL, status: 'failed', errorCode: 'old', errorMessage: 'Yesterday, another reason', attemptedAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+          { purpose: 'password_setup', to_address: PERSONAL, status: 'failed', error_code: 'old', error_message: 'Yesterday, another reason', attempted_at: new Date(Date.now() - 24 * 60 * 60 * 1000) },
         ]);
 
         const result = await userOnboardingService.executeOnboarding(testOrgId, withWelcome);

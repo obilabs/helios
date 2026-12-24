@@ -7,7 +7,8 @@
  *
  * Put it after the permission check (so a refusal says nothing to someone who
  * may not call the route) and before validation (so the answer is "renamed",
- * not "missing"). It reads the top level of the body and of the query string.
+ * not "missing"). It reads the top level of the body and of the query string;
+ * for an object or a list inside the body, `retiredNamesCheck` in the handler.
  */
 import type { NextFunction, Request, Response } from 'express';
 import { badRequest } from './api-reply.js';
@@ -19,6 +20,8 @@ export function retiredName(source: unknown, retired: Readonly<Record<string, st
   return Object.keys(retired).find((name) => obj[name] !== undefined) ?? null;
 }
 
+const message = (name: string, retired: Readonly<Record<string, string>>) => `${name} is no longer accepted; use ${retired[name]}.`;
+
 /** Middleware: 400 when the body or the query uses an old name (old name -> new name). */
 export function refuseRetiredNames(retired: Readonly<Record<string, string>>) {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -27,6 +30,26 @@ export function refuseRetiredNames(retired: Readonly<Record<string, string>>) {
       next();
       return;
     }
-    badRequest(res, `${name} is no longer accepted; use ${retired[name]}.`);
+    badRequest(res, message(name, retired));
+  };
+}
+
+/**
+ * The same for an object inside the body, or a list of them. The check sends
+ * the 400 and returns true when one uses an old name:
+ *
+ *   const refusedOldOption = retiredNamesCheck({ isCorrect: 'is_correct' });
+ *   if (refusedOldOption(res, req.body.options)) return;
+ */
+export function retiredNamesCheck(retired: Readonly<Record<string, string>>) {
+  return (res: Response, source: unknown): boolean => {
+    for (const item of Array.isArray(source) ? source : [source]) {
+      const name = retiredName(item, retired);
+      if (name !== null) {
+        badRequest(res, message(name, retired));
+        return true;
+      }
+    }
+    return false;
   };
 }

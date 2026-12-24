@@ -328,21 +328,21 @@ run('Audit log on core (real database)', () => {
       targetType: 'person', targetId: ids.member, targetIdentifier: email('member'),
       changesBefore: { title: 'a' }, changesAfter: { title: 'b' },
     }))!;
-    const before = await request(routes).get(`/r?actorId=${ids.leaver}`).set(as(ids.owner));
+    const before = await request(routes).get(`/r?actor_id=${ids.leaver}`).set(as(ids.owner));
     expect(before.body.data[0]).toMatchObject({ id, actor_name: 'leaver Test', actor_email: email('leaver') });
 
     await db.query('SELECT helios_suspend_account($1, $2, $3, NULL)', [ids.leaver, 'deactivated', 'Left']);
     await db.query('SELECT helios_delete_person($1, $2, $3)', [ids.leaver, ids.owner, 'left']);
     await db.query('SELECT helios_erase_person($1, $2)', [ids.leaver, ids.owner]);
 
-    const res = await request(routes).get(`/r?actorId=${ids.leaver}`).set(as(ids.owner));
+    const res = await request(routes).get(`/r?actor_id=${ids.leaver}`).set(as(ids.owner));
     expect(res.status).toBe(200);
     const entry = res.body.data.find((e: any) => e.id === id);
     expect(entry).toMatchObject({ actor_type: 'account', actor_name: 'Deleted user', actor_email: null, changed_fields: ['title'] });
     expect(() => auditLog.parse(entry)).not.toThrow();
     for (const e of res.body.data) auditLog.parse(e);
     // The export reads the same names.
-    const csv = await request(routes).get(`/r/export?actorId=${ids.leaver}`).set(as(ids.owner));
+    const csv = await request(routes).get(`/r/export?actor_id=${ids.leaver}`).set(as(ids.owner));
     expect(csv.text).toContain('Deleted user');
     expect(csv.text).not.toContain(email('leaver'));
   });

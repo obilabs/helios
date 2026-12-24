@@ -41,12 +41,12 @@ interface EmailAttempt {
   id: string;
   provider: string;
   purpose: string | null;
-  toAddress: string;
+  to_address: string;
   subject: string | null;
   status: 'success' | 'failed';
-  errorCode: string | null;
-  errorMessage: string | null;
-  attemptedAt: string;
+  error_code: string | null;
+  error_message: string | null;
+  attempted_at: string;
 }
 
 
@@ -447,9 +447,9 @@ export function EmailSettings() {
               <tbody>
                 {attempts.map((a) => (
                   <tr key={a.id}>
-                    <td className="nowrap">{formatDate(a.attemptedAt)}</td>
+                    <td className="nowrap">{formatDate(a.attempted_at)}</td>
                     <td>{EMAIL_PURPOSE_LABELS[a.purpose ?? ''] ?? a.purpose ?? ''}</td>
-                    <td>{a.toAddress}</td>
+                    <td>{a.to_address}</td>
                     <td className="email-settings-subject">{a.subject}</td>
                     <td className="email-settings-result-cell">
                       {a.status === 'success' ? (
@@ -459,10 +459,10 @@ export function EmailSettings() {
                       ) : (
                         <>
                           <span className="email-settings-result failed">
-                            <XCircle size={14} /> {a.errorCode === 'email-not-configured' ? 'Email not set up' : 'Not sent'}
+                            <XCircle size={14} /> {a.error_code === 'email-not-configured' ? 'Email not set up' : 'Not sent'}
                           </span>
-                          {a.errorMessage && a.errorCode !== 'email-not-configured' && (
-                            <span className="email-settings-error-detail">{a.errorMessage}</span>
+                          {a.error_message && a.error_code !== 'email-not-configured' && (
+                            <span className="email-settings-error-detail">{a.error_message}</span>
                           )}
                         </>
                       )}

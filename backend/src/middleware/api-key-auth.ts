@@ -242,7 +242,7 @@ export const authenticateApiKey = async (
       const actorEmail = req.headers['x-actor-email'] as string;
 
       // Check if actor headers are required (default: true for vendor keys)
-      const requiresActor = key.vendor_config?.requiresActor !== false;
+      const requiresActor = key.vendor_config?.requires_actor !== false;
 
       if (requiresActor && (!actorName || !actorEmail)) {
         logger.warn('API key authentication failed: actor headers missing', {
@@ -265,8 +265,8 @@ export const authenticateApiKey = async (
       }
 
       // Validate against pre-approved actors (if configured)
-      if (key.vendor_config?.allowedActors && Array.isArray(key.vendor_config.allowedActors)) {
-        const allowedActors: string[] = key.vendor_config.allowedActors;
+      if (key.vendor_config?.allowed_actors && Array.isArray(key.vendor_config.allowed_actors)) {
+        const allowedActors: string[] = key.vendor_config.allowed_actors;
         if (allowedActors.length > 0 && !allowedActors.includes(actorEmail)) {
           logger.warn('API key authentication failed: actor not pre-approved', {
             keyId: key.id,

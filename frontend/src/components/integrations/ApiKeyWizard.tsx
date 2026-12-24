@@ -21,17 +21,16 @@ interface KeyConfig {
   permissions: string[];
   expiresInDays: number | null;
   vendorConfig?: {
-    vendorName: string;
-    vendorContact: string;
-    requiresActor: boolean;
-    allowedActors?: string[];
-    requiresClientReference: boolean;
+    vendor_name: string;
+    vendor_contact: string;
+    requires_actor: boolean;
+    allowed_actors?: string[];
+    requires_client_reference: boolean;
   };
   serviceConfig?: {
-    systemName: string;
+    system_name: string;
     purpose: string;
   };
-  ipWhitelist?: string[];
 }
 
 // Scope names are Helios permission names from @obilabs/core, the list roles use too.
@@ -62,15 +61,15 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
       type,
       ...(type === 'vendor' ? {
         vendorConfig: {
-          vendorName: '',
-          vendorContact: '',
-          requiresActor: true,
-          requiresClientReference: false,
+          vendor_name: '',
+          vendor_contact: '',
+          requires_actor: true,
+          requires_client_reference: false,
         },
         expiresInDays: 90,
       } : {
         serviceConfig: {
-          systemName: '',
+          system_name: '',
           purpose: '',
         },
         expiresInDays: 365,
@@ -141,10 +140,9 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
         description: config.description,
         type: config.type as 'service' | 'vendor',
         permissions: config.permissions,
-        expiresInDays: config.expiresInDays,
-        serviceConfig: config.serviceConfig,
-        vendorConfig: config.vendorConfig,
-        ipWhitelist: config.ipWhitelist,
+        expires_in_days: config.expiresInDays,
+        service_config: config.serviceConfig,
+        vendor_config: config.vendorConfig,
       });
       onSuccess(created);
     } catch (error: any) {
@@ -157,8 +155,8 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
     if (step === 1) return config.type !== null;
     if (step === 2) {
       if (!config.name.trim()) return false;
-      if (config.type === 'vendor' && !config.vendorConfig?.vendorName.trim()) return false;
-      if (config.type === 'service' && !config.serviceConfig?.systemName.trim()) return false;
+      if (config.type === 'vendor' && !config.vendorConfig?.vendor_name.trim()) return false;
+      if (config.type === 'service' && !config.serviceConfig?.system_name.trim()) return false;
       return true;
     }
     if (step === 3) return config.permissions.length > 0;
@@ -276,11 +274,11 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
                         type="text"
                         className="form-input"
                         placeholder="e.g., ObiLabs MSP"
-                        value={config.vendorConfig.vendorName}
+                        value={config.vendorConfig.vendor_name}
                         onChange={(e) =>
                           setConfig({
                             ...config,
-                            vendorConfig: { ...config.vendorConfig!, vendorName: e.target.value },
+                            vendorConfig: { ...config.vendorConfig!, vendor_name: e.target.value },
                           })
                         }
                       />
@@ -292,11 +290,11 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
                         type="email"
                         className="form-input"
                         placeholder="support@vendor.com"
-                        value={config.vendorConfig.vendorContact}
+                        value={config.vendorConfig.vendor_contact}
                         onChange={(e) =>
                           setConfig({
                             ...config,
-                            vendorConfig: { ...config.vendorConfig!, vendorContact: e.target.value },
+                            vendorConfig: { ...config.vendorConfig!, vendor_contact: e.target.value },
                           })
                         }
                       />
@@ -306,13 +304,13 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
                       <label className="checkbox-label">
                         <input
                           type="checkbox"
-                          checked={config.vendorConfig.requiresClientReference}
+                          checked={config.vendorConfig.requires_client_reference}
                           onChange={(e) =>
                             setConfig({
                               ...config,
                               vendorConfig: {
                                 ...config.vendorConfig!,
-                                requiresClientReference: e.target.checked,
+                                requires_client_reference: e.target.checked,
                               },
                             })
                           }
@@ -332,11 +330,11 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
                         type="text"
                         className="form-input"
                         placeholder="e.g., Helios MTP, Monitoring System"
-                        value={config.serviceConfig.systemName}
+                        value={config.serviceConfig.system_name}
                         onChange={(e) =>
                           setConfig({
                             ...config,
-                            serviceConfig: { ...config.serviceConfig!, systemName: e.target.value },
+                            serviceConfig: { ...config.serviceConfig!, system_name: e.target.value },
                           })
                         }
                       />

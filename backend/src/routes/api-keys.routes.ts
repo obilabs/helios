@@ -46,6 +46,7 @@ import {
   serverError,
 } from '../lib/api-reply.js';
 import { API_KEY_ITEM_COLUMNS, apiKeyItem } from '../lib/core-items.js';
+import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 
 /** Names a stored key or pairing holds that Helios no longer has. */
 function outdatedNames(key: { type?: string; permissions?: unknown }): string[] {
@@ -89,10 +90,41 @@ const router = Router();
  * Storage (core api_keys + helios_api_key_details):
  *   type -> key_type ('helios-mtp-pairing' is stored as 'mtp_pairing'),
  *   permissions -> scopes (permission names) + relay_patterns (details),
- *   ip_whitelist -> allowed_ips (cidr[]), is_active -> revoked_at IS NULL,
+ *   is_active -> revoked_at IS NULL,
  *   service/vendor/rate-limit config -> helios_api_key_details.
- * Request bodies keep these Helios names; replies are core's items.
+ * Request bodies keep `type` and `permissions`; replies are core's items.
  */
+
+/** Field names this API had before they were snake_case: refused, naming the new one. */
+const refuseOldNames = refuseRetiredNames({
+  expiresInDays: 'expires_in_days', expiresAt: 'expires_at', ipWhitelist: 'allowed_ips',
+  serviceConfig: 'service_config', vendorConfig: 'vendor_config', rateLimitConfig: 'rate_limit_config',
+});
+/** The same inside each configuration object. */
+const refusedOldConfigNames = {
+  service_config: retiredNamesCheck({
+    serviceName: 'service_name', serviceEmail: 'service_email', serviceOwner: 'service_owner', systemName: 'system_name',
+  }),
+  vendor_config: retiredNamesCheck({
+    vendorName: 'vendor_name', vendorContact: 'vendor_contact', requiresActor: 'requires_actor',
+    allowedActors: 'allowed_actors', requiresClientReference: 'requires_client_reference',
+  }),
+  rate_limit_config: retiredNamesCheck({ requestsPerMinute: 'requests_per_minute', requestsPerHour: 'requests_per_hour' }),
+};
+
+/** Sends 400 and returns false when a configuration is not an object, or uses an old name. */
+function configsAcceptable(res: Response, body: Record<string, unknown>): boolean {
+  for (const [field, refusedOldName] of Object.entries(refusedOldConfigNames)) {
+    const config = body[field];
+    if (config === undefined || config === null) continue;
+    if (typeof config !== 'object' || Array.isArray(config)) {
+      badRequest(res, `${field} must be an object`);
+      return false;
+    }
+    if (refusedOldName(res, config)) return false;
+  }
+  return true;
+}
 
 /** Writes a key's Helios details (configs and relay patterns). */
 async function writeKeyDetails(
@@ -113,9 +145,9 @@ async function writeKeyDetails(
 }
 
 /** A list of addresses / CIDR ranges for allowed_ips, or null for none. */
-function allowedIpsParam(ipWhitelist: unknown): string[] | null {
-  if (ipWhitelist === undefined || ipWhitelist === null) return null;
-  const list = Array.isArray(ipWhitelist) ? ipWhitelist : [ipWhitelist];
+function allowedIpsParam(allowedIps: unknown): string[] | null {
+  if (allowedIps === undefined || allowedIps === null) return null;
+  const list = Array.isArray(allowedIps) ? allowedIps : [allowedIps];
   const entries = list.map((ip) => String(ip).trim()).filter((ip) => ip.length > 0);
   return entries.length > 0 ? entries : null;
 }
@@ -123,7 +155,7 @@ function allowedIpsParam(ipWhitelist: unknown): string[] | null {
 /** Answers a Postgres refusal of a key write; false when it is not one. */
 function answeredKeyWriteRefusal(res: Response, error: any): boolean {
   if (error?.code === '22P02' && /inet|cidr/i.test(String(error?.message ?? ''))) {
-    badRequest(res, 'ipWhitelist must hold IP addresses or CIDR ranges');
+    badRequest(res, 'allowed_ips must hold IP addresses or CIDR ranges');
     return true;
   }
   if (error?.code === '42501') {
@@ -186,32 +218,33 @@ router.use(authenticateToken);
  *                 items:
  *                   type: string
  *                 example: ["people:read", "people:write"]
- *               expiresInDays:
+ *               expires_in_days:
  *                 type: integer
- *               ipWhitelist:
+ *               allowed_ips:
  *                 type: array
  *                 items:
  *                   type: string
  *     responses:
  *       201:
- *         description: "{ data: apiKeyCreated }: core's key item with `key`"
+ *         description: "`{ data }`: core's key item with the full `key`"
  *       400:
  *         $ref: '#/components/responses/ValidationError'
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
+router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response): Promise<void> => {
   try {
+    if (!configsAcceptable(res, req.body)) return;
     const {
       name,
       description,
       type,
       permissions,
-      expiresInDays,
-      serviceConfig,
-      vendorConfig,
-      ipWhitelist,
-      rateLimitConfig,
+      expires_in_days: expiresInDays,
+      service_config: serviceConfig,
+      vendor_config: vendorConfig,
+      allowed_ips: allowedIps,
+      rate_limit_config: rateLimitConfig,
     } = req.body;
 
     if (!name || !type) {
@@ -326,7 +359,7 @@ router.post('/', requirePermission('admin:full'), async (req: Request, res: Resp
           scopes,
           expiresAt,
           createdBy,
-          allowedIpsParam(ipWhitelist),
+          allowedIpsParam(allowedIps),
         ]
       );
       await writeKeyDetails(inserted.rows[0].id, { serviceConfig, vendorConfig, rateLimitConfig, relayPatterns });
@@ -540,14 +573,14 @@ router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res:
  *                 type: array
  *                 items:
  *                   type: string
- *               expiresAt:
+ *               expires_at:
  *                 type: string
  *                 format: date-time
- *               ipWhitelist:
+ *               allowed_ips:
  *                 type: array
  *                 items:
  *                   type: string
- *               rateLimitConfig:
+ *               rate_limit_config:
  *                 type: object
  *     responses:
  *       200:
@@ -555,15 +588,16 @@ router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res:
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
+router.patch('/:id', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response): Promise<void> => {
   try {
+    if (!configsAcceptable(res, req.body)) return;
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
-    const { permissions, expiresAt, ipWhitelist, rateLimitConfig } = req.body;
+    const { permissions, expires_at: expiresAt, allowed_ips: allowedIps, rate_limit_config: rateLimitConfig } = req.body;
 
     if (permissions !== undefined && !permissionsAcceptable(res, permissions)) return;
 
-    if (permissions === undefined && expiresAt === undefined && ipWhitelist === undefined && rateLimitConfig === undefined) {
+    if (permissions === undefined && expiresAt === undefined && allowedIps === undefined && rateLimitConfig === undefined) {
       badRequest(res, 'No updates provided');
       return;
     }
@@ -596,9 +630,9 @@ router.patch('/:id', requirePermission('admin:full'), async (req: Request, res: 
         values.push(expiresAt);
       }
 
-      if (ipWhitelist !== undefined) {
+      if (allowedIps !== undefined) {
         updates.push(`allowed_ips = $${paramIndex++}::inet[]::cidr[]`);
-        values.push(allowedIpsParam(ipWhitelist));
+        values.push(allowedIpsParam(allowedIps));
       }
 
       if (updates.length > 0) {
@@ -762,19 +796,19 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
  *           schema:
  *             type: object
  *             properties:
- *               expiresInDays:
+ *               expires_in_days:
  *                 type: integer
  *     responses:
  *       201:
- *         description: "{ data: apiKeyCreated }: the new key, shown once"
+ *         description: "`{ data }`: the new key's item with the full `key`, shown once"
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.post('/:id/renew', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
+router.post('/:id/renew', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
-    const { expiresInDays } = req.body;
+    const { expires_in_days: expiresInDays } = req.body;
 
     const existing = await db.query(
       `SELECT * FROM ${API_KEY_ROWS} ak WHERE id = $1 AND organization_id = $2`,

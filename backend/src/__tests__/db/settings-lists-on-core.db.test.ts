@@ -207,7 +207,7 @@ run('custom field, training and activity lists (real database)', () => {
     const pages = await walk('/api/v1/organization/custom-fields/definitions', 2);
     expect(pages.map((p) => p.length)).toEqual([2, 2]);
     expect(pages.flat().map((f: any) => f.id)).toEqual([firstField, ...[...ids.fields].sort()]);
-    expect((await get('/api/v1/organization/custom-fields/definitions', 'B')).body.data.map((f: any) => f.fieldKey)).toEqual([`other_${tag}`]);
+    expect((await get('/api/v1/organization/custom-fields/definitions', 'B')).body.data.map((f: any) => f.field_key)).toEqual([`other_${tag}`]);
   });
 
   it('a category and the signature fields: the same order, in pages', async () => {
@@ -223,7 +223,7 @@ run('custom field, training and activity lists (real database)', () => {
     const all = (await get('/api/v1/organization/custom-fields/available-defaults?limit=500')).body.data;
     const pages = await walk('/api/v1/organization/custom-fields/available-defaults', 2);
     expect(pages.flat()).toEqual(all);
-    const keys = all.map((f: any) => f.fieldKey).filter((k: string) => k.startsWith(`default_${tag}`));
+    const keys = all.map((f: any) => f.field_key).filter((k: string) => k.startsWith(`default_${tag}`));
     const byId = new Map(ids.defaults.map((id) => [`default_${tag}_${id.slice(0, 4)}`, id]));
     expect(keys.map((k: string) => byId.get(k))).toEqual([...ids.defaults].sort());
   });

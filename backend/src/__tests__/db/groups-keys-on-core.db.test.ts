@@ -221,7 +221,7 @@ run('Groups and API keys on core reply shapes (real database)', () => {
     it('create, get, list by cursor, details, update, revoke', async () => {
       const made: string[] = [];
       for (let n = 1; n <= 5; n++) {
-        const res = await create({ name: `Key ${n} ${tag}`, permissions: ['people:read', 'admin.directory.users:GET'], ipWhitelist: ['10.0.0.0/8', '192.0.2.7'] });
+        const res = await create({ name: `Key ${n} ${tag}`, permissions: ['people:read', 'admin.directory.users:GET'], allowed_ips: ['10.0.0.0/8', '192.0.2.7'] });
         expect(res.status).toBe(201);
         const key = parseCoreReply('api_keys.create', res.body).data;
         expect(key).toMatchObject({ key_type: 'service', scopes: ['people:read'], allowed_ips: ['10.0.0.0/8', '192.0.2.7'] });

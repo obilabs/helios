@@ -11,6 +11,7 @@ import { securityAudit } from '../services/security-audit.service.js';
 import { auditRequestId } from '../lib/audited-change.js';
 import { auditActorOf } from '../lib/audit-actor.js';
 import { badRequest, created, forbidden, listReply, noContent, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 
 /** The most rows one export holds; narrow the filters for more (the answer says so in X-Export-Truncated). */
 const EXPORT_LIMIT = 50_000;
@@ -57,6 +58,15 @@ function csvCell(value: string): string {
 
 const router = Router();
 
+/** Field names this API had before they were snake_case: refused, naming the new one. */
+const refuseOldFilters = refuseRetiredNames({
+  actorId: 'actor_id', startDate: 'start_date', endDate: 'end_date', actorType: 'actor_type',
+  providerName: 'provider_name', ticketReference: 'ticket_reference',
+});
+const refuseOldConsoleNames = refuseRetiredNames({
+  durationMs: 'duration_ms', resultStatus: 'result_status', resultCount: 'result_count', errorMessage: 'error_message',
+});
+
 router.use(authenticateToken);
 
 /**
@@ -75,19 +85,19 @@ router.use(authenticateToken);
  *           type: string
  *         description: Filter by action name (exact)
  *       - in: query
- *         name: actorId
+ *         name: actor_id
  *         schema:
  *           type: string
  *           format: uuid
  *         description: Filter by actor (an account, or a key)
  *       - in: query
- *         name: startDate
+ *         name: start_date
  *         schema:
  *           type: string
  *           format: date-time
  *         description: Filter logs after this date
  *       - in: query
- *         name: endDate
+ *         name: end_date
  *         schema:
  *           type: string
  *           format: date-time
@@ -98,13 +108,13 @@ router.use(authenticateToken);
  *           type: string
  *         description: Search the action, target, actor and changes
  *       - in: query
- *         name: actorType
+ *         name: actor_type
  *         schema:
  *           type: string
  *           enum: [account, api_key, provider, system]
  *         description: Filter by actor type
  *       - in: query
- *         name: providerName
+ *         name: provider_name
  *         schema:
  *           type: string
  *         description: Filter by provider name (provider rows)
@@ -114,7 +124,7 @@ router.use(authenticateToken);
  *           type: string
  *         description: Filter by technician name or email
  *       - in: query
- *         name: ticketReference
+ *         name: ticket_reference
  *         schema:
  *           type: string
  *         description: Filter by ticket reference
@@ -152,14 +162,14 @@ router.use(authenticateToken);
  *                   type: array
  *                   items:
  *                     description: >
- *                       Core's audit log item (@obilabs/core auditLog). actor_name
+ *                       Core's audit log item (@obilabs/core). actor_name
  *                       and actor_email are read at read time: an erased person
  *                       reads "Deleted user" and has no email.
  *                     type: object
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', requirePermission('audit:read'), async (req: Request, res: Response) => {
+router.get('/', requirePermission('audit:read'), refuseOldFilters, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const q = readListQuery(req, res);
@@ -198,31 +208,31 @@ router.get('/', requirePermission('audit:read'), async (req: Request, res: Respo
  *           type: string
  *         description: Filter by action name (exact)
  *       - in: query
- *         name: actorId
+ *         name: actor_id
  *         schema:
  *           type: string
  *           format: uuid
  *         description: Filter by actor (an account, or a key)
  *       - in: query
- *         name: startDate
+ *         name: start_date
  *         schema:
  *           type: string
  *           format: date-time
  *         description: Filter logs after this date
  *       - in: query
- *         name: endDate
+ *         name: end_date
  *         schema:
  *           type: string
  *           format: date-time
  *         description: Filter logs before this date
  *       - in: query
- *         name: actorType
+ *         name: actor_type
  *         schema:
  *           type: string
  *           enum: [account, api_key, provider, system]
  *         description: Filter by actor type
  *       - in: query
- *         name: providerName
+ *         name: provider_name
  *         schema:
  *           type: string
  *         description: Filter by provider name
@@ -242,7 +252,7 @@ router.get('/', requirePermission('audit:read'), async (req: Request, res: Respo
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/export', requirePermission('audit:read'), async (req: Request, res: Response) => {
+router.get('/export', requirePermission('audit:read'), refuseOldFilters, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const filterError = auditLogFilterError(req.query);
@@ -340,20 +350,20 @@ router.get('/export', requirePermission('audit:read'), async (req: Request, res:
  *                 type: string
  *                 description: The command that was executed
  *                 example: "helios gw users list"
- *               durationMs:
+ *               duration_ms:
  *                 type: integer
  *                 description: Execution duration in milliseconds
  *                 example: 250
- *               resultStatus:
+ *               result_status:
  *                 type: string
  *                 enum: [success, error]
  *                 description: Whether the command succeeded or failed
  *                 example: "success"
- *               resultCount:
+ *               result_count:
  *                 type: integer
  *                 description: Number of results returned (if applicable)
  *                 example: 42
- *               errorMessage:
+ *               error_message:
  *                 type: string
  *                 description: Error message if the command failed
  *     responses:
@@ -375,11 +385,11 @@ router.get('/export', requirePermission('audit:read'), async (req: Request, res:
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/console', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/console', requirePermission('admin:full'), refuseOldConsoleNames, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
-    const { durationMs, resultStatus, resultCount } = req.body;
+    const { duration_ms: durationMs, result_status: resultStatus, result_count: resultCount } = req.body;
 
     if (!req.body.command || typeof req.body.command !== 'string') {
       return badRequest(res, 'Command is required');
@@ -387,7 +397,7 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
 
     // A command can carry a password (`--password=...`); keep only the redacted text.
     const command = redactSecretsInText(req.body.command);
-    const errorMessage = typeof req.body.errorMessage === 'string' ? redactSecretsInText(req.body.errorMessage) : undefined;
+    const errorMessage = typeof req.body.error_message === 'string' ? redactSecretsInText(req.body.error_message) : undefined;
 
     // Truncate command for description (max 500 chars)
     const description = command.length > 500 ? command.substring(0, 497) + '...' : command;
@@ -444,8 +454,8 @@ router.post('/console', requirePermission('admin:full'), async (req: Request, re
  *     summary: Verify the audit chain
  *     description: >
  *       Walks core's audit_logs hash chain (verify_audit_logs_chain()) and
- *       reports the first break with its row id, in core's auditChainCheck
- *       shape. Read-only; it cannot repair anything, because a repairable
+ *       reports the first break with its row id, in the shape of core's
+ *       audit chain check. Read-only; it cannot repair anything, because a repairable
  *       audit trail is not evidence. Returns 200 with `data.ok: false` when
  *       the chain is broken.
  *     tags: [Audit Logs]

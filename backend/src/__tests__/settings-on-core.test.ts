@@ -114,11 +114,11 @@ const uuidColumn = (id: unknown) => { if (!isUuid(id)) throw new Error(UUID_TEXT
 const unreachable = () => Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
 
 const LABELS = { user: { singular: 'Person', plural: 'People' } };
-const FIELD = { id: ID, fieldKey: 'pronouns', fieldLabel: 'Pronouns', fieldType: 'text', displayOrder: 1 };
+const FIELD = { id: ID, field_key: 'pronouns', field_label: 'Pronouns', field_type: 'text', display_order: 1 };
 const CONTENT = { id: ID, title: 'Security basics', content_type: 'document', is_active: true };
 const QUESTION = { id: ID, content_id: ID, question_text: 'Q?', question_type: 'text', points: 1, sequence_order: 1 };
 const PROGRESS = { id: ID, content_id: ID, status: 'not_started', title: 'Security basics' };
-const SUMMARY = { total: 1, completed: 0, inProgress: 0, notStarted: 1, overdue: 0 };
+const SUMMARY = { total: 1, completed: 0, in_progress: 0, overdue: 0 };
 const CONFIG = { isEnabled: true, primaryEndpointUrl: 'http://models.example.com/v1', primaryModel: 'm', primaryApiKey: 'k', aiRole: 'viewer', mcpEnabled: false };
 const MODEL = { name: 'm', size: 1 };
 const ENDPOINT = 'http://models.example.com/v1';
@@ -161,7 +161,7 @@ beforeEach(() => {
     training[m].mockImplementation(async (_u: string, id: string) => { uuidColumn(id); return PROGRESS; });
   }
   training.submitQuiz.mockImplementation(async (_u: string, id: string) => { uuidColumn(id); return { passed: true, score: 100, progress: PROGRESS }; });
-  training.getContentStats.mockImplementation(async (id: string) => { uuidColumn(id); return { totalAssigned: 2, completed: 1 }; });
+  training.getContentStats.mockImplementation(async (id: string) => { uuidColumn(id); return { total_assigned: 2, completed: 1 }; });
 
   llm.getConfig.mockResolvedValue(CONFIG);
   llm.saveConfig.mockResolvedValue(undefined);
@@ -216,7 +216,7 @@ const ROUTES: Route[] = [
   ['get', `${C}/definitions/category/general`, ''],
   ['get', `${C}/signature-fields`, 'signatures:read'],
   ['get', `${C}/available-defaults`, 'settings:read'],
-  ['post', `${C}/definitions`, 'settings:write', { fieldKey: 'pronouns', fieldLabel: 'Pronouns' }],
+  ['post', `${C}/definitions`, 'settings:write', { field_key: 'pronouns', field_label: 'Pronouns' }],
   ['delete', `${C}/definitions/pronouns`, 'settings:write'],
   ['get', `${C}/user/${ID}`, 'people:read'],
   ['put', `${C}/user/${ID}`, 'people:write', { pronouns: 'they' }],
@@ -238,11 +238,11 @@ const ROUTES: Route[] = [
   ['put', `${T}/questions/${ID}`, 'admin:full', { points: 2 }],
   ['delete', `${T}/questions/${ID}`, 'admin:full'],
   ['get', `${T}/my-progress`, ''],
-  ['post', `${T}/assign`, 'admin:full', { userId: ID, contentId: ID }, 201],
+  ['post', `${T}/assign`, 'admin:full', { user_id: ID, content_id: ID }, 201],
   ['post', `${T}/progress/${ID}/start`, ''],
-  ['post', `${T}/progress/${ID}/update`, '', { progressPercent: 50 }],
+  ['post', `${T}/progress/${ID}/update`, '', { progress_percent: 50 }],
   ['post', `${T}/progress/${ID}/complete`, ''],
-  ['post', `${T}/progress/${ID}/acknowledge`, '', { signatureData: 'x' }],
+  ['post', `${T}/progress/${ID}/acknowledge`, '', { signature_data: 'x' }],
   ['post', `${T}/progress/${ID}/submit-quiz`, '', { answers: {} }],
   ['get', `${T}/content/${ID}/stats`, 'training:read'],
   ['get', `${T}/users/${ID}/summary`, 'training:read'],
@@ -302,8 +302,8 @@ const OUTCOMES: Case[] = [
   withCase('category: throws', 500, 'internal_error', throws(fields.getFieldsByCategory), 'get', `${C}/definitions/category/general`),
   withCase('signature fields: throws', 500, 'internal_error', throws(fields.getSignatureFields), 'get', `${C}/signature-fields`),
   withCase('defaults: throws', 500, 'internal_error', throws(fields.getAvailableDefaultFields), 'get', `${C}/available-defaults`),
-  withCase('new definition: missing', 400, 'validation_failed', none, 'post', `${C}/definitions`, { fieldKey: 'k' }),
-  withCase('new definition: throws', 500, 'internal_error', throws(fields.upsertFieldDefinition), 'post', `${C}/definitions`, { fieldKey: 'k', fieldLabel: 'K' }),
+  withCase('new definition: missing', 400, 'validation_failed', none, 'post', `${C}/definitions`, { field_key: 'k' }),
+  withCase('new definition: throws', 500, 'internal_error', throws(fields.upsertFieldDefinition), 'post', `${C}/definitions`, { field_key: 'k', field_label: 'K' }),
   withCase('delete definition: not found', 404, 'not_found', resolves(fields.deleteFieldDefinition, false), 'delete', `${C}/definitions/nope`),
   withCase('delete definition: throws', 500, 'internal_error', throws(fields.deleteFieldDefinition), 'delete', `${C}/definitions/k`),
   withCase('own fields: a member', 200, '', none, 'get', `${C}/user/${ME}`, undefined, 'member'),
@@ -481,9 +481,9 @@ describe('labels, custom fields, dashboard, training and assistant routes: core 
   });
 
   it('a validation refusal names the field in details.fields', async () => {
-    expect((await send('post', `${C}/definitions`, 'admin', { fieldKey: 'k' })).body).toEqual({ error: {
+    expect((await send('post', `${C}/definitions`, 'admin', { field_key: 'k' })).body).toEqual({ error: {
       code: 'validation_failed', message: 'Field key and label are required',
-      details: { fields: [{ field: 'fieldLabel', message: 'Field label is required' }] } } });
+      details: { fields: [{ field: 'field_label', message: 'Field label is required' }] } } });
     expect((await send('post', `${A}/chat`, 'reader', {})).body).toEqual({ error: {
       code: 'validation_failed', message: 'Validation failed', details: { fields: [{ field: 'message', message: 'Message is required' }] } } });
   });
@@ -503,8 +503,8 @@ describe('labels, custom fields, dashboard, training and assistant routes: core 
     expect(fields.getFieldDefinitions).toHaveBeenLastCalledWith('org-1', { limit: 2, offset: 1 });
     await send('get', `${C}/available-defaults`, 'reader');
     expect(fields.getAvailableDefaultFields).toHaveBeenCalledWith({ limit: 101, offset: 0 });
-    expect((await send('delete', `${C}/definitions/pronouns`, 'admin')).body).toEqual({ data: { deleted: true, fieldKey: 'pronouns' } });
-    expect((await send('put', `${C}/user/${ME}`, 'member', { a: 'b' })).body).toEqual({ data: { updated: true, userId: ME } });
+    expect((await send('delete', `${C}/definitions/pronouns`, 'admin')).body).toEqual({ data: { deleted: true, field_key: 'pronouns' } });
+    expect((await send('put', `${C}/user/${ME}`, 'member', { a: 'b' })).body).toEqual({ data: { updated: true, person_id: ME } });
     expect((await send('get', `${C}/user/${ME}`, 'member')).body).toEqual({ data: { pronouns: 'they' } });
   });
 

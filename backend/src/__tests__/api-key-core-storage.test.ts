@@ -156,8 +156,8 @@ describe('key storage', () => {
         name: 'svc',
         type: 'service',
         permissions: ['people:read', 'admin.directory.users:GET'],
-        ipWhitelist: ['10.0.0.0/8'],
-        serviceConfig: { serviceName: 'sync' },
+        allowed_ips: ['10.0.0.0/8'],
+        service_config: { service_name: 'sync' },
       });
     expect(res.status).toBe(201);
     // Core's created key: the item with the full key, shown once.
@@ -175,7 +175,7 @@ describe('key storage', () => {
 
     const details = query.mock.calls.find(([sql]) => /INSERT INTO helios_api_key_details/.test(sql))!;
     expect(details[1]).toContainEqual(['admin.directory.users:GET']);
-    expect(details[1]).toContain(JSON.stringify({ serviceName: 'sync' }));
+    expect(details[1]).toContain(JSON.stringify({ service_name: 'sync' }));
   });
 
   it('refuses a relay pattern on an MTP pairing', async () => {

@@ -10,25 +10,25 @@ export interface FieldPage {
 
 export interface CustomFieldDefinition {
   id: string;
-  fieldKey: string;
-  fieldLabel: string;
-  fieldType: 'text' | 'email' | 'url' | 'phone' | 'select' | 'multiselect' | 'date' | 'image' | 'badge';
-  fieldCategory: 'general' | 'professional' | 'social' | 'branding';
-  isRequired: boolean;
-  isVisibleToUser: boolean;
-  isVisibleInDirectory: boolean;
-  isVisibleInProfile: boolean;
-  isUsedInSignatures: boolean;
-  validationRules?: any;
-  fieldOptions?: string[];
+  field_key: string;
+  field_label: string;
+  field_type: 'text' | 'email' | 'url' | 'phone' | 'select' | 'multiselect' | 'date' | 'image' | 'badge';
+  field_category: 'general' | 'professional' | 'social' | 'branding';
+  is_required: boolean;
+  is_visible_to_user: boolean;
+  is_visible_in_directory: boolean;
+  is_visible_in_profile: boolean;
+  is_used_in_signatures: boolean;
+  validation_rules?: any;
+  field_options?: string[];
   placeholder?: string;
-  helpText?: string;
-  defaultValue?: string;
-  displayOrder: number;
-  iconName?: string;
-  maxFileSize?: number;
-  allowedFileTypes?: string[];
-  imageDimensions?: { width: number; height: number };
+  help_text?: string;
+  default_value?: string;
+  display_order: number;
+  icon_name?: string;
+  max_file_size?: number;
+  allowed_file_types?: string[];
+  image_dimensions?: { width: number; height: number };
 }
 
 export interface CustomFieldValue {
@@ -47,25 +47,25 @@ class CustomFieldsService {
       const result = await db.query(`
         SELECT
           id,
-          field_key as "fieldKey",
-          field_label as "fieldLabel",
-          field_type as "fieldType",
-          field_category as "fieldCategory",
-          is_required as "isRequired",
-          is_visible_to_user as "isVisibleToUser",
-          is_visible_in_directory as "isVisibleInDirectory",
-          is_visible_in_profile as "isVisibleInProfile",
-          is_used_in_signatures as "isUsedInSignatures",
-          validation_rules as "validationRules",
-          field_options as "fieldOptions",
+          field_key,
+          field_label,
+          field_type,
+          field_category,
+          is_required,
+          is_visible_to_user,
+          is_visible_in_directory,
+          is_visible_in_profile,
+          is_used_in_signatures,
+          validation_rules,
+          field_options,
           placeholder,
-          help_text as "helpText",
-          default_value as "defaultValue",
-          display_order as "displayOrder",
-          icon_name as "iconName",
-          max_file_size as "maxFileSize",
-          allowed_file_types as "allowedFileTypes",
-          image_dimensions as "imageDimensions"
+          help_text,
+          default_value,
+          display_order,
+          icon_name,
+          max_file_size,
+          allowed_file_types,
+          image_dimensions
         FROM custom_field_definitions
         WHERE organization_id = $1 AND is_active = true
         ORDER BY display_order, field_label, id
@@ -88,22 +88,22 @@ class CustomFieldsService {
       const result = await db.query(`
         SELECT
           id,
-          field_key as "fieldKey",
-          field_label as "fieldLabel",
-          field_type as "fieldType",
-          field_category as "fieldCategory",
-          is_required as "isRequired",
-          is_visible_to_user as "isVisibleToUser",
-          is_visible_in_directory as "isVisibleInDirectory",
-          is_visible_in_profile as "isVisibleInProfile",
-          is_used_in_signatures as "isUsedInSignatures",
-          validation_rules as "validationRules",
-          field_options as "fieldOptions",
+          field_key,
+          field_label,
+          field_type,
+          field_category,
+          is_required,
+          is_visible_to_user,
+          is_visible_in_directory,
+          is_visible_in_profile,
+          is_used_in_signatures,
+          validation_rules,
+          field_options,
           placeholder,
-          help_text as "helpText",
-          default_value as "defaultValue",
-          display_order as "displayOrder",
-          icon_name as "iconName"
+          help_text,
+          default_value,
+          display_order,
+          icon_name
         FROM custom_field_definitions
         WHERE organization_id = $1 AND field_category = $2 AND is_active = true
         ORDER BY display_order, field_label, id
@@ -125,17 +125,17 @@ class CustomFieldsService {
       const result = await db.query(`
         SELECT
           id,
-          field_key as "fieldKey",
-          field_label as "fieldLabel",
-          field_type as "fieldType",
-          field_category as "fieldCategory",
-          field_options as "fieldOptions",
+          field_key,
+          field_label,
+          field_type,
+          field_category,
+          field_options,
           placeholder,
-          display_order as "displayOrder",
-          icon_name as "iconName",
-          max_file_size as "maxFileSize",
-          allowed_file_types as "allowedFileTypes",
-          image_dimensions as "imageDimensions"
+          display_order,
+          icon_name,
+          max_file_size,
+          allowed_file_types,
+          image_dimensions
         FROM custom_field_definitions
         WHERE organization_id = $1 AND is_used_in_signatures = true AND is_active = true
         ORDER BY display_order, field_label, id
@@ -192,32 +192,32 @@ class CustomFieldsService {
         RETURNING *
       `, [
         organizationId,
-        fieldData.fieldKey,
-        fieldData.fieldLabel,
-        fieldData.fieldType || 'text',
-        fieldData.fieldCategory || 'general',
-        fieldData.isRequired || false,
-        fieldData.isVisibleToUser !== false,
-        fieldData.isVisibleInDirectory !== false,
-        fieldData.isVisibleInProfile !== false,
-        fieldData.isUsedInSignatures || false,
-        JSON.stringify(fieldData.validationRules || {}),
-        JSON.stringify(fieldData.fieldOptions || []),
+        fieldData.field_key,
+        fieldData.field_label,
+        fieldData.field_type || 'text',
+        fieldData.field_category || 'general',
+        fieldData.is_required || false,
+        fieldData.is_visible_to_user !== false,
+        fieldData.is_visible_in_directory !== false,
+        fieldData.is_visible_in_profile !== false,
+        fieldData.is_used_in_signatures || false,
+        JSON.stringify(fieldData.validation_rules || {}),
+        JSON.stringify(fieldData.field_options || []),
         fieldData.placeholder,
-        fieldData.helpText,
-        fieldData.defaultValue,
-        fieldData.displayOrder || 0,
-        fieldData.iconName,
-        fieldData.maxFileSize,
-        JSON.stringify(fieldData.allowedFileTypes || ['image/png', 'image/jpeg']),
-        fieldData.imageDimensions ? JSON.stringify(fieldData.imageDimensions) : null,
+        fieldData.help_text,
+        fieldData.default_value,
+        fieldData.display_order || 0,
+        fieldData.icon_name,
+        fieldData.max_file_size,
+        JSON.stringify(fieldData.allowed_file_types || ['image/png', 'image/jpeg']),
+        fieldData.image_dimensions ? JSON.stringify(fieldData.image_dimensions) : null,
         createdBy
       ]);
 
       logger.info('Custom field definition created/updated', {
         organizationId,
-        fieldKey: fieldData.fieldKey,
-        fieldLabel: fieldData.fieldLabel
+        fieldKey: fieldData.field_key,
+        fieldLabel: fieldData.field_label
       });
 
       return this.mapFieldDefinition(result.rows[0]);
@@ -326,14 +326,14 @@ class CustomFieldsService {
     try {
       const result = await db.query(`
         SELECT
-          field_key as "fieldKey",
-          field_label as "fieldLabel",
-          field_type as "fieldType",
-          field_category as "fieldCategory",
-          field_options as "fieldOptions",
+          field_key,
+          field_label,
+          field_type,
+          field_category,
+          field_options,
           placeholder,
-          help_text as "helpText",
-          icon_name as "iconName"
+          help_text,
+          icon_name
         FROM default_custom_fields
         ORDER BY display_order, field_label, id
         LIMIT $1 OFFSET $2
@@ -352,25 +352,25 @@ class CustomFieldsService {
   private mapFieldDefinition(row: any): CustomFieldDefinition {
     return {
       id: row.id,
-      fieldKey: row.field_key,
-      fieldLabel: row.field_label,
-      fieldType: row.field_type,
-      fieldCategory: row.field_category,
-      isRequired: row.is_required,
-      isVisibleToUser: row.is_visible_to_user,
-      isVisibleInDirectory: row.is_visible_in_directory,
-      isVisibleInProfile: row.is_visible_in_profile,
-      isUsedInSignatures: row.is_used_in_signatures,
-      validationRules: row.validation_rules,
-      fieldOptions: row.field_options,
+      field_key: row.field_key,
+      field_label: row.field_label,
+      field_type: row.field_type,
+      field_category: row.field_category,
+      is_required: row.is_required,
+      is_visible_to_user: row.is_visible_to_user,
+      is_visible_in_directory: row.is_visible_in_directory,
+      is_visible_in_profile: row.is_visible_in_profile,
+      is_used_in_signatures: row.is_used_in_signatures,
+      validation_rules: row.validation_rules,
+      field_options: row.field_options,
       placeholder: row.placeholder,
-      helpText: row.help_text,
-      defaultValue: row.default_value,
-      displayOrder: row.display_order,
-      iconName: row.icon_name,
-      maxFileSize: row.max_file_size,
-      allowedFileTypes: row.allowed_file_types,
-      imageDimensions: row.image_dimensions
+      help_text: row.help_text,
+      default_value: row.default_value,
+      display_order: row.display_order,
+      icon_name: row.icon_name,
+      max_file_size: row.max_file_size,
+      allowed_file_types: row.allowed_file_types,
+      image_dimensions: row.image_dimensions
     };
   }
 }

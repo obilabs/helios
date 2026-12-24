@@ -88,7 +88,7 @@ run('media uploads and the asset proxy (real database)', () => {
     const uploaded = await request(app()).post('/api/v1/media-files/upload')
       .attach('file', PNG, { filename: 'logo.png', contentType: 'image/png' });
     expect(uploaded.status).toBe(201);
-    expect(uploaded.body.data.createdBy).toBe(account);
+    expect(uploaded.body.data.created_by).toBe(account);
 
     const row = (await db.query('SELECT created_by, mime_type, storage_type, storage_path, access_token FROM media_assets WHERE id = $1',
       [uploaded.body.data.id])).rows[0];

@@ -143,6 +143,46 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Media files, custom fields, API keys, the audit log, email settings and
+  training use snake_case field names**, and so does `GET /health`. Permissions
+  do not change. A request that still uses an old name is refused with 400 and
+  the new name in the message. Paths below are under `/api/v1` unless they say
+  otherwise.
+  - `/media-files`: the `folderId`, `deleteFile` and `parentPath` a request may
+    carry are now `folder_id`, `delete_file` and `parent_path`. Files, folders,
+    settings, setup and status answer snake_case fields (`public_url`,
+    `mime_type`, `size_bytes`, `is_configured`, `asset_count` and the others).
+    `GET /a/_health` answers `key_count`.
+  - `/organization/custom-fields`: a definition is sent and answered with its
+    snake_case fields (`field_key`, `field_label`, `field_type`,
+    `field_category`, `is_required` and the others). Deleting one answers
+    `field_key`; saving a person's values answers `person_id` (it was `userId`).
+  - `/organization/api-keys`: `expiresInDays`, `expiresAt`, `serviceConfig`,
+    `vendorConfig` and `rateLimitConfig` are now `expires_in_days`,
+    `expires_at`, `service_config`, `vendor_config` and `rate_limit_config`, and
+    `ipWhitelist` is now `allowed_ips`. The fields inside a configuration are
+    snake_case too (`vendor_name`, `requires_actor`, `allowed_actors`,
+    `service_name`, `requests_per_minute` and the others), and a configuration
+    must be an object. The configuration of a key made before this change is
+    not read: revoke the key and create it again.
+  - `/organization/audit-logs` and its `/export`: the filters `actorId`,
+    `actorType`, `startDate`, `endDate`, `providerName` and `ticketReference`
+    are now `actor_id`, `actor_type`, `start_date`, `end_date`, `provider_name`
+    and `ticket_reference`. `POST .../console` takes `duration_ms`,
+    `result_status`, `result_count` and `error_message`.
+  - `/settings/email/queue`: `ratePerMinute` is now `rate_per_minute`. The
+    queue, a retry and `/settings/email/attempts` answer snake_case fields
+    (`to_email`, `next_attempt_at`, `last_error`, `to_address`, `attempted_at`
+    and the others). The provider's own settings in `config` keep their names.
+  - `/training`: `POST /assign` takes `user_id`, `content_id`, `due_date` and
+    `request_id`; progress takes `progress_percent` and `time_spent_seconds`;
+    an acknowledgement takes `signature_data`; a quiz option's `isCorrect` is
+    now `is_correct` (save the questions of an existing quiz again). Content
+    stats and a person's summary answer `total_assigned`, `not_started`,
+    `in_progress`, `avg_score` and `avg_time_seconds`.
+  - `GET /health` (not under `/api/v1`): `platformSetup`, `auditWriteFailures`
+    and `requestId` are now `platform_setup`, `audit_write_failures` and
+    `request_id`.
 - **The reference data API uses snake_case field names** (departments,
   locations, cost centers, job titles, data quality and entity labels). Values,
   permissions and stored data do not change. A request that still uses an old
