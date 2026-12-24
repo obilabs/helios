@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { findCamelCaseFields } from './helpers/snake-case-check.js';
+import { findCamelCaseFields, undeclaredPlaceholders } from './helpers/snake-case-check.js';
 
 const CONVERTED = [
   // Reference data
@@ -125,6 +125,12 @@ describe('converted route files use snake_case fields', () => {
     expect(findings.map((f) => `${f.file}:${f.line} ${f.kind} ${f.name}`)).toEqual([]);
     expect(countAllowed(allowed)).toEqual(ALLOWED);
   }, 120_000);
+
+  it('every placeholder in a documented path of a converted file is declared as a path parameter', () => {
+    const { missing, operations } = undeclaredPlaceholders(CONVERTED.map((file) => join(ROUTES, file)));
+    expect(missing).toEqual([]);
+    expect(operations).toBeGreaterThan(60);
+  });
 });
 
 describe('the check itself', () => {
@@ -328,6 +334,45 @@ export default router;`);
       'openapi commentId', 'openapi inlineId', 'openapi namedId', 'path firstId', 'path readId', 'path thingId',
     ]);
   }, 120_000);
+
+  it('reports a documented placeholder without its path parameter, and a comment it cannot read', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'routes-'));
+    const file = join(folder, 'sample.routes.ts');
+    const documented = (...lines: string[]) => writeFileSync(file, ['/**', ' * @openapi', ...lines.map((line) => ` * ${line}`), ' */'].join('\n'));
+    try {
+      documented(
+        '/things/{thing_id}/parts/{part_id}:',
+        '  get:',
+        '    parameters:',
+        '      - { in: path, name: thing_id, required: true }',
+        '      - in: query',
+        '        name: part_id',
+        '  delete:',
+        '    summary: Delete a part',
+        '/whole/{id}:',
+        '  parameters:',
+        '    - in: path',
+        '      name: id',
+        '  get:',
+        '    summary: Declared on the path',
+        '/plain:',
+        '  post:',
+        '    summary: No placeholder',
+      );
+      expect(undeclaredPlaceholders([file])).toEqual({
+        missing: [
+          'sample.routes.ts: GET /things/{thing_id}/parts/{part_id} {part_id}',
+          'sample.routes.ts: DELETE /things/{thing_id}/parts/{part_id} {thing_id}',
+          'sample.routes.ts: DELETE /things/{thing_id}/parts/{part_id} {part_id}',
+        ],
+        operations: 4,
+      });
+      documented('/things/{id}:', '  get:', '    summary: One', '    summary: Two');
+      expect(() => undeclaredPlaceholders([file])).toThrow();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
 
   it('reports a key of an object handed to a function of the same file, or turned into text', () => {
     const { findings } = check(`

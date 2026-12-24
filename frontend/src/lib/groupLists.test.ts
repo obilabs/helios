@@ -128,16 +128,16 @@ describe('API keys', () => {
       [`${KEYS}?limit=500&status=active`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(1)], next_cursor: 'o:1' } } },
       [`${KEYS}?limit=500&status=active&cursor=o%3A1`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(2, { key_type: 'vendor' })], next_cursor: null } } },
       [`${KEYS}/details`]: { reply: { body: { data: [
-        { id: ID(401), key_type: 'service', status: 'expiring_soon', outdated_permissions: ['users:read'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { system_name: 'HR' } }, // vocabulary-allow: the retired name, quoted to refuse it
+        { id: ID(401), status: 'expiring_soon', outdated_permissions: ['users:read'], outdated_configuration: ['service_config.systemName'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { system_name: 'HR' } }, // vocabulary-allow: the retired name, quoted to refuse it
       ] } } },
     });
     const keys = await apiKeysService.listApiKeys({ status: 'active' });
     expect(calls).toContain(`GET ${KEYS}?limit=500&status=active&cursor=o%3A1`);
     expect(keys[0]).toMatchObject({
       id: ID(401), type: 'service', keyPrefix: 'hk_1', status: 'expiring_soon',
-      permissions: ['people:read', 'GET:google/*'], outdatedPermissions: ['users:read'], serviceConfig: { system_name: 'HR' }, // vocabulary-allow: the retired name, quoted to refuse it
+      permissions: ['people:read', 'GET:google/*'], outdatedPermissions: ['users:read'], outdatedConfiguration: ['service_config.systemName'], serviceConfig: { system_name: 'HR' }, // vocabulary-allow: the retired name, quoted to refuse it
     });
-    expect(keys[1]).toMatchObject({ id: ID(402), type: 'vendor', status: 'active', outdatedPermissions: [] });
+    expect(keys[1]).toMatchObject({ id: ID(402), type: 'vendor', status: 'active', outdatedPermissions: [], outdatedConfiguration: [] });
   });
 
   it('filters by key_type', async () => {

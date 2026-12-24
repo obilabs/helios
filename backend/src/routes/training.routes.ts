@@ -15,12 +15,12 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, type Request, type Response } from 'express';
 import { sessionHolds } from '../utils/roles.js';
 import { authenticateToken } from '../middleware/auth.js';
-import { trainingService, type ContentType } from '../services/training.service.js';
+import { trainingService, type ContentType, type QuizQuestion } from '../services/training.service.js';
 import { logger } from '../utils/logger.js';
 import { created, fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refusePermission } from '../lib/refusals.js';
 import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
-import { orgOf } from '../lib/signature-replies.js';
+import { invalid, orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
 
@@ -31,12 +31,23 @@ const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', 
 
 /** Field names this API had before they were snake_case: refused, naming the new one. */
 const refuseOldAssignNames = refuseRetiredNames({
-  userId: 'person_id', contentId: 'content_id', dueDate: 'due_date', requestId: 'request_id',
+  userId: 'person_id', user_id: 'person_id', contentId: 'content_id', dueDate: 'due_date', requestId: 'request_id',
 });
 const refuseOldProgressNames = refuseRetiredNames({ progressPercent: 'progress_percent', timeSpentSeconds: 'time_spent_seconds' });
 const refuseOldSignatureName = refuseRetiredNames({ signatureData: 'signature_data' });
 /** The same for the answers offered in a question's `options`. */
 const refusedOldOption = retiredNamesCheck({ isCorrect: 'is_correct' });
+
+/** A question as the person taking the quiz sees it: only the fields named here. */
+const questionToAnswer = (q: QuizQuestion) => ({
+  id: q.id,
+  content_id: q.content_id,
+  question_text: q.question_text,
+  question_type: q.question_type,
+  options: q.options?.map(({ id, text }) => ({ id, text })) ?? null,
+  points: q.points,
+  sequence_order: q.sequence_order,
+});
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -75,7 +86,8 @@ router.get('/content', async (req: Request, res: Response) => {
 });
 
 /**
- * Get content by ID
+ * Get content by ID. A quiz has its questions; the correct answers and the
+ * explanations only for someone who may edit training (admin:full).
  * GET /api/v1/training/content/:id
  */
 router.get('/content/:id', async (req: Request, res: Response) => {
@@ -90,7 +102,8 @@ router.get('/content/:id', async (req: Request, res: Response) => {
     // If it's a quiz, include questions
     let questions = undefined;
     if (content.content_type === 'quiz') {
-      questions = await trainingService.getQuizQuestions(content.id);
+      const all = await trainingService.getQuizQuestions(content.id);
+      questions = sessionHolds(req.user, 'admin:full') ? all : all.map(questionToAnswer);
     }
 
     return ok(res, { ...content, questions });
@@ -276,7 +289,8 @@ router.post('/assign', requirePermission('admin:full'), refuseOldAssignNames, as
 
     if (!organizationId) return noOrganization(res);
 
-    const { person_id: personId, content_id: contentId, due_date: dueDate, request_id: requestId } = req.body;
+    const { person_id: personId, content_id: contentId, due_date: dueDate, request_id: requestId } = req.body ?? {};
+    if (!isUuid(personId)) return invalid(res, 'person_id', 'person_id must be the ID of the person to assign the training to.');
 
     const progress = await trainingService.assignToUser(organizationId, personId, contentId, {
       assignedBy,

@@ -162,8 +162,7 @@ function extractActor(req: Request) {
     return {
       type: 'service',
       id: req.user.apiKeyId,
-      name: req.user.serviceName,
-      email: req.user.serviceEmail
+      name: req.user.apiKeyName
     };
   }
 

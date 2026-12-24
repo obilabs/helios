@@ -25,6 +25,8 @@ export interface ApiKey {
   permissions: string[];
   /** Stored names Helios no longer has: the key is refused until re-created. */
   outdatedPermissions: string[];
+  /** Stored configuration fields Helios does not read: refused in the same way. */
+  outdatedConfiguration: string[];
   status: ApiKeyStatus;
   createdAt: string;
   expiresAt?: string;
@@ -77,6 +79,7 @@ interface ApiKeyDetails {
   id: string;
   status: ApiKeyStatus;
   outdated_permissions: string[];
+  outdated_configuration: string[];
   relay_patterns: string[];
   vendor_config: ApiKey['vendorConfig'] | null;
   service_config: ApiKey['serviceConfig'] | null;
@@ -96,6 +99,7 @@ function toApiKey(k: CoreApiKey, d: ApiKeyDetails | undefined): ApiKey {
     keyPrefix: k.key_prefix,
     permissions: [...k.scopes, ...(d?.relay_patterns ?? [])],
     outdatedPermissions: d?.outdated_permissions ?? [],
+    outdatedConfiguration: d?.outdated_configuration ?? [],
     status: d?.status ?? (k.revoked_at ? 'revoked' : 'active'),
     createdAt: k.created_at,
     expiresAt: k.expires_at ?? undefined,

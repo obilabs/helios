@@ -43,7 +43,10 @@ const ENTRY: Row = {
   chain_seq: '1', record_hash: 'h', ticket_reference: 'T-1',
 };
 const PROGRESS: Row = { id: ID, user_id: ME, content_id: ID, status: 'in_progress', progress_percent: 50 };
-const QUESTION: Row = { id: ID, content_id: ID, question_text: 'Q', question_type: 'single_choice', options: [{ id: 'a', text: 'A', is_correct: true }], points: 1 };
+const QUESTION: Row = {
+  id: ID, content_id: ID, question_text: 'Q', question_type: 'single_choice', options: [{ id: 'a', text: 'A', is_correct: true }], points: 1,
+  correct_answer: null, explanation: 'Because', sequence_order: 0,
+};
 
 const sent: Array<{ sql: string; params: any[] }> = [];
 const query = async (text: string, params: any[] = []): Promise<{ rows: Row[]; rowCount: number }> => {
@@ -174,6 +177,7 @@ beforeEach(() => {
   sent.length = 0;
   audited.length = 0;
   permissions = ['admin:full'];
+  Object.assign(QUESTION, { question_type: 'single_choice', options: [{ id: 'a', text: 'A', is_correct: true }], correct_answer: null });
   jobs = [job('retry', { code: 'smtp', message: 'No' })];
   storage.deleteFile.mockClear();
 });
@@ -272,6 +276,28 @@ describe('a field under its new name is used', () => {
       expect((await answer(wrong)).body.data).toMatchObject({ passed: false, score: 0 });
     }
   });
+
+  it('training: a quiz question with no correct option is not answered correctly by anything', async () => {
+    for (const options of [[{ id: 'a', text: 'A' }], [], null]) {
+      for (const question_type of ['single_choice', 'true_false', 'multiple_choice']) {
+        Object.assign(QUESTION, { question_type, options });
+        for (const answers of [{}, { [ID]: 'a' }, { [ID]: ['a'] }, { [ID]: [] }]) {
+          const res = await send('post', `${TRAINING}/progress/${ID}/submit-quiz`, { answers });
+          expect([question_type, options, answers, res.body.data]).toEqual([question_type, options, answers, expect.objectContaining({ passed: false, score: 0 })]);
+        }
+      }
+    }
+  });
+
+  it('training: an assignment needs a person', async () => {
+    for (const person of [{}, { person_id: '' }, { person_id: 'ada' }, { person_id: null }, { person_id: [PARENT] }]) {
+      const res = await send('post', `${TRAINING}/assign`, { ...person, content_id: ID });
+      const message = 'person_id must be the ID of the person to assign the training to.';
+      expect([res.status, res.body.error]).toEqual([400, { code: 'validation_failed', message, details: { fields: [{ field: 'person_id', message }] } }]);
+    }
+    expect((await send('post', `${TRAINING}/assign`)).status).toBe(400);
+    expect(sent).toEqual([]);
+  });
 });
 
 describe('the API key wizard is accepted as the screen sends it', () => {
@@ -318,7 +344,7 @@ const BODY_ROUTES: Array<[Verb, string, Record<string, string>]> = [
   ['post', `${KEYS}/${ID}/renew`, { expiresInDays: 'expires_in_days' }],
   ['post', `${AUDIT}/console`, { durationMs: 'duration_ms', resultStatus: 'result_status', resultCount: 'result_count', errorMessage: 'error_message' }],
   ['put', `${EMAIL}/queue`, { ratePerMinute: 'rate_per_minute' }],
-  ['post', `${TRAINING}/assign`, { userId: 'person_id', contentId: 'content_id', dueDate: 'due_date', requestId: 'request_id' }],
+  ['post', `${TRAINING}/assign`, { userId: 'person_id', user_id: 'person_id', contentId: 'content_id', dueDate: 'due_date', requestId: 'request_id' }],
   ['post', `${TRAINING}/progress/${ID}/update`, { progressPercent: 'progress_percent', timeSpentSeconds: 'time_spent_seconds' }],
   ['post', `${TRAINING}/progress/${ID}/acknowledge`, { signatureData: 'signature_data' }],
 ];
@@ -388,6 +414,7 @@ describe('an old name is refused with 400 and the new one', () => {
     ['vendor_config', { allowed_actors: 'a@example.test' }, 'vendor_config.allowed_actors must be a list of email addresses with at least one entry'],
     ['vendor_config', { allowed_actors: [] }, 'vendor_config.allowed_actors must be a list of email addresses with at least one entry'],
     ['vendor_config', { allowed_actors: ['a@example.test', 7] }, 'vendor_config.allowed_actors must be a list of email addresses with at least one entry'],
+    ['vendor_config', { allowed_actors: ['a@example.test', ' '] }, 'vendor_config.allowed_actors must be a list of email addresses with at least one entry'],
     ['vendor_config', { Allowed_Actors: ['a@example.test'] }, 'vendor_config.Allowed_Actors is not a known field'],
     ['vendor_config', { requires_actor: 'false' }, 'vendor_config.requires_actor must be true or false'],
     ['service_config', { service_name: 7 }, 'service_config.service_name must be text'],
@@ -470,6 +497,44 @@ describe('replies', () => {
     expect((await send('get', `${TRAINING}/users/${ME}/summary`)).body.data).toEqual({ total: 4, completed: 1, in_progress: 2, overdue: 1 });
   });
 
+  it('training: a quiz has its answers for people who manage training, and its questions for everyone', async () => {
+    const stored = [
+      { question_type: 'single_choice', options: [{ id: 'a', text: 'A', is_correct: true }, { id: 'b', text: 'B', is_correct: false }], correct_answer: null as string | null },
+      { question_type: 'text', options: null, correct_answer: 'Blue' },
+    ];
+    for (const question of stored) {
+      Object.assign(QUESTION, question);
+      for (const held of [[], ['training:read']]) {
+        permissions = held;
+        const taking = await send('get', `${TRAINING}/content/${ID}`);
+        expect([taking.status, taking.body.data]).toEqual([200, {
+          id: ID, title: 'T', content_type: 'quiz', passing_score: 70,
+          questions: [{
+            id: ID, content_id: ID, question_text: 'Q', question_type: question.question_type,
+            options: question.options && question.options.map(({ id, text }) => ({ id, text })), points: 1, sequence_order: 0,
+          }],
+        }]);
+        for (const path of ['/content', '/my-progress']) {
+          const res = await send('get', TRAINING + path);
+          expect([path, res.status, keysOf(res.body).filter((k) => /questions|correct|explanation/.test(k))]).toEqual([path, 200, []]);
+        }
+        expect((await send('get', `${TRAINING}/content/${ID}/questions`)).status).toBe(403);
+      }
+
+      permissions = ['admin:full'];
+      expect((await send('get', `${TRAINING}/content/${ID}`)).body.data.questions).toEqual([QUESTION]);
+      expect((await send('get', `${TRAINING}/content/${ID}/questions`)).body.data).toEqual([QUESTION]);
+    }
+  });
+
+  it('training: a quiz is graded on the server from the stored answers', async () => {
+    permissions = [];
+    const { questions: [question] } = (await send('get', `${TRAINING}/content/${ID}`)).body.data;
+    const answer = (value: string) => send('post', `${TRAINING}/progress/${ID}/submit-quiz`, { answers: { [question.id]: value } });
+    expect((await answer(question.options[0].id)).body.data).toMatchObject({ passed: true, score: 100 });
+    expect((await answer('b')).body.data).toMatchObject({ passed: false, score: 0 });
+  });
+
   it('training: every progress record names the person', async () => {
     const { user_id: person_id, ...rest } = PROGRESS;
     const record = { person_id, ...rest };
@@ -481,11 +546,11 @@ describe('replies', () => {
     expect((await send('post', `${TRAINING}/progress/${ID}/submit-quiz`, { answers: {} })).body.data.progress).toEqual(record);
   });
 
-  it('API keys: filtered by key_type; the details name it the same', async () => {
+  it('API keys: filtered by key_type, which the details leave to the item', async () => {
     expect((await send('get', `${KEYS}?key_type=vendor`)).status).toBe(200);
     expect(paramsOf(/key_type = \$2/)).toEqual([ORG, 'vendor', 101, 0]);
     expect((await send('get', `${KEYS}/details`)).body.data).toEqual([{
-      id: ID, key_type: 'service', status: 'active', outdated_permissions: [], outdated_configuration: [], relay_patterns: [],
+      id: ID, status: 'active', outdated_permissions: [], outdated_configuration: [], relay_patterns: [],
       vendor_config: null, service_config: null, rate_limit_config: null,
     }]);
   });

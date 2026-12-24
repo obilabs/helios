@@ -219,12 +219,13 @@ export const authenticateApiKey = async (
     }
 
     // The same for its configuration: every stored field must be one Helios
-    // reads, with a value it can use (lib/api-key-config.ts).
-    const outdatedConfiguration = keyConfigProblems(key).map((problem) => problem.field);
-    if (outdatedConfiguration.length > 0) {
+    // reads, with a value it can use (lib/api-key-config.ts). The fields are
+    // listed on GET /organization/api-keys/details.
+    const outdatedCount = keyConfigProblems(key).length;
+    if (outdatedCount > 0) {
       logger.warn('API key refused: holds configuration fields that are not read', {
         keyId: key.id,
-        outdatedCount: outdatedConfiguration.length,
+        outdatedCount,
       });
       const message = 'This API key holds configuration fields Helios does not read. Revoke it and issue a new key.';
       refuseKey(req, res, 403, 'outdated_configuration', message, {
@@ -232,7 +233,7 @@ export const authenticateApiKey = async (
         error: 'API key must be re-issued',
         kind: 'outdated_configuration',
         message,
-      }, { outdated_configuration: outdatedConfiguration });
+      });
       return;
     }
 

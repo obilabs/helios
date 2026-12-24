@@ -65,10 +65,14 @@
  * by name and with a reason:  // snake-case-allow clientId: Microsoft's name
  * Every marker that allowed something is returned, and the test holds the list
  * of those it accepts. A marker without a reason allows nothing.
+ *
+ * Beside the names, undeclaredPlaceholders() says which documented operations
+ * have a `{placeholder}` in their path that no `in: path` parameter declares.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import swaggerJsdoc from 'swagger-jsdoc';
 import ts from 'typescript';
 
 export interface Finding {
@@ -225,6 +229,36 @@ function usedGoogleApis(): Set<string> {
     }
   }
   return googleApis;
+}
+
+type Documented = { parameters?: Array<{ in?: string; name?: string }> };
+
+/**
+ * The placeholders of documented paths that have no `in: path` parameter, on
+ * the operation or on its path, as `file.ts: POST /things/{id} {id}`; and how
+ * many operations were read. The comments are read as the API's own
+ * specification reads them (config/swagger.ts); one that does not parse throws.
+ */
+export function undeclaredPlaceholders(files: string[]): { missing: string[]; operations: number } {
+  const missing: string[] = [];
+  let operations = 0;
+  for (const file of files.map((name) => name.replace(/\\/g, '/'))) {
+    const { paths } = swaggerJsdoc({
+      definition: { openapi: '3.0.0', info: { title: 'Routes', version: '1' } }, apis: [file], failOnErrors: true,
+    }) as { paths: Record<string, Documented & Record<string, Documented | undefined>> };
+    for (const [path, item] of Object.entries(paths)) {
+      for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
+        const operation = item[method];
+        if (!operation) continue;
+        operations += 1;
+        const declared = [...(item.parameters ?? []), ...(operation.parameters ?? [])].filter((p) => p.in === 'path').map((p) => p.name);
+        for (const [, name] of path.matchAll(/\{([^}]+)\}/g)) {
+          if (!declared.includes(name)) missing.push(`${file.split('/').pop()}: ${method.toUpperCase()} ${path} {${name}}`);
+        }
+      }
+    }
+  }
+  return { missing, operations };
 }
 
 /** Findings for the given route files, and what their markers allowed. `overlay` replaces or adds file contents (absolute path -> source), for tests. */

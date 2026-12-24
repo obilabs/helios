@@ -647,7 +647,7 @@ class TrainingService {
     );
     const passingScore = content.rows[0]?.passing_score || 70;
 
-    // Calculate score
+    // Calculate score. A question with no correct option is never answered correctly.
     let totalPoints = 0;
     let earnedPoints = 0;
 
@@ -658,11 +658,11 @@ class TrainingService {
       let isCorrect = false;
       if (question.question_type === 'single_choice' || question.question_type === 'true_false') {
         const correctOption = question.options?.find((o: { is_correct: boolean }) => o.is_correct);
-        isCorrect = correctOption?.id === userAnswer;
+        isCorrect = correctOption !== undefined && correctOption.id === userAnswer;
       } else if (question.question_type === 'multiple_choice') {
         const correctIds = question.options?.filter((o: { is_correct: boolean }) => o.is_correct).map((o: { id: string }) => o.id) || [];
         const userIds = Array.isArray(userAnswer) ? userAnswer : [];
-        isCorrect = correctIds.length === userIds.length && correctIds.every((id: string) => userIds.includes(id));
+        isCorrect = correctIds.length > 0 && correctIds.length === userIds.length && correctIds.every((id: string) => userIds.includes(id));
       } else if (question.question_type === 'text') {
         isCorrect = question.correct_answer?.toLowerCase().trim() === String(userAnswer).toLowerCase().trim();
       }

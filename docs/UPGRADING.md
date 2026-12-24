@@ -162,15 +162,16 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `expires_at`, `service_config`, `vendor_config` and `rate_limit_config`, and
     `ipWhitelist` is now `allowed_ips`. A key is created and changed with
     `key_type` and `scopes` (they were `type` and `permissions`; the values are
-    the same), the list is filtered with `key_type`, and `/details` answers
-    `key_type`. The fields inside a configuration are
-    snake_case too (`vendor_name`, `requires_actor`, `allowed_actors`,
+    the same), the list is filtered with `key_type`, and `/details` no longer
+    repeats the type (it is on the key itself). The fields inside a
+    configuration are snake_case too (`vendor_name`, `requires_actor`, `allowed_actors`,
     `service_name`, `requests_per_minute` and the others), and a configuration
     must be an object that holds only known fields. `allowed_actors`
     is a list of email addresses; leave it out to allow any actor. A key made
     before this change that has a configuration is refused with 403
     `outdated_configuration`: revoke it and create it again. `/details` lists
-    these keys' fields in `outdated_configuration`.
+    these keys' fields in `outdated_configuration`, and the API keys screen
+    marks the key "Create Again".
   - `/organization/audit-logs` and its `/export`: the filters `actorId`,
     `actorType`, `startDate`, `endDate`, `providerName` and `ticketReference`
     are now `actor_id`, `actor_type`, `start_date`, `end_date`, `provider_name`
@@ -180,12 +181,15 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     queue, a retry and `/settings/email/attempts` answer snake_case fields
     (`to_email`, `next_attempt_at`, `last_error`, `to_address`, `attempted_at`
     and the others). The provider's own settings in `config` keep their names.
-  - `/training`: `POST /assign` takes `person_id`, `content_id`, `due_date` and
-    `request_id`; progress takes `progress_percent` and `time_spent_seconds`;
+  - `/training`: `POST /assign` takes `person_id` (required), `content_id`,
+    `due_date` and `request_id`; progress takes `progress_percent` and `time_spent_seconds`;
     an acknowledgement takes `signature_data`; a quiz option's `isCorrect` is
     now `is_correct` (save the questions of an existing quiz again). A progress
-    record answers `person_id` (it was `user_id`). Content
-    stats and a person's summary answer `total_assigned`, `not_started`,
+    record answers `person_id` (it was `user_id`). `GET /content/{id}` answers
+    a quiz's questions with `is_correct`, `correct_answer` and `explanation`
+    for people who manage training (`admin:full`); for everyone else it answers
+    the questions and the options only. A question with no correct option
+    scores no points. Content stats and a person's summary answer `total_assigned`, `not_started`,
     `in_progress`, `avg_score` and `avg_time_seconds`.
   - `GET /health` (not under `/api/v1`): `platformSetup`, `auditWriteFailures`
     and `requestId` are now `platform_setup`, `audit_write_failures` and

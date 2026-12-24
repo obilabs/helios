@@ -540,6 +540,13 @@ router.get('/reviews', requirePermission('audit:read'), async (req: Request, res
  *     tags: [Audit Logs]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
  *     requestBody:
  *       content:
  *         application/json:
