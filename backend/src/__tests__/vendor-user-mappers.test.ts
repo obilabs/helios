@@ -31,7 +31,7 @@ describe('Microsoft Graph users and licences', () => {
 
   it('counts the seats of a licence', () => {
     const sku = { skuId: 's', skuPartNumber: 'P', consumedUnits: 12, prepaidUnits: { enabled: 10, suspended: 0, warning: 2 } }; // vocabulary-allow: Microsoft Graph subscribedSku field
-    expect(fromGraphLicense(sku, null)).toMatchObject({ external_id: 's', name: 'P', seat_count: 10, seats_assigned: 12, seats_available: -2 });
+    expect(fromGraphLicense(sku, null)).toMatchObject({ external_id: 's', name: 'P', seat_count: 10, seats_assigned: 12, seats_available: 0 });
   });
 });
 

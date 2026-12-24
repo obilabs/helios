@@ -155,8 +155,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     report, which is a few days behind. The report's date is in the new field
     (and column) `seat_count_reported_on`, shown as "as of" that date. Google
     lists a total for G Suite Basic, G Suite Business, Enterprise Plus
-    (formerly G Suite Enterprise) and Vault only; for every other licence
-    `seat_count` is `null`, shown as "Not reported by Google".
+    (formerly G Suite Enterprise) and Vault only; for every other licence, and
+    when the report says 0 for a licence people hold, `seat_count` is `null`,
+    shown as "Not reported by Google". Only a licence somebody holds is listed.
   - Before, when Google refused or did not answer, the page and
     `GET /api/v1/organization/licenses` listed five to eight standard editions
     the workspace may not have had. Now the last stored licences stay, and
@@ -184,7 +185,21 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     licence can be assigned and removed. Education and archived user licences
     show Google's names. Licence names are Google's full names, for example
     "Google Workspace Business Plus".
-  - Disconnecting Google Workspace removes its licences from Helios.
+  - Disconnecting Google Workspace removes its licences from Helios. If they
+    could not be removed, `POST /google-workspace/disconnect/{organizationId}`
+    answers 502 `partially_applied` and says so; the rest is disconnected.
+  - The licence banner can now appear for Google when no limit is entered, from
+    the total Google reports (before: only from the entered limit).
+  - A person's Google licences, and the snapshot taken of them, now include the
+    Education and Archived User products.
+  - Keeping a leaver's data with Vault is no longer skipped when the Vault
+    licences could not be read; Google then decides.
+  - `google.licenses` on `GET /api/v1/dashboard/stats` is `null` when the stored
+    licences could not be read, and the card says so.
+  - The console's licence list prints "not reported" where it printed "N/A".
+  - `seats_available` is never negative, enforced by the database. For Microsoft
+    365 it is 0 when more seats are assigned than the tenant has (was a negative
+    number); for Google it is `null` then, because its total is days old.
 - **The synced copies of Google and Microsoft users, the Microsoft connection
   and the groups API use the shared names.** Values and permissions do not
   change. Start from an empty database: a database from an earlier build keeps

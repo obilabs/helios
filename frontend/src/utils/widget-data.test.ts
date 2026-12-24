@@ -98,6 +98,14 @@ describe('the Google licence card', () => {
     expect(show({ ...limit, used: 6, seats_assigned: 6 }).state).toBe('error');
   });
 
+  it('a usage report Helios could not read is not told as "not reported by Google"', () => {
+    const reason = 'Google refused its usage report, so seat totals are not shown.';
+    const sync = { ...LICENSES.sync, status: 'partial' as const, error: reason };
+    expect(show({ total: null, seat_count_reported_on: null, sync })).toMatchObject({ value: 4, footer: reason, state: 'warning' });
+    // With a total, both are said.
+    expect(show({ sync })).toMatchObject({ footer: `Seats as of ${formatDateOnly('2026-12-19')} · ${reason}`, state: 'warning' });
+  });
+
   it('before the first sync, and after a failed one, it says so', () => {
     const none = { used: null, total: null, seats_assigned: null, sku_name: null, seat_count_reported_on: null };
     expect(show({ ...none, sync: { status: 'never', last_synced_at: null, error: null } })).toMatchObject({ value: '—', label: 'licenses not synced yet' });

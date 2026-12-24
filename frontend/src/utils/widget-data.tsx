@@ -110,6 +110,9 @@ function googleLicenseData(licenses: GoogleLicenseCard): Pick<WidgetData, 'value
   const stale = sync.status === 'failed'
     ? `Last sync failed; figures from ${sync.last_synced_at ? new Date(sync.last_synced_at).toLocaleDateString() : 'an earlier sync'}`
     : null;
+  // Something was not read. When that was the usage report, a missing total is
+  // Helios's gap, not one of Google's, so the reason replaces the usual sentence.
+  const partial = sync.status === 'partial' ? sync.error : null;
   const percentUsed = total ? Math.round((used / total) * 100) : null;
   const overLimit = admin_limit !== null && (seats_assigned ?? 0) > admin_limit;
   const nearLimit = admin_limit !== null && admin_limit > 0 && (seats_assigned ?? 0) / admin_limit >= 0.9;
@@ -117,10 +120,10 @@ function googleLicenseData(licenses: GoogleLicenseCard): Pick<WidgetData, 'value
   return {
     value: percentUsed !== null ? `${percentUsed}%` : used,
     label: total !== null ? `${used} / ${total}${sku}` : `assigned${sku}`,
-    footer: [total !== null ? `Seats${asOf(licenses.seat_count_reported_on)}` : 'Seat total not reported by Google', limit, stale]
+    footer: [total !== null ? `Seats${asOf(licenses.seat_count_reported_on)}` : partial ? null : 'Seat total not reported by Google', partial, limit, stale]
       .filter(Boolean).join(' · '),
     state: overLimit || (total !== null && used > total) ? 'error'
-      : nearLimit || (percentUsed ?? 0) >= 90 || stale ? 'warning' : 'default',
+      : nearLimit || (percentUsed ?? 0) >= 90 || stale || partial ? 'warning' : 'default',
   };
 }
 

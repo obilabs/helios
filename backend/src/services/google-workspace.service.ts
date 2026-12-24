@@ -20,7 +20,7 @@ import {
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
 import { errorKind } from '../utils/log-safe.js';
-import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
+import { googleRefusalOf, googleStatusOf, type GoogleRefusal, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
 import { isNoCalendarError } from '../lib/google-calendar-errors.js';
@@ -46,11 +46,6 @@ function optionalScopeError(error: any, feature: string, scopes: string[]): stri
   if (!message.includes('unauthorized_client')) return message;
   return `${feature} needs the ${scopes.join(', ')} scope, which this workspace has not authorised. ` +
     'Add it to the service account in Google Admin Console > Security > API Controls > Domain-wide delegation.';
-}
-
-/** Google refused the token (the scope is not authorised) or the call itself. */
-function isAccessDenied(error: any): boolean {
-  return googleStatusOf(error) === 403 || String(error?.message || error).includes('unauthorized_client');
 }
 
 /** One SKU's assignments, as the Licensing API lists them. */
@@ -4464,8 +4459,8 @@ export class GoogleWorkspaceService {
     assignments?: any[];
     totalCount?: number;
     error?: string;
-    /** Google refused access (the permission is not authorised), rather than failing to answer. */
-    accessDenied?: boolean;
+    /** Why Google refused, when it refused rather than failed. */
+    refusal?: GoogleRefusal | null;
   }> {
     try {
       const licensing = await this.createLicensingClient(organizationId);
@@ -4512,15 +4507,15 @@ export class GoogleWorkspaceService {
         totalCount: allAssignments.length
       };
     } catch (error: any) {
-      // Handle common errors gracefully
-      if (error.code === 403) {
-        return { success: false, accessDenied: true, error: 'Licensing API access denied. Ensure apps.licensing scope is delegated.' };
-      }
-      if (error.code === 404) {
-        return { success: true, assignments: [], totalCount: 0 };
-      }
-      logger.error('Failed to list license assignments', { organizationId, productId, error: error.message });
-      return { success: false, accessDenied: isAccessDenied(error), error: error.message };
+      // Every error is a failed read, a 404 included. A product the workspace
+      // does not have is not an error: Google answers it with an empty list.
+      const refusal = googleRefusalOf(error);
+      logger.error('Failed to list license assignments', { organizationId, productId, refusal, error: error.message });
+      return {
+        success: false,
+        refusal,
+        error: refusal === 'permission' ? 'Licensing API access denied. Ensure apps.licensing scope is delegated.' : error.message,
+      };
     }
   }
 
@@ -4534,7 +4529,7 @@ export class GoogleWorkspaceService {
     success: boolean;
     licenses?: GoogleLicenseCount[];
     unreadProducts?: string[];
-    accessDenied?: boolean;
+    refusal?: GoogleRefusal | null;
     error?: string;
   }> {
     const licenses: GoogleLicenseCount[] = [];
@@ -4543,7 +4538,7 @@ export class GoogleWorkspaceService {
       const result = await this.listLicenseAssignments(organizationId, productId);
       if (!result.success) {
         if (productId === GOOGLE_WORKSPACE_PRODUCT) {
-          return { success: false, accessDenied: result.accessDenied, error: result.error };
+          return { success: false, refusal: result.refusal, error: result.error };
         }
         unreadProducts.push(productId);
         continue;
@@ -4574,7 +4569,7 @@ export class GoogleWorkspaceService {
     /** YYYY-MM-DD, the report's own date; null when no recent day has a report. */
     reportedOn: string | null;
     totals: Array<{ productId: string; skuId: string; seats: number }>;
-    accessDenied?: boolean;
+    refusal?: GoogleRefusal | null;
     error?: string;
   }> {
     const none = { reportedOn: null as string | null, totals: [] as Array<{ productId: string; skuId: string; seats: number }> };
@@ -4625,7 +4620,7 @@ export class GoogleWorkspaceService {
       return { success: true, ...none };
     } catch (error: any) {
       logger.warn('Google usage report not read', { organizationId, status: googleStatusOf(error), error: errorKind(error) });
-      return { success: false, ...none, accessDenied: isAccessDenied(error), error: String(error?.message || error) };
+      return { success: false, ...none, refusal: googleRefusalOf(error), error: String(error?.message || error) };
     }
   }
 

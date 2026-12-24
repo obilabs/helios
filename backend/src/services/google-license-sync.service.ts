@@ -1,7 +1,8 @@
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
-import { GOOGLE_LICENSE_PRODUCTS, skuName } from '../config/google-license-skus.js';
+import { GOOGLE_LICENSE_PRODUCTS } from '../config/google-license-skus.js';
+import type { GoogleRefusal } from '../lib/google-licence-errors.js';
 import { replaceReportedLicenses, type ReportedLicense } from '../lib/platform-licenses.js';
 
 /**
@@ -11,7 +12,11 @@ import { replaceReportedLicenses, type ReportedLicense } from '../lib/platform-l
  *   - `seats_assigned`: assignments per SKU, from the Licensing API.
  *   - `seat_count`: the total in Google's customer usage report, with that
  *     report's date in `seat_count_reported_on`. Empty where the report has no
- *     total for the SKU, and when the report could not be read.
+ *     total for the SKU (a total of 0 for a licence people hold is no total),
+ *     and when the report could not be read.
+ *
+ * A row exists only for a licence the Licensing API lists assignments of: a
+ * total in the report never makes one by itself.
  *
  * How the last run went is kept beside the connection (`gw_credentials
  * .licenses_sync_status`, `_error`, `licenses_last_synced_at`) for the screens.
@@ -22,13 +27,27 @@ import { replaceReportedLicenses, type ReportedLicense } from '../lib/platform-l
 
 export type LicensesSyncStatus = 'completed' | 'partial' | 'failed';
 
-export const LICENSES_REFUSED =
-  'Google refused to list licences. Authorise the Licences permission for Helios in the Google Admin console.';
-export const LICENSES_NO_ANSWER = 'Google did not answer the licence request.';
+type Refusal = GoogleRefusal | null | undefined;
+
+/** Why Google did not list the licences. Only a missing permission is told as one. */
+export const licensesUnread = (refusal: Refusal): string => ({
+  permission: 'Google refused to list licences. Authorise the Licences permission for Helios in the Google Admin console.',
+  api_disabled: 'The Enterprise License Manager API is turned off in your Google Cloud project, so licences could not be read. Turn it on there.',
+  rate_limited: 'Google is limiting requests at the moment, so licences could not be read. The next sync tries again.',
+  refused: 'Google refused to list licences for the connected administrator account.',
+  failed: 'Google could not list the licences.',
+})[refusal ?? 'failed'];
+
+/** Why the seat totals could not be read. */
+export const totalsUnread = (refusal: Refusal): string => ({
+  permission: 'Google refused its usage report, so seat totals are not shown. Authorise the Usage reports permission for Helios in the Google Admin console.',
+  api_disabled: 'The Admin SDK API is turned off in your Google Cloud project, so seat totals are not shown. Turn it on there.',
+  rate_limited: 'Google is limiting requests at the moment, so seat totals are not shown. The next sync tries again.',
+  refused: 'Google refused its usage report for the connected administrator account, so seat totals are not shown.',
+  failed: 'Google could not give its usage report, so seat totals are not shown.',
+})[refusal ?? 'failed'];
+
 export const LICENSES_NOT_STORED = 'The licences could not be stored.';
-export const TOTALS_REFUSED =
-  'Google refused its usage report, so seat totals are not shown. Authorise the Usage reports permission for Helios in the Google Admin console.';
-export const TOTALS_NO_ANSWER = 'Google did not answer the usage report request, so seat totals are not shown.';
 export const TOTALS_NO_REPORT = 'Google has no usage report for the last week, so seat totals are not shown.';
 const productsUnread = (names: string[]) =>
   `Google did not list the licences of ${names.join(', ')}; the ones shown are from an earlier sync.`;
@@ -39,7 +58,7 @@ class GoogleLicenseSyncService {
     try {
       const inventory = await googleWorkspaceService.getLicenseInventory(organizationId);
       if (!inventory.success || !inventory.licenses) {
-        return await this.recordFailure(organizationId, inventory.accessDenied ? LICENSES_REFUSED : LICENSES_NO_ANSWER);
+        return await this.recordFailure(organizationId, licensesUnread(inventory.refusal));
       }
       const unread = inventory.unreadProducts ?? [];
       const report = await googleWorkspaceService.getLicenseSeatTotals(organizationId);
@@ -49,19 +68,12 @@ class GoogleLicenseSyncService {
         const external_id = `${l.productId}/${l.skuId}`;
         return googleLicense(external_id, l.skuName, l.assignedCount, totals.get(external_id)?.seats ?? null, report.reportedOn);
       });
-      // Seats Google reports that nobody holds: a licence the tenant has, with none assigned.
-      const listed = new Set(reported.map((l) => l.external_id));
-      for (const [external_id, t] of totals) {
-        if (t.seats > 0 && !listed.has(external_id) && !unread.includes(t.productId)) {
-          reported.push(googleLicense(external_id, skuName(t.skuId), 0, t.seats, report.reportedOn));
-        }
-      }
 
       const problems: string[] = [];
       if (unread.length) {
         problems.push(productsUnread(GOOGLE_LICENSE_PRODUCTS.filter((p) => unread.includes(p.productId)).map((p) => p.name)));
       }
-      if (!report.success) problems.push(report.accessDenied ? TOTALS_REFUSED : TOTALS_NO_ANSWER);
+      if (!report.success) problems.push(totalsUnread(report.refusal));
       else if (!report.reportedOn) problems.push(TOTALS_NO_REPORT);
       const status: LicensesSyncStatus = problems.length ? 'partial' : 'completed';
       const error = problems.length ? problems.join(' ') : null;
@@ -110,8 +122,10 @@ class GoogleLicenseSyncService {
 }
 
 function googleLicense(
-  external_id: string, name: string, assigned: number, seats: number | null, reportedOn: string | null,
+  external_id: string, name: string, assigned: number, reportedSeats: number | null, reportedOn: string | null,
 ): ReportedLicense {
+  // People hold it, so 0 seats cannot be its total.
+  const seats = reportedSeats === 0 && assigned > 0 ? null : reportedSeats;
   return {
     external_id,
     name,

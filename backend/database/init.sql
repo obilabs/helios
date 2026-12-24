@@ -2563,6 +2563,12 @@ COMMENT ON COLUMN public.gw_credentials.sync_error IS 'Why the last Google sync 
 COMMENT ON COLUMN public.gw_credentials.licenses_sync_status IS 'Outcome of the last licence step of the Google sync: completed, partial (stored, with something not read: licenses_sync_error) or failed (platform_licenses left as it was). NULL until the first one.';
 
 --
+-- Name: COLUMN gw_credentials.licenses_sync_error; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.gw_credentials.licenses_sync_error IS 'What the last licence step could not read or store, in Helios''s own words (never Google''s text). NULL when it completed.';
+
+--
 -- Name: COLUMN gw_credentials.licenses_last_synced_at; Type: COMMENT; Schema: public; Owner: -
 --
 
@@ -3671,6 +3677,7 @@ CREATE TABLE public.platform_licenses (
     CONSTRAINT platform_licenses_seat_count_check CHECK (((seat_count IS NULL) OR (seat_count >= 0))),
     CONSTRAINT platform_licenses_seat_count_reported_on_check CHECK (((seat_count_reported_on IS NULL) OR (seat_count IS NOT NULL))),
     CONSTRAINT platform_licenses_seats_assigned_check CHECK (((seats_assigned IS NULL) OR (seats_assigned >= 0))),
+    CONSTRAINT platform_licenses_seats_available_check CHECK (((seats_available IS NULL) OR (seats_available >= 0))),
     CONSTRAINT platform_licenses_source_check CHECK ((source = ANY (ARRAY['google_workspace'::text, 'microsoft_365'::text])))
 );
 

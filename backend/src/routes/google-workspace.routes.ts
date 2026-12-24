@@ -1035,10 +1035,13 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
       }
     }
 
-    // The old workspace's licences, removed by the sync that owns them.
+    // The old workspace's licences, removed by the sync that owns them. The
+    // rest of the disconnect goes on if this fails, and the reply says so.
+    let licencesLeft = false;
     try {
       counts.platform_licenses = await googleLicenseSyncService.forgetLicenses(organizationId);
     } catch (e: any) {
+      licencesLeft = true;
       logger.warn('disconnect: could not clear platform_licenses', { error: e?.message });
     }
 
@@ -1069,6 +1072,11 @@ router.post('/disconnect/:organizationId', requirePermission('admin:full'), asyn
       counts,
     });
 
+    if (licencesLeft) {
+      return fail(res, 502, 'partially_applied',
+        'Google Workspace was disconnected, but its licences could not be removed from Helios and still show on the Licenses page. Disconnect again to remove them.',
+        { failed_steps: ['google_licences'], counts });
+    }
     return ok(res, { disconnected: true, clearedCredentials: clearCredentials, counts });
   } catch (error: any) {
     logger.error('Failed to disconnect Google Workspace', { error: error.message });

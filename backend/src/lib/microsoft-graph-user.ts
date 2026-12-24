@@ -153,8 +153,8 @@ export function fromGraphLicense(sku: GraphLicense, friendlyName: string | null)
     sku_code: sku.skuPartNumber || null,
     seat_count: seatCount,
     seats_assigned: seatsAssigned,
-    // Negative when more seats are assigned than the tenant has (Graph's warning state).
-    seats_available: seatCount - seatsAssigned,
+    // None left when more are assigned than the tenant has; the two counts above show by how many.
+    seats_available: Math.max(0, seatCount - seatsAssigned),
     service_plans: sku.servicePlans || [],
     raw_data: sku,
   };

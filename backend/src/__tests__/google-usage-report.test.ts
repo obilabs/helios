@@ -75,7 +75,7 @@ describe('the report', () => {
 
   it('a refusal is a refusal, at the first day', async () => {
     get.mockRejectedValue(bad(403, 'Not Authorized'));
-    expect(await totals()).toMatchObject({ success: false, accessDenied: true, reportedOn: null, totals: [] });
+    expect(await totals()).toMatchObject({ success: false, refusal: 'refused', reportedOn: null, totals: [] });
     expect(get).toHaveBeenCalledTimes(1);
   });
 });

@@ -62,7 +62,7 @@ const { googleWorkspaceService } = await import('../../services/google-workspace
 const { syncScheduler } = await import('../../services/sync-scheduler.service.js');
 const { googleWorkspaceSyncService } = await import('../../services/google-workspace-sync.service.js');
 const texts = await import('../../services/google-license-sync.service.js');
-const { asLicenseSync } = await import('../../lib/platform-licenses.js');
+const { asLicenseSync, replaceReportedLicenses } = await import('../../lib/platform-licenses.js');
 const { default: licenseRoutes } = await import('../../routes/licenses.routes.js');
 const { default: dashboardRoutes } = await import('../../routes/dashboard.routes.js');
 const { default: googleRoutes } = await import('../../routes/google-workspace.routes.js');
@@ -73,7 +73,8 @@ app.use('/licenses', licenseRoutes);
 app.use('/dashboard', dashboardRoutes);
 app.use('/google-workspace', googleRoutes);
 
-const refused = (code: number, message = 'refused by Google') => Object.assign(new Error(message), { code, response: { status: code } });
+const refused = (code: number, reason = 'forbidden', message = 'refused by Google') =>
+  Object.assign(new Error(message), { code, response: { status: code, data: { error: { code, message, errors: [{ reason }] } } } });
 /** Assignments per product: { 'Google-Apps': { '1010020020': 3 } }; an Error is thrown. */
 let assigned: Record<string, Record<string, number> | Error> = {};
 /** The report's `accounts:` totals, the day it is for, or an Error. */
@@ -152,15 +153,14 @@ run('Google licences: sync, store, read (real database)', () => {
     expect(await stored()).toEqual([
       { external_id: ENTERPRISE, name: 'Google Workspace Enterprise Plus', seat_count: 10, seats_assigned: 3, seats_available: 7, seat_count_reported_on: REPORT_DAY },
       { external_id: BUSINESS, name: 'Google Workspace Business Plus', seats_assigned: 2, ...none },
+      // The report's Vault total makes no row: nobody is listed as holding it.
       { external_id: 'Google-Apps/new-sku', name: "Google's name for new-sku", seats_assigned: 1, ...none },
-      // Seats nobody holds are still seats the workspace has.
-      { external_id: 'Google-Vault/Google-Vault', name: 'Google Vault', seat_count: 4, seats_assigned: 0, seats_available: 4, seat_count_reported_on: REPORT_DAY },
     ]);
 
     const before = googleCalls();
     const data = await overview();
     expect(data.google_workspace_sync).toEqual({ status: 'completed', last_synced_at: expect.any(String), error: null });
-    expect(data.summary).toEqual({ total: 5, google_workspace: 4, microsoft_365: 1 });
+    expect(data.summary).toEqual({ total: 4, google_workspace: 3, microsoft_365: 1 });
     const enterprise = data.licenses.find((l: any) => l.external_id === ENTERPRISE);
     expect(enterprise).toEqual({
       id: expect.any(String), source: 'google_workspace', external_id: ENTERPRISE, name: 'Google Workspace Enterprise Plus',
@@ -199,10 +199,18 @@ run('Google licences: sync, store, read (real database)', () => {
     expect((await db.query(`SELECT 1 FROM platform_licenses WHERE organization_id = $1 AND source = 'microsoft_365'`, [org])).rowCount).toBe(1);
   });
 
-  it.each<[string, Error | null, 'TOTALS_REFUSED' | 'TOTALS_NO_ANSWER' | 'TOTALS_NO_REPORT']>([
-    ['refused', refused(403), 'TOTALS_REFUSED'],
-    ['not answered', refused(503), 'TOTALS_NO_ANSWER'],
-    ['empty for every day', null, 'TOTALS_NO_REPORT'],
+  it('a reported total of 0 for a licence people hold is no total', async () => {
+    assigned = { 'Google-Apps': { '1010020020': 5 } };
+    report = { date: REPORT_DAY, totals: { gsuite_enterprise_total_licenses: 0 } };
+    await sync();
+    expect((await stored())[0]).toMatchObject({ seat_count: null, seats_assigned: 5, seats_available: null, seat_count_reported_on: null });
+    expect(await card()).toMatchObject({ used: 5, total: null });
+  });
+
+  it.each<[string, Error | null, string]>([
+    ['refused', refused(403, 'insufficientPermissions'), texts.totalsUnread('permission')],
+    ['not answered', refused(503), texts.totalsUnread(null)],
+    ['empty for every day', null, texts.TOTALS_NO_REPORT],
   ])('usage report %s: totals blank, assignments still stored', async (_case, answer, sentence) => {
     assigned = { 'Google-Apps': { '1010020020': 3 } };
     report = { date: REPORT_DAY, totals: { gsuite_enterprise_total_licenses: 10 } };
@@ -213,7 +221,7 @@ run('Google licences: sync, store, read (real database)', () => {
     expect(await stored()).toEqual([
       { external_id: ENTERPRISE, name: 'Google Workspace Enterprise Plus', seat_count: null, seats_assigned: 4, seats_available: null, seat_count_reported_on: null },
     ]);
-    expect((await overview()).google_workspace_sync).toMatchObject({ status: 'partial', error: texts[sentence] });
+    expect((await overview()).google_workspace_sync).toMatchObject({ status: 'partial', error: sentence });
   });
 
   it('more assigned than the older total: no number is claimed as available', async () => {
@@ -223,14 +231,20 @@ run('Google licences: sync, store, read (real database)', () => {
     expect((await stored())[0]).toMatchObject({ seat_count: 10, seats_assigned: 12, seats_available: null });
   });
 
-  it('a failing Licensing API invents nothing and keeps the last licences with their time', async () => {
+  it.each<[string, Error, string]>([
+    ['not found', refused(404, 'notFound', 'text only Google would say'), texts.licensesUnread(null)],
+    ['no permission', refused(403, 'insufficientPermissions', 'text only Google would say'), texts.licensesUnread('permission')],
+    ['too many requests', refused(403, 'rateLimitExceeded', 'text only Google would say'), texts.licensesUnread('rate_limited')],
+    ['API turned off', refused(403, 'accessNotConfigured', 'text only Google would say'), texts.licensesUnread('api_disabled')],
+  ])('a failing Licensing API (%s) invents nothing and keeps the last licences with their time', async (_case, answer, sentence) => {
     const rows = await stored();
     const at = (await overview()).google_workspace_sync.last_synced_at;
-    assigned = { 'Google-Apps': refused(403, 'text only Google would say') };
+    expect(rows).toHaveLength(1);
+    assigned = { 'Google-Apps': answer };
     await sync();
     const data = await overview();
     expect(await stored()).toEqual(rows);
-    expect(data.google_workspace_sync).toEqual({ status: 'failed', last_synced_at: at, error: texts.LICENSES_REFUSED });
+    expect(data.google_workspace_sync).toEqual({ status: 'failed', last_synced_at: at, error: sentence });
     expect(JSON.stringify(data)).not.toContain('text only Google would say');
     // The directory sync itself is not failed by it.
     const module = await db.query(
@@ -238,12 +252,16 @@ run('Google licences: sync, store, read (real database)', () => {
     expect(module.rows[0].last_sync_at).not.toBeNull();
   });
 
-  it('one product not read: its rows stay, the others are brought up to date', async () => {
+  it.each([500, 404])('one product not read (%s): its row stays as it was, the others are brought up to date', async (code) => {
     assigned = { 'Google-Apps': { '1010020025': 1 }, 'Google-Vault': { 'Google-Vault': 2 } };
+    report = { date: '2026-12-18', totals: { vault_total_licenses: 9 } };
     await sync();
-    assigned = { 'Google-Apps': { '1010020020': 1 }, 'Google-Vault': refused(500) };
+    // The newer report's Vault total must not reach a row whose holders were not read.
+    report = { date: REPORT_DAY, totals: { vault_total_licenses: 40 } };
+    assigned = { 'Google-Apps': { '1010020020': 1 }, 'Google-Vault': refused(code) };
     await sync();
     expect((await stored()).map((r: any) => [r.external_id, r.seats_assigned])).toEqual([[ENTERPRISE, 1], ['Google-Vault/Google-Vault', 2]]);
+    expect((await stored())[1]).toMatchObject({ seat_count: 9, seats_assigned: 2, seats_available: 7, seat_count_reported_on: '2026-12-18' });
     const { status, error } = (await overview()).google_workspace_sync;
     expect([status, error]).toEqual(['partial', expect.stringContaining('Google Vault')]);
   });
@@ -253,6 +271,29 @@ run('Google licences: sync, store, read (real database)', () => {
     const result = await googleWorkspaceSyncService.performFullSync(org, domain, `admin@${domain}`, { client_email: 'x', private_key: 'x' });
     expect(result).toMatchObject({ success: true });
     expect((await stored()).map((r: any) => [r.external_id, r.seats_assigned])).toEqual([[BUSINESS, 3]]);
+  });
+
+  it('two syncs at once wait for each other: no deadlock', async () => {
+    const rows = Array.from({ length: 60 }, (_, i) => ({
+      external_id: `Google-Apps/sku-${String(i).padStart(2, '0')}`, name: `SKU ${i}`, sku_code: null as string | null,
+      seat_count: null as number | null, seats_assigned: i, seats_available: null as number | null, service_plans: [] as unknown[], raw_data: null as unknown,
+    }));
+    for (let round = 0; round < 5; round++) {
+      await Promise.all([rows, [...rows].reverse(), rows, [...rows].reverse()].map((r) => replaceReportedLicenses(org, 'google_workspace', r)));
+    }
+    expect(await stored()).toHaveLength(60);
+  });
+
+  it('a disconnect that cannot remove the licences says so, and still disconnects', async () => {
+    jest.spyOn(texts.googleLicenseSyncService, 'forgetLicenses').mockRejectedValue(new Error('database text'));
+    const res = await request(app).post(`/google-workspace/disconnect/${org}`).send({});
+    expect([res.status, res.body.error.code]).toEqual([502, 'partially_applied']);
+    expect(res.body.error.message).toMatch(/licences could not be removed/);
+    expect(res.body.error.details.failed_steps).toEqual(['google_licences']);
+    expect(JSON.stringify(res.body)).not.toContain('database text');
+    const module = await db.query(
+      `SELECT om.is_enabled FROM organization_modules om JOIN modules m ON m.id = om.module_id WHERE om.organization_id = $1 AND m.slug = 'google_workspace'`, [org]);
+    expect(module.rows[0].is_enabled).toBe(false);
   });
 
   it('disconnecting Google removes its licences and how their sync went', async () => {

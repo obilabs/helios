@@ -112,3 +112,28 @@ describe('with the admin stored (controls)', () => {
     expect(new Set(minted)).toEqual(new Set([STORED_ADMIN]));
   });
 });
+
+describe('Vault preservation asks Google unless the licences say Vault is not included', () => {
+  beforeEach(() => { storedAdmin = STORED_ADMIN; });
+  const preserve = async (licences: string[], unreadProducts: string[]) => {
+    jest.spyOn(googleWorkspaceService, 'getLicenseInventory').mockResolvedValue({
+      success: true, unreadProducts,
+      licenses: licences.map((skuId) => ({ productId: 'Google-Apps', skuId, skuName: skuId, assignedCount: 1 })),
+    });
+    const r = await googleWorkspaceService.preserveUserWithVault(ORG_ID, ['pat', DOMAIN].join('@'));
+    return { skipped: r.skipped === true, asked: googleCalls.some((c) => c.startsWith('vault.')) };
+  };
+
+  it('Business Starter, everything read: skipped, Google not asked', async () => {
+    expect(await preserve(['1010020027'], [])).toEqual({ skipped: true, asked: false });
+  });
+  it('Business Starter, the Vault add-on not read: not known, so Google is asked', async () => {
+    expect(await preserve(['1010020027'], ['Google-Vault'])).toEqual({ skipped: false, asked: true });
+  });
+  it('another product not read changes nothing', async () => {
+    expect(await preserve(['1010020027'], ['101031'])).toEqual({ skipped: true, asked: false });
+  });
+  it('Business Plus: Google is asked', async () => {
+    expect(await preserve(['1010020025'], [])).toEqual({ skipped: false, asked: true });
+  });
+});

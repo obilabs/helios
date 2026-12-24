@@ -140,6 +140,11 @@ run('platform_licenses: filled by sync only (real database)', () => {
         .rejects.toMatchObject({ code: '22023' }); // invalid_parameter_value
     });
 
+    it('seats left are never negative', async () => {
+      await expect(as('microsoft_365', `UPDATE platform_licenses SET seats_available = -1 WHERE id = $1`, [microsoftRow]))
+        .rejects.toMatchObject({ code: '23514', constraint: 'platform_licenses_seats_available_check' });
+    });
+
     it('the source is one of the two platforms', async () => {
       await expect(as('slack', INSERT, [orgA, 'slack', `slack-${tag}`, 'Slack Pro'])).rejects.toMatchObject({ code: '23514' }); // check_violation
     });
@@ -167,7 +172,7 @@ run('platform_licenses: filled by sync only (real database)', () => {
       expect(await rowsOf(orgA)).toEqual([
         { source: 'google_workspace', external_id: 'Google-Apps/1010020025', name: 'Seeded Google', sku_code: null, seat_count: 10, seats_assigned: 1, seats_available: null },
         { source: 'microsoft_365', external_id: `sku-1-${tag}`, name: 'Microsoft 365 E3', sku_code: 'ENTERPRISEPACK', seat_count: 25, seats_assigned: 20, seats_available: 5 },
-        { source: 'microsoft_365', external_id: `sku-2-${tag}`, name: `PART_2_${tag}`, sku_code: `PART_2_${tag}`, seat_count: 5, seats_assigned: 7, seats_available: -2 },
+        { source: 'microsoft_365', external_id: `sku-2-${tag}`, name: `PART_2_${tag}`, sku_code: `PART_2_${tag}`, seat_count: 5, seats_assigned: 7, seats_available: 0 },
       ]);
 
       // The tenant drops SKU 2 and SKU 1 changes.

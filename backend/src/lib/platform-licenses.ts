@@ -25,6 +25,11 @@ export interface PlatformLicense {
   /** Seats the tenant has; null when the vendor does not report it. */
   seat_count: number | null;
   seats_assigned: number | null;
+  /**
+   * Seats left, never negative. Microsoft 365, whose total is current: 0 when
+   * more are assigned than there are. Google, whose total is days old: null then
+   * (seats may have been added since), and null when there is no total.
+   */
   seats_available: number | null;
   /**
    * The day (YYYY-MM-DD) `seat_count` is true for, when the vendor reports the
@@ -90,7 +95,10 @@ export async function replaceReportedLicenses(
   unreadProducts: string[] = [],
 ): Promise<{ synced: number; removed: number }> {
   return asLicenseSync(source, async () => {
-    for (const l of reported) {
+    // Always in the same order, so two syncs at once wait for each other's rows
+    // instead of deadlocking.
+    const ordered = [...reported].sort((a, b) => (a.external_id < b.external_id ? -1 : a.external_id > b.external_id ? 1 : 0));
+    for (const l of ordered) {
       await db.query(
         `INSERT INTO platform_licenses (
            organization_id, source, external_id, name, sku_code,
