@@ -192,6 +192,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     the total Google reports (before: only from the entered limit).
   - A person's Google licences, and the snapshot taken of them, now include the
     Education and Archived User products.
+  - When Google answers 404, the list of who holds a licence
+    (`GET /organization/licenses/{productId}/{skuId}/users`) and the read of a
+    person's Workspace licences now fail. They used to answer "none".
   - Keeping a leaver's data with Vault is no longer skipped when the Vault
     licences could not be read; Google then decides.
   - `google.licenses` on `GET /api/v1/dashboard/stats` is `null` when the stored

@@ -114,6 +114,24 @@ describe('Licenses', () => {
     expect((await screen.findByRole('status')).textContent).toMatch(text);
   });
 
+  it.each([
+    ['completed', 'Not reported by Google'],
+    ['partial', 'Not available'],
+    ['failed', 'Not available'],
+  ])('a missing Google total after a %s sync reads "%s", in the table and the details', async (status, text) => {
+    fakeApi({
+      [OVERVIEW]: reply([GOOGLE, { ...MICROSOFT, seat_count: null, seats_available: null }], { ...SYNCED, status, error: status === 'completed' ? null : 'x' }),
+      'GET /api/v1/organization/licenses/Google-Apps/1010020025/users': page([]),
+    });
+    const { user } = renderPage(<Licenses />, { permissions: ['platform_licenses:read'] });
+    await screen.findByText(GOOGLE.name);
+    expect(within(row(GOOGLE.name)).getAllByText(text)).toHaveLength(2); // seats, usage
+    expect(within(row(MICROSOFT.name)).getAllByText('Not reported')).toHaveLength(2);
+    await user.click(screen.getByText(GOOGLE.name));
+    expect(within(screen.getByRole('dialog', { name: GOOGLE.name })).getAllByText(text)).toHaveLength(2); // seats, available
+    expect(screen.queryByText(text === 'Not available' ? 'Not reported by Google' : 'Not available')).toBeNull();
+  });
+
   it('a failed read of the holders is said, not shown as nobody', async () => {
     fakeApi({
       [OVERVIEW]: overview,

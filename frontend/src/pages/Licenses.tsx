@@ -115,6 +115,9 @@ const Licenses: React.FC = () => {
   const filteredLicenses = licenses.filter(lic =>
     filter === 'all' || lic.source === filter
   );
+  // "Not reported by Google" is only known after a complete sync; until then the total may just not have been read.
+  const noTotal = (source: Source) =>
+    source === 'google_workspace' && googleSync?.status !== 'completed' ? 'Not available' : notReported(source);
   const notice = filter === 'microsoft_365' ? null : googleNotice(googleSync);
 
   return (
@@ -261,7 +264,7 @@ const Licenses: React.FC = () => {
                         {formatCount(license.seats_assigned, license.source)}
                       </td>
                       <td className="count-cell" data-label="Seats">
-                        {seatTotalText(license)}
+                        {license.seat_count === null ? noTotal(license.source) : seatTotalText(license)}
                       </td>
                       <td data-label="Usage">
                         {percentage !== null ? (
@@ -276,7 +279,7 @@ const Licenses: React.FC = () => {
                             <span className="usage-text">{percentage}%</span>
                           </div>
                         ) : (
-                          <span className="usage-na">{license.seat_count === null ? notReported(license.source) : 'No seats'}</span>
+                          <span className="usage-na">{license.seat_count === null ? noTotal(license.source) : 'No seats'}</span>
                         )}
                       </td>
                       <td data-label="Last synced">{formatTime(license.last_synced_at)}</td>
@@ -311,7 +314,7 @@ const Licenses: React.FC = () => {
             <div className="license-stats">
               <div className="stat-item">
                 <span className="stat-label">Seats</span>
-                <span className="stat-value">{seatTotalText(selectedLicense)}</span>
+                <span className="stat-value">{selectedLicense.seat_count === null ? noTotal(selectedLicense.source) : seatTotalText(selectedLicense)}</span>
               </div>
               <div className="stat-item">
                 <span className="stat-label">Assigned</span>
@@ -321,7 +324,7 @@ const Licenses: React.FC = () => {
                 <span className="stat-label">Available</span>
                 <span className="stat-value">{selectedLicense.seats_available === null && selectedLicense.seat_count !== null
                     ? 'More assigned since the total was reported'
-                    : formatCount(selectedLicense.seats_available, selectedLicense.source)}</span>
+                    : selectedLicense.seats_available?.toLocaleString() ?? noTotal(selectedLicense.source)}</span>
               </div>
             </div>
             <p className="license-description">
