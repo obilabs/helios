@@ -5,7 +5,7 @@
  * cell, so a rename that misses one step shows 0 here.
  */
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { MasterDataSection } from './MasterDataSection';
 import { fakeApi, ok, page, renderPage } from '../../test/renderPage';
 
@@ -56,7 +56,7 @@ describe('Master data quality list', () => {
       [`GET ${BASE}/departments`]: page([]),
       [`GET ${BASE}/departments/details`]: ok([]),
       [`GET ${BASE}/data-quality/orphans`]: page([
-        { field: 'department', value: 'Slaes', userCount: 4, suggestedMatch: 'Sales', users: [] },
+        { field: 'department', value: 'Slaes', person_count: 4, suggested_match: 'Sales', users: [] },
       ]),
     });
     const { user } = renderPage(<MasterDataSection organizationId="org-1" />, { permissions: ['admin:full'] });
@@ -66,5 +66,78 @@ describe('Master data quality list', () => {
     expect(within(issue).getByText('4 users affected')).toBeInTheDocument();
     expect(within(issue).getByText('Sales')).toBeInTheDocument();
     expect(api.unhandled).toEqual([]);
+  });
+});
+
+describe('Master data forms send the API\'s field names', () => {
+  const body = (api: ReturnType<typeof fakeApi>, key: string) => api.calls.find((c) => c.key === key)?.body;
+
+  it('a new department', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}/departments`]: page([]),
+      [`GET ${BASE}/departments/details`]: ok([]),
+      [`POST ${BASE}/departments`]: ok({ id: 'd1' }, 201),
+    });
+    const { user } = renderPage(<MasterDataSection organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Add Department' }));
+    await user.type(screen.getByLabelText('Name *'), 'Engineering');
+    await user.type(screen.getByLabelText('Google Org Unit Path'), '/Engineering');
+    await user.click(screen.getByLabelText('Auto-sync to Google OU'));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(body(api, `POST ${BASE}/departments`)).toEqual({
+      name: 'Engineering', description: null, parent_id: null, org_unit_path: '/Engineering', auto_sync_to_ou: true,
+    }));
+  });
+
+  it('an edited location, with its address filled in from the list', async () => {
+    const site = {
+      code: null, parent_name: null, address_line2: null, timezone: null, is_active: true, created_at: T,
+    };
+    const api = fakeApi({
+      [`GET ${BASE}/departments`]: page([]),
+      [`GET ${BASE}/departments/details`]: ok([]),
+      [`GET ${BASE}/locations`]: page([
+        { ...site, id: 'l1', name: 'East', parent_id: null, address_line1: null, postal_code: null },
+        { ...site, id: 'l2', name: 'Tower', parent_id: 'l1', address_line1: '1 Main St', postal_code: 'K1A 0A1' },
+      ]),
+      [`GET ${BASE}/locations/details`]: ok([{ id: 'l2', kind: 'office', city: 'Ottawa', state_province: 'ON', person_count: 0 }]),
+      [`PUT ${BASE}/locations/l2`]: ok({ id: 'l2' }),
+    });
+    const { user } = renderPage(<MasterDataSection organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Locations' }));
+    const parent = (await screen.findByText('East')).closest('.tree-node') as HTMLElement;
+    await user.click(within(parent).getAllByRole('button')[0]);
+    const row = (await screen.findByText('Tower')).closest('.tree-node') as HTMLElement;
+    await user.click(within(row).getByTitle('Edit'));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+
+    await waitFor(() => expect(body(api, `PUT ${BASE}/locations/l2`)).toEqual({
+      name: 'Tower', code: null, type: 'office', description: null, parent_id: 'l1', address_line1: '1 Main St',
+      city: 'Ottawa', stateProvince: 'ON', postal_code: 'K1A 0A1', country: null, timezone: null,
+    }));
+  });
+
+  it('a new cost center', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}/departments`]: page([]),
+      [`GET ${BASE}/departments/details`]: ok([]),
+      [`GET ${BASE}/cost-centers`]: page([]),
+      [`GET ${BASE}/cost-centers/details`]: ok([]),
+      [`POST ${BASE}/cost-centers`]: ok({ id: 'c1' }, 201),
+    });
+    const { user } = renderPage(<MasterDataSection organizationId="org-1" />, { permissions: ['admin:full'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Cost Centers' }));
+    await user.click(await screen.findByRole('button', { name: 'Add Cost Center' }));
+    await user.type(screen.getByLabelText('Code *'), 'CC-1');
+    await user.type(screen.getByLabelText('Name *'), 'Operations');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(body(api, `POST ${BASE}/cost-centers`)).toEqual({
+      code: 'CC-1', name: 'Operations', description: null, department_id: null, is_active: true,
+    }));
   });
 });

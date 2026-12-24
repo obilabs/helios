@@ -339,18 +339,22 @@ For MSP/partner access with human attribution:
             type: { type: 'string', enum: ['static', 'dynamic'] }
           }
         },
-        // Department entity
+        // Department entity (core's department item, lib/core-items.ts)
         Department: {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
+            parent_id: { type: 'string', format: 'uuid', nullable: true },
             name: { type: 'string' },
-            description: { type: 'string' },
-            managerId: { type: 'string', format: 'uuid' }, // vocabulary-allow: a department's manager, not a reports-to
-            parentId: { type: 'string', format: 'uuid' },
-            memberCount: { type: 'integer' },
-            createdAt: { type: 'string', format: 'date-time' },
-            updatedAt: { type: 'string', format: 'date-time' }
+            code: { type: 'string', nullable: true },
+            description: { type: 'string', nullable: true },
+            head_id: { type: 'string', format: 'uuid', nullable: true },
+            head_name: { type: 'string', nullable: true },
+            cost_center_id: { type: 'string', format: 'uuid', nullable: true },
+            cost_center_name: { type: 'string', nullable: true },
+            is_active: { type: 'boolean' },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' }
           }
         },
         // Organization entity

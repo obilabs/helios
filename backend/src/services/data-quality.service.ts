@@ -4,8 +4,8 @@ import { listEntryId } from '../lib/person-store.js';
 
 interface OrphanedValue {
   value: string;
-  userCount: number;
-  suggestedMatch?: string;
+  person_count: number;
+  suggested_match?: string;
   users: string[];
 }
 
@@ -24,7 +24,7 @@ interface ManagerQuality {
 interface DataQualityReport {
   departments: EntityQuality;
   locations: EntityQuality;
-  costCenters: EntityQuality;
+  cost_centers: EntityQuality;
   managers: ManagerQuality;
   timestamp: string;
 }
@@ -47,7 +47,7 @@ export class DataQualityService {
     return {
       departments,
       locations,
-      costCenters,
+      cost_centers: costCenters,
       managers,
       timestamp: new Date().toISOString()
     };

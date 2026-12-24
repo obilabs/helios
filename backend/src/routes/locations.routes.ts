@@ -14,6 +14,7 @@ import {
   readListQuery,
   serverError,
 } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { LOCATION_COLUMNS, LOCATION_JOINS, locationItem } from '../lib/core-items.js';
 
 const router = Router();
@@ -25,18 +26,19 @@ const router = Router();
  * type. The Helios kind (headquarters, office, ...), the description, city,
  * state/province, country, coordinates and the number of people live in
  * helios_location_details and are on GET /details (`kind`, ...).
- * Request bodies keep their field names (`type` is the Helios kind there).
+ * Request bodies use the same field names, with two exceptions: `type` is the
+ * Helios kind there, and the state or province is still `stateProvince`, until
+ * it is decided whether it stays a field or becomes a region in the tree.
  */
 
-const DETAIL_FIELDS: Array<[string, string]> = [
-  ['type', 'location_kind'],
-  ['description', 'description'],
-  ['city', 'city'],
-  ['stateProvince', 'state_province'],
-  ['country', 'country'],
-  ['latitude', 'latitude'],
-  ['longitude', 'longitude'],
-];
+/** The names these request fields had before; refused with the new one. */
+const refuseOldNames = refuseRetiredNames({
+  parentId: 'parent_id',
+  addressLine1: 'address_line1',
+  addressLine2: 'address_line2',
+  postalCode: 'postal_code',
+  isActive: 'is_active',
+});
 
 const HELIOS_KINDS = ['headquarters', 'office', 'remote', 'region', 'warehouse', 'datacenter'];
 
@@ -201,7 +203,7 @@ router.get('/tree', requirePermission('locations:read'), async (req: Request, re
       )
       SELECT
         lt.*,
-        (SELECT COUNT(*) FROM people p WHERE p.location_id = lt.id AND p.deleted_at IS NULL) as "userCount"
+        (SELECT COUNT(*) FROM people p WHERE p.location_id = lt.id AND p.deleted_at IS NULL) as person_count
       FROM location_tree lt
       ORDER BY path
     `, [req.user?.organizationId]);
@@ -218,9 +220,9 @@ router.get('/tree', requirePermission('locations:read'), async (req: Request, re
         code: loc.code,
         type: loc.type,
         description: loc.description,
-        parentId: loc.parent_id,
-        isActive: loc.is_active,
-        userCount: parseInt(loc.userCount) || 0,
+        parent_id: loc.parent_id,
+        is_active: loc.is_active,
+        person_count: parseInt(loc.person_count) || 0,
         depth: loc.depth,
         children: []
       });
@@ -276,7 +278,7 @@ router.get('/:id', requirePermission('locations:read'), async (req: Request, res
  * /organization/locations:
  *   post:
  *     summary: Create a location
- *     description: Core locations.create. Body `{ name, code?, type? (Helios kind), description?, parentId?, addressLine1?, addressLine2?, city?, stateProvince?, postalCode?, country?, timezone?, latitude?, longitude? }`.
+ *     description: Core locations.create. Body `{ name, code?, type? (Helios kind), description?, parent_id?, address_line1?, address_line2?, city?, stateProvince?, postal_code?, country?, timezone?, latitude?, longitude? }`. # snake-case-allow stateProvince: waits for the naming decision on regions
  *     tags: [Locations]
  *     security:
  *       - SessionCookie: []
@@ -288,17 +290,17 @@ router.get('/:id', requirePermission('locations:read'), async (req: Request, res
  *       409:
  *         description: A location with this name exists at this level
  */
-router.post('/', requirePermission('locations:write'), [
+router.post('/', requirePermission('locations:write'), refuseOldNames, [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('code').optional().trim(),
     body('type').optional().isIn(HELIOS_KINDS),
     body('description').optional().trim(),
-    body('parentId').optional().isUUID(),
-    body('addressLine1').optional().trim(),
-    body('addressLine2').optional().trim(),
+    body('parent_id').optional().isUUID(),
+    body('address_line1').optional().trim(),
+    body('address_line2').optional().trim(),
     body('city').optional().trim(),
-    body('stateProvince').optional().trim(),
-    body('postalCode').optional().trim(),
+    body('stateProvince').optional().trim(), // snake-case-allow stateProvince: waits for the naming decision on regions
+    body('postal_code').optional().trim(),
     body('country').optional().trim(),
     body('timezone').optional().trim(),
     body('latitude').optional().isDecimal(),
@@ -310,8 +312,9 @@ router.post('/', requirePermission('locations:write'), [
       const organizationId = req.user?.organizationId;
       const userId = req.user?.userId;
       const {
-        name, code, type, description, parentId, addressLine1, addressLine2,
-        city, stateProvince, postalCode, country, timezone, latitude, longitude,
+        name, code, type, description, parent_id: parentId, address_line1: addressLine1, address_line2: addressLine2,
+        city, postal_code: postalCode, country, timezone, latitude, longitude,
+        stateProvince, // snake-case-allow stateProvince: waits for the naming decision on regions
       } = req.body;
 
       // A name is unique among its siblings.
@@ -366,7 +369,7 @@ router.post('/', requirePermission('locations:write'), [
  * /organization/locations/{id}:
  *   put:
  *     summary: Update a location
- *     description: Core locations.update. Body as on create, plus `isActive`.
+ *     description: Core locations.update. Body as on create, plus `is_active`.
  *     tags: [Locations]
  *     security:
  *       - SessionCookie: []
@@ -378,29 +381,33 @@ router.post('/', requirePermission('locations:write'), [
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.put('/:id', requirePermission('locations:write'), [
+router.put('/:id', requirePermission('locations:write'), refuseOldNames, [
     body('name').optional().trim().notEmpty(),
     body('code').optional().trim(),
     body('type').optional().isIn(HELIOS_KINDS),
     body('description').optional().trim(),
-    body('parentId').optional().isUUID(),
-    body('addressLine1').optional().trim(),
-    body('addressLine2').optional().trim(),
+    body('parent_id').optional().isUUID(),
+    body('address_line1').optional().trim(),
+    body('address_line2').optional().trim(),
     body('city').optional().trim(),
-    body('stateProvince').optional().trim(),
-    body('postalCode').optional().trim(),
+    body('stateProvince').optional().trim(), // snake-case-allow stateProvince: waits for the naming decision on regions
+    body('postal_code').optional().trim(),
     body('country').optional().trim(),
     body('timezone').optional().trim(),
     body('latitude').optional().isDecimal(),
     body('longitude').optional().isDecimal(),
-    body('isActive').optional().isBoolean(),
+    body('is_active').optional().isBoolean(),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;
 
     try {
       const { id } = req.params;
       const organizationId = req.user?.organizationId;
-      const { name, code, parentId, addressLine1, addressLine2, postalCode, timezone, isActive } = req.body;
+      const {
+        name, code, type, description, parent_id: parentId, address_line1: addressLine1, address_line2: addressLine2,
+        city, postal_code: postalCode, country, timezone, latitude, longitude, is_active: isActive,
+        stateProvince, // snake-case-allow stateProvince: waits for the naming decision on regions
+      } = req.body;
 
       const existing = await db.query(
         'SELECT id FROM locations WHERE id = $1 AND organization_id = $2',
@@ -425,7 +432,6 @@ router.put('/:id', requirePermission('locations:write'), [
           WHERE id = $9 AND organization_id = $10
         `, [name, code, parentId, addressLine1, addressLine2, postalCode, timezone, isActive, id, organizationId]);
 
-        const detailValues = DETAIL_FIELDS.map(([field]) => req.body[field] ?? null);
         await db.query(`
           INSERT INTO helios_location_details (
             location_id, location_kind, description, city, state_province, country, latitude, longitude
@@ -439,7 +445,10 @@ router.put('/:id', requirePermission('locations:write'), [
             country = COALESCE($6, helios_location_details.country),
             latitude = COALESCE($7, helios_location_details.latitude),
             longitude = COALESCE($8, helios_location_details.longitude)
-        `, [id, ...detailValues]);
+        `, [
+          id, type ?? null, description ?? null, city ?? null, stateProvince ?? null,
+          country ?? null, latitude ?? null, longitude ?? null,
+        ]);
 
         return readLocation(id, organizationId);
       });
@@ -533,8 +542,8 @@ router.get('/:id/users', requirePermission(['locations:read', 'people:read']), a
       SELECT
         u.id,
         u.email,
-        u.first_name as "firstName",
-        u.last_name as "lastName",
+        u.first_name,
+        u.last_name,
         u.job_title_name,
         u.department,
         u.status

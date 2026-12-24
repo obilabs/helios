@@ -14,6 +14,7 @@ import {
   readListQuery,
   serverError,
 } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { COST_CENTER_COLUMNS, costCenterItem } from '../lib/core-items.js';
 
 const router = Router();
@@ -22,8 +23,16 @@ const router = Router();
  * Core `cost_centers` (core endpoints cost_centers.list, .get, .create,
  * .update, .delete): code, name, description, is_active. Replies are core's
  * cost center item; the number of people in each is on GET /details. Budget
- * fields are not stored; request bodies keep their field names.
+ * fields are checked but not stored. Request bodies use the same field names.
  */
+
+/** The names these request fields had before; refused with the new one. */
+const refuseOldNames = refuseRetiredNames({
+  budgetAmount: 'budget_amount',
+  budgetCurrency: 'budget_currency',
+  fiscalYear: 'fiscal_year',
+  isActive: 'is_active',
+});
 
 const RETURNING = `RETURNING id, code, name, description, is_active, created_at, updated_at`;
 
@@ -148,14 +157,14 @@ router.get('/:id', requirePermission('cost_centers:read'), async (req: Request, 
  *       409:
  *         description: The code or name is taken
  */
-router.post('/', requirePermission('cost_centers:write'), [
+router.post('/', requirePermission('cost_centers:write'), refuseOldNames, [
     body('code').trim().notEmpty().withMessage('Code is required'),
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
     body('department_id').optional().isUUID(),
-    body('budgetAmount').optional().isDecimal(),
-    body('budgetCurrency').optional().isLength({ min: 3, max: 3 }),
-    body('fiscalYear').optional().isInt({ min: 2000, max: 2100 }),
+    body('budget_amount').optional().isDecimal(),
+    body('budget_currency').optional().isLength({ min: 3, max: 3 }),
+    body('fiscal_year').optional().isInt({ min: 2000, max: 2100 }),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;
 
@@ -191,7 +200,7 @@ router.post('/', requirePermission('cost_centers:write'), [
  * /organization/cost-centers/{id}:
  *   put:
  *     summary: Update a cost center
- *     description: Core cost_centers.update. Body `{ code?, name?, description?, isActive? }`.
+ *     description: Core cost_centers.update. Body `{ code?, name?, description?, is_active? }`.
  *     tags: [Cost Centers]
  *     security:
  *       - SessionCookie: []
@@ -203,22 +212,22 @@ router.post('/', requirePermission('cost_centers:write'), [
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.put('/:id', requirePermission('cost_centers:write'), [
+router.put('/:id', requirePermission('cost_centers:write'), refuseOldNames, [
     body('code').optional().trim().notEmpty(),
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
     body('department_id').optional().isUUID(),
-    body('budgetAmount').optional().isDecimal(),
-    body('budgetCurrency').optional().isLength({ min: 3, max: 3 }),
-    body('fiscalYear').optional().isInt({ min: 2000, max: 2100 }),
-    body('isActive').optional().isBoolean(),
+    body('budget_amount').optional().isDecimal(),
+    body('budget_currency').optional().isLength({ min: 3, max: 3 }),
+    body('fiscal_year').optional().isInt({ min: 2000, max: 2100 }),
+    body('is_active').optional().isBoolean(),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;
 
     try {
       const { id } = req.params;
       const organizationId = req.user?.organizationId;
-      const { code, name, description, isActive } = req.body;
+      const { code, name, description, is_active: isActive } = req.body;
 
       const existing = await db.query(
         'SELECT id FROM cost_centers WHERE id = $1 AND organization_id = $2',
@@ -314,8 +323,8 @@ router.get('/:id/users', requirePermission(['cost_centers:read', 'people:read'])
       SELECT
         u.id,
         u.email,
-        u.first_name as "firstName",
-        u.last_name as "lastName",
+        u.first_name,
+        u.last_name,
         u.job_title_name,
         u.department,
         u.status

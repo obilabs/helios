@@ -288,7 +288,7 @@ export async function resetLabelsToDefaults(
  */
 export async function getLabelsWithAvailability(organizationId: string): Promise<{
   labels: Labels;
-  availability: { [canonicalName: string]: { available: boolean; providedBy: string[] } };
+  availability: { [canonicalName: string]: { available: boolean; provided_by: string[] } };
 }> {
   try {
     // Get custom labels

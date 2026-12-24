@@ -35,9 +35,9 @@ describe('entity availability', () => {
     const detailed = await getAvailableEntitiesDetailed(ORG_ID);
     expect(detailed['entity.access_group']).toEqual({
       available: true,
-      providedBy: ['google_workspace'],
+      provided_by: ['google_workspace'],
     });
-    expect(detailed['entity.policy_container'].providedBy).toEqual(['core', 'google_workspace']);
+    expect(detailed['entity.policy_container'].provided_by).toEqual(['core', 'google_workspace']);
     expect(detailed['entity.workspace'].available).toBe(false);
   });
 

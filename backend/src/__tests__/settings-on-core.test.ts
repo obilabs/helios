@@ -141,7 +141,7 @@ beforeEach(() => {
   labels.getLabels.mockResolvedValue(LABELS);
   labels.updateLabels.mockResolvedValue(LABELS);
   labels.resetLabelsToDefaults.mockResolvedValue(LABELS);
-  labels.getLabelsWithAvailability.mockResolvedValue({ labels: LABELS, availability: { user: { available: true, providedBy: ['core'] } } });
+  labels.getLabelsWithAvailability.mockResolvedValue({ labels: LABELS, availability: { user: { available: true, provided_by: ['core'] } } });
   entities.getAvailableEntities.mockResolvedValue(['user', 'access_group', 'workspace']);
   entities.getAvailableEntitiesDetailed.mockResolvedValue({ entities: {}, modules: [] });
 

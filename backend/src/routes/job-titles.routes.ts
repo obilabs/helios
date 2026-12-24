@@ -14,6 +14,7 @@ import {
   listReply,
   serverError,
 } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { JOB_TITLE_COLUMNS, jobTitleItem } from '../lib/core-items.js';
 
 const router = Router();
@@ -22,8 +23,11 @@ const router = Router();
  * Core `job_titles` (core endpoints job_titles.list, .get, .create, .update,
  * .delete): name, description, is_active. Replies are core's job title item;
  * the number of people holding each title is on GET /details.
- * Request bodies keep their field names (`isActive` on update).
+ * Request bodies use the same field names.
  */
+
+/** The names these request fields had before; refused with the new one. */
+const refuseOldNames = refuseRetiredNames({ isActive: 'is_active' });
 
 /** A validation refusal in the error shape, with the fields that failed. */
 function invalid(req: Request, res: Response): boolean {
@@ -154,7 +158,7 @@ router.get('/:id', requirePermission('job_titles:read'), async (req: Request, re
  *       409:
  *         description: A job title with this name exists
  */
-router.post('/', requirePermission('job_titles:write'), [
+router.post('/', requirePermission('job_titles:write'), refuseOldNames, [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
     body('department_id').optional().isUUID(),
@@ -195,7 +199,7 @@ router.post('/', requirePermission('job_titles:write'), [
  * /organization/job-titles/{id}:
  *   put:
  *     summary: Update a job title
- *     description: Core job_titles.update. Body `{ name?, description?, isActive? }`.
+ *     description: Core job_titles.update. Body `{ name?, description?, is_active? }`.
  *     tags: [Job Titles]
  *     security:
  *       - SessionCookie: []
@@ -207,18 +211,18 @@ router.post('/', requirePermission('job_titles:write'), [
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.put('/:id', requirePermission('job_titles:write'), [
+router.put('/:id', requirePermission('job_titles:write'), refuseOldNames, [
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
     body('department_id').optional().isUUID(),
-    body('isActive').optional().isBoolean(),
+    body('is_active').optional().isBoolean(),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;
 
     try {
       const { id } = req.params;
       const organizationId = req.user?.organizationId;
-      const { name, description, isActive } = req.body;
+      const { name, description, is_active: isActive } = req.body;
 
       const existing = await db.query(
         'SELECT id FROM job_titles WHERE id = $1 AND organization_id = $2',

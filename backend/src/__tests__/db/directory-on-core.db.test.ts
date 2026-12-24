@@ -99,7 +99,7 @@ run('Directory lists, features and email settings on core (real database)', () =
     ['job_titles', 'job-titles', (n) => ({ name: `Title ${n} ${tag}` }), { description: 'Renamed' }],
     ['cost_centers', 'cost-centers', (n) => ({ code: `CC${n}-${tag}`, name: `Centre ${n}` }), { name: 'Renamed' }],
     ['departments', 'departments', (n) => ({ name: `Dept ${n} ${tag}` }), { name: `Renamed ${tag}` }],
-    ['locations', 'locations', (n) => ({ name: `Site ${n} ${tag}`, type: 'office', city: 'Ottawa', addressLine1: '1 Main St' }), { name: `Renamed ${tag}` }],
+    ['locations', 'locations', (n) => ({ name: `Site ${n} ${tag}`, type: 'office', city: 'Ottawa', address_line1: '1 Main St' }), { name: `Renamed ${tag}` }],
   ];
 
   it.each(lists)('%s: create, get, list by cursor, details, update, delete', async (name, segment, make, change) => {
@@ -136,6 +136,51 @@ run('Directory lists, features and email settings on core (real database)', () =
     const gone = await request(app).get(`${path}/${made[1]}`).set(as(ids.owner));
     expect(gone.status).toBe(404);
     expect(errorReply.parse(gone.body).error.code).toBe('not_found');
+  });
+
+  it('the fields that are not core\'s own are stored and answered under the same names', async () => {
+    const O = '/api/v1/organization';
+    const call = async (verb: 'get' | 'post' | 'put', path: string, body?: Row): Promise<any> => {
+      const req = request(app)[verb](`${O}${path}`).set(as(ids.owner));
+      const res = await (body ? req.send(body) : req);
+      expect([path, res.status]).toEqual([path, verb === 'post' ? 201 : 200]);
+      return res.body.data;
+    };
+    const entry = (rows: Row[], id: string) => rows.find((r) => r.id === id);
+
+    const link = { org_unit_id: 'ou-1', org_unit_path: '/Linked', auto_sync_to_ou: true };
+    const department = await call('post', '/departments', { name: `Linked ${tag}`, ...link });
+    expect(entry(await call('get', '/departments/details'), department.id)).toMatchObject(link);
+    const moved = { org_unit_id: 'ou-2', org_unit_path: '/Moved', auto_sync_to_ou: false };
+    expect(await call('put', `/departments/${department.id}`, { ...moved, is_active: false })).toMatchObject({ is_active: false });
+    expect(entry(await call('get', '/departments/details'), department.id)).toMatchObject(moved);
+
+    // Core keeps a site out of another site, so the parent is a core region.
+    const region = (await db.query(
+      `INSERT INTO locations (organization_id, name, type) VALUES ($1, $2, 'region') RETURNING id`, [org, `East ${tag}`],
+    )).rows[0].id;
+    const address = { address_line1: '1 Main St', address_line2: 'Floor 2', postal_code: 'K1A 0A1' };
+    const site = await call('post', '/locations', { name: `Tower ${tag}`, parent_id: region, ...address });
+    expect(site).toMatchObject({ parent_id: region, ...address });
+    const changed = { address_line1: '2 Main St', address_line2: 'Floor 3', postal_code: 'K1A 0A2', is_active: false };
+    expect(await call('put', `/locations/${site.id}`, { ...changed, type: 'warehouse', city: 'Ottawa', latitude: 45.5 })).toMatchObject(changed);
+    expect(entry(await call('get', '/locations/details'), site.id)).toMatchObject({ kind: 'warehouse', city: 'Ottawa', latitude: 45.5 });
+
+    const centre = await call('post', '/cost-centers', { code: `U-${tag}`, name: `Used ${tag}` });
+    expect(await call('put', `/cost-centers/${centre.id}`, { is_active: false })).toMatchObject({ is_active: false });
+    const title = await call('post', '/job-titles', { name: `Lead ${tag}` });
+    expect(await call('put', `/job-titles/${title.id}`, { is_active: false })).toMatchObject({ is_active: false });
+
+    await db.query('UPDATE people SET location_id = $1, cost_center_id = $2 WHERE id = $3', [site.id, centre.id, ids.member]);
+    const root = entry(await call('get', '/locations/tree'), region) as any;
+    expect(root).toMatchObject({ parent_id: null, is_active: true, person_count: 0 });
+    expect(root.children).toEqual([expect.objectContaining({ id: site.id, parent_id: region, is_active: false, person_count: 1 })]);
+    for (const path of [`/locations/${site.id}/users`, `/cost-centers/${centre.id}/users`]) {
+      const people = await call('get', path);
+      expect(people).toEqual([expect.objectContaining({ id: ids.member, first_name: 'member', last_name: 'Test' })]);
+      expect(Object.keys(people[0]).sort()).toEqual(['department', 'email', 'first_name', 'id', 'job_title_name', 'last_name', 'status']);
+    }
+    await db.query('UPDATE people SET location_id = NULL, cost_center_id = NULL WHERE id = $1', [ids.member]);
   });
 
   it('a department names its head and cost centre', async () => {

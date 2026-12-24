@@ -5,6 +5,7 @@ import { dataQualityService } from '../services/data-quality.service.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { fail, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 import { invalid, orgOf } from '../lib/signature-replies.js';
 
@@ -18,6 +19,13 @@ const router = Router();
  * organization id only.
  */
 const noOrganization = (res: Response) => refuseSignedOut(res, 'Organization ID not found');
+
+/** The names these request fields had before; refused with the new one. */
+const refuseOldNames = refuseRetiredNames({
+  entityType: 'entity_type',
+  orphanedValue: 'orphaned_value',
+  targetId: 'target_id',
+});
 
 /** 400 `validation_failed` from express-validator's result: field and rule, never the value. */
 function validationRefusal(req: Request, res: Response): Response | null {
@@ -267,19 +275,19 @@ router.get('/managers', requirePermission('people:read'), async (req: Request, r
  *           schema:
  *             type: object
  *             required:
- *               - entityType
- *               - orphanedValue
+ *               - entity_type
+ *               - orphaned_value
  *               - resolution
  *             properties:
- *               entityType:
+ *               entity_type:
  *                 type: string
  *                 enum: [department, location, cost_center]
- *               orphanedValue:
+ *               orphaned_value:
  *                 type: string
  *               resolution:
  *                 type: string
  *                 enum: [map, create, ignore]
- *               targetId:
+ *               target_id:
  *                 type: string
  *                 format: uuid
  *     responses:
@@ -294,11 +302,11 @@ router.get('/managers', requirePermission('people:read'), async (req: Request, r
  */
 // A bulk change: it rewrites the field on everyone holding the value,
 // administrators and owners included, so it is admin:full.
-router.post('/resolve-orphan', requirePermission('admin:full'), [
-    body('entityType').isIn(['department', 'location', 'cost_center']).withMessage('Invalid entity type'),
-    body('orphanedValue').trim().notEmpty().withMessage('Orphaned value is required'),
+router.post('/resolve-orphan', requirePermission('admin:full'), refuseOldNames, [
+    body('entity_type').isIn(['department', 'location', 'cost_center']).withMessage('Invalid entity type'),
+    body('orphaned_value').trim().notEmpty().withMessage('Orphaned value is required'),
     body('resolution').isIn(['map', 'create', 'ignore']).withMessage('Invalid resolution type'),
-    body('targetId').optional().isUUID().withMessage('Target ID must be a valid UUID'),
+    body('target_id').optional().isUUID().withMessage('Target ID must be a valid UUID'),
   ], async (req: Request, res: Response) => {
     if (validationRefusal(req, res)) return;
 
@@ -309,11 +317,11 @@ router.post('/resolve-orphan', requirePermission('admin:full'), [
         return noOrganization(res);
       }
 
-      const { entityType, orphanedValue, resolution, targetId } = req.body;
+      const { entity_type: entityType, orphaned_value: orphanedValue, resolution, target_id: targetId } = req.body;
 
-      // Validate that targetId is provided when resolution is 'map'
+      // Validate that target_id is provided when resolution is 'map'
       if (resolution === 'map' && !targetId) {
-        return invalid(res, 'targetId', 'Target ID is required when mapping to existing entity');
+        return invalid(res, 'target_id', 'Target ID is required when mapping to existing entity');
       }
 
       let result: { affected: number };
@@ -339,7 +347,7 @@ router.post('/resolve-orphan', requirePermission('admin:full'), [
           // TODO: Implement cost center resolution
           return fail(res, 501, 'not_implemented', 'Cost center resolution not yet implemented');
         default:
-          return invalid(res, 'entityType', 'Invalid entity type');
+          return invalid(res, 'entity_type', 'Invalid entity type');
       }
 
       return ok(res, result);
@@ -366,9 +374,9 @@ router.post('/resolve-orphan', requirePermission('admin:full'), [
  *           schema:
  *             type: object
  *             required:
- *               - entityType
+ *               - entity_type
  *             properties:
- *               entityType:
+ *               entity_type:
  *                 type: string
  *                 enum: [departments, locations, cost_centers]
  *     responses:
@@ -379,8 +387,8 @@ router.post('/resolve-orphan', requirePermission('admin:full'), [
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/auto-import', requirePermission('admin:full'), [
-    body('entityType').isIn(['departments', 'locations', 'cost_centers']).withMessage('Invalid entity type'),
+router.post('/auto-import', requirePermission('admin:full'), refuseOldNames, [
+    body('entity_type').isIn(['departments', 'locations', 'cost_centers']).withMessage('Invalid entity type'),
   ], async (req: Request, res: Response) => {
     if (validationRefusal(req, res)) return;
 
@@ -391,7 +399,7 @@ router.post('/auto-import', requirePermission('admin:full'), [
         return noOrganization(res);
       }
 
-      const { entityType } = req.body;
+      const { entity_type: entityType } = req.body;
 
       const result = await dataQualityService.autoImportMasterData(organizationId, entityType);
 

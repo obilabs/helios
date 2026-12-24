@@ -28,7 +28,7 @@ describe('labels with availability', () => {
 
     const { availability } = await getLabelsWithAvailability(ORG_ID);
 
-    expect(availability['entity.access_group']).toEqual({ available: true, providedBy: ['google_workspace'] });
+    expect(availability['entity.access_group']).toEqual({ available: true, provided_by: ['google_workspace'] });
     expect(availability['entity.device'].available).toBe(false);
   });
 

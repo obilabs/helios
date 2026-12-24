@@ -24,7 +24,7 @@ export interface Labels {
  */
 export interface EntityAvailability {
   available: boolean;
-  providedBy: string[];
+  provided_by: string[];
 }
 
 /**

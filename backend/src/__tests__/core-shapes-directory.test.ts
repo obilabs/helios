@@ -245,9 +245,9 @@ async function walk(endpoint: CoreEndpoint, path: string, key = 'id'): Promise<s
 type ListCase = [CoreList, string, Table, Record<string, unknown>, Record<string, unknown>];
 type CoreList = 'job_titles' | 'cost_centers' | 'departments' | 'locations';
 const LISTS: ListCase[] = [
-  ['job_titles', 'job-titles', 'job_titles', { name: 'Engineer' }, { name: 'Senior Engineer', isActive: false }],
+  ['job_titles', 'job-titles', 'job_titles', { name: 'Engineer' }, { name: 'Senior Engineer', is_active: false }],
   ['cost_centers', 'cost-centers', 'cost_centers', { code: 'CC900', name: 'Research' }, { name: 'R&D' }],
-  ['departments', 'departments', 'departments', { name: 'Ops', orgUnitPath: '/Ops' }, { description: 'Runs things' }],
+  ['departments', 'departments', 'departments', { name: 'Ops', org_unit_path: '/Ops' }, { description: 'Runs things' }],
   ['locations', 'locations', 'locations', { name: 'Head office', type: 'headquarters', city: 'Ottawa' }, { code: 'HQ' }],
 ];
 
