@@ -9,7 +9,8 @@
  * into CONVERTED.
  */
 import { describe, it, expect } from '@jest/globals';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -88,6 +89,12 @@ const options: ts.CompilerOptions = {
   noEmit: true,
 };
 
+/** Every TypeScript file in a folder and the folders inside it, as `file.ts` or `folder/file.ts`. */
+function typeScriptFiles(folder: string): string[] {
+  return readdirSync(folder, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replace(/\\/g, '/')).filter((file) => file.endsWith('.ts')).sort();
+}
+
 /** What is wrong with the two lists, given the files there are. */
 function listProblems(files: string[], converted: string[], notYet: string[]): string[] {
   const listed = [...converted, ...notYet];
@@ -106,7 +113,7 @@ function countAllowed(allowed: Array<{ file: string; name: string }>): Record<st
 
 describe('converted route files use snake_case fields', () => {
   it('every file in the routes folder is either checked or listed as not converted yet', () => {
-    const files = readdirSync(ROUTES).filter((file) => file.endsWith('.ts'));
+    const files = typeScriptFiles(ROUTES);
     expect(files.length).toBeGreaterThan(40);
     expect(listProblems(files, CONVERTED, NOT_YET)).toEqual([]);
   });
@@ -133,6 +140,17 @@ describe('the check itself', () => {
     expect(listProblems(['a.ts', 'b.ts'], [], ['b.ts'])).toEqual(['a.ts is on neither list']);
     expect(listProblems(['a.ts'], ['a.ts'], ['a.ts'])).toEqual(['a.ts is listed twice']);
     expect(listProblems(['a.ts'], ['a.ts'], ['c.ts'])).toEqual(['c.ts does not exist']);
+  });
+
+  it('lists the route files in folders inside the routes folder too', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'routes-'));
+    try {
+      mkdirSync(join(folder, 'inner', 'deeper'), { recursive: true });
+      for (const file of ['top.routes.ts', 'notes.txt', 'inner/one.routes.ts', 'inner/deeper/two.routes.ts']) writeFileSync(join(folder, file), '');
+      expect(typeScriptFiles(folder)).toEqual(['inner/deeper/two.routes.ts', 'inner/one.routes.ts', 'top.routes.ts']);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('finds each kind of camelCase field, and nothing else', () => {
@@ -210,6 +228,81 @@ export function handler${i}(res: Response, sent: { sentField${i}: number }) { re
 import { badRequest, conflict, created, fail, listReply, ok, pageOf, refuse } from '../lib/api-reply.js';
 const q = { limit: 1, offset: 0 };${route}`);
     expect(findings).toEqual(calls.map((_, i) => `reply sentField${i}`).sort());
+  }, 120_000);
+
+  it('reports a key assigned to an untyped object only when the object may be sent', () => {
+    const { findings } = check(`
+import { ok } from '../lib/api-reply.js';
+import { log, wrap, run } from './sample-service.js';
+export function handler(_req: Request, res: Response, given: any) {
+  const opts: any = {};
+  opts.maxRetries = 3;
+  run('job', opts);
+  const totals: Record<string, number> = {};
+  totals.logTotal = 1;
+  totals['logOther'] = 2;
+  log('Counted', { totals });
+  const sent: any = {};
+  sent.sentInside = 1;
+  log('Sending', sent);
+  const wrapped: any = {};
+  wrapped.sentWrapped = 1;
+  const copied: Record<string, number> = {};
+  copied.sentCopy = 1;
+  const copy = copied;
+  given.setByParameter = 1;
+  log('Given', given);
+  const nested: any = { rows: {} };
+  nested.rows.sentNested = 1;
+  return ok(res, { sent, w: wrap(wrapped), copy, rows: nested.rows });
+}
+export function build() {
+  const built: any = {};
+  built.returnedField = 1;
+  return wrap(built);
+}`, `
+export function log(_m: string, _c: unknown) {}
+export function run(_m: string, _c: unknown) {}
+export function wrap(v: any): any { return v; }`);
+    expect(findings).toEqual([
+      'literal returnedField', 'literal sentCopy', 'literal sentInside', 'literal sentNested', 'literal sentWrapped', 'literal setByParameter',
+    ]);
+  }, 120_000);
+
+  it('knows the request and the response by their type, and by name only without one', () => {
+    const { findings } = check(`
+import { send, call, vendorRequest } from './sample-service.js';
+interface SignedIn extends Request { body: any; account_id: string }
+export async function outside() {
+  const request = vendorRequest();
+  call(request.body.vendorBody, request.query.vendorQuery);
+  const response = await fetch('https://example.test');
+  call(response, { optionName: 1 });
+}
+export function typed(incoming: SignedIn, picked: Pick<Request, 'query'>, out: Pick<Response, 'json'>) {
+  send(out, { typedReply: incoming.body.typedBody ?? (picked.query as any).pickedQuery });
+}
+export function untyped(req: any, res: any) {
+  send(res, { untypedReply: req.body.untypedBody });
+}`, `
+export function send(_res: unknown, _v: unknown) {}
+export function call(_a: unknown, _b: unknown) {}
+export function vendorRequest(): { body: { vendorBody: number }; query: { vendorQuery: number } } { return null as any; }`);
+    expect(findings).toEqual([
+      'literal typedReply', 'literal untypedReply', 'request pickedQuery', 'request typedBody', 'request untypedBody',
+    ]);
+  }, 120_000);
+
+  it('sees a body destructured in an assignment, and not a literal wrapped before it is sent', () => {
+    const { findings } = check(`
+import { ok } from '../lib/api-reply.js';
+import { wrap } from './sample-service.js';
+export function handler(req: Request, res: Response) {
+  let assignedLater;
+  ({ assignedLater } = req.body);
+  return ok(res, wrap({ wrappedField: assignedLater }));
+}`, 'export function wrap(v: any): any { return v; }');
+    expect(findings).toEqual(['literal assignedLater']);
   }, 120_000);
 
   it('a marker allows only the word it names, needs a reason, and is reported', () => {

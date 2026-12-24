@@ -10,7 +10,8 @@
  *             `const { x } = req.body`, the same through `const b = req.body`,
  *             `const { body } = req` and matchedData(req), and
  *             express-validator's body('x') / query('x') / check('x'). The
- *             request is known by its Express type, whatever its name
+ *             request and the response are known by their Express type,
+ *             whatever their name; by name only where they have no type
  *   reply     every property, however deep, of the TYPE of the value handed to
  *             ok(), created(), listReply(), pageOf(), fail()... or res.json(),
  *             so a camelCase field of a service's own interface is reported at
@@ -18,8 +19,10 @@
  *   literal   a key written in an object literal that is not an argument of
  *             some other call (a reply is often built from untyped rows), or
  *             that is passed to any call whose first argument is the response;
- *             and a key assigned to an object that does not declare it,
- *             `out.x = 1` or `out['x'] = 1`
+ *             a body destructured in an assignment, `({ x } = req.body)`; and
+ *             a key assigned to an object that does not declare it, `out.x = 1`
+ *             or `out['x'] = 1`, unless the object is only ever handed to
+ *             calls that send nothing (a log line, a function's options)
  *   sql       a column alias: `first_name AS "firstName"`
  *   value     a field named in an error: { field: 'x' }, invalid(res, 'x', ...)
  *   openapi   any camelCase word in an @openapi comment, except OpenAPI's own
@@ -33,9 +36,12 @@
  *     JSON, and keys that are data (`Record<string, ...>`)
  *   - a value (not written as a literal) sent through a reply helper that is
  *     not in REPLY_ARG: add the helper there
+ *   - a literal handed to a function that is not given the response and
+ *     returns `any`, even when the result is sent: ok(res, wrap({ x: 1 }));
+ *     and `out.x = 1` when `out` is only used as `const sent = wrap(out)`
  *   - a computed read, `req.body[name]`; a body handed to a function, in this
  *     file or a service, that reads it there; and a body destructured in the
- *     handler's parameters or in an assignment, `({ x } = req.body)`
+ *     handler's parameters
  *   - a name used as a value: `sort === 'createdAt'`, a list of allowed sort or
  *     filter names, a CSV header
  *   - config/swagger.ts (the shared schemas), Socket.IO messages, and routes
@@ -105,17 +111,27 @@ function calleeName(call: ts.CallExpression): string {
   return ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
 }
 
-/** The response, by its usual names or its Express type. */
-function isResponse(node: ts.Expression | undefined, checker: ts.TypeChecker): boolean {
-  return !!node && ts.isIdentifier(node)
-    && (/^_?(res|response)$/.test(node.text) || checker.getTypeAtLocation(node).symbol?.name === 'Response');
+/**
+ * Whether an identifier is Express's request or response: one of the given
+ * members is declared by Express (so an extended or picked type counts, and
+ * fetch's own Request and Response do not). Without a type, the name decides.
+ */
+function isExpress(node: ts.Expression | undefined, checker: ts.TypeChecker, names: RegExp, members: string[]): boolean {
+  if (!node || !ts.isIdentifier(node)) return false;
+  const type = checker.getTypeAtLocation(node);
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return names.test(node.text);
+  return members.some((member) => checker.getPropertyOfType(type, member)?.declarations?.some(
+    (d) => /\/node_modules\/@types\/express(-serve-static-core)?\//.test(d.getSourceFile().fileName.replace(/\\/g, '/')),
+  ));
 }
+const isResponse = (node: ts.Expression | undefined, checker: ts.TypeChecker): boolean =>
+  isExpress(node, checker, /^_?(res|response)$/, ['json', 'status', 'send']);
 
 /**
  * Whether an object literal is a function's options or a log line, not part of
  * a reply: it is inside an argument of a call that builds no reply and is not
- * given the response. The search at the function the literal is written in, unless that
- * function is a builder's callback (`rows.map((r) => ({ ... }))`).
+ * given the response. The search stops at the function the literal is written in,
+ * unless that function is a builder's callback (`rows.map((r) => ({ ... }))`).
  */
 function isOtherCallsArgument(literal: ts.Node, checker: ts.TypeChecker): boolean {
   for (let node = literal; node.parent; node = node.parent) {
@@ -127,6 +143,42 @@ function isOtherCallsArgument(literal: ts.Node, checker: ts.TypeChecker): boolea
     if (ts.isFunctionLike(parent) && !(ts.isCallExpression(parent.parent) && BUILDERS.has(calleeName(parent.parent)))) return false;
   }
   return false;
+}
+
+/** Whether the value is on its way out: in the arguments of a call that replies, or in what the function returns. */
+function isSentOrReturned(use: ts.Node, checker: ts.TypeChecker): boolean {
+  for (let node = use; node.parent && !ts.isFunctionLike(node); node = node.parent) {
+    const parent = node.parent;
+    if (ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === node)) return true;
+    if (ts.isCallExpression(parent) && parent.expression !== node
+      && (REPLY_ARG[calleeName(parent)] !== undefined || ['json', 'send'].includes(calleeName(parent)) || isResponse(parent.arguments[0], checker))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether an object cannot reach a reply: it is a variable, it is used, and
+ * every use is an argument of a call that sends nothing (`logger.info('x', o)`).
+ * Any other use, and a parameter (its caller may send it), counts as reaching one.
+ */
+function neverReachesReply(root: ts.Expression, checker: ts.TypeChecker): boolean {
+  const symbol = ts.isIdentifier(root) ? checker.getSymbolAtLocation(root) : undefined;
+  if (!symbol?.valueDeclaration || !ts.isVariableDeclaration(symbol.valueDeclaration)) return false;
+  const uses: ts.Node[] = [];
+  const collect = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && node.text === symbol.name && node !== (symbol.valueDeclaration as ts.VariableDeclaration).name) {
+      const used = ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+      let whole: ts.Node = node;
+      while ((ts.isPropertyAccessExpression(whole.parent) || ts.isElementAccessExpression(whole.parent)) && whole.parent.expression === whole) whole = whole.parent;
+      const isTarget = whole !== node && ts.isBinaryExpression(whole.parent) && whole.parent.left === whole
+        && whole.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+      if (used === symbol && !isTarget) uses.push(node);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(root.getSourceFile());
+  return uses.length > 0 && uses.every((use) => isOtherCallsArgument(use, checker) && !isSentOrReturned(use, checker));
 }
 
 /** Findings for the given route files, and what their markers allowed. `overlay` replaces or adds file contents (absolute path -> source), for tests. */
@@ -193,18 +245,15 @@ export function findCamelCaseFields(
     if (!source) throw new Error(`No such route file: ${file}`);
     const aliases = new Set<string>();
 
-    const isRequest = (node: ts.Expression): boolean => {
-      const inner = unwrap(node);
-      return ts.isIdentifier(inner)
-        && (/^_?(req|request)$/.test(inner.text) || checker.getTypeAtLocation(inner).symbol?.name === 'Request');
-    };
+    const isRequest = (node: ts.Expression): boolean =>
+      isExpress(unwrap(node), checker, /^_?(req|request)$/, ['body', 'query', 'params', 'get']);
     const isRequestPart = (node: ts.Expression): boolean => {
       const inner = unwrap(node);
       if (ts.isIdentifier(inner)) return aliases.has(inner.text);
       if (ts.isCallExpression(inner)) return calleeName(inner) === 'matchedData';
       return ts.isPropertyAccessExpression(inner) && REQUEST_PARTS.has(inner.name.text) && isRequest(inner.expression);
     };
-    /** `out.x = 1` where `out` does not declare x (so its type cannot show it); the request and the response are not replies. */
+    /** `out.x = 1` where `out` does not declare x (so its type cannot show it) and may be sent; the request and the response are not replies. */
     const reportAssignedKey = (target: ts.Expression): void => {
       const name = ts.isPropertyAccessExpression(target) ? target.name
         : ts.isElementAccessExpression(target) && ts.isStringLiteralLike(target.argumentExpression) ? target.argumentExpression : null;
@@ -213,7 +262,9 @@ export function findCamelCaseFields(
       let root = unwrap(object);
       while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) root = unwrap(root.expression);
       if (isRequest(root) || isResponse(root, checker)) return;
-      if (!checker.getPropertyOfType(checker.getTypeAtLocation(object), name.text)) report('literal', source, name.getStart(source), name.text);
+      if (!checker.getPropertyOfType(checker.getTypeAtLocation(object), name.text) && !neverReachesReply(root, checker)) {
+        report('literal', source, name.getStart(source), name.text);
+      }
     };
     const reportPattern = (pattern: ts.ObjectBindingPattern): void => {
       for (const element of pattern.elements) {
