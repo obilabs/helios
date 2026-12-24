@@ -3,7 +3,7 @@
  *
  * The API key routes serve @obilabs/core's key items (api_keys.list / get /
  * create / update / revoke): `{ data }`, and lists `{ data, next_cursor }`.
- * Helios's own fields (the type name, status, relay patterns, configuration,
+ * Helios's own fields (status, relay patterns, configuration,
  * and names Helios no longer has) are on `/details`; this joins them by id
  * into the shape the screens use.
  */
@@ -36,18 +36,19 @@ export interface ApiKey {
 export interface CreateApiKeyRequest {
   name: string;
   description?: string;
-  type: 'service' | 'vendor';
-  permissions: string[];
+  key_type: 'service' | 'vendor';
+  /** Helios permission names. */
+  scopes: string[];
   /** Days until it expires; none for a key that does not expire. */
-  expiresInDays?: number | null;
+  expires_in_days?: number | null;
   /** Stored as given (the wizard's service fields). */
-  serviceConfig?: Record<string, unknown>;
+  service_config?: Record<string, unknown>;
   /** Stored as given (the wizard's vendor fields). */
-  vendorConfig?: Record<string, unknown>;
-  ipWhitelist?: string[];
-  rateLimitConfig?: {
-    requestsPerMinute: number;
-    requestsPerHour: number;
+  vendor_config?: Record<string, unknown>;
+  allowed_ips?: string[];
+  rate_limit_config?: {
+    requests_per_minute: number;
+    requests_per_hour: number;
   };
 }
 
@@ -74,7 +75,6 @@ export interface ApiKeyUsageLog {
 
 interface ApiKeyDetails {
   id: string;
-  type: 'service' | 'vendor' | 'helios-mtp-pairing';
   status: ApiKeyStatus;
   outdated_permissions: string[];
   relay_patterns: string[];
@@ -92,7 +92,7 @@ function toApiKey(k: CoreApiKey, d: ApiKeyDetails | undefined): ApiKey {
     id: k.id,
     name: k.name,
     description: k.description ?? undefined,
-    type: d?.type === 'vendor' || d?.type === 'service' ? d.type : heliosType(k.key_type),
+    type: heliosType(k.key_type),
     keyPrefix: k.key_prefix,
     permissions: [...k.scopes, ...(d?.relay_patterns ?? [])],
     outdatedPermissions: d?.outdated_permissions ?? [],
@@ -124,10 +124,10 @@ class ApiKeysService {
   }
 
   /** Every key (all pages), with Helios's fields. */
-  async listApiKeys(filters?: { status?: string; type?: string }): Promise<ApiKey[]> {
+  async listApiKeys(filters?: { status?: string; key_type?: string }): Promise<ApiKey[]> {
     const params = new URLSearchParams({ limit: '500' });
     if (filters?.status) params.append('status', filters.status);
-    if (filters?.type) params.append('type', filters.type);
+    if (filters?.key_type) params.append('key_type', filters.key_type);
     const [keys, details] = await Promise.all([
       apiAll<CoreApiKey>(`${BASE}?${params.toString()}`),
       api<ApiKeyDetails[]>(`${BASE}/details`),
@@ -145,8 +145,8 @@ class ApiKeysService {
     return toApiKey(key, (details ?? []).find((d) => d.id === id));
   }
 
-  /** Change a key's permissions. */
-  async updateApiKey(id: string, updates: Partial<Pick<ApiKey, 'permissions'>>): Promise<void> {
+  /** Change what a key may use. */
+  async updateApiKey(id: string, updates: Partial<Pick<CreateApiKeyRequest, 'scopes'>>): Promise<void> {
     await api(`${BASE}/${id}`, { method: 'PATCH', json: updates });
   }
 
@@ -157,7 +157,7 @@ class ApiKeysService {
 
   /** Revoke a key and issue a new one with the same settings. */
   async renewApiKey(id: string, expiresInDays?: number): Promise<CreateApiKeyResponse> {
-    return toCreated(await api<ApiKeyCreated>(`${BASE}/${id}/renew`, { method: 'POST', json: { expiresInDays } }));
+    return toCreated(await api<ApiKeyCreated>(`${BASE}/${id}/renew`, { method: 'POST', json: { expires_in_days: expiresInDays } }));
   }
 
   /** A key's requests, newest first (all pages). */

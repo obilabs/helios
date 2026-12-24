@@ -66,7 +66,7 @@ describe('Training Content page', () => {
     fakeApi({
       [LIST]: page([item(ID, 'Security basics')]),
       [`GET /api/v1/training/content/${ID}/stats`]: () =>
-        (refused ? notAllowed() : ok({ totalAssigned: 4, completed: 3, inProgress: 1 })),
+        (refused ? notAllowed() : ok({ total_assigned: 4, completed: 3, in_progress: 1, avg_score: 87.5 })),
     });
     const { user } = renderPage(<TrainingContentPage />, { permissions: ADMIN });
 
@@ -74,6 +74,7 @@ describe('Training Content page', () => {
     await user.click(screen.getByTitle('View Stats'));
     expect(await screen.findByText('4 assigned')).toBeInTheDocument();
     expect(screen.getByText('3 completed')).toBeInTheDocument();
+    expect(screen.getByText('88% avg score')).toBeInTheDocument();
 
     refused = true;
     await user.click(screen.getByTitle('View Stats'));

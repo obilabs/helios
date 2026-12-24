@@ -49,7 +49,7 @@ router.use((_req: Request, res: Response, next) => {
  *                       properties:
  *                         connected:
  *                           type: boolean
- *                         keyCount:
+ *                         key_count:
  *                           type: integer
  */
 router.get('/_health', async (_req: Request, res: Response) => {
@@ -59,7 +59,7 @@ router.get('/_health', async (_req: Request, res: Response) => {
     service: 'asset-proxy',
     cache: {
       connected: cacheStats.connected,
-      keyCount: cacheStats.keyCount,
+      key_count: cacheStats.keyCount,
     },
   });
 });
@@ -68,7 +68,7 @@ router.get('/_health', async (_req: Request, res: Response) => {
  * Rate limiting state (simple in-memory for now)
  * In production, use Redis for distributed rate limiting
  */
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const rateLimitMap = new Map<string, { count: number; until: number }>();
 const RATE_LIMIT_MAX = 100; // requests per window
 const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
 
@@ -81,14 +81,14 @@ function rateLimit(req: Request, res: Response, next: Function) {
 
   const state = rateLimitMap.get(ip);
 
-  if (!state || now > state.resetAt) {
+  if (!state || now > state.until) {
     // New window
-    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    rateLimitMap.set(ip, { count: 1, until: now + RATE_LIMIT_WINDOW_MS });
     return next();
   }
 
   if (state.count >= RATE_LIMIT_MAX) {
-    const retryAfter = Math.ceil((state.resetAt - now) / 1000);
+    const retryAfter = Math.ceil((state.until - now) / 1000);
     res.set('Retry-After', retryAfter.toString());
     return fail(res, 429, 'rate_limited', 'Too many requests. Try again shortly.', { retry_after: retryAfter });
   }
@@ -105,22 +105,22 @@ async function getAssetByToken(accessToken: string): Promise<MediaAsset | null> 
     const result = await db.query(
       `SELECT
         id,
-        organization_id as "organizationId",
-        storage_type as "storageType",
-        storage_path as "storagePath",
+        organization_id,
+        storage_type,
+        storage_path,
         name,
         filename,
-        mime_type as "mimeType",
-        size_bytes as "sizeBytes",
-        folder_id as "folderId",
+        mime_type,
+        size_bytes,
+        folder_id,
         category,
-        access_token as "accessToken",
-        is_public as "isPublic",
-        access_count as "accessCount",
-        last_accessed_at as "lastAccessedAt",
-        created_by as "createdBy",
-        created_at as "createdAt",
-        updated_at as "updatedAt"
+        access_token,
+        is_public,
+        access_count,
+        last_accessed_at,
+        created_by,
+        created_at,
+        updated_at
       FROM media_assets
       WHERE access_token = $1`,
       [accessToken]
@@ -271,7 +271,7 @@ router.get(
         return notFound(res);
       }
 
-      if (!asset.isPublic) {
+      if (!asset.is_public) {
         return fail(res, 403, 'forbidden', 'This asset is not public.');
       }
 
@@ -285,13 +285,13 @@ router.get(
       }
 
       const file = await mediaAssetStorageService.getAssetFile(
-        asset.organizationId,
-        asset.storagePath,
-        asset.storageType as StorageBackend
+        asset.organization_id,
+        asset.storage_path,
+        asset.storage_type as StorageBackend
       );
 
       if (file.status === 'outside') {
-        logger.warn('An asset outside the assets location was not served', { organizationId: asset.organizationId });
+        logger.warn('An asset outside the assets location was not served', { organizationId: asset.organization_id });
         return notFound(res);
       }
       if (file.status !== 'ok') {
@@ -301,11 +301,11 @@ router.get(
       // The type is what the file is, never the stored column.
       const type = sniffImageType(file.data);
       if (!type) {
-        logger.warn('An asset that is not a served image type was not served', { organizationId: asset.organizationId });
+        logger.warn('An asset that is not a served image type was not served', { organizationId: asset.organization_id });
         return notFound(res);
       }
 
-      const settings = await mediaAssetStorageService.getSettings(asset.organizationId);
+      const settings = await mediaAssetStorageService.getSettings(asset.organization_id);
       const cacheTTL = settings?.cacheTtlSeconds || 3600;
 
       // Cache asynchronously (don't wait)

@@ -31,7 +31,7 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
       // Core's key items joined with Helios's fields (services/api-keys.service).
       setKeys(await apiKeysService.listApiKeys({
         status: filter !== 'all' ? filter : undefined,
-        type: typeFilter !== 'all' ? typeFilter : undefined,
+        key_type: typeFilter !== 'all' ? typeFilter : undefined,
       }));
     } catch (error) {
       console.error('Failed to fetch API keys:', error);

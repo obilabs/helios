@@ -59,9 +59,12 @@ function answer(raw: string, params: any[] = []): { rows: any[] } {
   if (sql.includes('FROM media_asset_settings')) return { rows: settingsRow ? [settingsRow] : [] };
   if (sql.includes('INSERT INTO media_assets')) {
     const [organizationId, storageType, storagePath, name, filename, mimeType, sizeBytes, folderId, category, createdBy] = params;
-    const row = { id: randomUUID(), organizationId, storageType, storagePath, name, filename, mimeType, sizeBytes, folderId,
-      category, accessToken: randomUUID().replace(/-/g, ''), isPublic: true, accessCount: 0, createdBy };
-    assets.set(row.accessToken, row);
+    const row = {
+      id: randomUUID(), organization_id: organizationId, storage_type: storageType, storage_path: storagePath, name, filename,
+      mime_type: mimeType, size_bytes: sizeBytes, folder_id: folderId, category, access_token: randomUUID().replace(/-/g, ''),
+      is_public: true, access_count: 0, created_by: createdBy,
+    };
+    assets.set(row.access_token, row);
     return { rows: [row] };
   }
   if (sql.includes('FROM media_assets WHERE access_token = $1')) {
@@ -121,10 +124,10 @@ describe('MinIO: the link of an accepted upload serves, whatever the browser nam
     expect(res.status).toBe(201);
 
     // The stored key takes its extension from the file's type.
-    const key: string = res.body.data.storagePath;
+    const key: string = res.body.data.storage_path;
     expect(key).toMatch(new RegExp(`^${ORG}/public/\\d{4}/\\d{2}/\\d+_[0-9a-f]+\\.${extension}$`));
 
-    const served = await request(app()).get(`/a/${res.body.data.accessToken}/x`);
+    const served = await request(app()).get(`/a/${res.body.data.access_token}/x`);
     expect(served.status).toBe(200);
     expect(served.headers['content-type']).toBe(type);
     expect(Buffer.compare(served.body as Buffer, buffer)).toBe(0);

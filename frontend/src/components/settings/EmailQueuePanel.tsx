@@ -27,7 +27,7 @@ export function EmailQueuePanel({ refreshKey, configured }: { refreshKey: number
     if (res.ok) {
       const body = await res.json();
       setQueue(body.data);
-      setRate(String(body.data?.ratePerMinute ?? ''));
+      setRate(String(body.data?.rate_per_minute ?? ''));
     }
   }, []);
 
@@ -54,7 +54,7 @@ export function EmailQueuePanel({ refreshKey, configured }: { refreshKey: number
     }
   };
 
-  const putControls = (key: string, payload: { paused?: boolean; ratePerMinute?: number }, done: string) =>
+  const putControls = (key: string, payload: { paused?: boolean; rate_per_minute?: number }, done: string) =>
     act(
       key,
       '/api/v1/settings/email/queue',
@@ -64,7 +64,7 @@ export function EmailQueuePanel({ refreshKey, configured }: { refreshKey: number
 
   if (!queue) return null;
   const rateNumber = Number(rate);
-  const rateChanged = rate.trim() !== '' && rateNumber !== queue.ratePerMinute;
+  const rateChanged = rate.trim() !== '' && rateNumber !== queue.rate_per_minute;
 
   return (
     <div className="email-settings-attempts">
@@ -109,7 +109,7 @@ export function EmailQueuePanel({ refreshKey, configured }: { refreshKey: number
             type="button"
             className="email-settings-btn secondary"
             disabled={busy !== null || !Number.isInteger(rateNumber)}
-            onClick={() => putControls('rate', { ratePerMinute: rateNumber }, `At most ${rateNumber} emails a minute.`)}
+            onClick={() => putControls('rate', { rate_per_minute: rateNumber }, `At most ${rateNumber} emails a minute.`)}
           >
             {busy === 'rate' && <Loader2 className="spin" size={16} />}
             <span>Save limit</span>
@@ -161,24 +161,24 @@ export function EmailQueuePanel({ refreshKey, configured }: { refreshKey: number
                 const actions = queueActions(item);
                 return (
                   <tr key={item.id}>
-                    <td className="nowrap">{new Date(item.createdAt).toLocaleString()}</td>
+                    <td className="nowrap">{new Date(item.created_at).toLocaleString()}</td>
                     <td>{EMAIL_PURPOSE_LABELS[item.purpose] ?? item.purpose}</td>
-                    <td>{item.toEmail}</td>
+                    <td>{item.to_email}</td>
                     <td className="email-settings-result-cell">
                       <span className={`email-settings-result ${item.status === 'failed' || item.status === 'cancelled' ? 'failed' : ''}`}>
                         {queueStatusLabel(item)}
                       </span>
-                      {item.status === 'pending' && item.nextAttemptAt && item.attempts > 0 && (
+                      {item.status === 'pending' && item.next_attempt_at && item.attempts > 0 && (
                         <span className="email-settings-error-detail">
-                          Next try {new Date(item.nextAttemptAt).toLocaleString()}
+                          Next try {new Date(item.next_attempt_at).toLocaleString()}
                         </span>
                       )}
-                      {item.lastError && item.lastErrorCode !== 'email-not-configured' && (
-                        <span className="email-settings-error-detail">{item.lastError}</span>
+                      {item.last_error && item.last_error_code !== 'email-not-configured' && (
+                        <span className="email-settings-error-detail">{item.last_error}</span>
                       )}
                     </td>
                     <td className="nowrap">
-                      {item.attempts} of {item.maxAttempts}
+                      {item.attempts} of {item.max_attempts}
                     </td>
                     <td className="nowrap">
                       {actions.retry && (
@@ -189,10 +189,10 @@ export function EmailQueuePanel({ refreshKey, configured }: { refreshKey: number
                           onClick={() =>
                             act(`retry-${item.id}`, `/api/v1/settings/email/queue/${item.id}/retry`, { method: 'POST' }, (d) =>
                               d?.state === 'sent'
-                                ? `Sent to ${item.toEmail}.`
+                                ? `Sent to ${item.to_email}.`
                                 : d?.state === 'queued'
-                                  ? `Queued again for ${item.toEmail}; not sent yet.`
-                                  : `Still not sent to ${item.toEmail}${d?.message ? `: ${d.message}` : ''}.`,
+                                  ? `Queued again for ${item.to_email}; not sent yet.`
+                                  : `Still not sent to ${item.to_email}${d?.message ? `: ${d.message}` : ''}.`,
                             )
                           }
                         >
@@ -207,7 +207,7 @@ export function EmailQueuePanel({ refreshKey, configured }: { refreshKey: number
                           disabled={busy !== null}
                           onClick={() =>
                             act(`cancel-${item.id}`, `/api/v1/settings/email/queue/${item.id}/cancel`, { method: 'POST' }, () =>
-                              `The email to ${item.toEmail} was cancelled.`,
+                              `The email to ${item.to_email} was cancelled.`,
                             )
                           }
                         >

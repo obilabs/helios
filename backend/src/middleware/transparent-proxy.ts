@@ -123,10 +123,6 @@ const combinedAuth = (req: Request, res: Response, next: NextFunction): void => 
       keyType: req.apiKey.type,
       apiKeyId: req.apiKey.id,
       apiKeyName: req.apiKey.name,
-      serviceName: req.apiKey.serviceConfig?.serviceName,
-      serviceEmail: req.apiKey.serviceConfig?.serviceEmail,
-      serviceOwner: req.apiKey.serviceConfig?.serviceOwner,
-      vendorName: req.apiKey.vendorConfig?.vendorName,
       firstName: req.actorContext?.name?.split(' ')[0],
       lastName: req.actorContext?.name?.split(' ').slice(1).join(' ')
     };

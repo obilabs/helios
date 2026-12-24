@@ -216,7 +216,7 @@ run('signature and media follow-ups (real database)', () => {
       ['get', '/api/v1/signatures/v2/assignments/targets'],
       ['get', '/api/v1/signatures/v2/assignments/user/not-a-uuid/effective'],
       ['get', '/api/v1/signatures/sync/users/not-a-uuid'],
-      ['get', '/api/v1/media-files?folderId=not-a-uuid'],
+      ['get', '/api/v1/media-files?folder_id=not-a-uuid'],
     ] as const) {
       const res = await call(verb, path);
       expect({ path, status: res.status, code: res.body.error?.code }).toEqual({ path, status: 400, code: 'invalid_id' });
@@ -256,11 +256,11 @@ run('signature and media follow-ups (real database)', () => {
     drive.createFolder.mockResolvedValueOnce({ success: true, folderId: 'driveFolderBrand01' })
       .mockResolvedValueOnce({ success: true, folderId: 'driveFolderLogos01' });
     const top = await call('post', '/api/v1/media-files/folders').send({ name: `Brand ${tag}` });
-    expect([top.status, top.body.data?.driveFolderId]).toEqual([201, 'driveFolderBrand01']);
+    expect([top.status, top.body.data?.drive_folder_id]).toEqual([201, 'driveFolderBrand01']);
     expect(drive.createFolder).toHaveBeenLastCalledWith(orgA, `Brand ${tag}`, 'assetsSharedDrive01');
 
-    const sub = await call('post', '/api/v1/media-files/folders').send({ name: 'Logos', parentPath: top.body.data.path });
-    expect([sub.status, sub.body.data?.driveFolderId, sub.body.data?.parentId]).toEqual([201, 'driveFolderLogos01', top.body.data.id]);
+    const sub = await call('post', '/api/v1/media-files/folders').send({ name: 'Logos', parent_path: top.body.data.path });
+    expect([sub.status, sub.body.data?.drive_folder_id, sub.body.data?.parent_id]).toEqual([201, 'driveFolderLogos01', top.body.data.id]);
     expect(drive.createFolder).toHaveBeenLastCalledWith(orgA, 'Logos', 'driveFolderBrand01');
   });
 
@@ -270,7 +270,7 @@ run('signature and media follow-ups (real database)', () => {
       [orgA, `/old-${tag}`],
     );
     drive.assetLocationOf.mockResolvedValue({ status: 'outside' });
-    const res = await call('post', '/api/v1/media-files/upload').field('folderId', folder.rows[0].id).attach('file', PNG, 'logo.png');
+    const res = await call('post', '/api/v1/media-files/upload').field('folder_id', folder.rows[0].id).attach('file', PNG, 'logo.png');
     expect([res.status, res.body.error?.code]).toEqual([409, 'folder_outside_storage']);
     expect(drive.assetLocationOf).toHaveBeenCalledWith(orgA, 'driveFolderOld0001', expect.objectContaining({ sharedDriveId: 'assetsSharedDrive01' }));
     expect(drive.uploadFile).not.toHaveBeenCalled();
@@ -280,7 +280,7 @@ run('signature and media follow-ups (real database)', () => {
     // Inside: stored.
     drive.assetLocationOf.mockResolvedValue({ status: 'inside', drive: {} });
     drive.uploadFile.mockResolvedValue({ success: true, result: { storagePath: 'driveFileInside001' } });
-    const ok = await call('post', '/api/v1/media-files/upload').field('folderId', folder.rows[0].id).attach('file', PNG, 'logo.png');
+    const ok = await call('post', '/api/v1/media-files/upload').field('folder_id', folder.rows[0].id).attach('file', PNG, 'logo.png');
     expect(ok.status).toBe(201);
     expect(drive.uploadFile).toHaveBeenCalledWith(orgA, expect.any(Buffer), 'logo.png', 'image/png', 'driveFolderOld0001');
   });
@@ -304,7 +304,7 @@ run('signature and media follow-ups (real database)', () => {
     s3.listFiles.mockResolvedValue([]);
     s3.uploadFile.mockResolvedValue({ success: true, key: `${orgMinio}/public/2026/12/1_ab.png`, url: 'u' });
     const res = await call('post', '/api/v1/media-files/upload', 'M').attach('file', PNG, 'logo.png');
-    expect([res.status, res.body.data?.storageType]).toEqual([201, 'minio']);
+    expect([res.status, res.body.data?.storage_type]).toEqual([201, 'minio']);
     const settings = await db.query('SELECT storage_backend, is_configured FROM media_asset_settings WHERE organization_id = $1', [orgMinio]);
     expect(settings.rows).toEqual([{ storage_backend: 'minio', is_configured: true }]);
   });

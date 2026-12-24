@@ -60,13 +60,13 @@ describe('rows for requests nobody signed in for', () => {
 
 describe('audit list filters', () => {
   it('accepts single strings and dates', () => {
-    expect(auditLogFilterError({ action: 'person.update', startDate: '2026-12-01', review: 'open' })).toBeNull();
+    expect(auditLogFilterError({ action: 'person.update', start_date: '2026-12-01', review: 'open' })).toBeNull();
   });
 
   it('refuses a repeated or structured parameter, a bad date and an unknown review word', () => {
     expect(auditLogFilterError({ action: ['a', 'b'] })).toMatch(/action/);
     expect(auditLogFilterError({ search: { $ne: 1 } })).toMatch(/search/);
-    expect(auditLogFilterError({ endDate: 'yesterday' })).toMatch(/endDate/);
+    expect(auditLogFilterError({ end_date: 'yesterday' })).toMatch(/end_date/);
     expect(auditLogFilterError({ review: 'all' })).toMatch(/review/);
   });
 });

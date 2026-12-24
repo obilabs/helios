@@ -1271,12 +1271,12 @@ class UserOnboardingService {
       const attempt = attempts.find(
         (a) =>
           a.purpose === 'password_setup' &&
-          a.toAddress.toLowerCase() === to.toLowerCase() &&
+          a.to_address.toLowerCase() === to.toLowerCase() &&
           // Ten seconds of allowance for the database clock.
-          new Date(a.attemptedAt).getTime() >= startedAt - 10_000
+          new Date(a.attempted_at).getTime() >= startedAt - 10_000
       );
       if (!attempt || attempt.status !== 'failed') return null;
-      const reason = (attempt.errorMessage || attempt.errorCode || '').trim().replace(/\.+$/, '');
+      const reason = (attempt.error_message || attempt.error_code || '').trim().replace(/\.+$/, '');
       return reason || null;
     } catch (error: any) {
       logger.warn('Could not read the send log for a failed welcome email', { organizationId, error: error?.message });

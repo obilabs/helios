@@ -222,10 +222,10 @@ run('media library and tracking SQL (real database)', () => {
     const rows = pages.flat();
     expect(rows.slice(0, 3).map((r: any) => r.id)).toEqual([...ids.assets].sort());
     expect(rows[3].id).toBe(olderAsset);
-    expect(rows[0]).toMatchObject({ organizationId: orgA, mimeType: 'image/png', publicUrl: expect.stringContaining(`/a/${rows[0].accessToken}/logo.png`) });
-    expect(rows[0].accessToken).toEqual(expect.any(String));
+    expect(rows[0]).toMatchObject({ organization_id: orgA, mime_type: 'image/png', public_url: expect.stringContaining(`/a/${rows[0].access_token}/logo.png`) });
+    expect(rows[0].access_token).toEqual(expect.any(String));
 
-    const inFolder = await get(`/api/v1/media-files?folderId=${ids.folders[0]}`);
+    const inFolder = await get(`/api/v1/media-files?folder_id=${ids.folders[0]}`);
     expect(inFolder.body.data.map((r: any) => r.id).sort()).toEqual([...ids.assets].sort());
     const search = await get('/api/v1/media-files?search=banner');
     expect([search.body.data.map((r: any) => r.id), search.body.next_cursor]).toEqual([[olderAsset], null]);
@@ -236,7 +236,7 @@ run('media library and tracking SQL (real database)', () => {
   it('assets: upload and delete with the shared columns', async () => {
     const uploaded = await call('post', '/api/v1/media-files/upload')
       .attach('file', Buffer.from('89504e470d0a1a0a', 'hex'), { filename: 'up.png', contentType: 'image/png' }).field('name', `Uploaded ${tag}`);
-    expect([uploaded.status, uploaded.body.data.name, uploaded.body.data.storagePath, uploaded.body.data.sizeBytes])
+    expect([uploaded.status, uploaded.body.data.name, uploaded.body.data.storage_path, uploaded.body.data.size_bytes])
       .toEqual([201, `Uploaded ${tag}`, `uploaded-${tag}`, '8']);
 
     const id = uploaded.body.data.id;
@@ -247,12 +247,12 @@ run('media library and tracking SQL (real database)', () => {
 
   it('folders: the tree by path; counts in the status; inside the organization', async () => {
     const tree = await get('/api/v1/media-files/folders');
-    expect(tree.body.data).toEqual([{ id: ids.folders[0], name: 'Logos', path: '/logos', driveFolderId: null, children: [
-      { id: ids.folders[1], name: 'Small', path: '/logos/small', driveFolderId: null, children: [] },
+    expect(tree.body.data).toEqual([{ id: ids.folders[0], name: 'Logos', path: '/logos', drive_folder_id: null, children: [
+      { id: ids.folders[1], name: 'Small', path: '/logos/small', drive_folder_id: null, children: [] },
     ] }]);
     expect((await get('/api/v1/media-files/folders', 'B')).body.data.map((f: any) => f.path)).toEqual(['/other']);
     const status = await get('/api/v1/media-files/status');
-    expect(status.body.data).toMatchObject({ folderCount: 2, assetCount: 4, hasGoogleWorkspace: false });
+    expect(status.body.data).toMatchObject({ folder_count: 2, asset_count: 4, has_google_workspace: false });
   });
 
   it('inactive tracked people: last activity first, then the never-active by id, in pages; inside the organization', async () => {

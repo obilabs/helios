@@ -304,8 +304,8 @@ const CampaignEditor: React.FC<CampaignEditorProps> = ({
     setError(null);
 
     try {
-      const uploaded = await uploadMediaFile<{ publicUrl: string }>(file, { category: 'campaign-banner' });
-      setFormData(prev => ({ ...prev, banner_url: uploaded.publicUrl }));
+      const uploaded = await uploadMediaFile<{ public_url: string }>(file, { category: 'campaign-banner' });
+      setFormData(prev => ({ ...prev, banner_url: uploaded.public_url }));
     } catch (err) {
       setError(messageOf(err, 'Failed to upload banner'));
     } finally {

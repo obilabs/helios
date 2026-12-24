@@ -7,6 +7,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { customFieldsService } from '../services/custom-fields.service.js';
 import { logger } from '../utils/logger.js';
 import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { orgOf } from '../lib/signature-replies.js';
 
 const router = Router();
@@ -21,6 +22,15 @@ const router = Router();
  */
 const noOrganization = (res: Response, message = 'Organization ID not found') =>
   fail(res, 400, 'no_organization', message);
+/** Field names this API had before they were snake_case: refused, naming the new one. */
+const refuseOldNames = refuseRetiredNames({
+  fieldKey: 'field_key', fieldLabel: 'field_label', fieldType: 'field_type',
+  fieldCategory: 'field_category', isRequired: 'is_required', isVisibleToUser: 'is_visible_to_user',
+  isVisibleInDirectory: 'is_visible_in_directory', isVisibleInProfile: 'is_visible_in_profile', isUsedInSignatures: 'is_used_in_signatures',
+  validationRules: 'validation_rules', fieldOptions: 'field_options', helpText: 'help_text',
+  defaultValue: 'default_value', displayOrder: 'display_order', iconName: 'icon_name',
+  maxFileSize: 'max_file_size', allowedFileTypes: 'allowed_file_types', imageDimensions: 'image_dimensions',
+});
 const invalidId = (res: Response) => fail(res, 400, 'invalid_id', 'Invalid user ID');
 
 /**
@@ -184,16 +194,16 @@ router.get('/available-defaults', requirePermission('settings:read'), async (req
  *           schema:
  *             type: object
  *             required:
- *               - fieldKey
- *               - fieldLabel
+ *               - field_key
+ *               - field_label
  *             properties:
- *               fieldKey:
+ *               field_key:
  *                 type: string
- *               fieldLabel:
+ *               field_label:
  *                 type: string
- *               fieldType:
+ *               field_type:
  *                 type: string
- *               category:
+ *               field_category:
  *                 type: string
  *     responses:
  *       200:
@@ -205,7 +215,7 @@ router.get('/available-defaults', requirePermission('settings:read'), async (req
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/definitions', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
+router.post('/definitions', requirePermission('settings:write'), refuseOldNames, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -223,11 +233,11 @@ router.post('/definitions', requirePermission('settings:write'), async (req: Req
 
     const fieldData = req.body ?? {};
 
-    if (!fieldData.fieldKey || !fieldData.fieldLabel) {
+    if (!fieldData.field_key || !fieldData.field_label) {
       fail(res, 400, 'validation_failed', 'Field key and label are required', {
         fields: [
-          ...(fieldData.fieldKey ? [] : [{ field: 'fieldKey', message: 'Field key is required' }]),
-          ...(fieldData.fieldLabel ? [] : [{ field: 'fieldLabel', message: 'Field label is required' }]),
+          ...(fieldData.field_key ? [] : [{ field: 'field_key', message: 'Field key is required' }]),
+          ...(fieldData.field_label ? [] : [{ field: 'field_label', message: 'Field label is required' }]),
         ],
       });
       return;
@@ -242,7 +252,7 @@ router.post('/definitions', requirePermission('settings:write'), async (req: Req
 
 /**
  * @openapi
- * /api/v1/organization/custom-fields/definitions/{fieldKey}:
+ * /api/v1/organization/custom-fields/definitions/{field_key}:
  *   delete:
  *     summary: Delete field definition
  *     description: Delete (deactivate) a custom field definition (admin only).
@@ -251,7 +261,7 @@ router.post('/definitions', requirePermission('settings:write'), async (req: Req
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: fieldKey
+ *         name: field_key
  *         required: true
  *         schema:
  *           type: string
@@ -266,10 +276,10 @@ router.post('/definitions', requirePermission('settings:write'), async (req: Req
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.delete('/definitions/:fieldKey', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
+router.delete('/definitions/:field_key', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-    const { fieldKey } = req.params;
+    const { field_key: fieldKey } = req.params;
 
     if (!organizationId) {
       noOrganization(res);
@@ -289,7 +299,7 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
       return;
     }
 
-    ok(res, { deleted: true, fieldKey });
+    ok(res, { deleted: true, field_key: fieldKey });
   } catch {
     logger.error('Failed to delete custom field definition', orgOf(req));
     serverError(res, 'Failed to delete custom field definition');
@@ -298,7 +308,7 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
 
 /**
  * @openapi
- * /api/v1/organization/custom-fields/user/{userId}:
+ * /api/v1/organization/custom-fields/user/{user_id}:
  *   get:
  *     summary: Get user's field values
  *     description: Get a user's custom field values.
@@ -307,12 +317,12 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: user_id
  *         required: true
  *         schema:
  *           type: string
  *           format: uuid
- *         description: User ID
+ *         description: The person's id
  *     responses:
  *       200:
  *         description: User's field values
@@ -321,9 +331,9 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/user/:userId', async (req: Request, res: Response): Promise<void> => {
+router.get('/user/:user_id', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     const requestingUserId = req.user?.userId;
 
     // Your own fields, or anyone's with people:read.
@@ -346,7 +356,7 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
 
 /**
  * @openapi
- * /api/v1/organization/custom-fields/user/{userId}:
+ * /api/v1/organization/custom-fields/user/{user_id}:
  *   put:
  *     summary: Update user's field values
  *     description: Update a user's custom field values.
@@ -355,12 +365,12 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: user_id
  *         required: true
  *         schema:
  *           type: string
  *           format: uuid
- *         description: User ID
+ *         description: The person's id
  *     requestBody:
  *       required: true
  *       content:
@@ -376,9 +386,9 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.put('/user/:userId', async (req: Request, res: Response): Promise<void> => {
+router.put('/user/:user_id', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     const requestingUserId = req.user?.userId;
     const fieldValues = req.body;
 
@@ -402,7 +412,7 @@ router.put('/user/:userId', async (req: Request, res: Response): Promise<void> =
 
     await customFieldsService.updateUserFieldValues(userId, fieldValues);
 
-    ok(res, { updated: true, userId });
+    ok(res, { updated: true, person_id: userId });
   } catch {
     logger.error('Failed to update user custom field values', orgOf(req));
     serverError(res, 'Failed to update custom field values');

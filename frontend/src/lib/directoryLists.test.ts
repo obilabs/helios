@@ -168,9 +168,10 @@ describe('audit log paging', () => {
     const urls = stubRoutes({
       [`${BASE}/audit-logs`]: { reply: { body: { data: [], next_cursor: 'o:50' } } },
     });
-    await expect(auditLogsService.getAuditLogs({ limit: 50, cursor: 'o:50', action: 'login' })).resolves.toEqual({ data: [], next_cursor: 'o:50' });
+    await expect(auditLogsService.getAuditLogs({ limit: 50, cursor: 'o:50', action: 'login', actor_id: 'a1' })).resolves.toEqual({ data: [], next_cursor: 'o:50' });
     expect(urls[0]).toContain('limit=50');
     expect(urls[0]).toContain('cursor=o%3A50');
+    expect(urls[0]).toContain('actor_id=a1');
     expect(urls[0]).not.toContain('offset');
   });
 

@@ -186,24 +186,24 @@ export const campaignGeoDistribution = <T = unknown>(id: string): Promise<T[]> =
 
 /** Every file in the media library (newest first), narrowed by folder, category or a search. */
 export const listMediaFiles = <T = unknown>(query: { folderId?: string | null; category?: string; search?: string } = {}): Promise<T[]> =>
-  apiAll<T>(listPath(MEDIA_FILES_PATH, { folderId: query.folderId ?? undefined, category: query.category, search: query.search }));
+  apiAll<T>(listPath(MEDIA_FILES_PATH, { folder_id: query.folderId ?? undefined, category: query.category, search: query.search }));
 
 /**
- * Upload one file; answers the new file with its `publicUrl`. Refused with
+ * Upload one file; answers the new file with its `public_url`. Refused with
  * `file_type_not_allowed` or `file_too_large` (the limit in `details`).
  */
 export function uploadMediaFile<T = unknown>(file: File, fields: { name?: string; folderId?: string | null; category?: string } = {}): Promise<T> {
   const form = new FormData();
   form.append('file', file);
   if (fields.name) form.append('name', fields.name);
-  if (fields.folderId) form.append('folderId', fields.folderId);
+  if (fields.folderId) form.append('folder_id', fields.folderId);
   if (fields.category) form.append('category', fields.category);
   return api<T>(MEDIA_UPLOAD_PATH, { method: 'POST', body: form });
 }
 
 /** Delete a file from the library, and from storage when `deleteFile` is set. */
 export const deleteMediaFile = (id: string, deleteFile = true): Promise<{ deleted: boolean; id: string }> =>
-  api(`${mediaFilePath(id)}${deleteFile ? '?deleteFile=true' : ''}`, { method: 'DELETE' });
+  api(`${mediaFilePath(id)}${deleteFile ? '?delete_file=true' : ''}`, { method: 'DELETE' });
 
 /** The whole folder tree (one reply: a tree is not paged). */
 export const listMediaFolders = <T = unknown>(): Promise<T[]> => api<T[]>(MEDIA_FOLDERS_PATH);
@@ -221,7 +221,7 @@ export function mediaFolderPathOf(folders: Array<{ id: string; path: string; chi
 
 /** A new folder, inside the folder at `parentPath` when given. Refused with `folder_exists`. */
 export const createMediaFolder = <T = unknown>(name: string, parentPath?: string): Promise<T> =>
-  api<T>(MEDIA_FOLDERS_PATH, { method: 'POST', json: { name, parentPath } });
+  api<T>(MEDIA_FOLDERS_PATH, { method: 'POST', json: { name, parent_path: parentPath } });
 
 export const mediaStorageSettings = <T = unknown>(): Promise<T> => api<T>(MEDIA_SETTINGS_PATH);
 export const mediaStorageStatus = <T = unknown>(): Promise<T> => api<T>(MEDIA_STATUS_PATH);

@@ -35,7 +35,7 @@ Implemented a comprehensive Security Events and Audit Logs system for Helios Cli
 
 **Endpoints:**
 - `GET /api/v1/organization/audit-logs` - List audit logs with filtering
-  - Query params: `action`, `userId`, `startDate`, `endDate`, `search`, `limit`, `offset`
+  - Query params: `action`, `actor_id`, `start_date`, `end_date`, `search`, `limit`, `offset`
   - Returns: Audit log entries with actor details
 
 - `GET /api/v1/organization/audit-logs/export` - Export logs to CSV
@@ -258,7 +258,7 @@ Response:
 
 #### List Audit Logs
 ```http
-GET /api/v1/organization/audit-logs?action=user.create&startDate=2025-11-01&limit=50
+GET /api/v1/organization/audit-logs?action=user.create&start_date=2025-11-01&limit=50
 Authorization: Bearer <token>
 
 Response:
@@ -284,7 +284,7 @@ Response:
 
 #### Export Audit Logs
 ```http
-GET /api/v1/organization/audit-logs/export?startDate=2025-11-01&endDate=2025-11-02
+GET /api/v1/organization/audit-logs/export?start_date=2025-11-01&end_date=2025-11-02
 Authorization: Bearer <token>
 
 Response: CSV file download

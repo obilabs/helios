@@ -42,13 +42,13 @@ const AuditLogs: React.FC = () => {
   const filterParams: AuditLogFilters = useMemo(() => {
     const params: AuditLogFilters = {};
     if (actionFilter) params.action = actionFilter;
-    if (startDate) params.startDate = startDate;
-    if (endDate) params.endDate = endDate;
+    if (startDate) params.start_date = startDate;
+    if (endDate) params.end_date = endDate;
     if (searchTerm) params.search = searchTerm;
-    if (actorTypeFilter) params.actorType = actorTypeFilter;
-    if (providerNameFilter) params.providerName = providerNameFilter;
+    if (actorTypeFilter) params.actor_type = actorTypeFilter;
+    if (providerNameFilter) params.provider_name = providerNameFilter;
     if (technicianFilter) params.technician = technicianFilter;
-    if (ticketReferenceFilter) params.ticketReference = ticketReferenceFilter;
+    if (ticketReferenceFilter) params.ticket_reference = ticketReferenceFilter;
     if (resultFilter) params.outcome = resultFilter;
     if (reviewFilter) params.review = reviewFilter;
     return params;

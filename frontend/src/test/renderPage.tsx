@@ -3,7 +3,7 @@
  * the app gives it, with a given session and a faked API.
  *
  *   const api = fakeApi({
- *     'GET /api/v1/media-files/status': ok({ isConfigured: true }),
+ *     'GET /api/v1/media-files/status': ok({ is_configured: true }),
  *     'GET /api/v1/media-files/settings': refuse(403, 'forbidden', 'Not allowed.'),
  *   });
  *   const { user } = renderPage(<MediaFiles organizationId="org-1" />, {

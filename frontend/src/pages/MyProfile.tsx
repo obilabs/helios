@@ -118,8 +118,8 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
   };
 
   // Handle profile photo selection from asset picker
-  const handlePhotoSelect = async (asset: { publicUrl?: string }) => {
-    if (!asset.publicUrl) {
+  const handlePhotoSelect = async (asset: { public_url?: string }) => {
+    if (!asset.public_url) {
       setShowPhotoPicker(false);
       return;
     }
@@ -127,7 +127,7 @@ export function MyProfile({ organizationId: _organizationId, isAdmin = false }: 
     setUpdatingPhoto(true);
     try {
       const success = await profileService.updateProfile({
-        photo_url: asset.publicUrl,
+        photo_url: asset.public_url,
       });
       if (success) {
         loadProfile();

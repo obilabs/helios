@@ -8,17 +8,17 @@
 export interface AuditLogFilters {
   action?: unknown;
   /** The actor's id: an account, or the key of an api_key or provider row. */
-  actorId?: unknown;
-  startDate?: unknown;
-  endDate?: unknown;
+  actor_id?: unknown;
+  start_date?: unknown;
+  end_date?: unknown;
   search?: unknown;
   /** Core's actor type: account, api_key, provider or system. */
-  actorType?: unknown;
+  actor_type?: unknown;
   /** The provider's name (its key's name). */
-  providerName?: unknown;
+  provider_name?: unknown;
   /** The provider's person, as the provider reported them. */
   technician?: unknown;
-  ticketReference?: unknown;
+  ticket_reference?: unknown;
   /** Core's outcome: success, failure, partial or blocked. */
   outcome?: unknown;
   /** 'open': flagged and not reviewed yet; 'reviewed': marked reviewed. */
@@ -30,8 +30,8 @@ const OUTCOMES = new Set(['success', 'failure', 'partial', 'blocked']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const FILTER_KEYS: readonly (keyof AuditLogFilters)[] = [
-  'action', 'actorId', 'startDate', 'endDate', 'search', 'actorType', 'providerName',
-  'technician', 'ticketReference', 'outcome', 'review',
+  'action', 'actor_id', 'start_date', 'end_date', 'search', 'actor_type', 'provider_name',
+  'technician', 'ticket_reference', 'outcome', 'review',
 ];
 
 /**
@@ -44,7 +44,7 @@ export function auditLogFilterError(filters: AuditLogFilters): string | null {
     const value = filters[key];
     if (value !== undefined && typeof value !== 'string') return `${key} must be given once, as text`;
   }
-  for (const key of ['startDate', 'endDate'] as const) {
+  for (const key of ['start_date', 'end_date'] as const) {
     const value = filters[key];
     if (typeof value === 'string' && value !== '' && Number.isNaN(Date.parse(value))) return `${key} is not a date`;
   }
@@ -72,31 +72,31 @@ export function auditLogFilterSql(filters: AuditLogFilters, params: unknown[]): 
   };
 
   if (filters.action) add(String(filters.action), (n) => `al.action = $${n}`);
-  if (filters.actorId) {
-    if (typeof filters.actorId === 'string' && UUID_RE.test(filters.actorId)) {
-      add(filters.actorId, (n) => `al.actor_id = $${n}::uuid`);
+  if (filters.actor_id) {
+    if (typeof filters.actor_id === 'string' && UUID_RE.test(filters.actor_id)) {
+      add(filters.actor_id, (n) => `al.actor_id = $${n}::uuid`);
     } else {
       sql += ' AND false';
     }
   }
-  if (filters.startDate) add(filters.startDate, (n) => `al.created_at >= $${n}`);
-  if (filters.endDate) add(filters.endDate, (n) => `al.created_at <= $${n}`);
+  if (filters.start_date) add(filters.start_date, (n) => `al.created_at >= $${n}`);
+  if (filters.end_date) add(filters.end_date, (n) => `al.created_at <= $${n}`);
   if (filters.search) {
     add(likeTerm(filters.search), (n) =>
       `(al.action ILIKE $${n} OR al.target_name ILIKE $${n} OR al.actor_name ILIKE $${n}` +
       ` OR al.actor_email ILIKE $${n} OR al.changes_after::text ILIKE $${n})`);
   }
-  if (filters.actorType) {
-    if (ACTOR_TYPES.has(String(filters.actorType))) add(filters.actorType, (n) => `al.actor_type = $${n}`);
+  if (filters.actor_type) {
+    if (ACTOR_TYPES.has(String(filters.actor_type))) add(filters.actor_type, (n) => `al.actor_type = $${n}`);
     else sql += ' AND false';
   }
-  if (filters.providerName) add(likeTerm(filters.providerName), (n) => `al.provider_name ILIKE $${n}`);
+  if (filters.provider_name) add(likeTerm(filters.provider_name), (n) => `al.provider_name ILIKE $${n}`);
   if (filters.technician) {
     add(likeTerm(filters.technician), (n) =>
       `(al.actor_type = 'provider' AND (al.actor_email ILIKE $${n} OR al.changes_after->'_audit'->>'reported_name' ILIKE $${n}))`);
   }
-  if (filters.ticketReference) {
-    add(likeTerm(filters.ticketReference), (n) => `al.changes_after->'_audit'->>'ticket_reference' ILIKE $${n}`);
+  if (filters.ticket_reference) {
+    add(likeTerm(filters.ticket_reference), (n) => `al.changes_after->'_audit'->>'ticket_reference' ILIKE $${n}`);
   }
   if (filters.outcome) {
     if (OUTCOMES.has(String(filters.outcome))) add(filters.outcome, (n) => `al.outcome = $${n}`);

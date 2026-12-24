@@ -84,13 +84,13 @@ const CAUGHT = [DB_TEXT, STORAGE_TEXT, GOOGLE_TEXT];
 const ID = '11111111-1111-4111-8111-111111111111';
 const FOLDER_ID = '22222222-2222-4222-8222-222222222222';
 const asset = (id: string, name = 'Logo'): Record<string, any> => ({
-  id, organizationId: 'org-1', storageType: 'google_drive', storagePath: 'drive-file', name, filename: 'logo.png',
-  mimeType: 'image/png', sizeBytes: 10, folderId: null, category: null, accessToken: `tok-${id.slice(0, 4)}`,
-  isPublic: true, accessCount: 0, lastAccessedAt: null, createdBy: null, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+  id, organization_id: 'org-1', storage_type: 'google_drive', storage_path: 'drive-file', name, filename: 'logo.png',
+  mime_type: 'image/png', size_bytes: 10, folder_id: null, category: null, access_token: `tok-${id.slice(0, 4)}`,
+  is_public: true, access_count: 0, last_accessed_at: null, created_by: null, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z',
 });
 const ASSET = asset(ID);
-const urlOf = (a: Record<string, any>) => expect.stringMatching(new RegExp(`/a/${a.accessToken}/${a.filename}$`));
-const FOLDER: Record<string, any> = { id: FOLDER_ID, organizationId: 'org-1', name: 'Logos', path: '/logos', parentId: null, driveFolderId: null };
+const urlOf = (a: Record<string, any>) => expect.stringMatching(new RegExp(`/a/${a.access_token}/${a.filename}$`));
+const FOLDER: Record<string, any> = { id: FOLDER_ID, organization_id: 'org-1', name: 'Logos', path: '/logos', parent_id: null, drive_folder_id: null };
 const SETTINGS = { organizationId: 'org-1', storageBackend: 'google_drive', maxFileSizeMb: 1, allowedMimeTypes: ['image/png'], isConfigured: true };
 /** Storage set up with an assets location; an upload is refused without one. */
 const READY = { organizationId: 'org-1', storageBackend: 'google_drive', isConfigured: true, driveRootFolderId: 'assets-root' };
@@ -117,7 +117,7 @@ function answer(raw: string): { rows: any[]; rowCount?: number } {
   if (sql.includes('COUNT(*) as count FROM media_asset_folders WHERE parent_id')) return { rows: [{ count: '0' }] };
   if (sql.includes('COUNT(*) as count FROM media_asset_folders WHERE organization_id')) return { rows: [{ count: '1' }] };
   if (sql.includes('FROM media_asset_folders WHERE organization_id = $1')) {
-    return { rows: [FOLDER, { ...FOLDER, id: '55555555-5555-4555-8555-555555555555', name: 'Small', path: '/logos/small', parentId: FOLDER_ID }] };
+    return { rows: [FOLDER, { ...FOLDER, id: '55555555-5555-4555-8555-555555555555', name: 'Small', path: '/logos/small', parent_id: FOLDER_ID }] };
   }
   if (sql.includes('FROM organization_modules')) return { rows: [{ is_enabled: false }] };
   if (sql.includes('SELECT key, value FROM organization_settings')) return { rows: [{ key: 'tracking_retention_days', value: '30' }] };
@@ -229,7 +229,7 @@ const OUTCOMES: Case[] = [
   withCase('assets: throws', 500, 'internal_error', dbThrows, 'get', M),
   withCase('delete: not found', 404, 'not_found', sqlAnswers('SELECT storage_type, storage_path, access_token', []), 'delete', `${M}/${ID}`),
   withCase('delete: throws', 500, 'internal_error', dbThrows, 'delete', `${M}/${ID}`),
-  withCase('delete: storage throws', 500, 'internal_error', throws(storage.deleteFile, STORAGE_TEXT), 'delete', `${M}/${ID}?deleteFile=true`),
+  withCase('delete: storage throws', 500, 'internal_error', throws(storage.deleteFile, STORAGE_TEXT), 'delete', `${M}/${ID}?delete_file=true`),
   // Upload
   withCase('upload: no file', 400, 'validation_failed', none, 'post', `${M}/upload`, { name: 'Logo' }),
   withCase('upload: type not allowed', 400, 'file_type_not_allowed', none, 'post', `${M}/upload`, {}, { buffer: PNG, name: 'notes.txt', type: 'text/plain' }),
@@ -359,8 +359,8 @@ describe('media and tracking routes: core reply shapes', () => {
   });
 
   it('assets: the list is paged in the query (one more row than the page, newest first, ties broken by id)', async () => {
-    const res = await send('get', `${M}?folderId=${FOLDER_ID}&search=logo&limit=2`, 'admin');
-    expect(res.body).toEqual({ data: [expect.objectContaining({ id: ID, publicUrl: urlOf(ASSET) }), expect.any(Object)], next_cursor: expect.any(String) });
+    const res = await send('get', `${M}?folder_id=${FOLDER_ID}&search=logo&limit=2`, 'admin');
+    expect(res.body).toEqual({ data: [expect.objectContaining({ id: ID, public_url: urlOf(ASSET) }), expect.any(Object)], next_cursor: expect.any(String) });
     const call = query.mock.calls.find((c) => String(c[0]).includes('FROM media_assets WHERE organization_id = $1'))!;
     expect(call[0]).toMatch(/ORDER BY created_at DESC, id LIMIT \$4 OFFSET \$5$/);
     expect(call[1]).toEqual(['org-1', FOLDER_ID, '%logo%', 3, 0]);
@@ -371,14 +371,14 @@ describe('media and tracking routes: core reply shapes', () => {
   });
 
   it('assets: delete answers what it deleted', async () => {
-    expect((await send('delete', `${M}/${ID}?deleteFile=true`, 'admin')).body).toEqual({ data: { deleted: true, id: ID } });
+    expect((await send('delete', `${M}/${ID}?delete_file=true`, 'admin')).body).toEqual({ data: { deleted: true, id: ID } });
     expect(storage.deleteFile).toHaveBeenCalledWith('org-1', 'drive-file', 'google_drive');
     expect(cache.invalidate).toHaveBeenCalledWith('tok');
   });
 
   it('upload: answers the asset; a refused file says why with the limit in details', async () => {
     const res = await send('post', `${M}/upload`, 'admin', { name: 'Brand logo' }, PNG_FILE);
-    expect([res.status, res.body]).toEqual([201, { data: { ...ASSET, publicUrl: urlOf(ASSET) } }]);
+    expect([res.status, res.body]).toEqual([201, { data: { ...ASSET, public_url: urlOf(ASSET) } }]);
     expect(storage.uploadFile).toHaveBeenCalledWith('org-1', expect.any(Buffer), 'logo.png', 'image/png', undefined);
     // The uploader is recorded (the session's userId).
     const insert = query.mock.calls.find((c) => String(c[0]).includes('INSERT INTO media_assets'))!;
@@ -410,20 +410,20 @@ describe('media and tracking routes: core reply shapes', () => {
 
   it('folders: the whole tree in `{ data }`; a new folder', async () => {
     const tree = await send('get', `${M}/folders`, 'admin');
-    expect(tree.body).toEqual({ data: [{ id: FOLDER_ID, name: 'Logos', path: '/logos', driveFolderId: null, children: [
-      { id: '55555555-5555-4555-8555-555555555555', name: 'Small', path: '/logos/small', driveFolderId: null, children: [] },
+    expect(tree.body).toEqual({ data: [{ id: FOLDER_ID, name: 'Logos', path: '/logos', drive_folder_id: null, children: [
+      { id: '55555555-5555-4555-8555-555555555555', name: 'Small', path: '/logos/small', drive_folder_id: null, children: [] },
     ] }] });
     expect((await send('post', `${M}/folders`, 'admin', { name: 'Logos' })).body).toEqual({ data: FOLDER });
   });
 
   it('settings, status and setup answer `{ data }`; a failed setup says what to check, in fixed text', async () => {
     storage.getSettings.mockResolvedValue(null);
-    expect((await send('get', `${M}/settings`, 'admin')).body).toEqual({ data: expect.objectContaining({ organizationId: 'org-1', isConfigured: false, maxFileSizeMb: 10 }) });
+    expect((await send('get', `${M}/settings`, 'admin')).body).toEqual({ data: expect.objectContaining({ organization_id: 'org-1', is_configured: false, max_file_size_mb: 10 }) });
     expect((await send('get', `${M}/status`, 'admin')).body).toEqual({ data: {
-      isConfigured: true, storageBackend: 'google_drive', hasGoogleWorkspace: false, hasDriveAccess: true,
-      sharedDriveName: undefined, folderCount: 1, assetCount: 3,
+      is_configured: true, storage_backend: 'google_drive', has_google_workspace: false, has_drive_access: true,
+      shared_drive_name: undefined, folder_count: 1, asset_count: 3,
     } });
-    expect((await send('post', `${M}/setup`, 'admin', {})).body).toEqual({ data: STORAGE_STATUS });
+    expect((await send('post', `${M}/setup`, 'admin', {})).body).toEqual({ data: { is_configured: true, backend: 'google_drive', can_upload: true } });
     storage.setupStorage.mockResolvedValue({ success: false, error: GOOGLE_TEXT });
     const failed = await send('post', `${M}/setup`, 'admin', {});
     expect(failed.body.error.code).toBe('internal_error');
@@ -468,14 +468,14 @@ describe('media and tracking routes: core reply shapes', () => {
 describe('public routes in sent mail', () => {
   it('the asset proxy health and refusals answer the core shapes', async () => {
     const health = await send('get', '/a/_health');
-    expect([health.status, health.body]).toEqual([200, { data: { service: 'asset-proxy', cache: { connected: true, keyCount: 2 } } }]);
+    expect([health.status, health.body]).toEqual([200, { data: { service: 'asset-proxy', cache: { connected: true, key_count: 2 } } }]);
     query.mockResolvedValue({ rows: [] });
     const missing = await send('get', '/a/no-such-token/logo.png');
     expect([missing.status, missing.body]).toEqual([404, { error: { code: 'not_found', message: 'Asset not found.' } }]);
   });
 
   it('the asset proxy serves the file itself', async () => {
-    query.mockResolvedValue({ rows: [{ ...ASSET, isPublic: true }] });
+    query.mockResolvedValue({ rows: [{ ...ASSET, is_public: true }] });
     const res = await send('get', `/a/${ASSET.accessToken}/logo.png`);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('image/png');

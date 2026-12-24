@@ -46,8 +46,8 @@ const M = '/api/v1/media-files';
 describe('media library', () => {
   it('reads every page of files, 500 at a time, with the filters', async () => {
     const calls = stub({
-      [`GET ${M}?limit=500&folderId=f1&search=logo`]: { body: { data: [{ id: 'a1' }], next_cursor: 'next' } },
-      [`GET ${M}?limit=500&folderId=f1&search=logo&cursor=next`]: { body: { data: [{ id: 'a2' }], next_cursor: null } },
+      [`GET ${M}?limit=500&folder_id=f1&search=logo`]: { body: { data: [{ id: 'a1' }], next_cursor: 'next' } },
+      [`GET ${M}?limit=500&folder_id=f1&search=logo&cursor=next`]: { body: { data: [{ id: 'a2' }], next_cursor: null } },
     });
     await expect(listMediaFiles({ folderId: 'f1', search: 'logo' })).resolves.toEqual([{ id: 'a1' }, { id: 'a2' }]);
     expect(calls).toHaveLength(2);
@@ -56,12 +56,12 @@ describe('media library', () => {
   });
 
   it('uploads the file and its fields as a form, and answers the new file', async () => {
-    const calls = stub({ [`POST ${M}/upload`]: { status: 201, body: { data: { id: 'a1', publicUrl: 'https://example.test/a/tok/logo.png' } } } });
+    const calls = stub({ [`POST ${M}/upload`]: { status: 201, body: { data: { id: 'a1', public_url: 'https://example.test/a/tok/logo.png' } } } });
     const file = new File(['png'], 'logo.png', { type: 'image/png' });
-    await expect(uploadMediaFile<{ publicUrl: string }>(file, { name: 'Logo', folderId: 'f1', category: 'campaign-banner' }))
-      .resolves.toEqual({ id: 'a1', publicUrl: 'https://example.test/a/tok/logo.png' });
+    await expect(uploadMediaFile<{ public_url: string }>(file, { name: 'Logo', folderId: 'f1', category: 'campaign-banner' }))
+      .resolves.toEqual({ id: 'a1', public_url: 'https://example.test/a/tok/logo.png' });
     const form = calls[0].body as FormData;
-    expect([form.get('name'), form.get('folderId'), form.get('category'), (form.get('file') as File).name])
+    expect([form.get('name'), form.get('folder_id'), form.get('category'), (form.get('file') as File).name])
       .toEqual(['Logo', 'f1', 'campaign-banner', 'logo.png']);
   });
 
@@ -73,7 +73,7 @@ describe('media library', () => {
   });
 
   it('deletes a file from storage as well', async () => {
-    const calls = stub({ [`DELETE ${M}/a%201?deleteFile=true`]: { body: { data: { deleted: true, id: 'a 1' } } } });
+    const calls = stub({ [`DELETE ${M}/a%201?delete_file=true`]: { body: { data: { deleted: true, id: 'a 1' } } } });
     await expect(deleteMediaFile('a 1')).resolves.toEqual({ deleted: true, id: 'a 1' });
     expect(calls).toHaveLength(1);
   });
@@ -89,15 +89,15 @@ describe('media library', () => {
     expect(mediaFolderPathOf(tree, null)).toBeUndefined();
     expect(mediaFolderPathOf(tree, 'gone')).toBeUndefined();
     await createMediaFolder('Icons', '/logos/small');
-    expect(calls[1].body).toEqual({ name: 'Icons', parentPath: '/logos/small' });
+    expect(calls[1].body).toEqual({ name: 'Icons', parent_path: '/logos/small' });
   });
 
   it('status and setup read `{ data }`; a failed setup throws its message', async () => {
     stub({
-      [`GET ${M}/status`]: { body: { data: { isConfigured: false, folderCount: 0 } } },
+      [`GET ${M}/status`]: { body: { data: { is_configured: false, folder_count: 0 } } },
       [`POST ${M}/setup`]: { status: 500, body: { error: { code: 'internal_error', message: 'Storage was not set up.' } } },
     });
-    await expect(mediaStorageStatus()).resolves.toEqual({ isConfigured: false, folderCount: 0 });
+    await expect(mediaStorageStatus()).resolves.toEqual({ is_configured: false, folder_count: 0 });
     await expect(setupMediaStorage()).rejects.toThrow('Storage was not set up.');
   });
 });
@@ -131,7 +131,7 @@ describe('open tracking', () => {
 });
 
 describe('Media Files page load', () => {
-  const STATUS = { isConfigured: true, folderCount: 1, assetCount: 3 };
+  const STATUS = { is_configured: true, folder_count: 1, asset_count: 3 };
   const REFUSED = { status: 403, body: { error: { code: 'forbidden', message: "The 'settings:read' permission is required.", details: { permission: 'settings:read' } } } };
 
   it('a refused settings read leaves the settings empty and keeps the status (the page still lists files)', async () => {

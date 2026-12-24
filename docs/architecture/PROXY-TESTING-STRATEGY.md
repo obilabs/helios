@@ -393,12 +393,12 @@ test('Service API key requests show service name as actor', async () => {
   // Create service API key
   const serviceKey = await createServiceApiKey({
     name: 'Terraform Automation',
-    type: 'service',
-    serviceConfig: {
-      appName: 'Terraform',
-      owner: 'devops@company.com'
+    key_type: 'service',
+    service_config: {
+      service_name: 'Terraform',
+      service_owner: 'devops@company.com'
     },
-    permissions: ['people:write', 'groups:write']
+    scopes: ['people:write', 'groups:write']
   });
 
   await fetch('http://localhost:3001/api/google/admin/directory/v1/users', {
@@ -433,12 +433,12 @@ test('Vendor API key requests require X-Actor-Name and X-Actor-Email', async () 
   // Create vendor API key
   const vendorKey = await createVendorApiKey({
     name: 'Acme IT Services',
-    type: 'vendor',
-    vendorConfig: {
-      companyName: 'Acme IT',
-      requireActorAttribution: true
+    key_type: 'vendor',
+    vendor_config: {
+      vendor_name: 'Acme IT',
+      requires_actor: true
     },
-    permissions: ['people:write']
+    scopes: ['people:write']
   });
 
   // Request WITHOUT actor headers - should fail

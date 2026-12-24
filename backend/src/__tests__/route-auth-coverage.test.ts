@@ -97,6 +97,12 @@ const PUBLIC_ROUTERS: Record<string, { reason: string; publicPaths: string[] }> 
     reason: 'Serves public assets by opaque slug; includes a health check.',
     publicPaths: ['/_health', '/'],
   },
+  'health.routes.ts': {
+    reason:
+      'GET /health for probes and monitors, open before it moved here from index.ts. ' +
+      'It says whether the process and its database are up; no tenant data.',
+    publicPaths: ['/'],
+  },
   'help.routes.ts': {
     reason:
       'Static knowledge-base help content for the pre-login help widget. ' +

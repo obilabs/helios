@@ -20,7 +20,7 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 import { logger } from './utils/logger.js';
-import { getAuditWriteFailures } from './lib/audit-write-failures.js';
+import healthRoutes from './routes/health.routes.js';
 import { setupTokenStore } from './services/setup-token.service.js';
 import { db } from './database/connection.js';
 import { dbInitializer, prepareSchema } from './database/init.js';
@@ -192,32 +192,8 @@ app.use((req, res, next) => {
 });
 
 // Health check endpoint
-app.get('/health', async (req, res) => {
-  try {
-    const dbHealth = await db.healthCheck();
-    const platformSetupComplete = await dbInitializer.isPlatformSetupComplete();
+app.use('/health', healthRoutes);
 
-    res.json({
-      status: 'healthy',
-      database: dbHealth ? 'connected' : 'disconnected',
-      platformSetup: platformSetupComplete ? 'complete' : 'pending',
-      // Audit writes that failed since this process started. Anything above
-      // zero means the audit log is missing entries; the error log names them.
-      auditWriteFailures: getAuditWriteFailures().sinceStart,
-      timestamp: new Date().toISOString(),
-      version: process.env['npm_package_version'] || '1.0.0',
-      requestId: req.requestId,
-    });
-  } catch (error) {
-    logger.error('Health check failed', { error, requestId: req.requestId });
-    res.status(503).json({
-      status: 'unhealthy',
-      error: 'Health check failed',
-      timestamp: new Date().toISOString(),
-      requestId: req.requestId,
-    });
-  }
-});
 // API Documentation - Swagger UI with custom styling
 const swaggerCustomCss = `
   /* Helios Custom Swagger UI Styling */

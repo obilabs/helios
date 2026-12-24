@@ -81,7 +81,7 @@ export interface UpdateContentDTO {
 export interface UserProgress {
   id: string;
   organization_id: string;
-  user_id: string;
+  person_id: string;
   content_id: string;
   status: ProgressStatus;
   progress_percent: number;
@@ -106,7 +106,7 @@ export interface QuizQuestion {
   content_id: string;
   question_text: string;
   question_type: 'single_choice' | 'multiple_choice' | 'true_false' | 'text';
-  options?: Array<{ id: string; text: string; isCorrect: boolean }>;
+  options?: Array<{ id: string; text: string; is_correct: boolean }>;
   correct_answer?: string;
   points: number;
   explanation?: string;
@@ -121,6 +121,11 @@ export interface ListContentOptions {
   search?: string;
   limit?: number;
   offset?: number;
+}
+
+/** A stored progress row as the API answers it: the table's `user_id` is the person. */
+function progressOf({ user_id: personId, ...row }: Record<string, any>): UserProgress {
+  return { person_id: personId, ...row } as UserProgress;
 }
 
 class TrainingService {
@@ -474,7 +479,7 @@ class TrainingService {
         options.requestId || null,
       ]
     );
-    return result.rows[0];
+    return progressOf(result.rows[0]);
   }
 
   /**
@@ -488,7 +493,7 @@ class TrainingService {
        WHERE p.user_id = $1 AND p.content_id = $2`,
       [userId, contentId]
     );
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -530,7 +535,7 @@ class TrainingService {
        LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
       values
     );
-    return result.rows;
+    return result.rows.map(progressOf);
   }
 
   /**
@@ -546,7 +551,7 @@ class TrainingService {
        RETURNING *`,
       [userId, contentId]
     );
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -567,7 +572,7 @@ class TrainingService {
        RETURNING *`,
       [userId, contentId, progressPercent, timeSpentSeconds || 0]
     );
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -589,7 +594,7 @@ class TrainingService {
       logger.info('User completed training', { userId, contentId });
     }
 
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -621,7 +626,7 @@ class TrainingService {
       logger.info('User acknowledged training content', { userId, contentId });
     }
 
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -652,10 +657,10 @@ class TrainingService {
 
       let isCorrect = false;
       if (question.question_type === 'single_choice' || question.question_type === 'true_false') {
-        const correctOption = question.options?.find((o: { isCorrect: boolean }) => o.isCorrect);
+        const correctOption = question.options?.find((o: { is_correct: boolean }) => o.is_correct);
         isCorrect = correctOption?.id === userAnswer;
       } else if (question.question_type === 'multiple_choice') {
-        const correctIds = question.options?.filter((o: { isCorrect: boolean }) => o.isCorrect).map((o: { id: string }) => o.id) || [];
+        const correctIds = question.options?.filter((o: { is_correct: boolean }) => o.is_correct).map((o: { id: string }) => o.id) || [];
         const userIds = Array.isArray(userAnswer) ? userAnswer : [];
         isCorrect = correctIds.length === userIds.length && correctIds.every((id: string) => userIds.includes(id));
       } else if (question.question_type === 'text') {
@@ -687,7 +692,7 @@ class TrainingService {
 
     logger.info('Quiz submitted', { userId, contentId, score, passed });
 
-    return { passed, score, progress: result.rows[0] || null };
+    return { passed, score, progress: result.rows[0] ? progressOf(result.rows[0]) : null };
   }
 
   // ===== Reporting =====
@@ -696,13 +701,13 @@ class TrainingService {
    * Get content completion stats
    */
   async getContentStats(contentId: string, organizationId: string): Promise<{
-    totalAssigned: number;
-    notStarted: number;
-    inProgress: number;
+    total_assigned: number;
+    not_started: number;
+    in_progress: number;
     completed: number;
     failed: number;
-    avgScore?: number;
-    avgTimeSeconds?: number;
+    avg_score?: number;
+    avg_time_seconds?: number;
   }> {
     const result = await db.query(
       `SELECT
@@ -720,13 +725,13 @@ class TrainingService {
 
     const row = result.rows[0];
     return {
-      totalAssigned: parseInt(row.total_assigned, 10),
-      notStarted: parseInt(row.not_started, 10),
-      inProgress: parseInt(row.in_progress, 10),
+      total_assigned: parseInt(row.total_assigned, 10),
+      not_started: parseInt(row.not_started, 10),
+      in_progress: parseInt(row.in_progress, 10),
       completed: parseInt(row.completed, 10),
       failed: parseInt(row.failed, 10),
-      avgScore: row.avg_score ? parseFloat(row.avg_score) : undefined,
-      avgTimeSeconds: row.avg_time ? parseFloat(row.avg_time) : undefined,
+      avg_score: row.avg_score ? parseFloat(row.avg_score) : undefined,
+      avg_time_seconds: row.avg_time ? parseFloat(row.avg_time) : undefined,
     };
   }
 
@@ -736,7 +741,7 @@ class TrainingService {
   async getUserSummary(organizationId: string, userId: string): Promise<{
     total: number;
     completed: number;
-    inProgress: number;
+    in_progress: number;
     overdue: number;
   }> {
     const result = await db.query(
@@ -754,7 +759,7 @@ class TrainingService {
     return {
       total: parseInt(row.total, 10),
       completed: parseInt(row.completed, 10),
-      inProgress: parseInt(row.in_progress, 10),
+      in_progress: parseInt(row.in_progress, 10),
       overdue: parseInt(row.overdue, 10),
     };
   }

@@ -154,10 +154,10 @@ describe('key storage', () => {
       .post('/keys')
       .send({
         name: 'svc',
-        type: 'service',
-        permissions: ['people:read', 'admin.directory.users:GET'],
-        ipWhitelist: ['10.0.0.0/8'],
-        serviceConfig: { serviceName: 'sync' },
+        key_type: 'service',
+        scopes: ['people:read', 'admin.directory.users:GET'],
+        allowed_ips: ['10.0.0.0/8'],
+        service_config: { service_name: 'sync' },
       });
     expect(res.status).toBe(201);
     // Core's created key: the item with the full key, shown once.
@@ -175,13 +175,13 @@ describe('key storage', () => {
 
     const details = query.mock.calls.find(([sql]) => /INSERT INTO helios_api_key_details/.test(sql))!;
     expect(details[1]).toContainEqual(['admin.directory.users:GET']);
-    expect(details[1]).toContain(JSON.stringify({ serviceName: 'sync' }));
+    expect(details[1]).toContain(JSON.stringify({ service_name: 'sync' }));
   });
 
   it('refuses a relay pattern on an MTP pairing', async () => {
     const res = await request(adminApp())
       .post('/keys')
-      .send({ name: 'msp', type: 'helios-mtp-pairing', permissions: ['admin.directory.users:GET'] });
+      .send({ name: 'msp', key_type: 'helios-mtp-pairing', scopes: ['admin.directory.users:GET'] });
     expect(res.status).toBe(400);
     expect(query.mock.calls.some(([sql]) => /INSERT INTO api_keys/.test(sql))).toBe(false);
   });

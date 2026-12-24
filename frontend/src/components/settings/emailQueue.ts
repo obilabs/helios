@@ -10,20 +10,20 @@ export type QueueStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled
 export interface QueueItemView {
   id: string;
   purpose: string;
-  toEmail: string;
+  to_email: string;
   status: QueueStatus;
   attempts: number;
-  maxAttempts: number;
-  nextAttemptAt: string | null;
-  lastErrorCode: string | null;
-  lastError: string | null;
-  createdAt: string;
+  max_attempts: number;
+  next_attempt_at: string | null;
+  last_error_code: string | null;
+  last_error: string | null;
+  created_at: string;
 }
 
 export interface QueueOverview {
   paused: boolean;
-  pausedAt: string | null;
-  ratePerMinute: number;
+  paused_at: string | null;
+  rate_per_minute: number;
   counts: Record<QueueStatus, number>;
   items: QueueItemView[];
 }
@@ -36,7 +36,7 @@ export const EMAIL_PURPOSE_LABELS: Record<string, string> = {
 };
 
 /** The status column: what happened, in plain words. */
-export function queueStatusLabel(item: Pick<QueueItemView, 'status' | 'attempts' | 'lastErrorCode'>): string {
+export function queueStatusLabel(item: Pick<QueueItemView, 'status' | 'attempts' | 'last_error_code'>): string {
   switch (item.status) {
     case 'pending':
       return item.attempts > 0 ? 'Waiting to retry' : 'Waiting';
@@ -47,8 +47,8 @@ export function queueStatusLabel(item: Pick<QueueItemView, 'status' | 'attempts'
     case 'failed':
       return 'Not sent: gave up';
     case 'cancelled':
-      if (item.lastErrorCode === 'email-not-configured') return 'Not sent: email not set up';
-      if (item.lastErrorCode === 'no-longer-applies') return 'Not sent: no longer applies';
+      if (item.last_error_code === 'email-not-configured') return 'Not sent: email not set up';
+      if (item.last_error_code === 'no-longer-applies') return 'Not sent: no longer applies';
       return 'Cancelled';
   }
 }
@@ -62,12 +62,12 @@ export function queueActions(item: Pick<QueueItemView, 'status'>): { retry: bool
 }
 
 /** The line under the heading: how many are waiting, and whether sending is held. */
-export function queueSummary(o: Pick<QueueOverview, 'paused' | 'counts' | 'ratePerMinute'>): string {
+export function queueSummary(o: Pick<QueueOverview, 'paused' | 'counts' | 'rate_per_minute'>): string {
   const waiting = o.counts.pending + o.counts.sending;
   const parts = [
     waiting === 0 ? 'Nothing is waiting.' : `${waiting} waiting.`,
     o.counts.failed > 0 ? `${o.counts.failed} not sent after every retry.` : '',
-    o.paused ? 'Sending is paused: nothing goes out until you resume.' : `At most ${o.ratePerMinute} a minute.`,
+    o.paused ? 'Sending is paused: nothing goes out until you resume.' : `At most ${o.rate_per_minute} a minute.`,
   ];
   return parts.filter(Boolean).join(' ');
 }

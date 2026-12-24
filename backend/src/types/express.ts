@@ -36,10 +36,6 @@ declare global {
         keyType?: 'service' | 'vendor' | 'helios-mtp-pairing';
         apiKeyId?: string;
         apiKeyName?: string;
-        serviceName?: string;
-        serviceEmail?: string;
-        serviceOwner?: string;
-        vendorName?: string;
       };
     }
   }

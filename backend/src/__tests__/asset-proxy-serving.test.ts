@@ -75,8 +75,8 @@ function app(): Express {
 /** A media_assets row reachable at /a/<token>. */
 function asset(token: string, storageType: string, storagePath: string, mimeType = 'image/png', org = ORG) {
   rows[token] = {
-    id: `id-${token}`, organizationId: org, storageType, storagePath, name: token, filename: 'logo.png',
-    mimeType, isPublic: true, accessToken: token,
+    id: `id-${token}`, organization_id: org, storage_type: storageType, storage_path: storagePath, name: token, filename: 'logo.png',
+    mime_type: mimeType, is_public: true, access_token: token,
   };
 }
 

@@ -51,14 +51,14 @@ export type AuditLogsResponse = {
 
 export type AuditLogFilters = {
   action?: string;
-  actorId?: string;
-  startDate?: string;
-  endDate?: string;
+  actor_id?: string;
+  start_date?: string;
+  end_date?: string;
   search?: string;
-  actorType?: ActorType;
-  providerName?: string;
+  actor_type?: ActorType;
+  provider_name?: string;
   technician?: string;
-  ticketReference?: string;
+  ticket_reference?: string;
   outcome?: ActionResult;
   /** 'open': flagged and not reviewed; 'reviewed': marked reviewed. */
   review?: 'open' | 'reviewed';
@@ -69,8 +69,8 @@ export type AuditLogFilters = {
 }
 
 const FILTER_KEYS: Array<keyof AuditLogFilters> = [
-  'action', 'actorId', 'startDate', 'endDate', 'search', 'actorType', 'providerName',
-  'technician', 'ticketReference', 'outcome', 'review', 'limit', 'cursor',
+  'action', 'actor_id', 'start_date', 'end_date', 'search', 'actor_type', 'provider_name',
+  'technician', 'ticket_reference', 'outcome', 'review', 'limit', 'cursor',
 ];
 
 function filterQuery(params?: AuditLogFilters): string {
