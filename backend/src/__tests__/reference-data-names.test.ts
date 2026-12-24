@@ -134,11 +134,11 @@ describe('the Master Data forms are accepted as the screen sends them', () => {
     city: 'Ottawa', stateProvince: 'ON', postal_code: 'K1A 0A1', country: null as null, timezone: null as null,
   };
   const topLocation = { ...location, parent_id: null as null };
-  const costCenter = { code: 'CC-1', name: 'Operations', description: null as null, department_id: null as null, is_active: true };
-  const jobTitle = { name: 'Lead', department_id: null as null };
+  const centre = { code: 'CC-1', name: 'Operations', description: null as null, department_id: null as null, is_active: true };
+  const title = { name: 'Lead', department_id: null as null };
 
   it.each<[string, object]>([
-    ['departments', department], ['locations', location], ['locations', topLocation], ['cost-centers', costCenter], ['job-titles', jobTitle],
+    ['departments', department], ['locations', location], ['locations', topLocation], ['cost-centers', centre], ['job-titles', title],
   ])('%s: create and update', async (area, body) => {
     const made = await send('post', `/${area}`, body);
     expect([made.status, made.body.error]).toEqual([201, undefined]);
