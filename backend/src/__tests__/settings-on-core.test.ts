@@ -334,7 +334,7 @@ const OUTCOMES: Case[] = [
   withCase('delete question: not found', 404, 'not_found', resolves(training.deleteQuizQuestion, false), 'delete', `${T}/questions/${ID}`),
   withCase('delete question: throws', 500, 'internal_error', throws(training.deleteQuizQuestion), 'delete', `${T}/questions/${ID}`),
   withCase('my progress: throws', 500, 'internal_error', throws(training.getUserAllProgress), 'get', `${T}/my-progress`),
-  withCase('assign: throws', 500, 'internal_error', throws(training.assignToUser), 'post', `${T}/assign`, {}),
+  withCase('assign: throws', 500, 'internal_error', throws(training.assignToUser), 'post', `${T}/assign`, { person_id: ID, content_id: ID }),
   withCase('start: no assignment', 404, 'not_found', resolves(training.startProgress, null), 'post', `${T}/progress/${ID}/start`),
   withCase('start: throws', 500, 'internal_error', throws(training.startProgress), 'post', `${T}/progress/${ID}/start`),
   withCase('update progress: no assignment', 404, 'not_found', resolves(training.updateProgress, null), 'post', `${T}/progress/${ID}/update`, {}),

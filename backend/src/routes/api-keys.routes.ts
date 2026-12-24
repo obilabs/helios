@@ -468,17 +468,17 @@ router.get('/', requirePermission('api_keys:read'), refuseOldNames, async (req: 
  *   get:
  *     summary: Helios's own fields of each API key
  *     description: |
- *       Beside the core list: the Helios type name, status (active,
- *       expiring_soon, expired, revoked), stored names that are not Helios
- *       permissions and stored configuration fields Helios does not read (the
- *       key is refused until re-created), relay patterns and service / vendor /
- *       rate-limit configuration.
+ *       Beside the core list: status (active, expiring_soon, expired,
+ *       revoked), stored names that are not Helios permissions and stored
+ *       configuration fields Helios does not read (the key is refused until
+ *       re-created), relay patterns and service / vendor / rate-limit
+ *       configuration.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: "{ data: [{ id, key_type, status, outdated_permissions, outdated_configuration, relay_patterns, ... }] }"
+ *         description: "{ data: [{ id, status, outdated_permissions, outdated_configuration, relay_patterns, ... }] }"
  */
 router.get('/details', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -492,7 +492,6 @@ router.get('/details', requirePermission('api_keys:read'), async (req: Request, 
     );
     ok(res, result.rows.map((key: any) => ({
       id: key.id,
-      key_type: key.type,
       status: keyStatus(key),
       outdated_permissions: outdatedNames(key),
       outdated_configuration: keyConfigProblems(key).map((problem) => problem.field),

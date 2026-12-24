@@ -6,6 +6,11 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './ApiKeyList.css';
 import { useToast } from '../../contexts/ToastContext';
 
+/** A key in use that the server refuses for what is stored with it, until it is created again. */
+const mustBeCreatedAgain = (key: ApiKey) =>
+  (key.status === 'active' || key.status === 'expiring_soon')
+  && (key.outdatedConfiguration.length > 0 || key.outdatedPermissions.length > 0);
+
 interface ApiKeyListProps {
   organizationId: string;
   onCreateKey: () => void;
@@ -68,6 +73,7 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
       expired: { label: 'Expired', color: '#ef4444', icon: AlertCircle },
       revoked: { label: 'Revoked', color: '#6b7280', icon: AlertCircle },
       expiring_soon: { label: 'Expiring Soon', color: '#f59e0b', icon: Clock },
+      create_again: { label: 'Create Again', color: '#ef4444', icon: AlertCircle },
     };
 
     const badge = badges[status as keyof typeof badges] || badges.active;
@@ -198,7 +204,7 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
                   <h4>{key.name}</h4>
                   <div className="key-badges">
                     {getTypeBadge(key.type)}
-                    {getStatusBadge(key.status)}
+                    {getStatusBadge(mustBeCreatedAgain(key) ? 'create_again' : key.status)}
                   </div>
                 </div>
                 <div className="key-actions">
@@ -226,6 +232,12 @@ export function ApiKeyList({ organizationId, onCreateKey, refreshKey = 0 }: ApiK
 
               {key.description && (
                 <p className="key-description">{key.description}</p>
+              )}
+
+              {mustBeCreatedAgain(key) && (
+                <p className="key-description">
+                  Helios refuses this key: it was made with settings that are no longer read. Revoke it and create it again.
+                </p>
               )}
 
               <div className="key-details">

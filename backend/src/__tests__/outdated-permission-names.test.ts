@@ -164,8 +164,8 @@ describe('managing keys that hold old names', () => {
       { ...vendor({ allowed_actors: ['a@example.test'] }), id: 'key-2' },
     ] });
     const details = (await request(adminApp()).get('/keys/details')).body.data;
-    expect(details.map((k: any) => [k.id, k.key_type, k.outdated_configuration])).toEqual([
-      ['key-1', 'vendor', ['vendor_config.allowedActors']], ['key-2', 'vendor', []],
+    expect(details.map((k: any) => [k.id, k.outdated_configuration])).toEqual([
+      ['key-1', ['vendor_config.allowedActors']], ['key-2', []],
     ]);
 
     const res = await request(adminApp()).post('/keys/key-1/renew').send({});

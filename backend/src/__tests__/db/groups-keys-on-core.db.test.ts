@@ -240,7 +240,7 @@ run('Groups and API keys on core reply shapes (real database)', () => {
 
       const details = await request(app).get(`${KEYS}/details`).set(as(ids.owner));
       expect((details.body.data as Row[]).find((d) => d.id === made[0])).toMatchObject({
-        key_type: 'service', status: 'active', outdated_permissions: [], outdated_configuration: [], relay_patterns: ['admin.directory.users:GET'],
+        status: 'active', outdated_permissions: [], outdated_configuration: [], relay_patterns: ['admin.directory.users:GET'],
       });
 
       const changed = await request(app).patch(`${KEYS}/${made[0]}`).set(as(ids.owner)).send({ scopes: ['people:read', 'groups:read'] });

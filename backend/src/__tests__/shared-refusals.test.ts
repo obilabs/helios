@@ -91,13 +91,14 @@ const KEY = {
   vendorUnknownName: keyOf('K'),
   vendorNotAList: keyOf('J'),
   serviceOldNames: keyOf('S'),
+  rateNotUsable: keyOf('T'),
   pairing: keyOf('P'),
   unknown: keyOf('U'),
 };
 const keyRow = (over: Record<string, unknown>): Record<string, unknown> => ({
   id: id(900), organization_id: ORG, name: 'test key', type: 'service',
   permissions: ['people:read'], scopes: ['people:read'], relay_patterns: [] as string[],
-  expires_at: null as string | null, is_active: true, vendor_config: null as unknown, service_config: null as unknown, ip_whitelist: null as string[] | null,
+  expires_at: null as string | null, is_active: true, vendor_config: null as unknown, service_config: null as unknown, rate_limit_config: null as unknown, ip_whitelist: null as string[] | null,
   ...over,
 });
 const KEY_ROWS: Record<string, Record<string, unknown>> = {
@@ -112,6 +113,7 @@ const KEY_ROWS: Record<string, Record<string, unknown>> = {
   [hash(KEY.vendorUnknownName)]: keyRow({ type: 'vendor', vendor_config: { Allowed_Actors: ['listed@vendor.test'] } }),
   [hash(KEY.vendorNotAList)]: keyRow({ type: 'vendor', vendor_config: { allowed_actors: 'listed@vendor.test' } }),
   [hash(KEY.serviceOldNames)]: keyRow({ service_config: { systemName: 'HR' } }),
+  [hash(KEY.rateNotUsable)]: keyRow({ rate_limit_config: { requests_per_minute: 0 } }),
   [hash(KEY.vendorNoActor)]: keyRow({ type: 'vendor', vendor_config: { requires_actor: false } }),
   [hash(KEY.pairing)]: keyRow({ type: 'helios-mtp-pairing' }),
 };
@@ -140,8 +142,10 @@ const mockQuery = jest.fn(async (text: string, params: unknown[] = []): Promise<
     return rows([{ person_id: target, no_other_owner: false, no_other_admin: false, ...facts }]);
   }
   if (sql.includes('key_hash = $1')) {
+    // Only the columns the statement asks for, as the database answers.
     const row = KEY_ROWS[String(params[0])];
-    return rows(row ? [row] : []);
+    const asked = new Set(sql.slice(0, sql.indexOf('FROM')).match(/\w+/g));
+    return rows(row ? [Object.fromEntries(Object.entries(row).filter(([column]) => asked.has(column)))] : []);
   }
   return rows([]);
 });
@@ -271,7 +275,7 @@ const CASES: Case[] = [
   { name: 'key: outdated permission names', status: 403, code: 'outdated_permissions', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.outdated) },
   { name: 'key: address not allowed', status: 403, code: 'address_not_allowed', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.addressBound) },
   { name: 'key: vendor without actor headers', status: 400, code: 'actor_required', call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY.vendor) },
-  ...(['vendorOldNames', 'vendorUnknownName', 'vendorNotAList', 'serviceOldNames'] as const).map((name): Case => ({
+  ...(['vendorOldNames', 'vendorUnknownName', 'vendorNotAList', 'serviceOldNames', 'rateNotUsable'] as const).map((name): Case => ({
     name: `key: stored configuration not read (${name})`, status: 403, code: 'outdated_configuration',
     call: () => http().get('/api/v1/t/key').set('X-API-Key', KEY[name]).set('X-Actor-Name', 'Ann').set('X-Actor-Email', 'listed@vendor.test'),
   })),
@@ -329,6 +333,14 @@ describe('shared refusals: core error shape', () => {
     expect((observed['key: expired']?.body as any).error.details).toEqual({ expires_at: '2020-01-01T00:00:00.000Z' });
   });
 
+  it('a stored configuration that is not read: the code and the message only', () => {
+    for (const name of ['vendorOldNames', 'vendorUnknownName', 'vendorNotAList', 'serviceOldNames', 'rateNotUsable']) {
+      expect(observed[`key: stored configuration not read (${name})`]?.body).toEqual({
+        error: { code: 'outdated_configuration', message: 'This API key holds configuration fields Helios does not read. Revoke it and issue a new key.' },
+      });
+    }
+  });
+
   it('no refusal carries the caught error text', () => {
     expect(JSON.stringify(observed['target: rule could not be checked']?.body)).not.toContain('database unavailable');
   });
@@ -346,6 +358,14 @@ describe('the MTP surface keeps its frozen bodies', () => {
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ success: false, error: 'Invalid API key', message: 'The provided API key is invalid' });
   });
+  it('a key whose stored configuration is not read, on /mtp', async () => {
+    const res = await http().get('/api/v1/mtp/poll').set('X-API-Key', KEY.vendorOldNames);
+    expect([res.status, res.body]).toEqual([403, {
+      success: false, error: 'API key must be re-issued', kind: 'outdated_configuration',
+      message: 'This API key holds configuration fields Helios does not read. Revoke it and issue a new key.',
+    }]);
+  });
+
   it('an unknown key on an upper-case /MTP path is refused with the old body (Express routes it to the MTP router)', async () => {
     const res = await http().get('/api/v1/MTP/poll').set('X-API-Key', KEY.unknown);
     expect(res.status).toBe(401);

@@ -352,6 +352,13 @@ router.get('/:id', requirePermission('groups:read'), async (req: Request, res: R
  *     tags: [Groups]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
  *     responses:
  *       200:
  *         description: "{ data: [member], next_cursor }"
@@ -395,6 +402,13 @@ router.get('/:id/members', requirePermission('groups:read'), async (req: Request
  *     tags: [Groups]
  *     security:
  *       - SessionCookie: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
  *     responses:
  *       200:
  *         description: One entry per member

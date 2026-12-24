@@ -403,6 +403,13 @@ router.put('/queue', requirePermission('settings:write'), refuseOldNames, async 
  *     description: The email is built again from the current data and tried now, unless sending is paused or at its limit. Admin only.
  *     tags: [Settings]
  *     security: [{ SessionCookie: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
  *     responses:
  *       200: { description: Where the email stands now (sent, queued or failed) }
  *       404: { description: No failed or cancelled email with this id }
@@ -438,6 +445,13 @@ router.post('/queue/:id/retry', requirePermission('settings:write'), async (req:
  *     summary: Do not send a waiting email
  *     tags: [Settings]
  *     security: [{ SessionCookie: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
  *     responses:
  *       200: { description: Cancelled }
  *       404: { description: No waiting email with this id }
