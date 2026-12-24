@@ -57,9 +57,9 @@ export function toGraphUserChanges(
   return Object.fromEntries(Object.entries(body).filter((e): e is [string, string] => !!e[1]));
 }
 
-/** The seat counts of a Graph subscribedSku. */
+/** The seat counts of a Graph subscribedSku; none left (never negative) when more are assigned than there are, as the backend stores it. */
 export function fromGraphLicense(sku: any): { seat_count: number; seats_assigned: number; seats_available: number } {
   const seat_count = sku?.prepaidUnits?.enabled || 0;
   const seats_assigned = sku?.consumedUnits || 0; // vocabulary-allow: Microsoft Graph subscribedSku field
-  return { seat_count, seats_assigned, seats_available: seat_count - seats_assigned };
+  return { seat_count, seats_assigned, seats_available: Math.max(0, seat_count - seats_assigned) };
 }

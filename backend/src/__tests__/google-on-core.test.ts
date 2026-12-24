@@ -57,7 +57,7 @@ const authenticate = (req: any, res: any, next: any) => {
 class GoogleSignInSettingsError extends Error {}
 
 jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
-jest.unstable_mockModule('../database/connection.js', () => ({ db: { query } }));
+jest.unstable_mockModule('../database/connection.js', () => ({ db: { query, inTransaction: (work: () => Promise<unknown>) => work() } }));
 jest.unstable_mockModule('../middleware/auth.js', () => ({ authenticateToken: authenticate, requireAuth: authenticate }));
 jest.unstable_mockModule('../lib/account-guard.js', () => targetRuleAllowsAll);
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: gws }));

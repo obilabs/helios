@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, AlertOctagon, X } from 'lucide-react';
+import { asOf, type GoogleLicenseCard } from '../lib/licenseText';
 import './LicenseBanner.css';
 
 /**
@@ -10,17 +11,22 @@ import './LicenseBanner.css';
  *            won't get a license.
  *   - over  (used > available): red, PERMANENT (never dismissible) — some users
  *            have no license and likely have degraded mail/drive access.
- * `available` is stats.<platform>.licenses.total (the admin-configured limit, or
- * the provider-reported total for M365). No total -> no banner. Dismissal is
+ * For Microsoft 365 `available` is stats.microsoft.licenses.total. For Google it
+ * is the limit an administrator entered, when there is one, else the total Google
+ * reported; the message says which. No number -> no banner. Dismissal is
  * remembered per platform+state+total in localStorage, so a dismissed banner
  * reappears when the state escalates or the limit changes.
  */
 interface LicenseInfo { used: number; total: number | null; providerTotal?: number | null; reportDate?: string | null; skuName?: string | null; }
 interface PlatformStats { connected?: boolean; licenses?: LicenseInfo | null; }
-interface Props { google?: PlatformStats | null; microsoft?: PlatformStats | null; }
+interface Props { google?: { licenses?: GoogleLicenseCard | null } | null; microsoft?: PlatformStats | null; }
 
 type BannerState = 'near' | 'at' | 'over';
-interface Banner { platform: string; label: string; state: BannerState; used: number; total: number; }
+interface Banner {
+  platform: string; label: string; state: BannerState; used: number; total: number;
+  /** Google only: whose number `total` is. */
+  totalIs?: string;
+}
 
 const NEAR_THRESHOLD = 0.8;
 
@@ -36,6 +42,16 @@ function computeBanner(platform: string, label: string, lic?: LicenseInfo | null
   return null;
 }
 
+function googleBanner(lic?: GoogleLicenseCard | null): Banner | null {
+  if (!lic) return null;
+  if (lic.admin_limit !== null) {
+    const b = computeBanner('google', 'Google Workspace', { used: lic.seats_assigned ?? 0, total: lic.admin_limit });
+    return b && { ...b, totalIs: 'the limit entered in Settings' };
+  }
+  const b = computeBanner('google', 'Google Workspace', { used: lic.used ?? 0, total: lic.total, skuName: lic.sku_name });
+  return b && { ...b, totalIs: `the seats Google reported${asOf(lic.seat_count_reported_on)}` };
+}
+
 function dismissKey(b: Banner): string {
   return `licenseBannerDismissed:${b.platform}:${b.state}:${b.total}`;
 }
@@ -46,6 +62,10 @@ function isDismissed(b: Banner): boolean {
 }
 
 function message(b: Banner): string {
+  if (b.totalIs) {
+    const than = b.state === 'over' ? 'more than' : b.state === 'at' ? 'which is' : 'close to';
+    return `${b.label}: ${b.used} licenses assigned, ${than} ${b.totalIs} (${b.total}).`;
+  }
   const overBy = b.used - b.total;
   if (b.state === 'over') {
     return `${b.label}: ${b.used} licenses assigned but only ${b.total} available — ${overBy} ${overBy === 1 ? 'user has' : 'users have'} no license and may have degraded mail or drive access. Add licenses or remove users.`;
@@ -60,7 +80,7 @@ export function LicenseBanner({ google, microsoft }: Props) {
   const [, force] = useState(0);
 
   const banners = [
-    computeBanner('google', 'Google Workspace', google?.licenses),
+    googleBanner(google?.licenses),
     computeBanner('microsoft', 'Microsoft 365', microsoft?.licenses),
   ].filter((b): b is Banner => b !== null && !isDismissed(b));
 

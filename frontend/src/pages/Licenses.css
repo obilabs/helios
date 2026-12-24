@@ -165,6 +165,18 @@
 }
 
 /* Error Banner */
+.notice-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-warning);
+  border-radius: 8px;
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+
 .error-banner {
   display: flex;
   align-items: center;

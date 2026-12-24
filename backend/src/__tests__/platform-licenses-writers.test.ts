@@ -49,7 +49,14 @@ describe('platform_licenses is written by sync only', () => {
       .filter((f) => rel(f) !== 'lib/platform-licenses.ts')
       .filter((f) => /\b(replaceReportedLicenses|asLicenseSync)\b/.test(readFileSync(f, 'utf8')))
       .map(rel);
-    expect(callers).toEqual(['services/microsoft-sync.service.ts']);
+    expect(callers).toEqual(['services/google-license-sync.service.ts', 'services/microsoft-sync.service.ts']);
+  });
+
+  it('each sync service writes its own source and no other', () => {
+    const sourcesOf = (file: string) =>
+      [...readFileSync(join(SRC, 'services', file), 'utf8').matchAll(/replaceReportedLicenses\(\w+, '(\w+)'/g)].map((m) => m[1]);
+    expect(new Set(sourcesOf('google-license-sync.service.ts'))).toEqual(new Set(['google_workspace']));
+    expect(new Set(sourcesOf('microsoft-sync.service.ts'))).toEqual(new Set(['microsoft_365']));
   });
 
   it('the writes run as a sync, inside asLicenseSync', () => {

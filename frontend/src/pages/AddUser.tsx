@@ -8,7 +8,8 @@ import './AddUser.css';
 import { loadDepartments, loadJobTitles, loadLocations } from '../lib/directoryLists';
 import { listGroupNames } from '../lib/groupLists';
 import { orgUnitChoices } from '../lib/orgUnitList';
-import { licenseOverview } from '../lib/microsoftApi';
+import { licenseOverview, type LicenseRow } from '../lib/microsoftApi';
+import { licenseOptionText } from '../lib/licenseText';
 
 type ViewMode = 'single' | 'bulk' | 'csv';
 type PasswordMethod = 'email_link' | 'admin_set';
@@ -48,7 +49,7 @@ export function AddUser() {
   // text box and the create route ignored the value.
   const [availableGroups, setAvailableGroups] = useState<Array<{ id: string; name: string; email?: string; source?: string }>>([]);
   const [locations, setLocations] = useState<any[]>([]);
-  const [licenses, setLicenses] = useState<any[]>([]);
+  const [licenses, setLicenses] = useState<LicenseRow[]>([]);
   const [selectedLicenseId, setSelectedLicenseId] = useState('');
 
   // Provider integration status
@@ -737,10 +738,9 @@ export function AddUser() {
               disabled={isSubmitting}
             >
               <option value="">Select license...</option>
-              {licenses.map((lic: any) => (
+              {licenses.map((lic) => (
                 <option key={lic.id} value={lic.id}>
-                  {lic.name} ({lic.source === 'google_workspace' ? 'Google' : 'Microsoft'})
-                  {lic.seats_available != null && lic.seats_available >= 0 && ` - ${lic.seats_available} available`}
+                  {licenseOptionText(lic)}
                 </option>
               ))}
             </select>

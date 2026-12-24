@@ -412,7 +412,7 @@ const OnboardingTemplateEditor: React.FC<OnboardingTemplateEditorProps> = ({
                     onChange={(e) =>
                       setTemplate((prev) => ({ ...prev, googleLicenseSku: e.target.value }))
                     }
-                    placeholder="e.g., Google-Apps-For-Business"
+                    placeholder="Google's SKU ID"
                   />
                 </div>
               </div>

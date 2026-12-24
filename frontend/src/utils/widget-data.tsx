@@ -2,6 +2,7 @@ import { errorText } from '../lib/errorText';
 import React from 'react';
 import { WIDGET_REGISTRY, type WidgetId } from '../config/widgets';
 import type { MetricCardSize, MetricState } from '../components/MetricCard';
+import { asOf, type GoogleLicenseCard } from '../lib/licenseText';
 
 export interface WidgetData {
   id: WidgetId;
@@ -24,13 +25,7 @@ export interface OrganizationStats {
     suspendedUsers: number;
     adminUsers: number;
     lastSync: string | null;
-    licenses?: {
-      used: number;
-      total: number | null;
-      reportDate?: string;
-      skuName?: string | null;
-      skus?: Array<{ name: string; used: number; total: number; available: number }>;
-    } | null;
+    licenses?: GoogleLicenseCard | null;
     /** null when the count could not be read. */
     recentlyDeleted?: number | null;
     inactive30d?: number | null;
@@ -97,6 +92,41 @@ const formatLastSync = (syncTime: string | null): string => {
   return date.toLocaleDateString();
 };
 
+/**
+ * The Google licence card. Google's total and the limit an administrator
+ * entered are two different numbers, and each is named as what it is.
+ */
+function googleLicenseData(licenses: GoogleLicenseCard): Pick<WidgetData, 'value' | 'label' | 'footer' | 'state'> {
+  const { used, total, seats_assigned, admin_limit, sync } = licenses;
+  const limit = admin_limit === null ? null : `Limit entered in Settings: ${admin_limit}`;
+  if (used === null) {
+    return {
+      value: '—',
+      label: sync.status === 'failed' ? 'last license sync failed' : 'licenses not synced yet',
+      footer: [sync.error, limit].filter(Boolean).join(' · ') || undefined,
+      state: sync.status === 'failed' ? 'warning' : 'default',
+    };
+  }
+  const stale = sync.status === 'failed'
+    ? `Last sync failed; figures from ${sync.last_synced_at ? new Date(sync.last_synced_at).toLocaleDateString() : 'an earlier sync'}`
+    : null;
+  // Something was not read. When that was the usage report, a missing total is
+  // Helios's gap, not one of Google's, so the reason replaces the usual sentence.
+  const partial = sync.status === 'partial' ? sync.error : null;
+  const percentUsed = total ? Math.round((used / total) * 100) : null;
+  const overLimit = admin_limit !== null && (seats_assigned ?? 0) > admin_limit;
+  const nearLimit = admin_limit !== null && admin_limit > 0 && (seats_assigned ?? 0) / admin_limit >= 0.9;
+  const sku = licenses.sku_name ? ` · ${licenses.sku_name}` : '';
+  return {
+    value: percentUsed !== null ? `${percentUsed}%` : used,
+    label: total !== null ? `${used} / ${total}${sku}` : `assigned${sku}`,
+    footer: [total !== null ? `Seats${asOf(licenses.seat_count_reported_on)}` : partial ? null : 'Seat total not reported by Google', partial, limit, stale]
+      .filter(Boolean).join(' · '),
+    state: overLimit || (total !== null && used > total) ? 'error'
+      : nearLimit || (percentUsed ?? 0) >= 90 || stale || partial ? 'warning' : 'default',
+  };
+}
+
 /** A card whose count could not be read says so, instead of showing a reassuring zero. */
 const unavailable = <T extends object>(base: T, what: string): T & Pick<WidgetData, 'value' | 'label' | 'footer' | 'state'> => ({
   ...base,
@@ -156,23 +186,7 @@ export const getWidgetData = (
 
   if (widgetId === 'google-licenses') {
     const licenses = stats?.google?.licenses;
-    if (!licenses || !licenses.total) {
-      return {
-        ...baseData,
-        value: 'N/A',
-        label: 'license data unavailable',
-        state: 'default',
-      };
-    }
-
-    const percentUsed = Math.round((licenses.used / licenses.total) * 100);
-    return {
-      ...baseData,
-      value: `${percentUsed}%`,
-      label: licenses.skuName ? `${licenses.used} / ${licenses.total} · ${licenses.skuName}` : `${licenses.used} / ${licenses.total} licenses`,
-      footer: licenses.reportDate ? `As of ${new Date(licenses.reportDate).toLocaleDateString()}` : undefined,
-      state: percentUsed > 100 ? 'error' : percentUsed >= 90 ? 'warning' : 'default',
-    };
+    return { ...baseData, ...(licenses ? googleLicenseData(licenses) : unavailable({}, 'license data')) };
   }
 
   if (widgetId === 'google-last-sync') {

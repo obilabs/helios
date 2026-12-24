@@ -172,7 +172,7 @@ per API, nothing stored) and shows any that are off, with a link to turn them on
      | Connected apps and sign-out | Lists connected third-party apps, removes their access, signs people out, backup codes and app passwords. | No connected apps list; offboarding cannot remove app access or sign the person out. | `admin.directory.user.security` |
      | Activity and audit log | Google's admin and sign-in logs: activity feed, sign-in history, app access requests and decisions. | No activity feed or sign-in history; the app register cannot show requests or decisions. | `admin.reports.audit.readonly` |
      | App access setting | Reads Google's setting for unconfigured third-party apps. | The app register sees only changes to that setting, not the setting itself. | `cloud-identity.policies.readonly` |
-     | Usage reports | Licence totals: how many licences you have and how many are in use. | Licence totals are not shown. | `admin.reports.usage.readonly` |
+     | Usage reports | Licence totals: how many licences you have, for the editions Google reports a total for. | Licence totals are not shown. | `admin.reports.usage.readonly` |
      | Licences | Reads, assigns and removes Google Workspace licences. | No licence view; onboarding and offboarding cannot assign or remove licences. | `apps.licensing` |
      | Mail settings | Signatures, forwarding, out-of-office replies and mailbox delegation. | No signature management; offboarding cannot forward mail or delegate the mailbox. | `gmail.settings.basic`, `gmail.settings.sharing` |
      | Hand over Drive and Calendar | Transfers a departing person's Drive files and calendars. | Offboarding cannot hand over Drive files or calendars. | `admin.datatransfer` |

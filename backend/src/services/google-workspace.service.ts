@@ -1,7 +1,10 @@
 import { google } from 'googleapis';
 import { JWT } from 'google-auth-library';
 import { userClient } from '../lib/google-delegation-subject.js';
-import { skuHasVault, skuName } from '../config/google-license-skus.js';
+import {
+  GOOGLE_LICENSE_PRODUCTS, GOOGLE_VAULT_PRODUCT, GOOGLE_WORKSPACE_PRODUCT, SEAT_TOTAL_SKUS, productOfSku, skuHasVault, skuName,
+} from '../config/google-license-skus.js';
+import { newestReportDates, notYetAvailableAfter, pacificDate, seatTotalsFrom } from '../lib/google-usage-report.js';
 import { logger } from '../utils/logger.js';
 import { db } from '../database/connection.js';
 import { upsertExternalGroup, syncGroupMembers, deleteGroup, peopleByEmail, googleMemberRole } from '../lib/group-members.js';
@@ -17,7 +20,7 @@ import {
 } from '../config/google-scopes.js';
 import { ACCOUNT_PURPOSE_FIELD, HELIOS_SCHEMA_NAME, type AccountPurpose } from '../lib/account-purpose.js';
 import { errorKind } from '../utils/log-safe.js';
-import { googleStatusOf, isAlreadyLicensed } from '../lib/google-licence-errors.js';
+import { googleRefusalOf, googleStatusOf, type GoogleRefusal, isAlreadyLicensed } from '../lib/google-licence-errors.js';
 import { markGoogleAccountCreated } from '../lib/google-setup.js';
 import { answerFromError, type GoogleAccountAnswer } from '../lib/sync-absence.js';
 import { isNoCalendarError } from '../lib/google-calendar-errors.js';
@@ -43,6 +46,14 @@ function optionalScopeError(error: any, feature: string, scopes: string[]): stri
   if (!message.includes('unauthorized_client')) return message;
   return `${feature} needs the ${scopes.join(', ')} scope, which this workspace has not authorised. ` +
     'Add it to the service account in Google Admin Console > Security > API Controls > Domain-wide delegation.';
+}
+
+/** One SKU's assignments, as the Licensing API lists them. */
+export interface GoogleLicenseCount {
+  productId: string;
+  skuId: string;
+  skuName: string;
+  assignedCount: number;
 }
 
 export interface ServiceAccountCredentials {
@@ -400,8 +411,10 @@ export class GoogleWorkspaceService {
       // Tier gate — the org must hold a Vault-eligible license.
       const inv = await this.getLicenseInventory(organizationId);
       if (inv.success && Array.isArray(inv.licenses)) {
-        const vaultCapable = inv.licenses.some((l: any) => skuHasVault(l.skuId));
-        if (!vaultCapable) {
+        const vaultCapable = inv.licenses.some((l) => skuHasVault(l.skuId));
+        // The Vault add-on could not be read: not known, so Google decides below.
+        const vaultUnread = (inv.unreadProducts ?? []).includes(GOOGLE_VAULT_PRODUCT);
+        if (!vaultCapable && !vaultUnread) {
           return {
             success: false,
             skipped: true,
@@ -4353,10 +4366,8 @@ export class GoogleWorkspaceService {
   }
 
   /**
-   * Google licences held by one user, across the base product (Google-Apps)
-   * and the Vault add-on (101031). Until 2026-09-08 Helios could only READ
-   * the inventory; assigning or removing a licence for an existing user had
-   * no path at all.
+   * Google licences held by one user, across the catalogue's products
+   * (config/google-license-skus.ts). Read live from Google.
    */
   async getUserGoogleLicenses(
     organizationId: string,
@@ -4364,15 +4375,15 @@ export class GoogleWorkspaceService {
   ): Promise<{ success: boolean; licenses?: Array<{ productId: string; skuId: string; skuName: string }>; error?: string }> {
     const found: Array<{ productId: string; skuId: string; skuName: string }> = [];
     const wanted = userEmail.toLowerCase();
-    for (const productId of ['Google-Apps', '101031']) {
+    for (const { productId } of GOOGLE_LICENSE_PRODUCTS) {
       const r = await this.listLicenseAssignments(organizationId, productId);
       if (!r.success) {
-        if (productId === 'Google-Apps') return { success: false, error: r.error };
-        continue; // no Vault product on this customer
+        if (productId === GOOGLE_WORKSPACE_PRODUCT) return { success: false, error: r.error };
+        continue; // an add-on product this customer does not have
       }
       for (const a of r.assignments || []) {
         if (String(a.userId || '').toLowerCase() === wanted) {
-          found.push({ productId: a.productId || productId, skuId: a.skuId, skuName: skuName(a.skuId) });
+          found.push({ productId: a.productId || productId, skuId: a.skuId, skuName: skuName(a.skuId, a.skuName) });
         }
       }
     }
@@ -4384,7 +4395,7 @@ export class GoogleWorkspaceService {
     organizationId: string,
     userEmail: string,
     skuId: string,
-    productId = 'Google-Apps'
+    productId = productOfSku(skuId) ?? GOOGLE_WORKSPACE_PRODUCT
   ): Promise<{ success: boolean; error?: string; googleStatus?: number; action?: 'assigned' | 'switched' | 'unchanged' }> {
     try {
       const licensing = await this.createLicensingClient(organizationId);
@@ -4421,7 +4432,7 @@ export class GoogleWorkspaceService {
     organizationId: string,
     userEmail: string,
     skuId: string,
-    productId = 'Google-Apps'
+    productId = productOfSku(skuId) ?? GOOGLE_WORKSPACE_PRODUCT
   ): Promise<{ success: boolean; error?: string; googleStatus?: number }> {
     try {
       const licensing = await this.createLicensingClient(organizationId);
@@ -4448,6 +4459,8 @@ export class GoogleWorkspaceService {
     assignments?: any[];
     totalCount?: number;
     error?: string;
+    /** Why Google refused, when it refused rather than failed. */
+    refusal?: GoogleRefusal | null;
   }> {
     try {
       const licensing = await this.createLicensingClient(organizationId);
@@ -4494,123 +4507,120 @@ export class GoogleWorkspaceService {
         totalCount: allAssignments.length
       };
     } catch (error: any) {
-      // Handle common errors gracefully
-      if (error.code === 403) {
-        return { success: false, error: 'Licensing API access denied. Ensure apps.licensing scope is delegated.' };
-      }
-      if (error.code === 404) {
-        return { success: true, assignments: [], totalCount: 0 };
-      }
-      logger.error('Failed to list license assignments', { organizationId, productId, error: error.message });
-      return { success: false, error: error.message };
+      // Every error is a failed read, a 404 included. A product the workspace
+      // does not have is not an error: Google answers it with an empty list.
+      const refusal = googleRefusalOf(error);
+      logger.error('Failed to list license assignments', { organizationId, productId, refusal, error: error.message });
+      return {
+        success: false,
+        refusal,
+        error: refusal === 'permission' ? 'Licensing API access denied. Ensure apps.licensing scope is delegated.' : error.message,
+      };
     }
   }
 
   /**
-   * Get license inventory with real counts from Google Licensing API
+   * Assignments per SKU from the Licensing API, one read per product in the
+   * catalogue. The Workspace product must be read, or the whole answer is a
+   * failure; an add-on product Google did not answer for is named in
+   * `unreadProducts`, so the caller never takes "not read" for "none".
    */
   async getLicenseInventory(organizationId: string): Promise<{
     success: boolean;
-    licenses?: Array<{
-      productId: string;
-      skuId: string;
-      skuName: string;
-      productName: string;
-      assignedCount: number;
-    }>;
+    licenses?: GoogleLicenseCount[];
+    unreadProducts?: string[];
+    refusal?: GoogleRefusal | null;
     error?: string;
   }> {
+    const licenses: GoogleLicenseCount[] = [];
+    const unreadProducts: string[] = [];
+    for (const { productId } of GOOGLE_LICENSE_PRODUCTS) {
+      const result = await this.listLicenseAssignments(organizationId, productId);
+      if (!result.success) {
+        if (productId === GOOGLE_WORKSPACE_PRODUCT) {
+          return { success: false, refusal: result.refusal, error: result.error };
+        }
+        unreadProducts.push(productId);
+        continue;
+      }
+      const bySku = new Map<string, GoogleLicenseCount>();
+      for (const a of result.assignments ?? []) {
+        if (!a?.skuId) continue;
+        const row = bySku.get(a.skuId)
+          ?? { productId, skuId: a.skuId, skuName: skuName(a.skuId, a.skuName), assignedCount: 0 };
+        row.assignedCount += 1;
+        bySku.set(a.skuId, row);
+      }
+      licenses.push(...bySku.values());
+    }
+    logger.info('Retrieved license inventory', { organizationId, licenseCount: licenses.length, unreadProducts });
+    return { success: true, licenses, unreadProducts };
+  }
+
+  /**
+   * Seat totals per SKU from the customer usage report (Reports API), with the
+   * day the report is for. The report runs days behind and Google refuses a
+   * day it does not have yet, so this asks for the newest day that can exist
+   * and steps back until a report answers. Only totals the report holds are
+   * returned; the optional "Usage reports" permission covers the call.
+   */
+  async getLicenseSeatTotals(organizationId: string, now: Date = new Date()): Promise<{
+    success: boolean;
+    /** YYYY-MM-DD, the report's own date; null when no recent day has a report. */
+    reportedOn: string | null;
+    totals: Array<{ productId: string; skuId: string; seats: number }>;
+    refusal?: GoogleRefusal | null;
+    error?: string;
+  }> {
+    const none = { reportedOn: null as string | null, totals: [] as Array<{ productId: string; skuId: string; seats: number }> };
     try {
-      const licensing = await this.createLicensingClient(organizationId);
-      if (!licensing) {
-        return { success: false, error: 'Failed to create Licensing client - check API delegation' };
-      }
+      const credentials = await this.getCredentials(organizationId);
+      const adminEmail = credentials && await this.getAdminEmail(organizationId);
+      if (!credentials || !adminEmail) return { success: false, ...none, error: 'Google Workspace is not configured' };
 
-      // Google Workspace product IDs and their SKUs
-      const products = [
-        {
-          productId: 'Google-Apps',
-          productName: 'Google Workspace',
-          // Canonical SKU ids/names — see config/google-license-skus.ts.
-          // (The previous list mislabeled 1010020025=Business Plus as "Enterprise
-          // Plus" and 1010020020=Enterprise Plus as "Enterprise Standard".)
-          skus: [
-            { id: '1010020027', name: 'Business Starter' },
-            { id: '1010020028', name: 'Business Standard' },
-            { id: '1010020025', name: 'Business Plus' },
-            { id: '1010020029', name: 'Enterprise Starter' },
-            { id: '1010020026', name: 'Enterprise Standard' },
-            { id: '1010020020', name: 'Enterprise Plus' },
-            { id: '1010060003', name: 'Enterprise Essentials' },
-            { id: '1010060005', name: 'Enterprise Essentials Plus' },
-            { id: '1010020030', name: 'Frontline Starter' },
-            { id: '1010020031', name: 'Frontline Standard' },
-            { id: '1010020034', name: 'Frontline Plus' },
-            { id: 'Google-Apps-For-Business', name: 'G Suite Basic (legacy)' },
-            { id: 'Google-Apps-Unlimited', name: 'G Suite Business (legacy)' },
-          ]
-        },
-        {
-          productId: '101031',
-          productName: 'Google Vault',
-          skus: [
-            { id: 'Google-Vault', name: 'Vault' },
-            { id: 'Google-Vault-Former-Employee', name: 'Vault Former Employee' } // vocabulary-allow: Google's own SKU id and name
-          ]
-        },
-        {
-          productId: '101034',
-          productName: 'Google Meet',
-          skus: [
-            { id: 'Google-Meet-Global-Dialing', name: 'Global Dialing' }
-          ]
-        }
-      ];
+      const today = pacificDate(now);
+      const reports = google.admin({
+        version: 'reports_v1',
+        auth: new JWT({
+          email: credentials.client_email,
+          key: credentials.private_key,
+          scopes: googleScopesForPath('GET', `admin/reports/v1/usage/dates/${today}`).scopes,
+          subject: adminEmail,
+        }),
+      });
 
-      const licenses: Array<{
-        productId: string;
-        skuId: string;
-        skuName: string;
-        productName: string;
-        assignedCount: number;
-      }> = [];
+      // num_users is in every report that has account data: with it present, a
+      // missing total is one Google does not report, not a report still being built.
+      const parameters = ['num_users', ...new Set(SEAT_TOTAL_SKUS.map((s) => s.parameter))]
+        .map((p) => `accounts:${p}`).join(',');
 
-      // Query each product for assignments
-      for (const product of products) {
+      let dates = newestReportDates(today);
+      while (dates.length > 0) {
+        const [date, ...older] = dates;
+        dates = older;
         try {
-          const result = await this.listLicenseAssignments(organizationId, product.productId);
-
-          if (result.success && result.assignments) {
-            // Group by SKU
-            const skuCounts = new Map<string, number>();
-            for (const assignment of result.assignments) {
-              const skuId = assignment.skuId || 'unknown';
-              skuCounts.set(skuId, (skuCounts.get(skuId) || 0) + 1);
-            }
-
-            // Add to licenses array
-            for (const [skuId, count] of skuCounts) {
-              const skuInfo = product.skus.find(s => s.id === skuId);
-              licenses.push({
-                productId: product.productId,
-                skuId,
-                skuName: skuInfo?.name || skuId,
-                productName: product.productName,
-                assignedCount: count
-              });
-            }
-          }
-        } catch (err: any) {
-          // Continue with other products if one fails
-          logger.debug(`Skipping product ${product.productId}: ${err.message}`);
+          const { data } = await reports.customerUsageReports.get({ date, parameters });
+          const report = seatTotalsFrom(data);
+          if (!report) continue; // no account data for that day yet
+          return {
+            success: true,
+            reportedOn: report.date,
+            totals: SEAT_TOTAL_SKUS.flatMap(({ productId, skuId, parameter }) => {
+              const seats = report.values.get(parameter);
+              return seats === undefined ? [] : [{ productId, skuId, seats }];
+            }),
+          };
+        } catch (error: any) {
+          if (googleStatusOf(error) !== 400) throw error;
+          // "Data for dates later than <day> is not yet available": skip to that day.
+          const newest = notYetAvailableAfter(error);
+          if (newest) dates = dates.filter((d) => d <= newest);
         }
       }
-
-      logger.info('Retrieved license inventory', { organizationId, licenseCount: licenses.length });
-      return { success: true, licenses };
+      return { success: true, ...none };
     } catch (error: any) {
-      logger.error('Failed to get license inventory', { organizationId, error: error.message });
-      return { success: false, error: error.message };
+      logger.warn('Google usage report not read', { organizationId, status: googleStatusOf(error), error: errorKind(error) });
+      return { success: false, ...none, refusal: googleRefusalOf(error), error: String(error?.message || error) };
     }
   }
 

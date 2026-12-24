@@ -236,7 +236,8 @@ For MSP/partner access with human attribution:
             seat_count: { type: 'integer', nullable: true, description: 'Null when the vendor does not report it' },
             seats_assigned: { type: 'integer', nullable: true },
             seats_available: { type: 'integer', nullable: true },
-            last_synced_at: { type: 'string', format: 'date-time', nullable: true, description: 'Null for a licence read live from the vendor' },
+            seat_count_reported_on: { type: 'string', format: 'date', nullable: true, description: "The day seat_count is for, when the vendor reports it for a past day (Google's usage report); null for Microsoft 365" },
+            last_synced_at: { type: 'string', format: 'date-time', description: 'When the sync last wrote it' },
             features: { type: 'array', items: { type: 'string' } }
           }
         },

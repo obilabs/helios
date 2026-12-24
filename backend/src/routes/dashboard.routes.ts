@@ -3,6 +3,7 @@ import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { googleLicenseCard, type GoogleLicenseCard } from '../lib/google-license-summary.js';
 import { cacheService } from '../services/cache.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { oauthTokenSyncService } from '../services/oauth-token-sync.service.js';
@@ -194,11 +195,10 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
         lastSync = syncResult.rows[0]?.last_sync || null;
       }
 
-      // License detection + configurable per-platform limits. `licenses.total` is
-      // the admin-configured available-seat limit when set, else the provider-
-      // reported total (real for M365 via Graph subscribedSkus; not reliably
-      // reported for Google, so its limit must be configured). Display-only —
-      // Helios never enforces a hard cap.
+      // The limits an administrator entered (Settings, License limits). For
+      // Microsoft a limit replaces the reported total; for Google it is answered
+      // beside Google's own total as `admin_limit`. Display-only: Helios never
+      // enforces a hard cap.
       let licenseLimits: { google: number | null; microsoft: number | null } = { google: null, microsoft: null };
       try {
         const ll = await db.query(
@@ -210,17 +210,15 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
         logger.debug('Failed to read license_limits for dashboard', { organizationId });
       }
 
-      // Google: assigned seats = users with a Google account (matches the
-      // directory). Provider total is unreliable, so the configured limit is the
-      // denominator when present (null otherwise -> card shows N/A, no banner).
-      let googleLicenses: { used: number; total: number | null; providerTotal: number | null; reportDate: string | null } | null = null;
+      // Google: the stored licences (lib/google-license-summary.ts). A failed read
+      // leaves the card without licences, never with a made-up number.
+      let googleLicenses: GoogleLicenseCard | null = null;
       if (isGoogleConfigured) {
-        googleLicenses = {
-          used: parseInt(googleUsers.rows[0].count) || 0,
-          total: licenseLimits.google ?? null,
-          providerTotal: null,
-          reportDate: lastSync,
-        };
+        try {
+          googleLicenses = await googleLicenseCard(organizationId, licenseLimits.google ?? null);
+        } catch {
+          logger.warn('Failed to read Google licences for dashboard', { organizationId });
+        }
       }
 
       // Microsoft: each SKU is a SEPARATE license pool, so we must NOT sum across

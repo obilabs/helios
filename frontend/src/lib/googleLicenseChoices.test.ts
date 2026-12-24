@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { googleLicenseChoices, type LicenseRow } from './microsoftApi';
 
 const row = (over: Partial<LicenseRow>): LicenseRow => ({
-  id: 'gw-Google-Apps-1010020027',
+  id: 'g1',
   source: 'google_workspace',
   external_id: 'Google-Apps/1010020027',
   name: 'Google Workspace Business Starter',
@@ -13,7 +13,8 @@ const row = (over: Partial<LicenseRow>): LicenseRow => ({
   seat_count: null,
   seats_assigned: 3,
   seats_available: null,
-  last_synced_at: null,
+  seat_count_reported_on: null,
+  last_synced_at: '2026-12-22T09:30:00.000Z',
   features: [],
   ...over,
 });

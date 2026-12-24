@@ -2,7 +2,7 @@ import { logger } from '../utils/logger.js';
 import { cacheService } from './cache.service.js';
 import { db } from '../database/connection.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
-import { decodeServiceAccountKey } from './gw-credentials.js';
+import { googleLicenseSyncService } from './google-license-sync.service.js';
 import { OAuthTokenSyncService } from './oauth-token-sync.service.js';
 import { loadSyncSettings } from '../lib/sync-settings.js';
 import { microsoftSyncService } from './microsoft-sync.service.js';
@@ -419,6 +419,10 @@ export class SyncSchedulerService {
         logger.info('Users missing from the Google list left as they are', { organizationId, people: keptEmails });
       }
 
+      // The licences Google reports. An optional permission: the step stores its
+      // own outcome and never fails the directory sync.
+      await googleLicenseSyncService.syncLicenses(organizationId);
+
       // Update organization_modules table with last sync
       const moduleResult = await db.query(
         `SELECT id FROM modules WHERE slug = 'google_workspace' LIMIT 1`
@@ -499,96 +503,9 @@ export class SyncSchedulerService {
   }
 
   /**
-   * Get organization dashboard stats
+   * People counts per platform. Licences are in `platform_licenses`
+   * (GET /organization/licenses), so nothing here calls Google.
    */
-  /**
-   * Get license data from Google Workspace Reports API
-   * Note: This data is 2+ days behind due to Google's reporting delay
-   */
-  private async getLicenseData(organizationId: string): Promise<any> {
-    try {
-      const { JWT } = await import('google-auth-library');
-      const { google } = await import('googleapis');
-
-      // Get organization credentials
-      const credsResult = await db.query(
-        `SELECT gc.service_account_key, gc.admin_email
-         FROM gw_credentials gc
-         WHERE gc.organization_id = $1`,
-        [organizationId]
-      );
-
-      if (credsResult.rows.length === 0) {
-        return null; // No Google Workspace configured
-      }
-
-      const { service_account_key, admin_email } = credsResult.rows[0];
-      const serviceAccount = decodeServiceAccountKey(service_account_key);
-
-      // Create JWT client with Reports API scope
-      const jwtClient = new JWT({
-        email: serviceAccount.client_email,
-        key: serviceAccount.private_key,
-        scopes: ['https://www.googleapis.com/auth/admin.reports.usage.readonly'],
-        subject: admin_email
-      });
-
-      const reports = google.admin({ version: 'reports_v1', auth: jwtClient });
-
-      // Get date from 2 days ago (Reports API requirement)
-      const twoDaysAgo = new Date();
-      twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
-      const dateStr = twoDaysAgo.toISOString().split('T')[0]; // YYYY-MM-DD
-
-      // Fetch license usage data
-      const response = await reports.customerUsageReports.get({
-        date: dateStr,
-        parameters: 'accounts:gsuite_unlimited_total_licenses,accounts:gsuite_unlimited_used_licenses,accounts:gsuite_basic_total_licenses,accounts:gsuite_basic_used_licenses,accounts:gsuite_enterprise_total_licenses,accounts:gsuite_enterprise_used_licenses'
-      });
-
-      // Parse the response to extract license data
-      const usageReports = response.data.usageReports || [];
-      if (usageReports.length === 0) {
-        return null;
-      }
-
-      const parameters = usageReports[0].parameters || [];
-      const licenseData: any = {
-        reportDate: dateStr,
-        total: 0,
-        used: 0,
-        byEdition: {}
-      };
-
-      // Extract license counts
-      parameters.forEach((param: any) => {
-        const name = param.name;
-        const value = parseInt(param.intValue || '0');
-
-        if (name.includes('_total_licenses')) {
-          licenseData.total += value;
-          const edition = name.replace('accounts:gsuite_', '').replace('_total_licenses', '');
-          if (!licenseData.byEdition[edition]) {
-            licenseData.byEdition[edition] = { total: 0, used: 0 };
-          }
-          licenseData.byEdition[edition].total = value;
-        } else if (name.includes('_used_licenses')) {
-          licenseData.used += value;
-          const edition = name.replace('accounts:gsuite_', '').replace('_used_licenses', '');
-          if (!licenseData.byEdition[edition]) {
-            licenseData.byEdition[edition] = { total: 0, used: 0 };
-          }
-          licenseData.byEdition[edition].used = value;
-        }
-      });
-
-      return licenseData;
-    } catch (error: any) {
-      logger.error('Failed to fetch license data from Reports API', { organizationId, error: error.message });
-      return null;
-    }
-  }
-
   async getOrganizationStats(organizationId: string): Promise<any> {
     // Get platform-specific stats instead of merged stats
     const [googleStats, microsoftStats, heliosStats] = await Promise.all([
@@ -620,8 +537,7 @@ export class SyncSchedulerService {
         totalUsers: 0,
         suspendedUsers: 0,
         adminUsers: 0,
-        lastSync: null,
-        licenses: null
+        lastSync: null
       };
     }
 
@@ -655,9 +571,6 @@ export class SyncSchedulerService {
       [organizationId]
     );
 
-    // Get license data from Reports API
-    const licenseData = await this.getLicenseData(organizationId);
-
     const row = result.rows[0];
     const adminRow = adminResult.rows[0];
 
@@ -666,8 +579,7 @@ export class SyncSchedulerService {
       totalUsers: parseInt(row.total_users) || 0,
       suspendedUsers: parseInt(row.suspended_users) || 0,
       adminUsers: parseInt(adminRow.admin_count) || 0,
-      lastSync: syncResult.rows.length > 0 ? syncResult.rows[0].last_sync : null,
-      licenses: licenseData
+      lastSync: syncResult.rows.length > 0 ? syncResult.rows[0].last_sync : null
     };
   }
 

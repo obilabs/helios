@@ -2537,7 +2537,11 @@ CREATE TABLE public.gw_credentials (
     updated_at timestamp with time zone DEFAULT now(),
     last_sync_at timestamp with time zone,
     sync_status character varying(50) DEFAULT 'pending'::character varying,
-    sync_error text
+    sync_error text,
+    licenses_sync_status text,
+    licenses_sync_error text,
+    licenses_last_synced_at timestamp with time zone,
+    CONSTRAINT gw_credentials_licenses_sync_status_check CHECK ((licenses_sync_status = ANY (ARRAY['completed'::text, 'partial'::text, 'failed'::text])))
 );
 
 --
@@ -2551,6 +2555,24 @@ COMMENT ON COLUMN public.gw_credentials.sync_status IS 'Outcome of the last Goog
 --
 
 COMMENT ON COLUMN public.gw_credentials.sync_error IS 'Why the last Google sync failed, shown to the admin. Cleared on the next success.';
+
+--
+-- Name: COLUMN gw_credentials.licenses_sync_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.gw_credentials.licenses_sync_status IS 'Outcome of the last licence step of the Google sync: completed, partial (stored, with something not read: licenses_sync_error) or failed (platform_licenses left as it was). NULL until the first one.';
+
+--
+-- Name: COLUMN gw_credentials.licenses_sync_error; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.gw_credentials.licenses_sync_error IS 'What the last licence step could not read or store, in Helios''s own words (never Google''s text). NULL when it completed.';
+
+--
+-- Name: COLUMN gw_credentials.licenses_last_synced_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.gw_credentials.licenses_last_synced_at IS 'When the Google sync last stored licences in platform_licenses. A failed step does not move it.';
 
 --
 -- Name: gw_groups; Type: TABLE; Schema: public; Owner: -
@@ -3644,6 +3666,7 @@ CREATE TABLE public.platform_licenses (
     seat_count integer,
     seats_assigned integer,
     seats_available integer,
+    seat_count_reported_on date,
     service_plans jsonb DEFAULT '[]'::jsonb NOT NULL,
     raw_data jsonb,
     last_synced_at timestamp with time zone NOT NULL,
@@ -3652,7 +3675,9 @@ CREATE TABLE public.platform_licenses (
     CONSTRAINT platform_licenses_external_id_check CHECK ((btrim(external_id) <> ''::text)),
     CONSTRAINT platform_licenses_name_check CHECK ((btrim(name) <> ''::text)),
     CONSTRAINT platform_licenses_seat_count_check CHECK (((seat_count IS NULL) OR (seat_count >= 0))),
+    CONSTRAINT platform_licenses_seat_count_reported_on_check CHECK (((seat_count_reported_on IS NULL) OR (seat_count IS NOT NULL))),
     CONSTRAINT platform_licenses_seats_assigned_check CHECK (((seats_assigned IS NULL) OR (seats_assigned >= 0))),
+    CONSTRAINT platform_licenses_seats_available_check CHECK (((seats_available IS NULL) OR (seats_available >= 0))),
     CONSTRAINT platform_licenses_source_check CHECK ((source = ANY (ARRAY['google_workspace'::text, 'microsoft_365'::text])))
 );
 
@@ -3679,6 +3704,12 @@ COMMENT ON COLUMN public.platform_licenses.sku_code IS 'The vendor''s short code
 --
 
 COMMENT ON COLUMN public.platform_licenses.seat_count IS 'Seats the tenant has; NULL when the vendor does not report it.';
+
+--
+-- Name: COLUMN platform_licenses.seat_count_reported_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.platform_licenses.seat_count_reported_on IS 'The day seat_count is for, when the vendor reports the total for a past day (the date of Google''s usage report). NULL for Microsoft 365, whose total is as current as last_synced_at.';
 
 --
 -- Name: public_assets; Type: TABLE; Schema: public; Owner: -

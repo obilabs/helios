@@ -66,6 +66,7 @@ import { checkTarget, checkPlatformRelink } from '../lib/account-guard.js';
 import { refuseForbidden, refusePermission, refuseTarget } from '../lib/refusals.js';
 import { restoreOrgUnit } from '../lib/restore-org-unit.js';
 import { safeErrorFields } from '../lib/safe-error-fields.js';
+import { GOOGLE_WORKSPACE_PRODUCT, productOfSku } from '../config/google-license-skus.js';
 
 const router = Router();
 
@@ -1772,8 +1773,26 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 
     // Finish what Google needs now that the Helios row exists.
     let googleLicenseAssigned = false;
-    let googleLicenseError: string | null = null;
+    /** The chosen licence is not one of this workspace's, or could not be looked up. */
+    let googleLicenseUnknown = false;
     let googlePasswordStored = false;
+    // The chosen licence when it is a Google one, as productId/skuId.
+    let googleLicense: string | null = null;
+    if (createInGoogle && licenseId) {
+      try {
+        const lic = await db.query(
+          `SELECT external_id FROM platform_licenses
+            WHERE organization_id = $1 AND source = 'google_workspace' AND (id::text = $2 OR external_id = $2) LIMIT 1`,
+          [organizationId, String(licenseId)]
+        );
+        googleLicense = lic.rows[0]?.external_id ?? null;
+        // With Microsoft 365 chosen too, the licence may be a Microsoft one (looked up below).
+        if (!googleLicense && !createInMicrosoft) googleLicenseUnknown = true;
+      } catch (e: any) {
+        googleLicenseUnknown = true;
+        logger.warn('Google licence not looked up at create', { userId: newUser.id, error: e?.message });
+      }
+    }
     if (createInGoogle) {
       if (!adminChosePassword) {
         try {
@@ -1785,12 +1804,10 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       }
 
 
-      // Google licence chosen in the form (licence ids from /organization/licenses
-      // look like gw-<productId>-<skuId>).
-      if (licenseId && String(licenseId).startsWith('gw-')) {
-        const parts = String(licenseId).split('-');
-        const skuId = parts[parts.length - 1];
-        const productId = parts.length >= 4 ? parts.slice(1, -1).join('-') : 'Google-Apps';
+      // Google licence chosen in the form: a licence of the overview, by its id
+      // or its external_id (productId/skuId).
+      if (googleLicense) {
+        const [productId, skuId] = googleLicense.split('/');
         // The account was created moments ago; Google may still be setting it
         // up. Wait on that one answer only (bounded), and log the wait.
         const { result: lic, waits: setupWaits, waitedMs: setupWaitedMs } = await waitForGoogleSetup(
@@ -1801,8 +1818,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
         if (lic.success) {
           googleLicenseAssigned = true;
         } else {
-          googleLicenseError = lic.error || 'unknown error';
-          logger.warn('Google licence not assigned at create', { userId: newUser.id, skuId, error: googleLicenseError });
+          logger.warn('Google licence not assigned at create', { userId: newUser.id, skuId, error: lic.error || 'unknown error' });
         }
       }
 
@@ -1885,7 +1901,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
             }
 
             // Optional license assignment (licenseId may be a platform_licenses.id, the Microsoft skuId (external_id) or skuPartNumber (sku_code)).
-            if (licenseId) {
+            if (licenseId && !googleLicense) {
               try {
                 const lic = await db.query(
                   `SELECT external_id AS sku_id FROM platform_licenses
@@ -1983,7 +1999,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     // answered is in the log), so it is never read as a plain success.
     const notDone: string[] = [];
     const failedSteps: string[] = [];
-    if (createInGoogle && licenseId && String(licenseId).startsWith('gw-') && !googleLicenseAssigned) {
+    if ((googleLicense || googleLicenseUnknown) && !googleLicenseAssigned && !microsoftLicenseAssigned) {
       failedSteps.push('google_licence');
       notDone.push('the Google licence was not assigned');
     }
@@ -1996,7 +2012,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       notDone.push(microsoftCreationError === 'Microsoft 365 not configured'
         ? 'Microsoft 365 is not configured, so no Microsoft 365 account was created'
         : 'Microsoft 365 did not create the account');
-    } else if (createInMicrosoft && licenseId && !microsoftLicenseAssigned) {
+    } else if (createInMicrosoft && licenseId && !googleLicense && !microsoftLicenseAssigned) {
       failedSteps.push('microsoft_licence');
       notDone.push('the Microsoft 365 licence was not assigned');
     }
@@ -4570,7 +4586,7 @@ router.put('/users/:userId/google-license', requirePermission('platform_licenses
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
     const skuId = String(req.body?.skuId || '').trim();
-    const productId = String(req.body?.productId || 'Google-Apps').trim();
+    const productId = String(req.body?.productId || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
     if (!skuId) return badRequest(res, 'skuId is required');
     const result = await googleWorkspaceService.assignGoogleLicense(u.organizationId, u.email, skuId, productId);
     if (!result.success) {
@@ -4592,7 +4608,7 @@ router.delete('/users/:userId/google-license', requirePermission('platform_licen
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
     const skuId = String(req.query.skuId || req.body?.skuId || '').trim();
-    const productId = String(req.query.productId || req.body?.productId || 'Google-Apps').trim();
+    const productId = String(req.query.productId || req.body?.productId || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
     if (!skuId) return badRequest(res, 'skuId is required');
     const result = await googleWorkspaceService.removeGoogleLicense(u.organizationId, u.email, skuId, productId);
     if (!result.success) {
@@ -4706,8 +4722,8 @@ router.delete('/delegations', requirePermission('mail_delegates:write'), async (
 /**
  * GET /organization/license-limits — the admin-configured "available licenses"
  * per platform, used to drive the dashboard license cards + limit banners.
- * null means "use the provider-reported total" (or, for Google whose total is
- * not reliably reported, means "not tracked"). Stored as a single JSON setting.
+ * null means no limit entered: the totals the platforms report are used where
+ * there are any. Stored as a single JSON setting.
  */
 router.get('/license-limits', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {

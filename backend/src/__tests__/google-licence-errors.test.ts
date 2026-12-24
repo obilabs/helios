@@ -4,6 +4,7 @@ import {
   isAutomaticLicensingRefusal,
   isAlreadyLicensed,
   googleStatusOf,
+  googleRefusalOf,
   AUTOMATIC_LICENSING_PATH,
 } from '../lib/google-licence-errors.js';
 
@@ -27,6 +28,26 @@ describe('isAutomaticLicensingRefusal', () => {
       expect(isAutomaticLicensingRefusal(text as any)).toBe(false);
     }
   );
+});
+
+describe('googleRefusalOf: only a missing permission is told as one', () => {
+  const answer = (code: number, reason: string, message = 'x') =>
+    Object.assign(new Error(message), { code, response: { status: code, data: { error: { code, message, errors: [{ reason }] } } } });
+  it.each([
+    ['scope not in the delegation list', Object.assign(new Error('unauthorized_client: Client is unauthorized'), { code: 401 }), 'permission'],
+    ['token without the scope', answer(403, 'insufficientPermissions'), 'permission'],
+    ['rate limit as a 403', answer(403, 'rateLimitExceeded'), 'rate_limited'],
+    ['daily quota as a 403', answer(403, 'quotaExceeded'), 'rate_limited'],
+    ['rate limit as a 429', answer(429, 'x'), 'rate_limited'],
+    ['API turned off', answer(403, 'accessNotConfigured'), 'api_disabled'],
+    ['API turned off, by its message', answer(403, 'forbidden', 'Enterprise License Manager API has not been used in project 1 before or it is disabled.'), 'api_disabled'],
+    ['a 403 Google does not explain', answer(403, 'forbidden', 'Not Authorized to access this resource/api'), 'refused'],
+    ['not found', answer(404, 'notFound'), null],
+    ['a failure', answer(503, 'backendError'), null],
+    ['no answer', new Error('ETIMEDOUT'), null],
+  ])('%s', (_case, error, expected) => {
+    expect(googleRefusalOf(error)).toBe(expected);
+  });
 });
 
 describe('isAlreadyLicensed', () => {

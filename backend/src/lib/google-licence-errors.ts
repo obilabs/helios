@@ -16,6 +16,8 @@
  * and wording, not flattened into one generic failure.
  */
 
+import { classifyApiError, classifyGrantError } from './google-permissions.js';
+
 export type LicenceAction = 'assign' | 'remove';
 
 export interface LicenceRefusal {
@@ -92,4 +94,27 @@ export function googleStatusOf(error: any): number | undefined {
     if (typeof n === 'number' && Number.isInteger(n) && n >= 100 && n <= 599) return n;
   }
   return undefined;
+}
+
+/**
+ * Why Google refused a read, when it says: the permission is not authorised, the
+ * API is turned off in the Google Cloud project, too many requests, or a refusal
+ * it does not explain. Null when Google did not refuse (it failed or did not answer).
+ */
+export type GoogleRefusal = 'permission' | 'api_disabled' | 'rate_limited' | 'refused';
+
+const RATE_LIMIT_REASONS = /^(rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded|RATE_LIMIT_EXCEEDED|RESOURCE_EXHAUSTED)$/;
+const PERMISSION_REASONS = /^(insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT)$/;
+
+export function googleRefusalOf(error: any): GoogleRefusal | null {
+  // A scope that is not in the delegation list is refused at the token exchange.
+  if (classifyGrantError(error).granted === false) return 'permission';
+  if (classifyApiError(error).enabled === false) return 'api_disabled';
+  const err = error?.response?.data?.error;
+  const reasons = [err?.status, ...(err?.errors ?? []), ...(err?.details ?? []), ...(error?.errors ?? [])]
+    .map((r: any) => String(r?.reason ?? r ?? ''));
+  const status = googleStatusOf(error);
+  if (status === 429 || reasons.some((r) => RATE_LIMIT_REASONS.test(r))) return 'rate_limited';
+  if (reasons.some((r) => PERMISSION_REASONS.test(r))) return 'permission';
+  return status === 401 || status === 403 ? 'refused' : null;
 }
