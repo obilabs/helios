@@ -488,6 +488,11 @@ wire contract is frozen (`lib/mtp-surface.ts` says what is on it). In the front
 end, `api()` in `frontend/src/config/api.ts` returns `data` and throws
 `ApiError` for an error reply or a reply without `data`.
 
+Request and reply fields are snake_case. Areas are being converted one at a
+time: a converted route file is on the list in
+`backend/src/__tests__/snake-case-areas.test.ts` and may not go back, and it
+refuses its old request names with `refuseRetiredNames()` (`lib/retired-names.ts`).
+
 ## 🚫 CRITICAL RULES
 
 ### RULE 1: Single Organization Only

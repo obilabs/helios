@@ -8,17 +8,10 @@ import { logger } from '../utils/logger.js';
  * based on enabled modules.
  */
 
-export interface EntityAvailability {
-  canonicalName: string;
-  available: boolean;
-  providedBy: string[];
-  isPrimary?: boolean;
-}
-
 export interface AvailableEntitiesResponse {
   [canonicalName: string]: {
     available: boolean;
-    providedBy: string[];
+    provided_by: string[];
   };
 }
 
@@ -134,7 +127,7 @@ export async function getAvailableEntitiesDetailed(
       const providedBy = providers.get(entity);
       availability[entity] = {
         available: !!providedBy,
-        providedBy: providedBy || [],
+        provided_by: providedBy || [],
       };
     });
 

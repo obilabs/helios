@@ -14,6 +14,7 @@ import {
   readListQuery,
   serverError,
 } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { DEPARTMENT_COLUMNS, DEPARTMENT_JOINS, departmentItem } from '../lib/core-items.js';
 
 const router = Router();
@@ -23,9 +24,17 @@ const router = Router();
  * .update, .delete). Replies are core's department item. The Google org-unit
  * link (org_unit_id, org_unit_path, auto_sync_to_ou, in
  * helios_department_details) and the number of people are on GET /details.
- * Request bodies name the parent department `parent_id` (as core's item
- * does) and keep the other field names (orgUnitPath, autoSyncToOu, isActive).
+ * Request bodies use the same field names; a `parent_id` of null means none,
+ * and on update it clears the parent.
  */
+
+/** The names these request fields had before; refused with the new one. */
+const refuseOldNames = refuseRetiredNames({
+  orgUnitId: 'org_unit_id',
+  orgUnitPath: 'org_unit_path',
+  autoSyncToOu: 'auto_sync_to_ou',
+  isActive: 'is_active',
+});
 
 function invalid(req: Request, res: Response): boolean {
   const errors = validationResult(req);
@@ -153,7 +162,7 @@ router.get('/:id', requirePermission('departments:read'), async (req: Request, r
  * /organization/departments:
  *   post:
  *     summary: Create a department
- *     description: Core departments.create. Body `{ name, description?, parent_id?, orgUnitId?, orgUnitPath?, autoSyncToOu? }`.
+ *     description: Core departments.create. Body `{ name, description?, parent_id?, org_unit_id?, org_unit_path?, auto_sync_to_ou? }`.
  *     tags: [Departments]
  *     security:
  *       - SessionCookie: []
@@ -165,20 +174,22 @@ router.get('/:id', requirePermission('departments:read'), async (req: Request, r
  *       409:
  *         description: A department with this name exists
  */
-router.post('/', requirePermission('departments:write'), [
+router.post('/', requirePermission('departments:write'), refuseOldNames, [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
-    body('parent_id').optional().isUUID(),
-    body('orgUnitId').optional().trim(),
-    body('orgUnitPath').optional().trim(),
-    body('autoSyncToOu').optional().isBoolean(),
+    body('parent_id').optional({ values: 'null' }).isUUID(),
+    body('org_unit_id').optional().trim(),
+    body('org_unit_path').optional().trim(),
+    body('auto_sync_to_ou').optional().isBoolean(),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;
 
     try {
       const organizationId = req.user?.organizationId;
       const userId = req.user?.userId;
-      const { name, description, parent_id, orgUnitId, orgUnitPath, autoSyncToOu } = req.body;
+      const {
+        name, description, parent_id, org_unit_id: orgUnitId, org_unit_path: orgUnitPath, auto_sync_to_ou: autoSyncToOu,
+      } = req.body;
 
       const existing = await db.query(
         'SELECT id FROM departments WHERE organization_id = $1 AND LOWER(name) = LOWER($2)',
@@ -215,7 +226,7 @@ router.post('/', requirePermission('departments:write'), [
  * /organization/departments/{id}:
  *   put:
  *     summary: Update a department
- *     description: Core departments.update. Body as on create, plus `isActive`.
+ *     description: Core departments.update. Body as on create, plus `is_active`.
  *     tags: [Departments]
  *     security:
  *       - SessionCookie: []
@@ -227,21 +238,24 @@ router.post('/', requirePermission('departments:write'), [
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.put('/:id', requirePermission('departments:write'), [
+router.put('/:id', requirePermission('departments:write'), refuseOldNames, [
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
-    body('parent_id').optional().isUUID(),
-    body('orgUnitId').optional().trim(),
-    body('orgUnitPath').optional().trim(),
-    body('autoSyncToOu').optional().isBoolean(),
-    body('isActive').optional().isBoolean(),
+    body('parent_id').optional({ values: 'null' }).isUUID(),
+    body('org_unit_id').optional().trim(),
+    body('org_unit_path').optional().trim(),
+    body('auto_sync_to_ou').optional().isBoolean(),
+    body('is_active').optional().isBoolean(),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;
 
     try {
       const { id } = req.params;
       const organizationId = req.user?.organizationId;
-      const { name, description, parent_id, orgUnitId, orgUnitPath, autoSyncToOu, isActive } = req.body;
+      const {
+        name, description, parent_id, org_unit_id: orgUnitId, org_unit_path: orgUnitPath, auto_sync_to_ou: autoSyncToOu,
+        is_active: isActive,
+      } = req.body;
 
       const existing = await db.query(
         'SELECT id FROM departments WHERE id = $1 AND organization_id = $2',
@@ -254,11 +268,11 @@ router.put('/:id', requirePermission('departments:write'), [
           UPDATE departments SET
             name = COALESCE($1, name),
             description = COALESCE($2, description),
-            parent_id = COALESCE($3, parent_id),
+            parent_id = CASE WHEN $7::boolean THEN $3::uuid ELSE parent_id END,
             is_active = COALESCE($4, is_active),
             updated_at = now()
           WHERE id = $5 AND organization_id = $6
-        `, [name, description, parent_id, isActive, id, organizationId]);
+        `, [name, description, parent_id, isActive, id, organizationId, parent_id !== undefined]);
         await db.query(`
           INSERT INTO helios_department_details (department_id, org_unit_id, org_unit_path, auto_sync_to_ou)
           VALUES ($1, $2, $3, COALESCE($4, false))

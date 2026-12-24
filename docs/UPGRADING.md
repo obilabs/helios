@@ -143,6 +143,37 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The reference data API uses snake_case field names** (departments,
+  locations, cost centers, job titles, data quality and entity labels). Values,
+  permissions and stored data do not change. A request that still uses an old
+  name is refused with 400 and the new name in the message. All paths below are
+  under `/api/v1/organization`.
+  - `POST /departments` and `PUT /departments/{id}`: `orgUnitId`,
+    `orgUnitPath` and `autoSyncToOu` are now `org_unit_id`, `org_unit_path` and
+    `auto_sync_to_ou`.
+  - `POST /locations` and `PUT /locations/{id}`: `parentId`, `addressLine1`,
+    `addressLine2` and `postalCode` are now `parent_id`, `address_line1`,
+    `address_line2` and `postal_code`. `stateProvince` keeps its name for now.
+  - `POST /cost-centers` and `PUT /cost-centers/{id}`: `budgetAmount`,
+    `budgetCurrency` and `fiscalYear` are now `budget_amount`,
+    `budget_currency` and `fiscal_year` (checked, still not stored).
+  - `PUT` on a department, location, cost center or job title: `isActive` is
+    now `is_active`.
+  - An empty parent or department may be sent as null (`parent_id`,
+    `department_id`). `PUT` with a null `parent_id` makes a department or
+    location top-level; leaving the field out keeps the parent.
+  - `GET /locations/tree`: `parentId`, `isActive` and `userCount` are now
+    `parent_id`, `is_active` and `person_count`.
+  - `GET /locations/{id}/users` and `/cost-centers/{id}/users`: `firstName` and
+    `lastName` are now `first_name` and `last_name`.
+  - `POST /data-quality/resolve-orphan` and `/data-quality/auto-import`:
+    `entityType`, `orphanedValue` and `targetId` are now `entity_type`,
+    `orphaned_value` and `target_id`, also in `details.fields`. In
+    `GET /data-quality/report`, `costCenters` is now `cost_centers`. An orphaned
+    value's `userCount` and `suggestedMatch` are now `person_count` and
+    `suggested_match`.
+  - `GET /labels/with-availability` and `/labels/available-entities/detailed`:
+    `providedBy` is now `provided_by`.
 - **Google Workspace licences are stored by the Google sync, with the date of
   each seat total.** Opening the Licenses page or the dashboard no longer calls
   Google. Start from an empty database, then run a Google sync: until it has

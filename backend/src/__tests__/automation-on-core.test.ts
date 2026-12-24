@@ -262,8 +262,8 @@ const ROUTES: Route[] = [
   ['get', `${Q}/locations`, 'people:read'],
   ['get', `${Q}/cost-centers`, 'people:read'],
   ['get', `${Q}/managers`, 'people:read'],
-  ['post', `${Q}/resolve-orphan`, 'admin:full', { entityType: 'department', orphanedValue: 'Sales', resolution: 'create' }],
-  ['post', `${Q}/auto-import`, 'admin:full', { entityType: 'departments' }],
+  ['post', `${Q}/resolve-orphan`, 'admin:full', { entity_type: 'department', orphaned_value: 'Sales', resolution: 'create' }],
+  ['post', `${Q}/auto-import`, 'admin:full', { entity_type: 'departments' }],
 ];
 
 /** No session: 401. A member holds no permission: 403 `forbidden`. A reader holds people:read and groups:read only. */
@@ -415,14 +415,14 @@ const OUTCOMES: Case[] = [
   withCase('locations: throws', 500, 'internal_error', throws(quality.getLocationQuality), 'get', `${Q}/locations`),
   withCase('cost centres: throws', 500, 'internal_error', throws(quality.getCostCenterQuality), 'get', `${Q}/cost-centers`),
   withCase('managers: throws', 500, 'internal_error', throws(quality.getManagerQuality), 'get', `${Q}/managers`),
-  withCase('resolve: invalid', 400, 'validation_failed', none, 'post', `${Q}/resolve-orphan`, { entityType: 'nope', orphanedValue: '', resolution: 'map' }),
-  withCase('resolve: map without target', 400, 'validation_failed', none, 'post', `${Q}/resolve-orphan`, { entityType: 'location', orphanedValue: 'HQ', resolution: 'map' }),
-  withCase('resolve: location', 200, '', none, 'post', `${Q}/resolve-orphan`, { entityType: 'location', orphanedValue: 'HQ', resolution: 'map', targetId: ID }),
-  withCase('resolve: cost centre', 501, 'not_implemented', none, 'post', `${Q}/resolve-orphan`, { entityType: 'cost_center', orphanedValue: 'CC1', resolution: 'create' }),
+  withCase('resolve: invalid', 400, 'validation_failed', none, 'post', `${Q}/resolve-orphan`, { entity_type: 'nope', orphaned_value: '', resolution: 'map' }),
+  withCase('resolve: map without target', 400, 'validation_failed', none, 'post', `${Q}/resolve-orphan`, { entity_type: 'location', orphaned_value: 'HQ', resolution: 'map' }),
+  withCase('resolve: location', 200, '', none, 'post', `${Q}/resolve-orphan`, { entity_type: 'location', orphaned_value: 'HQ', resolution: 'map', target_id: ID }),
+  withCase('resolve: cost centre', 501, 'not_implemented', none, 'post', `${Q}/resolve-orphan`, { entity_type: 'cost_center', orphaned_value: 'CC1', resolution: 'create' }),
   withCase('resolve: throws', 500, 'internal_error', throws(quality.resolveOrphanedDepartment), 'post', `${Q}/resolve-orphan`,
-    { entityType: 'department', orphanedValue: 'Sales', resolution: 'create' }),
-  withCase('auto-import: invalid', 400, 'validation_failed', none, 'post', `${Q}/auto-import`, { entityType: 'people' }),
-  withCase('auto-import: throws', 500, 'internal_error', throws(quality.autoImportMasterData), 'post', `${Q}/auto-import`, { entityType: 'locations' }),
+    { entity_type: 'department', orphaned_value: 'Sales', resolution: 'create' }),
+  withCase('auto-import: invalid', 400, 'validation_failed', none, 'post', `${Q}/auto-import`, { entity_type: 'people' }),
+  withCase('auto-import: throws', 500, 'internal_error', throws(quality.autoImportMasterData), 'post', `${Q}/auto-import`, { entity_type: 'locations' }),
 ];
 
 /**
@@ -520,10 +520,10 @@ describe('automation, bulk, group scenario and data quality routes: core reply s
     const bad = await send('post', `${A}/conditions`, 'admin', { name: 'Bad Name', displayName: 'X', conditions: {} });
     expect(bad.body).toEqual({ error: { code: 'validation_failed', message: expect.stringMatching(/^Name must start with a letter/),
       details: { fields: [{ field: 'name', message: expect.stringMatching(/^Name must start/) }] } } });
-    const resolve = await send('post', `${Q}/resolve-orphan`, 'admin', { entityType: 'secret-value', orphanedValue: 'Sales', resolution: 'map', targetId: 'also-secret' });
+    const resolve = await send('post', `${Q}/resolve-orphan`, 'admin', { entity_type: 'secret-value', orphaned_value: 'Sales', resolution: 'map', target_id: 'also-secret' });
     expect(resolve.body.error.code).toBe('validation_failed');
     expect(resolve.body.error.details.fields).toEqual(expect.arrayContaining([
-      { field: 'entityType', message: 'Invalid entity type' }, { field: 'targetId', message: 'Target ID must be a valid UUID' }]));
+      { field: 'entity_type', message: 'Invalid entity type' }, { field: 'target_id', message: 'Target ID must be a valid UUID' }]));
     expect(JSON.stringify(resolve.body)).not.toContain('secret');
   });
 
@@ -623,7 +623,7 @@ describe('automation, bulk, group scenario and data quality routes: core reply s
     const res = await send('get', `${Q}/orphans?limit=2`, 'reader');
     expect(res.body).toEqual({ data: [{ ...QUALITY.orphaned[0], field: 'department' }, { ...QUALITY.orphaned[0], field: 'location' }], next_cursor: expect.any(String) });
     expect((await send('get', `${Q}/managers`, 'reader')).body).toEqual({ data: { valid: 3, orphaned: 0, circular: 0 } });
-    expect((await send('post', `${Q}/resolve-orphan`, 'admin', { entityType: 'department', orphanedValue: 'Sales', resolution: 'create' })).body).toEqual({ data: { affected: 2 } });
-    expect((await send('post', `${Q}/auto-import`, 'admin', { entityType: 'departments' })).body).toEqual({ data: { imported: 2 } });
+    expect((await send('post', `${Q}/resolve-orphan`, 'admin', { entity_type: 'department', orphaned_value: 'Sales', resolution: 'create' })).body).toEqual({ data: { affected: 2 } });
+    expect((await send('post', `${Q}/auto-import`, 'admin', { entity_type: 'departments' })).body).toEqual({ data: { imported: 2 } });
   });
 });

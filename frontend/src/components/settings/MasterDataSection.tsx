@@ -66,11 +66,12 @@ interface CostCenter {
   person_count?: number;
 }
 
+/** A value people hold that is in no list, as the API sends it. */
 interface DataQualityIssue {
   field: string;
   value: string;
-  userCount: number;
-  suggestedMatch?: string;
+  person_count: number;
+  suggested_match?: string;
 }
 
 type MasterDataTab = 'departments' | 'locations' | 'costcenters' | 'quality';
@@ -425,8 +426,8 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         name: departmentForm.name.trim(),
         description: departmentForm.description.trim() || null,
         parent_id: departmentForm.parentId || null,
-        orgUnitPath: departmentForm.orgUnitPath.trim() || null,
-        autoSyncToOu: departmentForm.autoSyncToOu
+        org_unit_path: departmentForm.orgUnitPath.trim() || null,
+        auto_sync_to_ou: departmentForm.autoSyncToOu
       }
       });
       closeModal();
@@ -457,11 +458,11 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         code: locationForm.code.trim() || null,
         type: locationForm.type,
         description: locationForm.description.trim() || null,
-        parentId: locationForm.parentId || null,
-        addressLine1: locationForm.addressLine1.trim() || null,
+        parent_id: locationForm.parentId || null,
+        address_line1: locationForm.addressLine1.trim() || null,
         city: locationForm.city.trim() || null,
         stateProvince: locationForm.stateProvince.trim() || null,
-        postalCode: locationForm.postalCode.trim() || null,
+        postal_code: locationForm.postalCode.trim() || null,
         country: locationForm.country.trim() || null,
         timezone: locationForm.timezone.trim() || null
       }
@@ -494,7 +495,7 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
         name: costCenterForm.name.trim(),
         description: costCenterForm.description.trim() || null,
         department_id: costCenterForm.department_id || null,
-        isActive: costCenterForm.isActive
+        is_active: costCenterForm.isActive
       }
       });
       closeModal();
@@ -709,10 +710,10 @@ export function MasterDataSection({ organizationId }: MasterDataSectionProps) {
                             <span className="issue-value">"{issue.value}"</span>
                           </div>
                           <div className="issue-details">
-                            <span className="user-count">{issue.userCount} users affected</span>
-                            {issue.suggestedMatch && (
+                            <span className="user-count">{issue.person_count} users affected</span>
+                            {issue.suggested_match && (
                               <span className="suggested-match">
-                                Did you mean: <strong>{issue.suggestedMatch}</strong>?
+                                Did you mean: <strong>{issue.suggested_match}</strong>?
                               </span>
                             )}
                           </div>
