@@ -1,19 +1,25 @@
 /**
  * Finds camelCase field names in the HTTP surface of a route file: what it
  * reads from a request and what it sends in a reply. Used by
- * snake-case-areas.test.ts, which holds the list of converted route files.
+ * snake-case-areas.test.ts, which says which files are checked and which
+ * exceptions are allowed.
  *
  * It reads the source with the TypeScript compiler. In a route file it reports:
  *
  *   request   req.body.x, req.query.x, req.body['x'], a destructured
  *             `const { x } = req.body`, the same through `const b = req.body`,
- *             and express-validator's body('x') / query('x') / check('x')
+ *             `const { body } = req` and matchedData(req), and
+ *             express-validator's body('x') / query('x') / check('x'). The
+ *             request is known by its Express type, whatever its name
  *   reply     every property, however deep, of the TYPE of the value handed to
  *             ok(), created(), listReply(), pageOf(), fail()... or res.json(),
  *             so a camelCase field of a service's own interface is reported at
  *             the line that declares it
  *   literal   a key written in an object literal that is not an argument of
- *             some other call (a reply is often built from untyped rows)
+ *             some other call (a reply is often built from untyped rows), or
+ *             that is passed to any call whose first argument is the response;
+ *             and a key assigned to an object that does not declare it,
+ *             `out.x = 1` or `out['x'] = 1`
  *   sql       a column alias: `first_name AS "firstName"`
  *   value     a field named in an error: { field: 'x' }, invalid(res, 'x', ...)
  *   openapi   any camelCase word in an @openapi comment, except OpenAPI's own
@@ -25,13 +31,23 @@
  *   - a reply typed `any` or `unknown` whose keys are not written in the route
  *     file: untyped database rows passed on by a service, `SELECT *`, stored
  *     JSON, and keys that are data (`Record<string, ...>`)
- *   - a computed read, `req.body[name]`, and a body handed whole to a service
- *     that reads it there
+ *   - a value (not written as a literal) sent through a reply helper that is
+ *     not in REPLY_ARG: add the helper there
+ *   - a computed read, `req.body[name]`; a body handed to a function, in this
+ *     file or a service, that reads it there; and a body destructured in the
+ *     handler's parameters or in an assignment, `({ x } = req.body)`
+ *   - a name used as a value: `sort === 'createdAt'`, a list of allowed sort or
+ *     filter names, a CSV header
+ *   - config/swagger.ts (the shared schemas), Socket.IO messages, and routes
+ *     defined outside src/routes
+ *   - whether an old name is still refused (lib/retired-names.ts)
  *   - what the screens, the console and other callers send and read
  * Tests that send real requests cover those; add one with each converted area.
  *
  * A word that has to stay (a vendor's field name) is allowed on its own line,
  * by name and with a reason:  // snake-case-allow clientId: Microsoft's name
+ * Every marker that allowed something is returned, and the test holds the list
+ * of those it accepts. A marker without a reason allows nothing.
  */
 import ts from 'typescript';
 
@@ -42,6 +58,9 @@ export interface Finding {
   name: string;
 }
 
+/** A field a marker let through. */
+export type Allowed = Pick<Finding, 'file' | 'line' | 'name'>;
+
 const CAMEL = /^[a-z][a-z0-9_]*[A-Z]\w*$/;
 const isCamel = (name: string) => CAMEL.test(name);
 
@@ -51,6 +70,7 @@ const REPLY_ARG: Readonly<Record<string, number>> = {
 };
 /** Calls a reply is built through: a literal in one of these is still part of the reply. */
 const BUILDERS = new Set(['map', 'flatMap', 'set', 'push', 'unshift', 'concat', 'reduce', 'json', 'send', 'assign', 'fromEntries']);
+const REQUEST_PARTS = new Set(['body', 'query']);
 const VALIDATORS = new Set(['body', 'query', 'check']);
 
 /** OpenAPI's own camelCase words. */
@@ -58,6 +78,9 @@ const OPENAPI_WORDS = new Set([
   'requestBody', 'requestBodies', 'operationId', 'additionalProperties', 'securitySchemes', 'externalDocs',
   'readOnly', 'writeOnly', 'allOf', 'anyOf', 'oneOf', 'minLength', 'maxLength', 'minItems', 'maxItems',
   'uniqueItems', 'minProperties', 'maxProperties', 'multipleOf', 'exclusiveMinimum', 'exclusiveMaximum',
+  'propertyName', 'allowEmptyValue', 'allowReserved', 'contentType', 'externalValue', 'operationRef', 'termsOfService',
+  'bearerFormat', 'openIdConnect', 'openIdConnectUrl', 'authorizationUrl', 'tokenUrl', 'refreshUrl',
+  'authorizationCode', 'clientCredentials', 'apiKey',
 ]);
 
 function allowedOn(lineText: string): Set<string> {
@@ -82,30 +105,36 @@ function calleeName(call: ts.CallExpression): string {
   return ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
 }
 
+/** The response, by its usual names or its Express type. */
+function isResponse(node: ts.Expression | undefined, checker: ts.TypeChecker): boolean {
+  return !!node && ts.isIdentifier(node)
+    && (/^_?(res|response)$/.test(node.text) || checker.getTypeAtLocation(node).symbol?.name === 'Response');
+}
+
 /**
  * Whether an object literal is a function's options or a log line, not part of
- * a reply: it is inside an argument of a call that builds no reply. The search
- * stops at the function the literal is written in, unless that function is a
- * builder's callback (`rows.map((r) => ({ ... }))`).
+ * a reply: it is inside an argument of a call that builds no reply and is not
+ * given the response. The search at the function the literal is written in, unless that
+ * function is a builder's callback (`rows.map((r) => ({ ... }))`).
  */
-function isOtherCallsArgument(literal: ts.Node): boolean {
+function isOtherCallsArgument(literal: ts.Node, checker: ts.TypeChecker): boolean {
   for (let node = literal; node.parent; node = node.parent) {
     const parent = node.parent;
     if (ts.isCallExpression(parent) && parent.expression !== node) {
       const name = calleeName(parent);
-      if (!BUILDERS.has(name) && REPLY_ARG[name] === undefined) return true;
+      if (!BUILDERS.has(name) && REPLY_ARG[name] === undefined && !isResponse(parent.arguments[0], checker)) return true;
     }
     if (ts.isFunctionLike(parent) && !(ts.isCallExpression(parent.parent) && BUILDERS.has(calleeName(parent.parent)))) return false;
   }
   return false;
 }
 
-/** Findings for the given route files. `overlay` replaces or adds file contents (absolute path -> source), for tests. */
+/** Findings for the given route files, and what their markers allowed. `overlay` replaces or adds file contents (absolute path -> source), for tests. */
 export function findCamelCaseFields(
   files: string[],
   compilerOptions: ts.CompilerOptions,
   overlay: ReadonlyMap<string, string> = new Map(),
-): Finding[] {
+): { findings: Finding[]; allowed: Allowed[] } {
   const key = (file: string) => file.replace(/\\/g, '/');
   const texts = new Map([...overlay].map(([file, text]) => [key(file), text]));
   const host = ts.createCompilerHost(compilerOptions);
@@ -120,13 +149,17 @@ export function findCamelCaseFields(
   const checker = program.getTypeChecker();
 
   const found = new Map<string, Finding>();
+  const allowed = new Map<string, Allowed>();
   function report(kind: Finding['kind'], source: ts.SourceFile, pos: number, name: string): void {
     const line = source.getLineAndCharacterOfPosition(pos).line;
     const [start, end] = [source.getLineStarts()[line], source.getLineStarts()[line + 1] ?? source.text.length];
-    if (allowedOn(source.text.slice(start, end)).has(name)) return;
     const file = key(source.fileName).split('/').pop() as string;
     // A property is often both a literal and part of the reply's type: one finding.
     const id = `${file}:${line}:${name}`;
+    if (allowedOn(source.text.slice(start, end)).has(name)) {
+      allowed.set(id, { file, line: line + 1, name });
+      return;
+    }
     if (!found.has(id)) found.set(id, { file, line: line + 1, kind, name });
   }
 
@@ -160,12 +193,27 @@ export function findCamelCaseFields(
     if (!source) throw new Error(`No such route file: ${file}`);
     const aliases = new Set<string>();
 
+    const isRequest = (node: ts.Expression): boolean => {
+      const inner = unwrap(node);
+      return ts.isIdentifier(inner)
+        && (/^_?(req|request)$/.test(inner.text) || checker.getTypeAtLocation(inner).symbol?.name === 'Request');
+    };
     const isRequestPart = (node: ts.Expression): boolean => {
       const inner = unwrap(node);
       if (ts.isIdentifier(inner)) return aliases.has(inner.text);
-      return ts.isPropertyAccessExpression(inner)
-        && ['body', 'query'].includes(inner.name.text)
-        && /^(req|request)$/.test(unwrap(inner.expression).getText(source));
+      if (ts.isCallExpression(inner)) return calleeName(inner) === 'matchedData';
+      return ts.isPropertyAccessExpression(inner) && REQUEST_PARTS.has(inner.name.text) && isRequest(inner.expression);
+    };
+    /** `out.x = 1` where `out` does not declare x (so its type cannot show it); the request and the response are not replies. */
+    const reportAssignedKey = (target: ts.Expression): void => {
+      const name = ts.isPropertyAccessExpression(target) ? target.name
+        : ts.isElementAccessExpression(target) && ts.isStringLiteralLike(target.argumentExpression) ? target.argumentExpression : null;
+      if (!name || !isCamel(name.text)) return;
+      const object = (target as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
+      let root = unwrap(object);
+      while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) root = unwrap(root.expression);
+      if (isRequest(root) || isResponse(root, checker)) return;
+      if (!checker.getPropertyOfType(checker.getTypeAtLocation(object), name.text)) report('literal', source, name.getStart(source), name.text);
     };
     const reportPattern = (pattern: ts.ObjectBindingPattern): void => {
       for (const element of pattern.elements) {
@@ -180,6 +228,14 @@ export function findCamelCaseFields(
         if (ts.isObjectBindingPattern(node.name)) reportPattern(node.name);
         else if (ts.isIdentifier(node.name)) aliases.add(node.name.text);
       }
+      if (ts.isVariableDeclaration(node) && node.initializer && ts.isObjectBindingPattern(node.name) && isRequest(node.initializer)) {
+        for (const element of node.name.elements) {
+          if (!REQUEST_PARTS.has(keyText(element.propertyName ?? element.name) ?? '')) continue;
+          if (ts.isObjectBindingPattern(element.name)) reportPattern(element.name);
+          else if (ts.isIdentifier(element.name)) aliases.add(element.name.text);
+        }
+      }
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) reportAssignedKey(node.left);
       if (ts.isPropertyAccessExpression(node) && isRequestPart(node.expression) && isCamel(node.name.text)) {
         report('request', source, node.name.getStart(source), node.name.text);
       }
@@ -208,7 +264,7 @@ export function findCamelCaseFields(
           : ts.isIdentifier(node.expression) ? node.arguments[REPLY_ARG[name] ?? -1] : undefined;
         if (sent) walkType(checker.getTypeAtLocation(sent), sent, new Set());
       }
-      if (ts.isObjectLiteralExpression(node) && !isOtherCallsArgument(node)) {
+      if (ts.isObjectLiteralExpression(node) && !isOtherCallsArgument(node, checker)) {
         for (const property of node.properties) {
           const name = property.name ? keyText(property.name as ts.PropertyName) : null;
           if (name && isCamel(name)) report('literal', source, property.getStart(source), name);
@@ -242,5 +298,7 @@ export function findCamelCaseFields(
       }
     }
   }
-  return [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.name.localeCompare(b.name));
+  const inOrder = <T extends Allowed>(all: Map<string, T>): T[] =>
+    [...all.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.name.localeCompare(b.name));
+  return { findings: inOrder(found), allowed: inOrder(allowed) };
 }

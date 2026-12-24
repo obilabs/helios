@@ -159,6 +159,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `budget_currency` and `fiscal_year` (checked, still not stored).
   - `PUT` on a department, location, cost center or job title: `isActive` is
     now `is_active`.
+  - An empty parent or department may be sent as null (`parent_id`,
+    `department_id`). `PUT` with a null `parent_id` makes a department or
+    location top-level; leaving the field out keeps the parent.
   - `GET /locations/tree`: `parentId`, `isActive` and `userCount` are now
     `parent_id`, `is_active` and `person_count`.
   - `GET /locations/{id}/users` and `/cost-centers/{id}/users`: `firstName` and

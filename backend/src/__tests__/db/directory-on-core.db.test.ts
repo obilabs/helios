@@ -166,6 +166,14 @@ run('Directory lists, features and email settings on core (real database)', () =
     expect(await call('put', `/locations/${site.id}`, { ...changed, type: 'warehouse', city: 'Ottawa', latitude: 45.5 })).toMatchObject(changed);
     expect(entry(await call('get', '/locations/details'), site.id)).toMatchObject({ kind: 'warehouse', city: 'Ottawa', latitude: 45.5 });
 
+    // A parent that is not sent stays; null clears it.
+    const child = await call('post', '/departments', { name: `Child ${tag}`, parent_id: department.id });
+    expect(await call('put', `/departments/${child.id}`, { description: 'x' })).toMatchObject({ parent_id: department.id });
+    expect(await call('put', `/departments/${child.id}`, { parent_id: null })).toMatchObject({ parent_id: null });
+    expect(await call('put', `/locations/${site.id}`, { code: 'T' })).toMatchObject({ parent_id: region });
+    expect(await call('put', `/locations/${site.id}`, { parent_id: null })).toMatchObject({ parent_id: null });
+    expect(await call('put', `/locations/${site.id}`, { parent_id: region })).toMatchObject({ parent_id: region });
+
     const centre = await call('post', '/cost-centers', { code: `U-${tag}`, name: `Used ${tag}` });
     expect(await call('put', `/cost-centers/${centre.id}`, { is_active: false })).toMatchObject({ is_active: false });
     const title = await call('post', '/job-titles', { name: `Lead ${tag}` });

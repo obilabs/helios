@@ -292,7 +292,7 @@ router.get('/managers', requirePermission('people:read'), async (req: Request, r
  *                 format: uuid
  *     responses:
  *       200:
- *         description: Orphan resolved (`{ data: { affected } }`)
+ *         description: "Orphan resolved (`{ data: { affected } }`)"
  *       400:
  *         description: Invalid request (`validation_failed`)
  *       401:
@@ -381,7 +381,7 @@ router.post('/resolve-orphan', requirePermission('admin:full'), refuseOldNames, 
  *                 enum: [departments, locations, cost_centers]
  *     responses:
  *       200:
- *         description: Data imported (`{ data: { imported, ... } }`)
+ *         description: "Data imported (`{ data: { imported } }`)"
  *       400:
  *         description: Invalid entity type (`validation_failed`)
  *       401:

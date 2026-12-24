@@ -161,7 +161,7 @@ router.get('/:id', requirePermission('job_titles:read'), async (req: Request, re
 router.post('/', requirePermission('job_titles:write'), refuseOldNames, [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
-    body('department_id').optional().isUUID(),
+    body('department_id').optional({ values: 'null' }).isUUID(),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;
 
@@ -214,7 +214,7 @@ router.post('/', requirePermission('job_titles:write'), refuseOldNames, [
 router.put('/:id', requirePermission('job_titles:write'), refuseOldNames, [
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
-    body('department_id').optional().isUUID(),
+    body('department_id').optional({ values: 'null' }).isUUID(),
     body('is_active').optional().isBoolean(),
   ], async (req: Request, res: Response) => {
     if (invalid(req, res)) return;

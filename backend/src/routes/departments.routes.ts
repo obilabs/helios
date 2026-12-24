@@ -24,7 +24,8 @@ const router = Router();
  * .update, .delete). Replies are core's department item. The Google org-unit
  * link (org_unit_id, org_unit_path, auto_sync_to_ou, in
  * helios_department_details) and the number of people are on GET /details.
- * Request bodies use the same field names.
+ * Request bodies use the same field names; a `parent_id` of null means none,
+ * and on update it clears the parent.
  */
 
 /** The names these request fields had before; refused with the new one. */
@@ -176,7 +177,7 @@ router.get('/:id', requirePermission('departments:read'), async (req: Request, r
 router.post('/', requirePermission('departments:write'), refuseOldNames, [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('description').optional().trim(),
-    body('parent_id').optional().isUUID(),
+    body('parent_id').optional({ values: 'null' }).isUUID(),
     body('org_unit_id').optional().trim(),
     body('org_unit_path').optional().trim(),
     body('auto_sync_to_ou').optional().isBoolean(),
@@ -240,7 +241,7 @@ router.post('/', requirePermission('departments:write'), refuseOldNames, [
 router.put('/:id', requirePermission('departments:write'), refuseOldNames, [
     body('name').optional().trim().notEmpty(),
     body('description').optional().trim(),
-    body('parent_id').optional().isUUID(),
+    body('parent_id').optional({ values: 'null' }).isUUID(),
     body('org_unit_id').optional().trim(),
     body('org_unit_path').optional().trim(),
     body('auto_sync_to_ou').optional().isBoolean(),
@@ -267,11 +268,11 @@ router.put('/:id', requirePermission('departments:write'), refuseOldNames, [
           UPDATE departments SET
             name = COALESCE($1, name),
             description = COALESCE($2, description),
-            parent_id = COALESCE($3, parent_id),
+            parent_id = CASE WHEN $7::boolean THEN $3::uuid ELSE parent_id END,
             is_active = COALESCE($4, is_active),
             updated_at = now()
           WHERE id = $5 AND organization_id = $6
-        `, [name, description, parent_id, isActive, id, organizationId]);
+        `, [name, description, parent_id, isActive, id, organizationId, parent_id !== undefined]);
         await db.query(`
           INSERT INTO helios_department_details (department_id, org_unit_id, org_unit_path, auto_sync_to_ou)
           VALUES ($1, $2, $3, COALESCE($4, false))

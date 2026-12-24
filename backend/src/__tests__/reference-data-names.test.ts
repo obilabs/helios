@@ -11,6 +11,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
+import { retiredName } from '../lib/retired-names.js';
 
 type Row = Record<string, any>;
 
@@ -102,7 +103,7 @@ describe('a field under its new name is read', () => {
     sent.length = 0;
     const details = { type: 'warehouse', description: 'Stock', city: 'Ottawa', country: 'CA', latitude: 45.4, longitude: -75.7 };
     expect((await send('put', `/locations/${ID}`, { ...location, ...details, is_active: false })).status).toBe(200);
-    expect(paramsOf(/^UPDATE locations/)).toEqual([undefined, undefined, PARENT, '1 Main St', 'Floor 2', 'K1A 0A1', undefined, false, ID, ORG]);
+    expect(paramsOf(/^UPDATE locations/)).toEqual([undefined, undefined, PARENT, '1 Main St', 'Floor 2', 'K1A 0A1', undefined, false, ID, ORG, true]);
     expect(paramsOf(/INSERT INTO helios_location_details/)).toEqual([ID, 'warehouse', 'Stock', 'Ottawa', null, 'CA', 45.4, -75.7]);
   });
 
@@ -122,6 +123,43 @@ describe('a field under its new name is read', () => {
     expect([imported.status, imported.body]).toEqual([200, { data: { imported: 0 } }]);
     const untargeted = await send('post', '/data-quality/resolve-orphan', { entity_type: 'department', orphaned_value: 'Sales', resolution: 'map' });
     expect([untargeted.status, fieldsOf(untargeted.body)]).toEqual([400, ['target_id']]);
+  });
+});
+
+describe('the Master Data forms are accepted as the screen sends them', () => {
+  // The same bodies as in the front end's MasterDataSection.test.tsx: an empty field is null.
+  const department = { name: 'Engineering', description: null as null, parent_id: null as null, org_unit_path: '/Engineering', auto_sync_to_ou: true };
+  const location = {
+    name: 'Tower', code: null as null, type: 'office', description: null as null, parent_id: PARENT, address_line1: '1 Main St',
+    city: 'Ottawa', stateProvince: 'ON', postal_code: 'K1A 0A1', country: null as null, timezone: null as null,
+  };
+  const topLocation = { ...location, parent_id: null as null };
+  const costCenter = { code: 'CC-1', name: 'Operations', description: null as null, department_id: null as null, is_active: true };
+  const jobTitle = { name: 'Lead', department_id: null as null };
+
+  it.each<[string, object]>([
+    ['departments', department], ['locations', location], ['locations', topLocation], ['cost-centers', costCenter], ['job-titles', jobTitle],
+  ])('%s: create and update', async (area, body) => {
+    const made = await send('post', `/${area}`, body);
+    expect([made.status, made.body.error]).toEqual([201, undefined]);
+    const changed = await send('put', `/${area}/${ID}`, body);
+    expect([changed.status, changed.body.error]).toEqual([200, undefined]);
+  });
+
+  it('on update a null parent clears it, and a parent that is not sent is kept', async () => {
+    for (const area of ['departments', 'locations']) {
+      const update = new RegExp(`^UPDATE ${area} .*parent_id = CASE WHEN \\$(\\d+)::boolean THEN \\$3::uuid ELSE parent_id END`);
+      const updates: Array<[{ name?: string; parent_id?: string | null }, boolean]> = [
+        [{ parent_id: null }, true], [{ parent_id: PARENT }, true], [{ name: 'Same' }, false],
+      ];
+      for (const [body, replaces] of updates) {
+        sent.length = 0;
+        expect((await send('put', `/${area}/${ID}`, body)).status).toBe(200);
+        const params = paramsOf(update);
+        const flag = Number(update.exec(sent.find((q) => update.test(q.sql))!.sql)![1]);
+        expect([params[2] ?? null, params[flag - 1]]).toEqual([body.parent_id ?? null, replaces]);
+      }
+    }
   });
 });
 
@@ -167,9 +205,26 @@ describe('a field under its old name is refused, and nothing is written', () => 
     expect(sent).toEqual([]);
   });
 
-  it('someone who may not write is told that, not the field names', async () => {
-    permissions = ['departments:read'];
-    expect((await send('put', `/departments/${ID}`, { isActive: false })).status).toBe(403);
+  it.each(cases)('%s %s: %s without the permission is a plain 403', async (verb, path, old, now) => {
+    permissions = [];
+    const res = await send(verb, path, { [old]: 'x' });
+    expect([res.status, res.body.error.code]).toEqual([403, 'forbidden']);
+    expect(JSON.stringify(res.body)).not.toContain(old);
+    expect(JSON.stringify(res.body)).not.toContain(now);
+  });
+
+  it('an old name in the query string is refused too', async () => {
+    const res = await send('put', `/departments/${ID}?isActive=false`, {});
+    expect([res.status, res.body.error.message]).toEqual([400, 'isActive is no longer accepted; use is_active.']);
+    expect(sent).toEqual([]);
+  });
+
+  it('only an object has fields to refuse', () => {
+    const retired = { isActive: 'is_active' };
+    expect(retiredName({ isActive: null }, retired)).toBe('isActive');
+    expect(retiredName(Object.assign([], { isActive: true }), retired)).toBeNull();
+    expect(retiredName([{ isActive: true }], retired)).toBeNull();
+    for (const source of [undefined, null, 'isActive', { is_active: true }]) expect(retiredName(source, retired)).toBeNull();
   });
 });
 
@@ -193,6 +248,14 @@ describe('replies', () => {
     const schema = (swaggerSpec as any).components.schemas.Department;
     const department = (await send('get', `/departments/${ID}`)).body.data;
     expect(Object.keys(schema.properties).sort()).toEqual(Object.keys(department).sort());
+  });
+
+  it('the OpenAPI document has both data quality writes, with the new names', async () => {
+    const { swaggerSpec } = await import('../config/swagger.js');
+    const required = (path: string) => (swaggerSpec as any).paths[`/api/v1/organization/data-quality/${path}`]?.post
+      .requestBody.content['application/json'].schema.required;
+    expect(required('auto-import')).toEqual(['entity_type']);
+    expect(required('resolve-orphan')).toEqual(['entity_type', 'orphaned_value', 'resolution']);
   });
 
   it('the data quality report', async () => {

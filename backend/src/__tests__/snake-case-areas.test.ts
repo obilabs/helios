@@ -1,13 +1,15 @@
 /**
  * The HTTP API's field names are snake_case. Areas are converted one at a
- * time; a route file on this list is done and may not drift back.
+ * time; a route file in CONVERTED is done and may not drift back.
  *
- * To convert an area: rename its fields, add its route files to CONVERTED,
- * and add tests that send real requests (see reference-data-names.test.ts):
- * helpers/snake-case-check.ts says what this check cannot see.
+ * To convert an area: rename its fields, move its route files from NOT_YET to
+ * CONVERTED, and add tests that send real requests (see
+ * reference-data-names.test.ts): helpers/snake-case-check.ts says what this
+ * check cannot see. NOT_YET only gets shorter. A new route file goes straight
+ * into CONVERTED.
  */
 import { describe, it, expect } from '@jest/globals';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -23,6 +25,61 @@ const CONVERTED = [
   'locations.routes.ts',
 ];
 
+const NOT_YET = [
+  'access-groups.routes.ts',
+  'ai.routes.ts',
+  'api-keys.routes.ts',
+  'asset-proxy.routes.ts',
+  'audit-logs.routes.ts',
+  'auth.routes.ts',
+  'automation.routes.ts',
+  'bulk-operations.routes.ts',
+  'custom-fields.routes.ts',
+  'dashboard.routes.ts',
+  'email-security.routes.ts',
+  'email-settings.routes.ts',
+  'external-sharing.routes.ts',
+  'feature-flags.routes.ts',
+  'google-sign-in-settings.routes.ts',
+  'google-workspace.routes.ts',
+  'group-scenarios.routes.ts',
+  'help.routes.ts',
+  'initial-passwords.routes.ts',
+  'licenses.routes.ts',
+  'lifecycle.routes.ts',
+  'login-activity.routes.ts',
+  'mcp.routes.ts',
+  'me.routes.ts',
+  'media-files.routes.ts',
+  'microsoft.routes.ts',
+  'modules.routes.ts',
+  'mtp.routes.ts',
+  'org-chart.routes.ts',
+  'organization.routes.ts',
+  'people.routes.ts',
+  'relay.routes.ts',
+  'security-events.routes.ts',
+  'security.routes.ts',
+  'signature-assignments.routes.ts',
+  'signature-campaigns.routes.ts',
+  'signature-sync.routes.ts',
+  'signatures.routes.ts',
+  'tracking-analytics.routes.ts',
+  'tracking.routes.ts',
+  'training-contract.routes.ts',
+  'training.routes.ts',
+  'two-factor-status.ts',
+  'user-preferences.routes.ts',
+  'user.routes.ts',
+  'workspaces.routes.ts',
+];
+
+/** Every exception: file, word, and on how many lines. A new marker fails until it is added here. */
+const ALLOWED = {
+  // Waits for the decision whether a state or province is a field or a region in the location tree.
+  'locations.routes.ts stateProvince': 5,
+};
+
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ROUTES = join(BACKEND, 'src', 'routes');
 const config = ts.readConfigFile(join(BACKEND, 'tsconfig.json'), (file) => readFileSync(file, 'utf8'));
@@ -31,20 +88,60 @@ const options: ts.CompilerOptions = {
   noEmit: true,
 };
 
+/** What is wrong with the two lists, given the files there are. */
+function listProblems(files: string[], converted: string[], notYet: string[]): string[] {
+  const listed = [...converted, ...notYet];
+  return [
+    ...files.filter((f) => !listed.includes(f)).map((f) => `${f} is on neither list`),
+    ...listed.filter((f) => !files.includes(f)).map((f) => `${f} does not exist`),
+    ...listed.filter((f, i) => listed.indexOf(f) !== i).map((f) => `${f} is listed twice`),
+  ];
+}
+
+function countAllowed(allowed: Array<{ file: string; name: string }>): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { file, name } of allowed) counts[`${file} ${name}`] = (counts[`${file} ${name}`] ?? 0) + 1;
+  return counts;
+}
+
 describe('converted route files use snake_case fields', () => {
-  it('no converted file reads or sends a camelCase field', () => {
-    const findings = findCamelCaseFields(CONVERTED.map((file) => join(ROUTES, file)), options);
+  it('every file in the routes folder is either checked or listed as not converted yet', () => {
+    const files = readdirSync(ROUTES).filter((file) => file.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(40);
+    expect(listProblems(files, CONVERTED, NOT_YET)).toEqual([]);
+  });
+
+  it('no converted file reads or sends a camelCase field, except those in ALLOWED', () => {
+    const { findings, allowed } = findCamelCaseFields(CONVERTED.map((file) => join(ROUTES, file)), options);
     expect(findings.map((f) => `${f.file}:${f.line} ${f.kind} ${f.name}`)).toEqual([]);
+    expect(countAllowed(allowed)).toEqual(ALLOWED);
   }, 120_000);
 });
 
 describe('the check itself', () => {
-  const SAMPLE = `
+  /** Runs the check on one made-up route file beside the real ones. */
+  function check(route: string, service = 'export {};'): { findings: string[]; allowed: string[] } {
+    const file = join(ROUTES, 'sample.routes.ts');
+    const { findings, allowed } = findCamelCaseFields([file], options, new Map([
+      [file, `import type { Request, Response } from 'express';\n${route}`], [join(ROUTES, 'sample-service.ts'), service],
+    ]));
+    return { findings: findings.map((f) => `${f.kind} ${f.name}`).sort(), allowed: allowed.map((a) => `${a.file} ${a.name}`) };
+  }
+
+  it('a file on neither list, on both, or gone is a problem', () => {
+    expect(listProblems(['a.ts', 'b.ts'], ['a.ts'], ['b.ts'])).toEqual([]);
+    expect(listProblems(['a.ts', 'b.ts'], [], ['b.ts'])).toEqual(['a.ts is on neither list']);
+    expect(listProblems(['a.ts'], ['a.ts'], ['a.ts'])).toEqual(['a.ts is listed twice']);
+    expect(listProblems(['a.ts'], ['a.ts'], ['c.ts'])).toEqual(['c.ts does not exist']);
+  });
+
+  it('finds each kind of camelCase field, and nothing else', () => {
+    const { findings } = check(`
 import { Router } from 'express';
-import { body } from 'express-validator';
+import { body, matchedData } from 'express-validator';
 import { fail, ok, pageOf } from '../lib/api-reply.js';
 import { invalid } from '../lib/signature-replies.js';
-import { load, rows, logger, other } from './sample-service.js';
+import { load, rows, logger, other, sendWith } from './sample-service.js';
 const router = Router();
 /**
  * @openapi
@@ -54,6 +151,7 @@ const router = Router();
  *       - { in: path, name: sampleId, required: true }
  *     description: Body {docField?}.
  *     requestBody: {}
+ *     x-words: [bearerFormat, propertyName, tokenUrl, termsOfService]
  */
 router.post('/', body('validatedField').optional(), body(['a.nestedPath']), async (req, res) => {
   const { taken: fine, destructuredField, renamedField: alsoFine, is_active: isActive } = req.body;
@@ -67,31 +165,64 @@ router.post('/', body('validatedField').optional(), body(['a.nestedPath']), asyn
   if (!direct) return fail(res, 400, 'x', 'Bad', { fields: [{ field: 'namedField', message: 'm' }] });
   if (b.list) return pageOf(res, rows.map((r: any) => ({ literalField: r.x })), { limit: 1, offset: 0 });
   await other(\`SELECT first_name AS "aliasedColumn" FROM people\`);
-  const vendorField = req.body.vendorField; // snake-case-allow vendorField: the vendor's name
-  const second = req.body.secondField; // snake-case-allow vendorField: allows only the word it names
   return ok(res, await load());
 });
+router.get('/', async (incoming, outgoing) => {
+  const { matchedField } = matchedData(incoming);
+  const { body: whole, query: { patternField } } = incoming;
+  const out: any = {};
+  out.assignedField = whole.wholeField ?? incoming.query.typedRequestField;
+  out['assignedKey'] = 1;
+  out.is_active = true;
+  (incoming as any).requestState = 1;
+  outgoing.locals.responseState = 1;
+  return sendWith(outgoing, { unknownHelperField: { nestedField: 1 } });
+});
 export default router;
-`;
-  const SERVICE = `
+`, `
 export interface Nested { deepField: string; at: Date }
 export async function load(): Promise<{ items: Nested[]; by_name: { [name: string]: { valueField: number } } }> { return null as any; }
 export const rows: any[] = [];
 export const logger = { info(_m: string, _c: unknown) {} };
 export async function other(_o: unknown) {}
-`;
-
-  it('finds each kind of camelCase field, and nothing else', () => {
-    const file = join(ROUTES, 'sample.routes.ts');
-    const findings = findCamelCaseFields([file], options, new Map([
-      [file, SAMPLE], [join(ROUTES, 'sample-service.ts'), SERVICE],
-    ]));
-    expect(findings.map((f) => `${f.kind} ${f.name}`).sort()).toEqual([
-      'literal mapField', 'openapi docField',
+export function sendWith(_res: unknown, _v: unknown) {}
+`);
+    expect(findings).toEqual([
+      'literal assignedField', 'literal assignedKey', 'literal mapField', 'literal nestedField', 'literal unknownHelperField',
+      'openapi docField',
       'reply deepField', 'reply literalField', 'reply valueField',
-      'request aliasField', 'request destructuredField', 'request directField', 'request indexedField',
-      'request nestedPath', 'request queryField', 'request renamedField', 'request secondField', 'request validatedField',
+      'request aliasField', 'request destructuredField', 'request directField', 'request indexedField', 'request matchedField',
+      'request nestedPath', 'request patternField', 'request queryField', 'request renamedField', 'request typedRequestField',
+      'request validatedField', 'request wholeField',
       'sql aliasedColumn', 'value invalidField', 'value namedField',
     ]);
+  }, 120_000);
+
+  it('reads the type of what each reply helper sends', () => {
+    const calls = [
+      'ok(res, sent)', 'created(res, sent)', 'listReply(res, [sent], q)', 'pageOf(res, [sent], q)',
+      "badRequest(res, 'm', sent)", "conflict(res, 'm', sent)", "refuse(res, 400, 'm', sent)", "fail(res, 400, 'c', 'm', sent)",
+      'res.json(sent)', 'res.status(200).send(sent)',
+    ];
+    const route = calls.map((call, i) => `
+export function handler${i}(res: Response, sent: { sentField${i}: number }) { return ${call}; }`).join('');
+    const { findings } = check(`
+import { badRequest, conflict, created, fail, listReply, ok, pageOf, refuse } from '../lib/api-reply.js';
+const q = { limit: 1, offset: 0 };${route}`);
+    expect(findings).toEqual(calls.map((_, i) => `reply sentField${i}`).sort());
+  }, 120_000);
+
+  it('a marker allows only the word it names, needs a reason, and is reported', () => {
+    const { findings, allowed } = check(`
+export function handler(req: Request) {
+  const vendorField = req.body.vendorField; // snake-case-allow vendorField: the vendor's name
+  const second = req.body.secondField; // snake-case-allow vendorField: allows only the word it names
+  const third = req.body.thirdField; // snake-case-allow thirdField:
+  const fourth = req.body.fourthField; // snake-case-allow fourthField
+  return [vendorField, second, third, fourth];
+}`);
+    expect(findings).toEqual(['request fourthField', 'request secondField', 'request thirdField']);
+    expect(allowed).toEqual(['sample.routes.ts vendorField']);
+    expect(countAllowed([{ file: 'a.ts', name: 'x' }, { file: 'a.ts', name: 'x' }])).toEqual({ 'a.ts x': 2 });
   }, 120_000);
 });

@@ -28,7 +28,8 @@ const router = Router();
  * helios_location_details and are on GET /details (`kind`, ...).
  * Request bodies use the same field names, with two exceptions: `type` is the
  * Helios kind there, and the state or province is still `stateProvince`, until
- * it is decided whether it stays a field or becomes a region in the tree.
+ * it is decided whether it stays a field or becomes a region in the tree. A
+ * `parent_id` of null means none, and on update it clears the parent.
  */
 
 /** The names these request fields had before; refused with the new one. */
@@ -295,7 +296,7 @@ router.post('/', requirePermission('locations:write'), refuseOldNames, [
     body('code').optional().trim(),
     body('type').optional().isIn(HELIOS_KINDS),
     body('description').optional().trim(),
-    body('parent_id').optional().isUUID(),
+    body('parent_id').optional({ values: 'null' }).isUUID(),
     body('address_line1').optional().trim(),
     body('address_line2').optional().trim(),
     body('city').optional().trim(),
@@ -386,7 +387,7 @@ router.put('/:id', requirePermission('locations:write'), refuseOldNames, [
     body('code').optional().trim(),
     body('type').optional().isIn(HELIOS_KINDS),
     body('description').optional().trim(),
-    body('parent_id').optional().isUUID(),
+    body('parent_id').optional({ values: 'null' }).isUUID(),
     body('address_line1').optional().trim(),
     body('address_line2').optional().trim(),
     body('city').optional().trim(),
@@ -422,7 +423,7 @@ router.put('/:id', requirePermission('locations:write'), refuseOldNames, [
           UPDATE locations SET
             name = COALESCE($1, name),
             code = COALESCE($2, code),
-            parent_id = COALESCE($3, parent_id),
+            parent_id = CASE WHEN $11::boolean THEN $3::uuid ELSE parent_id END,
             address_line1 = COALESCE($4, address_line1),
             address_line2 = COALESCE($5, address_line2),
             postal_code = COALESCE($6, postal_code),
@@ -430,7 +431,10 @@ router.put('/:id', requirePermission('locations:write'), refuseOldNames, [
             is_active = COALESCE($8, is_active),
             updated_at = NOW()
           WHERE id = $9 AND organization_id = $10
-        `, [name, code, parentId, addressLine1, addressLine2, postalCode, timezone, isActive, id, organizationId]);
+        `, [
+          name, code, parentId, addressLine1, addressLine2, postalCode, timezone, isActive, id, organizationId,
+          parentId !== undefined,
+        ]);
 
         await db.query(`
           INSERT INTO helios_location_details (

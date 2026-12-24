@@ -8,13 +8,6 @@ import { logger } from '../utils/logger.js';
  * based on enabled modules.
  */
 
-export interface EntityAvailability {
-  canonicalName: string;
-  available: boolean;
-  providedBy: string[];
-  isPrimary?: boolean;
-}
-
 export interface AvailableEntitiesResponse {
   [canonicalName: string]: {
     available: boolean;
