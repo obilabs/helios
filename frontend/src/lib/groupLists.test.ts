@@ -128,7 +128,7 @@ describe('API keys', () => {
       [`${KEYS}?limit=500&status=active`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(1)], next_cursor: 'o:1' } } },
       [`${KEYS}?limit=500&status=active&cursor=o%3A1`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(2, { key_type: 'vendor' })], next_cursor: null } } },
       [`${KEYS}/details`]: { reply: { body: { data: [
-        { id: ID(401), type: 'service', status: 'expiring_soon', outdated_permissions: ['users:read'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { system_name: 'HR' } }, // vocabulary-allow: the retired name, quoted to refuse it
+        { id: ID(401), key_type: 'service', status: 'expiring_soon', outdated_permissions: ['users:read'], relay_patterns: ['GET:google/*'], vendor_config: null, service_config: { system_name: 'HR' } }, // vocabulary-allow: the retired name, quoted to refuse it
       ] } } },
     });
     const keys = await apiKeysService.listApiKeys({ status: 'active' });
@@ -140,11 +140,20 @@ describe('API keys', () => {
     expect(keys[1]).toMatchObject({ id: ID(402), type: 'vendor', status: 'active', outdatedPermissions: [] });
   });
 
+  it('filters by key_type', async () => {
+    const calls = stubRoutes({
+      [`${KEYS}?limit=500&key_type=vendor`]: { endpoint: 'api_keys.list', reply: { body: { data: [key(2, { key_type: 'vendor' })], next_cursor: null } } },
+      [`${KEYS}/details`]: { reply: { body: { data: [] } } },
+    });
+    expect((await apiKeysService.listApiKeys({ key_type: 'vendor' })).map((k) => k.type)).toEqual(['vendor']);
+    expect(calls).toContain(`GET ${KEYS}?limit=500&key_type=vendor`);
+  });
+
   it('creates a key and returns the full key shown once', async () => {
     stubRoutes({
       [`POST ${KEYS}`]: { endpoint: 'api_keys.create', reply: { status: 201, body: { data: { ...key(3), key: 'hk_3_secret' } } } },
     });
-    const created = await apiKeysService.createApiKey({ name: 'Key 3', type: 'service', permissions: ['people:read'] });
+    const created = await apiKeysService.createApiKey({ name: 'Key 3', key_type: 'service', scopes: ['people:read'] });
     expect(created).toMatchObject({ key: 'hk_3_secret', id: ID(403), name: 'Key 3', type: 'service', keyPrefix: 'hk_3', expiresAt: null });
   });
 
@@ -162,7 +171,7 @@ describe('API keys', () => {
     stubRoutes({
       [`POST ${KEYS}`]: { reply: { status: 400, body: { error: { code: 'invalid_scope', message: 'Unknown permission: users:read' } } } }, // vocabulary-allow: the retired name, quoted to refuse it
     });
-    await expect(apiKeysService.createApiKey({ name: 'x', type: 'service', permissions: ['users:read'] })) // vocabulary-allow: the retired name, quoted to refuse it
+    await expect(apiKeysService.createApiKey({ name: 'x', key_type: 'service', scopes: ['users:read'] })) // vocabulary-allow: the retired name, quoted to refuse it
       .rejects.toThrow('Unknown permission: users:read'); // vocabulary-allow: the retired name, quoted to refuse it
   });
 

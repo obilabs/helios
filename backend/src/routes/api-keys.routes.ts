@@ -46,6 +46,7 @@ import {
   serverError,
 } from '../lib/api-reply.js';
 import { API_KEY_ITEM_COLUMNS, apiKeyItem } from '../lib/core-items.js';
+import { keyConfigProblems } from '../lib/api-key-config.js';
 import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 
 /** Names a stored key or pairing holds that Helios no longer has. */
@@ -56,11 +57,11 @@ function outdatedNames(key: { type?: string; permissions?: unknown }): string[] 
 }
 
 /**
- * Sends 400 and returns false when a requested permission is neither a
- * Helios permission name (@obilabs/core) nor a relay match pattern.
+ * Sends 400 and returns false when a requested scope is neither a Helios
+ * permission name (@obilabs/core) nor a relay match pattern.
  */
-function permissionsAcceptable(res: Response, permissions: unknown): boolean {
-  const invalid = invalidKeyPermissions(permissions);
+function scopesAcceptable(res: Response, scopes: unknown): boolean {
+  const invalid = invalidKeyPermissions(scopes);
   if (invalid.length === 0) return true;
   fail(res, 400, 'invalid_scope', `Unknown permission: ${invalid.join(', ')}`, { invalid_permissions: invalid });
   return false;
@@ -88,17 +89,16 @@ const router = Router();
 
 /*
  * Storage (core api_keys + helios_api_key_details):
- *   type -> key_type ('helios-mtp-pairing' is stored as 'mtp_pairing'),
- *   permissions -> scopes (permission names) + relay_patterns (details),
- *   is_active -> revoked_at IS NULL,
+ *   key_type: 'helios-mtp-pairing' is stored as 'mtp_pairing',
+ *   scopes: permission names in scopes, relay patterns in relay_patterns (details),
  *   service/vendor/rate-limit config -> helios_api_key_details.
- * Request bodies keep `type` and `permissions`; replies are core's items.
  */
 
-/** Field names this API had before they were snake_case: refused, naming the new one. */
+/** Field names this API had before: refused, naming the new one. */
 const refuseOldNames = refuseRetiredNames({
   expiresInDays: 'expires_in_days', expiresAt: 'expires_at', ipWhitelist: 'allowed_ips',
   serviceConfig: 'service_config', vendorConfig: 'vendor_config', rateLimitConfig: 'rate_limit_config',
+  type: 'key_type', permissions: 'scopes',
 });
 /** The same inside each configuration object. */
 const refusedOldConfigNames = {
@@ -112,18 +112,15 @@ const refusedOldConfigNames = {
   rate_limit_config: retiredNamesCheck({ requestsPerMinute: 'requests_per_minute', requestsPerHour: 'requests_per_hour' }),
 };
 
-/** Sends 400 and returns false when a configuration is not an object, or uses an old name. */
+/** Sends 400 and returns false when a configuration uses an old name, or a name or value that is not known (lib/api-key-config.ts). */
 function configsAcceptable(res: Response, body: Record<string, unknown>): boolean {
   for (const [field, refusedOldName] of Object.entries(refusedOldConfigNames)) {
-    const config = body[field];
-    if (config === undefined || config === null) continue;
-    if (typeof config !== 'object' || Array.isArray(config)) {
-      badRequest(res, `${field} must be an object`);
-      return false;
-    }
-    if (refusedOldName(res, config)) return false;
+    if (refusedOldName(res, body?.[field])) return false;
   }
-  return true;
+  const problems = keyConfigProblems(body ?? {});
+  if (problems.length === 0) return true;
+  badRequest(res, problems[0].message, { fields: problems });
+  return false;
 }
 
 /** Writes a key's Helios details (configs and relay patterns). */
@@ -192,7 +189,7 @@ router.use(authenticateToken);
  *     description: |
  *       Create a key for a service or a vendor, or an MTP pairing key. The
  *       full key is in the reply once (`data.key`); save it securely.
- *       `permissions` are Helios permission names (any other name is refused
+ *       `scopes` are Helios permission names (any other name is refused
  *       with 400 `invalid_scope`) and, for a service or vendor key, relay match
  *       patterns.
  *     tags: [API Keys]
@@ -204,16 +201,16 @@ router.use(authenticateToken);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [name, type, permissions]
+ *             required: [name, key_type, scopes]
  *             properties:
  *               name:
  *                 type: string
  *               description:
  *                 type: string
- *               type:
+ *               key_type:
  *                 type: string
  *                 enum: [service, vendor, helios-mtp-pairing]
- *               permissions:
+ *               scopes:
  *                 type: array
  *                 items:
  *                   type: string
@@ -238,8 +235,8 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
     const {
       name,
       description,
-      type,
-      permissions,
+      key_type: keyType,
+      scopes: requestedScopes,
       expires_in_days: expiresInDays,
       service_config: serviceConfig,
       vendor_config: vendorConfig,
@@ -247,17 +244,17 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
       rate_limit_config: rateLimitConfig,
     } = req.body;
 
-    if (!name || !type) {
-      badRequest(res, 'Name and type are required');
+    if (!name || !keyType) {
+      badRequest(res, 'name and key_type are required');
       return;
     }
 
-    if (type !== 'service' && type !== 'vendor' && type !== MTP_PAIRING_KEY_TYPE) {
-      badRequest(res, 'Type must be "service", "vendor" or "helios-mtp-pairing"');
+    if (keyType !== 'service' && keyType !== 'vendor' && keyType !== MTP_PAIRING_KEY_TYPE) {
+      badRequest(res, 'key_type must be "service", "vendor" or "helios-mtp-pairing"');
       return;
     }
 
-    if (permissions !== undefined && !permissionsAcceptable(res, permissions)) return;
+    if (requestedScopes !== undefined && !scopesAcceptable(res, requestedScopes)) return;
 
     // Recorded before the key exists; refused when it cannot be.
     const audit = await beginAudit(req, {
@@ -265,8 +262,8 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
       targetType: 'api_key',
       targetIdentifier: String(name),
       changesBefore: {
-        type,
-        permissions: Array.isArray(permissions) ? permissions : undefined,
+        key_type: keyType,
+        scopes: Array.isArray(requestedScopes) ? requestedScopes : undefined,
         expires_in_days: expiresInDays ?? undefined,
       },
     });
@@ -280,14 +277,14 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
     // pairing window, atomic bind on first handshake) — delegate to the
     // pairing service instead of the generic insert below.
     // (OpenSpec: mtp-integration)
-    if (type === MTP_PAIRING_KEY_TYPE) {
+    if (keyType === MTP_PAIRING_KEY_TYPE) {
       const organizationIdForPairing = req.user?.organizationId;
       if (!organizationIdForPairing) {
         badRequest(res, 'Organization ID not found');
         return;
       }
 
-      if (Array.isArray(permissions) && splitKeyPermissions(permissions).relayPatterns.length > 0) {
+      if (Array.isArray(requestedScopes) && splitKeyPermissions(requestedScopes).relayPatterns.length > 0) {
         badRequest(res, 'An MTP pairing holds permission names only; relay patterns do not apply to it');
         return;
       }
@@ -295,7 +292,7 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
       const issued = await mtpPairingService.issuePairing(organizationIdForPairing, {
         name,
         description,
-        scopes: Array.isArray(permissions) && permissions.length > 0 ? permissions : undefined,
+        scopes: Array.isArray(requestedScopes) && requestedScopes.length > 0 ? requestedScopes : undefined,
         createdBy: req.user?.userId,
       });
 
@@ -306,12 +303,12 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
       return;
     }
 
-    if (!permissions || !Array.isArray(permissions)) {
-      badRequest(res, 'Permissions must be an array');
+    if (!requestedScopes || !Array.isArray(requestedScopes)) {
+      badRequest(res, 'scopes must be a list');
       return;
     }
 
-    if (type === 'vendor' && !vendorConfig) {
+    if (keyType === 'vendor' && !vendorConfig) {
       badRequest(res, 'Vendor configuration is required for vendor keys');
       return;
     }
@@ -333,7 +330,7 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
     }
 
     // Insert into database (the key, then its Helios details)
-    const { scopes, relayPatterns } = splitKeyPermissions(permissions);
+    const { scopes, relayPatterns } = splitKeyPermissions(requestedScopes);
     const createdKey = await db.inTransaction(async () => {
       const inserted = await db.query(
         `INSERT INTO api_keys (
@@ -353,7 +350,7 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
           organizationId,
           name,
           description,
-          toStoredKeyType(type),
+          toStoredKeyType(keyType),
           hash,
           prefix,
           scopes,
@@ -369,7 +366,7 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
     logger.info('API key created', {
       keyId: createdKey.id,
       keyName: name,
-      type,
+      keyType,
       organizationId,
       createdBy,
     });
@@ -407,7 +404,7 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
  *           type: string
  *           enum: [active, expired, revoked]
  *       - in: query
- *         name: type
+ *         name: key_type
  *         schema:
  *           type: string
  *           enum: [service, vendor]
@@ -427,7 +424,7 @@ router.post('/', requirePermission('admin:full'), refuseOldNames, async (req: Re
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
+router.get('/', requirePermission('api_keys:read'), refuseOldNames, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -437,7 +434,7 @@ router.get('/', requirePermission('api_keys:read'), async (req: Request, res: Re
     const q = readListQuery(req, res);
     if (!q) return;
 
-    const { status, type } = req.query;
+    const { status, key_type: keyType } = req.query;
     let query = `SELECT ${API_KEY_ITEM_COLUMNS} FROM api_keys k WHERE k.organization_id = $1`;
     const params: any[] = [organizationId];
 
@@ -449,8 +446,8 @@ router.get('/', requirePermission('api_keys:read'), async (req: Request, res: Re
       query += ' AND k.revoked_at IS NOT NULL';
     }
 
-    if (type === 'service' || type === 'vendor') {
-      params.push(type);
+    if (keyType === 'service' || keyType === 'vendor') {
+      params.push(keyType);
       query += ` AND k.key_type = $${params.length}`;
     }
 
@@ -473,14 +470,15 @@ router.get('/', requirePermission('api_keys:read'), async (req: Request, res: Re
  *     description: |
  *       Beside the core list: the Helios type name, status (active,
  *       expiring_soon, expired, revoked), stored names that are not Helios
- *       permissions (the key is refused until re-created), relay patterns and
- *       service / vendor / rate-limit configuration.
+ *       permissions and stored configuration fields Helios does not read (the
+ *       key is refused until re-created), relay patterns and service / vendor /
+ *       rate-limit configuration.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: "{ data: [{ id, type, status, outdated_permissions, relay_patterns, ... }] }"
+ *         description: "{ data: [{ id, key_type, status, outdated_permissions, outdated_configuration, relay_patterns, ... }] }"
  */
 router.get('/details', requirePermission('api_keys:read'), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -494,9 +492,10 @@ router.get('/details', requirePermission('api_keys:read'), async (req: Request, 
     );
     ok(res, result.rows.map((key: any) => ({
       id: key.id,
-      type: key.type,
+      key_type: key.type,
       status: keyStatus(key),
       outdated_permissions: outdatedNames(key),
+      outdated_configuration: keyConfigProblems(key).map((problem) => problem.field),
       relay_patterns: key.relay_patterns ?? [],
       vendor_config: key.vendor_config ?? null,
       service_config: key.service_config ?? null,
@@ -549,8 +548,8 @@ router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res:
  *   patch:
  *     summary: Update an API key
  *     description: |
- *       Change a key's permissions, expiry, allowed addresses or rate-limit
- *       configuration. A permission that is neither a Helios permission name
+ *       Change a key's scopes, expiry, allowed addresses or rate-limit
+ *       configuration. A scope that is neither a Helios permission name
  *       nor a relay match pattern is refused with 400 `invalid_scope`.
  *     tags: [API Keys]
  *     security:
@@ -569,7 +568,7 @@ router.get('/:id', requirePermission('api_keys:read'), async (req: Request, res:
  *           schema:
  *             type: object
  *             properties:
- *               permissions:
+ *               scopes:
  *                 type: array
  *                 items:
  *                   type: string
@@ -593,11 +592,11 @@ router.patch('/:id', requirePermission('admin:full'), refuseOldNames, async (req
     if (!configsAcceptable(res, req.body)) return;
     const { id } = req.params;
     const organizationId = req.user?.organizationId;
-    const { permissions, expires_at: expiresAt, allowed_ips: allowedIps, rate_limit_config: rateLimitConfig } = req.body;
+    const { scopes: requestedScopes, expires_at: expiresAt, allowed_ips: allowedIps, rate_limit_config: rateLimitConfig } = req.body;
 
-    if (permissions !== undefined && !permissionsAcceptable(res, permissions)) return;
+    if (requestedScopes !== undefined && !scopesAcceptable(res, requestedScopes)) return;
 
-    if (permissions === undefined && expiresAt === undefined && allowedIps === undefined && rateLimitConfig === undefined) {
+    if (requestedScopes === undefined && expiresAt === undefined && allowedIps === undefined && rateLimitConfig === undefined) {
       badRequest(res, 'No updates provided');
       return;
     }
@@ -618,7 +617,7 @@ router.patch('/:id', requirePermission('admin:full'), refuseOldNames, async (req
       const updates: string[] = [];
       const values: any[] = [];
       let paramIndex = 1;
-      const split = permissions !== undefined ? splitKeyPermissions(permissions) : null;
+      const split = requestedScopes !== undefined ? splitKeyPermissions(requestedScopes) : null;
 
       if (split) {
         updates.push(`scopes = $${paramIndex++}`);
@@ -723,7 +722,7 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
       targetType: 'api_key',
       targetId: id,
       targetIdentifier: typeCheck.rows[0].name,
-      changesBefore: { type: typeCheck.rows[0].type },
+      changesBefore: { key_type: typeCheck.rows[0].type },
     });
     if (!audit) {
       serverError(res, AUDIT_REFUSAL);
@@ -777,9 +776,10 @@ router.delete('/:id', requirePermission('admin:full'), async (req: Request, res:
  *   post:
  *     summary: Renew an API key
  *     description: |
- *       Revokes the key and issues a new one with the same permissions and
+ *       Revokes the key and issues a new one with the same scopes and
  *       settings. A key holding names Helios no longer has is not renewed
- *       (409 `outdated_permissions`): create a new key.
+ *       (409 `outdated_permissions`, or `outdated_configuration` for its
+ *       configuration): create a new key.
  *     tags: [API Keys]
  *     security:
  *       - SessionCookie: []
@@ -830,6 +830,14 @@ router.post('/:id/renew', requirePermission('admin:full'), refuseOldNames, async
       fail(res, 409, 'outdated_permissions',
         'This key holds permission names Helios no longer has, so it cannot be renewed. Create a new key with the current names.',
         { outdated_permissions: outdated });
+      return;
+    }
+    // Nor is its configuration copied unless every field of it is read.
+    const outdatedConfiguration = keyConfigProblems(oldKey).map((problem) => problem.field);
+    if (outdatedConfiguration.length > 0) {
+      fail(res, 409, 'outdated_configuration',
+        'This key holds configuration fields Helios does not read, so it cannot be renewed. Create a new key.',
+        { outdated_configuration: outdatedConfiguration });
       return;
     }
 

@@ -238,7 +238,7 @@ const ROUTES: Route[] = [
   ['put', `${T}/questions/${ID}`, 'admin:full', { points: 2 }],
   ['delete', `${T}/questions/${ID}`, 'admin:full'],
   ['get', `${T}/my-progress`, ''],
-  ['post', `${T}/assign`, 'admin:full', { user_id: ID, content_id: ID }, 201],
+  ['post', `${T}/assign`, 'admin:full', { person_id: ID, content_id: ID }, 201],
   ['post', `${T}/progress/${ID}/start`, ''],
   ['post', `${T}/progress/${ID}/update`, '', { progress_percent: 50 }],
   ['post', `${T}/progress/${ID}/complete`, ''],

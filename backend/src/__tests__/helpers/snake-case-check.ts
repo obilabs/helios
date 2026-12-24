@@ -22,10 +22,14 @@
  *             a body destructured in an assignment, `({ x } = req.body)`; and
  *             a key assigned to an object that does not declare it, `out.x = 1`
  *             or `out['x'] = 1`, unless the object is only ever handed to
- *             calls that send nothing (a log line, a function's options)
+ *             calls that send nothing (a log line, a function's options). A
+ *             function of the same file, and JSON.stringify, may send it
  *   sql       a column alias: `first_name AS "firstName"`
  *   value     a field named in an error: { field: 'x' }, invalid(res, 'x', ...)
- *   openapi   any camelCase word in an @openapi comment, except OpenAPI's own
+ *   openapi   any camelCase word in an @openapi comment, the placeholders of a
+ *             path included, except OpenAPI's own
+ *   path      a placeholder in a route's path, router.get('/x/:thingId'), and
+ *             req.params.thingId (they name the assistant tools' arguments)
  *
  * A TypeScript variable may be camelCase: `const { is_active: isActive }` and
  * `{ is_active: isActive }` are both fine.
@@ -38,7 +42,14 @@
  *     not in REPLY_ARG: add the helper there
  *   - a literal handed to a function that is not given the response and
  *     returns `any`, even when the result is sent: ok(res, wrap({ x: 1 }));
- *     and `out.x = 1` when `out` is only used as `const sent = wrap(out)`
+ *     and `out.x = 1` when `out` is only handed to a function of another file
+ *     whose result is sent later: `const sent = wrap(out)`, or
+ *     `wrap(out).then((v) => res.json(v))`
+ *   - a request whose type is not Express's, even when it is called `req`:
+ *     `(req: { body: any })`. Its reads are not seen; its replies are
+ *   - the fields of a Google type whose API this repository names in no way
+ *     usedGoogleApis() knows (`google.drive(`, `drive_v3`): after
+ *     `const { drive } = google` the typings are read as empty
  *   - a computed read, `req.body[name]`; a body handed to a function, in this
  *     file or a service, that reads it there; and a body destructured in the
  *     handler's parameters
@@ -63,7 +74,7 @@ import ts from 'typescript';
 export interface Finding {
   file: string;
   line: number;
-  kind: 'request' | 'reply' | 'literal' | 'sql' | 'value' | 'openapi';
+  kind: 'request' | 'reply' | 'literal' | 'sql' | 'value' | 'openapi' | 'path';
   name: string;
 }
 
@@ -81,6 +92,7 @@ const REPLY_ARG: Readonly<Record<string, number>> = {
 const BUILDERS = new Set(['map', 'flatMap', 'set', 'push', 'unshift', 'concat', 'reduce', 'json', 'send', 'assign', 'fromEntries']);
 const REQUEST_PARTS = new Set(['body', 'query']);
 const VALIDATORS = new Set(['body', 'query', 'check']);
+const ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'all', 'use', 'route', 'param']);
 
 /** OpenAPI's own camelCase words. */
 const OPENAPI_WORDS = new Set([
@@ -148,6 +160,18 @@ function isOtherCallsArgument(literal: ts.Node, checker: ts.TypeChecker): boolea
   return false;
 }
 
+/** Whether the value is handed to a function declared in the same file, or to JSON.stringify: both may send it. */
+function isHandedOn(use: ts.Node, checker: ts.TypeChecker): boolean {
+  for (let node = use; node.parent && !ts.isFunctionLike(node); node = node.parent) {
+    const call = node.parent;
+    if (!ts.isCallExpression(call) || call.expression === node) continue;
+    if (calleeName(call) === 'stringify') return true;
+    const callee = ts.isIdentifier(call.expression) ? checker.getSymbolAtLocation(call.expression)?.valueDeclaration : undefined;
+    if (callee && (ts.isFunctionDeclaration(callee) || ts.isVariableDeclaration(callee)) && callee.getSourceFile() === use.getSourceFile()) return true;
+  }
+  return false;
+}
+
 /** Whether the value is on its way out: in the arguments of a call that replies, or in what the function returns. */
 function isSentOrReturned(use: ts.Node, checker: ts.TypeChecker): boolean {
   for (let node = use; node.parent && !ts.isFunctionLike(node); node = node.parent) {
@@ -181,7 +205,7 @@ function neverReachesReply(root: ts.Expression, checker: ts.TypeChecker): boolea
     ts.forEachChild(node, collect);
   };
   collect(root.getSourceFile());
-  return uses.length > 0 && uses.every((use) => isOtherCallsArgument(use, checker) && !isSentOrReturned(use, checker));
+  return uses.length > 0 && uses.every((use) => isOtherCallsArgument(use, checker) && !isSentOrReturned(use, checker) && !isHandedOn(use, checker));
 }
 
 let googleApis: Set<string> | undefined;
@@ -317,8 +341,23 @@ export function findCamelCaseFields(
         && ts.isStringLiteralLike(node.argumentExpression) && isCamel(node.argumentExpression.text)) {
         report('request', source, node.argumentExpression.getStart(source), node.argumentExpression.text);
       }
+      if (ts.isPropertyAccessExpression(node) && isCamel(node.name.text)) {
+        const from = unwrap(node.expression);
+        if (ts.isPropertyAccessExpression(from) && from.name.text === 'params' && isRequest(from.expression)) {
+          report('path', source, node.name.getStart(source), node.name.text);
+        }
+      }
       if (ts.isCallExpression(node)) {
         const name = calleeName(node);
+        if (ts.isPropertyAccessExpression(node.expression) && ROUTE_METHODS.has(name) && node.arguments[0]) {
+          const first = node.arguments[0];
+          for (const path of ts.isArrayLiteralExpression(first) ? [...first.elements] : [first]) {
+            if (!ts.isStringLiteralLike(path) || !path.text.startsWith('/')) continue;
+            for (const match of path.text.matchAll(/:(\w+)/g)) {
+              if (isCamel(match[1])) report('path', source, path.getStart(source), match[1]);
+            }
+          }
+        }
         if (ts.isIdentifier(node.expression) && VALIDATORS.has(name) && node.arguments[0]) {
           const first = node.arguments[0];
           const paths = ts.isArrayLiteralExpression(first) ? [...first.elements] : [first];
@@ -361,10 +400,8 @@ export function findCamelCaseFields(
       if (!/@openapi|@swagger/.test(comment[0])) continue;
       let pos = comment.index;
       for (const line of comment[0].split('\n')) {
-        // The marker's own words, and the placeholders of a path (/things/{thingId}, `in: path`), are not fields.
-        const text = line.replace(/#\s*snake-case-allow.*$/, '')
-          .replace(/\/[\w\-./{}]*\{\w+\}[\w\-./{}]*/g, (path) => ' '.repeat(path.length))
-          .replace(/\{.*\bin: path\b.*\}/, '');
+        // The marker's own words are not fields.
+        const text = line.replace(/#\s*snake-case-allow.*$/, '');
         for (const word of text.matchAll(/\b[a-z][a-z0-9_]*[A-Z]\w*/g)) {
           if (!OPENAPI_WORDS.has(word[0])) report('openapi', source, pos + word.index, word[0]);
         }

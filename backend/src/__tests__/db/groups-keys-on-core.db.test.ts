@@ -216,12 +216,12 @@ run('Groups and API keys on core reply shapes (real database)', () => {
   });
 
   describe('API keys', () => {
-    const create = (body: Row) => request(app).post(KEYS).set(as(ids.owner)).send({ type: 'service', ...body });
+    const create = (body: Row) => request(app).post(KEYS).set(as(ids.owner)).send({ key_type: 'service', ...body });
 
     it('create, get, list by cursor, details, update, revoke', async () => {
       const made: string[] = [];
       for (let n = 1; n <= 5; n++) {
-        const res = await create({ name: `Key ${n} ${tag}`, permissions: ['people:read', 'admin.directory.users:GET'], allowed_ips: ['10.0.0.0/8', '192.0.2.7'] });
+        const res = await create({ name: `Key ${n} ${tag}`, scopes: ['people:read', 'admin.directory.users:GET'], allowed_ips: ['10.0.0.0/8', '192.0.2.7'] });
         expect(res.status).toBe(201);
         const key = parseCoreReply('api_keys.create', res.body).data;
         expect(key).toMatchObject({ key_type: 'service', scopes: ['people:read'], allowed_ips: ['10.0.0.0/8', '192.0.2.7'] });
@@ -240,10 +240,10 @@ run('Groups and API keys on core reply shapes (real database)', () => {
 
       const details = await request(app).get(`${KEYS}/details`).set(as(ids.owner));
       expect((details.body.data as Row[]).find((d) => d.id === made[0])).toMatchObject({
-        type: 'service', status: 'active', outdated_permissions: [], relay_patterns: ['admin.directory.users:GET'],
+        key_type: 'service', status: 'active', outdated_permissions: [], outdated_configuration: [], relay_patterns: ['admin.directory.users:GET'],
       });
 
-      const changed = await request(app).patch(`${KEYS}/${made[0]}`).set(as(ids.owner)).send({ permissions: ['people:read', 'groups:read'] });
+      const changed = await request(app).patch(`${KEYS}/${made[0]}`).set(as(ids.owner)).send({ scopes: ['people:read', 'groups:read'] });
       expect(parseCoreReply('api_keys.update', changed.body).data.scopes).toEqual(['people:read', 'groups:read']);
 
       const revoked = await request(app).delete(`${KEYS}/${made[1]}`).set(as(ids.owner));
@@ -256,20 +256,42 @@ run('Groups and API keys on core reply shapes (real database)', () => {
 
     it('a scope that is not a core permission name is refused with 400 at create and update', async () => {
       const before = (await db.query('SELECT count(*)::int AS n FROM api_keys WHERE organization_id = $1', [org])).rows[0].n;
-      const res = await create({ name: `Old ${tag}`, permissions: ['people:read', 'users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
+      const res = await create({ name: `Old ${tag}`, scopes: ['people:read', 'users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
       expect([res.status, code(res.body)]).toEqual([400, 'invalid_scope']);
       expect(errorReply.parse(res.body).error.details).toEqual({ invalid_permissions: ['users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
       expect((await db.query('SELECT count(*)::int AS n FROM api_keys WHERE organization_id = $1', [org])).rows[0].n).toBe(before);
 
-      const key = parseCoreReply('api_keys.create', (await create({ name: `Good ${tag}`, permissions: ['people:read'] })).body).data;
-      const upd = await request(app).patch(`${KEYS}/${key.id}`).set(as(ids.owner)).send({ permissions: ['user:read'] });
+      const key = parseCoreReply('api_keys.create', (await create({ name: `Good ${tag}`, scopes: ['people:read'] })).body).data;
+      const upd = await request(app).patch(`${KEYS}/${key.id}`).set(as(ids.owner)).send({ scopes: ['user:read'] });
       expect([upd.status, code(upd.body)]).toEqual([400, 'invalid_scope']);
       const row = await db.query('SELECT scopes FROM api_keys WHERE id = $1', [key.id]);
       expect(row.rows[0].scopes).toEqual(['people:read']);
     });
 
+    it('a stored configuration that is not read: the key is refused, listed and not renewed', async () => {
+      const sent = { vendor_name: 'Example', allowed_actors: ['ann@example.test'] };
+      const key = parseCoreReply('api_keys.create', (await create({ name: `Vendor ${tag}`, key_type: 'vendor', scopes: ['people:read'], vendor_config: sent })).body).data;
+      const { authenticateApiKey } = await import('../../middleware/api-key-auth.js');
+      const keyed = express();
+      keyed.use(authenticateApiKey);
+      keyed.get('/x', (_req, res) => res.json({ data: true }));
+      const use = (email: string) => request(keyed).get('/x').set('X-API-Key', key.key).set('X-Actor-Name', 'Ann').set('X-Actor-Email', email);
+      expect((await use('ann@example.test')).status).toBe(200);
+      expect(code((await use('bob@example.test')).body)).toBe('actor_not_allowed');
+
+      await db.query(`UPDATE helios_api_key_details SET vendor_config = '{"allowedActors":["ann@example.test"]}' WHERE api_key_id = $1`, [key.id]);
+      for (const email of ['ann@example.test', 'bob@example.test']) {
+        const res = await use(email);
+        expect([res.status, code(res.body)]).toEqual([403, 'outdated_configuration']);
+      }
+      const details = await request(app).get(`${KEYS}/details`).set(as(ids.owner));
+      expect((details.body.data as Row[]).find((d) => d.id === key.id)).toMatchObject({ outdated_configuration: ['vendor_config.allowedActors'] });
+      const renewed = await request(app).post(`${KEYS}/${key.id}/renew`).set(as(ids.owner)).send({});
+      expect([renewed.status, code(renewed.body)]).toEqual([409, 'outdated_configuration']);
+    });
+
     it('a stored name that is not a permission grants nothing: the key is refused and the item does not list it', async () => {
-      const key = parseCoreReply('api_keys.create', (await create({ name: `Stored ${tag}`, permissions: ['people:read'] })).body).data;
+      const key = parseCoreReply('api_keys.create', (await create({ name: `Stored ${tag}`, scopes: ['people:read'] })).body).data;
       // As a key made before the move to core's names would hold it.
       await db.query(`UPDATE api_keys SET scopes = ARRAY['people:read', 'users:read'] WHERE id = $1`, [key.id]); // vocabulary-allow: the retired name, quoted to refuse it
 
@@ -289,7 +311,7 @@ run('Groups and API keys on core reply shapes (real database)', () => {
     });
 
     it('a session without the permission is refused as before', async () => {
-      const res = await create({ name: `Tech ${tag}`, permissions: ['people:read'] }).set(as(ids.tech));
+      const res = await create({ name: `Tech ${tag}`, scopes: ['people:read'] }).set(as(ids.tech));
       expect([res.status, res.body.error?.details?.permission]).toEqual([403, 'admin:full']);
       const read = await request(app).get(`${KEYS}/details`).set(as(ids.member));
       expect([read.status, read.body.error?.details?.permission]).toEqual([403, 'api_keys:read']);

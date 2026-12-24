@@ -138,8 +138,8 @@ export function ApiKeyWizard({ organizationId: _organizationId, onClose, onSucce
       const created = await apiKeysService.createApiKey({
         name: config.name,
         description: config.description,
-        type: config.type as 'service' | 'vendor',
-        permissions: config.permissions,
+        key_type: config.type as 'service' | 'vendor',
+        scopes: config.permissions,
         expires_in_days: config.expiresInDays,
         service_config: config.serviceConfig,
         vendor_config: config.vendorConfig,

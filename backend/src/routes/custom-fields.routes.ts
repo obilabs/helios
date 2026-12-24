@@ -252,7 +252,7 @@ router.post('/definitions', requirePermission('settings:write'), refuseOldNames,
 
 /**
  * @openapi
- * /api/v1/organization/custom-fields/definitions/{fieldKey}:
+ * /api/v1/organization/custom-fields/definitions/{field_key}:
  *   delete:
  *     summary: Delete field definition
  *     description: Delete (deactivate) a custom field definition (admin only).
@@ -260,7 +260,12 @@ router.post('/definitions', requirePermission('settings:write'), refuseOldNames,
  *     security:
  *       - SessionCookie: []
  *     parameters:
- *       - { in: path, name: fieldKey, required: true, schema: { type: string }, description: Field key to delete }
+ *       - in: path
+ *         name: field_key
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Field key to delete
  *     responses:
  *       200:
  *         description: Field deleted
@@ -271,10 +276,10 @@ router.post('/definitions', requirePermission('settings:write'), refuseOldNames,
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.delete('/definitions/:fieldKey', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
+router.delete('/definitions/:field_key', requirePermission('settings:write'), async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
-    const { fieldKey } = req.params;
+    const { field_key: fieldKey } = req.params;
 
     if (!organizationId) {
       noOrganization(res);
@@ -303,7 +308,7 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
 
 /**
  * @openapi
- * /api/v1/organization/custom-fields/user/{userId}:
+ * /api/v1/organization/custom-fields/user/{user_id}:
  *   get:
  *     summary: Get user's field values
  *     description: Get a user's custom field values.
@@ -311,7 +316,13 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
  *     security:
  *       - SessionCookie: []
  *     parameters:
- *       - { in: path, name: userId, required: true, schema: { type: string, format: uuid }, description: The person's id }
+ *       - in: path
+ *         name: user_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: The person's id
  *     responses:
  *       200:
  *         description: User's field values
@@ -320,9 +331,9 @@ router.delete('/definitions/:fieldKey', requirePermission('settings:write'), asy
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/user/:userId', async (req: Request, res: Response): Promise<void> => {
+router.get('/user/:user_id', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     const requestingUserId = req.user?.userId;
 
     // Your own fields, or anyone's with people:read.
@@ -345,7 +356,7 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
 
 /**
  * @openapi
- * /api/v1/organization/custom-fields/user/{userId}:
+ * /api/v1/organization/custom-fields/user/{user_id}:
  *   put:
  *     summary: Update user's field values
  *     description: Update a user's custom field values.
@@ -353,7 +364,13 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
  *     security:
  *       - SessionCookie: []
  *     parameters:
- *       - { in: path, name: userId, required: true, schema: { type: string, format: uuid }, description: The person's id }
+ *       - in: path
+ *         name: user_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: The person's id
  *     requestBody:
  *       required: true
  *       content:
@@ -369,9 +386,9 @@ router.get('/user/:userId', async (req: Request, res: Response): Promise<void> =
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.put('/user/:userId', async (req: Request, res: Response): Promise<void> => {
+router.put('/user/:user_id', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     const requestingUserId = req.user?.userId;
     const fieldValues = req.body;
 

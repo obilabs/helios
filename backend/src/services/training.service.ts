@@ -81,7 +81,7 @@ export interface UpdateContentDTO {
 export interface UserProgress {
   id: string;
   organization_id: string;
-  user_id: string;
+  person_id: string;
   content_id: string;
   status: ProgressStatus;
   progress_percent: number;
@@ -121,6 +121,11 @@ export interface ListContentOptions {
   search?: string;
   limit?: number;
   offset?: number;
+}
+
+/** A stored progress row as the API answers it: the table's `user_id` is the person. */
+function progressOf({ user_id: personId, ...row }: Record<string, any>): UserProgress {
+  return { person_id: personId, ...row } as UserProgress;
 }
 
 class TrainingService {
@@ -474,7 +479,7 @@ class TrainingService {
         options.requestId || null,
       ]
     );
-    return result.rows[0];
+    return progressOf(result.rows[0]);
   }
 
   /**
@@ -488,7 +493,7 @@ class TrainingService {
        WHERE p.user_id = $1 AND p.content_id = $2`,
       [userId, contentId]
     );
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -530,7 +535,7 @@ class TrainingService {
        LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
       values
     );
-    return result.rows;
+    return result.rows.map(progressOf);
   }
 
   /**
@@ -546,7 +551,7 @@ class TrainingService {
        RETURNING *`,
       [userId, contentId]
     );
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -567,7 +572,7 @@ class TrainingService {
        RETURNING *`,
       [userId, contentId, progressPercent, timeSpentSeconds || 0]
     );
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -589,7 +594,7 @@ class TrainingService {
       logger.info('User completed training', { userId, contentId });
     }
 
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -621,7 +626,7 @@ class TrainingService {
       logger.info('User acknowledged training content', { userId, contentId });
     }
 
-    return result.rows[0] || null;
+    return result.rows[0] ? progressOf(result.rows[0]) : null;
   }
 
   /**
@@ -687,7 +692,7 @@ class TrainingService {
 
     logger.info('Quiz submitted', { userId, contentId, score, passed });
 
-    return { passed, score, progress: result.rows[0] || null };
+    return { passed, score, progress: result.rows[0] ? progressOf(result.rows[0]) : null };
   }
 
   // ===== Reporting =====

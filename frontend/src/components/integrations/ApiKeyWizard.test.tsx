@@ -41,8 +41,8 @@ describe('API key wizard', () => {
     expect(api.calls.map((call) => [call.key, call.body])).toEqual([[KEYS, {
       name: 'Nightly sync',
       description: '',
-      type: 'service',
-      permissions: ['people:read'],
+      key_type: 'service',
+      scopes: ['people:read'],
       expires_in_days: 30,
       service_config: { system_name: 'Payroll', purpose: 'Sync people' },
     }]]);
@@ -60,8 +60,8 @@ describe('API key wizard', () => {
     expect(api.calls[0].body).toEqual({
       name: 'Support desk',
       description: '',
-      type: 'vendor',
-      permissions: ['people:read'],
+      key_type: 'vendor',
+      scopes: ['people:read'],
       expires_in_days: 90,
       vendor_config: {
         vendor_name: 'Example Support', vendor_contact: 'desk@example.com', requires_actor: true, requires_client_reference: true,

@@ -5,6 +5,7 @@ import { logger } from '../utils/logger.js';
 import { hashApiKey, validateApiKeyFormat, outdatedKeyPermissions, grantedKeyPermissions, ipAllowed, API_KEY_ROWS } from '../utils/apiKey.js';
 import { db } from '../database/connection.js';
 import { fail } from '../lib/api-reply.js';
+import { keyConfigProblems } from '../lib/api-key-config.js';
 
 // Extend Express Request type to include API key context
 declare global {
@@ -123,6 +124,7 @@ export const authenticateApiKey = async (
         is_active,
         vendor_config,
         service_config,
+        rate_limit_config,
         ip_whitelist
       FROM ${API_KEY_ROWS} ak
       WHERE key_hash = $1`,
@@ -216,6 +218,24 @@ export const authenticateApiKey = async (
       return;
     }
 
+    // The same for its configuration: every stored field must be one Helios
+    // reads, with a value it can use (lib/api-key-config.ts).
+    const outdatedConfiguration = keyConfigProblems(key).map((problem) => problem.field);
+    if (outdatedConfiguration.length > 0) {
+      logger.warn('API key refused: holds configuration fields that are not read', {
+        keyId: key.id,
+        outdatedCount: outdatedConfiguration.length,
+      });
+      const message = 'This API key holds configuration fields Helios does not read. Revoke it and issue a new key.';
+      refuseKey(req, res, 403, 'outdated_configuration', message, {
+        success: false,
+        error: 'API key must be re-issued',
+        kind: 'outdated_configuration',
+        message,
+      }, { outdated_configuration: outdatedConfiguration });
+      return;
+    }
+
     // Check allowed addresses (if configured): a request from outside every
     // listed address or CIDR range is refused.
     if (key.ip_whitelist && Array.isArray(key.ip_whitelist) && key.ip_whitelist.length > 0) {
@@ -265,9 +285,9 @@ export const authenticateApiKey = async (
       }
 
       // Validate against pre-approved actors (if configured)
-      if (key.vendor_config?.allowed_actors && Array.isArray(key.vendor_config.allowed_actors)) {
+      if (key.vendor_config?.allowed_actors) {
         const allowedActors: string[] = key.vendor_config.allowed_actors;
-        if (allowedActors.length > 0 && !allowedActors.includes(actorEmail)) {
+        if (!allowedActors.includes(actorEmail)) {
           logger.warn('API key authentication failed: actor not pre-approved', {
             keyId: key.id,
             keyName: key.name,

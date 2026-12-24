@@ -209,7 +209,7 @@ export function sendWith(_res: unknown, _v: unknown) {}
 `);
     expect(findings).toEqual([
       'literal assignedField', 'literal assignedKey', 'literal mapField', 'literal nestedField', 'literal unknownHelperField',
-      'openapi docField',
+      'openapi docField', 'openapi sampleId', 'openapi sampleId',
       'reply deepField', 'reply literalField', 'reply valueField',
       'request aliasField', 'request destructuredField', 'request directField', 'request indexedField', 'request matchedField',
       'request nestedPath', 'request patternField', 'request queryField', 'request renamedField', 'request typedRequestField',
@@ -305,6 +305,47 @@ export function handler(req: Request, res: Response) {
   return ok(res, wrap({ wrappedField: assignedLater }));
 }`, 'export function wrap(v: any): any { return v; }');
     expect(findings).toEqual(['literal assignedLater']);
+  }, 120_000);
+
+  it('reports a path placeholder, in the route, in its comment and where it is read', () => {
+    const { findings } = check(`
+import { Router } from 'express';
+const router = Router();
+/**
+ * @openapi
+ * /things/{commentId}/parts/{part_id}:
+ *   get:
+ *     parameters:
+ *       - in: path
+ *         name: namedId
+ *       - { in: path, name: inlineId, required: true }
+ */
+router.get('/things/:thingId/parts/:part_id', (req, res) => res.json({ id: req.params.readId, part_id: req.params.part_id }));
+router.delete(['/one/:firstId', '/two/:second_id'], (_req, res) => res.json({}));
+new Map<string, string>().get('not a path :colonWord');
+export default router;`);
+    expect(findings).toEqual([
+      'openapi commentId', 'openapi inlineId', 'openapi namedId', 'path firstId', 'path readId', 'path thingId',
+    ]);
+  }, 120_000);
+
+  it('reports a key of an object handed to a function of the same file, or turned into text', () => {
+    const { findings } = check(`
+import { wrap } from './sample-service.js';
+export function handler(_req: Request, res: Response) {
+  const reply = (value: unknown) => res.json(value);
+  const local: any = {};
+  local.sentByLocal = 1;
+  reply(local);
+  const plain: any = {};
+  plain.sentAsText = 1;
+  const text = JSON.stringify(plain);
+  res.send(text);
+  const options: any = {};
+  options.maxRetries = 1;
+  wrap(options);
+}`, 'export function wrap(v: any): any { return v; }');
+    expect(findings).toEqual(['literal sentAsText', 'literal sentByLocal']);
   }, 120_000);
 
   it('a marker allows only the word it names, needs a reason, and is reported', () => {

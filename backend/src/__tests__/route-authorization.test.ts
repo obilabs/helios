@@ -69,17 +69,17 @@ const SELF_SERVICE_ROUTERS: Record<string, string> = {
 const NON_ADMIN_MUTATIONS: Record<string, string> = {
   'organization.routes.ts POST /setup':
     'First-run bootstrap: public, but requires the one-time setup token and is closed (409) once an organization exists.',
-  'custom-fields.routes.ts PUT /user/:userId':
+  'custom-fields.routes.ts PUT /user/:user_id':
     'A user may update their own custom field values; anyone else needs people:write and the target rule (checked in the handler).',
   'dashboard.routes.ts PUT /widgets': 'Caller\'s own dashboard layout (keyed by req.user.userId).',
   'lifecycle.routes.ts POST /tasks/:id/complete': 'The task\'s assignee, or lifecycle:write (taskForCaller in the handler).',
   'lifecycle.routes.ts POST /tasks/:id/skip': 'The task\'s assignee, or lifecycle:write (taskForCaller in the handler).',
   'lifecycle.routes.ts POST /tasks/:id/start': 'The task\'s assignee, or lifecycle:write (taskForCaller in the handler).',
-  'training.routes.ts POST /progress/:contentId/start': 'Caller\'s own training progress.',
-  'training.routes.ts POST /progress/:contentId/update': 'Caller\'s own training progress.',
-  'training.routes.ts POST /progress/:contentId/complete': 'Caller\'s own training progress.',
-  'training.routes.ts POST /progress/:contentId/acknowledge': 'Caller\'s own training acknowledgement.',
-  'training.routes.ts POST /progress/:contentId/submit-quiz': 'Caller\'s own quiz submission.',
+  'training.routes.ts POST /progress/:content_id/start': 'Caller\'s own training progress.',
+  'training.routes.ts POST /progress/:content_id/update': 'Caller\'s own training progress.',
+  'training.routes.ts POST /progress/:content_id/complete': 'Caller\'s own training progress.',
+  'training.routes.ts POST /progress/:content_id/acknowledge': 'Caller\'s own training acknowledgement.',
+  'training.routes.ts POST /progress/:content_id/submit-quiz': 'Caller\'s own quiz submission.',
 };
 
 /** Org-wide sensitive reads that must be admin-only. */

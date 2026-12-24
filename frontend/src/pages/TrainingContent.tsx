@@ -44,7 +44,6 @@ interface TrainingContent {
 interface ContentStats {
   total_assigned: number;
   completed: number;
-  in_progress: number;
   avg_score?: number;
 }
 

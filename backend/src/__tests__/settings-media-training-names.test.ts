@@ -217,7 +217,7 @@ describe('a field under its new name is used', () => {
     expect(paramsOf(/INSERT INTO helios_api_key_details/)[3]).toBe(JSON.stringify(limits));
 
     sent.length = 0;
-    expect((await send('post', KEYS, { name: 'k', type: 'service', permissions: ['people:read'], allowed_ips: ['10.0.0.0/8'], rate_limit_config: limits })).status).toBe(201);
+    expect((await send('post', KEYS, { name: 'k', key_type: 'service', scopes: ['people:read'], allowed_ips: ['10.0.0.0/8'], rate_limit_config: limits })).status).toBe(201);
     expect(paramsOf(/INSERT INTO api_keys/)[9]).toEqual(['10.0.0.0/8']);
     expect(paramsOf(/INSERT INTO helios_api_key_details/)[3]).toBe(JSON.stringify(limits));
 
@@ -254,7 +254,7 @@ describe('a field under its new name is used', () => {
   });
 
   it('training: assigning, progress, an acknowledgement and a quiz', async () => {
-    expect((await send('post', `${TRAINING}/assign`, { user_id: PARENT, content_id: ID, due_date: '2027-01-01', request_id: ME })).status).toBe(201);
+    expect((await send('post', `${TRAINING}/assign`, { person_id: PARENT, content_id: ID, due_date: '2027-01-01', request_id: ME })).status).toBe(201);
     expect(paramsOf(/INSERT INTO user_training_progress/)).toEqual([ORG, PARENT, ID, ME, '2027-01-01', ME]);
 
     sent.length = 0;
@@ -278,11 +278,11 @@ describe('the API key wizard is accepted as the screen sends it', () => {
   // The same bodies as in the front end's ApiKeyWizard.test.tsx.
   it.each<[string, object, (string | null)[], number]>([
     ['service', {
-      name: 'Nightly sync', description: '', type: 'service', permissions: ['people:read'], expires_in_days: 30,
+      name: 'Nightly sync', description: '', key_type: 'service', scopes: ['people:read'], expires_in_days: 30,
       service_config: { system_name: 'Payroll', purpose: 'Sync people' },
     }, ['{"system_name":"Payroll","purpose":"Sync people"}', null], 30],
     ['vendor', {
-      name: 'Support desk', description: '', type: 'vendor', permissions: ['people:read'], expires_in_days: 90,
+      name: 'Support desk', description: '', key_type: 'vendor', scopes: ['people:read'], expires_in_days: 90,
       vendor_config: { vendor_name: 'Example Support', vendor_contact: 'desk@example.com', requires_actor: true, requires_client_reference: true },
     }, [null, '{"vendor_name":"Example Support","vendor_contact":"desk@example.com","requires_actor":true,"requires_client_reference":true}'], 90],
   ])('a %s key', async (_type, body, configs, days) => {
@@ -294,7 +294,7 @@ describe('the API key wizard is accepted as the screen sends it', () => {
   });
 
   it('a key that does not expire', async () => {
-    expect((await send('post', KEYS, { name: 'k', type: 'service', permissions: ['people:read'], expires_in_days: null, service_config: {} })).status).toBe(201);
+    expect((await send('post', KEYS, { name: 'k', key_type: 'service', scopes: ['people:read'], expires_in_days: null, service_config: {} })).status).toBe(201);
     expect(paramsOf(/INSERT INTO api_keys/)[7]).toBeNull();
   });
 });
@@ -305,7 +305,7 @@ const definitionNames = Object.fromEntries(Object.keys(FIELD)
   .map((name) => [name.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase()), name]));
 const keyNames = {
   expiresInDays: 'expires_in_days', expiresAt: 'expires_at', ipWhitelist: 'allowed_ips', serviceConfig: 'service_config',
-  vendorConfig: 'vendor_config', rateLimitConfig: 'rate_limit_config',
+  vendorConfig: 'vendor_config', rateLimitConfig: 'rate_limit_config', type: 'key_type', permissions: 'scopes',
 };
 const filterNames = {
   actorId: 'actor_id', actorType: 'actor_type', startDate: 'start_date', endDate: 'end_date', providerName: 'provider_name', ticketReference: 'ticket_reference',
@@ -318,13 +318,14 @@ const BODY_ROUTES: Array<[Verb, string, Record<string, string>]> = [
   ['post', `${KEYS}/${ID}/renew`, { expiresInDays: 'expires_in_days' }],
   ['post', `${AUDIT}/console`, { durationMs: 'duration_ms', resultStatus: 'result_status', resultCount: 'result_count', errorMessage: 'error_message' }],
   ['put', `${EMAIL}/queue`, { ratePerMinute: 'rate_per_minute' }],
-  ['post', `${TRAINING}/assign`, { userId: 'user_id', contentId: 'content_id', dueDate: 'due_date', requestId: 'request_id' }],
+  ['post', `${TRAINING}/assign`, { userId: 'person_id', contentId: 'content_id', dueDate: 'due_date', requestId: 'request_id' }],
   ['post', `${TRAINING}/progress/${ID}/update`, { progressPercent: 'progress_percent', timeSpentSeconds: 'time_spent_seconds' }],
   ['post', `${TRAINING}/progress/${ID}/acknowledge`, { signatureData: 'signature_data' }],
 ];
 const QUERY_ROUTES: Array<[Verb, string, Record<string, string>]> = [
   ['get', MEDIA, { folderId: 'folder_id' }],
   ['delete', `${MEDIA}/${ID}`, { deleteFile: 'delete_file' }],
+  ['get', KEYS, { type: 'key_type' }],
   ['get', AUDIT, filterNames],
   ['get', `${AUDIT}/export`, filterNames],
 ];
@@ -365,8 +366,8 @@ describe('an old name is refused with 400 and the new one', () => {
     ['rate_limit_config', { requestsPerMinute: 'requests_per_minute', requestsPerHour: 'requests_per_hour' }],
   ])('inside %s; and a configuration is an object', async (config, names) => {
     const calls = (value: unknown) => [
-      send('post', KEYS, { name: 'k', type: 'vendor', permissions: ['people:read'], vendor_config: {}, [config]: value }),
-      send('patch', `${KEYS}/${ID}`, { permissions: ['people:read'], [config]: value }),
+      send('post', KEYS, { name: 'k', key_type: 'vendor', scopes: ['people:read'], vendor_config: {}, [config]: value }),
+      send('patch', `${KEYS}/${ID}`, { scopes: ['people:read'], [config]: value }),
     ];
     for (const [old, name] of Object.entries(names)) {
       for (const call of calls({ [old]: 'x' })) {
@@ -381,6 +382,33 @@ describe('an old name is refused with 400 and the new one', () => {
       }
     }
     expect(sent).toEqual([]);
+  });
+
+  it.each<[string, unknown, string]>([
+    ['vendor_config', { allowed_actors: 'a@example.test' }, 'vendor_config.allowed_actors must be a list of email addresses with at least one entry'],
+    ['vendor_config', { allowed_actors: [] }, 'vendor_config.allowed_actors must be a list of email addresses with at least one entry'],
+    ['vendor_config', { allowed_actors: ['a@example.test', 7] }, 'vendor_config.allowed_actors must be a list of email addresses with at least one entry'],
+    ['vendor_config', { Allowed_Actors: ['a@example.test'] }, 'vendor_config.Allowed_Actors is not a known field'],
+    ['vendor_config', { requires_actor: 'false' }, 'vendor_config.requires_actor must be true or false'],
+    ['service_config', { service_name: 7 }, 'service_config.service_name must be text'],
+    ['service_config', { constructor: 'x' }, 'service_config.constructor is not a known field'],
+    ['rate_limit_config', { requests_per_minute: 0 }, 'rate_limit_config.requests_per_minute must be a whole number above 0'],
+  ])('a key configuration holds known fields with usable values: %s %j', async (config, value, message) => {
+    for (const res of [
+      await send('post', KEYS, { name: 'k', key_type: 'vendor', scopes: ['people:read'], vendor_config: {}, [config]: value }),
+      await send('patch', `${KEYS}/${ID}`, { scopes: ['people:read'], [config]: value }),
+    ]) {
+      expect([res.status, res.body.error.message]).toEqual([400, message]);
+      expect(res.body.error.details.fields).toEqual([{ field: message.split(' ')[0], message }]);
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it('a vendor key with approved actors is stored as sent', async () => {
+    const vendor_config = { vendor_name: 'Example', allowed_actors: ['a@example.test'], requires_actor: true };
+    expect((await send('post', KEYS, { name: 'k', key_type: 'vendor', scopes: ['people:read'], vendor_config })).status).toBe(201);
+    expect(paramsOf(/INSERT INTO helios_api_key_details/)[2]).toBe(JSON.stringify(vendor_config));
+    expect(audited[0].changesBefore).toMatchObject({ key_type: 'vendor', scopes: ['people:read'] });
   });
 
   it('a quiz option', async () => {
@@ -440,6 +468,26 @@ describe('replies', () => {
       total_assigned: 4, not_started: 1, in_progress: 2, completed: 1, failed: 0, avg_score: 87.5, avg_time_seconds: 60,
     });
     expect((await send('get', `${TRAINING}/users/${ME}/summary`)).body.data).toEqual({ total: 4, completed: 1, in_progress: 2, overdue: 1 });
+  });
+
+  it('training: every progress record names the person', async () => {
+    const { user_id: person_id, ...rest } = PROGRESS;
+    const record = { person_id, ...rest };
+    expect((await send('get', `${TRAINING}/my-progress`)).body.data).toEqual([record]);
+    expect((await send('post', `${TRAINING}/assign`, { person_id: PARENT, content_id: ID })).body.data).toEqual(record);
+    for (const [step, body] of [['start', {}], ['update', { progress_percent: 5 }], ['complete', {}], ['acknowledge', { signature_data: 's' }]] as const) {
+      expect([step, (await send('post', `${TRAINING}/progress/${ID}/${step}`, body)).body.data]).toEqual([step, record]);
+    }
+    expect((await send('post', `${TRAINING}/progress/${ID}/submit-quiz`, { answers: {} })).body.data.progress).toEqual(record);
+  });
+
+  it('API keys: filtered by key_type; the details name it the same', async () => {
+    expect((await send('get', `${KEYS}?key_type=vendor`)).status).toBe(200);
+    expect(paramsOf(/key_type = \$2/)).toEqual([ORG, 'vendor', 101, 0]);
+    expect((await send('get', `${KEYS}/details`)).body.data).toEqual([{
+      id: ID, key_type: 'service', status: 'active', outdated_permissions: [], outdated_configuration: [], relay_patterns: [],
+      vendor_config: null, service_config: null, rate_limit_config: null,
+    }]);
   });
 
   it('GET /health, up and down', async () => {

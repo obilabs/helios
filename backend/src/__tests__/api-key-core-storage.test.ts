@@ -154,8 +154,8 @@ describe('key storage', () => {
       .post('/keys')
       .send({
         name: 'svc',
-        type: 'service',
-        permissions: ['people:read', 'admin.directory.users:GET'],
+        key_type: 'service',
+        scopes: ['people:read', 'admin.directory.users:GET'],
         allowed_ips: ['10.0.0.0/8'],
         service_config: { service_name: 'sync' },
       });
@@ -181,7 +181,7 @@ describe('key storage', () => {
   it('refuses a relay pattern on an MTP pairing', async () => {
     const res = await request(adminApp())
       .post('/keys')
-      .send({ name: 'msp', type: 'helios-mtp-pairing', permissions: ['admin.directory.users:GET'] });
+      .send({ name: 'msp', key_type: 'helios-mtp-pairing', scopes: ['admin.directory.users:GET'] });
     expect(res.status).toBe(400);
     expect(query.mock.calls.some(([sql]) => /INSERT INTO api_keys/.test(sql))).toBe(false);
   });

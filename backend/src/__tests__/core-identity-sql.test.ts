@@ -53,8 +53,7 @@ describe('backend SQL uses the core identity tables', () => {
 
   it('names the sign-in tables\' owner account_id, never user_id', () => {
     expect(findings(/\b(auth_sessions|auth_accounts|two_factor|passkeys)\b.*\buser_id\b/)).toEqual([]);
-    // Training progress is not a sign-in table: its column is user_id, and the route names its old field to refuse it.
-    expect(findings(/\buserId:\s*'user_id'/).filter((hit) => !/^routes[\\/]training\.routes\.ts:/.test(hit))).toEqual([]);
+    expect(findings(/\buserId:\s*'user_id'/)).toEqual([]);
   });
 
   it('never hard-deletes a person or an account', () => {

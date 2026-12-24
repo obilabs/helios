@@ -331,9 +331,25 @@ router.get('/queue', requirePermission('settings:read'), async (req: Request, re
  * /settings/email/queue:
  *   put:
  *     summary: Pause or resume sending, or change the sending limit
- *     description: "Body `{ paused?: boolean, rate_per_minute?: number }`. Admin only."
+ *     description: Give `paused`, `rate_per_minute` or both. Needs `settings:write`.
  *     tags: [Settings]
  *     security: [{ SessionCookie: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             minProperties: 1
+ *             properties:
+ *               paused:
+ *                 type: boolean
+ *                 description: true pauses sending, false resumes it
+ *               rate_per_minute:
+ *                 type: integer
+ *                 minimum: 1
+ *                 maximum: 600
+ *                 description: The most emails sent in a minute
  *     responses:
  *       200: { description: Queue overview after the change }
  *       400: { $ref: '#/components/responses/ValidationError' }

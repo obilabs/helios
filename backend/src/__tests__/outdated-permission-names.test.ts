@@ -157,6 +157,25 @@ describe('managing keys that hold old names', () => {
     expect(query.mock.calls.some(([sql]) => /SET is_active = false/.test(sql))).toBe(false);
   });
 
+  it('a stored configuration that is not read is listed, and not renewed', async () => {
+    const vendor = (vendor_config: unknown) => storedKey(['people:read'], { type: 'vendor', vendor_config });
+    query.mockResolvedValue({ rows: [
+      vendor({ allowedActors: ['a@example.test'], vendor_name: 'Example' }),
+      { ...vendor({ allowed_actors: ['a@example.test'] }), id: 'key-2' },
+    ] });
+    const details = (await request(adminApp()).get('/keys/details')).body.data;
+    expect(details.map((k: any) => [k.id, k.key_type, k.outdated_configuration])).toEqual([
+      ['key-1', 'vendor', ['vendor_config.allowedActors']], ['key-2', 'vendor', []],
+    ]);
+
+    const res = await request(adminApp()).post('/keys/key-1/renew').send({});
+    expect(res.status).toBe(409);
+    expect(errorReply.parse(res.body).error).toMatchObject({
+      code: 'outdated_configuration', details: { outdated_configuration: ['vendor_config.allowedActors'] },
+    });
+    expect(query.mock.calls.some(([sql]) => /INSERT INTO|UPDATE api_keys/.test(sql))).toBe(false);
+  });
+
   it('a key with current names is renewed with them', async () => {
     query.mockImplementation(async (sql: string) =>
       /INSERT INTO api_keys/.test(sql)
@@ -174,12 +193,12 @@ describe('managing keys that hold old names', () => {
 
 describe('scopes are core permission names', () => {
   const writes: Array<[string, 'post' | 'patch', string, Record<string, unknown>]> = [
-    ['create', 'post', '/keys', { name: 'k', type: 'service' }],
+    ['create', 'post', '/keys', { name: 'k', key_type: 'service' }],
     ['update', 'patch', '/keys/key-1', {}],
   ];
   it.each(writes)('%s refuses a name that is not a permission with 400 invalid_scope, writing nothing', async (_n, method, path, body) => {
     query.mockResolvedValue({ rows: [storedKey(['people:read'])] });
-    const res = await request(adminApp())[method](path).send({ ...body, permissions: ['people:read', 'users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
+    const res = await request(adminApp())[method](path).send({ ...body, scopes: ['people:read', 'users:read'] }); // vocabulary-allow: the retired name, quoted to refuse it
     expect(res.status).toBe(400);
     expect(errorReply.parse(res.body).error).toMatchObject({ code: 'invalid_scope', details: { invalid_permissions: ['users:read'] } }); // vocabulary-allow: the retired name, quoted to refuse it
     expect(query.mock.calls.some(([sql]) => /INSERT INTO|UPDATE api_keys/.test(sql))).toBe(false);
