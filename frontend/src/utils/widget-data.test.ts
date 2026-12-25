@@ -49,6 +49,17 @@ describe('dashboard cards', () => {
     expect(getWidgetData('microsoft-total-users', stats(true))).not.toBeNull();
   });
 
+  it('counts a platform as synced once it has a last sync', () => {
+    const s = stats(true);
+    s.microsoft!.last_synced_at = '2026-12-22T09:30:00.000Z';
+    expect(getWidgetData('system-sync-status', s)?.value).toBe('Synced');
+    // Only the two people suspended in Google are left to look at.
+    expect(getWidgetData('system-alerts', s)?.value).toBe(2);
+    s.microsoft!.last_synced_at = null;
+    expect(getWidgetData('system-sync-status', s)?.value).toBe('Needs Sync');
+    expect(getWidgetData('system-alerts', s)?.value).toBe(3);
+  });
+
   it('leads the 2FA card with the number of people without 2FA', () => {
     expect(getWidgetData('security-2fa-adoption', stats(false))?.label).toBe('2 of 6 without 2FA');
   });

@@ -106,9 +106,10 @@ describe('AI Assistant settings', () => {
     const { user } = renderPage(<AISettings organizationId="org-1" />, { permissions: ADMIN });
 
     await screen.findByDisplayValue(ENDPOINT);
+    await user.type(document.querySelector<HTMLInputElement>('input[type="password"]')!, 'typed');
     await user.click(screen.getAllByRole('button', { name: /Test Connection/ })[0]);
     expect(await screen.findByText('Connected to small-model (87ms)')).toBeInTheDocument();
-    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ endpoint: ENDPOINT, model: 'small-model' });
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ endpoint: ENDPOINT, api_key: 'typed', model: 'small-model' });
   });
 
   it('every saved choice is shown, a typed key is saved, and a tool test is told', async () => {
