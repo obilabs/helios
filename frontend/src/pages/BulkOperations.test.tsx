@@ -151,6 +151,16 @@ describe('Bulk Operations', () => {
     expect(wire.sent.at(-1)).toEqual({ event: 'bulk:unsubscribe', data: { operation_id: ID } });
   });
 
+  it('stops following the operation when the page is left', async () => {
+    const opened = open();
+    await screen.findByText('Real-time');
+    await validate(opened);
+    await execute(opened);
+    await waitFor(() => expect(wire.sent).toHaveLength(1));
+    opened.unmount();
+    expect(wire.sent.at(-1)).toEqual({ event: 'bulk:unsubscribe', data: { operation_id: ID } });
+  });
+
   it('shows a run that failed, with its reason and counts', async () => {
     const opened = open();
     await screen.findByText('Real-time');
