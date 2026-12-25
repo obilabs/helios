@@ -35,7 +35,7 @@ const ROW: Row = {
   created_by: P, created_by_name: 'Ada', created_by_email: 'ada@example.test', created_at: START, updated_at: START, enrolled_user_count: 4,
   total_opens: '4', unique_opens: '2', unique_recipients: 2, top_performer_user_id: P, top_performer_opens: 3, active_users: '2', tracked_users: '5',
   day: START, day_of_week: '1', date: START, hour: '9', open_count: '5', opens: '4', unique: '2', country_code: 'CA', percentage: 100, desktop: '2', mobile: '1', tablet: '1',
-  device_type: 'desktop', user_count: '3', users: '3', last_activity: START, count: '3', total: '3', sync_status: 'synced', sync_error: 'Template not found', sync_attempts: 1,
+  device_type: 'desktop', users: '3', last_activity: START, count: '3', total: '3', sync_status: 'synced', sync_error: 'Template not found', sync_attempts: 1,
   current_template_id: T, last_synced_at: START, last_sync_attempt_at: START, google_signature_hash: 'x', rendered_html: '<p>Pat</p>',
   person_count: 3, synced: 2, pending: 1, failed: 0, error: 0, skipped: 0, no_assignment: 1, current_signature_template_id: T, usage_count: 0,
 };

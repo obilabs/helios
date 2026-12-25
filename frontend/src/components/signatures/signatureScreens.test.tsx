@@ -95,7 +95,7 @@ describe('assignments and deployment', () => {
 
   it('shows a rule, turns it on, and previews who a new one reaches', async () => {
     const api = fakeApi({
-      [`GET ${A}`]: page([rule, { ...rule, id: 'a2', assignment_type: 'ou', target_name: null, target_value: '/Sales' }]),
+      [`GET ${A}`]: page([rule, { ...rule, id: 'a2', assignment_type: 'ou', is_active: true, target_name: null, target_value: '/Sales' }]),
       [`PUT ${A}/a1`]: ok({ ...rule, is_active: true }),
       [`POST ${A}/preview`]: ok({ people: [{ person_id: 'p1', email: 'pat@example.test', first_name: 'Pat', last_name: 'Lee', department: null }], count: 1 }),
     });
@@ -103,6 +103,7 @@ describe('assignments and deployment', () => {
     expect(await screen.findByText('Design team')).toBeInTheDocument();
     expect(screen.getByText('/Sales')).toBeInTheDocument();
     expect(screen.getAllByText('12 users affected')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Active' })).toHaveLength(1);
     const first = container.querySelector<HTMLElement>('.assignment-item')!;
     expect(within(first).getByText('Static Groups')).toBeInTheDocument();
     await user.click(within(first).getByRole('button', { name: /Inactive/ }));
