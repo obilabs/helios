@@ -222,9 +222,9 @@ describe('external sharing', () => {
   it('bulk revoke answers the counts even when some failed', async () => {
     stub({
       ['POST /api/v1/external-sharing/bulk-revoke']: {
-        body: { data: { succeeded: false, successCount: 1, failureCount: 1, results: [{ fileId: 'f1', permissionId: 'p1', success: true }] } },
+        body: { data: { succeeded: false, success_count: 1, failure_count: 1, results: [{ file_id: 'f1', permission_id: 'p1', success: true }] } },
       },
     });
-    await expect(bulkRevokeExternalShares([{ fileId: 'f1', permissionId: 'p1' }])).resolves.toMatchObject({ successCount: 1, failureCount: 1 });
+    await expect(bulkRevokeExternalShares([{ file_id: 'f1', permission_id: 'p1' }])).resolves.toMatchObject({ success_count: 1, failure_count: 1 });
   });
 });

@@ -339,7 +339,7 @@ describe('the other per-person clients', () => {
     const r = await driveSharingAuditService.scanForExternalSharing(ORG_ID);
     expect(r.success).toBe(true);
     expect(minted).not.toContain(OUTSIDE);
-    expect(r.summary?.accountsNotScanned?.map((a: { email: string }) => a.email)).toContain(OUTSIDE);
+    expect(r.summary?.accounts_not_scanned?.map((a: { email: string }) => a.email)).toContain(OUTSIDE);
     // Control: the account inside the workspace is scanned as itself.
     expect(personSubjects()).toEqual([PAT]);
   });

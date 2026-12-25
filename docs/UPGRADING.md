@@ -143,6 +143,48 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **The security routes use snake_case field names**: two-factor status,
+  connected apps, the app register, sign-in activity, Mail Search, external
+  sharing, initial passwords and the Google sign-in settings. Permissions and
+  stored data do not change. A request that still uses an old name is refused
+  with 400 and the new name in the message. Paths are under `/api/v1`.
+  - `GET /organization/security/oauth-apps`: `riskLevel`, `sortBy` and
+    `sortOrder` are now `risk_level`, `sort_by` and `sort_order`, and the sort
+    values `userCount` and `lastSeen` are now `person_count` and `last_seen_at`.
+    An app has `client_id`, `display_name`, `risk_level`, `person_count`,
+    `first_seen_at` and `last_seen_at`. A person's app also has `native_app` and
+    `last_time_used`. Revoking an app from everyone answers `revoked_count`,
+    `failed_count` and `not_revoked`; a sync answers `apps_found`,
+    `tokens_processed` and `processed_person_count`.
+  - `/organization/security/2fa-status` and `/unified-2fa` list the `people` (it
+    was `users`). The other fields are snake_case (`not_enrolled`,
+    `is_enrolled_2sv`, `is_enrolled`, `two_factor`, `any_enrolled` and the
+    others), and `/users/{email}/security` answers `connected_apps`.
+  - `GET /organization/security/app-access/summary`: every field is snake_case
+    (`by_org_unit`, `policy_check`, `blocked_attempts`, `app_decisions` and the
+    others). A blocked attempt has `person_email` (it was `user`).
+  - `/login-activity/map` and `/stats`: `loginCount`, `uniqueUsers` and
+    `suspiciousCount` are now `login_count`, `person_count` and
+    `suspicious_count`; the totals are `total_logins_7d`,
+    `suspicious_logins_7d`, `unique_countries_7d` and `logins_24h`.
+  - `/email-security/searches`: `searchBy`, `dateFrom`, `dateTo` and `matchIds`
+    are now `search_by`, `date_from`, `date_to` and `match_ids`, and the
+    `search_by` value `messageId` is now `message_id`. A search and its copies
+    answer snake_case fields. `/email-security/status` answers `scope_granted`.
+  - `/external-sharing`: `folderId`, `sharedDriveId`, `maxFiles`, `fileId`,
+    `permissionId`, `ownerEmail` and `riskLevel` are now `folder_id`,
+    `shared_drive_id`, `max_files`, `file_id`, `permission_id`, `owner_email` and
+    `risk_level`, also inside the `shares` of a bulk removal. Shares, counts and
+    results answer snake_case fields.
+  - `/initial-passwords`: `includeCleared`, `createdAt` and `previouslyRevealed`
+    are now `include_cleared`, `created_at` and `previously_revealed`.
+    `/settings/google-sign-in` answers `client_id`, `redirect_uri`, `project_id`
+    and `updated_at`.
+  - The assistant (MCP) tools made from these routes take the same new argument
+    names, also for what was in the path (`client_id`, `file_id`). The tool
+    names do not change.
+  - Not changed: the details stored with an audit or security event keep the
+    names they were written with.
 - **Bulk operations use snake_case names**: the CSV columns, the requests and
   replies, and the live progress messages. Permissions do not change. A request
   that still uses an old name is refused with 400 and the new name in the
@@ -763,10 +805,9 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - The screen's title, its menu entry and its empty state read "Connected
     apps" (the dashboard quick action already did); so do the console's `list
     tokens` output and help.
-  - No reply field, query parameter or path changes: `GET
-    /api/v1/organization/security/oauth-apps` still answers `clientId`,
-    `displayName`, `scopes`, `riskLevel`, `userCount`, `firstSeen`, `lastSeen`
-    and sorts by `sortBy=userCount`; the screen stays at
+  - No path changes: the list is still `GET
+    /api/v1/organization/security/oauth-apps` (its field names are in the note
+    on the security routes above); the screen stays at
     `/admin/security/oauth-apps`, and the sync is still recorded as
     `organization.security.oauth_apps.sync.create`.
 - **"Last sign-in" has one name, `last_sign_in_at`** (the shared vocabulary).
@@ -829,8 +870,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     top-level `message` and MCP's `meta` are gone. The 2FA reports, the app
     register summary, help articles and search, and the MCP description stay
     one object inside `data`. Revoking an app from everyone answers
-    `{ "data": { "complete", "revokedCount", "failedCount", "notRevoked" } }`,
-    where `notRevoked` lists the people who still hold it; the reasons stay in
+    `{ "data": { "complete", "revoked_count", "failed_count", "not_revoked" } }`,
+    where `not_revoked` lists the people who still hold it; the reasons stay in
     the audit log. A token sync answers its counts with `complete`. The
     module sync answers its counts in `data` with `success`; when it did not
     finish, `error` is a fixed sentence and the module's sync status keeps the
@@ -844,7 +885,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `tool_failed` (an MCP tool whose API call was refused: the API's message,
     and its status in `details.status`), Mail Search's own codes as before, and
     `internal_error`.
-  - `GET /organization/security/oauth-apps`, `/oauth-apps/{clientId}/users`,
+  - `GET /organization/security/oauth-apps`, `/oauth-apps/{client_id}/users`,
     `/users/{email}/oauth-tokens`, `/organization/security-events`,
     `/modules`, `/modules/google-workspace/users`, `/email-security/searches`
     and `/mcp/tools` answer `{ "data": [...], "next_cursor" }`
@@ -1617,7 +1658,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   new `login_activity_pull_state` table and reads it on the next pull; the
   manual pull answers with that part as `unread`. `GET
   /api/v1/external-sharing/risk/:level` says when its scan stopped short
-  (`truncated`, `accountsNotScanned`). The connection tests no longer report
+  (`truncated`, `accounts_not_scanned`). The connection tests no longer report
   a user, admin or group count (it came from a sample of one to five).
 - **People, accounts and the directory move onto `@obilabs/core`.** Helios
   now keeps people, their Helios accounts, roles, sessions, locations and

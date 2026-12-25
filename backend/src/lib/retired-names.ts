@@ -54,3 +54,13 @@ export function retiredNamesCheck(retired: Readonly<Record<string, string>>) {
     return false;
   };
 }
+
+/** The same for a field that kept its name while one of its values got a new one. */
+export function retiredValueCheck(retired: Readonly<Record<string, string>>) {
+  return (res: Response, value: unknown): boolean => {
+    const name = Object.keys(retired).find((old) => old === value);
+    if (name === undefined) return false;
+    badRequest(res, retiredNameMessage(name, retired));
+    return true;
+  };
+}

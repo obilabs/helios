@@ -459,7 +459,7 @@ export class OAuthTokenSyncService {
     organizationId: string,
     clientId: string,
     page: { limit: number; offset: number }
-  ): Promise<Array<{ email: string; scopes: string[]; syncedAt: Date }>> {
+  ): Promise<Array<{ email: string; scopes: string[]; synced_at: Date }>> {
     const result = await db.query(`
       SELECT user_email, scopes, synced_at
       FROM user_oauth_tokens
@@ -471,7 +471,7 @@ export class OAuthTokenSyncService {
     return result.rows.map((row: any) => ({
       email: row.user_email,
       scopes: row.scopes || [],
-      syncedAt: row.synced_at
+      synced_at: row.synced_at
     }));
   }
 
@@ -660,12 +660,12 @@ export class OAuthTokenSyncService {
    * Get 2FA status summary for the organization (Google Workspace only - legacy)
    */
   async get2FAStatus(organizationId: string): Promise<{
-    summary: { total: number; enrolled: number; notEnrolled: number; percentage: number };
+    summary: { total: number; enrolled: number; not_enrolled: number; percentage: number };
     users: Array<{
       email: string;
-      firstName: string | null;
-      lastName: string | null;
-      isEnrolled2Sv: boolean;
+      first_name: string | null;
+      last_name: string | null;
+      is_enrolled_2sv: boolean;
       last_sign_in_at: Date | null;
     }>;
   }> {
@@ -704,14 +704,14 @@ export class OAuthTokenSyncService {
       summary: {
         total: parseInt(summary.total_users, 10) || 0,
         enrolled: parseInt(summary.enrolled_users, 10) || 0,
-        notEnrolled: parseInt(summary.not_enrolled_users, 10) || 0,
+        not_enrolled: parseInt(summary.not_enrolled_users, 10) || 0,
         percentage: parseFloat(summary.enrollment_percentage) || 0
       },
       users: usersResult.rows.map((row: any) => ({
         email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        isEnrolled2Sv: row.is_enrolled_2sv,
+        first_name: row.first_name,
+        last_name: row.last_name,
+        is_enrolled_2sv: row.is_enrolled_2sv,
         last_sign_in_at: row.last_login_time
       }))
     };
@@ -925,18 +925,18 @@ export class OAuthTokenSyncService {
     email: string;
     sources: Array<{
       source: 'helios' | 'google' | 'm365';
-      isEnrolled: boolean;
-      isEnforced?: boolean;
-      updatedAt?: Date | null;
+      is_enrolled: boolean;
+      is_enforced?: boolean;
+      updated_at?: Date | null;
     }>;
-    anyEnrolled: boolean;
-    allEnrolled: boolean;
+    any_enrolled: boolean;
+    all_enrolled: boolean;
   } | null> {
     const sources: Array<{
       source: 'helios' | 'google' | 'm365';
-      isEnrolled: boolean;
-      isEnforced?: boolean;
-      updatedAt?: Date | null;
+      is_enrolled: boolean;
+      is_enforced?: boolean;
+      updated_at?: Date | null;
     }> = [];
 
     // Check Helios 2FA
@@ -953,8 +953,8 @@ export class OAuthTokenSyncService {
     if (heliosResult.rows.length > 0) {
       sources.push({
         source: 'helios',
-        isEnrolled: heliosResult.rows[0].is_enrolled === true,
-        updatedAt: heliosResult.rows[0].updated_at
+        is_enrolled: heliosResult.rows[0].is_enrolled === true,
+        updated_at: heliosResult.rows[0].updated_at
       });
     }
 
@@ -968,9 +968,9 @@ export class OAuthTokenSyncService {
     if (googleResult.rows.length > 0) {
       sources.push({
         source: 'google',
-        isEnrolled: googleResult.rows[0].is_enrolled_2sv === true,
-        isEnforced: googleResult.rows[0].is_enforced_2sv,
-        updatedAt: googleResult.rows[0].last_login_time
+        is_enrolled: googleResult.rows[0].is_enrolled_2sv === true,
+        is_enforced: googleResult.rows[0].is_enforced_2sv,
+        updated_at: googleResult.rows[0].last_login_time
       });
     }
 
@@ -981,13 +981,13 @@ export class OAuthTokenSyncService {
       return null;
     }
 
-    const enrolledSources = sources.filter(s => s.isEnrolled);
+    const enrolledSources = sources.filter(s => s.is_enrolled);
 
     return {
       email: userEmail,
       sources,
-      anyEnrolled: enrolledSources.length > 0,
-      allEnrolled: enrolledSources.length === sources.length
+      any_enrolled: enrolledSources.length > 0,
+      all_enrolled: enrolledSources.length === sources.length
     };
   }
 
@@ -995,7 +995,7 @@ export class OAuthTokenSyncService {
    * Get 2FA status for a single user
    */
   async getUserSecurity(organizationId: string, userEmail: string): Promise<{
-    twoFactor: { isEnrolled: boolean; isEnforced: boolean };
+    two_factor: { is_enrolled: boolean; is_enforced: boolean };
     tokens: UserToken[];
   } | null> {
     const userResult = await db.query(`
@@ -1011,9 +1011,9 @@ export class OAuthTokenSyncService {
     const tokens = await this.getUserTokens(organizationId, userEmail);
 
     return {
-      twoFactor: {
-        isEnrolled: userResult.rows[0].is_enrolled_2sv,
-        isEnforced: userResult.rows[0].is_enforced_2sv
+      two_factor: {
+        is_enrolled: userResult.rows[0].is_enrolled_2sv,
+        is_enforced: userResult.rows[0].is_enforced_2sv
       },
       tokens
     };
@@ -1028,7 +1028,7 @@ export class OAuthTokenSyncService {
     devices: Array<{
       id: string;
       name: string | null;
-      createdAt: Date;
+      created_at: Date;
     }>;
   } | null> {
     try {
@@ -1058,7 +1058,7 @@ export class OAuthTokenSyncService {
         devices: passkeysResult.rows.map((row: any) => ({
           id: row.id,
           name: row.name,
-          createdAt: row.created_at
+          created_at: row.created_at
         }))
       };
     } catch (error) {

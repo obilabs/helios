@@ -13,18 +13,18 @@ const BASE = '/api/v1/email-security';
  * by the server before it happens. Message bodies are never shown.
  */
 
-type SearchBy = 'sender' | 'subject' | 'messageId';
+type SearchBy = 'sender' | 'subject' | 'message_id';
 
 interface Status {
   connected: boolean;
-  scopeGranted: boolean | null;
+  scope_granted: boolean | null;
   scope: string;
 }
 
 const PLACEHOLDER: Record<SearchBy, string> = {
   sender: 'billing@example.com or example.com',
   subject: 'The subject line, or part of it',
-  messageId: '<abc123@mail.example.com>',
+  message_id: '<abc123@mail.example.com>',
 };
 
 export const EmailSecurity: React.FC = () => {
@@ -85,7 +85,7 @@ export const EmailSecurity: React.FC = () => {
     try {
       const data = await api<{ job: JobRow; matches: MatchRow[] }>(`${BASE}/searches`, {
         method: 'POST',
-        json: { searchBy, value, dateFrom: dateFrom || null, dateTo: dateTo || null },
+        json: { search_by: searchBy, value, date_from: dateFrom || null, date_to: dateTo || null },
       });
       show(data);
       loadHistory();
@@ -126,7 +126,7 @@ export const EmailSecurity: React.FC = () => {
     try {
       const data = await api<{ job: JobRow; matches: MatchRow[]; moved: number; failed?: unknown[] }>(
         `${BASE}/searches/${encodeURIComponent(job.id)}/${confirm}`,
-        { method: 'POST', json: { matchIds: ids, reason } },
+        { method: 'POST', json: { match_ids: ids, reason } },
       );
       show(data);
       const failed = data.failed?.length || 0;
@@ -153,7 +153,7 @@ export const EmailSecurity: React.FC = () => {
     }
   };
 
-  const ready = status?.connected === true && status.scopeGranted === true;
+  const ready = status?.connected === true && status.scope_granted === true;
   const confirmCount = confirm === 'trash' ? canTrash.length : canRestore.length;
 
   return (
@@ -184,7 +184,7 @@ export const EmailSecurity: React.FC = () => {
         </div>
       )}
 
-      {status?.connected && status.scopeGranted === false && (
+      {status?.connected && status.scope_granted === false && (
         <div className="mail-search-notice" role="status">
           <AlertTriangle size={16} aria-hidden="true" />
           <div>
@@ -208,7 +208,7 @@ export const EmailSecurity: React.FC = () => {
         </div>
       )}
 
-      {status?.connected && status.scopeGranted === null && (
+      {status?.connected && status.scope_granted === null && (
         <div className="mail-search-notice" role="status">
           <AlertTriangle size={16} aria-hidden="true" />
           <span>Helios could not check the Mail Search permission with Google. A search will say if it is missing.</span>
@@ -221,7 +221,7 @@ export const EmailSecurity: React.FC = () => {
           <select value={searchBy} onChange={(e) => setSearchBy(e.target.value as SearchBy)}>
             <option value="sender">Sender</option>
             <option value="subject">Subject</option>
-            <option value="messageId">Message ID</option>
+            <option value="message_id">Message ID</option>
           </select>
         </label>
         <label className="mail-search-value">
@@ -246,7 +246,7 @@ export const EmailSecurity: React.FC = () => {
           <p className="mail-search-summary">{searchSummary(job)}</p>
           {job.status === 'partial' && (
             <p className="mail-search-warning">
-              <AlertTriangle size={14} aria-hidden="true" /> {job.mailboxesFailed} {job.mailboxesFailed === 1 ? 'mailbox' : 'mailboxes'} could not be searched. Run the search again before relying on it.
+              <AlertTriangle size={14} aria-hidden="true" /> {job.mailboxes_failed} {job.mailboxes_failed === 1 ? 'mailbox' : 'mailboxes'} could not be searched. Run the search again before relying on it.
             </p>
           )}
           {job.truncated && (
@@ -294,7 +294,7 @@ export const EmailSecurity: React.FC = () => {
                           <span className={`mail-search-state is-${c.state}`}>
                             {c.state === 'trashed' ? 'In Trash' : c.state === 'restored' ? 'Moved back' : 'In mailbox'}
                           </span>
-                          {c.lastError && <span className="mail-search-error">Last move failed: {c.lastError}</span>}
+                          {c.last_error && <span className="mail-search-error">Last move failed: {c.last_error}</span>}
                         </li>
                       ))}
                     </ul>
@@ -319,10 +319,10 @@ export const EmailSecurity: React.FC = () => {
             {history.map((h) => (
               <li key={h.id}>
                 <button type="button" onClick={() => openJob(h.id)}>
-                  <span>{new Date(h.createdAt).toLocaleString()}</span>
-                  <span>{h.searchBy === 'messageId' ? 'Message ID' : h.searchBy === 'sender' ? 'Sender' : 'Subject'}: {h.searchValue}</span>
-                  <span>{h.matchCount} {h.matchCount === 1 ? 'copy' : 'copies'}{h.status === 'partial' ? ' (incomplete)' : h.status === 'failed' ? ' (failed)' : ''}</span>
-                  <span className="mail-search-sub">{h.createdByEmail || ''}</span>
+                  <span>{new Date(h.created_at).toLocaleString()}</span>
+                  <span>{h.search_by === 'message_id' ? 'Message ID' : h.search_by === 'sender' ? 'Sender' : 'Subject'}: {h.search_value}</span>
+                  <span>{h.match_count} {h.match_count === 1 ? 'copy' : 'copies'}{h.status === 'partial' ? ' (incomplete)' : h.status === 'failed' ? ' (failed)' : ''}</span>
+                  <span className="mail-search-sub">{h.created_by_email || ''}</span>
                 </button>
               </li>
             ))}

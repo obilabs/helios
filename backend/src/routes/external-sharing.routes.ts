@@ -1,22 +1,19 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import { Router } from 'express';
 import { authenticateToken } from '../middleware/auth.js';
-import { driveSharingAuditService, type RiskLevel, type ExternalShare, type RevokeActor } from '../services/drive-sharing-audit.service.js';
+import { driveSharingAuditService, type RiskLevel, type ExternalShare } from '../services/drive-sharing-audit.service.js';
 import { logger } from '../utils/logger.js';
-import { randomUUID } from 'crypto';
-import type { Request } from 'express';
+import { revokeActor } from '../lib/request-actor.js';
+import { refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
 import { fail, ok, serverError } from '../lib/api-reply.js';
 
 const router = Router();
 
-/** The signed-in admin, for the audit record of a revoke. */
-function revokeActor(req: Request): RevokeActor {
-  return {
-    id: req.user?.userId,
-    email: req.user?.email || 'unknown',
-    requestId: req.requestId || randomUUID(),
-  };
-}
+const refuseOldScanNames = refuseRetiredNames({ folderId: 'folder_id', sharedDriveId: 'shared_drive_id', maxFiles: 'max_files' });
+const refuseOldExportNames = refuseRetiredNames({ riskLevel: 'risk_level', maxFiles: 'max_files' });
+const refuseOldShareNames = refuseRetiredNames({ fileId: 'file_id', permissionId: 'permission_id', ownerEmail: 'owner_email' });
+/** The same names in the shares of a bulk revoke. */
+const refusedOldShare = retiredNamesCheck({ fileId: 'file_id', permissionId: 'permission_id', ownerEmail: 'owner_email' });
 
 // All routes require authentication and admin role
 router.use(authenticateToken);
@@ -38,13 +35,13 @@ router.use(authenticateToken);
  *           schema:
  *             type: object
  *             properties:
- *               folderId:
+ *               folder_id:
  *                 type: string
  *                 description: Specific folder ID to scan (optional)
- *               sharedDriveId:
+ *               shared_drive_id:
  *                 type: string
  *                 description: Specific Shared Drive ID to scan (optional)
- *               maxFiles:
+ *               max_files:
  *                 type: number
  *                 description: Maximum number of files to scan (default 1000)
  *                 default: 1000
@@ -74,10 +71,10 @@ router.use(authenticateToken);
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/scan', requirePermission('security:write'), async (req, res) => {
+router.post('/scan', requirePermission('security:write'), refuseOldScanNames, async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { folderId, sharedDriveId, maxFiles } = req.body;
+    const { folder_id: folderId, shared_drive_id: sharedDriveId, max_files: maxFiles } = req.body;
 
     logger.info('Starting external sharing scan', {
       organizationId,
@@ -188,7 +185,7 @@ router.get('/summary', requirePermission('security:read'), async (req, res) => {
  *                     truncated:
  *                       type: boolean
  *                       description: The scan stopped at its file limit; shares past it are not listed
- *                     accountsNotScanned:
+ *                     accounts_not_scanned:
  *                       type: array
  *                       items:
  *                         type: object
@@ -218,7 +215,7 @@ router.get('/risk/:level', requirePermission('security:read'), async (req, res) 
     return ok(res, {
       shares: result.shares ?? [],
       truncated: !!result.truncated,
-      accountsNotScanned: result.accountsNotScanned ?? [],
+      accounts_not_scanned: result.accounts_not_scanned ?? [],
     });
   } catch (error: any) {
     logger.error('Risk level query failed', { error: error.message });
@@ -228,7 +225,7 @@ router.get('/risk/:level', requirePermission('security:read'), async (req, res) 
 
 /**
  * @openapi
- * /api/v1/external-sharing/file/{fileId}:
+ * /api/v1/external-sharing/file/{file_id}:
  *   get:
  *     summary: Get sharing details for a file
  *     description: Get detailed sharing information for a specific file
@@ -237,7 +234,7 @@ router.get('/risk/:level', requirePermission('security:read'), async (req, res) 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: fileId
+ *         name: file_id
  *         required: true
  *         schema:
  *           type: string
@@ -259,10 +256,10 @@ router.get('/risk/:level', requirePermission('security:read'), async (req, res) 
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/file/:fileId', requirePermission('security:read'), async (req, res) => {
+router.get('/file/:file_id', requirePermission('security:read'), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { fileId } = req.params;
+    const { file_id: fileId } = req.params;
 
     const result = await driveSharingAuditService.getFileSharing(organizationId, fileId);
 
@@ -294,13 +291,13 @@ router.get('/file/:fileId', requirePermission('security:read'), async (req, res)
  *           schema:
  *             type: object
  *             required:
- *               - fileId
- *               - permissionId
+ *               - file_id
+ *               - permission_id
  *             properties:
- *               fileId:
+ *               file_id:
  *                 type: string
  *                 description: Google Drive file ID
- *               permissionId:
+ *               permission_id:
  *                 type: string
  *                 description: Permission ID to revoke
  *     responses:
@@ -316,22 +313,22 @@ router.get('/file/:fileId', requirePermission('security:read'), async (req, res)
  *                   properties:
  *                     revoked:
  *                       type: boolean
- *                     fileId:
+ *                     file_id:
  *                       type: string
- *                     permissionId:
+ *                     permission_id:
  *                       type: string
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       400:
  *         description: An id is missing (`fields_required`) or Google refused (`revoke_failed`)
  */
-router.post('/revoke', requirePermission('security:write'), async (req, res) => {
+router.post('/revoke', requirePermission('security:write'), refuseOldShareNames, async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { fileId, permissionId, ownerEmail } = req.body;
+    const { file_id: fileId, permission_id: permissionId, owner_email: ownerEmail } = req.body;
 
     if (!fileId || !permissionId) {
-      return fail(res, 400, 'fields_required', 'fileId and permissionId are required');
+      return fail(res, 400, 'fields_required', 'file_id and permission_id are required');
     }
 
     logger.info('Revoking external access', {
@@ -353,7 +350,7 @@ router.post('/revoke', requirePermission('security:write'), async (req, res) => 
       return fail(res, 400, 'revoke_failed', result.error || 'The access could not be revoked.');
     }
 
-    return ok(res, { revoked: true, fileId, permissionId });
+    return ok(res, { revoked: true, file_id: fileId, permission_id: permissionId });
   } catch (error: any) {
     logger.error('Revoke access failed', { error: error.message });
     return serverError(res, 'Failed to revoke external access');
@@ -383,12 +380,12 @@ router.post('/revoke', requirePermission('security:write'), async (req, res) => 
  *                 items:
  *                   type: object
  *                   required:
- *                     - fileId
- *                     - permissionId
+ *                     - file_id
+ *                     - permission_id
  *                   properties:
- *                     fileId:
+ *                     file_id:
  *                       type: string
- *                     permissionId:
+ *                     permission_id:
  *                       type: string
  *     responses:
  *       200:
@@ -404,9 +401,9 @@ router.post('/revoke', requirePermission('security:write'), async (req, res) => 
  *                   properties:
  *                     succeeded:
  *                       type: boolean
- *                     successCount:
+ *                     success_count:
  *                       type: number
- *                     failureCount:
+ *                     failure_count:
  *                       type: number
  *                     results:
  *                       type: array
@@ -422,10 +419,12 @@ router.post('/bulk-revoke', requirePermission('security:write'), async (req, res
       return fail(res, 400, 'fields_required', 'shares array is required and must not be empty');
     }
 
+    if (refusedOldShare(res, shares)) return;
+
     // Validate all shares have required fields
     for (const share of shares) {
-      if (!share.fileId || !share.permissionId) {
-        return fail(res, 400, 'fields_required', 'Each share must have fileId and permissionId');
+      if (!share.file_id || !share.permission_id) {
+        return fail(res, 400, 'fields_required', 'Each share must have file_id and permission_id');
       }
     }
 
@@ -446,8 +445,8 @@ router.post('/bulk-revoke', requirePermission('security:write'), async (req, res
     // revoked (the audit log reads it), and each result says which.
     return ok(res, {
       succeeded: result.success,
-      successCount: result.successCount,
-      failureCount: result.failureCount,
+      success_count: result.success_count,
+      failure_count: result.failure_count,
       results: result.results,
     });
   } catch (error: any) {
@@ -471,11 +470,11 @@ router.post('/bulk-revoke', requirePermission('security:write'), async (req, res
  *           schema:
  *             type: object
  *             properties:
- *               riskLevel:
+ *               risk_level:
  *                 type: string
  *                 enum: [all, high, medium, low]
  *                 description: Filter by risk level (default all)
- *               maxFiles:
+ *               max_files:
  *                 type: number
  *                 description: Maximum files to include in export
  *     responses:
@@ -488,10 +487,10 @@ router.post('/bulk-revoke', requirePermission('security:write'), async (req, res
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/export', requirePermission('security:read'), async (req, res) => {
+router.post('/export', requirePermission('security:read'), refuseOldExportNames, async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { riskLevel, maxFiles } = req.body;
+    const { risk_level: riskLevel, max_files: maxFiles } = req.body;
 
     // Scan for shares
     const result = await driveSharingAuditService.scanForExternalSharing(organizationId, {
@@ -506,7 +505,7 @@ router.post('/export', requirePermission('security:read'), async (req, res) => {
 
     // Filter by risk level if specified
     if (riskLevel && riskLevel !== 'all') {
-      shares = shares.filter(s => s.riskLevel === riskLevel);
+      shares = shares.filter(s => s.risk_level === riskLevel);
     }
 
     // Generate CSV

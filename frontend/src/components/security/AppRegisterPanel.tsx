@@ -11,16 +11,16 @@ import './AppRegisterPanel.css';
 
 interface Summary {
   posture: {
-    status: PostureStatus; rootConfirmed: boolean; checkedFrom: string | null; byOrgUnit: PostureOrgUnit[];
-    source: 'policy' | 'log'; readAt: string | null;
-    policyCheck: { status: PolicyCheckStatus; lastSuccessAt: string | null; lastAttemptAt: string | null; error: string | null };
+    status: PostureStatus; root_confirmed: boolean; checked_from: string | null; by_org_unit: PostureOrgUnit[];
+    source: 'policy' | 'log'; read_at: string | null;
+    policy_check: { status: PolicyCheckStatus; last_success_at: string | null; last_attempt_at: string | null; error: string | null };
   };
-  requests: Array<{ clientId: string; appName: string | null; requester: string | null; requestedAt: string; ageDays: number;
-    scopes: string[]; scopeRisk: Record<string, string> | null; status: 'waiting' | 'decided' | 'asked_again'; current: AppDecision | null }>;
-  blockedAttempts: Array<{ clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; lastAt: string }>;
-  appDecisions: AppDecision[];
-  pull: { lastSuccessAt: string | null; lastAttemptAt: string | null; lastError: string | null; truncated: boolean };
-  links: { googleSettings: string; pendingReview: string; guideId: string; domainWideDelegation: string; cloudIdentityApi: string; policyScope: string };
+  requests: Array<{ client_id: string; app_name: string | null; requester: string | null; requested_at: string; age_days: number;
+    scopes: string[]; scope_risk: Record<string, string> | null; status: 'waiting' | 'decided' | 'asked_again'; current: AppDecision | null }>;
+  blocked_attempts: Array<{ client_id: string | null; app_name: string | null; person_email: string | null; reason: string | null; count: number; last_at: string }>;
+  app_decisions: AppDecision[];
+  pull: { last_success_at: string | null; last_attempt_at: string | null; last_error: string | null; truncated: boolean };
+  links: { google_settings: string; pending_review: string; guide_id: string; domain_wide_delegation: string; cloud_identity_api: string; policy_scope: string };
 }
 
 const BASE = '/api/v1/organization/security/app-access';
@@ -86,7 +86,7 @@ export function AppRegisterPanel() {
   const openGuide = async () => {
     if (!summary) return;
     try {
-      const a = await api<{ title: string; content: string }>(`/api/v1/help/article/${encodeURIComponent(summary.links.guideId)}`);
+      const a = await api<{ title: string; content: string }>(`/api/v1/help/article/${encodeURIComponent(summary.links.guide_id)}`);
       if (a?.content) setGuide({ title: a.title, content: a.content });
       else setMessage('The guide could not be opened. The link to Google\'s setting still works.');
     } catch {
@@ -108,13 +108,13 @@ export function AppRegisterPanel() {
   }
 
   const { posture } = summary;
-  const p = postureText(posture.status, posture.byOrgUnit, posture.checkedFrom, summary.pull.lastError, posture.rootConfirmed,
-    { source: posture.source, readAt: posture.readAt });
-  const check = policyCheckText(posture.policyCheck.status, posture.policyCheck.error, posture.source, posture.readAt);
-  const read = !!summary.pull.lastSuccessAt;
-  const lastFailed = !!summary.pull.lastError && !!summary.pull.lastAttemptAt &&
-    (!summary.pull.lastSuccessAt || summary.pull.lastAttemptAt > summary.pull.lastSuccessAt);
-  const stale = read && Date.now() - new Date(summary.pull.lastSuccessAt as string).getTime() > STALE_MS;
+  const p = postureText(posture.status, posture.by_org_unit, posture.checked_from, summary.pull.last_error, posture.root_confirmed,
+    { source: posture.source, readAt: posture.read_at });
+  const check = policyCheckText(posture.policy_check.status, posture.policy_check.error, posture.source, posture.read_at);
+  const read = !!summary.pull.last_success_at;
+  const lastFailed = !!summary.pull.last_error && !!summary.pull.last_attempt_at &&
+    (!summary.pull.last_success_at || summary.pull.last_attempt_at > summary.pull.last_success_at);
+  const stale = read && Date.now() - new Date(summary.pull.last_success_at as string).getTime() > STALE_MS;
   const notRead = "Not read from Google's log yet.";
   const PostureIcon = p.tone === 'ok' ? ShieldCheck : p.tone === 'warning' ? ShieldAlert : ShieldQuestion;
 
@@ -133,7 +133,7 @@ export function AppRegisterPanel() {
           )}
         </div>
         <div className="app-register-actions">
-          <a className="btn-secondary" href={summary.links.googleSettings} target="_blank" rel="noopener noreferrer">
+          <a className="btn-secondary" href={summary.links.google_settings} target="_blank" rel="noopener noreferrer">
             Open Google's setting <ExternalLink size={14} aria-hidden="true" />
           </a>
           <button type="button" className="btn-secondary" onClick={openGuide}>
@@ -146,14 +146,14 @@ export function AppRegisterPanel() {
             <span>{check.detail}</span>
             {check.kind === 'scope' && (
               <>
-                <code className="app-register-scope">{summary.links.policyScope}</code>
-                <a href={summary.links.domainWideDelegation} target="_blank" rel="noopener noreferrer">
+                <code className="app-register-scope">{summary.links.policy_scope}</code>
+                <a href={summary.links.domain_wide_delegation} target="_blank" rel="noopener noreferrer">
                   Open domain-wide delegation in Google <ExternalLink size={12} aria-hidden="true" />
                 </a>
               </>
             )}
             {check.kind === 'api' && (
-              <a href={summary.links.cloudIdentityApi} target="_blank" rel="noopener noreferrer">
+              <a href={summary.links.cloud_identity_api} target="_blank" rel="noopener noreferrer">
                 Open the Cloud Identity API in Google Cloud <ExternalLink size={12} aria-hidden="true" />
               </a>
             )}
@@ -164,7 +164,7 @@ export function AppRegisterPanel() {
       <div className="app-register-card">
         <div className="app-register-head">
           <h2>Access requests</h2>
-          <a href={summary.links.pendingReview} target="_blank" rel="noopener noreferrer">Review in Google <ExternalLink size={12} aria-hidden="true" /></a>
+          <a href={summary.links.pending_review} target="_blank" rel="noopener noreferrer">Review in Google <ExternalLink size={12} aria-hidden="true" /></a>
         </div>
         {!read ? <p className="app-register-empty">{notRead}</p> : summary.requests.length === 0 ? (
           <p className="app-register-empty">No requests in Google's log. People can ask for an app only when the workspace does not allow every app.</p>
@@ -174,11 +174,11 @@ export function AppRegisterPanel() {
               <thead><tr><th>App</th><th>Requested by</th><th>When</th><th>Google's risk</th><th>Status</th></tr></thead>
               <tbody>
                 {summary.requests.map((r) => (
-                  <tr key={`${r.clientId}-${r.requester}`}>
-                    <td>{r.appName || r.clientId}</td>
+                  <tr key={`${r.client_id}-${r.requester}`}>
+                    <td>{r.app_name || r.client_id}</td>
                     <td>{who(r.requester)}</td>
-                    <td>{formatDate(r.requestedAt)}{r.status === 'waiting' && r.ageDays > 0 ? ` (${plural(r.ageDays, 'day', 'days')} ago)` : ''}</td>
-                    <td>{riskSummary(r.scopeRisk) || `${r.scopes.length} permissions`}</td>
+                    <td>{formatDate(r.requested_at)}{r.status === 'waiting' && r.age_days > 0 ? ` (${plural(r.age_days, 'day', 'days')} ago)` : ''}</td>
+                    <td>{riskSummary(r.scope_risk) || `${r.scopes.length} permissions`}</td>
                     <td className={`status-${r.status}`}>{requestStatusText(r.status, r.current)}</td>
                   </tr>
                 ))}
@@ -190,20 +190,20 @@ export function AppRegisterPanel() {
 
       <div className="app-register-card">
         <div className="app-register-head"><h2>Refused sign-ins</h2></div>
-        {!read ? <p className="app-register-empty">{notRead}</p> : summary.blockedAttempts.length === 0 ? (
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.blocked_attempts.length === 0 ? (
           <p className="app-register-empty">Google refused no sign-ins in its log.</p>
         ) : (
           <div className="responsive-table">
             <table className="app-register-table">
               <thead><tr><th>App</th><th>Person</th><th>Reason</th><th>Times</th><th>Last</th></tr></thead>
               <tbody>
-                {summary.blockedAttempts.map((b) => (
-                  <tr key={`${b.clientId}-${b.user}-${b.reason}`}>
-                    <td>{b.appName || b.clientId}</td>
-                    <td>{who(b.user)}</td>
+                {summary.blocked_attempts.map((b) => (
+                  <tr key={`${b.client_id}-${b.person_email}-${b.reason}`}>
+                    <td>{b.app_name || b.client_id}</td>
+                    <td>{who(b.person_email)}</td>
                     <td>{rejectionText(b.reason)}</td>
                     <td>{b.count}</td>
-                    <td>{formatDate(b.lastAt)}</td>
+                    <td>{formatDate(b.last_at)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -214,18 +214,18 @@ export function AppRegisterPanel() {
 
       <div className="app-register-card">
         <div className="app-register-head"><h2>Decisions in Google</h2></div>
-        {!read ? <p className="app-register-empty">{notRead}</p> : summary.appDecisions.length === 0 ? (
+        {!read ? <p className="app-register-empty">{notRead}</p> : summary.app_decisions.length === 0 ? (
           <p className="app-register-empty">No app has an access setting in Google's log.</p>
         ) : (
           <div className="responsive-table">
             <table className="app-register-table">
               <thead><tr><th>App</th><th>Access</th><th>Org unit</th><th>By</th><th>When</th></tr></thead>
               <tbody>
-                {summary.appDecisions.map((d) => (
-                  <tr key={`${d.clientId}-${d.orgUnit}`}>
-                    <td>{d.appName || d.clientId}</td>
+                {summary.app_decisions.map((d) => (
+                  <tr key={`${d.client_id}-${d.org_unit}`}>
+                    <td>{d.app_name || d.client_id}</td>
                     <td className={`access-${d.access}`}>{accessText(d)}</td>
-                    <td>{d.orgUnit || ''}</td>
+                    <td>{d.org_unit || ''}</td>
                     <td>{who(d.by)}</td>
                     <td>{formatDate(d.at)}</td>
                   </tr>
@@ -245,14 +245,14 @@ export function AppRegisterPanel() {
       {(message || lastFailed || stale) && (
         <div className="app-register-card app-register-notice" role="status">
           {message || (lastFailed
-            ? `The last read of Google's log failed${summary.pull.lastAttemptAt ? ` (${formatDate(summary.pull.lastAttemptAt)})` : ''}: ${summary.pull.lastError}. What is shown is from the last successful read.`
+            ? `The last read of Google's log failed${summary.pull.last_attempt_at ? ` (${formatDate(summary.pull.last_attempt_at)})` : ''}: ${summary.pull.last_error}. What is shown is from the last successful read.`
             : "Google's log has not been read for over a day; what is shown may be out of date.")}
         </div>
       )}
 
       <div className="app-register-foot">
         <span>
-          {read ? `Read from Google's log ${formatDate(summary.pull.lastSuccessAt)}` : notRead}
+          {read ? `Read from Google's log ${formatDate(summary.pull.last_success_at)}` : notRead}
           {summary.pull.truncated ? ' The last read stopped early; older events may be missing.' : ''}
         </span>
         <button type="button" className="btn-secondary" onClick={pullNow} disabled={pulling} aria-busy={pulling}>

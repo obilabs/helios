@@ -85,11 +85,11 @@ async function projectOfServiceAccount(organizationId: string): Promise<string |
 export interface GoogleSignInView {
   on: boolean;
   source: 'settings' | 'environment' | null;
-  clientId: string | null;
-  redirectUri: string | null;
+  client_id: string | null;
+  redirect_uri: string | null;
   /** The Cloud project of Helios's service account, so the links open the right one. */
-  projectId: string | null;
-  updatedAt: string | null;
+  project_id: string | null;
+  updated_at: string | null;
 }
 
 export async function googleSignInView(organizationId: string): Promise<GoogleSignInView> {
@@ -102,10 +102,10 @@ export async function googleSignInView(organizationId: string): Promise<GoogleSi
   return {
     on: Boolean(config),
     source,
-    clientId: config?.clientId ?? null,
-    redirectUri: redirectUri(),
-    projectId: await projectOfServiceAccount(organizationId),
-    updatedAt,
+    client_id: config?.clientId ?? null,
+    redirect_uri: redirectUri(),
+    project_id: await projectOfServiceAccount(organizationId),
+    updated_at: updatedAt,
   };
 }
 

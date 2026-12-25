@@ -27,11 +27,11 @@ export interface StoredEvent {
 }
 
 export interface PullState {
-  lastSuccessAt: string | null;
-  lastAttemptAt: string | null;
-  lastError: string | null;
+  last_success_at: string | null;
+  last_attempt_at: string | null;
+  last_error: string | null;
   /** The earliest time the stored log covers. */
-  coveredFrom: string | null;
+  covered_from: string | null;
   /** The last pull stopped at its page limit, so some events may be missing. */
   truncated: boolean;
 }
@@ -47,16 +47,16 @@ export function mapAppAccessValue(value: string | null): AppAccess {
 }
 
 export interface AppDecision {
-  clientId: string;
-  appName: string | null;
-  orgUnit: string | null;
+  client_id: string;
+  app_name: string | null;
+  org_unit: string | null;
   access: AppAccess;
-  rawValue: string | null;
+  raw_value: string | null;
   by: string | null;
   at: string;
 }
 
-export type BlockedAttempt = { clientId: string | null; appName: string | null; user: string | null; reason: string | null; count: number; firstAt: string; lastAt: string };
+export type BlockedAttempt = { client_id: string | null; app_name: string | null; person_email: string | null; reason: string | null; count: number; first_at: string; last_at: string };
 
 export interface OrgUnitTree {
   /** The top-level org unit's name, as Google returns it; null if it could not be read. */
@@ -102,8 +102,8 @@ export interface RegisterSummary {
     /** 'partial': only sub-units were changed; the top level follows Google's default as far as the log shows. */
     status: 'not_checked' | 'not_confirmed' | UnconfiguredAppsValue | 'mixed' | 'partial';
     /** True only when a change at the top level is in the log and Helios could tell it was the top level. */
-    rootConfirmed: boolean;
-    checkedFrom: string | null;
+    root_confirmed: boolean;
+    checked_from: string | null;
     /**
      * 'policy': read from Google's settings (Policy API), which also covers a
      * workspace that never changed the setting. 'log': worked out from Google's
@@ -111,34 +111,34 @@ export interface RegisterSummary {
      */
     source: 'policy' | 'log';
     /** When the setting was read from Google, for source 'policy'. */
-    readAt: string | null;
-    byOrgUnit: Array<{
-      orgUnit: string | null;
+    read_at: string | null;
+    by_org_unit: Array<{
+      org_unit: string | null;
       scope: 'workspace' | 'org_unit' | 'group' | 'conditional' | 'unknown';
       value: UnconfiguredAppsValue;
-      rawValue: string | null;
+      raw_value: string | null;
       /** True when this is Google's default, not a choice anyone made. */
-      isDefault?: boolean;
-      changedBy: string | null;
+      is_default?: boolean;
+      changed_by: string | null;
       /** Null when Google's settings show the value but the log has no change for it. */
-      changedAt: string | null;
+      changed_at: string | null;
     }>;
-    policyCheck: { status: PolicyCheckStatus; lastSuccessAt: string | null; lastAttemptAt: string | null; error: string | null };
+    policy_check: { status: PolicyCheckStatus; last_success_at: string | null; last_attempt_at: string | null; error: string | null };
   };
   requests: Array<{
-    clientId: string;
-    appName: string | null;
+    client_id: string;
+    app_name: string | null;
     requester: string | null;
-    requestedAt: string;
-    ageDays: number;
+    requested_at: string;
+    age_days: number;
     scopes: string[];
-    scopeRisk: Record<string, string> | null;
+    scope_risk: Record<string, string> | null;
     status: 'waiting' | 'decided' | 'asked_again';
     /** The app's most recent decision in Google, in any org unit. */
     current: AppDecision | null;
   }>;
-  blockedAttempts: BlockedAttempt[];
-  appDecisions: AppDecision[];
+  blocked_attempts: BlockedAttempt[];
+  app_decisions: AppDecision[];
   pull: PullState;
 }
 
@@ -157,19 +157,19 @@ function latestBy<T extends StoredEvent>(events: T[], key: (e: T) => string): Ma
 }
 
 function toDecision(e: StoredEvent): AppDecision {
-  return { clientId: e.clientId as string, appName: e.appName, orgUnit: e.orgUnit, access: mapAppAccessValue(e.newValue),
-    rawValue: e.newValue, by: e.actorEmail, at: iso(e.occurredAt) };
+  return { client_id: e.clientId as string, app_name: e.appName, org_unit: e.orgUnit, access: mapAppAccessValue(e.newValue),
+    raw_value: e.newValue, by: e.actorEmail, at: iso(e.occurredAt) };
 }
 
 /** Where the Policy API read stands: never tried, last attempt failed (and why), or fine. */
-export function policyCheckOf(policy: PolicyReadState | null): RegisterSummary['posture']['policyCheck'] {
-  if (!policy || !policy.lastAttemptAt) return { status: 'not_read', lastSuccessAt: null, lastAttemptAt: null, error: null };
+export function policyCheckOf(policy: PolicyReadState | null): RegisterSummary['posture']['policy_check'] {
+  if (!policy || !policy.lastAttemptAt) return { status: 'not_read', last_success_at: null, last_attempt_at: null, error: null };
   const failedLast = !!policy.lastErrorKind && (!policy.lastSuccessAt || time(policy.lastAttemptAt) > time(policy.lastSuccessAt));
   const known: PolicyCheckStatus[] = ['scope_missing', 'api_disabled', 'not_connected', 'error'];
   const status: PolicyCheckStatus = failedLast
     ? (known.includes(policy.lastErrorKind as PolicyCheckStatus) ? (policy.lastErrorKind as PolicyCheckStatus) : 'error')
     : 'ok';
-  return { status, lastSuccessAt: policy.lastSuccessAt, lastAttemptAt: policy.lastAttemptAt, error: failedLast ? policy.lastError : null };
+  return { status, last_success_at: policy.lastSuccessAt, last_attempt_at: policy.lastAttemptAt, error: failedLast ? policy.lastError : null };
 }
 
 export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now: Date = new Date(), opts: RegisterOptions = {}): RegisterSummary {
@@ -186,19 +186,19 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
   // Posture: the latest value per org unit.
   const settings = [...latestBy(of('CHANGE_UNCONFIGURED_APPS_ACCESS'), (e) => e.orgUnit ?? '').values()]
     .sort((a, b) => (a.orgUnit ?? '').localeCompare(b.orgUnit ?? ''))
-    .map((e) => ({ orgUnit: e.orgUnit, scope: scopeOf(e.orgUnit), value: mapUnconfiguredAppsValue(e.newValue), rawValue: e.newValue, changedBy: e.actorEmail, changedAt: iso(e.occurredAt) }));
+    .map((e) => ({ org_unit: e.orgUnit, scope: scopeOf(e.orgUnit), value: mapUnconfiguredAppsValue(e.newValue), raw_value: e.newValue, changed_by: e.actorEmail, changed_at: iso(e.occurredAt) }));
   // With the top level known, units that no longer exist do not decide the verdict.
   const relevant = rootKnown ? settings.filter((s) => s.scope !== 'unknown') : settings;
   const rootSetting = relevant.find((s) => s.scope === 'workspace');
   let status: RegisterSummary['posture']['status'];
-  if (!pull.lastSuccessAt) status = 'not_checked';
+  if (!pull.last_success_at) status = 'not_checked';
   else if (relevant.length === 0) status = 'not_confirmed';
   else if (new Set(relevant.map((s) => s.value)).size > 1) status = 'mixed';
   else if (rootKnown && !rootSetting) status = 'partial';
   else status = relevant[0].value;
-  let rootConfirmed = !!pull.lastSuccessAt && !!rootSetting;
+  let rootConfirmed = !!pull.last_success_at && !!rootSetting;
   let source: 'policy' | 'log' = 'log';
-  let byOrgUnit: RegisterSummary['posture']['byOrgUnit'] = settings;
+  let byOrgUnit: RegisterSummary['posture']['by_org_unit'] = settings;
 
   // Google's settings, when Helios could read them, decide the posture: they
   // also cover a workspace that never changed the setting. The log is kept for
@@ -219,14 +219,14 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
       source = 'policy';
       rootConfirmed = true;
       const lastChange = latestBy(of('CHANGE_UNCONFIGURED_APPS_ACCESS'), (e) => e.orgUnit ?? '');
-      const entry = (t: PolicyTarget, scope: RegisterSummary['posture']['byOrgUnit'][number]['scope']) => {
+      const entry = (t: PolicyTarget, scope: RegisterSummary['posture']['by_org_unit'][number]['scope']) => {
         const name = t.group ? `Group ${t.group.replace(/^groups\//, '')}` : t.orgUnit;
         const ev = !t.group && t.orgUnit ? lastChange.get(t.orgUnit) : undefined;
         // The log's who/when is shown only when it agrees with the setting read.
         const agrees = !!ev && mapUnconfiguredAppsValue(ev.newValue) === t.setting.value;
         return {
-          orgUnit: name, scope, value: t.setting.value, rawValue: t.setting.label, isDefault: t.setting.isDefault,
-          changedBy: agrees ? ev!.actorEmail : null, changedAt: agrees ? iso(ev!.occurredAt) : null,
+          org_unit: name, scope, value: t.setting.value, raw_value: t.setting.label, is_default: t.setting.isDefault,
+          changed_by: agrees ? ev!.actorEmail : null, changed_at: agrees ? iso(ev!.occurredAt) : null,
         };
       };
       byOrgUnit = [
@@ -243,7 +243,7 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
   const decisionEvents = of('CHANGE_APP_ACCESS').filter((e) => e.clientId);
   const appDecisions = [...latestBy(decisionEvents, (e) => `${e.clientId}\u0000${e.orgUnit ?? ''}`).values()]
     .map(toDecision)
-    .sort((a, b) => a.clientId.localeCompare(b.clientId) || (a.orgUnit ?? '').localeCompare(b.orgUnit ?? ''));
+    .sort((a, b) => a.client_id.localeCompare(b.client_id) || (a.org_unit ?? '').localeCompare(b.org_unit ?? ''));
   const currentByApp = latestBy(decisionEvents, (e) => e.clientId as string);
 
   // Requests: the latest per person per app, newest first.
@@ -257,13 +257,13 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
       else if (time(current.at) >= time(e.occurredAt)) reqStatus = 'decided';
       else reqStatus = 'asked_again';
       return {
-        clientId: e.clientId as string,
-        appName: e.appName,
+        client_id: e.clientId as string,
+        app_name: e.appName,
         requester: e.actorEmail,
-        requestedAt: iso(e.occurredAt),
-        ageDays: Math.floor((now.getTime() - time(e.occurredAt)) / DAY_MS),
+        requested_at: iso(e.occurredAt),
+        age_days: Math.floor((now.getTime() - time(e.occurredAt)) / DAY_MS),
         scopes: e.scopes ?? [],
-        scopeRisk: e.scopeRisk,
+        scope_risk: e.scopeRisk,
         status: reqStatus,
         current,
       };
@@ -275,24 +275,24 @@ export function buildRegisterSummary(events: StoredEvent[], pull: PullState, now
     const k = `${e.clientId ?? ''}\u0000${e.actorEmail ?? ''}\u0000${e.newValue ?? ''}`;
     const g = groups.get(k);
     const at = iso(e.occurredAt);
-    if (!g) groups.set(k, { clientId: e.clientId, appName: e.appName, user: e.actorEmail, reason: e.newValue, count: 1, firstAt: at, lastAt: at });
+    if (!g) groups.set(k, { client_id: e.clientId, app_name: e.appName, person_email: e.actorEmail, reason: e.newValue, count: 1, first_at: at, last_at: at });
     else {
       g.count++;
-      if (at < g.firstAt) g.firstAt = at;
-      if (at > g.lastAt) g.lastAt = at;
+      if (at < g.first_at) g.first_at = at;
+      if (at > g.last_at) g.last_at = at;
     }
   }
-  const blockedAttempts = (opts.denyGroups ?? [...groups.values()]).slice().sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  const blockedAttempts = (opts.denyGroups ?? [...groups.values()]).slice().sort((a, b) => b.last_at.localeCompare(a.last_at));
 
   return {
     posture: {
-      status, rootConfirmed, checkedFrom: pull.coveredFrom, source,
-      readAt: source === 'policy' ? iso(policy!.lastSuccessAt as string) : null,
-      byOrgUnit, policyCheck,
+      status, root_confirmed: rootConfirmed, checked_from: pull.covered_from, source,
+      read_at: source === 'policy' ? iso(policy!.lastSuccessAt as string) : null,
+      by_org_unit: byOrgUnit, policy_check: policyCheck,
     },
     requests,
-    blockedAttempts,
-    appDecisions,
+    blocked_attempts: blockedAttempts,
+    app_decisions: appDecisions,
     pull,
   };
 }

@@ -1,11 +1,7 @@
 /**
  * `list logins` in the console: reading the login-activity answer.
  *
- * GET /api/v1/login-activity answers core's list shape, `{ data: [...], next_cursor }`
- * (it answered `{ success, data: { events: [...], total } }` before; both are read).
- * The console once read `data` itself as the list of the old shape, so the
- * command stopped with "is not iterable" before printing anything; it also
- * looked for the time under names the API does not use.
+ * GET /api/v1/login-activity answers core's list shape, `{ data: [...], next_cursor }`.
  */
 
 /** One login as GET /api/v1/login-activity returns it. */
@@ -22,9 +18,7 @@ export interface LoginEvent {
 /** The logins in an answer from the API, or null when the answer holds none to read. */
 export function loginEventsFromResponse(body: unknown): LoginEvent[] | null {
   const data = (body as { data?: unknown } | null | undefined)?.data;
-  if (Array.isArray(data)) return data as LoginEvent[];
-  const events = (data as { events?: unknown } | null | undefined)?.events;
-  return Array.isArray(events) ? (events as LoginEvent[]) : null;
+  return Array.isArray(data) ? (data as LoginEvent[]) : null;
 }
 
 /** One line of the `list logins` table, and whether the sign-in succeeded. */

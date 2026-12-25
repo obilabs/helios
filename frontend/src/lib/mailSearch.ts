@@ -7,31 +7,31 @@
 export interface MatchRow {
   id: string;
   mailbox: string;
-  gmailMessageId: string;
-  rfc822MessageId: string | null;
+  gmail_message_id: string;
+  rfc822_message_id: string | null;
   sender: string | null;
   subject: string | null;
-  messageDate: string | null;
+  message_date: string | null;
   state: 'found' | 'trashed' | 'restored';
-  lastError: string | null;
-  trashedAt: string | null;
-  restoredAt: string | null;
+  last_error: string | null;
+  trashed_at: string | null;
+  restored_at: string | null;
 }
 
 export interface JobRow {
   id: string;
-  createdAt: string;
-  createdByEmail: string | null;
-  searchBy: 'sender' | 'subject' | 'messageId';
-  searchValue: string;
-  dateFrom: string | null;
-  dateTo: string | null;
+  created_at: string;
+  created_by_email: string | null;
+  search_by: 'sender' | 'subject' | 'message_id';
+  search_value: string;
+  date_from: string | null;
+  date_to: string | null;
   status: 'running' | 'completed' | 'partial' | 'failed';
-  mailboxesSearched: number;
-  mailboxesFailed: number;
-  matchCount: number;
+  mailboxes_searched: number;
+  mailboxes_failed: number;
+  match_count: number;
   truncated: boolean;
-  errorMessage: string | null;
+  error_message: string | null;
 }
 
 export interface MessageGroup {
@@ -51,10 +51,10 @@ export interface MessageGroup {
 export function groupCopies(matches: MatchRow[]): MessageGroup[] {
   const groups = new Map<string, MessageGroup>();
   for (const m of matches) {
-    const key = m.rfc822MessageId ? `id:${m.rfc822MessageId}` : `hdr:${m.sender ?? ''}|${m.subject ?? ''}|${m.messageDate ?? ''}`;
+    const key = m.rfc822_message_id ? `id:${m.rfc822_message_id}` : `hdr:${m.sender ?? ''}|${m.subject ?? ''}|${m.message_date ?? ''}`;
     let g = groups.get(key);
     if (!g) {
-      g = { key, subject: m.subject, sender: m.sender, date: m.messageDate, copies: [], trashed: 0 };
+      g = { key, subject: m.subject, sender: m.sender, date: m.message_date, copies: [], trashed: 0 };
       groups.set(key, g);
     }
     g.copies.push(m);
@@ -64,9 +64,9 @@ export function groupCopies(matches: MatchRow[]): MessageGroup[] {
 }
 
 export function searchSummary(job: JobRow): string {
-  if (job.status === 'failed') return `The search failed${job.errorMessage ? `: ${job.errorMessage}` : '.'}`;
+  if (job.status === 'failed') return `The search failed${job.error_message ? `: ${job.error_message}` : '.'}`;
   if (job.status === 'running') return 'Searching…';
-  const boxes = `${job.mailboxesSearched} ${job.mailboxesSearched === 1 ? 'mailbox' : 'mailboxes'}`;
-  if (job.matchCount === 0) return `Searched ${boxes}. No copies found.`;
-  return `Searched ${boxes}. Found ${job.matchCount} ${job.matchCount === 1 ? 'copy' : 'copies'}.`;
+  const boxes = `${job.mailboxes_searched} ${job.mailboxes_searched === 1 ? 'mailbox' : 'mailboxes'}`;
+  if (job.match_count === 0) return `Searched ${boxes}. No copies found.`;
+  return `Searched ${boxes}. Found ${job.match_count} ${job.match_count === 1 ? 'copy' : 'copies'}.`;
 }

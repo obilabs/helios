@@ -21,13 +21,13 @@ jest.unstable_mockModule('../middleware/auth.js', () => ({
 const { driveSharingAuditService } = await import('../services/drive-sharing-audit.service.js');
 const { default: router } = await import('../routes/external-sharing.routes.js');
 
-const share = (fileId: string, riskLevel: 'high' | 'low') => ({ fileId, fileName: fileId, riskLevel } as any);
+const share = (fileId: string, riskLevel: 'high' | 'low') => ({ file_id: fileId, file_name: fileId, risk_level: riskLevel } as any);
 
-function scanAnswers(truncated: boolean, accountsNotScanned: Array<{ email: string; reason: string }> = []) {
+function scanAnswers(truncated: boolean, accounts_not_scanned: Array<{ email: string; reason: string }> = []) {
   jest.spyOn(driveSharingAuditService, 'scanForExternalSharing').mockResolvedValue({
     success: true,
     shares: [share('f1', 'high'), share('f2', 'low'), share('f3', 'high')],
-    summary: { truncated, accountsNotScanned } as any,
+    summary: { truncated, accounts_not_scanned } as any,
   });
 }
 
@@ -37,16 +37,16 @@ describe('getSharesByRiskLevel', () => {
   it('passes the scan\'s truncated flag and unscanned accounts through', async () => {
     scanAnswers(true, [{ email: 'b@example.com', reason: 'File limit reached before this account' }]);
     const r = await driveSharingAuditService.getSharesByRiskLevel('org-1', 'high');
-    expect(r.shares?.map((s) => s.fileId)).toEqual(['f1', 'f3']);
+    expect(r.shares?.map((s) => s.file_id)).toEqual(['f1', 'f3']);
     expect(r.truncated).toBe(true);
-    expect(r.accountsNotScanned).toEqual([{ email: 'b@example.com', reason: 'File limit reached before this account' }]);
+    expect(r.accounts_not_scanned).toEqual([{ email: 'b@example.com', reason: 'File limit reached before this account' }]);
   });
 
   it('a complete scan says it is complete', async () => {
     scanAnswers(false);
     const r = await driveSharingAuditService.getSharesByRiskLevel('org-1', 'high');
     expect(r.truncated).toBe(false);
-    expect(r.accountsNotScanned).toEqual([]);
+    expect(r.accounts_not_scanned).toEqual([]);
   });
 });
 
@@ -59,6 +59,6 @@ describe('GET /risk/:level', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ truncated: true });
     expect(res.body.data.shares).toHaveLength(2);
-    expect(res.body.data.accountsNotScanned).toHaveLength(1);
+    expect(res.body.data.accounts_not_scanned).toHaveLength(1);
   });
 });

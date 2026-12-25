@@ -4,7 +4,7 @@
  * Skipped unless HELIOS_DB_TESTS=1 and DB_* name that database.
  *
  *   GET /api/v1/organization/security/oauth-apps                       (oauth-token-sync getConnectedApps)
- *   GET /api/v1/organization/security/oauth-apps/:clientId/users       (getAppUsers)
+ *   GET /api/v1/organization/security/oauth-apps/:client_id/users       (getAppUsers)
  *   GET /api/v1/organization/security/users/:email/oauth-tokens        (getUserTokens)
  *   GET /api/v1/organization/security-events                           (in the route)
  *   GET /api/v1/modules                                                (in the route)
@@ -174,15 +174,15 @@ run('security, module and Mail Search lists (real database)', () => {
   it('connected apps: most users first, ties by id; filters still apply; inside the organization', async () => {
     const pages = await walk('/api/v1/organization/security/oauth-apps', 2);
     expect(pages.map((p) => p.length)).toEqual([2, 1]);
-    const order = pages.flat().map((r: any) => r.clientId);
+    const order = pages.flat().map((r: any) => r.client_id);
     expect(order[0]).toBe(`top-${tag}`);
     expect(order.slice(1)).toEqual(tiedAppClientsInIdOrder());
-    const asc = await walk('/api/v1/organization/security/oauth-apps?sortBy=userCount&sortOrder=asc', 1);
-    expect(asc.flat().map((r: any) => r.clientId)).toEqual([...tiedAppClientsInIdOrder(), `top-${tag}`]);
+    const asc = await walk('/api/v1/organization/security/oauth-apps?sort_by=person_count&sort_order=asc', 1);
+    expect(asc.flat().map((r: any) => r.client_id)).toEqual([...tiedAppClientsInIdOrder(), `top-${tag}`]);
     const search = await get('/api/v1/organization/security/oauth-apps?search=top');
-    expect(search.body.data.map((r: any) => r.clientId)).toEqual([`top-${tag}`]);
+    expect(search.body.data.map((r: any) => r.client_id)).toEqual([`top-${tag}`]);
     const b = await get('/api/v1/organization/security/oauth-apps', 'B');
-    expect([b.body.data.map((r: any) => r.clientId), b.body.next_cursor]).toEqual([[`other-${tag}`], null]);
+    expect([b.body.data.map((r: any) => r.client_id), b.body.next_cursor]).toEqual([[`other-${tag}`], null]);
   });
 
   it("an app's users: by email, in pages; inside the organization", async () => {
@@ -198,12 +198,12 @@ run('security, module and Mail Search lists (real database)', () => {
     pagedWithTieById(await walk(`/api/v1/organization/security/users/${PERSON}/oauth-tokens`, 2), ids.tokens);
     const security = await get(`/api/v1/organization/security/users/${PERSON}/security`);
     expect(security.status).toBe(200);
-    expect(security.body.data.connectedApps).toHaveLength(3);
+    expect(security.body.data.connected_apps).toHaveLength(3);
     const b = await get(`/api/v1/organization/security/users/${PERSON}/oauth-tokens`, 'B');
     expect(b.body).toEqual({ data: [], next_cursor: null });
   });
 
-  it("connected apps: a grant added or removed keeps the app's person_count, and the reply's userCount, in step", async () => {
+  it("connected apps: a grant added or removed keeps the app's person_count, and the reply's person_count, in step", async () => {
     const client = `counted-${tag}`;
     await db.query(
       `INSERT INTO connected_apps (organization_id, client_id, display_name, risk_level) VALUES ($1, $2, 'Counted', 'low')`,
@@ -220,7 +220,7 @@ run('security, module and Mail Search lists (real database)', () => {
       (await db.query('SELECT person_count FROM connected_apps WHERE organization_id = $1 AND client_id = $2', [orgB, client])).rows[0].person_count;
     const replied = async () => {
       const res = await get('/api/v1/organization/security/oauth-apps?search=Counted', 'B');
-      return res.body.data.map((r: { clientId: string; userCount: number }) => [r.clientId, r.userCount]);
+      return res.body.data.map((r: { client_id: string; person_count: number }) => [r.client_id, r.person_count]);
     };
     expect(await count()).toBe(2);
     expect(await replied()).toEqual([[client, 2]]);

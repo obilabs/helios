@@ -34,7 +34,7 @@ function app(): Express {
 beforeEach(() => {
   role = 'admin';
   loadEvents.mockReset().mockResolvedValue([]);
-  loadPullState.mockReset().mockResolvedValue({ lastSuccessAt: null, lastAttemptAt: null, lastError: null, coveredFrom: null, truncated: false });
+  loadPullState.mockReset().mockResolvedValue({ last_success_at: null, last_attempt_at: null, last_error: null, covered_from: null, truncated: false });
   pull.mockReset().mockResolvedValue({ success: true, fetched: 3, stored: 1, truncated: false, window: {} });
   loadDenyGroups.mockReset().mockResolvedValue([]);
   loadOrgUnitTree.mockReset().mockResolvedValue(null);
@@ -54,17 +54,17 @@ describe('GET /app-access/summary', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.posture.status).toBe('not_checked');
     expect(res.body.data.links).toMatchObject({
-      googleSettings: 'https://admin.google.com/ac/owl/settings',
-      pendingReview: 'https://admin.google.com/ac/owl/list?tab=pendingReviewApps',
-      guideId: 'guide-app-access-safeguard',
+      google_settings: 'https://admin.google.com/ac/owl/settings',
+      pending_review: 'https://admin.google.com/ac/owl/list?tab=pendingReviewApps',
+      guide_id: 'guide-app-access-safeguard',
     });
     expect(res.body.data).toHaveProperty('requests');
-    expect(res.body.data).toHaveProperty('blockedAttempts');
-    expect(res.body.data).toHaveProperty('appDecisions');
-    expect(res.body.data.posture).toMatchObject({ source: 'log', policyCheck: { status: 'not_read' } });
+    expect(res.body.data).toHaveProperty('blocked_attempts');
+    expect(res.body.data).toHaveProperty('app_decisions');
+    expect(res.body.data.posture).toMatchObject({ source: 'log', policy_check: { status: 'not_read' } });
     expect(res.body.data.links).toMatchObject({
-      domainWideDelegation: 'https://admin.google.com/ac/owl/domainwidedelegation',
-      policyScope: 'https://www.googleapis.com/auth/cloud-identity.policies.readonly',
+      domain_wide_delegation: 'https://admin.google.com/ac/owl/domainwidedelegation',
+      policy_scope: 'https://www.googleapis.com/auth/cloud-identity.policies.readonly',
     });
   });
 
@@ -75,7 +75,7 @@ describe('GET /app-access/summary', () => {
     loadOrgUnitTree.mockResolvedValue({ rootName: 'Example Org', childNames: [], rootId: '03root', namesById: { '03root': 'Example Org' } });
     const res = await request(app()).get('/api/v1/organization/security/app-access/summary');
     expect(res.status).toBe(200);
-    expect(res.body.data.posture).toMatchObject({ status: 'block', source: 'policy', rootConfirmed: true, readAt: at, policyCheck: { status: 'ok' } });
+    expect(res.body.data.posture).toMatchObject({ status: 'block', source: 'policy', root_confirmed: true, read_at: at, policy_check: { status: 'ok' } });
   });
 });
 

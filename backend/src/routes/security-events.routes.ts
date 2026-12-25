@@ -63,8 +63,6 @@ router.use(authenticateToken);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
  *                   type: array
  *                   items:
@@ -72,7 +70,7 @@ router.use(authenticateToken);
  *                     properties:
  *                       id:
  *                         type: string
- *                       eventType:
+ *                       event_type:
  *                         type: string
  *                       severity:
  *                         type: string
@@ -80,11 +78,12 @@ router.use(authenticateToken);
  *                         type: string
  *                       acknowledged:
  *                         type: boolean
- *                       createdAt:
+ *                       created_at:
  *                         type: string
  *                         format: date-time
- *                 unacknowledgedCount:
- *                   type: integer
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */

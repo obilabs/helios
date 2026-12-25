@@ -190,7 +190,7 @@ describe('reading the unconfigured-apps setting (Policy API)', () => {
     const svc = new AppAccessActivitySyncService();
     const r = await svc.pull('org-1', NOW);
     await svc.pull('org-1', new Date(NOW.getTime() + 1));
-    expect(r).toMatchObject({ success: true, fetched: 4, policy: { success: false, errorKind: 'scope_missing' } });
+    expect(r).toMatchObject({ success: true, fetched: 4, policy: { success: false, error_kind: 'scope_missing' } });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain('cloud-identity.policies.readonly');
     const [sql, params] = policyCalls().at(-1)!;
@@ -214,7 +214,7 @@ describe('reading the unconfigured-apps setting (Policy API)', () => {
     expect(warn).not.toHaveBeenCalled();
     listPolicies.mockRejectedValue(new Error('network'));
     const r = await new AppAccessActivitySyncService().readPolicy('org-1', NOW);
-    expect(r).toMatchObject({ success: false, errorKind: 'error', error: 'network' });
+    expect(r).toMatchObject({ success: false, error_kind: 'error', error: 'network' });
   });
 
   it('loads the stored state for the register', async () => {
