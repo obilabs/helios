@@ -43,7 +43,7 @@ const OPERATION = {
 };
 const TEMPLATE = { id: 't-1', name: 'Starters', description: null, operation_type: 'user_create', template_data: ROWS, created_at: '2026-12-02T12:00:00.000Z' };
 const UPLOADED = { valid: true, rows: ROWS, errors: [], meta: { total_rows: 5, valid_rows: 2, error_rows: 3 }, headers: ['email'] };
-const PROGRESS = { bulk_operation_id: ID, organization_id: 'org-1', status: 'processing', total_items: 7, processed_items: 4, success_count: 3, failure_count: 1, progress: 57 };
+const PROGRESS = { bulk_operation_id: ID, organization_id: 'org-1', status: 'processing', total_items: 6, processed_items: 4, success_count: 3, failure_count: 1, progress: 57 };
 
 const open = (routes: Record<string, FakeRoute> = {}, history: unknown[] = [], templates: unknown[] = []) => {
   const api = fakeApi({
@@ -144,7 +144,7 @@ describe('Bulk Operations', () => {
     await message('bulk:progress', { ...PROGRESS, bulk_operation_id: 'another', processed_items: 1 });
     expect(stat('Processed')).toBe('0 / 7');
     await message('bulk:progress', PROGRESS);
-    expect(figures()).toEqual(['processing', '57%', '4 / 7', '3', '1']);
+    expect(figures()).toEqual(['processing', '57%', '4 / 6', '3', '1']);
     await message('bulk:completed', { ...PROGRESS, status: 'completed', total_items: 8, processed_items: 8, success_count: 6, failure_count: 2, progress: 100 });
     expect(figures()).toEqual(['completed', '100%', '8 / 8', '6', '2']);
     expect(await screen.findByText('Bulk operation completed successfully!')).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe('Bulk Operations', () => {
     await execute(opened);
     await waitFor(() => expect(wire.sent).toHaveLength(1));
     await message('bulk:failed', { ...PROGRESS, status: 'failed', error: 'Stopped' });
-    expect(figures()).toEqual(['failed', '57%', '4 / 7', '3', '1']);
+    expect(figures()).toEqual(['failed', '57%', '4 / 6', '3', '1']);
     expect(await screen.findByText(/Bulk operation failed: Stopped/)).toBeInTheDocument();
     expect(wire.sent.at(-1)).toEqual({ event: 'bulk:unsubscribe', data: { operation_id: ID } });
   });
