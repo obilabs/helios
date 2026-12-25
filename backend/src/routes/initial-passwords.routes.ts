@@ -3,6 +3,7 @@ import { guardKnownTarget } from '../lib/account-guard.js';
 import { Router, Response } from 'express';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { encryptInitialPassword as encrypt, decryptInitialPassword as decrypt } from '../lib/initial-password-store.js';
 
@@ -101,8 +102,8 @@ router.get('/:email', requirePermission('passwords:write'), guardKnownTarget((r)
     return ok(res, {
       email,
       password,
-      createdAt: record.created_at,
-      previouslyRevealed: !!record.revealed_at
+      created_at: record.created_at,
+      previously_revealed: !!record.revealed_at
     });
 
   } catch (error: any) {
@@ -149,10 +150,10 @@ router.delete('/:email', requirePermission('passwords:write'), guardKnownTarget(
 /**
  * List all initial passwords (metadata only, not the actual passwords)
  */
-router.get('/', requirePermission('passwords:write'), async (req, res) => {
+router.get('/', requirePermission('passwords:write'), refuseRetiredNames({ includeCleared: 'include_cleared' }), async (req, res) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { includeCleared } = req.query;
+    const { include_cleared: includeCleared } = req.query;
 
     if (!organizationId) {
       return noOrganization(res);

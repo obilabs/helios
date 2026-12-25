@@ -8,16 +8,16 @@ export type PostureStatus = 'not_checked' | 'not_confirmed' | 'allow' | 'sign_in
 export type Tone = 'ok' | 'warning' | 'neutral';
 
 export interface PostureOrgUnit {
-  orgUnit: string | null;
+  org_unit: string | null;
   /** 'workspace': the top level; 'org_unit': a sub-unit; 'group' / 'conditional': a group or some users only; 'unknown': Helios could not tell. */
   scope?: 'workspace' | 'org_unit' | 'group' | 'conditional' | 'unknown';
   value: 'allow' | 'sign_in_only' | 'block' | 'other';
-  rawValue: string | null;
+  raw_value: string | null;
   /** Google's default, not a choice anyone made (only known from Google's settings). */
-  isDefault?: boolean;
-  changedBy: string | null;
+  is_default?: boolean;
+  changed_by: string | null;
   /** Null when Google's settings show the value but the log has no change for it. */
-  changedAt: string | null;
+  changed_at: string | null;
 }
 
 /** Where the posture came from: Google's settings (Policy API) or Google's admin log only. */
@@ -29,11 +29,11 @@ export interface PostureSource {
 export type PolicyCheckStatus = 'ok' | 'not_read' | 'scope_missing' | 'api_disabled' | 'not_connected' | 'error';
 
 export interface AppDecision {
-  clientId: string;
-  appName: string | null;
-  orgUnit: string | null;
+  client_id: string;
+  app_name: string | null;
+  org_unit: string | null;
   access: 'blocked' | 'limited' | 'not_configured' | 'other';
-  rawValue: string | null;
+  raw_value: string | null;
   by: string | null;
   at: string;
 }
@@ -53,13 +53,13 @@ function unitList(units: PostureOrgUnit[]): string {
       : o.scope === 'conditional' ? ' (some users only)'
         : treeKnown && o.scope === 'unknown' ? ' (no longer in Google)' : '';
   return units
-    .map((o) => `${orgUnitName(o.orgUnit)}${mark(o)}: "${o.rawValue ?? 'unknown'}"${o.isDefault ? " (Google's default)" : ''}`)
+    .map((o) => `${orgUnitName(o.org_unit)}${mark(o)}: "${o.raw_value ?? 'unknown'}"${o.is_default ? " (Google's default)" : ''}`)
     .join('; ');
 }
 
 /** " by X on Y" when the log says who changed it; otherwise nothing (never an empty "on"). */
 function setBy(o: PostureOrgUnit | undefined): string {
-  return o?.changedAt ? ` by ${who(o.changedBy)} on ${formatDate(o.changedAt)}` : '';
+  return o?.changed_at ? ` by ${who(o.changed_by)} on ${formatDate(o.changed_at)}` : '';
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -76,7 +76,7 @@ export function postureText(
   const fromSettings = from.source === 'policy';
   // Read from Google's settings: say when, so a stale read is visible.
   const readNote = fromSettings && from.readAt ? ` Read from Google's settings on ${formatDate(from.readAt)}.` : '';
-  const where = orgUnitName(first?.orgUnit ?? null);
+  const where = orgUnitName(first?.org_unit ?? null);
   switch (status) {
     case 'not_checked':
       return {
@@ -93,7 +93,7 @@ export function postureText(
         detail: `Google's default lets any third-party app connect. Helios found no change to this setting in Google's log${checkedFrom ? ` since ${formatDate(checkedFrom)}` : ''}. Check it in Google to be sure.`,
       };
     case 'allow':
-      if (fromSettings && first?.isDefault) {
+      if (fromSettings && first?.is_default) {
         return {
           tone: 'warning',
           title: 'Any third-party app can connect',
@@ -103,23 +103,23 @@ export function postureText(
       return {
         tone: 'warning',
         title: 'Any third-party app can connect',
-        detail: `Set to "${first?.rawValue ?? 'Allow'}" in ${where}${setBy(first)}.${readNote}`,
+        detail: `Set to "${first?.raw_value ?? 'Allow'}" in ${where}${setBy(first)}.${readNote}`,
       };
     case 'block':
       if (!rootConfirmed) {
         return {
           tone: 'neutral',
           title: `Only approved apps in ${where}`,
-          detail: `Set to "${first?.rawValue ?? "Don't Allow"}"${setBy(first)}. Helios could not confirm this covers the whole workspace; check in Google.`,
+          detail: `Set to "${first?.raw_value ?? "Don't Allow"}"${setBy(first)}. Helios could not confirm this covers the whole workspace; check in Google.`,
         };
       }
       return {
         tone: 'ok',
         title: 'Only apps you approve can connect',
-        detail: `Set to "${first?.rawValue ?? "Don't Allow"}" in ${where}${setBy(first)}.${readNote}`,
+        detail: `Set to "${first?.raw_value ?? "Don't Allow"}" in ${where}${setBy(first)}.${readNote}`,
       };
     case 'sign_in_only': {
-      const label = `"${first?.rawValue ?? 'Allow Sign in with Google only'}"`;
+      const label = `"${first?.raw_value ?? 'Allow Sign in with Google only'}"`;
       return {
         tone: rootConfirmed ? 'ok' : 'neutral',
         title: rootConfirmed
@@ -143,7 +143,7 @@ export function postureText(
     case 'other':
       return {
         tone: 'neutral',
-        title: `Set to "${first?.rawValue ?? 'unknown'}"`,
+        title: `Set to "${first?.raw_value ?? 'unknown'}"`,
         detail: `In ${where}${setBy(first)}. Check in Google what this allows.${readNote}`,
       };
     case 'mixed':
@@ -193,19 +193,19 @@ export function policyCheckText(
   }
 }
 
-export function accessText(d: Pick<AppDecision, 'access' | 'rawValue'>): string {
+export function accessText(d: Pick<AppDecision, 'access' | 'raw_value'>): string {
   switch (d.access) {
     case 'blocked': return 'Blocked';
     case 'limited': return 'Limited';
     case 'not_configured': return 'Not configured';
-    default: return d.rawValue ?? 'Unknown';
+    default: return d.raw_value ?? 'Unknown';
   }
 }
 
 export function requestStatusText(status: 'waiting' | 'decided' | 'asked_again', current: AppDecision | null): string {
   if (status === 'waiting') return 'Waiting for a decision in Google';
   if (!current) return 'Decided in Google';
-  const where = `${accessText(current)} in ${orgUnitName(current.orgUnit)} by ${who(current.by)}, ${formatDate(current.at)}`;
+  const where = `${accessText(current)} in ${orgUnitName(current.org_unit)} by ${who(current.by)}, ${formatDate(current.at)}`;
   return status === 'decided' ? `Decided: ${where}` : `Asked again after the decision (${where})`;
 }
 

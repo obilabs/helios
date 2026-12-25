@@ -18,7 +18,7 @@ const EVENT = {
 
 describe('loginEventsFromResponse', () => {
   it('reads the list from the answer GET /login-activity gives', () => {
-    const body = { success: true, data: { events: [EVENT], total: 1 } };
+    const body = { data: [EVENT], next_cursor: null };
     const events = loginEventsFromResponse(body);
     expect(events).toEqual([EVENT]);
     // What the console does with it: count it and walk it.
@@ -27,16 +27,12 @@ describe('loginEventsFromResponse', () => {
   });
 
   it('reads an empty list as empty, not as missing', () => {
-    expect(loginEventsFromResponse({ success: true, data: { events: [], total: 0 } })).toEqual([]);
-  });
-
-  it('reads a bare list too', () => {
-    expect(loginEventsFromResponse({ success: true, data: [EVENT] })).toEqual([EVENT]);
+    expect(loginEventsFromResponse({ data: [], next_cursor: null })).toEqual([]);
   });
 
   it('is null when the answer holds no list', () => {
-    expect(loginEventsFromResponse({ success: false, message: 'Failed to fetch login activity' })).toBeNull();
-    expect(loginEventsFromResponse({ success: true, data: { total: 0 } })).toBeNull();
+    expect(loginEventsFromResponse({ error: { code: 'internal_error', message: 'Failed to fetch login activity' } })).toBeNull();
+    expect(loginEventsFromResponse({ data: { events: [EVENT] } })).toBeNull();
     expect(loginEventsFromResponse(null)).toBeNull();
     expect(loginEventsFromResponse(undefined)).toBeNull();
   });

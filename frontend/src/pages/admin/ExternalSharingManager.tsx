@@ -24,31 +24,31 @@ import { errorText } from '../../lib/errorText';
 
 // Types
 interface ExternalShare {
-  fileId: string;
-  fileName: string;
-  fileType: string;
-  sharedWith: string;
-  shareType: 'user' | 'domain' | 'anyone';
-  permissionId: string;
+  file_id: string;
+  file_name: string;
+  file_type: string;
+  shared_with: string;
+  share_type: 'user' | 'domain' | 'anyone';
+  permission_id: string;
   role: string;
-  isPersonalAccount: boolean;
-  sharedByEmail?: string;
-  riskLevel: 'high' | 'medium' | 'low';
-  webViewLink?: string;
+  is_personal_account: boolean;
+  shared_by_email?: string;
+  risk_level: 'high' | 'medium' | 'low';
+  web_view_link?: string;
 }
 
 interface AuditSummary {
-  totalFiles: number;
-  totalSharedExternally: number;
-  sharedWithExternalDomains: number;
-  sharedWithPersonalAccounts: number;
-  sharedWithAnyone: number;
-  highRiskFiles: number;
-  mediumRiskFiles: number;
-  lowRiskFiles: number;
-  lastScanAt?: string;
-  accountsScanned?: number;
-  accountsNotScanned?: Array<{ email: string; reason: string }>;
+  total_files: number;
+  total_shared_externally: number;
+  shared_with_external_domains: number;
+  shared_with_personal_accounts: number;
+  shared_with_anyone: number;
+  high_risk_files: number;
+  medium_risk_files: number;
+  low_risk_files: number;
+  last_scan_at?: string;
+  accounts_scanned?: number;
+  accounts_not_scanned?: Array<{ email: string; reason: string }>;
   truncated?: boolean;
 }
 
@@ -64,7 +64,7 @@ export const ExternalSharingManager: React.FC = () => {
   const [selectedShares, setSelectedShares] = useState<Set<string>>(new Set());
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortField, setSortField] = useState<'fileName' | 'riskLevel' | 'shareType'>('riskLevel');
+  const [sortField, setSortField] = useState<'file_name' | 'risk_level' | 'share_type'>('risk_level');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [revoking, setRevoking] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -94,7 +94,7 @@ export const ExternalSharingManager: React.FC = () => {
     setScanning(true);
     setError(null);
     try {
-      const data = await scanExternalSharing<{ shares: ExternalShare[]; summary: any }>({ maxFiles: 1000 });
+      const data = await scanExternalSharing<{ shares: ExternalShare[]; summary: any }>({ max_files: 1000 });
       setShares(data.shares || []);
       setSummary(data.summary);
       setSelectedShares(new Set());
@@ -116,28 +116,28 @@ export const ExternalSharingManager: React.FC = () => {
     setError(null);
 
     const sharesToRevoke = shares
-      .filter(s => selectedShares.has(`${s.fileId}-${s.permissionId}`))
-      .map(s => ({ fileId: s.fileId, permissionId: s.permissionId, ownerEmail: s.sharedByEmail }));
+      .filter(s => selectedShares.has(`${s.file_id}-${s.permission_id}`))
+      .map(s => ({ file_id: s.file_id, permission_id: s.permission_id, owner_email: s.shared_by_email }));
 
     try {
-      const data = await bulkRevokeExternalShares<{ successCount: number; failureCount: number; results: any[] }>(sharesToRevoke);
+      const data = await bulkRevokeExternalShares<{ success_count: number; failure_count: number; results: any[] }>(sharesToRevoke);
 
-      if (data.successCount > 0) {
+      if (data.success_count > 0) {
         // Remove revoked shares from list
         const revokedIds = new Set(
           data.results
             .filter((r: any) => r.success)
-            .map((r: any) => `${r.fileId}-${r.permissionId}`)
+            .map((r: any) => `${r.file_id}-${r.permission_id}`)
         );
-        setShares(prev => prev.filter(s => !revokedIds.has(`${s.fileId}-${s.permissionId}`)));
+        setShares(prev => prev.filter(s => !revokedIds.has(`${s.file_id}-${s.permission_id}`)));
         setSelectedShares(new Set());
 
         // Refresh summary
         fetchSummary();
       }
 
-      if (data.failureCount > 0) {
-        setError(`${data.failureCount} revocation(s) failed. ${data.successCount} succeeded.`);
+      if (data.failure_count > 0) {
+        setError(`${data.failure_count} revocation(s) failed. ${data.success_count} succeeded.`);
       }
     } catch (err) {
       setError(messageOf(err, 'Failed to revoke access'));
@@ -151,13 +151,13 @@ export const ExternalSharingManager: React.FC = () => {
 
     try {
       await revokeExternalShare({
-        fileId: shareToRevoke.fileId,
-        permissionId: shareToRevoke.permissionId,
-        ownerEmail: shareToRevoke.sharedByEmail
+        file_id: shareToRevoke.file_id,
+        permission_id: shareToRevoke.permission_id,
+        owner_email: shareToRevoke.shared_by_email
       });
       setShares(prev =>
         prev.filter(s =>
-          !(s.fileId === shareToRevoke.fileId && s.permissionId === shareToRevoke.permissionId)
+          !(s.file_id === shareToRevoke.file_id && s.permission_id === shareToRevoke.permission_id)
         )
       );
       fetchSummary();
@@ -174,7 +174,7 @@ export const ExternalSharingManager: React.FC = () => {
       const response = await authFetch('/api/v1/external-sharing/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ riskLevel: riskFilter === 'all' ? undefined : riskFilter })
+        body: JSON.stringify({ risk_level: riskFilter === 'all' ? undefined : riskFilter })
       });
 
       if (response.ok) {
@@ -201,26 +201,26 @@ export const ExternalSharingManager: React.FC = () => {
   // Filter and sort shares
   const filteredShares = shares
     .filter(share => {
-      if (riskFilter !== 'all' && share.riskLevel !== riskFilter) return false;
+      if (riskFilter !== 'all' && share.risk_level !== riskFilter) return false;
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
         return (
-          share.fileName.toLowerCase().includes(query) ||
-          share.sharedWith.toLowerCase().includes(query) ||
-          share.sharedByEmail?.toLowerCase().includes(query)
+          share.file_name.toLowerCase().includes(query) ||
+          share.shared_with.toLowerCase().includes(query) ||
+          share.shared_by_email?.toLowerCase().includes(query)
         );
       }
       return true;
     })
     .sort((a, b) => {
       let comparison = 0;
-      if (sortField === 'fileName') {
-        comparison = a.fileName.localeCompare(b.fileName);
-      } else if (sortField === 'riskLevel') {
+      if (sortField === 'file_name') {
+        comparison = a.file_name.localeCompare(b.file_name);
+      } else if (sortField === 'risk_level') {
         const order = { high: 3, medium: 2, low: 1 };
-        comparison = order[a.riskLevel] - order[b.riskLevel];
-      } else if (sortField === 'shareType') {
-        comparison = a.shareType.localeCompare(b.shareType);
+        comparison = order[a.risk_level] - order[b.risk_level];
+      } else if (sortField === 'share_type') {
+        comparison = a.share_type.localeCompare(b.share_type);
       }
       return sortDirection === 'asc' ? comparison : -comparison;
     });
@@ -238,12 +238,12 @@ export const ExternalSharingManager: React.FC = () => {
     if (selectedShares.size === filteredShares.length) {
       setSelectedShares(new Set());
     } else {
-      setSelectedShares(new Set(filteredShares.map(s => `${s.fileId}-${s.permissionId}`)));
+      setSelectedShares(new Set(filteredShares.map(s => `${s.file_id}-${s.permission_id}`)));
     }
   };
 
   const toggleShare = (share: ExternalShare) => {
-    const key = `${share.fileId}-${share.permissionId}`;
+    const key = `${share.file_id}-${share.permission_id}`;
     setSelectedShares(prev => {
       const newSet = new Set(prev);
       if (newSet.has(key)) {
@@ -316,14 +316,14 @@ export const ExternalSharingManager: React.FC = () => {
       )}
 
       {/* A scan that skipped accounts or stopped early is not a clean result. */}
-      {summary && ((summary.accountsNotScanned?.length ?? 0) > 0 || summary.truncated) && (
+      {summary && ((summary.accounts_not_scanned?.length ?? 0) > 0 || summary.truncated) && (
         <div className="error-banner" role="alert" data-testid="scan-incomplete">
           <AlertTriangle size={16} />
           <span>
             This scan is incomplete.
             {summary.truncated && ' It stopped at the file limit.'}
-            {(summary.accountsNotScanned?.length ?? 0) > 0 &&
-              ` Not scanned: ${summary.accountsNotScanned!
+            {(summary.accounts_not_scanned?.length ?? 0) > 0 &&
+              ` Not scanned: ${summary.accounts_not_scanned!
                 .map(a => `${a.email} (${a.reason})`)
                 .join(', ')}.`}
           </span>
@@ -338,7 +338,7 @@ export const ExternalSharingManager: React.FC = () => {
               <FileText size={20} />
             </div>
             <div className="card-content">
-              <div className="card-value">{summary.totalSharedExternally}</div>
+              <div className="card-value">{summary.total_shared_externally}</div>
               <div className="card-label">External Shares</div>
             </div>
           </div>
@@ -347,7 +347,7 @@ export const ExternalSharingManager: React.FC = () => {
               <AlertTriangle size={20} />
             </div>
             <div className="card-content">
-              <div className="card-value">{summary.highRiskFiles}</div>
+              <div className="card-value">{summary.high_risk_files}</div>
               <div className="card-label">High Risk</div>
             </div>
           </div>
@@ -356,7 +356,7 @@ export const ExternalSharingManager: React.FC = () => {
               <Users size={20} />
             </div>
             <div className="card-content">
-              <div className="card-value">{summary.sharedWithPersonalAccounts}</div>
+              <div className="card-value">{summary.shared_with_personal_accounts}</div>
               <div className="card-label">Personal Accounts</div>
             </div>
           </div>
@@ -365,7 +365,7 @@ export const ExternalSharingManager: React.FC = () => {
               <Globe size={20} />
             </div>
             <div className="card-content">
-              <div className="card-value">{summary.sharedWithAnyone}</div>
+              <div className="card-value">{summary.shared_with_anyone}</div>
               <div className="card-label">Anyone with Link</div>
             </div>
           </div>
@@ -379,10 +379,10 @@ export const ExternalSharingManager: React.FC = () => {
           {/* The cards above come from the summary; the list of files only
               comes from a scan run on this page. Say which of the two is
               missing, so counts are never shown above "no results". */}
-          {summary && summary.totalSharedExternally > 0 ? (
+          {summary && summary.total_shared_externally > 0 ? (
             <>
               <h2>
-                {summary.totalSharedExternally} external {summary.totalSharedExternally === 1 ? 'share' : 'shares'} found
+                {summary.total_shared_externally} external {summary.total_shared_externally === 1 ? 'share' : 'shares'} found
               </h2>
               <p>Run a scan to list the files and who they are shared with.</p>
             </>
@@ -399,7 +399,7 @@ export const ExternalSharingManager: React.FC = () => {
           )}
           <button className="btn btn-primary" onClick={runFullScan}>
             <RefreshCw size={16} />
-            {summary && summary.totalSharedExternally > 0 ? 'List the files' : 'Start Scan'}
+            {summary && summary.total_shared_externally > 0 ? 'List the files' : 'Start Scan'}
           </button>
         </div>
       )}
@@ -455,22 +455,22 @@ export const ExternalSharingManager: React.FC = () => {
                       onChange={toggleSelectAll}
                     />
                   </th>
-                  <th className="sortable" onClick={() => toggleSort('fileName')}>
+                  <th className="sortable" onClick={() => toggleSort('file_name')}>
                     File Name
-                    {sortField === 'fileName' && (
+                    {sortField === 'file_name' && (
                       sortDirection === 'asc' ? <ChevronUp size={14} /> : <ChevronDown size={14} />
                     )}
                   </th>
                   <th>Shared With</th>
-                  <th className="sortable" onClick={() => toggleSort('shareType')}>
+                  <th className="sortable" onClick={() => toggleSort('share_type')}>
                     Type
-                    {sortField === 'shareType' && (
+                    {sortField === 'share_type' && (
                       sortDirection === 'asc' ? <ChevronUp size={14} /> : <ChevronDown size={14} />
                     )}
                   </th>
-                  <th className="sortable" onClick={() => toggleSort('riskLevel')}>
+                  <th className="sortable" onClick={() => toggleSort('risk_level')}>
                     Risk
-                    {sortField === 'riskLevel' && (
+                    {sortField === 'risk_level' && (
                       sortDirection === 'asc' ? <ChevronUp size={14} /> : <ChevronDown size={14} />
                     )}
                   </th>
@@ -480,20 +480,20 @@ export const ExternalSharingManager: React.FC = () => {
               </thead>
               <tbody>
                 {filteredShares.map(share => (
-                  <tr key={`${share.fileId}-${share.permissionId}`}>
+                  <tr key={`${share.file_id}-${share.permission_id}`}>
                     <td className="checkbox-col" data-label="">
                       <input
                         type="checkbox"
-                        checked={selectedShares.has(`${share.fileId}-${share.permissionId}`)}
+                        checked={selectedShares.has(`${share.file_id}-${share.permission_id}`)}
                         onChange={() => toggleShare(share)}
                       />
                     </td>
                     <td className="file-name-cell" data-label="File Name">
                       <div className="file-name">
-                        {share.fileName}
-                        {share.webViewLink && (
+                        {share.file_name}
+                        {share.web_view_link && (
                           <a
-                            href={share.webViewLink}
+                            href={share.web_view_link}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="external-link"
@@ -503,12 +503,12 @@ export const ExternalSharingManager: React.FC = () => {
                           </a>
                         )}
                       </div>
-                      <div className="file-type">{share.fileType}</div>
+                      <div className="file-type">{share.file_type}</div>
                     </td>
                     <td data-label="Shared With">
                       <div className="shared-with">
-                        {share.sharedWith}
-                        {share.isPersonalAccount && (
+                        {share.shared_with}
+                        {share.is_personal_account && (
                           <span className="personal-badge" title="Personal email account">
                             Personal
                           </span>
@@ -517,17 +517,17 @@ export const ExternalSharingManager: React.FC = () => {
                     </td>
                     <td data-label="Type">
                       <span className="share-type">
-                        {getShareTypeIcon(share.shareType)}
-                        {share.shareType}
+                        {getShareTypeIcon(share.share_type)}
+                        {share.share_type}
                       </span>
                     </td>
                     <td data-label="Risk">
-                      <span className={getRiskBadgeClass(share.riskLevel)}>
-                        {share.riskLevel}
+                      <span className={getRiskBadgeClass(share.risk_level)}>
+                        {share.risk_level}
                       </span>
                     </td>
                     <td className="owner-cell" data-label="Owner">
-                      {share.sharedByEmail || 'Unknown'}
+                      {share.shared_by_email || 'Unknown'}
                     </td>
                     <td className="actions-cell" data-label="Actions">
                       <button
@@ -579,7 +579,7 @@ export const ExternalSharingManager: React.FC = () => {
       <ConfirmDialog
         isOpen={shareToRevoke !== null}
         title="Revoke External Access"
-        message={`Revoke external access for "${shareToRevoke?.fileName}"? This action cannot be undone.`}
+        message={`Revoke external access for "${shareToRevoke?.file_name}"? This action cannot be undone.`}
         variant="danger"
         confirmText="Revoke"
         onConfirm={revokeSingleShare}

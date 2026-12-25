@@ -71,9 +71,9 @@ export function GoogleSignInSettings() {
   };
 
   const copyRedirect = async () => {
-    if (!view?.redirectUri) return;
+    if (!view?.redirect_uri) return;
     try {
-      await navigator.clipboard.writeText(view.redirectUri);
+      await navigator.clipboard.writeText(view.redirect_uri);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -89,7 +89,7 @@ export function GoogleSignInSettings() {
     );
   }
 
-  const links = consoleLinks(view.projectId);
+  const links = consoleLinks(view.project_id);
 
   return (
     <div className="gsi-card">
@@ -114,16 +114,16 @@ export function GoogleSignInSettings() {
         <li>
           <strong>Set up Google sign-in for your project.</strong> Open{' '}
           <a href={links.overview} target="_blank" rel="noopener noreferrer">Google Auth Platform <ExternalLink size={12} aria-hidden="true" /></a>{' '}
-          in the Google Cloud project that holds Helios's service account{view.projectId ? ` (${view.projectId})` : ''}. If it asks you to get
+          in the Google Cloud project that holds Helios's service account{view.project_id ? ` (${view.project_id})` : ''}. If it asks you to get
           started, give the app a name and a support address, and choose <strong>Internal</strong> so only people in your organisation can use it.
         </li>
         <li>
           <strong>Create a client.</strong> Open{' '}
           <a href={links.createClient} target="_blank" rel="noopener noreferrer">Create OAuth client <ExternalLink size={12} aria-hidden="true" /></a>,
           choose <strong>Web application</strong>, and under Authorised redirect URIs add:
-          {view.redirectUri ? (
+          {view.redirect_uri ? (
             <span className="gsi-copy">
-              <code>{view.redirectUri}</code>
+              <code>{view.redirect_uri}</code>
               <button type="button" className="btn-secondary" onClick={copyRedirect}>
                 {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? ' Copied' : ' Copy'}
               </button>

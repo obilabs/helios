@@ -147,12 +147,12 @@ describe('revoke an app from all users', () => {
     log.mockResolvedValueOnce(null);
     const res = await del();
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ revokedCount: 2 });
+    expect(res.body.data).toMatchObject({ revoked_count: 2 });
   });
 
   it('keeps the response the frontend reads', async () => {
     const res = await del();
-    expect(res.body.data).toMatchObject({ revokedCount: 2, failedCount: 0 });
+    expect(res.body.data).toMatchObject({ revoked_count: 2, failed_count: 0 });
   });
 });
 

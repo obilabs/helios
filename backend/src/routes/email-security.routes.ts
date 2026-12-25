@@ -10,10 +10,12 @@
 import { requirePermission } from '../middleware/require-permission.js';
 import express from 'express';
 import { requireAuth } from '../middleware/auth.js';
-import { mailSearchService, MailSearchError, type Actor } from '../services/mail-search.service.js';
+import { mailSearchService, MailSearchError } from '../services/mail-search.service.js';
 import { fail as failWith, listReply, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { orgOf, refuseBadId } from '../lib/signature-replies.js';
 import { logger } from '../utils/logger.js';
+import { mailSearchActor as actorOf } from '../lib/request-actor.js';
+import { refuseRetiredNames, retiredValueCheck } from '../lib/retired-names.js';
 
 /*
  * Replies are core's shapes (lib/api-reply.ts):
@@ -31,21 +33,17 @@ import { logger } from '../utils/logger.js';
 
 const router = express.Router();
 
+const refuseOldSearchNames = refuseRetiredNames({ searchBy: 'search_by', dateFrom: 'date_from', dateTo: 'date_to' });
+/** The old value of `search_by`. */
+const refusedOldSearchBy = retiredValueCheck({ messageId: 'message_id' });
+const refuseOldMoveNames = refuseRetiredNames({ matchIds: 'match_ids' });
+
 /**
  * @openapi
  * tags:
  *   - name: Mail Search
  *     description: Find a named message in every mailbox and move copies to Trash or back (admin only)
  */
-
-function actorOf(req: express.Request): Actor {
-  return {
-    userId: req.user?.userId,
-    email: req.user?.email,
-    ip: req.ip,
-    userAgent: req.get('user-agent') || undefined,
-  };
-}
 
 const HTTP: Record<MailSearchError['code'], number> = {
   invalid: 400,
@@ -67,7 +65,7 @@ function fail(req: express.Request, res: express.Response, error: unknown, fallb
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function matchIdsOf(body: any): string[] {
-  const ids = Array.isArray(body?.matchIds) ? body.matchIds : [];
+  const ids = Array.isArray(body?.match_ids) ? body.match_ids : [];
   return ids.filter((x: unknown) => typeof x === 'string' && UUID_RE.test(x)).slice(0, 1000);
 }
 
@@ -116,12 +114,12 @@ router.get('/status', requirePermission('mail_messages:read'), async (req: expre
  *         application/json:
  *           schema:
  *             type: object
- *             required: [searchBy, value]
+ *             required: [search_by, value]
  *             properties:
- *               searchBy: { type: string, enum: [sender, subject, messageId] }
+ *               search_by: { type: string, enum: [sender, subject, message_id] }
  *               value: { type: string }
- *               dateFrom: { type: string, format: date }
- *               dateTo: { type: string, format: date }
+ *               date_from: { type: string, format: date }
+ *               date_to: { type: string, format: date }
  *     responses:
  *       200:
  *         description: The search and the copies it found
@@ -141,10 +139,11 @@ router.get('/searches', requirePermission('mail_messages:read'), async (req: exp
   }
 });
 
-router.post('/searches', requirePermission('mail_messages:read'), async (req: express.Request, res: express.Response) => {
+router.post('/searches', requirePermission('mail_messages:read'), refuseOldSearchNames, async (req: express.Request, res: express.Response) => {
   try {
     const organizationId = req.user!.organizationId;
-    const { searchBy, value, dateFrom, dateTo } = req.body || {};
+    const { search_by: searchBy, value, date_from: dateFrom, date_to: dateTo } = req.body || {};
+    if (refusedOldSearchBy(res, searchBy)) return;
     const data = await mailSearchService.search(organizationId, actorOf(req), { searchBy, value, dateFrom, dateTo });
     return ok(res, data);
   } catch (error) {
@@ -201,9 +200,9 @@ router.get('/searches/:id', requirePermission('mail_messages:read'), async (req:
  *         application/json:
  *           schema:
  *             type: object
- *             required: [matchIds, reason]
+ *             required: [match_ids, reason]
  *             properties:
- *               matchIds: { type: array, items: { type: string, format: uuid } }
+ *               match_ids: { type: array, items: { type: string, format: uuid } }
  *               reason: { type: string }
  *     responses:
  *       200:
@@ -223,7 +222,7 @@ router.get('/searches/:id', requirePermission('mail_messages:read'), async (req:
  *       200:
  *         description: How many copies moved back
  */
-router.post('/searches/:id/trash', requirePermission('mail_messages:delete'), async (req: express.Request, res: express.Response) => {
+router.post('/searches/:id/trash', requirePermission('mail_messages:delete'), refuseOldMoveNames, async (req: express.Request, res: express.Response) => {
   try {
     if (refuseBadId(res, req.params.id, 'search')) return;
     const organizationId = req.user!.organizationId;
@@ -234,7 +233,7 @@ router.post('/searches/:id/trash', requirePermission('mail_messages:delete'), as
   }
 });
 
-router.post('/searches/:id/restore', requirePermission('mail_messages:delete'), async (req: express.Request, res: express.Response) => {
+router.post('/searches/:id/restore', requirePermission('mail_messages:delete'), refuseOldMoveNames, async (req: express.Request, res: express.Response) => {
   try {
     if (refuseBadId(res, req.params.id, 'search')) return;
     const organizationId = req.user!.organizationId;

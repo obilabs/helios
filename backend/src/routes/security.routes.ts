@@ -6,13 +6,14 @@ import { sessionHolds } from '../utils/roles.js';
 import { logger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { oauthTokenSyncService } from '../services/oauth-token-sync.service.js';
-import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { securityAudit, AuditActions, type AuditLogEntry } from '../services/security-audit.service.js';
 import { appAccessActivitySync } from '../services/app-access-activity-sync.service.js';
 import { buildRegisterSummary } from '../lib/app-access-register.js';
 import { googleScopesForPath } from '../config/google-scopes.js';
 import { fail, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseForbidden, refuseSignedOut } from '../lib/refusals.js';
 import { orgOf } from '../lib/signature-replies.js';
+import { refuseRetiredNames, retiredValueCheck } from '../lib/retired-names.js';
 
 /*
  * Replies are core's shapes (lib/api-reply.ts):
@@ -37,6 +38,31 @@ const router = Router();
 /** 401: the session carries no organization. */
 const noOrganization = (res: Response) => refuseSignedOut(res, 'Organization not found');
 
+const refuseOldAppNames = refuseRetiredNames({ riskLevel: 'risk_level', sortBy: 'sort_by', sortOrder: 'sort_order' });
+/** The old values of `sort_by`: an unknown one would sort by the default and look right. */
+const refusedOldSort = retiredValueCheck({ userCount: 'person_count', lastSeen: 'last_seen_at' });
+/** `sort_by`, as the service takes it. */
+const APP_SORTS = { person_count: 'userCount', last_seen_at: 'lastSeen', name: 'name' } as const;
+
+type AuditOutcome = Omit<AuditLogEntry, 'organizationId'>;
+
+/** Writes the audit rows of one revoke: the caller, the target, and one request id on every row. */
+function revokeAudit(
+  req: Request,
+  organizationId: string,
+  target: Pick<AuditLogEntry, 'targetType' | 'targetIdentifier' | 'changesBefore'>,
+) {
+  const requestId = req.requestId || randomUUID();
+  const row = <T>(write: (entry: AuditLogEntry) => Promise<T>) => (outcome: AuditOutcome) =>
+    write({ organizationId, actorId: req.user?.userId, actorEmail: req.user?.email || 'unknown', ...target, requestId, ...outcome });
+  return {
+    /** Rejects when the row cannot be written, so the act can be refused. */
+    required: row((entry) => securityAudit.logRequired(entry)),
+    /** Best-effort: never rejects. */
+    log: row((entry) => securityAudit.log(entry)),
+  };
+}
+
 // All routes require authentication
 router.use(authenticateToken);
 
@@ -47,8 +73,6 @@ router.use(authenticateToken);
  *     summary: Get 2FA enrollment status for all users
  *     description: Returns 2FA enrollment summary and per-user status. Legacy endpoint (Google Workspace only). Use /unified-2fa for multi-source status.
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: filter
@@ -76,22 +100,22 @@ router.use(authenticateToken);
  *                           type: integer
  *                         enrolled:
  *                           type: integer
- *                         notEnrolled:
+ *                         not_enrolled:
  *                           type: integer
  *                         percentage:
  *                           type: number
- *                     users:
+ *                     people:
  *                       type: array
  *                       items:
  *                         type: object
  *                         properties:
  *                           email:
  *                             type: string
- *                           firstName:
+ *                           first_name:
  *                             type: string
- *                           lastName:
+ *                           last_name:
  *                             type: string
- *                           isEnrolled2Sv:
+ *                           is_enrolled_2sv:
  *                             type: boolean
  *                           last_sign_in_at:
  *                             type: string
@@ -112,15 +136,15 @@ router.get('/2fa-status', requirePermission('security:read'), async (req: Reques
     // Apply filter if specified
     let filteredUsers = data.users;
     if (filter === 'enrolled') {
-      filteredUsers = data.users.filter(u => u.isEnrolled2Sv);
+      filteredUsers = data.users.filter(u => u.is_enrolled_2sv);
     } else if (filter === 'not-enrolled') {
-      filteredUsers = data.users.filter(u => !u.isEnrolled2Sv);
+      filteredUsers = data.users.filter(u => !u.is_enrolled_2sv);
     }
 
     // A report: the organization's summary and the people it counts, together.
     return ok(res, {
       summary: data.summary,
-      users: filteredUsers
+      people: filteredUsers
     });
   } catch {
     logger.error('Failed to get 2FA status', orgOf(req));
@@ -135,8 +159,6 @@ router.get('/2fa-status', requirePermission('security:read'), async (req: Reques
  *     summary: Get unified 2FA status across all identity sources
  *     description: Returns 2FA enrollment status from Helios, Google Workspace, and M365
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: source
@@ -175,11 +197,11 @@ router.get('/2fa-status', requirePermission('security:read'), async (req: Reques
  *                           type: integer
  *                         enrolled:
  *                           type: integer
- *                         notEnrolled:
+ *                         not_enrolled:
  *                           type: integer
  *                         percentage:
  *                           type: number
- *                         bySource:
+ *                         by_source:
  *                           type: object
  *                           properties:
  *                             helios:
@@ -203,25 +225,25 @@ router.get('/2fa-status', requirePermission('security:read'), async (req: Reques
  *                                   type: integer
  *                                 enrolled:
  *                                   type: integer
- *                     users:
+ *                     people:
  *                       type: array
  *                       items:
  *                         type: object
  *                         properties:
  *                           email:
  *                             type: string
- *                           firstName:
+ *                           first_name:
  *                             type: string
- *                           lastName:
+ *                           last_name:
  *                             type: string
  *                           source:
  *                             type: string
  *                             enum: [helios, google, m365]
- *                           isEnrolled:
+ *                           is_enrolled:
  *                             type: boolean
- *                           isEnforced:
+ *                           is_enforced:
  *                             type: boolean
- *                           updatedAt:
+ *                           updated_at:
  *                             type: string
  *                             format: date-time
  */
@@ -242,7 +264,24 @@ router.get('/unified-2fa', requirePermission('security:read'), async (req: Reque
       filter: filter || 'all'
     });
 
-    return ok(res, data);
+    return ok(res, {
+      summary: {
+        total: data.summary.total,
+        enrolled: data.summary.enrolled,
+        not_enrolled: data.summary.notEnrolled,
+        percentage: data.summary.percentage,
+        by_source: data.summary.bySource
+      },
+      people: data.users.map(user => ({
+        email: user.email,
+        first_name: user.firstName,
+        last_name: user.lastName,
+        source: user.source,
+        is_enrolled: user.isEnrolled,
+        is_enforced: user.isEnforced,
+        updated_at: user.updatedAt
+      }))
+    });
   } catch {
     logger.error('Failed to get unified 2FA status', orgOf(req));
     return serverError(res, 'Failed to get unified 2FA status');
@@ -256,8 +295,6 @@ router.get('/unified-2fa', requirePermission('security:read'), async (req: Reque
  *     summary: Get unified 2FA status for a specific user
  *     description: Returns 2FA status across all identity sources for a specific user
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: email
@@ -287,16 +324,16 @@ router.get('/unified-2fa', requirePermission('security:read'), async (req: Reque
  *                           source:
  *                             type: string
  *                             enum: [helios, google, m365]
- *                           isEnrolled:
+ *                           is_enrolled:
  *                             type: boolean
- *                           isEnforced:
+ *                           is_enforced:
  *                             type: boolean
- *                           updatedAt:
+ *                           updated_at:
  *                             type: string
  *                             format: date-time
- *                     anyEnrolled:
+ *                     any_enrolled:
  *                       type: boolean
- *                     allEnrolled:
+ *                     all_enrolled:
  *                       type: boolean
  *       404:
  *         description: User not found
@@ -328,8 +365,6 @@ router.get('/unified-2fa/:email', requirePermission('security:read'), async (req
  *   get:
  *     summary: Get 2FA status for a specific user
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: email
@@ -358,7 +393,7 @@ router.get('/2fa-status/:email', requirePermission('security:read'), async (req:
 
     return ok(res, {
       email,
-      twoFactor: security.twoFactor
+      two_factor: security.two_factor
     });
   } catch {
     logger.error('Failed to get user 2FA status', orgOf(req));
@@ -373,8 +408,6 @@ router.get('/2fa-status/:email', requirePermission('security:read'), async (req:
  *     summary: Get the connected apps in the organization (third-party apps people granted access)
  *     description: One row per third-party app, with the number of people who granted it access
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: search
@@ -382,19 +415,19 @@ router.get('/2fa-status/:email', requirePermission('security:read'), async (req:
  *           type: string
  *         description: Search by app name
  *       - in: query
- *         name: riskLevel
+ *         name: risk_level
  *         schema:
  *           type: string
  *           enum: [low, medium, high, unknown]
  *         description: Filter by risk level
  *       - in: query
- *         name: sortBy
+ *         name: sort_by
  *         schema:
  *           type: string
- *           enum: [userCount, lastSeen, name]
- *         default: userCount
+ *           enum: [person_count, last_seen_at, name]
+ *         default: person_count
  *       - in: query
- *         name: sortOrder
+ *         name: sort_order
  *         schema:
  *           type: string
  *           enum: [asc, desc]
@@ -417,72 +450,62 @@ router.get('/2fa-status/:email', requirePermission('security:read'), async (req:
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
  *                 data:
- *                   type: object
- *                   properties:
- *                     summary:
- *                       type: object
- *                       properties:
- *                         totalApps:
- *                           type: integer
- *                         totalGrants:
- *                           type: integer
- *                     apps:
- *                       type: array
- *                       items:
- *                         type: object
- *                         properties:
- *                           clientId:
- *                             type: string
- *                           displayName:
- *                             type: string
- *                           scopes:
- *                             type: array
- *                             items:
- *                               type: string
- *                           riskLevel:
- *                             type: string
- *                           userCount:
- *                             type: integer
- *                           firstSeen:
- *                             type: string
- *                             format: date-time
- *                           lastSeen:
- *                             type: string
- *                             format: date-time
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       client_id:
+ *                         type: string
+ *                       display_name:
+ *                         type: string
+ *                       scopes:
+ *                         type: array
+ *                         items:
+ *                           type: string
+ *                       risk_level:
+ *                         type: string
+ *                       person_count:
+ *                         type: integer
+ *                       first_seen_at:
+ *                         type: string
+ *                         format: date-time
+ *                       last_seen_at:
+ *                         type: string
+ *                         format: date-time
+ *                 next_cursor:
+ *                   type: string
+ *                   nullable: true
  */
-router.get('/oauth-apps', requirePermission('security:read'), async (req: Request, res: Response) => {
+router.get('/oauth-apps', requirePermission('security:read'), refuseOldAppNames, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return noOrganization(res);
     }
 
+    if (refusedOldSort(res, req.query.sort_by)) return;
     const q = readListQuery(req, res, 50);
     if (!q) return;
 
-    const options = {
+    const data = await oauthTokenSyncService.getConnectedApps(organizationId, {
       search: req.query.search as string,
-      riskLevel: req.query.riskLevel as string,
-      sortBy: req.query.sortBy as 'userCount' | 'lastSeen' | 'name',
-      sortOrder: req.query.sortOrder as 'asc' | 'desc',
+      riskLevel: req.query.risk_level as string,
+      sortBy: APP_SORTS[req.query.sort_by as keyof typeof APP_SORTS],
+      sortOrder: req.query.sort_order as 'asc' | 'desc',
       // One row more than asked for says whether there is another page.
       limit: q.limit + 1,
       offset: q.offset
-    };
-
-    const data = await oauthTokenSyncService.getConnectedApps(organizationId, options);
+    });
 
     return listReply(res, data.apps.map(app => ({
-      clientId: app.clientId,
-      displayName: app.displayName,
+      client_id: app.clientId,
+      display_name: app.displayName,
       scopes: app.scopes,
-      riskLevel: app.riskLevel,
-      userCount: app.userCount,
-      firstSeen: app.firstSeenAt,
-      lastSeen: app.lastSeenAt
+      risk_level: app.riskLevel,
+      person_count: app.userCount,
+      first_seen_at: app.firstSeenAt,
+      last_seen_at: app.lastSeenAt
     })), q);
   } catch {
     logger.error('Failed to get connected apps', orgOf(req));
@@ -492,15 +515,13 @@ router.get('/oauth-apps', requirePermission('security:read'), async (req: Reques
 
 /**
  * @openapi
- * /organization/security/oauth-apps/{clientId}/users:
+ * /organization/security/oauth-apps/{client_id}/users:
  *   get:
  *     summary: Get users who have granted access to a specific app
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: path
- *         name: clientId
+ *         name: client_id
  *         required: true
  *         schema:
  *           type: string
@@ -508,7 +529,7 @@ router.get('/oauth-apps', requirePermission('security:read'), async (req: Reques
  *       200:
  *         description: List of users with this app
  */
-router.get('/oauth-apps/:clientId/users', requirePermission('security:read'), async (req: Request, res: Response) => {
+router.get('/oauth-apps/:client_id/users', requirePermission('security:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -518,7 +539,7 @@ router.get('/oauth-apps/:clientId/users', requirePermission('security:read'), as
     const q = readListQuery(req, res);
     if (!q) return;
 
-    const { clientId } = req.params;
+    const { client_id: clientId } = req.params;
     const users = await oauthTokenSyncService.getAppUsers(organizationId, clientId, { limit: q.limit + 1, offset: q.offset });
 
     return listReply(res, users, q);
@@ -530,16 +551,14 @@ router.get('/oauth-apps/:clientId/users', requirePermission('security:read'), as
 
 /**
  * @openapi
- * /organization/security/oauth-apps/{clientId}:
+ * /organization/security/oauth-apps/{client_id}:
  *   delete:
  *     summary: Revoke a connected app from all users
  *     description: Bulk revokes the specified app from all users in the organization
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: path
- *         name: clientId
+ *         name: client_id
  *         required: true
  *         schema:
  *           type: string
@@ -556,36 +575,28 @@ router.get('/oauth-apps/:clientId/users', requirePermission('security:read'), as
  *                 data:
  *                   type: object
  *                   properties:
- *                     revokedCount:
+ *                     revoked_count:
  *                       type: integer
- *                     failedCount:
+ *                     failed_count:
  *                       type: integer
  */
-router.delete('/oauth-apps/:clientId', requirePermission('security:write'), async (req: Request, res: Response) => {
+router.delete('/oauth-apps/:client_id', requirePermission('security:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return noOrganization(res);
     }
 
-    const { clientId } = req.params;
+    const { client_id: clientId } = req.params;
 
     // A revocation must not happen without a record. The revoke happens at
     // Google, outside any database transaction, so the request is recorded
     // first and the revoke is refused if that write fails. Both entries carry
     // the same request id. The app is named by its client id in
     // target_name (target_id holds uuids only).
-    const audit = {
-      organizationId,
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email || 'unknown',
-      targetType: 'oauth_app',
-      targetIdentifier: clientId,
-      requestId: req.requestId || randomUUID(),
-    };
+    const audit = revokeAudit(req, organizationId, { targetType: 'oauth_app', targetIdentifier: clientId });
     try {
-      await securityAudit.logRequired({
-        ...audit,
+      await audit.required({
         action: AuditActions.SECURITY_BULK_REVOKE_REQUESTED,
         outcome: 'success',
       });
@@ -598,8 +609,7 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
 
     // The outcome, after the act. Best-effort: the revoke is done at Google and
     // the requested row already exists; a failure here is logged and counted.
-    await securityAudit.log({
-      ...audit,
+    await audit.log({
       action: AuditActions.SECURITY_BULK_REVOKE,
       outcome: result.success ? 'success' : result.revokedCount > 0 ? 'partial' : 'failure',
       changesAfter: {
@@ -614,9 +624,9 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
     // audit row above, not sent.
     return ok(res, {
       complete: result.success,
-      revokedCount: result.revokedCount,
-      failedCount: result.failedCount,
-      notRevoked: result.failedUsers ?? [],
+      revoked_count: result.revokedCount,
+      failed_count: result.failedCount,
+      not_revoked: result.failedUsers ?? [],
     });
   } catch {
     logger.error('Failed to bulk revoke connected app', orgOf(req));
@@ -631,8 +641,6 @@ router.delete('/oauth-apps/:clientId', requirePermission('security:write'), asyn
  *     summary: Trigger manual OAuth token sync
  *     description: Syncs OAuth tokens from Google Workspace for all users
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Sync result
@@ -661,9 +669,9 @@ router.post('/oauth-apps/sync', requirePermission('security:write'), async (req:
 
     return ok(res, {
       complete: result.success,
-      appsFound: result.appsFound,
-      tokensProcessed: result.tokensProcessed,
-      usersProcessed: result.usersProcessed,
+      apps_found: result.appsFound,
+      tokens_processed: result.tokensProcessed,
+      processed_person_count: result.usersProcessed,
       errors: result.errors
     });
   } catch {
@@ -674,17 +682,17 @@ router.post('/oauth-apps/sync', requirePermission('security:write'), async (req:
 
 /** Google pages the app register links to (Google Admin console). */
 export const APP_ACCESS_LINKS = {
-  googleSettings: 'https://admin.google.com/ac/owl/settings',
-  pendingReview: 'https://admin.google.com/ac/owl/list?tab=pendingReviewApps',
-  accessedApps: 'https://admin.google.com/ac/owl/list?tab=apps',
-  configuredApps: 'https://admin.google.com/ac/owl/list?tab=configuredApps',
-  guideId: 'guide-app-access-safeguard',
+  google_settings: 'https://admin.google.com/ac/owl/settings',
+  pending_review: 'https://admin.google.com/ac/owl/list?tab=pendingReviewApps',
+  accessed_apps: 'https://admin.google.com/ac/owl/list?tab=apps',
+  configured_apps: 'https://admin.google.com/ac/owl/list?tab=configuredApps',
+  guide_id: 'guide-app-access-safeguard',
   /** Where an admin authorises Helios's scopes, including the optional Policy API one. */
-  domainWideDelegation: 'https://admin.google.com/ac/owl/domainwidedelegation',
+  domain_wide_delegation: 'https://admin.google.com/ac/owl/domainwidedelegation',
   /** The Cloud Identity API page in Google Cloud, for when the API is off in the project. */
-  cloudIdentityApi: 'https://console.cloud.google.com/apis/library/cloudidentity.googleapis.com',
+  cloud_identity_api: 'https://console.cloud.google.com/apis/library/cloudidentity.googleapis.com',
   /** The scope the setting read needs (optional, read-only). */
-  policyScope: googleScopesForPath('GET', 'v1/policies').scopes[0],
+  policy_scope: googleScopesForPath('GET', 'v1/policies').scopes[0],
 } as const;
 
 /**
@@ -694,8 +702,6 @@ export const APP_ACCESS_LINKS = {
  *     summary: App register summary (workspace posture, access requests, refused sign-ins, app decisions)
  *     description: Read from Google's report events stored by the app access pull. Admin only.
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Register summary
@@ -734,8 +740,6 @@ router.get('/app-access/summary', requirePermission('security:read'), async (req
  *   post:
  *     summary: Read Google's app access events now
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Pull result
@@ -768,8 +772,6 @@ router.post('/app-access/sync', requirePermission('security:write'), async (req:
  *   get:
  *     summary: Get OAuth tokens for a specific user
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: email
@@ -800,12 +802,12 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
 
     return listReply(res, tokens.map(token => ({
       id: token.id,
-      clientId: token.clientId,
-      displayName: token.displayName,
+      client_id: token.clientId,
+      display_name: token.displayName,
       scopes: token.scopes,
-      nativeApp: token.nativeApp,
-      lastTimeUsed: token.lastTimeUsed,
-      syncedAt: token.syncedAt
+      native_app: token.nativeApp,
+      last_time_used: token.lastTimeUsed,
+      synced_at: token.syncedAt
     })), q);
   } catch {
     logger.error('Failed to get user tokens', orgOf(req));
@@ -815,12 +817,10 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
 
 /**
  * @openapi
- * /organization/users/{email}/oauth-tokens/{clientId}:
+ * /organization/users/{email}/oauth-tokens/{client_id}:
  *   delete:
  *     summary: Revoke a specific OAuth token for a user
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: email
@@ -828,7 +828,7 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
  *         schema:
  *           type: string
  *       - in: path
- *         name: clientId
+ *         name: client_id
  *         required: true
  *         schema:
  *           type: string
@@ -838,30 +838,21 @@ router.get('/users/:email/oauth-tokens', async (req: Request, res: Response) => 
  *       404:
  *         description: Token not found
  */
-router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('security:write'), guardTarget('email'), async (req: Request, res: Response) => {
+router.delete('/users/:email/oauth-tokens/:client_id', requirePermission('security:write'), guardTarget('email'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
       return noOrganization(res);
     }
 
-    const { email, clientId } = req.params;
+    const { email, client_id: clientId } = req.params;
 
     // As for the all-users revoke above: record the request first (refuse if
     // that fails), revoke, then record the real outcome under the same request
     // id. The record names the app as well as the person.
-    const audit = {
-      organizationId,
-      actorId: req.user?.userId,
-      actorEmail: req.user?.email || 'unknown',
-      targetType: 'oauth_token',
-      targetIdentifier: email,
-      changesBefore: { clientId },
-      requestId: req.requestId || randomUUID(),
-    };
+    const audit = revokeAudit(req, organizationId, { targetType: 'oauth_token', targetIdentifier: email, changesBefore: { clientId } });
     try {
-      await securityAudit.logRequired({
-        ...audit,
+      await audit.required({
         action: AuditActions.SECURITY_TOKEN_REVOKE_REQUESTED,
         outcome: 'success',
       });
@@ -872,8 +863,7 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
 
     const result = await oauthTokenSyncService.revokeToken(organizationId, email, clientId);
 
-    await securityAudit.log({
-      ...audit,
+    await audit.log({
       action: AuditActions.SECURITY_TOKEN_REVOKE,
       outcome: result.success ? 'success' : 'failure',
       ...(result.success ? {} : { errorMessage: result.error }),
@@ -888,7 +878,7 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
     return ok(res, {
       revoked: true,
       email,
-      clientId
+      client_id: clientId
     });
   } catch {
     logger.error('Failed to revoke token', orgOf(req));
@@ -903,8 +893,6 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
  *     summary: Get security overview for a specific user
  *     description: Returns unified 2FA status (Helios + Google), passkeys, and connected apps for a user
  *     tags: [Security]
- *     security:
- *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: email
@@ -926,24 +914,24 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
  *                   properties:
  *                     email:
  *                       type: string
- *                     twoFactor:
+ *                     two_factor:
  *                       type: object
  *                       properties:
  *                         helios:
  *                           type: object
  *                           properties:
- *                             isEnrolled:
+ *                             is_enrolled:
  *                               type: boolean
  *                         google:
  *                           type: object
  *                           properties:
- *                             isEnrolled:
+ *                             is_enrolled:
  *                               type: boolean
- *                             isEnforced:
+ *                             is_enforced:
  *                               type: boolean
- *                         anyEnrolled:
+ *                         any_enrolled:
  *                           type: boolean
- *                         allEnrolled:
+ *                         all_enrolled:
  *                           type: boolean
  *                     passkeys:
  *                       type: object
@@ -959,10 +947,10 @@ router.delete('/users/:email/oauth-tokens/:clientId', requirePermission('securit
  *                                 type: string
  *                               name:
  *                                 type: string
- *                               createdAt:
+ *                               created_at:
  *                                 type: string
  *                                 format: date-time
- *                     connectedApps:
+ *                     connected_apps:
  *                       type: array
  *                       items:
  *                         type: object
@@ -998,36 +986,36 @@ router.get('/users/:email/security', async (req: Request, res: Response) => {
       return notFound(res, 'User not found.');
     }
 
-    // Build unified twoFactor response
+    // Both sources of two-factor sign-in, in one answer
     const heliosSource = unified2FA?.sources.find(s => s.source === 'helios');
     const googleSource = unified2FA?.sources.find(s => s.source === 'google');
 
     return ok(res, {
       email,
-      twoFactor: {
+      two_factor: {
         helios: heliosSource ? {
-          isEnrolled: heliosSource.isEnrolled,
-          updatedAt: heliosSource.updatedAt
+          is_enrolled: heliosSource.is_enrolled,
+          updated_at: heliosSource.updated_at
         } : null,
         google: googleSource ? {
-          isEnrolled: googleSource.isEnrolled,
-          isEnforced: googleSource.isEnforced,
-          updatedAt: googleSource.updatedAt
-        } : (security?.twoFactor || null),
-        anyEnrolled: unified2FA?.anyEnrolled || false,
-        allEnrolled: unified2FA?.allEnrolled || false
+          is_enrolled: googleSource.is_enrolled,
+          is_enforced: googleSource.is_enforced,
+          updated_at: googleSource.updated_at
+        } : (security?.two_factor || null),
+        any_enrolled: unified2FA?.any_enrolled || false,
+        all_enrolled: unified2FA?.all_enrolled || false
       },
       passkeys: passkeys ? {
         count: passkeys.count,
         devices: passkeys.devices
       } : null,
-      connectedApps: (security?.tokens || []).map(token => ({
+      connected_apps: (security?.tokens || []).map(token => ({
         id: token.id,
-        clientId: token.clientId,
-        displayName: token.displayName,
+        client_id: token.clientId,
+        display_name: token.displayName,
         scopes: token.scopes,
-        nativeApp: token.nativeApp,
-        lastTimeUsed: token.lastTimeUsed
+        native_app: token.nativeApp,
+        last_time_used: token.lastTimeUsed
       }))
     });
   } catch {

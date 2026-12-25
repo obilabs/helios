@@ -142,9 +142,9 @@ router.get('/map', requirePermission('security:read'), async (req: Request, res:
         countries: result.rows.map((row: any) => ({
           code: row.country_code,
           name: row.country_name,
-          loginCount: parseInt(row.login_count, 10),
-          uniqueUsers: parseInt(row.unique_users, 10),
-          suspiciousCount: parseInt(row.suspicious_count, 10),
+          login_count: parseInt(row.login_count, 10),
+          person_count: parseInt(row.unique_users, 10),
+          suspicious_count: parseInt(row.suspicious_count, 10),
           last_sign_in_at: row.last_sign_in_at,
           latitude: parseFloat(row.latitude) || 0,
           longitude: parseFloat(row.longitude) || 0
@@ -208,10 +208,10 @@ router.get('/stats', requirePermission('security:read'), async (req: Request, re
     ]);
 
     return ok(res, {
-        totalLogins7d: parseInt(totalResult.rows[0]?.count || '0', 10),
-        suspiciousLogins7d: parseInt(suspiciousResult.rows[0]?.count || '0', 10),
-        uniqueCountries7d: parseInt(countriesResult.rows[0]?.count || '0', 10),
-        logins24h: parseInt(recentResult.rows[0]?.count || '0', 10),
+        total_logins_7d: parseInt(totalResult.rows[0]?.count || '0', 10),
+        suspicious_logins_7d: parseInt(suspiciousResult.rows[0]?.count || '0', 10),
+        unique_countries_7d: parseInt(countriesResult.rows[0]?.count || '0', 10),
+        logins_24h: parseInt(recentResult.rows[0]?.count || '0', 10),
         // Whether locations can be shown, why not, and the data credit to display.
         locations: geoipService.status()
     });
@@ -246,7 +246,7 @@ router.post('/sync', requirePermission('security:write'), async (req: Request, r
       succeeded: result.success,
       fetched: result.fetched,
       stored: result.stored,
-      ...(result.success && result.stored > 0 ? { geoEnriched: result.geoEnriched } : {}),
+      ...(result.success && result.stored > 0 ? { geo_enriched: result.geoEnriched } : {}),
       errors: result.errors,
       unread: result.unread
     });

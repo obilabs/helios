@@ -122,7 +122,7 @@ export const deleteRelayRule = (id: string) => api(relayRulePath(id), { method: 
 export const externalSharingSummary = <T = any>(): Promise<T> => api<T>(`${EXTERNAL_SHARING_PATH}/summary`);
 export const scanExternalSharing = <T = any>(body: Record<string, unknown> = {}): Promise<T> =>
   api<T>(`${EXTERNAL_SHARING_PATH}/scan`, { method: 'POST', json: body });
-export const revokeExternalShare = (body: { fileId: string; permissionId: string; ownerEmail?: string }) =>
+export const revokeExternalShare = (body: { file_id: string; permission_id: string; owner_email?: string }) =>
   api(`${EXTERNAL_SHARING_PATH}/revoke`, { method: 'POST', json: body });
 /** Always answers (200): `succeeded` is false when any share was not revoked. */
 export const bulkRevokeExternalShares = <T = any>(shares: unknown[]): Promise<T> =>

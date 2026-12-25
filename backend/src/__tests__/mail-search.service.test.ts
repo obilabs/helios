@@ -48,7 +48,7 @@ beforeEach(() => {
   mockQuery.mockReset();
   mockQuery.mockImplementation(async (text: string, params: unknown[] = []) => {
     if (text.includes('INSERT INTO mail_search_jobs')) {
-      job = { id: JOB, status: 'running', searchBy: params[3], searchValue: params[4], query: params[7] };
+      job = { id: JOB, status: 'running', search_by: params[3], search_value: params[4], query: params[7] };
       return { rows: [{ id: JOB }] };
     }
     if (text.includes('UPDATE mail_search_jobs')) {
@@ -57,7 +57,7 @@ beforeEach(() => {
     }
     if (text.includes('FROM mail_search_jobs WHERE id')) return { rows: job && params[0] === JOB ? [job] : [] };
     if (text.includes('INSERT INTO mail_search_matches')) {
-      matches.push({ id: uuid(++seq), mailbox: params[2], gmailMessageId: params[3], rfc822MessageId: params[4], sender: params[5], subject: params[6], state: 'found' });
+      matches.push({ id: uuid(++seq), mailbox: params[2], gmail_message_id: params[3], rfc822_message_id: params[4], sender: params[5], subject: params[6], state: 'found' });
       return { rows: [] };
     }
     if (text.includes('state = ANY')) {
@@ -67,7 +67,7 @@ beforeEach(() => {
     }
     if (text.includes("SET state = 'trashed'")) { matches.find((m) => m.id === params[0]).state = 'trashed'; return { rows: [] }; }
     if (text.includes("SET state = 'restored'")) { matches.find((m) => m.id === params[0]).state = 'restored'; return { rows: [] }; }
-    if (text.includes('SET last_error')) { matches.find((m) => m.id === params[0]).lastError = params[1]; return { rows: [] }; }
+    if (text.includes('SET last_error')) { matches.find((m) => m.id === params[0]).last_error = params[1]; return { rows: [] }; }
     if (text.includes('FROM mail_search_matches WHERE job_id')) return { rows: matches };
     return { rows: [] };
   });
@@ -117,8 +117,8 @@ describe('the Gmail query', () => {
   });
 
   it('takes a Message-ID with or without angle brackets', () => {
-    expect(buildGmailQuery({ searchBy: 'messageId', value: '<x1@evil.example>' })).toBe('rfc822msgid:x1@evil.example');
-    expect(() => buildGmailQuery({ searchBy: 'messageId', value: 'not an id' })).toThrow(MailSearchError);
+    expect(buildGmailQuery({ searchBy: 'message_id', value: '<x1@evil.example>' })).toBe('rfc822msgid:x1@evil.example');
+    expect(() => buildGmailQuery({ searchBy: 'message_id', value: 'not an id' })).toThrow(MailSearchError);
   });
 
   it('makes the end date inclusive and refuses a reversed range', () => {

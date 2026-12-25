@@ -231,27 +231,27 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
 
   // Security tab state - Unified 2FA format
   interface UserSecurityData {
-    twoFactor: {
-      helios: { isEnrolled: boolean; updatedAt?: string } | null;
-      google: { isEnrolled: boolean; isEnforced?: boolean; updatedAt?: string } | null;
-      anyEnrolled: boolean;
-      allEnrolled: boolean;
+    two_factor: {
+      helios: { is_enrolled: boolean; updated_at?: string } | null;
+      google: { is_enrolled: boolean; is_enforced?: boolean; updated_at?: string } | null;
+      any_enrolled: boolean;
+      all_enrolled: boolean;
     };
     passkeys: {
       count: number;
       devices: Array<{
         id: string;
         name: string | null;
-        createdAt: string;
+        created_at: string;
       }>;
     } | null;
-    connectedApps: Array<{
+    connected_apps: Array<{
       id: string;
-      clientId: string;
-      displayName: string | null;
+      client_id: string;
+      display_name: string | null;
       scopes: string[];
-      nativeApp: boolean;
-      lastTimeUsed: string | null;
+      native_app: boolean;
+      last_time_used: string | null;
     }>;
   }
   const [securityData, setSecurityData] = useState<UserSecurityData | null>(null);
@@ -594,10 +594,10 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
     setInitialPasswordLoading(true);
     setInitialPasswordError(null);
     try {
-      const data = await api<{ password: string; createdAt: string }>(
+      const data = await api<{ password: string; created_at: string }>(
         `/api/v1/initial-passwords/${encodeURIComponent(user.email)}`
       );
-      setInitialPassword({ password: data.password, createdAt: data.createdAt });
+      setInitialPassword({ password: data.password, createdAt: data.created_at });
     } catch (error: any) {
       setInitialPasswordError(
         error instanceof ApiError && error.status < 500
@@ -1372,18 +1372,18 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     <div style={{
                       padding: '12px 16px',
                       marginBottom: '12px',
-                      backgroundColor: securityData.twoFactor.anyEnrolled ? '#f0fdf4' : '#fef2f2',
+                      backgroundColor: securityData.two_factor.any_enrolled ? '#f0fdf4' : '#fef2f2',
                       borderRadius: '8px',
-                      border: `1px solid ${securityData.twoFactor.anyEnrolled ? '#bbf7d0' : '#fecaca'}`,
+                      border: `1px solid ${securityData.two_factor.any_enrolled ? '#bbf7d0' : '#fecaca'}`,
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px'
                     }}>
-                      {securityData.twoFactor.anyEnrolled ? (
+                      {securityData.two_factor.any_enrolled ? (
                         <>
                           <CheckCircle size={16} style={{ color: '#22c55e' }} />
                           <span style={{ color: '#15803d', fontWeight: 500 }}>
-                            {securityData.twoFactor.allEnrolled ? 'Enrolled in all sources' : 'Enrolled in some sources'}
+                            {securityData.two_factor.all_enrolled ? 'Enrolled in all sources' : 'Enrolled in some sources'}
                           </span>
                         </>
                       ) : (
@@ -1397,7 +1397,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                     {/* Per-source 2FA Status */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {/* Helios (Local) 2FA */}
-                      {securityData.twoFactor.helios !== null && (
+                      {securityData.two_factor.helios !== null && (
                         <div style={{
                           padding: '12px 16px',
                           backgroundColor: '#f9fafb',
@@ -1431,12 +1431,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             gap: '6px',
                             padding: '4px 10px',
                             borderRadius: '12px',
-                            backgroundColor: securityData.twoFactor.helios.isEnrolled ? '#dcfce7' : '#fee2e2',
-                            color: securityData.twoFactor.helios.isEnrolled ? '#15803d' : '#dc2626',
+                            backgroundColor: securityData.two_factor.helios.is_enrolled ? '#dcfce7' : '#fee2e2',
+                            color: securityData.two_factor.helios.is_enrolled ? '#15803d' : '#dc2626',
                             fontSize: '12px',
                             fontWeight: 500
                           }}>
-                            {securityData.twoFactor.helios.isEnrolled ? (
+                            {securityData.two_factor.helios.is_enrolled ? (
                               <><CheckCircle size={12} /> Enabled</>
                             ) : (
                               <><X size={12} /> Not Enabled</>
@@ -1446,7 +1446,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       )}
 
                       {/* Google Workspace 2FA */}
-                      {securityData.twoFactor.google !== null && (
+                      {securityData.two_factor.google !== null && (
                         <div style={{
                           padding: '12px 16px',
                           backgroundColor: '#f9fafb',
@@ -1472,7 +1472,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             <div>
                               <div style={{ fontWeight: 500, fontSize: '14px' }}>Google Workspace</div>
                               <div style={{ fontSize: '12px', color: '#6b7280' }}>
-                                {securityData.twoFactor.google.isEnforced ? 'Enforced by policy' : 'Optional'}
+                                {securityData.two_factor.google.is_enforced ? 'Enforced by policy' : 'Optional'}
                               </div>
                             </div>
                           </div>
@@ -1482,12 +1482,12 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             gap: '6px',
                             padding: '4px 10px',
                             borderRadius: '12px',
-                            backgroundColor: securityData.twoFactor.google.isEnrolled ? '#dcfce7' : '#fee2e2',
-                            color: securityData.twoFactor.google.isEnrolled ? '#15803d' : '#dc2626',
+                            backgroundColor: securityData.two_factor.google.is_enrolled ? '#dcfce7' : '#fee2e2',
+                            color: securityData.two_factor.google.is_enrolled ? '#15803d' : '#dc2626',
                             fontSize: '12px',
                             fontWeight: 500
                           }}>
-                            {securityData.twoFactor.google.isEnrolled ? (
+                            {securityData.two_factor.google.is_enrolled ? (
                               <><CheckCircle size={12} /> Enrolled</>
                             ) : (
                               <><X size={12} /> Not Enrolled</>
@@ -1551,7 +1551,7 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                                   {device.name || 'Unnamed passkey'}
                                 </div>
                                 <div style={{ fontSize: '12px', color: '#6b7280' }}>
-                                  Added {new Date(device.createdAt).toLocaleDateString()}
+                                  Added {new Date(device.created_at).toLocaleDateString()}
                                 </div>
                               </div>
                             </div>
@@ -1578,10 +1578,10 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                   <div className="info-section">
                     <h4 style={{ marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <AppWindow size={16} />
-                      Connected Apps ({securityData.connectedApps.length})
+                      Connected Apps ({securityData.connected_apps.length})
                     </h4>
 
-                    {securityData.connectedApps.length === 0 ? (
+                    {securityData.connected_apps.length === 0 ? (
                       <div style={{
                         padding: '24px',
                         textAlign: 'center',
@@ -1593,9 +1593,9 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        {securityData.connectedApps.map(app => (
+                        {securityData.connected_apps.map(app => (
                           <div
-                            key={app.clientId}
+                            key={app.client_id}
                             style={{
                               padding: '16px',
                               backgroundColor: '#f9fafb',
@@ -1606,8 +1606,8 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                               <div style={{ flex: 1 }}>
                                 <div style={{ fontWeight: 500, marginBottom: '4px' }}>
-                                  {app.displayName || 'Unknown App'}
-                                  {app.nativeApp && (
+                                  {app.display_name || 'Unknown App'}
+                                  {app.native_app && (
                                     <span style={{
                                       marginLeft: '8px',
                                       fontSize: '11px',
@@ -1629,15 +1629,15 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                                     'No scopes'
                                   )}
                                 </div>
-                                {app.lastTimeUsed && (
+                                {app.last_time_used && (
                                   <div style={{ fontSize: '11px', color: '#9ca3af' }}>
-                                    Last used: {new Date(app.lastTimeUsed).toLocaleDateString()}
+                                    Last used: {new Date(app.last_time_used).toLocaleDateString()}
                                   </div>
                                 )}
                               </div>
                               <button
-                                onClick={() => handleRevokeToken(app.clientId, app.displayName)}
-                                disabled={revokingToken === app.clientId}
+                                onClick={() => handleRevokeToken(app.client_id, app.display_name)}
+                                disabled={revokingToken === app.client_id}
                                 style={{
                                   padding: '6px 12px',
                                   backgroundColor: 'white',
@@ -1645,11 +1645,11 @@ export function UserSlideOut({ user, organizationId, onClose, onUserUpdated }: U
                                   border: '1px solid #ef4444',
                                   borderRadius: '4px',
                                   fontSize: '12px',
-                                  cursor: revokingToken === app.clientId ? 'not-allowed' : 'pointer',
-                                  opacity: revokingToken === app.clientId ? 0.5 : 1
+                                  cursor: revokingToken === app.client_id ? 'not-allowed' : 'pointer',
+                                  opacity: revokingToken === app.client_id ? 0.5 : 1
                                 }}
                               >
-                                {revokingToken === app.clientId ? 'Revoking...' : 'Revoke'}
+                                {revokingToken === app.client_id ? 'Revoking...' : 'Revoke'}
                               </button>
                             </div>
                           </div>

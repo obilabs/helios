@@ -1182,7 +1182,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           if (data?.data?.password) {
             entry = {
               password: data.data.password,
-              createdAt: new Date(data.data.createdAt)
+              createdAt: new Date(data.data.created_at)
             };
             setInitialPasswords(prev => ({
               ...prev,
@@ -1216,21 +1216,14 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       addOutput('info', 'Fetching 2FA status for all users...');
 
-      const report = await api<{ summary?: any; users?: any[] }>('/api/v1/organization/security/2fa-status');
+      const report = await api<{
+        summary: { total: number; enrolled: number; not_enrolled: number; percentage: number };
+        people: Array<{ email: string; is_enrolled_2sv: boolean; is_enforced_2sv?: boolean }>;
+      }>('/api/v1/organization/security/2fa-status');
 
-      const rawSummary = report?.summary || {};
-      const summary = {
-        total_users: rawSummary.total ?? rawSummary.total_users ?? 0,
-        enrolled_count: rawSummary.enrolled ?? rawSummary.enrolled_count ?? 0,
-        not_enrolled_count: rawSummary.notEnrolled ?? rawSummary.not_enrolled_count ?? 0,
-        enrollment_rate: rawSummary.percentage ?? rawSummary.enrollment_rate ?? 0,
-      };
-      const users = (report?.users || []).map((u: any) => ({
-        primary_email: String(u.email ?? u.primary_email ?? ''),
-        is_enrolled_in_2sv: Boolean(u.isEnrolled2Sv ?? u.is_enrolled_in_2sv),
-        is_enforced_in_2sv: Boolean(u.isEnforced2Sv ?? u.is_enforced_in_2sv),
-      }));
-      const enforcedCount = rawSummary.enforced ?? rawSummary.enforced_count ?? users.filter((u: any) => u.is_enforced_in_2sv).length;
+      const summary = report.summary;
+      const users = report.people;
+      const enforcedCount = users.filter((u) => u.is_enforced_2sv).length;
 
       // Parse filter args
       const enrolledOnly = args.includes('--enrolled');
@@ -1240,12 +1233,12 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       addOutput('info', '');
       addOutput('info', '2FA Status Summary');
       addOutput('info', '═'.repeat(60));
-      addOutput('info', `  Total Users:        ${summary.total_users}`);
-      addOutput('success', `  2FA Enrolled:       ${summary.enrolled_count} (${summary.enrollment_rate}%)`);
+      addOutput('info', `  Total Users:        ${summary.total}`);
+      addOutput('success', `  2FA Enrolled:       ${summary.enrolled} (${summary.percentage}%)`);
       addOutput('info', `  2FA Enforced:       ${enforcedCount}`);
-      addOutput('error', `  Not Enrolled:       ${summary.not_enrolled_count}`);
+      addOutput('error', `  Not Enrolled:       ${summary.not_enrolled}`);
       addOutput('info', '═'.repeat(60));
-      if (summary.total_users === 0) {
+      if (summary.total === 0) {
         addOutput('info', '  No directory data yet. This list is filled by the Google Workspace sync.');
       }
       addOutput('info', '');
@@ -1253,13 +1246,13 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
       // Filter users based on args
       let filteredUsers = users;
       if (enrolledOnly) {
-        filteredUsers = users.filter((u: { is_enrolled_in_2sv: boolean }) => u.is_enrolled_in_2sv);
+        filteredUsers = users.filter((u) => u.is_enrolled_2sv);
         addOutput('info', 'Showing only enrolled users:');
       } else if (notEnrolledOnly) {
-        filteredUsers = users.filter((u: { is_enrolled_in_2sv: boolean }) => !u.is_enrolled_in_2sv);
+        filteredUsers = users.filter((u) => !u.is_enrolled_2sv);
         addOutput('info', 'Showing users NOT enrolled in 2FA:');
       } else if (enforcedOnly) {
-        filteredUsers = users.filter((u: { is_enforced_in_2sv: boolean }) => u.is_enforced_in_2sv);
+        filteredUsers = users.filter((u) => u.is_enforced_2sv);
         addOutput('info', 'Showing users with 2FA enforced:');
       } else {
         addOutput('info', 'User 2FA Status:');
@@ -1271,10 +1264,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         addOutput('info', '  No users match the filter criteria');
       } else {
         for (const user of filteredUsers.slice(0, 50)) { // Limit to 50
-          const status = user.is_enrolled_in_2sv ? '✓ Enrolled' : '✗ Not Enrolled';
-          const enforced = user.is_enforced_in_2sv ? ' [Enforced]' : '';
-          const statusType = user.is_enrolled_in_2sv ? 'success' : 'error';
-          addOutput(statusType, `  ${user.primary_email.padEnd(35)} ${status}${enforced}`);
+          const status = user.is_enrolled_2sv ? '✓ Enrolled' : '✗ Not Enrolled';
+          const enforced = user.is_enforced_2sv ? ' [Enforced]' : '';
+          const statusType = user.is_enrolled_2sv ? 'success' : 'error';
+          addOutput(statusType, `  ${user.email.padEnd(35)} ${status}${enforced}`);
         }
         if (filteredUsers.length > 50) {
           addOutput('info', `  ... and ${filteredUsers.length - 50} more users`);
@@ -1300,14 +1293,8 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // List tokens for specific user
         addOutput('info', `Fetching OAuth tokens for ${userEmail}...`);
 
-        const rows = await apiAll<any>(`/api/v1/organization/security/users/${encodeURIComponent(userEmail)}/oauth-tokens?limit=500`);
-
-        const tokens = rows.map((t: any) => ({
-          client_id: t.clientId ?? t.client_id,
-          display_text: t.displayName ?? t.display_text,
-          risk_level: t.riskLevel ?? t.risk_level,
-          scopes: t.scopes || [],
-        }));
+        const tokens = await apiAll<{ client_id: string; display_name: string | null; risk_level?: string; scopes: string[] }>(
+          `/api/v1/organization/security/users/${encodeURIComponent(userEmail)}/oauth-tokens?limit=500`);
 
         addOutput('info', '');
         addOutput('info', `OAuth Tokens for ${userEmail}`);
@@ -1320,7 +1307,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
             // Only a known low level is shown as fine; unknown is not.
             const riskColor = token.risk_level === 'high' ? 'error' :
                               token.risk_level === 'low' ? 'success' : 'info';
-            addOutput('info', `  ${token.display_text || token.client_id}`);
+            addOutput('info', `  ${token.display_name || token.client_id}`);
             addOutput(riskColor, `    Risk: ${token.risk_level?.toUpperCase() || 'UNKNOWN'}`);
             addOutput('info', `    Scopes: ${token.scopes?.slice(0, 3).join(', ')}${token.scopes?.length > 3 ? '...' : ''}`);
             addOutput('info', '');
@@ -1335,10 +1322,10 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
         // Every app, read to the end of the list, so the total is the real one.
         // The reply fields of GET /organization/security/oauth-apps (security.routes.ts).
         type ConnectedAppRow = {
-          clientId: string;
-          displayName: string | null;
-          riskLevel: 'low' | 'medium' | 'high' | 'unknown';
-          userCount: number;
+          client_id: string;
+          display_name: string | null;
+          risk_level: 'low' | 'medium' | 'high' | 'unknown';
+          person_count: number;
         };
         const apps = await apiAll<ConnectedAppRow>('/api/v1/organization/security/oauth-apps?limit=500');
 
@@ -1347,7 +1334,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
 
         let filteredApps = apps;
         if (highRiskOnly) {
-          filteredApps = apps.filter((a) => a.riskLevel === 'high');
+          filteredApps = apps.filter((a) => a.risk_level === 'high');
         }
 
         addOutput('info', '');
@@ -1361,14 +1348,14 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
           addOutput('info', '  No connected apps found');
         } else {
           // Most people first
-          filteredApps.sort((a, b) => b.userCount - a.userCount);
+          filteredApps.sort((a, b) => b.person_count - a.person_count);
 
           for (const app of filteredApps.slice(0, 30)) { // Limit to 30
-            const riskColor = app.riskLevel === 'high' ? 'error' :
-                              app.riskLevel === 'low' ? 'success' : 'info';
-            const appName = (app.displayName || app.clientId).substring(0, 40);
-            addOutput('info', `  ${appName.padEnd(42)} ${String(app.userCount ?? 0).padStart(3)} users`);
-            addOutput(riskColor, `    Risk: ${app.riskLevel?.toUpperCase() || 'UNKNOWN'}`);
+            const riskColor = app.risk_level === 'high' ? 'error' :
+                              app.risk_level === 'low' ? 'success' : 'info';
+            const appName = (app.display_name || app.client_id).substring(0, 40);
+            addOutput('info', `  ${appName.padEnd(42)} ${String(app.person_count ?? 0).padStart(3)} users`);
+            addOutput(riskColor, `    Risk: ${app.risk_level?.toUpperCase() || 'UNKNOWN'}`);
           }
           if (filteredApps.length > 30) {
             addOutput('info', `  ... and ${filteredApps.length - 30} more apps`);
@@ -1614,16 +1601,16 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
     try {
       addOutput('info', `Fetching 2FA status for ${email}...`);
 
-      let status: { twoFactor?: { isEnrolled?: boolean | null; isEnforced?: boolean | null } };
+      let status: { two_factor?: { is_enrolled?: boolean | null; is_enforced?: boolean | null } };
       try {
         status = await api(`/api/v1/organization/security/2fa-status/${encodeURIComponent(email)}`);
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) throw new Error(`User not found: ${email}`);
         throw e;
       }
-      // The reply is { email, twoFactor: { isEnrolled, isEnforced } }. An unknown value is said as unknown.
-      const enrolled = status?.twoFactor?.isEnrolled;
-      const enforced = status?.twoFactor?.isEnforced;
+      // The reply is { email, two_factor: { is_enrolled, is_enforced } }. An unknown value is said as unknown.
+      const enrolled = status?.two_factor?.is_enrolled;
+      const enforced = status?.two_factor?.is_enforced;
 
       addOutput('info', '');
       addOutput('info', `2FA Status for ${email}`);
@@ -2386,7 +2373,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
               if (data?.data?.password) {
                 entry = {
                   password: data.data.password,
-                  createdAt: new Date(data.data.createdAt)
+                  createdAt: new Date(data.data.created_at)
                 };
                 // Cache locally
                 setInitialPasswords(prev => ({
@@ -5684,7 +5671,7 @@ export function DeveloperConsole({ organizationId, isPopup = false }: DeveloperC
               if (data?.data?.password) {
                 entry = {
                   password: data.data.password,
-                  createdAt: new Date(data.data.createdAt)
+                  createdAt: new Date(data.data.created_at)
                 };
                 setInitialPasswords(prev => ({
                   ...prev,

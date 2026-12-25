@@ -170,11 +170,11 @@ describe('external sharing scan', () => {
     const result = await driveSharingAuditService.scanForExternalSharing(ORG_ID);
 
     expect(result.success).toBe(true);
-    expect(result.shares?.map(s => s.permissionId).sort()).toEqual(['p-any', 'p-ext']);
-    expect(result.summary?.sharedWithAnyone).toBe(1);
-    expect(result.summary?.sharedWithPersonalAccounts).toBe(1);
-    expect(result.summary?.accountsScanned).toBe(2);
-    expect(result.summary?.accountsNotScanned).toEqual([]);
+    expect(result.shares?.map(s => s.permission_id).sort()).toEqual(['p-any', 'p-ext']);
+    expect(result.summary?.shared_with_anyone).toBe(1);
+    expect(result.summary?.shared_with_personal_accounts).toBe(1);
+    expect(result.summary?.accounts_scanned).toBe(2);
+    expect(result.summary?.accounts_not_scanned).toEqual([]);
     expect(result.summary?.truncated).toBe(false);
     expect(listCalls.filter(c => c.corpora === 'user').map(c => c.subject).sort()).toEqual([
       ADMIN,
@@ -212,7 +212,7 @@ describe('external sharing scan', () => {
     const result = await driveSharingAuditService.scanForExternalSharing(ORG_ID);
 
     expect(result.success).toBe(true);
-    expect(result.shares?.map(s => s.permissionId).sort()).toEqual(['p-any', 'p-ext']);
+    expect(result.shares?.map(s => s.permission_id).sort()).toEqual(['p-any', 'p-ext']);
     expect(listCalls.filter(c => c.corpora === 'user').map(c => c.subject).sort()).toEqual([ADMIN, 'staff@corp.test']);
   });
 
@@ -226,7 +226,7 @@ describe('external sharing scan', () => {
     const result = await driveSharingAuditService.scanForExternalSharing(ORG_ID);
 
     expect(result.success).toBe(true);
-    const notScanned = result.summary?.accountsNotScanned?.map(a => a.email).sort();
+    const notScanned = result.summary?.accounts_not_scanned?.map(a => a.email).sort();
     expect(notScanned).toEqual(['broken@corp.test', 'gone@corp.test']);
     expect(listCalls.some(c => c.subject === 'gone@corp.test')).toBe(false);
   });
@@ -249,7 +249,7 @@ describe('external sharing scan', () => {
     const result = await driveSharingAuditService.scanForExternalSharing(ORG_ID, { maxFiles: 1 });
 
     expect(result.summary?.truncated).toBe(true);
-    expect(result.summary?.accountsNotScanned?.map(a => a.email)).toEqual(['staff@corp.test']);
+    expect(result.summary?.accounts_not_scanned?.map(a => a.email)).toEqual(['staff@corp.test']);
   });
 
   it('revokes as the file owner, and refuses an owner outside the organization', async () => {
@@ -355,13 +355,13 @@ describe('removing a share is recorded (2026-12-05)', () => {
     const result = await driveSharingAuditService.bulkRevokeAccess(
       ORG_ID,
       [
-        { fileId: 'file-9', permissionId: 'p-out', ownerEmail: 'staff@corp.test' },
-        { fileId: 'file-9', permissionId: 'p-dom', ownerEmail: 'staff@corp.test' },
+        { file_id: 'file-9', permission_id: 'p-out', owner_email: 'staff@corp.test' },
+        { file_id: 'file-9', permission_id: 'p-dom', owner_email: 'staff@corp.test' },
       ],
       ACTOR
     );
 
-    expect(result.successCount).toBe(2);
+    expect(result.success_count).toBe(2);
     expect(auditRows.map(r => [r.action, r.changesBefore.sharedWith])).toEqual([
       ['security.share.revoke.requested', 'friend@gmail.test'],
       ['security.share.revoke', 'friend@gmail.test'],

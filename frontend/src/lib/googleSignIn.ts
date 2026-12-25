@@ -5,10 +5,10 @@
 export interface GoogleSignInView {
   on: boolean;
   source: 'settings' | 'environment' | null;
-  clientId: string | null;
-  redirectUri: string | null;
-  projectId: string | null;
-  updatedAt: string | null;
+  client_id: string | null;
+  redirect_uri: string | null;
+  project_id: string | null;
+  updated_at: string | null;
   warning?: string | null;
 }
 
@@ -21,10 +21,10 @@ export function consoleLinks(projectId: string | null): { overview: string; crea
   };
 }
 
-export function signInSourceText(v: Pick<GoogleSignInView, 'source' | 'clientId' | 'updatedAt'>): string {
-  const id = v.clientId ? ` Client ${v.clientId.split('.')[0]}.` : '';
+export function signInSourceText(v: Pick<GoogleSignInView, 'source' | 'client_id' | 'updated_at'>): string {
+  const id = v.client_id ? ` Client ${v.client_id.split('.')[0]}.` : '';
   if (v.source === 'settings') {
-    return `On, using the client uploaded here${v.updatedAt ? ` on ${new Date(v.updatedAt).toLocaleDateString()}` : ''}.${id}`;
+    return `On, using the client uploaded here${v.updated_at ? ` on ${new Date(v.updated_at).toLocaleDateString()}` : ''}.${id}`;
   }
   if (v.source === 'environment') {
     return `On, using the client set in the server's settings file.${id} A client uploaded here replaces it.`;

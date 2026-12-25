@@ -13,11 +13,13 @@ describe('consoleLinks', () => {
 
 describe('signInSourceText', () => {
   it('says where the client comes from, and never shows more than the id prefix', () => {
-    expect(signInSourceText({ source: 'settings', clientId: '123-abc.apps.googleusercontent.com', updatedAt: null }))
+    expect(signInSourceText({ source: 'settings', client_id: '123-abc.apps.googleusercontent.com', updated_at: null }))
       .toBe('On, using the client uploaded here. Client 123-abc.');
-    expect(signInSourceText({ source: 'environment', clientId: '9-x.apps.googleusercontent.com', updatedAt: null }))
+    expect(signInSourceText({ source: 'settings', client_id: null, updated_at: '2026-12-01T12:00:00Z' }))
+      .toBe(`On, using the client uploaded here on ${new Date('2026-12-01T12:00:00Z').toLocaleDateString()}.`);
+    expect(signInSourceText({ source: 'environment', client_id: '9-x.apps.googleusercontent.com', updated_at: null }))
       .toMatch(/server's settings file/);
-    expect(signInSourceText({ source: null, clientId: null, updatedAt: null })).toBe('Off.');
+    expect(signInSourceText({ source: null, client_id: null, updated_at: null })).toBe('Off.');
   });
 });
 

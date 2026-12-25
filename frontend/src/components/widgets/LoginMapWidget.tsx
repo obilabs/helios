@@ -8,9 +8,9 @@ import './LoginMapWidget.css';
 interface CountryData {
   code: string;
   name: string;
-  loginCount: number;
-  uniqueUsers: number;
-  suspiciousCount: number;
+  login_count: number;
+  person_count: number;
+  suspicious_count: number;
   last_sign_in_at: string;
   latitude: number;
   longitude: number;
@@ -31,10 +31,10 @@ interface LocationStatus {
 }
 
 interface LoginStats {
-  totalLogins7d: number;
-  suspiciousLogins7d: number;
-  uniqueCountries7d: number;
-  logins24h: number;
+  total_logins_7d: number;
+  suspicious_logins_7d: number;
+  unique_countries_7d: number;
+  logins_24h: number;
   locations?: LocationStatus;
 }
 
@@ -149,9 +149,9 @@ export function LoginMapWidget() {
 
   const hasLocations = !!data && data.countries.length > 0;
   // Logins are stored and counted even when no location could be found for them.
-  const hasData = hasLocations || (stats?.totalLogins7d ?? 0) > 0;
+  const hasData = hasLocations || (stats?.total_logins_7d ?? 0) > 0;
   const locations = stats?.locations;
-  const hasSuspicious = stats && stats.suspiciousLogins7d > 0;
+  const hasSuspicious = stats && stats.suspicious_logins_7d > 0;
 
   return (
     <div className="login-map-widget">
@@ -162,7 +162,7 @@ export function LoginMapWidget() {
           {hasSuspicious && (
             <span className="suspicious-badge">
               <AlertTriangle size={12} />
-              {stats.suspiciousLogins7d}
+              {stats.suspicious_logins_7d}
             </span>
           )}
         </div>
@@ -191,8 +191,8 @@ export function LoginMapWidget() {
               {/* Country markers */}
               {data.countries.map((country) => {
                 const pos = latLongToSvg(country.latitude, country.longitude);
-                const size = getMarkerSize(country.loginCount);
-                const isSuspicious = country.suspiciousCount > 0;
+                const size = getMarkerSize(country.login_count);
+                const isSuspicious = country.suspicious_count > 0;
 
                 return (
                   <g
@@ -232,11 +232,11 @@ export function LoginMapWidget() {
                 {selectedCountry.name}
               </div>
               <div className="country-stats">
-                <span><Users size={12} /> {selectedCountry.uniqueUsers} users</span>
-                <span>{selectedCountry.loginCount} logins</span>
-                {selectedCountry.suspiciousCount > 0 && (
+                <span><Users size={12} /> {selectedCountry.person_count} users</span>
+                <span>{selectedCountry.login_count} logins</span>
+                {selectedCountry.suspicious_count > 0 && (
                   <span className="suspicious">
-                    <AlertTriangle size={12} /> {selectedCountry.suspiciousCount} suspicious
+                    <AlertTriangle size={12} /> {selectedCountry.suspicious_count} suspicious
                   </span>
                 )}
               </div>
@@ -245,15 +245,15 @@ export function LoginMapWidget() {
 
           <div className="login-map-stats">
             <div className="stat">
-              <span className="stat-value">{stats?.logins24h || 0}</span>
+              <span className="stat-value">{stats?.logins_24h || 0}</span>
               <span className="stat-label">24h logins</span>
             </div>
             <div className="stat">
-              <span className="stat-value">{stats?.uniqueCountries7d || 0}</span>
+              <span className="stat-value">{stats?.unique_countries_7d || 0}</span>
               <span className="stat-label">Countries</span>
             </div>
             <div className="stat">
-              <span className="stat-value">{stats?.totalLogins7d || 0}</span>
+              <span className="stat-value">{stats?.total_logins_7d || 0}</span>
               <span className="stat-label">7d total</span>
             </div>
           </div>

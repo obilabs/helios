@@ -17,18 +17,18 @@ export type RiskLevel = 'high' | 'medium' | 'low';
  * External share record
  */
 export interface ExternalShare {
-  fileId: string;
-  fileName: string;
-  fileType: string;
-  sharedWith: string;
-  shareType: 'user' | 'domain' | 'anyone';
-  permissionId: string;
+  file_id: string;
+  file_name: string;
+  file_type: string;
+  shared_with: string;
+  share_type: 'user' | 'domain' | 'anyone';
+  permission_id: string;
   role: string;
-  isPersonalAccount: boolean;
-  sharedByEmail?: string;
-  sharedAt?: Date;
-  riskLevel: RiskLevel;
-  webViewLink?: string;
+  is_personal_account: boolean;
+  shared_by_email?: string;
+  shared_at?: Date;
+  risk_level: RiskLevel;
+  web_view_link?: string;
 }
 
 /** Who removed a share, for the audit record. */
@@ -42,19 +42,19 @@ export interface RevokeActor {
  * Audit summary statistics
  */
 export interface AuditSummary {
-  totalFiles: number;
-  totalSharedExternally: number;
-  sharedWithExternalDomains: number;
-  sharedWithPersonalAccounts: number;
-  sharedWithAnyone: number;
-  highRiskFiles: number;
-  mediumRiskFiles: number;
-  lowRiskFiles: number;
-  lastScanAt?: Date;
+  total_files: number;
+  total_shared_externally: number;
+  shared_with_external_domains: number;
+  shared_with_personal_accounts: number;
+  shared_with_anyone: number;
+  high_risk_files: number;
+  medium_risk_files: number;
+  low_risk_files: number;
+  last_scan_at?: Date;
   /** Accounts whose own files were listed. */
-  accountsScanned?: number;
+  accounts_scanned?: number;
   /** Accounts that could not be listed, with the reason. Their files are NOT in the result. */
-  accountsNotScanned?: Array<{ email: string; reason: string }>;
+  accounts_not_scanned?: Array<{ email: string; reason: string }>;
   /** True when the scan stopped at the file limit before covering everything. */
   truncated?: boolean;
 }
@@ -355,17 +355,17 @@ export class DriveSharingAuditService {
                 : false;
 
               externalShares.push({
-                fileId: file.id,
-                fileName: file.name!,
-                fileType: file.mimeType || 'unknown',
-                sharedWith: perm.emailAddress || perm.domain || 'Anyone with link',
-                shareType,
-                permissionId: perm.id!,
+                file_id: file.id,
+                file_name: file.name!,
+                file_type: file.mimeType || 'unknown',
+                shared_with: perm.emailAddress || perm.domain || 'Anyone with link',
+                share_type: shareType,
+                permission_id: perm.id!,
                 role: perm.role!,
-                isPersonalAccount: isPersonal,
-                sharedByEmail: file.owners?.[0]?.emailAddress,
-                riskLevel: this.determineRiskLevel(shareType, isPersonal, file.mimeType || ''),
-                webViewLink: file.webViewLink || undefined,
+                is_personal_account: isPersonal,
+                shared_by_email: file.owners?.[0]?.emailAddress,
+                risk_level: this.determineRiskLevel(shareType, isPersonal, file.mimeType || ''),
+                web_view_link: file.webViewLink || undefined,
               });
             }
           }
@@ -437,17 +437,17 @@ export class DriveSharingAuditService {
 
       // Calculate summary
       const summary: AuditSummary = {
-        totalFiles: totalFilesScanned,
-        totalSharedExternally: externalShares.length,
-        sharedWithExternalDomains: externalShares.filter(s => s.shareType === 'domain').length,
-        sharedWithPersonalAccounts: externalShares.filter(s => s.isPersonalAccount).length,
-        sharedWithAnyone: externalShares.filter(s => s.shareType === 'anyone').length,
-        highRiskFiles: externalShares.filter(s => s.riskLevel === 'high').length,
-        mediumRiskFiles: externalShares.filter(s => s.riskLevel === 'medium').length,
-        lowRiskFiles: externalShares.filter(s => s.riskLevel === 'low').length,
-        lastScanAt: new Date(),
-        accountsScanned,
-        accountsNotScanned,
+        total_files: totalFilesScanned,
+        total_shared_externally: externalShares.length,
+        shared_with_external_domains: externalShares.filter(s => s.share_type === 'domain').length,
+        shared_with_personal_accounts: externalShares.filter(s => s.is_personal_account).length,
+        shared_with_anyone: externalShares.filter(s => s.share_type === 'anyone').length,
+        high_risk_files: externalShares.filter(s => s.risk_level === 'high').length,
+        medium_risk_files: externalShares.filter(s => s.risk_level === 'medium').length,
+        low_risk_files: externalShares.filter(s => s.risk_level === 'low').length,
+        last_scan_at: new Date(),
+        accounts_scanned: accountsScanned,
+        accounts_not_scanned: accountsNotScanned,
         truncated,
       };
 
@@ -642,24 +642,24 @@ export class DriveSharingAuditService {
    */
   async bulkRevokeAccess(
     organizationId: string,
-    shares: Array<{ fileId: string; permissionId: string; ownerEmail?: string }>,
+    shares: Array<{ file_id: string; permission_id: string; owner_email?: string }>,
     actor: RevokeActor
   ): Promise<{
     success: boolean;
-    results: Array<{ fileId: string; permissionId: string; success: boolean; error?: string }>;
-    successCount: number;
-    failureCount: number;
+    results: Array<{ file_id: string; permission_id: string; success: boolean; error?: string }>;
+    success_count: number;
+    failure_count: number;
   }> {
-    const results: Array<{ fileId: string; permissionId: string; success: boolean; error?: string }> = [];
+    const results: Array<{ file_id: string; permission_id: string; success: boolean; error?: string }> = [];
     let successCount = 0;
     let failureCount = 0;
 
     for (const share of shares) {
-      const result = await this.revokeAccess(organizationId, share.fileId, share.permissionId, share.ownerEmail, actor);
+      const result = await this.revokeAccess(organizationId, share.file_id, share.permission_id, share.owner_email, actor);
 
       results.push({
-        fileId: share.fileId,
-        permissionId: share.permissionId,
+        file_id: share.file_id,
+        permission_id: share.permission_id,
         success: result.success,
         error: result.error,
       });
@@ -681,7 +681,7 @@ export class DriveSharingAuditService {
       failureCount,
     });
 
-    return { success: failureCount === 0, results, successCount, failureCount };
+    return { success: failureCount === 0, results, success_count: successCount, failure_count: failureCount };
   }
 
   /**
@@ -695,17 +695,17 @@ export class DriveSharingAuditService {
     file?: {
       id: string;
       name: string;
-      mimeType: string;
-      webViewLink?: string;
-      owners: Array<{ email: string; displayName?: string }>;
+      mime_type: string;
+      web_view_link?: string;
+      owners: Array<{ email: string; display_name?: string }>;
       permissions: Array<{
         id: string;
         type: string;
         role: string;
-        emailAddress?: string;
+        email_address?: string;
         domain?: string;
-        displayName?: string;
-        isExternal: boolean;
+        display_name?: string;
+        is_external: boolean;
       }>;
     };
     error?: string;
@@ -732,10 +732,10 @@ export class DriveSharingAuditService {
         id: p.id!,
         type: p.type!,
         role: p.role!,
-        emailAddress: p.emailAddress,
+        email_address: p.emailAddress,
         domain: p.domain,
-        displayName: p.displayName,
-        isExternal: this.isExternalPermission(p, internalDomains),
+        display_name: p.displayName,
+        is_external: this.isExternalPermission(p, internalDomains),
       }));
 
       return {
@@ -743,11 +743,11 @@ export class DriveSharingAuditService {
         file: {
           id: file.id!,
           name: file.name!,
-          mimeType: file.mimeType!,
-          webViewLink: file.webViewLink || undefined,
+          mime_type: file.mimeType!,
+          web_view_link: file.webViewLink || undefined,
           owners: (file.owners || []).map(o => ({
             email: o.emailAddress!,
-            displayName: o.displayName,
+            display_name: o.displayName,
           })),
           permissions,
         },
@@ -776,7 +776,7 @@ export class DriveSharingAuditService {
     /** True when the scan stopped at its file limit: shares past it are not in the list. */
     truncated?: boolean;
     /** Accounts whose files could not be listed, with the reason. */
-    accountsNotScanned?: Array<{ email: string; reason: string }>;
+    accounts_not_scanned?: Array<{ email: string; reason: string }>;
     error?: string;
   }> {
     // Scan and filter by risk level
@@ -787,14 +787,14 @@ export class DriveSharingAuditService {
     }
 
     const filteredShares = (result.shares || [])
-      .filter(s => s.riskLevel === riskLevel)
+      .filter(s => s.risk_level === riskLevel)
       .slice(0, limit);
 
     return {
       success: true,
       shares: filteredShares,
       truncated: !!result.summary?.truncated,
-      accountsNotScanned: result.summary?.accountsNotScanned ?? [],
+      accounts_not_scanned: result.summary?.accounts_not_scanned ?? [],
     };
   }
 
@@ -815,15 +815,15 @@ export class DriveSharingAuditService {
     ];
 
     const rows = shares.map(s => [
-      `"${s.fileName.replace(/"/g, '""')}"`,
-      s.fileType,
-      s.sharedWith,
-      s.shareType,
+      `"${s.file_name.replace(/"/g, '""')}"`,
+      s.file_type,
+      s.shared_with,
+      s.share_type,
       s.role,
-      s.isPersonalAccount ? 'Yes' : 'No',
-      s.riskLevel,
-      s.sharedByEmail || 'Unknown',
-      s.webViewLink || '',
+      s.is_personal_account ? 'Yes' : 'No',
+      s.risk_level,
+      s.shared_by_email || 'Unknown',
+      s.web_view_link || '',
     ]);
 
     return [

@@ -128,19 +128,19 @@ run('Login-activity and initial-password lists (real database)', () => {
   it('login map and stats read the same rows', async () => {
     const map = await get('/api/v1/login-activity/map?days=36500');
     expect(map.status).toBe(200);
-    expect(map.body.data.countries.map((c: any) => [c.code, c.loginCount]).sort()).toEqual([['CA', 2], ['US', 1]]);
+    expect(map.body.data.countries.map((c: any) => [c.code, c.login_count]).sort()).toEqual([['CA', 2], ['US', 1]]);
     const stats = await get('/api/v1/login-activity/stats');
     expect(stats.status).toBe(200);
-    expect(stats.body.data).toEqual(expect.objectContaining({ totalLogins7d: expect.any(Number), suspiciousLogins7d: 0 }));
+    expect(stats.body.data).toEqual(expect.objectContaining({ total_logins_7d: expect.any(Number), suspicious_logins_7d: 0 }));
   });
 
   it('initial passwords page through, hide cleared ones unless asked, and never send the stored secret', async () => {
     const open = await get('/api/v1/initial-passwords');
     expect([open.status, open.body.data.map((r: any) => r.email), open.body.next_cursor]).toEqual([200, [pat], null]);
 
-    const all1 = await get('/api/v1/initial-passwords?includeCleared=true&limit=1');
+    const all1 = await get('/api/v1/initial-passwords?include_cleared=true&limit=1');
     expect([all1.status, all1.body.data.length, typeof all1.body.next_cursor]).toEqual([200, 1, 'string']);
-    const all2 = await get(`/api/v1/initial-passwords?includeCleared=true&limit=1&cursor=${all1.body.next_cursor}`);
+    const all2 = await get(`/api/v1/initial-passwords?include_cleared=true&limit=1&cursor=${all1.body.next_cursor}`);
     expect([all2.status, all2.body.data.length, all2.body.next_cursor]).toEqual([200, 1, null]);
     expect([all1.body.data[0].email, all2.body.data[0].email].sort()).toEqual([pat, sam]);
 

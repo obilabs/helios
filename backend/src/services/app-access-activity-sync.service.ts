@@ -19,7 +19,7 @@ import { googleWorkspaceService } from './google-workspace.service.js';
 import { featureFlagsService } from './feature-flags.service.js';
 import { logger } from '../utils/logger.js';
 import { KEPT_EVENTS, mapReportItem, type AppAccessSource, type AppAccessEventRow } from '../lib/app-access-events.js';
-import type { BlockedAttempt, OrgUnitTree, PolicyReadState } from '../lib/app-access-register.js';
+import type { BlockedAttempt, OrgUnitTree, PolicyReadState, PullState } from '../lib/app-access-register.js';
 import { UNCONFIGURED_APPS_FILTER, type GooglePolicy } from '../lib/app-access-policy.js';
 
 export const APP_REGISTER_FLAG = 'security.app_register';
@@ -42,7 +42,7 @@ export interface AppAccessPullResult {
   error?: string;
   window: { startTime: Date; endTime: Date };
   /** The Policy API read of the unconfigured-apps setting, run after the events. */
-  policy?: { success: boolean; count: number; errorKind?: string; error?: string };
+  policy?: { success: boolean; count: number; error_kind?: string; error?: string };
 }
 
 /**
@@ -245,8 +245,8 @@ export class AppAccessActivitySyncService {
       [organizationId],
     );
     return res.rows.map((r: any) => ({
-      clientId: r.client_id, appName: r.app_name, user: r.actor_email, reason: r.reason, count: Number(r.count),
-      firstAt: new Date(r.first_at).toISOString(), lastAt: new Date(r.last_at).toISOString(),
+      client_id: r.client_id, app_name: r.app_name, person_email: r.actor_email, reason: r.reason, count: Number(r.count),
+      first_at: new Date(r.first_at).toISOString(), last_at: new Date(r.last_at).toISOString(),
     }));
   }
 
@@ -275,7 +275,7 @@ export class AppAccessActivitySyncService {
    * Read the unconfigured-apps setting from the Policy API and keep the answer.
    * A failed read keeps the last good answer and records why. Never throws.
    */
-  async readPolicy(organizationId: string, now: Date = new Date()): Promise<{ success: boolean; count: number; errorKind?: string; error?: string }> {
+  async readPolicy(organizationId: string, now: Date = new Date()): Promise<{ success: boolean; count: number; error_kind?: string; error?: string }> {
     try {
       const res = await googleWorkspaceService.listPolicies(organizationId, UNCONFIGURED_APPS_FILTER);
       if (res.success) {
@@ -297,11 +297,11 @@ export class AppAccessActivitySyncService {
         return { success: true, count: res.policies.length };
       }
       await this.recordPolicyFailure(organizationId, now, res.errorKind || 'error', res.error);
-      return { success: false, count: 0, errorKind: res.errorKind || 'error', error: res.error };
+      return { success: false, count: 0, error_kind: res.errorKind || 'error', error: res.error };
     } catch (error: any) {
       const message = String(error?.message || error);
       await this.recordPolicyFailure(organizationId, now, 'error', message).catch((): void => undefined);
-      return { success: false, count: 0, errorKind: 'error', error: message };
+      return { success: false, count: 0, error_kind: 'error', error: message };
     }
   }
 
@@ -354,7 +354,7 @@ export class AppAccessActivitySyncService {
     };
   }
 
-  async loadPullState(organizationId: string): Promise<{ lastSuccessAt: string | null; lastAttemptAt: string | null; lastError: string | null; coveredFrom: string | null; truncated: boolean }> {
+  async loadPullState(organizationId: string): Promise<PullState> {
     const res = await db.query(
       'SELECT last_attempt_at, last_success_at, last_error, covered_from, truncated FROM app_access_pull_state WHERE organization_id = $1',
       [organizationId],
@@ -362,10 +362,10 @@ export class AppAccessActivitySyncService {
     const r = res.rows[0];
     const iso = (v: any) => (v ? new Date(v).toISOString() : null);
     return {
-      lastSuccessAt: iso(r?.last_success_at),
-      lastAttemptAt: iso(r?.last_attempt_at),
-      lastError: r?.last_error ?? null,
-      coveredFrom: iso(r?.covered_from),
+      last_success_at: iso(r?.last_success_at),
+      last_attempt_at: iso(r?.last_attempt_at),
+      last_error: r?.last_error ?? null,
+      covered_from: iso(r?.covered_from),
       truncated: !!r?.truncated,
     };
   }

@@ -119,7 +119,7 @@ const ADMIN_ONLY_READS: string[] = [
   'security.routes.ts GET /unified-2fa/:email',
   'security.routes.ts GET /2fa-status/:email',
   'security.routes.ts GET /oauth-apps',
-  'security.routes.ts GET /oauth-apps/:clientId/users',
+  'security.routes.ts GET /oauth-apps/:client_id/users',
   'security-events.routes.ts GET /',
   'google-workspace.routes.ts GET /delegation-info',
   'google-workspace.routes.ts GET /organization-stats/:organizationId',

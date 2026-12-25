@@ -323,7 +323,7 @@ const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
     api().delete(`/api/v1/organization/groups/${GROUP_ID}/members/${PERSON_ID}`).expect(204),
   'share.revoked': () => {
     googleConnected = true;
-    return api().post('/api/v1/external-sharing/revoke').send({ fileId: 'file-9', permissionId: 'p-out' }).expect(200);
+    return api().post('/api/v1/external-sharing/revoke').send({ file_id: 'file-9', permission_id: 'p-out' }).expect(200);
   },
   'delegation.added': () =>
     api().post('/api/v1/organization/delegations')
@@ -452,7 +452,7 @@ describe('no event for a change that did not happen', () => {
     drivePermissionsDelete.mockImplementationOnce(async () => {
       throw new Error('The caller does not have permission');
     });
-    await api().post('/api/v1/external-sharing/revoke').send({ fileId: 'file-9', permissionId: 'p-out' }).expect(400);
+    await api().post('/api/v1/external-sharing/revoke').send({ file_id: 'file-9', permission_id: 'p-out' }).expect(400);
     expect(events).toEqual([]);
   });
 

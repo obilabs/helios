@@ -25,7 +25,9 @@ import { decodeServiceAccountKey } from './gw-credentials.js';
 import { securityAudit } from './security-audit.service.js';
 import { googleScopesForPath } from '../config/google-scopes.js';
 
-export type SearchBy = 'sender' | 'subject' | 'messageId';
+export type SearchBy = 'sender' | 'subject' | 'message_id';
+/** `search_by` as the column holds it: its CHECK names the Message-ID search `messageId`. */
+const STORED_SEARCH_BY: Record<SearchBy, string> = { sender: 'sender', subject: 'subject', message_id: 'messageId' };
 
 export interface SearchCriteria {
   searchBy: SearchBy;
@@ -79,7 +81,7 @@ function nextDay(d: string): string {
  * of its own (for example `OR in:anywhere`).
  */
 export function buildGmailQuery(c: SearchCriteria): string {
-  if (!c || !['sender', 'subject', 'messageId'].includes(c.searchBy)) {
+  if (!c || !['sender', 'subject', 'message_id'].includes(c.searchBy)) {
     throw new MailSearchError('invalid', 'Choose what to search by: sender, subject or message ID.');
   }
   const value = clean(String(c.value ?? ''));
@@ -243,41 +245,39 @@ async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>)
 export interface MatchRow {
   id: string;
   mailbox: string;
-  gmailMessageId: string;
-  rfc822MessageId: string | null;
+  gmail_message_id: string;
+  rfc822_message_id: string | null;
   sender: string | null;
   subject: string | null;
-  messageDate: string | null;
+  message_date: string | null;
   state: 'found' | 'trashed' | 'restored';
-  lastError: string | null;
-  trashedAt: string | null;
-  restoredAt: string | null;
+  last_error: string | null;
+  trashed_at: string | null;
+  restored_at: string | null;
 }
 
 export interface JobRow {
   id: string;
-  createdAt: string;
-  createdByEmail: string | null;
-  searchBy: SearchBy;
-  searchValue: string;
-  dateFrom: string | null;
-  dateTo: string | null;
+  created_at: string;
+  created_by_email: string | null;
+  search_by: SearchBy;
+  search_value: string;
+  date_from: string | null;
+  date_to: string | null;
   status: 'running' | 'completed' | 'partial' | 'failed';
-  mailboxesSearched: number;
-  mailboxesFailed: number;
-  matchCount: number;
+  mailboxes_searched: number;
+  mailboxes_failed: number;
+  match_count: number;
   truncated: boolean;
-  errorMessage: string | null;
+  error_message: string | null;
 }
 
-const JOB_COLUMNS = `id, created_at AS "createdAt", created_by_email AS "createdByEmail", search_by AS "searchBy",
-  search_value AS "searchValue", to_char(date_from, 'YYYY-MM-DD') AS "dateFrom", to_char(date_to, 'YYYY-MM-DD') AS "dateTo",
-  status, mailboxes_searched AS "mailboxesSearched", mailboxes_failed AS "mailboxesFailed",
-  match_count AS "matchCount", truncated, error_message AS "errorMessage"`;
+const JOB_COLUMNS = `id, created_at, created_by_email, CASE search_by WHEN 'messageId' THEN 'message_id' ELSE search_by END AS search_by,
+  search_value, to_char(date_from, 'YYYY-MM-DD') AS date_from, to_char(date_to, 'YYYY-MM-DD') AS date_to,
+  status, mailboxes_searched, mailboxes_failed, match_count, truncated, error_message`;
 
-const MATCH_COLUMNS = `id, mailbox, gmail_message_id AS "gmailMessageId", rfc822_message_id AS "rfc822MessageId",
-  sender, subject, message_date AS "messageDate", state, last_error AS "lastError",
-  trashed_at AS "trashedAt", restored_at AS "restoredAt"`;
+const MATCH_COLUMNS = `id, mailbox, gmail_message_id, rfc822_message_id, sender, subject, message_date, state, last_error,
+  trashed_at, restored_at`;
 
 export class MailSearchService {
   constructor(private google: GoogleAccess = googleAccess) {}
@@ -289,14 +289,14 @@ export class MailSearchService {
   }
 
   /** Whether Mail Search can run: Google connected and the opt-in mail permission granted. */
-  async status(organizationId: string): Promise<{ connected: boolean; scopeGranted: boolean | null; scope: string }> {
+  async status(organizationId: string): Promise<{ connected: boolean; scope_granted: boolean | null; scope: string }> {
     const c = await this.google.credentials(organizationId);
-    if (!c) return { connected: false, scopeGranted: null, scope: MAIL_SEARCH_SCOPE };
+    if (!c) return { connected: false, scope_granted: null, scope: MAIL_SEARCH_SCOPE };
     try {
-      return { connected: true, scopeGranted: await this.google.scopeGranted(c.creds, c.adminEmail), scope: MAIL_SEARCH_SCOPE };
+      return { connected: true, scope_granted: await this.google.scopeGranted(c.creds, c.adminEmail), scope: MAIL_SEARCH_SCOPE };
     } catch (e) {
       logger.warn('Mail Search: could not check the mail permission', { error: shortError(e) });
-      return { connected: true, scopeGranted: null, scope: MAIL_SEARCH_SCOPE };
+      return { connected: true, scope_granted: null, scope: MAIL_SEARCH_SCOPE };
     }
   }
 
@@ -312,7 +312,7 @@ export class MailSearchService {
       await db.query(
         `INSERT INTO mail_search_jobs (organization_id, created_by, created_by_email, search_by, search_value, date_from, date_to, gmail_query)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-        [organizationId, actor.userId || null, actor.email || null, criteria.searchBy, value, criteria.dateFrom || null, criteria.dateTo || null, query],
+        [organizationId, actor.userId || null, actor.email || null, STORED_SEARCH_BY[criteria.searchBy], value, criteria.dateFrom || null, criteria.dateTo || null, query],
       )
     ).rows[0];
 
@@ -323,7 +323,7 @@ export class MailSearchService {
         action: 'security.mail_search.search', actionCategory: 'security',
         targetType: 'mail_search_job', targetId: job.id,
         outcome: 'success',
-        changesAfter: { searchBy: criteria.searchBy, value, dateFrom: criteria.dateFrom || null, dateTo: criteria.dateTo || null, query },
+        changesAfter: { searchBy: STORED_SEARCH_BY[criteria.searchBy], value, dateFrom: criteria.dateFrom || null, dateTo: criteria.dateTo || null, query },
       });
     } catch {
       await db.query(`UPDATE mail_search_jobs SET status = 'failed', error_message = $2, finished_at = NOW() WHERE id = $1`,
@@ -414,11 +414,11 @@ export class MailSearchService {
     const from = kind === 'trash' ? ['found', 'restored'] : ['trashed'];
     const rows = (
       await db.query(
-        `SELECT id, mailbox, gmail_message_id AS "gmailMessageId", sender, subject FROM mail_search_matches
+        `SELECT id, mailbox, gmail_message_id, sender, subject FROM mail_search_matches
           WHERE job_id = $1 AND id = ANY($2::uuid[]) AND state = ANY($3::text[])`,
         [job.id, matchIds, from],
       )
-    ).rows as Array<{ id: string; mailbox: string; gmailMessageId: string; sender: string | null; subject: string | null }>;
+    ).rows as Array<{ id: string; mailbox: string; gmail_message_id: string; sender: string | null; subject: string | null }>;
     if (rows.length === 0) {
       throw new MailSearchError('invalid', kind === 'trash' ? 'None of the chosen copies can be moved to Trash.' : 'None of the chosen copies are in Trash.');
     }
@@ -435,7 +435,7 @@ export class MailSearchService {
       mailboxes: [...new Set(rows.map((r) => r.mailbox))],
       senders: [...new Set(rows.map((r) => r.sender).filter(Boolean))],
       subjects: [...new Set(rows.map((r) => r.subject).filter(Boolean))],
-      gmailMessageIds: rows.map((r) => `${r.mailbox}:${r.gmailMessageId}`),
+      gmailMessageIds: rows.map((r) => `${r.mailbox}:${r.gmail_message_id}`),
     };
     try {
       await securityAudit.logRequired({
@@ -456,13 +456,13 @@ export class MailSearchService {
       try {
         const box = await this.google.mailbox(organizationId, creds, r.mailbox);
         if (kind === 'trash') {
-          await box.trash(r.gmailMessageId);
+          await box.trash(r.gmail_message_id);
           await db.query(
             `UPDATE mail_search_matches SET state = 'trashed', trashed_at = NOW(), trashed_by = $2, last_error = NULL WHERE id = $1`,
             [r.id, actor.userId || null],
           );
         } else {
-          await box.untrash(r.gmailMessageId);
+          await box.untrash(r.gmail_message_id);
           await db.query(
             `UPDATE mail_search_matches SET state = 'restored', restored_at = NOW(), restored_by = $2, last_error = NULL WHERE id = $1`,
             [r.id, actor.userId || null],

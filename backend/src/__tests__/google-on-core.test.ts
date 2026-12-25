@@ -158,11 +158,11 @@ beforeEach(() => {
   saveClientFile.mockResolvedValue({ warning: null, clientId: 'cid' });
   removeClient.mockResolvedValue(true);
   reloadAuth.mockResolvedValue(undefined);
-  drive.scanForExternalSharing.mockResolvedValue({ success: true, shares: [{ fileId: 'f1' }], summary: { total: 1 } });
-  drive.getSharesByRiskLevel.mockResolvedValue({ success: true, shares: [{ fileId: 'f1' }], truncated: true, accountsNotScanned: [] });
+  drive.scanForExternalSharing.mockResolvedValue({ success: true, shares: [{ file_id: 'f1' }], summary: { total: 1 } });
+  drive.getSharesByRiskLevel.mockResolvedValue({ success: true, shares: [{ file_id: 'f1' }], truncated: true, accounts_not_scanned: [] });
   drive.getFileSharing.mockResolvedValue({ success: true, file: { id: 'f1' } });
   drive.revokeAccess.mockResolvedValue({ success: true });
-  drive.bulkRevokeAccess.mockResolvedValue({ success: false, successCount: 1, failureCount: 1, results: [{ fileId: 'f1', permissionId: 'p1', success: true }, { fileId: 'f2', permissionId: 'p2', success: false, error: 'nope' }] });
+  drive.bulkRevokeAccess.mockResolvedValue({ success: false, success_count: 1, failure_count: 1, results: [{ file_id: 'f1', permission_id: 'p1', success: true }, { file_id: 'f2', permission_id: 'p2', success: false, error: 'nope' }] });
   drive.generateCsvReport.mockReturnValue('a,b\n');
   relay.loadRelayConfig.mockResolvedValue({ relayEnabled: false, writesEnabled: false });
   relay.setRelayConfig.mockResolvedValue(undefined);
@@ -223,8 +223,8 @@ const ROUTES: Array<[string, string, string, object?]> = [
   ['get', `${X}/summary`, 'security:read'],
   ['get', `${X}/risk/high`, 'security:read'],
   ['get', `${X}/file/f1`, 'security:read'],
-  ['post', `${X}/revoke`, 'security:write', { fileId: 'f1', permissionId: 'p1' }],
-  ['post', `${X}/bulk-revoke`, 'security:write', { shares: [{ fileId: 'f1', permissionId: 'p1' }] }],
+  ['post', `${X}/revoke`, 'security:write', { file_id: 'f1', permission_id: 'p1' }],
+  ['post', `${X}/bulk-revoke`, 'security:write', { shares: [{ file_id: 'f1', permission_id: 'p1' }] }],
   ['post', `${X}/export`, 'security:read', {}],
   ['get', `${RL}/config`, 'admin:full'],
   ['put', `${RL}/config`, 'admin:full', { relay_enabled: true }],
@@ -329,13 +329,13 @@ const OUTCOMES: Case[] = [
   withCase('risk: throws', 500, 'internal_error', throws(drive.getSharesByRiskLevel), 'get', `${X}/risk/high`),
   withCase('file: not found', 404, 'not_found', fails(drive.getFileSharing, { success: false, error: 'File not found' }), 'get', `${X}/file/f1`),
   withCase('file: other refusal', 400, 'lookup_failed', fails(drive.getFileSharing, { success: false, error: 'Insufficient permission' }), 'get', `${X}/file/f1`),
-  withCase('revoke: fields missing', 400, 'fields_required', none, 'post', `${X}/revoke`, { fileId: 'f1' }),
-  withCase('revoke: refused', 400, 'revoke_failed', fails(drive.revokeAccess, { success: false, error: 'Not revoked: the action could not be recorded in the audit log. Nothing was changed.' }), 'post', `${X}/revoke`, { fileId: 'f1', permissionId: 'p1' }),
-  withCase('revoke: throws', 500, 'internal_error', throws(drive.revokeAccess), 'post', `${X}/revoke`, { fileId: 'f1', permissionId: 'p1' }),
+  withCase('revoke: fields missing', 400, 'fields_required', none, 'post', `${X}/revoke`, { file_id: 'f1' }),
+  withCase('revoke: refused', 400, 'revoke_failed', fails(drive.revokeAccess, { success: false, error: 'Not revoked: the action could not be recorded in the audit log. Nothing was changed.' }), 'post', `${X}/revoke`, { file_id: 'f1', permission_id: 'p1' }),
+  withCase('revoke: throws', 500, 'internal_error', throws(drive.revokeAccess), 'post', `${X}/revoke`, { file_id: 'f1', permission_id: 'p1' }),
   withCase('bulk revoke: no shares', 400, 'fields_required', none, 'post', `${X}/bulk-revoke`, { shares: [] }),
-  withCase('bulk revoke: a share without ids', 400, 'fields_required', none, 'post', `${X}/bulk-revoke`, { shares: [{ fileId: 'f1' }] }),
-  withCase('bulk revoke: more than 100', 400, 'too_many_shares', none, 'post', `${X}/bulk-revoke`, { shares: Array.from({ length: 101 }, (_v, i) => ({ fileId: `f${i}`, permissionId: 'p' })) }),
-  withCase('bulk revoke: throws', 500, 'internal_error', throws(drive.bulkRevokeAccess), 'post', `${X}/bulk-revoke`, { shares: [{ fileId: 'f1', permissionId: 'p1' }] }),
+  withCase('bulk revoke: a share without ids', 400, 'fields_required', none, 'post', `${X}/bulk-revoke`, { shares: [{ file_id: 'f1' }] }),
+  withCase('bulk revoke: more than 100', 400, 'too_many_shares', none, 'post', `${X}/bulk-revoke`, { shares: Array.from({ length: 101 }, (_v, i) => ({ file_id: `f${i}`, permission_id: 'p' })) }),
+  withCase('bulk revoke: throws', 500, 'internal_error', throws(drive.bulkRevokeAccess), 'post', `${X}/bulk-revoke`, { shares: [{ file_id: 'f1', permission_id: 'p1' }] }),
   withCase('export: Google refuses', 400, 'scan_failed', fails(drive.scanForExternalSharing, { success: false, error: 'x' }), 'post', `${X}/export`, {}),
   withCase('export: throws', 500, 'internal_error', throws(drive.scanForExternalSharing), 'post', `${X}/export`, {}),
   // Relay
@@ -463,7 +463,7 @@ describe('Google routes: core reply shapes', () => {
     expect((await send('post', `${G}/disconnect/org-1`, 'admin', {})).body.data).toMatchObject({ disconnected: true, clearedCredentials: false });
     expect((await send('post', `${G}/groups`, 'admin', { email: 'new@example.com', name: 'New' })).body)
       .toEqual({ data: { group: { id: 'g9', email: 'new@example.com', localId: 'g-local' } } });
-    expect((await send('post', `${X}/revoke`, 'admin', { fileId: 'f1', permissionId: 'p1' })).body).toEqual({ data: { revoked: true, fileId: 'f1', permissionId: 'p1' } });
+    expect((await send('post', `${X}/revoke`, 'admin', { file_id: 'f1', permission_id: 'p1' })).body).toEqual({ data: { revoked: true, file_id: 'f1', permission_id: 'p1' } });
     expect((await send('delete', `${RL}/rules/r-1`, 'admin')).body).toEqual({ data: { deleted: true, id: 'r-1' } });
     expect((await send('post', `${RL}/rules`, 'admin', { effect: 'allow', match_pattern: '*' })).body).toEqual({ data: RULE });
   });
@@ -484,13 +484,13 @@ describe('Google routes: core reply shapes', () => {
 
   it('risk list keeps saying when the scan stopped short', async () => {
     const res = await send('get', `${X}/risk/high`, 'admin');
-    expect(res.body).toEqual({ data: { shares: [{ fileId: 'f1' }], truncated: true, accountsNotScanned: [] } });
+    expect(res.body).toEqual({ data: { shares: [{ file_id: 'f1' }], truncated: true, accounts_not_scanned: [] } });
   });
 
   it('bulk revoke: always 200, `succeeded` false when one failed', async () => {
-    const res = await send('post', `${X}/bulk-revoke`, 'admin', { shares: [{ fileId: 'f1', permissionId: 'p1' }, { fileId: 'f2', permissionId: 'p2' }] });
+    const res = await send('post', `${X}/bulk-revoke`, 'admin', { shares: [{ file_id: 'f1', permission_id: 'p1' }, { file_id: 'f2', permission_id: 'p2' }] });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ succeeded: false, successCount: 1, failureCount: 1 });
+    expect(res.body.data).toMatchObject({ succeeded: false, success_count: 1, failure_count: 1 });
   });
 
   it('relay validation names each field', async () => {

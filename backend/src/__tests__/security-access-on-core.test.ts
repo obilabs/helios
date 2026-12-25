@@ -150,10 +150,11 @@ function app(): Express {
 
 const APP = { id: ID, clientId: 'cid-1', displayName: 'App', scopes: ['s'], riskLevel: 'high', userCount: 2, firstSeenAt: 'f', lastSeenAt: 'l' };
 const TOKEN = { id: ID, clientId: 'cid-1', displayName: 'App', scopes: ['s'], nativeApp: false, lastTimeUsed: null as string | null, syncedAt: 's' };
-const UNIFIED = { email: 'a@example.com', sources: [{ source: 'helios', isEnrolled: true, isEnforced: false, updatedAt: null as string | null }], anyEnrolled: true, allEnrolled: true };
+const TOKEN_REPLY = { id: ID, client_id: 'cid-1', display_name: 'App', scopes: ['s'], native_app: false, last_time_used: null as string | null, synced_at: 's' };
+const UNIFIED = { email: 'a@example.com', sources: [{ source: 'helios', is_enrolled: true, is_enforced: false, updated_at: null as string | null }], any_enrolled: true, all_enrolled: true };
 const SA = { type: 'service_account', project_id: 'p', private_key_id: 'k', private_key: KEY_TEXT, client_email: 'sa@p.iam',
   client_id: '1', auth_uri: 'a', token_uri: 't' };
-const JOB = { id: ID, status: 'done', matchCount: 1 };
+const JOB = { id: ID, status: 'done', match_count: 1 };
 const ARTICLE = { id: 'guide-x', title: 'Guide', type: 'guide', category: 'setup', summary: 's', content: 'c', keywords: ['users'],
   subcategory: null as string | null, examples: [] as string[], relatedIds: [] as string[] };
 
@@ -167,21 +168,21 @@ beforeEach(() => {
   Object.assign(dbState, { failOn: null, moduleEnabled: false, moduleFound: true, credentials: true });
   specState.throws = false;
 
-  oauth.get2FAStatus.mockResolvedValue({ summary: { total: 2, enrolled: 1, notEnrolled: 1, percentage: 50 },
-    users: [{ email: 'a@example.com', isEnrolled2Sv: true }, { email: 'b@example.com', isEnrolled2Sv: false }] });
+  oauth.get2FAStatus.mockResolvedValue({ summary: { total: 2, enrolled: 1, not_enrolled: 1, percentage: 50 },
+    users: [{ email: 'a@example.com', is_enrolled_2sv: true }, { email: 'b@example.com', is_enrolled_2sv: false }] });
   oauth.getUnified2FAStatus.mockResolvedValue({ summary: { total: 1 }, users: [] });
   oauth.getUserUnified2FAStatus.mockResolvedValue(UNIFIED);
-  oauth.getUserSecurity.mockResolvedValue({ twoFactor: { isEnrolled: true, isEnforced: false }, tokens: [TOKEN] });
+  oauth.getUserSecurity.mockResolvedValue({ two_factor: { is_enrolled: true, is_enforced: false }, tokens: [TOKEN] });
   oauth.getUserPasskeys.mockResolvedValue({ count: 0, devices: [] });
   oauth.getConnectedApps.mockResolvedValue({ apps: [APP, { ...APP, id: ID2, clientId: 'cid-2' }], total: 2, totalGrants: 4 });
-  oauth.getAppUsers.mockResolvedValue([{ email: 'a@example.com', scopes: [], syncedAt: 's' }]);
+  oauth.getAppUsers.mockResolvedValue([{ email: 'a@example.com', scopes: [], synced_at: 's' }]);
   oauth.revokeAppFromAll.mockResolvedValue({ success: true, revokedCount: 2, failedCount: 0, failedUsers: [], errors: [], cleanupErrors: [] });
   oauth.isGoogleConnected.mockResolvedValue(true);
   oauth.syncAllTokens.mockResolvedValue({ success: true, appsFound: 2, tokensProcessed: 3, usersProcessed: 2, errors: 0 });
   oauth.getUserTokens.mockResolvedValue([TOKEN]);
   oauth.revokeToken.mockResolvedValue({ success: true });
   appAccess.loadEvents.mockResolvedValue([]);
-  appAccess.loadPullState.mockResolvedValue({ lastSuccessAt: null, lastAttemptAt: null, lastError: null, coveredFrom: null, truncated: false });
+  appAccess.loadPullState.mockResolvedValue({ last_success_at: null, last_attempt_at: null, last_error: null, covered_from: null, truncated: false });
   appAccess.loadDenyGroups.mockResolvedValue([]);
   appAccess.loadPolicyState.mockResolvedValue({ lastAttemptAt: null, lastSuccessAt: null, lastError: null, lastErrorKind: null, policies: null, truncated: false });
   appAccess.loadOrgUnitTree.mockResolvedValue(null);
@@ -194,7 +195,7 @@ beforeEach(() => {
   credentials.encodeServiceAccountKey.mockReturnValue('enc');
   credentials.decodeServiceAccountKey.mockReturnValue(SA);
   callApi.mockResolvedValue({ status: 200, body: { data: [{ id: 'd1' }], next_cursor: null } });
-  mail.status.mockResolvedValue({ connected: true, scopeGranted: true, scope: 's' });
+  mail.status.mockResolvedValue({ connected: true, scope_granted: true, scope: 's' });
   mail.list.mockResolvedValue([JOB, { ...JOB, id: ID2 }]);
   mail.search.mockResolvedValue({ job: JOB, matches: [] });
   mail.get.mockImplementation(async (_o: string, id: string) => { uuidColumn(id); return { job: JOB, matches: [] as unknown[] }; });
@@ -270,10 +271,10 @@ const ROUTES: Route[] = [
   // Mail Search (6)
   ['get', `${X}/status`, 'mail_messages:read'],
   ['get', `${X}/searches`, 'mail_messages:read'],
-  ['post', `${X}/searches`, 'mail_messages:read', { searchBy: 'sender', value: 'x@example.com' }],
+  ['post', `${X}/searches`, 'mail_messages:read', { search_by: 'sender', value: 'x@example.com' }],
   ['get', `${X}/searches/${ID}`, 'mail_messages:read'],
-  ['post', `${X}/searches/${ID}/trash`, 'mail_messages:delete', { matchIds: [ID], reason: 'phish' }],
-  ['post', `${X}/searches/${ID}/restore`, 'mail_messages:delete', { matchIds: [ID], reason: 'oops' }],
+  ['post', `${X}/searches/${ID}/trash`, 'mail_messages:delete', { match_ids: [ID], reason: 'phish' }],
+  ['post', `${X}/searches/${ID}/restore`, 'mail_messages:delete', { match_ids: [ID], reason: 'oops' }],
   // help (4), open to anyone
   ['get', `${H}/context/users`, '-'],
   ['get', `${H}/search?q=users`, '-'],
@@ -431,8 +432,8 @@ const NOT_UUID: Array<Case & { main: number }> = ([
   ['patch', `${E}/nope/acknowledge`, {}, 500],
   ['get', `${M}/nope`, undefined, 500],
   ['get', `${X}/searches/nope`, undefined, 404],
-  ['post', `${X}/searches/nope/trash`, { matchIds: [ID], reason: 'x' }, 404],
-  ['post', `${X}/searches/nope/restore`, { matchIds: [ID], reason: 'x' }, 404],
+  ['post', `${X}/searches/nope/trash`, { match_ids: [ID], reason: 'x' }, 404],
+  ['post', `${X}/searches/nope/restore`, { match_ids: [ID], reason: 'x' }, 404],
 ] as Array<[string, string, object | undefined, number]>).map(([verb, path, body, main]) => ({
   name: `${verb} ${path}`, status: 400, code: 'invalid_id', main, call: call(verb, path, 'admin', body),
 }));
@@ -528,35 +529,35 @@ describe('security, security events, modules, MCP, Mail Search and help routes: 
   });
 
   it('security: the connected apps, an app\'s users and a person\'s tokens are lists paged in the query', async () => {
-    const apps = await send('get', `${S}/oauth-apps?limit=1&sortBy=name&sortOrder=asc&riskLevel=high`, 'admin');
-    expect(apps.body).toEqual({ data: [expect.objectContaining({ clientId: 'cid-1', firstSeen: 'f', lastSeen: 'l' })], next_cursor: expect.any(String) });
+    const apps = await send('get', `${S}/oauth-apps?limit=1&sort_by=name&sort_order=asc&risk_level=high`, 'admin');
+    expect(apps.body).toEqual({ data: [expect.objectContaining({ client_id: 'cid-1', first_seen_at: 'f', last_seen_at: 'l' })], next_cursor: expect.any(String) });
     expect(oauth.getConnectedApps).toHaveBeenCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 0, sortBy: 'name', riskLevel: 'high' }));
     await send('get', `${S}/oauth-apps?limit=1&cursor=${apps.body.next_cursor}`, 'admin');
     expect(oauth.getConnectedApps).toHaveBeenLastCalledWith('org-1', expect.objectContaining({ limit: 2, offset: 1 }));
 
     expect((await send('get', `${S}/oauth-apps/cid-1/users`, 'admin')).body)
-      .toEqual({ data: [{ email: 'a@example.com', scopes: [], syncedAt: 's' }], next_cursor: null });
+      .toEqual({ data: [{ email: 'a@example.com', scopes: [], synced_at: 's' }], next_cursor: null });
     expect(oauth.getAppUsers).toHaveBeenCalledWith('org-1', 'cid-1', { limit: 101, offset: 0 });
 
-    expect((await send('get', `${S}/users/member@example.com/oauth-tokens`, 'member')).body).toEqual({ data: [TOKEN], next_cursor: null });
+    expect((await send('get', `${S}/users/member@example.com/oauth-tokens`, 'member')).body).toEqual({ data: [TOKEN_REPLY], next_cursor: null });
     expect(oauth.getUserTokens).toHaveBeenCalledWith('org-1', 'member@example.com', { limit: 101, offset: 0 });
   });
 
   it('security: reports, revokes and syncs answer `{ data }`; a failed revoke names who still holds the app, not Google\'s words', async () => {
     expect((await send('get', `${S}/2fa-status?filter=enrolled`, 'reader')).body.data)
-      .toEqual({ summary: { total: 2, enrolled: 1, notEnrolled: 1, percentage: 50 }, users: [{ email: 'a@example.com', isEnrolled2Sv: true }] });
+      .toEqual({ summary: { total: 2, enrolled: 1, not_enrolled: 1, percentage: 50 }, people: [{ email: 'a@example.com', is_enrolled_2sv: true }] });
     expect((await send('get', `${S}/2fa-status/a@example.com`, 'reader')).body)
-      .toEqual({ data: { email: 'a@example.com', twoFactor: { isEnrolled: true, isEnforced: false } } });
+      .toEqual({ data: { email: 'a@example.com', two_factor: { is_enrolled: true, is_enforced: false } } });
     oauth.revokeAppFromAll.mockResolvedValue({ success: false, revokedCount: 1, failedCount: 1, failedUsers: ['b@example.com'],
       errors: [`b@example.com: ${GOOGLE_TEXT}`], cleanupErrors: [] });
     expect((await send('delete', `${S}/oauth-apps/cid-1`, 'admin')).body)
-      .toEqual({ data: { complete: false, revokedCount: 1, failedCount: 1, notRevoked: ['b@example.com'] } });
+      .toEqual({ data: { complete: false, revoked_count: 1, failed_count: 1, not_revoked: ['b@example.com'] } });
     // The audit row keeps what Google said.
     expect(audit.log.mock.calls[0][0]).toMatchObject({ outcome: 'partial', changesAfter: { errors: [`b@example.com: ${GOOGLE_TEXT}`] } });
     expect((await send('post', `${S}/oauth-apps/sync`, 'admin')).body)
-      .toEqual({ data: { complete: true, appsFound: 2, tokensProcessed: 3, usersProcessed: 2, errors: 0 } });
+      .toEqual({ data: { complete: true, apps_found: 2, tokens_processed: 3, processed_person_count: 2, errors: 0 } });
     expect((await send('delete', `${S}/users/a@example.com/oauth-tokens/cid-1`, 'admin')).body)
-      .toEqual({ data: { revoked: true, email: 'a@example.com', clientId: 'cid-1' } });
+      .toEqual({ data: { revoked: true, email: 'a@example.com', client_id: 'cid-1' } });
     const pull = await send('post', `${S}/app-access/sync`, 'admin');
     expect(pull.body.data).toMatchObject({ success: true, fetched: 3, stored: 1 });
   });
@@ -668,7 +669,7 @@ describe('security, security events, modules, MCP, Mail Search and help routes: 
     const res = await send('get', `${X}/searches`, 'reader');
     expect(res.body).toEqual({ data: [JOB, { ...JOB, id: ID2 }], next_cursor: null });
     expect(mail.list).toHaveBeenCalledWith('org-1', { limit: 26, offset: 0 });
-    expect((await send('get', `${X}/status`, 'reader')).body).toEqual({ data: { connected: true, scopeGranted: true, scope: 's' } });
+    expect((await send('get', `${X}/status`, 'reader')).body).toEqual({ data: { connected: true, scope_granted: true, scope: 's' } });
     mail.search.mockRejectedValue(new MailSearchError('scope_not_granted', 'Grant it.'));
     expect((await send('post', `${X}/searches`, 'reader', {})).body).toEqual({ error: { code: 'scope_not_granted', message: 'Grant it.' } });
   });

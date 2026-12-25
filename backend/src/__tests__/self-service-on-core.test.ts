@@ -251,7 +251,7 @@ const OUTCOMES: Case[] = [
   { name: 'reveal initial password fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('get', `${I}/pat@example.com`, 'admin'); } },
   { name: 'clear initial password', status: 200, call: () => send('delete', `${I}/pat@example.com`, 'admin') },
   { name: 'clear initial password, none', status: 404, code: 'not_found', call: () => { query.mockResolvedValueOnce({ rows: [] }); return send('delete', `${I}/pat@example.com`, 'admin'); } },
-  { name: 'list initial passwords', status: 200, call: () => send('get', `${I}?includeCleared=true`, 'admin') },
+  { name: 'list initial passwords', status: 200, call: () => send('get', `${I}?include_cleared=true`, 'admin') },
   { name: 'list initial passwords, no organization', status: 400, code: 'no_organization', call: () => send('get', I, 'noorg') },
   { name: 'list initial passwords fails', status: 500, code: 'internal_error', call: () => { query.mockRejectedValueOnce(new Error(DB_TEXT)); return send('get', I, 'admin'); } },
   { name: 'clear all initial passwords', status: 200, call: () => send('delete', I, 'admin') },
@@ -372,7 +372,7 @@ describe('sign-in and self-service routes: core reply shapes', () => {
     const stored = await send('post', I, 'admin', { email: 'pat@example.com', password: FIRST });
     expect(stored.body).toEqual({ data: { stored: true, email: 'pat@example.com' } });
     const revealed = await send('get', `${I}/pat@example.com`, 'admin');
-    expect(revealed.body).toEqual({ data: { email: 'pat@example.com', password: FIRST, createdAt: STORED.created_at, previouslyRevealed: false } });
+    expect(revealed.body).toEqual({ data: { email: 'pat@example.com', password: FIRST, created_at: STORED.created_at, previously_revealed: false } });
     expect(JSON.stringify(revealed.body)).not.toContain('enc:');
   });
 
@@ -412,14 +412,14 @@ describe('sign-in and self-service routes: core reply shapes', () => {
 
   it('login map and stats keep their objects', async () => {
     const map = await send('get', `${LA}/map?days=7`, 'admin');
-    expect(map.body.data.countries).toEqual([{ code: 'CA', name: 'Canada', loginCount: 4, uniqueUsers: 2, suspiciousCount: 0, last_sign_in_at: '2026-12-05', latitude: 45.1, longitude: -64.2 }]);
+    expect(map.body.data.countries).toEqual([{ code: 'CA', name: 'Canada', login_count: 4, person_count: 2, suspicious_count: 0, last_sign_in_at: '2026-12-05', latitude: 45.1, longitude: -64.2 }]);
     expect(map.body.data.period).toEqual({ start: expect.any(String), end: expect.any(String) });
     const stats = await send('get', `${LA}/stats`, 'admin');
-    expect(stats.body).toEqual({ data: { totalLogins7d: 4, suspiciousLogins7d: 4, uniqueCountries7d: 4, logins24h: 4, locations: { available: true } } });
+    expect(stats.body).toEqual({ data: { total_logins_7d: 4, suspicious_logins_7d: 4, unique_countries_7d: 4, logins_24h: 4, locations: { available: true } } });
   });
 
   it('login sync says whether it succeeded inside `data`', async () => {
-    expect((await send('post', `${LA}/sync`, 'admin', {})).body).toEqual({ data: { succeeded: true, fetched: 3, stored: 2, geoEnriched: 2, errors: [], unread: 0 } });
+    expect((await send('post', `${LA}/sync`, 'admin', {})).body).toEqual({ data: { succeeded: true, fetched: 3, stored: 2, geo_enriched: 2, errors: [], unread: 0 } });
     pull.mockResolvedValue({ success: false, fetched: 0, stored: 0, errors: ['Google refused'], unread: 0 });
     expect((await send('post', `${LA}/sync`, 'admin', {})).body).toEqual({ data: { succeeded: false, fetched: 0, stored: 0, errors: ['Google refused'], unread: 0 } });
   });

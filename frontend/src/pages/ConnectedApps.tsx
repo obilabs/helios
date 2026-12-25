@@ -10,19 +10,19 @@ import { useFeatureFlags } from '../contexts/FeatureFlagsContext';
 import './Pages.css';
 
 interface ConnectedApp {
-  clientId: string;
-  displayName: string | null;
+  client_id: string;
+  display_name: string | null;
   scopes: string[];
-  riskLevel: 'low' | 'medium' | 'high' | 'unknown';
-  userCount: number;
-  firstSeen: string;
-  lastSeen: string;
+  risk_level: 'low' | 'medium' | 'high' | 'unknown';
+  person_count: number;
+  first_seen_at: string;
+  last_seen_at: string;
 }
 
 interface AppUser {
   email: string;
   scopes: string[];
-  syncedAt: string;
+  synced_at: string;
 }
 
 interface ConnectedAppsProps {
@@ -73,7 +73,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
     setLoading(true);
     try {
       // Every app, most-used first, read to the end of the list.
-      setApps(await apiAll<ConnectedApp>(`${APPS}?sortBy=userCount&sortOrder=desc&${PAGE}`));
+      setApps(await apiAll<ConnectedApp>(`${APPS}?sort_by=person_count&sort_order=desc&${PAGE}`));
       setLoadError(null);
     } catch (error) {
       // No list and no counts: never "no apps" or zeros for a read that failed.
@@ -92,24 +92,24 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
   const shownApps = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     return apps.filter((a) =>
-      (riskFilter === 'all' || a.riskLevel === riskFilter) &&
-      (!term || (a.displayName || '').toLowerCase().includes(term)));
+      (riskFilter === 'all' || a.risk_level === riskFilter) &&
+      (!term || (a.display_name || '').toLowerCase().includes(term)));
   }, [apps, searchTerm, riskFilter]);
 
   // The cards count every app the organization has, not only those shown.
   const totalApps = apps.length;
-  const totalGrants = apps.reduce((sum, a) => sum + (a.userCount || 0), 0);
-  const highRisk = apps.filter((a) => a.riskLevel === 'high').length;
+  const totalGrants = apps.reduce((sum, a) => sum + (a.person_count || 0), 0);
+  const highRisk = apps.filter((a) => a.risk_level === 'high').length;
   const count = (n: number) => (loadError ? '-' : n);
 
   const handleSync = async () => {
     setSyncing(true);
     try {
-      const result = await api<{ complete: boolean; appsFound: number; usersProcessed: number }>(`${APPS}/sync`, { method: 'POST' });
+      const result = await api<{ complete: boolean; apps_found: number; processed_person_count: number }>(`${APPS}/sync`, { method: 'POST' });
       if (result.complete === false) {
-        showError(`The sync did not finish: ${result.appsFound} apps from ${result.usersProcessed} users were read before it stopped`);
+        showError(`The sync did not finish: ${result.apps_found} apps from ${result.processed_person_count} users were read before it stopped`);
       } else {
-        showSuccess(`Synced ${result.appsFound} apps from ${result.usersProcessed} users`);
+        showSuccess(`Synced ${result.apps_found} apps from ${result.processed_person_count} users`);
       }
       fetchApps();
     } catch (error) {
@@ -125,7 +125,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
     setUsersError(null);
     setLoadingUsers(true);
     try {
-      setAppUsers(await apiAll<AppUser>(`${APPS}/${encodeURIComponent(app.clientId)}/users?${PAGE}`));
+      setAppUsers(await apiAll<AppUser>(`${APPS}/${encodeURIComponent(app.client_id)}/users?${PAGE}`));
     } catch (error) {
       setUsersError(messageOf(error, 'The people who use this app could not be loaded.'));
     } finally {
@@ -138,11 +138,11 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
 
     setRevoking(true);
     try {
-      const { complete, revokedCount = 0, failedCount = 0 } = await api<{ complete: boolean; revokedCount: number; failedCount: number }>(
-        `${APPS}/${encodeURIComponent(selectedApp.clientId)}`,
+      const { complete, revoked_count: revokedCount = 0, failed_count: failedCount = 0 } = await api<{ complete: boolean; revoked_count: number; failed_count: number }>(
+        `${APPS}/${encodeURIComponent(selectedApp.client_id)}`,
         { method: 'DELETE' }
       );
-      const name = selectedApp.displayName || 'app';
+      const name = selectedApp.display_name || 'app';
       if (failedCount > 0) {
         showError(`Revoked ${name} from ${revokedCount} of ${revokedCount + failedCount} users; ${failedCount} could not be revoked`);
       } else if (complete === false) {
@@ -161,7 +161,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
   };
 
   const columns = useMemo(() => [
-    columnHelper.accessor('displayName', {
+    columnHelper.accessor('display_name', {
       header: 'App Name',
       cell: (info) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -171,7 +171,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
       ),
       size: 250
     }),
-    columnHelper.accessor('userCount', {
+    columnHelper.accessor('person_count', {
       header: 'Users',
       cell: (info) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -181,7 +181,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
       ),
       size: 80
     }),
-    columnHelper.accessor('riskLevel', {
+    columnHelper.accessor('risk_level', {
       header: 'Risk',
       cell: (info) => {
         const level = info.getValue();
@@ -215,7 +215,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
       },
       size: 200
     }),
-    columnHelper.accessor('lastSeen', {
+    columnHelper.accessor('last_seen_at', {
       header: 'Last Seen',
       cell: (info) => {
         const date = info.getValue();
@@ -396,7 +396,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
             setSelectedApp(null);
             setAppUsers([]);
           }}
-          title={selectedApp.displayName || 'Unknown App'}
+          title={selectedApp.display_name || 'Unknown App'}
           size="large"
         >
           <div>
@@ -411,7 +411,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
             }}>
               <div>
                 <div style={{ fontWeight: 500, marginBottom: '4px' }}>
-                  {selectedApp.userCount} users have granted access
+                  {selectedApp.person_count} users have granted access
                 </div>
                 <div style={{ fontSize: '13px', color: '#6b7280' }}>
                   Scopes: {selectedApp.scopes.join(', ') || 'None'}
@@ -423,9 +423,9 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
                 fontSize: '12px',
                 fontWeight: 500,
                 textTransform: 'capitalize',
-                ...getRiskBadgeStyle(selectedApp.riskLevel)
+                ...getRiskBadgeStyle(selectedApp.risk_level)
               }}>
-                {selectedApp.riskLevel} risk
+                {selectedApp.risk_level} risk
               </span>
             </div>
 
@@ -483,7 +483,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
                           {user.email}
                         </td>
                         <td data-label="Last Synced" style={{ padding: '12px', borderBottom: '1px solid #e5e7eb', color: '#6b7280' }}>
-                          {new Date(user.syncedAt).toLocaleDateString()}
+                          {new Date(user.synced_at).toLocaleDateString()}
                         </td>
                       </tr>
                     ))}
@@ -499,7 +499,7 @@ export function ConnectedApps({ organizationId: _organizationId }: ConnectedApps
       <ConfirmDialog
         isOpen={showRevokeConfirm}
         title="Revoke App Access"
-        message={`Are you sure you want to revoke "${selectedApp?.displayName || 'this app'}" from all ${selectedApp?.userCount} users? This action cannot be undone.`}
+        message={`Are you sure you want to revoke "${selectedApp?.display_name || 'this app'}" from all ${selectedApp?.person_count} users? This action cannot be undone.`}
         confirmText={revoking ? 'Revoking...' : 'Revoke All'}
         cancelText="Cancel"
         onConfirm={handleRevokeAll}
