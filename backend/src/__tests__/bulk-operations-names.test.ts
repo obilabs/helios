@@ -96,7 +96,7 @@ const { bulkOperationWorker } = await import('../workers/bulk-operation.worker.j
 const { BulkOperationsGateway } = await import('../websocket/bulk-operations.gateway.js');
 const { bulkOperationsService } = await import('../services/bulk-operations.service.js');
 const { csvParserService } = await import('../services/csv-parser.service.js');
-const { bulkTemplate, bulkValidationRules, RETIRED_ITEM_FIELDS } = await import('../lib/bulk-fields.js');
+const { bulkTemplate, bulkValidationRules } = await import('../lib/bulk-fields.js');
 
 bulkOperationWorker.start();
 const gateway = new BulkOperationsGateway({} as any);
@@ -258,14 +258,18 @@ describe('every reply has the snake_case names', () => {
     });
   });
   it.each([
-    ['/preview', {}, 'operation_type'], ['/preview', { operation_type: 'nope', items: [] }, 'operation_type'],
-    ['/execute', {}, 'operation_type'], ['/execute', { operation_type: 'nope', items: [{}] }, 'operation_type'],
-    ['/templates', { name: 'T' }, 'operation_type'], ['/templates', { name: 'T', operation_type: 'user_update' }, 'template_data'],
-    ['/sync/suspend', {}, 'person_emails'], ['/sync/move-ou', {}, 'person_emails'],
-    ['/sync/move-ou', { person_emails: ['a@example.test'] }, 'target_organizational_unit'],
-  ])('%s %j: the refusal names %s', async (path, body, field) => {
+    ['/preview', {}, 'operation_type', 'Invalid request body'],
+    ['/preview', { operation_type: 'nope', items: [] }, 'operation_type', expect.stringMatching(/^Unknown operation type/)],
+    ['/execute', {}, 'operation_type', 'Invalid request body'],
+    ['/execute', { operation_type: 'nope', items: [{}] }, 'operation_type', expect.stringMatching(/^Unknown operation type/)],
+    ['/templates', { name: 'T' }, 'operation_type', 'name, operation_type and template_data are required'],
+    ['/templates', { name: 'T', operation_type: 'user_update' }, 'template_data', 'name, operation_type and template_data are required'],
+    ['/sync/suspend', {}, 'person_emails', 'person_emails array is required and must not be empty'],
+    ['/sync/move-ou', {}, 'person_emails', 'person_emails array is required and must not be empty'],
+    ['/sync/move-ou', { person_emails: ['a@example.test'] }, 'target_organizational_unit', 'target_organizational_unit is required'],
+  ])('%s %j: the refusal names %s', async (path, body, field, message) => {
     const res = await send('post', path, body);
-    expect([res.status, res.body.error.code, res.body.error.details.fields[0].field]).toEqual([400, 'validation_failed', field]);
+    expect([res.status, res.body.error.code, res.body.error.details.fields]).toEqual([400, 'validation_failed', [{ field, message }]]);
   });
   it('an upload without a type, an estimate without a count and an incomplete membership say what is missing', async () => {
     const file = await request(app).post('/bulk/upload').attach('file', Buffer.from('email\n'), 'a.csv');
@@ -301,6 +305,9 @@ describe('what is sent is read, stored and queued under the new names', () => {
     expect(googleBatch.bulkUpdateUsers.mock.calls[0][1]).toEqual([{ email: PERSON.email, googleWorkspaceId: 'g-pat', updates: {
       firstName: 'Pat', lastName: 'Lee', job_title_name: 'Lead', department: 'Ops', managerEmail: 'boss@example.test', organizationalUnit: '/Ops',
     } }]);
+    // Without Google the estimate leaves Google's time out.
+    const local = await send('post', '/sync/users', { items: [PERSON], sync_to_google_workspace: false });
+    expect(local.body.data.estimated_time.gw_estimate_seconds).toBe(0);
     await send('post', '/sync/suspend', { person_emails: [PERSON.email] });
     expect(googleBatch.bulkSuspendUsers.mock.calls[0].slice(0, 2)).toEqual([ORG, [PERSON.email]]);
     await send('post', '/sync/move-ou', { person_emails: [PERSON.email], target_organizational_unit: '/New' });
@@ -323,6 +330,13 @@ describe('what is sent is read, stored and queued under the new names', () => {
     change.mockRestore();
   });
 });
+
+/** Every field of a row that changed its name. */
+const OLD_ROW_FIELDS = {
+  firstName: 'first_name', lastName: 'last_name', organizationalUnit: 'organizational_unit', managerEmail: 'manager_email',
+  googleWorkspaceId: 'google_workspace_id', userId: 'person_id', userEmail: 'person_email', groupId: 'group_id',
+  groupEmail: 'group_email', groupName: 'group_name', memberType: 'member_type',
+};
 
 /** Runs the worker on a stored operation and answers its result. */
 const work = (operationType: string, items: Row[]) => {
@@ -364,7 +378,7 @@ describe('the worker', () => {
     expect(audit.mock.calls.map(([row]: any[]) => row.targetIdentifier).filter(Boolean)).toEqual(['sales@example.test']);
   });
 
-  it.each(Object.entries(RETIRED_ITEM_FIELDS))('a stored row with %s fails and says %s; nothing of it is applied', async (old, use) => {
+  it.each(Object.entries(OLD_ROW_FIELDS))('a stored row with %s fails and says %s; nothing of it is applied', async (old, use) => {
     const { success_count, failure_count, results } = await work('user_update', [{ email: PERSON.email, department: 'Ops', [old]: 'x' }]);
     expect([success_count, failure_count, results[0].error]).toEqual([0, 1, `${old} is no longer accepted; use ${use}.`]);
     expect(updatePerson).not.toHaveBeenCalled();
@@ -457,7 +471,7 @@ describe('an old name is refused', () => {
     ['post', '/templates', 'template_data'], ['put', `/templates/${ID}`, 'template_data'],
   ];
   it.each(ROWS)('%s %s: in any row of %s', async (verb, path, list) => {
-    for (const [oldName, newName] of Object.entries(RETIRED_ITEM_FIELDS)) {
+    for (const [oldName, newName] of Object.entries(OLD_ROW_FIELDS)) {
       const body = { ...BODY, [list]: [PERSON, { ...PERSON, [oldName]: 'x' }] };
       permissions = ['admin:full'];
       const res = await send(verb, path, body);
