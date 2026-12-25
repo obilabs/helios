@@ -134,11 +134,25 @@ describe('AI Assistant settings', () => {
     await user.type(keys[1], 'two');
     await user.click(screen.getByRole('button', { name: /Test Tool/ }));
     expect(await screen.findByText('It answered in words.')).toBeInTheDocument();
+    expect(screen.getByText(/^Try using/)).toBeInTheDocument();
     expect(api.calls.find((c) => c.key === 'POST /api/v1/ai/test-tools')?.body).toEqual({ endpoint: ENDPOINT, api_key: 'one', model: 'small-model' });
     await user.click(screen.getByRole('button', { name: /Save Configuration/ }));
     expect(await screen.findByText('AI configuration saved successfully')).toBeInTheDocument();
     const { is_configured: _c, has_primary_api_key: _p, has_fallback_api_key: _f, ...kept } = full;
     expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ ...kept, primary_api_key: 'one', fallback_api_key: 'two' });
+  });
+
+  it('a model that can call tools is said to', async () => {
+    fakeApi({
+      [CONFIG]: ok(saved),
+      [USAGE]: ok(usage),
+      'POST /api/v1/ai/test-tools': ok({ supports_tools: true, test_result: 'success', details: 'It called the tool.' }),
+    });
+    const { user } = renderPage(<AISettings organizationId="org-1" />, { permissions: ADMIN });
+
+    await screen.findByDisplayValue(ENDPOINT);
+    await user.click(screen.getByRole('button', { name: /Test Tool/ }));
+    expect(await screen.findByText('Model supports tool/function calling')).toBeInTheDocument();
   });
 
   it('a model server that cannot be reached is said', async () => {
