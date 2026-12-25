@@ -3,8 +3,8 @@
  * upload and download, the requests and replies of /api/v1/bulk, the rows and
  * jobs that are stored, and the Socket.IO messages.
  *
- * The real router, CSV parser, service, worker and gateway run; the database,
- * the queue, Google and socket.io's server are stand-ins that record what they
+ * The real router, CSV parser, service, queue service, worker and gateway run;
+ * the database, Bull, Google and socket.io's server are stand-ins that record what they
  * are given.
  */
 import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
@@ -53,7 +53,7 @@ const batch = { successCount: 1, failureCount: 0, results: [{ id: 'pat@example.t
 const googleBatch = {
   bulkUpdateUsers: fn(batch), bulkSuspendUsers: fn(batch), bulkMoveToOU: fn(batch), estimateOperationTime: () => ({ estimatedSeconds: 9 }),
 };
-const addBulkOperationJob = fn();
+const queued = fn({ id: 1 });
 let runJob: ((job: any) => Promise<any>) | undefined;
 const audit = fn();
 
@@ -62,8 +62,12 @@ jest.unstable_mockModule('../utils/logger.js', () => ({ logger: { info: jest.fn(
 jest.unstable_mockModule('../services/google-workspace.service.js', () => ({ googleWorkspaceService: google }));
 jest.unstable_mockModule('../services/google-workspace-batch.service.js', () => ({ googleWorkspaceBatchService: googleBatch }));
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({ securityAudit: { log: audit } }));
-jest.unstable_mockModule('../services/queue.service.js', () => ({
-  queueService: { addBulkOperationJob, getBulkOperationQueue: () => ({ process: (run: any) => { runJob = run; } }) },
+jest.unstable_mockModule('bull', () => ({
+  default: class {
+    on(): void { /* the real queue logs a finished or failed job */ }
+    add(...args: any[]) { return queued(...args); }
+    process(run: any): void { runJob = run; }
+  },
 }));
 jest.unstable_mockModule('../lib/person-store.js', () => ({ createPerson, updatePerson, setPlatformState: fn() }));
 jest.unstable_mockModule('../lib/group-members.js', () => ({ addGroupMember: fn(), removeGroupMember: fn() }));
@@ -213,6 +217,10 @@ describe('the CSV file', () => {
     expect([res.status, res.body.data.rows]).toEqual([200, [{ email: 'a@example.test', action: 'suspend' }]]);
   });
 
+  it('reading a file counts its rows before they are checked', () => {
+    expect(csvParserService.parseCSV('email,action\na@example.test,x\n').meta).toEqual({ total_rows: 1, valid_rows: 1, error_rows: 0 });
+  });
+
   it('an export has the headers it was given', async () => {
     const res = await send('post', '/export', { data: [{ first_name: 'Pat', email: 'pat@example.test' }], headers: ['email', 'first_name'], filename: 'people.csv' });
     expect(res.text.split('\r\n')).toEqual(['email,first_name', 'pat@example.test,Pat']);
@@ -288,7 +296,11 @@ describe('what is sent is read, stored and queued under the new names', () => {
     expect((await send('post', '/execute', { operation_type: 'user_update', operation_name: 'Moves', items: [PERSON] })).status).toBe(200);
     const insert = sent.find((q) => /INSERT INTO bulk_operations/.test(q.sql))!;
     expect(insert.params).toEqual([ORG, 'user_update', 'Moves', 'pending', 1, JSON.stringify({ items: [PERSON] }), P]);
-    expect(addBulkOperationJob.mock.calls[0][0]).toEqual({ bulk_operation_id: ID, organization_id: ORG, operation_type: 'user_update', items: [PERSON], options: {} });
+    // The operation's id is also the job's, so one operation is never queued twice.
+    expect(queued.mock.calls[0]).toEqual([
+      { bulk_operation_id: ID, organization_id: ORG, operation_type: 'user_update', items: [PERSON], options: {} },
+      expect.objectContaining({ jobId: ID }),
+    ]);
   });
 
   it('a template', async () => {
@@ -324,6 +336,8 @@ describe('what is sent is read, stored and queued under the new names', () => {
       total_operations: 1, failure_count: 0, local_results: { success_count: 1, failure_count: 0 },
       google_workspace_results: { success_count: 1, failure_count: 0, synced: true },
     });
+    const { gwResults } = await bulkOperationsService.processBulkGroupMembershipWithSync(ORG, [{ person_email: PERSON.email, group_id: G, operation }], P);
+    expect(gwResults).toEqual([{ group_id: G, person_email: PERSON.email, operation, success: true }]);
     change.mockImplementation(async () => ({ google_workspace: 'not linked' }));
     const local = await send('post', '/sync/group-members', { operations: [{ person_email: PERSON.email, group_id: G, operation }] });
     expect(local.body.data.google_workspace_results.success_count).toBe(0);
@@ -348,7 +362,7 @@ const storedResults = () => JSON.parse(sent.find((q) => /results = /.test(q.sql)
 describe('the worker', () => {
   it('updates, creates and suspends people from the new fields, and stores snake_case results', async () => {
     const result = await work('user_update', [PERSON]);
-    expect(google.updateUser.mock.calls[0].slice(1)).toEqual(['g-pat', { firstName: 'Pat', lastName: 'Lee', job_title_name: 'Lead', department: 'Ops', organizationalUnit: '/Ops' }]);
+    expect(google.updateUser.mock.calls[0]).toEqual([ORG, 'g-pat', { firstName: 'Pat', lastName: 'Lee', job_title_name: 'Lead', department: 'Ops', organizationalUnit: '/Ops' }]);
     expect(updatePerson).toHaveBeenCalledWith(P, { first_name: 'Pat', last_name: 'Lee', department: 'Ops', job_title_name: 'Lead', organizational_unit: '/Ops' });
     const results = [{ item: PERSON, success: true, result: { id: P, email: 'pat@example.test', google_workspace: 'updated' } }];
     expect(result).toEqual({ success_count: 1, failure_count: 0, results });
@@ -376,6 +390,26 @@ describe('the worker', () => {
     const { results } = await work('group_membership_add', [{ group_email: 'sales@example.test' }, { person_email: PERSON.email }]);
     expect(results.map((r: Row) => r.error)).toEqual(['Either person_id or person_email is required', 'Either group_email, group_id or group_name is required']);
     expect(audit.mock.calls.map(([row]: any[]) => row.targetIdentifier).filter(Boolean)).toEqual(['sales@example.test']);
+  });
+
+  it('keeps its audit rows: who, which organization and how it went', async () => {
+    const who = { actorType: 'account', actorId: P, organizationId: ORG };
+    const rows = () => audit.mock.calls.map(([row]: any[]) => row);
+    await work('user_update', [PERSON]);
+    expect(rows()).toMatchObject([
+      { ...who, action: 'bulk_operation.start', changesAfter: { operation_type: 'user_update' } },
+      { ...who, action: 'bulk_operation.user_update', targetType: 'person', targetIdentifier: PERSON.email },
+      { ...who, action: 'bulk_operation.complete', changesAfter: { operation_type: 'user_update', item_count: 1, success_count: 1, failure_count: 0 } },
+    ]);
+    audit.mockClear();
+    await work('group_membership_add', [{ person_id: P, group_id: G }]);
+    expect(rows()[1]).toMatchObject({ ...who, action: 'bulk_operation.group_membership_add', targetType: 'group' });
+    audit.mockClear();
+    audit.mockRejectedValueOnce(new Error('Stopped'));
+    await expect(work('user_update', [PERSON])).rejects.toThrow('Stopped');
+    expect(rows()[1]).toMatchObject({
+      ...who, action: 'bulk_operation.fail', changesAfter: { operation_type: 'user_update', processed_count: 2, success_count: 1, failure_count: 1 },
+    });
   });
 
   it.each(Object.entries(OLD_ROW_FIELDS))('a stored row with %s fails and says %s; nothing of it is applied', async (old, use) => {
