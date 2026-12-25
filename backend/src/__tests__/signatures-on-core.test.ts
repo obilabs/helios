@@ -87,8 +87,8 @@ const GOOGLE_TEXT = ['Mail service not enabled', 'for this user'].join(' ');
 const TEMPLATE = { id: T1, name: 'Standard', html_content: '<p>{{first_name}}</p>' };
 const LEGACY = { id: A1, template_id: T1, target_type: 'user' };
 const PERSON_STATUS = { user_id: P1, current_template_id: T1, template_name: 'Standard', sync_status: 'synced' };
-const ASSIGNMENT = { id: A1, organizationId: 'org-1', templateId: T1, assignmentType: 'user' };
-const CAMPAIGN = { id: C1, organizationId: 'org-1', name: 'Launch', status: 'draft' };
+const ASSIGNMENT = { id: A1, organization_id: 'org-1', template_id: T1, assignment_type: 'user' };
+const CAMPAIGN = { id: C1, organization_id: 'org-1', name: 'Launch', status: 'draft' };
 const DEPLOY = { organizationId: 'org-1', totalUsers: 3, successCount: 2, failureCount: 1, skippedCount: 0, results: [] as unknown[] };
 
 function answer(sql: string): { rows: any[]; rowCount?: number } {
@@ -116,23 +116,23 @@ beforeEach(() => {
   tpl.getAvailableMergeFields.mockReturnValue({ Personal: [{ key: 'first_name', label: 'First name' }] });
   tpl.extractMergeFields.mockReturnValue(['first_name', 'shoe_size']);
   tpl.validateMergeFields.mockReturnValue(['shoe_size']);
-  tpl.previewTemplate.mockResolvedValue({ html: '<p>Pat</p>', plainText: 'Pat' });
+  tpl.previewTemplate.mockResolvedValue({ html: '<p>Pat</p>', plain_text: 'Pat' });
   tpl.isUserTrackingEnabled.mockResolvedValue(false);
   asg.getAssignments.mockResolvedValue([ASSIGNMENT, { ...ASSIGNMENT, id: 'a2' }]);
   asg.getAssignment.mockResolvedValue(ASSIGNMENT);
   asg.createAssignment.mockResolvedValue(ASSIGNMENT);
-  asg.updateAssignment.mockResolvedValue({ ...ASSIGNMENT, isActive: false });
+  asg.updateAssignment.mockResolvedValue({ ...ASSIGNMENT, is_active: false });
   asg.deleteAssignment.mockResolvedValue(true);
-  asg.getEffectiveSignature.mockResolvedValue({ userId: P1, organizationId: 'org-1', templateId: T1, source: 'user' });
-  asg.getAllEffectiveSignatures.mockResolvedValue([{ userId: P1 }, { userId: 'p2' }]);
-  asg.previewAffectedUsers.mockResolvedValue([{ userId: P1 }, { userId: 'p2' }]);
+  asg.getEffectiveSignature.mockResolvedValue({ person_id: P1, organization_id: 'org-1', template_id: T1, source: 'user' });
+  asg.getAllEffectiveSignatures.mockResolvedValue([{ person_id: P1 }, { person_id: 'p2' }]);
+  asg.previewAffectedUsers.mockResolvedValue([{ person_id: P1 }, { person_id: 'p2' }]);
   asg.getAvailableTargets.mockResolvedValue([{ id: X1, name: 'One' }, { id: 'x2', name: 'Two' }, { id: 'x3', name: 'Three' }]);
-  sync.getOrganizationSyncSummary.mockResolvedValue({ totalUsers: 3, synced: 2, failed: 1 });
+  sync.getOrganizationSyncSummary.mockResolvedValue({ person_count: 3, synced: 2, failed: 1 });
   sync.getUserSyncStatuses.mockResolvedValue({ users: [{ id: P1 }, { id: 'p2' }], total: 2, page: 1, limit: 50 });
-  sync.getUserSyncStatus.mockResolvedValue({ userId: P1, organizationId: 'org-1', syncStatus: 'synced' });
+  sync.getUserSyncStatus.mockResolvedValue({ person_id: P1, organization_id: 'org-1', sync_status: 'synced' });
   sync.syncOrganizationSignatures.mockResolvedValue(DEPLOY);
   sync.forceSyncAllUsers.mockResolvedValue(DEPLOY);
-  sync.syncUserSignature.mockResolvedValue({ success: true, userId: P1, userEmail: 'pat@example.com', status: 'synced' });
+  sync.syncUserSignature.mockResolvedValue({ success: true, person_id: P1, person_email: 'pat@example.com', status: 'synced' });
   sync.markUsersPending.mockResolvedValue(undefined);
   sync.markFailedPending.mockResolvedValue(2);
   camp.getCampaigns.mockResolvedValue([CAMPAIGN, { ...CAMPAIGN, id: 'c2' }]);
@@ -144,13 +144,13 @@ beforeEach(() => {
   camp.pauseCampaign.mockResolvedValue({ ...CAMPAIGN, status: 'paused' });
   camp.resumeCampaign.mockResolvedValue({ ...CAMPAIGN, status: 'active' });
   camp.cancelCampaign.mockResolvedValue({ ...CAMPAIGN, status: 'cancelled' });
-  camp.getCampaignAssignments.mockResolvedValue([{ id: X1, assignmentType: 'user' }]);
-  camp.addCampaignAssignment.mockResolvedValue({ id: X1, assignmentType: 'user' });
+  camp.getCampaignAssignments.mockResolvedValue([{ id: X1, assignment_type: 'user' }]);
+  camp.addCampaignAssignment.mockResolvedValue({ id: X1, assignment_type: 'user' });
   camp.removeCampaignAssignment.mockResolvedValue(true);
-  camp.getCampaignAffectedUsers.mockResolvedValue([{ userId: P1 }, { userId: 'p2' }, { userId: 'p3' }]);
-  camp.getCampaignStats.mockResolvedValue({ totalOpens: 4, uniqueOpens: 2 });
-  camp.getCampaignOpensByDay.mockResolvedValue([{ day: '2026-12-01', totalOpens: 4, uniqueOpens: 2 }]);
-  camp.getCampaignGeoDistribution.mockResolvedValue([{ countryCode: 'CA', opens: 4, percentage: 100 }]);
+  camp.getCampaignAffectedUsers.mockResolvedValue([{ person_id: P1 }, { person_id: 'p2' }, { person_id: 'p3' }]);
+  camp.getCampaignStats.mockResolvedValue({ total_opens: 4, unique_opens: 2 });
+  camp.getCampaignOpensByDay.mockResolvedValue([{ day: '2026-12-01', total_opens: 4, unique_opens: 2 }]);
+  camp.getCampaignGeoDistribution.mockResolvedValue([{ country_code: 'CA', opens: 4, percentage: 100 }]);
 });
 
 const send = (verb: string, path: string, as?: string, body?: object) => {
@@ -239,7 +239,7 @@ const sqlAnswers = (match: string, rows: any[]) => (): void => {
 const withCase = (name: string, status: number, code: string, setup: () => void, verb: string, path: string, body?: object, as = 'admin'): Case =>
   ({ name, status, code, call: () => { setup(); return send(verb, path, as, body); } });
 const none = (): void => undefined;
-const OTHER_ORG = { organizationId: 'org-2' };
+const OTHER_ORG = { organization_id: 'org-2' };
 
 /** The routes that read the session's organization first. */
 const NEEDS_ORGANIZATION: Array<[string, string, object?]> = [
@@ -298,7 +298,7 @@ const OUTCOMES: Case[] = [
   withCase('delete assignment: not deleted', 500, 'internal_error', fails(asg.deleteAssignment, false), 'delete', `${A}/${A1}`),
   withCase('delete assignment: throws', 500, 'internal_error', throws(asg.deleteAssignment), 'delete', `${A}/${A1}`),
   withCase('effective: none', 200, '', fails(asg.getEffectiveSignature, null), 'get', `${A}/user/${P1}/effective`),
-  withCase('effective: other organization', 403, 'forbidden', fails(asg.getEffectiveSignature, { userId: P1, ...OTHER_ORG }), 'get', `${A}/user/${P1}/effective`),
+  withCase('effective: other organization', 403, 'forbidden', fails(asg.getEffectiveSignature, { person_id: P1, ...OTHER_ORG }), 'get', `${A}/user/${P1}/effective`),
   withCase('effective: throws', 500, 'internal_error', throws(asg.getEffectiveSignature), 'get', `${A}/user/${P1}/effective`),
   withCase('effective all: throws', 500, 'internal_error', throws(asg.getAllEffectiveSignatures), 'get', `${A}/effective/all`),
   withCase('preview assignment: no type', 400, 'validation_failed', none, 'post', `${A}/preview`, {}),
@@ -309,11 +309,11 @@ const OUTCOMES: Case[] = [
   withCase('sync status: throws', 500, 'internal_error', throws(sync.getOrganizationSyncSummary), 'get', `${Y}/status`),
   withCase('sync people: throws', 500, 'internal_error', throws(sync.getUserSyncStatuses), 'get', `${Y}/users`),
   withCase('sync person: never synced', 200, '', fails(sync.getUserSyncStatus, null), 'get', `${Y}/users/${P1}`),
-  withCase('sync person: other organization', 403, 'forbidden', fails(sync.getUserSyncStatus, { userId: P1, ...OTHER_ORG }), 'get', `${Y}/users/${P1}`),
+  withCase('sync person: other organization', 403, 'forbidden', fails(sync.getUserSyncStatus, { person_id: P1, ...OTHER_ORG }), 'get', `${Y}/users/${P1}`),
   withCase('sync person: throws', 500, 'internal_error', throws(sync.getUserSyncStatus), 'get', `${Y}/users/${P1}`),
   withCase('deploy: throws', 500, 'internal_error', throws(sync.syncOrganizationSignatures), 'post', `${Y}/deploy`),
   withCase('deploy all: throws', 500, 'internal_error', throws(sync.forceSyncAllUsers), 'post', `${Y}/deploy/all`),
-  withCase('resync person: not deployed', 400, 'sync_failed', fails(sync.syncUserSignature, { success: false, userId: P1, userEmail: 'pat@example.com', status: 'failed', error: GOOGLE_TEXT }), 'post', `${Y}/users/${P1}`),
+  withCase('resync person: not deployed', 400, 'sync_failed', fails(sync.syncUserSignature, { success: false, person_id: P1, person_email: 'pat@example.com', status: 'failed', error: GOOGLE_TEXT }), 'post', `${Y}/users/${P1}`),
   withCase('resync person: throws', 500, 'internal_error', throws(sync.syncUserSignature), 'post', `${Y}/users/${P1}`),
   withCase('retry: none failed', 200, '', fails(sync.markFailedPending, 0), 'post', `${Y}/retry`),
   withCase('retry: throws', 500, 'internal_error', throws(sync.syncOrganizationSignatures), 'post', `${Y}/retry`),
@@ -463,9 +463,9 @@ describe('signature routes: core reply shapes', () => {
     expect(list.body.data).toHaveLength(2);
     expect(list.body.next_cursor).toEqual(expect.any(String));
     expect((await send('post', `${S}/templates/validate`, 'admin', { html_content: 'x' })).body)
-      .toEqual({ data: { mergeFields: ['first_name', 'shoe_size'], invalidFields: ['shoe_size'], isValid: false } });
+      .toEqual({ data: { merge_fields: ['first_name', 'shoe_size'], invalid_fields: ['shoe_size'], is_valid: false } });
     expect((await send('post', `${S}/templates/preview`, 'admin', { html_content: 'x' })).body)
-      .toEqual({ data: { html: '<p>Pat</p>', plainText: 'Pat', trackingEnabled: false, trackingInfo: null } });
+      .toEqual({ data: { html: '<p>Pat</p>', plain_text: 'Pat', tracking_enabled: false, tracking_info: null } });
   });
 
   it('first template assignments: list paged in the query; delete and the person\'s signature', async () => {
@@ -476,7 +476,7 @@ describe('signature routes: core reply shapes', () => {
     expect(call[1]).toEqual(['org-1', 2, 0]);
     expect((await send('post', `${S}/assignments`, 'admin', { template_id: T1, target_type: 'user' })).body).toEqual({ data: LEGACY });
     expect((await send('delete', `${S}/assignments/${A1}`, 'admin')).body).toEqual({ data: { deleted: true, id: A1 } });
-    expect((await send('get', `${S}/users/${P1}`, 'admin')).body).toEqual({ data: PERSON_STATUS });
+    expect((await send('get', `${S}/users/${P1}`, 'admin')).body).toEqual({ data: { person_id: P1, current_template_id: T1, template_name: 'Standard', sync_status: 'synced' } });
   });
 
   it('assignment rules: lists page in the query or in memory; writes answer the rule', async () => {
@@ -497,10 +497,10 @@ describe('signature routes: core reply shapes', () => {
 
     expect((await send('get', `${A}/${A1}`, 'admin')).body).toEqual({ data: ASSIGNMENT });
     expect((await send('post', A, 'admin', { template_id: T1, assignment_type: 'user' })).body).toEqual({ data: ASSIGNMENT });
-    expect((await send('put', `${A}/${A1}`, 'admin', { is_active: false })).body).toEqual({ data: { ...ASSIGNMENT, isActive: false } });
+    expect((await send('put', `${A}/${A1}`, 'admin', { is_active: false })).body).toEqual({ data: { ...ASSIGNMENT, is_active: false } });
     expect((await send('delete', `${A}/${A1}`, 'admin')).body).toEqual({ data: { deleted: true, id: A1 } });
     expect((await send('post', `${A}/preview`, 'admin', { assignment_type: 'user' })).body)
-      .toEqual({ data: { users: [{ userId: P1 }, { userId: 'p2' }], count: 2 } });
+      .toEqual({ data: { people: [{ person_id: P1 }, { person_id: 'p2' }], count: 2 } });
     asg.getEffectiveSignature.mockResolvedValue(null);
     expect((await send('get', `${A}/user/${P1}/effective`, 'admin')).body).toEqual({ data: null });
   });
@@ -509,43 +509,43 @@ describe('signature routes: core reply shapes', () => {
     const res = await send('get', `${Y}/users?status=failed&search=pat&limit=1`, 'admin');
     expect(res.body).toEqual({ data: [{ id: P1 }], next_cursor: expect.any(String) });
     expect(sync.getUserSyncStatuses).toHaveBeenCalledWith('org-1', { status: 'failed', search: 'pat', limit: 2, offset: 0 });
-    expect((await send('get', `${Y}/status`, 'admin')).body).toEqual({ data: { totalUsers: 3, synced: 2, failed: 1 } });
-    const counts = { totalUsers: 3, successCount: 2, failureCount: 1, skippedCount: 0 };
+    expect((await send('get', `${Y}/status`, 'admin')).body).toEqual({ data: { person_count: 3, synced: 2, failed: 1 } });
+    const counts = { person_count: 3, success_count: 2, failure_count: 1, skipped_count: 0 };
     expect((await send('post', `${Y}/deploy`, 'admin')).body).toEqual({ data: counts });
     expect((await send('post', `${Y}/deploy/all`, 'admin')).body).toEqual({ data: counts });
-    expect((await send('post', `${Y}/retry`, 'admin')).body).toEqual({ data: { retried: 2, successCount: 2, failureCount: 1 } });
+    expect((await send('post', `${Y}/retry`, 'admin')).body).toEqual({ data: { retried: 2, success_count: 2, failure_count: 1 } });
     expect(sync.markFailedPending).toHaveBeenCalledWith('org-1');
     sync.markFailedPending.mockResolvedValue(0);
-    expect((await send('post', `${Y}/retry`, 'admin')).body).toEqual({ data: { retried: 0, successCount: 0, failureCount: 0 } });
+    expect((await send('post', `${Y}/retry`, 'admin')).body).toEqual({ data: { retried: 0, success_count: 0, failure_count: 0 } });
     sync.getUserSyncStatus.mockResolvedValue(null);
     expect((await send('get', `${Y}/users/${P1}`, 'admin')).body).toEqual({ data: null });
   });
 
   it('deployment: one person\'s failed sync names the person; the reason is fixed text, never what Google said', async () => {
-    sync.syncUserSignature.mockResolvedValue({ success: false, userId: P1, userEmail: 'pat@example.com', status: 'failed', error: GOOGLE_TEXT });
+    sync.syncUserSignature.mockResolvedValue({ success: false, person_id: P1, person_email: 'pat@example.com', status: 'failed', error: GOOGLE_TEXT });
     const res = await send('post', `${Y}/users/${P1}`, 'admin');
     expect(res.body).toEqual({ error: {
-      code: 'sync_failed', message: 'The signature could not be synced.', details: { userId: P1, userEmail: 'pat@example.com', status: 'failed' },
+      code: 'sync_failed', message: 'The signature could not be synced.', details: { person_id: P1, person_email: 'pat@example.com', status: 'failed' },
     } });
-    sync.syncUserSignature.mockResolvedValue({ success: false, userId: P1, userEmail: 'pat@example.com', status: 'error', error: 'Template not found' });
+    sync.syncUserSignature.mockResolvedValue({ success: false, person_id: P1, person_email: 'pat@example.com', status: 'error', error: 'Template not found' });
     expect((await send('post', `${Y}/users/${P1}`, 'admin')).body.error.message).toBe('Template not found');
-    sync.syncUserSignature.mockResolvedValue({ success: true, userId: P1, userEmail: 'pat@example.com', status: 'synced' });
-    expect((await send('post', `${Y}/users/${P1}`, 'admin')).body).toEqual({ data: { success: true, userId: P1, userEmail: 'pat@example.com', status: 'synced' } });
+    sync.syncUserSignature.mockResolvedValue({ success: true, person_id: P1, person_email: 'pat@example.com', status: 'synced' });
+    expect((await send('post', `${Y}/users/${P1}`, 'admin')).body).toEqual({ data: { success: true, person_id: P1, person_email: 'pat@example.com', status: 'synced' } });
   });
 
   it('campaigns: lists page in the query or in memory; actions answer the campaign', async () => {
     const res = await send('get', `${C}?include_details=true&limit=1`, 'admin');
     expect(res.body).toEqual({ data: [CAMPAIGN], next_cursor: expect.any(String) });
     expect(camp.getCampaigns).toHaveBeenCalledWith('org-1', expect.objectContaining({ includeDetails: true, page: { limit: 2, offset: 0 } }));
-    expect((await send('get', `${C}/${C1}/assignments`, 'admin')).body).toEqual({ data: [{ id: X1, assignmentType: 'user' }], next_cursor: null });
+    expect((await send('get', `${C}/${C1}/assignments`, 'admin')).body).toEqual({ data: [{ id: X1, assignment_type: 'user' }], next_cursor: null });
     expect(camp.getCampaignAssignments).toHaveBeenCalledWith(C1, { limit: 101, offset: 0 });
     const people = await send('get', `${C}/${C1}/affected-users?limit=2`, 'admin');
-    expect(people.body.data).toEqual([{ userId: P1 }, { userId: 'p2' }]);
+    expect(people.body.data).toEqual([{ person_id: P1 }, { person_id: 'p2' }]);
     expect((await send('get', `${C}/${C1}/affected-users?limit=2&cursor=${people.body.next_cursor}`, 'admin')).body)
-      .toEqual({ data: [{ userId: 'p3' }], next_cursor: null });
-    expect((await send('get', `${C}/${C1}/opens-by-day`, 'admin')).body).toEqual({ data: [{ day: '2026-12-01', totalOpens: 4, uniqueOpens: 2 }], next_cursor: null });
-    expect((await send('get', `${C}/${C1}/geo-distribution`, 'admin')).body).toEqual({ data: [{ countryCode: 'CA', opens: 4, percentage: 100 }], next_cursor: null });
-    expect((await send('get', `${C}/${C1}/stats`, 'admin')).body).toEqual({ data: { totalOpens: 4, uniqueOpens: 2 } });
+      .toEqual({ data: [{ person_id: 'p3' }], next_cursor: null });
+    expect((await send('get', `${C}/${C1}/opens-by-day`, 'admin')).body).toEqual({ data: [{ day: '2026-12-01', total_opens: 4, unique_opens: 2 }], next_cursor: null });
+    expect((await send('get', `${C}/${C1}/geo-distribution`, 'admin')).body).toEqual({ data: [{ country_code: 'CA', opens: 4, percentage: 100 }], next_cursor: null });
+    expect((await send('get', `${C}/${C1}/stats`, 'admin')).body).toEqual({ data: { total_opens: 4, unique_opens: 2 } });
 
     expect((await send('post', C, 'admin', NEW_CAMPAIGN)).body).toEqual({ data: CAMPAIGN });
     expect((await send('get', `${C}/${C1}`, 'admin')).body).toEqual({ data: CAMPAIGN });
@@ -554,17 +554,17 @@ describe('signature routes: core reply shapes', () => {
     expect((await send('post', `${C}/${C1}/pause`, 'admin')).body).toEqual({ data: { ...CAMPAIGN, status: 'paused' } });
     expect((await send('post', `${C}/${C1}/resume`, 'admin')).body).toEqual({ data: { ...CAMPAIGN, status: 'active' } });
     expect((await send('post', `${C}/${C1}/cancel`, 'admin')).body).toEqual({ data: { ...CAMPAIGN, status: 'cancelled' } });
-    expect((await send('post', `${C}/${C1}/assignments`, 'admin', { assignment_type: 'user' })).body).toEqual({ data: { id: X1, assignmentType: 'user' } });
+    expect((await send('post', `${C}/${C1}/assignments`, 'admin', { assignment_type: 'user' })).body).toEqual({ data: { id: X1, assignment_type: 'user' } });
     expect((await send('delete', `${C}/${C1}/assignments/${X1}`, 'admin')).body).toEqual({ data: { deleted: true, id: X1 } });
   });
 
   it('campaigns: launch answers the campaign and the people queued for the next sync', async () => {
     const live = await send('post', `${C}/${C1}/launch`, 'admin');
-    expect(live.body).toEqual({ data: { campaign: { ...CAMPAIGN, status: 'active' }, queuedUsers: 3 } });
+    expect(live.body).toEqual({ data: { campaign: { ...CAMPAIGN, status: 'active' }, queued_person_count: 3 } });
     expect(sync.markUsersPending).toHaveBeenCalledWith([P1, 'p2', 'p3']);
     sync.markUsersPending.mockClear();
     camp.launchCampaign.mockResolvedValue({ ...CAMPAIGN, status: 'scheduled' });
-    expect((await send('post', `${C}/${C1}/launch`, 'admin')).body).toEqual({ data: { campaign: { ...CAMPAIGN, status: 'scheduled' }, queuedUsers: 0 } });
+    expect((await send('post', `${C}/${C1}/launch`, 'admin')).body).toEqual({ data: { campaign: { ...CAMPAIGN, status: 'scheduled' }, queued_person_count: 0 } });
     expect(sync.markUsersPending).not.toHaveBeenCalled();
   });
 

@@ -143,6 +143,40 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Email signatures and open tracking use snake_case field names.**
+  Permissions, stored data and the values do not change. A request that still
+  uses an old name is refused with 400 and the new name in the message. Paths
+  are under `/api/v1`.
+  - `/settings/tracking`: `userTrackingEnabled`, `campaignTrackingEnabled`,
+    `retentionDays`, `showUserDashboard` and `excludeBots` are now
+    `user_tracking_enabled`, `campaign_tracking_enabled`, `retention_days`,
+    `show_user_dashboard` and `exclude_bots`.
+  - `POST /signatures/templates/preview` takes `person_id` (it was `user_id`)
+    and answers `plain_text`, `merge_fields_used`, `missing_fields`,
+    `tracking_enabled` and `tracking_info`. `POST /signatures/templates/validate`
+    answers `merge_fields`, `invalid_fields` and `is_valid`. A merge field has
+    `display_name` and `database_column`.
+  - `GET /signatures/users/{user_id}` answers `person_id`, `person_email` and
+    `person_name` (they were `user_id`, `user_email` and `user_name`).
+  - `/signatures/v2/assignments`: replies are snake_case (`template_id`,
+    `assignment_type`, `target_id`, `is_active` and the others). The number of
+    people a rule reaches is `affected_person_count`, and a preview answers
+    `people` and `count` (it was `users`).
+  - `/signatures/sync`: replies are snake_case (`sync_status`, `sync_error`,
+    `last_synced_at` and the others). A person is `person_id` and
+    `person_email`; the counts are `person_count`, `success_count`,
+    `failure_count` and `skipped_count`.
+  - `/signatures/campaigns`: replies are snake_case, the same names the requests
+    already used. Launching answers `queued_person_count`; people reached are
+    `enrolled_person_count`.
+  - `/tracking` and `/admin/tracking`: replies are snake_case (`this_week`,
+    `peak_hours`, `avg_opens`, `by_device`, `total_opens`, `unique_opens` and
+    the others). Counts of people are `active_person_count`,
+    `tracked_person_count` and, per department, `person_count` and
+    `avg_opens_per_person`.
+  - Not changed: the addresses in mail already sent (`/api/t/...` and
+    `/a/...`), and the merge fields in signature templates (`{{first_name}}`
+    and the others).
 - **Media files, custom fields, API keys, the audit log, email settings and
   training use snake_case field names**, and so does `GET /health`. Permissions
   do not change. A request that still uses an old name is refused with 400 and

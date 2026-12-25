@@ -12,11 +12,11 @@ interface DailyStats {
 
 interface UserStats {
   today: { opens: number; unique: number };
-  thisWeek: { opens: number; unique: number };
-  thisMonth: { opens: number; unique: number };
+  this_week: { opens: number; unique: number };
+  this_month: { opens: number; unique: number };
   trend: { direction: 'up' | 'down' | 'stable'; percentage: number };
-  peakHours: Array<{ hour: number; day: string; avgOpens: number }>;
-  byDevice: { desktop: number; mobile: number; tablet: number };
+  peak_hours: Array<{ hour: number; day: string; avg_opens: number }>;
+  by_device: { desktop: number; mobile: number; tablet: number };
 }
 
 interface EmailEngagementWidgetProps {
@@ -73,8 +73,8 @@ export const EmailEngagementWidget: React.FC<EmailEngagementWidgetProps> = ({ cl
   };
 
   const formatPeakTime = () => {
-    if (!stats || !stats.peakHours || stats.peakHours.length === 0) return 'No data yet';
-    const peak = stats.peakHours[0];
+    if (!stats || !stats.peak_hours || stats.peak_hours.length === 0) return 'No data yet';
+    const peak = stats.peak_hours[0];
     const hour = peak.hour;
     const period = hour >= 12 ? 'PM' : 'AM';
     const displayHour = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
@@ -127,7 +127,7 @@ export const EmailEngagementWidget: React.FC<EmailEngagementWidgetProps> = ({ cl
 
       <div className="widget-stats">
         <div className="stat-main">
-          <span className="stat-value">{stats?.thisWeek.opens || 0}</span>
+          <span className="stat-value">{stats?.this_week.opens || 0}</span>
           <span className="stat-label">opens this week</span>
         </div>
         <div className="stat-trend">

@@ -244,9 +244,9 @@ run('signature and media follow-ups (real database)', () => {
 
   it('a stored sync reason is served as fixed text, never what Google said', async () => {
     const list = await call('get', '/api/v1/signatures/sync/users?status=failed', 'B');
-    expect(list.body.data.map((r: any) => r.syncError)).toEqual(['The signature could not be synced.']);
+    expect(list.body.data.map((r: any) => r.sync_error)).toEqual(['The signature could not be synced.']);
     const one = await call('get', `/api/v1/signatures/sync/users/${rawErrorPerson}`, 'B');
-    expect(one.body.data.syncError).toBe('The signature could not be synced.');
+    expect(one.body.data.sync_error).toBe('The signature could not be synced.');
     const panel = await call('get', `/api/v1/signatures/users/${rawErrorPerson}`, 'B');
     expect(panel.body.data.sync_error).toBe('The signature could not be synced.');
     expect(JSON.stringify([list.body, one.body, panel.body])).not.toContain('Mail service');

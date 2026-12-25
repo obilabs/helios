@@ -105,10 +105,10 @@ describe('assignments', () => {
 
   it('the preview is one object; no effective signature is null', async () => {
     stub({
-      [`POST ${A}/preview`]: { body: { data: { users: [{ userId: 'p1' }], count: 1 } } },
+      [`POST ${A}/preview`]: { body: { data: { people: [{ person_id: 'p1' }], count: 1 } } },
       [`GET ${A}/user/p1/effective`]: { body: { data: null } },
     });
-    await expect(previewAssignment({ assignment_type: 'user', target_id: 'p1' })).resolves.toEqual({ users: [{ userId: 'p1' }], count: 1 });
+    await expect(previewAssignment({ assignment_type: 'user', target_id: 'p1' })).resolves.toEqual({ people: [{ person_id: 'p1' }], count: 1 });
     await expect(effectiveSignature('p1')).resolves.toBeNull();
   });
 });
@@ -116,15 +116,15 @@ describe('assignments', () => {
 describe('deployment', () => {
   it('answers the counts', async () => {
     stub({
-      [`POST ${S}/sync/deploy`]: { body: { data: { totalUsers: 3, successCount: 2, failureCount: 1, skippedCount: 0 } } },
-      [`POST ${S}/sync/retry`]: { body: { data: { retried: 0, successCount: 0, failureCount: 0 } } },
+      [`POST ${S}/sync/deploy`]: { body: { data: { person_count: 3, success_count: 2, failure_count: 1, skipped_count: 0 } } },
+      [`POST ${S}/sync/retry`]: { body: { data: { retried: 0, success_count: 0, failure_count: 0 } } },
     });
-    await expect(deployPendingSignatures()).resolves.toEqual({ totalUsers: 3, successCount: 2, failureCount: 1, skippedCount: 0 });
-    await expect(retryFailedSignatures()).resolves.toEqual({ retried: 0, successCount: 0, failureCount: 0 });
+    await expect(deployPendingSignatures()).resolves.toEqual({ person_count: 3, success_count: 2, failure_count: 1, skipped_count: 0 });
+    await expect(retryFailedSignatures()).resolves.toEqual({ retried: 0, success_count: 0, failure_count: 0 });
   });
 
   it("one person's failed sync throws the reason", async () => {
-    stub({ [`POST ${S}/sync/users/p1`]: { status: 400, body: { error: { code: 'sync_failed', message: 'Mail is off for this person', details: { userId: 'p1' } } } } });
+    stub({ [`POST ${S}/sync/users/p1`]: { status: 400, body: { error: { code: 'sync_failed', message: 'Mail is off for this person', details: { person_id: 'p1' } } } } });
     const err = await resyncPersonSignature('p1').catch((e) => e);
     expect([err.code, err.message]).toEqual(['sync_failed', 'Mail is off for this person']);
   });
@@ -135,11 +135,11 @@ describe('campaigns', () => {
     stub({
       [`GET ${C}?limit=500&include_details=true`]: { body: { data: [{ id: 'c1' }], next_cursor: null } },
       [`GET ${C}/c1/opens-by-day?limit=500&start_date=2026-12-01&end_date=2026-12-31`]: { body: { data: [{ day: '2026-12-02' }], next_cursor: null } },
-      [`GET ${C}/c1/geo-distribution?limit=500`]: { body: { data: [{ countryCode: 'CA' }], next_cursor: null } },
+      [`GET ${C}/c1/geo-distribution?limit=500`]: { body: { data: [{ country_code: 'CA' }], next_cursor: null } },
     });
     await expect(listCampaigns()).resolves.toEqual([{ id: 'c1' }]);
     await expect(campaignOpensByDay('c1', { start_date: '2026-12-01', end_date: '2026-12-31' })).resolves.toEqual([{ day: '2026-12-02' }]);
-    await expect(campaignGeoDistribution('c1')).resolves.toEqual([{ countryCode: 'CA' }]);
+    await expect(campaignGeoDistribution('c1')).resolves.toEqual([{ country_code: 'CA' }]);
   });
 
   it('saving answers the campaign, whose id the assignments are added to', async () => {
@@ -150,8 +150,8 @@ describe('campaigns', () => {
   it('launch reads the campaign and the people queued; the message follows the status', async () => {
     stub({
       [`POST ${C}/c1/launch`]: [
-        { body: { data: { campaign: { id: 'c1', status: 'active' }, queuedUsers: 3 } } },
-        { body: { data: { campaign: { id: 'c1', status: 'scheduled' }, queuedUsers: 0 } } },
+        { body: { data: { campaign: { id: 'c1', status: 'active' }, queued_person_count: 3 } } },
+        { body: { data: { campaign: { id: 'c1', status: 'scheduled' }, queued_person_count: 0 } } },
       ],
       [`POST ${C}/c1/pause`]: { body: { data: { id: 'c1', status: 'paused' } } },
     });

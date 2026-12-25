@@ -49,7 +49,7 @@ beforeEach(() => {
     if (text.includes('SELECT organization_id FROM person_directory')) return { rows: [{ organization_id: ORG }] };
     return { rows: [] };
   });
-  getEffectiveSignature.mockReset().mockResolvedValue({ templateId: 't-1', source: 'user', assignmentId: 'a-1' });
+  getEffectiveSignature.mockReset().mockResolvedValue({ template_id: 't-1', source: 'user', assignment_id: 'a-1' });
   getTemplate.mockReset().mockResolvedValue({ id: 't-1' });
   renderTemplateWithTracking.mockReset().mockResolvedValue({ html: '<p>Pat</p>', hasUserTracking: false });
   setUserSignature.mockReset().mockResolvedValue({ success: true });
@@ -96,8 +96,8 @@ describe('signature sync: the reason for a failure', () => {
       }
       return { rows: [] };
     });
-    expect((await signatureSyncService.getUserSyncStatus(PERSON))?.syncError).toBe('The signature could not be synced.');
+    expect((await signatureSyncService.getUserSyncStatus(PERSON))?.sync_error).toBe('The signature could not be synced.');
     const list = await signatureSyncService.getUserSyncStatuses(ORG, { status: 'failed' });
-    expect(list.users.map((u) => u.syncError)).toEqual(['The signature could not be synced.', 'Template not found']);
+    expect(list.users.map((u) => u.sync_error)).toEqual(['The signature could not be synced.', 'Template not found']);
   });
 });

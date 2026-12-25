@@ -79,7 +79,7 @@ describe('CampaignEditor: a retry after a failed step', () => {
       [ASSIGN]: ok({ id: 'asg-1' }, 201),
       [LAUNCH]: inTurn(
         refuse(409, 'invalid_status', 'Only a draft or scheduled campaign can be launched.'),
-        ok({ campaign: { id: CAMPAIGN_ID, status: 'scheduled' }, queuedUsers: 0 }),
+        ok({ campaign: { id: CAMPAIGN_ID, status: 'scheduled' }, queued_person_count: 0 }),
       ),
     });
     const onSave = vi.fn();

@@ -4,6 +4,9 @@
  * Public endpoints for serving tracking pixels.
  * These endpoints do NOT require authentication - they are loaded
  * by email clients when recipients view emails.
+ *
+ * The addresses are in mail that has already been sent, so their paths and
+ * placeholders are an outside contract: never rename them.
  */
 
 import { Router, Request, Response } from 'express';

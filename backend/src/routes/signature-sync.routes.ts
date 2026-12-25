@@ -123,7 +123,7 @@ router.get('/users', requirePermission('signatures:read'), async (req: Request, 
 
 /**
  * @openapi
- * /api/v1/signatures/sync/users/{userId}:
+ * /api/v1/signatures/sync/users/{user_id}:
  *   get:
  *     summary: Get user sync status
  *     tags: [Signature Sync]
@@ -131,7 +131,7 @@ router.get('/users', requirePermission('signatures:read'), async (req: Request, 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: user_id
  *         required: true
  *         schema:
  *           type: string
@@ -139,9 +139,9 @@ router.get('/users', requirePermission('signatures:read'), async (req: Request, 
  *       200:
  *         description: "`{ data: status }`, or `{ data: null }` when the person was never synced"
  */
-router.get('/users/:userId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/users/:user_id', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     if (refuseBadId(res, userId, 'person')) return;
 
     const status = await signatureSyncService.getUserSyncStatus(userId);
@@ -152,7 +152,7 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
     }
 
     // Verify organization ownership
-    if (status.organizationId !== req.user?.organizationId) {
+    if (status.organization_id !== req.user?.organizationId) {
       return otherOrganization(res);
     }
 
@@ -174,7 +174,7 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: "`{ data: { totalUsers, successCount, failureCount, skippedCount } }`"
+ *         description: "`{ data: { person_count, success_count, failure_count, skipped_count } }`"
  */
 router.post('/deploy', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -186,10 +186,10 @@ router.post('/deploy', requirePermission('signatures:write'), async (req: Reques
     const result = await signatureSyncService.syncOrganizationSignatures(organizationId);
 
     return ok(res, {
-      totalUsers: result.totalUsers,
-      successCount: result.successCount,
-      failureCount: result.failureCount,
-      skippedCount: result.skippedCount,
+      person_count: result.totalUsers,
+      success_count: result.successCount,
+      failure_count: result.failureCount,
+      skipped_count: result.skippedCount,
     });
   } catch {
     logger.error('Failed to deploy signatures', orgOf(req));
@@ -208,7 +208,7 @@ router.post('/deploy', requirePermission('signatures:write'), async (req: Reques
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: "`{ data: { totalUsers, successCount, failureCount, skippedCount } }`"
+ *         description: "`{ data: { person_count, success_count, failure_count, skipped_count } }`"
  */
 router.post('/deploy/all', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -220,10 +220,10 @@ router.post('/deploy/all', requirePermission('signatures:write'), async (req: Re
     const result = await signatureSyncService.forceSyncAllUsers(organizationId);
 
     return ok(res, {
-      totalUsers: result.totalUsers,
-      successCount: result.successCount,
-      failureCount: result.failureCount,
-      skippedCount: result.skippedCount,
+      person_count: result.totalUsers,
+      success_count: result.successCount,
+      failure_count: result.failureCount,
+      skipped_count: result.skippedCount,
     });
   } catch {
     logger.error('Failed to force-deploy signatures', orgOf(req));
@@ -233,7 +233,7 @@ router.post('/deploy/all', requirePermission('signatures:write'), async (req: Re
 
 /**
  * @openapi
- * /api/v1/signatures/sync/users/{userId}:
+ * /api/v1/signatures/sync/users/{user_id}:
  *   post:
  *     summary: Sync user signature
  *     tags: [Signature Sync]
@@ -241,19 +241,19 @@ router.post('/deploy/all', requirePermission('signatures:write'), async (req: Re
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: user_id
  *         required: true
  *         schema:
  *           type: string
  *     responses:
  *       200:
- *         description: "`{ data: { success, userId, userEmail, status } }`"
+ *         description: "`{ data: { success, person_id, person_email, status } }`"
  *       400:
  *         description: "Not deployed (`sync_failed`; the message says why, `details` names the person)"
  */
-router.post('/users/:userId', requirePermission('signatures:write'), guardKnownTarget((r) => r.params.userId), async (req: Request, res: Response) => {
+router.post('/users/:user_id', requirePermission('signatures:write'), guardKnownTarget((r) => r.params.user_id), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     if (refuseBadId(res, userId, 'person')) return;
 
     const result = await signatureSyncService.syncUserSignature(userId);
@@ -261,8 +261,8 @@ router.post('/users/:userId', requirePermission('signatures:write'), guardKnownT
     if (!result.success) {
       // Fixed text only: never what Google or the database said.
       return fail(res, 400, 'sync_failed', servedSyncError(result.error) ?? SYNC_ERROR.failed, {
-        userId: result.userId,
-        userEmail: result.userEmail,
+        person_id: result.person_id,
+        person_email: result.person_email,
         status: result.status,
       });
     }
@@ -284,7 +284,7 @@ router.post('/users/:userId', requirePermission('signatures:write'), guardKnownT
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: "`{ data: { retried, successCount, failureCount } }`"
+ *         description: "`{ data: { retried, success_count, failure_count } }`"
  */
 router.post('/retry', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
@@ -297,7 +297,7 @@ router.post('/retry', requirePermission('signatures:write'), async (req: Request
     const retried = await signatureSyncService.markFailedPending(organizationId);
 
     if (retried === 0) {
-      return ok(res, { retried: 0, successCount: 0, failureCount: 0 });
+      return ok(res, { retried: 0, success_count: 0, failure_count: 0 });
     }
 
     // Run sync
@@ -305,8 +305,8 @@ router.post('/retry', requirePermission('signatures:write'), async (req: Request
 
     return ok(res, {
       retried,
-      successCount: result.successCount,
-      failureCount: result.failureCount,
+      success_count: result.successCount,
+      failure_count: result.failureCount,
     });
   } catch {
     logger.error('Failed to retry signature syncs', orgOf(req));

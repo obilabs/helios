@@ -26,14 +26,14 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import './DeploymentStatus.css';
 
 interface SyncSummary {
-  totalUsers: number;
+  person_count: number;
   synced: number;
   pending: number;
   failed: number;
   error: number;
   skipped: number;
-  noAssignment: number;
-  lastSyncAt: string | null;
+  no_assignment: number;
+  last_synced_at: string | null;
 }
 
 interface DeployResult {
@@ -86,9 +86,9 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     try {
       const result = await deployPendingSignatures();
       setLastDeployResult({
-        synced: result.successCount,
-        failed: result.failureCount,
-        skipped: result.skippedCount,
+        synced: result.success_count,
+        failed: result.failure_count,
+        skipped: result.skipped_count,
       });
       await fetchSummary();
       onSyncComplete?.();
@@ -112,9 +112,9 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     try {
       const result = await deployAllSignatures();
       setLastDeployResult({
-        synced: result.successCount,
-        failed: result.failureCount,
-        skipped: result.skippedCount,
+        synced: result.success_count,
+        failed: result.failure_count,
+        skipped: result.skipped_count,
       });
       await fetchSummary();
       onSyncComplete?.();
@@ -132,8 +132,8 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
     try {
       const result = await retryFailedSignatures();
       setLastDeployResult({
-        synced: result.successCount,
-        failed: result.failureCount,
+        synced: result.success_count,
+        failed: result.failure_count,
         skipped: 0,
       });
       await fetchSummary();
@@ -153,7 +153,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
 
   const getHealthStatus = () => {
     if (!summary) return { status: 'unknown', color: '#9ca3af' };
-    const { totalUsers, synced, failed, error: errorCount } = summary;
+    const { person_count: totalUsers, synced, failed, error: errorCount } = summary;
 
     if (totalUsers === 0) return { status: 'No users', color: '#9ca3af' };
 
@@ -211,7 +211,7 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
           <Users size={20} />
           <div>
             <h3>Signature Deployment Status</h3>
-            <span className="last-sync">Last sync: {formatDate(summary?.lastSyncAt || null)}</span>
+            <span className="last-sync">Last sync: {formatDate(summary?.last_synced_at || null)}</span>
           </div>
         </div>
         <div className="health-badge" style={{ backgroundColor: health.color + '20', color: health.color }}>
@@ -271,31 +271,31 @@ const DeploymentStatus: React.FC<DeploymentStatusProps> = ({
             <AlertCircle size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{(summary?.skipped || 0) + (summary?.noAssignment || 0)}</span>
+            <span className="stat-value">{(summary?.skipped || 0) + (summary?.no_assignment || 0)}</span>
             <span className="stat-label">No Assignment</span>
           </div>
         </div>
       </div>
 
       {/* Progress bar */}
-      {summary && summary.totalUsers > 0 && (
+      {summary && summary.person_count > 0 && (
         <div className="sync-progress">
           <div className="progress-bar">
             <div
               className="progress-segment synced"
-              style={{ width: `${(summary.synced / summary.totalUsers) * 100}%` }}
+              style={{ width: `${(summary.synced / summary.person_count) * 100}%` }}
             />
             <div
               className="progress-segment pending"
-              style={{ width: `${(summary.pending / summary.totalUsers) * 100}%` }}
+              style={{ width: `${(summary.pending / summary.person_count) * 100}%` }}
             />
             <div
               className="progress-segment failed"
-              style={{ width: `${((summary.failed + summary.error) / summary.totalUsers) * 100}%` }}
+              style={{ width: `${((summary.failed + summary.error) / summary.person_count) * 100}%` }}
             />
           </div>
           <span className="progress-label">
-            {summary.synced} / {summary.totalUsers} users synced
+            {summary.synced} / {summary.person_count} users synced
           </span>
         </div>
       )}

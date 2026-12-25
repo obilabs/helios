@@ -85,14 +85,14 @@ describe('AdminAnalyticsService', () => {
 
       const result = await adminAnalyticsService.getOrganizationStats(organizationId);
 
-      expect(result.totalOpens).toBe(1000);
-      expect(result.uniqueOpens).toBe(500);
-      expect(result.activeUsers).toBe(25);
-      expect(result.trackedUsers).toBe(30);
-      expect(result.topPerformers).toHaveLength(2);
-      expect(result.topPerformers[0].name).toBe('John Doe');
-      expect(result.byDepartment).toHaveLength(3);
-      expect(result.dailyStats).toHaveLength(1);
+      expect(result.total_opens).toBe(1000);
+      expect(result.unique_opens).toBe(500);
+      expect(result.active_person_count).toBe(25);
+      expect(result.tracked_person_count).toBe(30);
+      expect(result.top_performers).toHaveLength(2);
+      expect(result.top_performers[0].name).toBe('John Doe');
+      expect(result.by_department).toHaveLength(3);
+      expect(result.daily_stats).toHaveLength(1);
     });
 
     it('throws on error (a failed query is never a zero)', async () => {
@@ -142,11 +142,11 @@ describe('AdminAnalyticsService', () => {
 
       const result = await adminAnalyticsService.getEngagementTrend(organizationId, 7);
 
-      expect(result.currentPeriod).toEqual({ opens: 100, uniqueOpens: 50, activeUsers: 10 });
-      expect(result.previousPeriod).toEqual({ opens: 80, uniqueOpens: 40, activeUsers: 8 });
+      expect(result.current_period).toEqual({ opens: 100, unique_opens: 50, active_person_count: 10 });
+      expect(result.previous_period).toEqual({ opens: 80, unique_opens: 40, active_person_count: 8 });
       expect(result.trend.opens).toBe(25); // 25% increase
-      expect(result.trend.uniqueOpens).toBe(25);
-      expect(result.trend.activeUsers).toBe(25);
+      expect(result.trend.unique_opens).toBe(25);
+      expect(result.trend.active_person_count).toBe(25);
     });
 
     it('should handle zero previous period', async () => {
@@ -185,9 +185,9 @@ describe('AdminAnalyticsService', () => {
       const result = await adminAnalyticsService.getOrgPeakHours(organizationId);
 
       expect(result).toHaveLength(3);
-      expect(result[0]).toEqual({ hour: 10, day: 'Monday', avgOpens: 100 });
-      expect(result[1]).toEqual({ hour: 14, day: 'Tuesday', avgOpens: 80 });
-      expect(result[2]).toEqual({ hour: 11, day: 'Wednesday', avgOpens: 75 });
+      expect(result[0]).toEqual({ hour: 10, day: 'Monday', avg_opens: 100 });
+      expect(result[1]).toEqual({ hour: 14, day: 'Tuesday', avg_opens: 80 });
+      expect(result[2]).toEqual({ hour: 11, day: 'Wednesday', avg_opens: 75 });
     });
 
     it('throws on error (a failed query is never a zero)', async () => {
@@ -248,9 +248,9 @@ describe('AdminAnalyticsService', () => {
 
       expect(result).toHaveLength(2);
       expect(result[0].name).toBe('John Inactive');
-      expect(result[0].lastActivity).toEqual(lastActivity);
+      expect(result[0].last_activity).toEqual(lastActivity);
       expect(result[1].name).toBe('Jane Never');
-      expect(result[1].lastActivity).toBeNull();
+      expect(result[1].last_activity).toBeNull();
     });
 
     it('throws on error (a failed query is never a zero)', async () => {
@@ -280,7 +280,7 @@ describe('AdminAnalyticsService', () => {
 
       const result = await adminAnalyticsService.getOrganizationStats(organizationId);
 
-      expect(result.byDepartment[0].avgOpensPerUser).toBe(10);
+      expect(result.by_department[0].avg_opens_per_person).toBe(10);
     });
 
     it('should handle zero users in department', async () => {
@@ -298,7 +298,7 @@ describe('AdminAnalyticsService', () => {
 
       const result = await adminAnalyticsService.getOrganizationStats(organizationId);
 
-      expect(result.byDepartment[0].avgOpensPerUser).toBe(0);
+      expect(result.by_department[0].avg_opens_per_person).toBe(0);
     });
 
     it('should round avgOpensPerUser to one decimal', async () => {
@@ -317,7 +317,7 @@ describe('AdminAnalyticsService', () => {
 
       const result = await adminAnalyticsService.getOrganizationStats(organizationId);
 
-      expect(result.byDepartment[0].avgOpensPerUser).toBe(3.3);
+      expect(result.by_department[0].avg_opens_per_person).toBe(3.3);
     });
   });
 });

@@ -58,11 +58,11 @@ describe('UserAnalyticsService', () => {
       const result = await userAnalyticsService.getMyStats(userId);
 
       expect(result.today).toEqual({ opens: 10, unique: 5 });
-      expect(result.thisWeek).toEqual({ opens: 50, unique: 25 });
-      expect(result.thisMonth).toEqual({ opens: 200, unique: 100 });
+      expect(result.this_week).toEqual({ opens: 50, unique: 25 });
+      expect(result.this_month).toEqual({ opens: 200, unique: 100 });
       expect(result.trend.direction).toBe('up'); // 50 vs 40 = 25% increase
-      expect(result.peakHours).toHaveLength(2);
-      expect(result.byDevice).toEqual({ desktop: 100, mobile: 80, tablet: 20 });
+      expect(result.peak_hours).toHaveLength(2);
+      expect(result.by_device).toEqual({ desktop: 100, mobile: 80, tablet: 20 });
     });
 
     it('throws on error (a failed query is never a zero)', async () => {
@@ -268,12 +268,12 @@ describe('UserAnalyticsService', () => {
 
       const result = await userAnalyticsService.getMyStats('user-1');
 
-      expect(result.peakHours).toHaveLength(3);
-      expect(result.peakHours[0].day).toBe('Sunday');
-      expect(result.peakHours[0].hour).toBe(10);
-      expect(result.peakHours[0].avgOpens).toBe(20);
-      expect(result.peakHours[1].day).toBe('Monday');
-      expect(result.peakHours[2].day).toBe('Saturday');
+      expect(result.peak_hours).toHaveLength(3);
+      expect(result.peak_hours[0].day).toBe('Sunday');
+      expect(result.peak_hours[0].hour).toBe(10);
+      expect(result.peak_hours[0].avg_opens).toBe(20);
+      expect(result.peak_hours[1].day).toBe('Monday');
+      expect(result.peak_hours[2].day).toBe('Saturday');
     });
   });
 });

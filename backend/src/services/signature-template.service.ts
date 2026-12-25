@@ -440,9 +440,9 @@ class SignatureTemplateService {
 
     return {
       html,
-      plainText,
-      mergeFieldsUsed: template.mergeFields,
-      missingFields,
+      plain_text: plainText,
+      merge_fields_used: template.mergeFields,
+      missing_fields: missingFields,
     };
   }
 
@@ -517,9 +517,9 @@ class SignatureTemplateService {
 
     return {
       html,
-      plainText,
-      mergeFieldsUsed: mergeFields,
-      missingFields,
+      plain_text: plainText,
+      merge_fields_used: mergeFields,
+      missing_fields: missingFields,
     };
   }
 
@@ -654,9 +654,9 @@ class SignatureTemplateService {
 
     return {
       html,
-      plainText,
-      mergeFieldsUsed: template.mergeFields,
-      missingFields,
+      plain_text: plainText,
+      merge_fields_used: template.mergeFields,
+      missing_fields: missingFields,
       hasUserTracking,
     };
   }

@@ -33,10 +33,10 @@ type AssignmentSource = 'user' | 'group' | 'dynamic_group' | 'department' | 'ou'
 type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipped';
 
 interface EffectiveSignature {
-  userId: string;
-  organizationId: string;
-  assignmentId: string;
-  templateId: string;
+  person_id: string;
+  organization_id: string;
+  assignment_id: string;
+  template_id: string;
   source: AssignmentSource;
 }
 
@@ -113,7 +113,7 @@ const UserSignatureStatus: React.FC<UserSignatureStatusProps> = ({
       if (deployed) {
         setSignatureStatus({
           id: deployed.id,
-          userId: deployed.user_id,
+          userId: deployed.person_id,
           currentTemplateId: deployed.current_template_id,
           templateName: deployed.template_name,
           templateHtml: deployed.template_html,

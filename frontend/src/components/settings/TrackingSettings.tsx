@@ -17,20 +17,20 @@ import { saveTrackingSettings, trackingSettings } from '../../lib/signaturesApi'
 import './TrackingSettings.css';
 
 interface TrackingSettingsData {
-  userTrackingEnabled: boolean;
-  campaignTrackingEnabled: boolean;
-  retentionDays: number;
-  showUserDashboard: boolean;
-  excludeBots: boolean;
+  user_tracking_enabled: boolean;
+  campaign_tracking_enabled: boolean;
+  retention_days: number;
+  show_user_dashboard: boolean;
+  exclude_bots: boolean;
 }
 
 export const TrackingSettings: React.FC = () => {
   const [settings, setSettings] = useState<TrackingSettingsData>({
-    userTrackingEnabled: true,
-    campaignTrackingEnabled: true,
-    retentionDays: 90,
-    showUserDashboard: true,
-    excludeBots: true,
+    user_tracking_enabled: true,
+    campaign_tracking_enabled: true,
+    retention_days: 90,
+    show_user_dashboard: true,
+    exclude_bots: true,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -154,8 +154,8 @@ export const TrackingSettings: React.FC = () => {
               </p>
             </div>
             <ToggleSwitch
-              checked={settings.userTrackingEnabled}
-              onChange={(checked) => handleChange('userTrackingEnabled', checked)}
+              checked={settings.user_tracking_enabled}
+              onChange={(checked) => handleChange('user_tracking_enabled', checked)}
             />
           </div>
         </div>
@@ -173,8 +173,8 @@ export const TrackingSettings: React.FC = () => {
               </p>
             </div>
             <ToggleSwitch
-              checked={settings.campaignTrackingEnabled}
-              onChange={(checked) => handleChange('campaignTrackingEnabled', checked)}
+              checked={settings.campaign_tracking_enabled}
+              onChange={(checked) => handleChange('campaign_tracking_enabled', checked)}
             />
           </div>
         </div>
@@ -192,8 +192,8 @@ export const TrackingSettings: React.FC = () => {
               </p>
             </div>
             <ToggleSwitch
-              checked={settings.showUserDashboard}
-              onChange={(checked) => handleChange('showUserDashboard', checked)}
+              checked={settings.show_user_dashboard}
+              onChange={(checked) => handleChange('show_user_dashboard', checked)}
             />
           </div>
         </div>
@@ -211,8 +211,8 @@ export const TrackingSettings: React.FC = () => {
               </p>
             </div>
             <ToggleSwitch
-              checked={settings.excludeBots}
-              onChange={(checked) => handleChange('excludeBots', checked)}
+              checked={settings.exclude_bots}
+              onChange={(checked) => handleChange('exclude_bots', checked)}
             />
           </div>
         </div>
@@ -230,8 +230,8 @@ export const TrackingSettings: React.FC = () => {
               </p>
             </div>
             <select
-              value={settings.retentionDays}
-              onChange={(e) => handleChange('retentionDays', Number(e.target.value))}
+              value={settings.retention_days}
+              onChange={(e) => handleChange('retention_days', Number(e.target.value))}
               className="retention-select"
             >
               <option value={7}>7 days</option>

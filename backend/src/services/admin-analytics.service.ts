@@ -11,37 +11,37 @@
 import { db } from '../database/connection.js';
 
 export interface TopPerformer {
-  userId: string;
+  person_id: string;
   name: string;
   email: string;
   department: string | null;
   opens: number;
-  uniqueOpens: number;
+  unique_opens: number;
 }
 
 export interface DepartmentStats {
   department: string;
   opens: number;
-  uniqueOpens: number;
-  users: number;
-  avgOpensPerUser: number;
+  unique_opens: number;
+  person_count: number;
+  avg_opens_per_person: number;
 }
 
 export interface OrgDailyStats {
   date: string;
-  totalOpens: number;
-  uniqueOpens: number;
-  activeUsers: number;
+  total_opens: number;
+  unique_opens: number;
+  active_person_count: number;
 }
 
 export interface OrgAnalytics {
-  totalOpens: number;
-  uniqueOpens: number;
-  activeUsers: number;
-  trackedUsers: number;
-  topPerformers: TopPerformer[];
-  byDepartment: DepartmentStats[];
-  dailyStats: OrgDailyStats[];
+  total_opens: number;
+  unique_opens: number;
+  active_person_count: number;
+  tracked_person_count: number;
+  top_performers: TopPerformer[];
+  by_department: DepartmentStats[];
+  daily_stats: OrgDailyStats[];
 }
 
 class AdminAnalyticsService {
@@ -64,13 +64,13 @@ class AdminAnalyticsService {
     ]);
 
     return {
-      totalOpens: summary.totalOpens,
-      uniqueOpens: summary.uniqueOpens,
-      activeUsers: summary.activeUsers,
-      trackedUsers,
-      topPerformers,
-      byDepartment,
-      dailyStats,
+      total_opens: summary.total_opens,
+      unique_opens: summary.unique_opens,
+      active_person_count: summary.active_person_count,
+      tracked_person_count: trackedUsers,
+      top_performers: topPerformers,
+      by_department: byDepartment,
+      daily_stats: dailyStats,
     };
   }
 
@@ -80,7 +80,7 @@ class AdminAnalyticsService {
   private async getOrgSummary(
     organizationId: string,
     days: number
-  ): Promise<{ totalOpens: number; uniqueOpens: number; activeUsers: number }> {
+  ): Promise<{ total_opens: number; unique_opens: number; active_person_count: number }> {
     const result = await db.query(
       `SELECT
          COUNT(*) as total_opens,
@@ -95,9 +95,9 @@ class AdminAnalyticsService {
     );
 
     return {
-      totalOpens: parseInt(result.rows[0].total_opens, 10),
-      uniqueOpens: parseInt(result.rows[0].unique_opens, 10),
-      activeUsers: parseInt(result.rows[0].active_users, 10),
+      total_opens: parseInt(result.rows[0].total_opens, 10),
+      unique_opens: parseInt(result.rows[0].unique_opens, 10),
+      active_person_count: parseInt(result.rows[0].active_users, 10),
     };
   }
 
@@ -130,12 +130,12 @@ class AdminAnalyticsService {
     );
 
     return result.rows.map((row: any) => ({
-      userId: row.user_id,
+      person_id: row.user_id,
       name: row.name,
       email: row.email,
       department: row.department,
       opens: parseInt(row.opens, 10),
-      uniqueOpens: parseInt(row.unique_opens, 10),
+      unique_opens: parseInt(row.unique_opens, 10),
     }));
   }
 
@@ -169,9 +169,9 @@ class AdminAnalyticsService {
       return {
         department: row.department,
         opens,
-        uniqueOpens: parseInt(row.unique_opens, 10),
-        users,
-        avgOpensPerUser: users > 0 ? Math.round((opens / users) * 10) / 10 : 0,
+        unique_opens: parseInt(row.unique_opens, 10),
+        person_count: users,
+        avg_opens_per_person: users > 0 ? Math.round((opens / users) * 10) / 10 : 0,
       };
     });
   }
@@ -201,9 +201,9 @@ class AdminAnalyticsService {
 
     return result.rows.map((row: any) => ({
       date: row.date.toISOString().split('T')[0],
-      totalOpens: parseInt(row.total_opens, 10),
-      uniqueOpens: parseInt(row.unique_opens, 10),
-      activeUsers: parseInt(row.active_users, 10),
+      total_opens: parseInt(row.total_opens, 10),
+      unique_opens: parseInt(row.unique_opens, 10),
+      active_person_count: parseInt(row.active_users, 10),
     }));
   }
 
@@ -229,9 +229,9 @@ class AdminAnalyticsService {
     organizationId: string,
     days: number = 7
   ): Promise<{
-    currentPeriod: { opens: number; uniqueOpens: number; activeUsers: number };
-    previousPeriod: { opens: number; uniqueOpens: number; activeUsers: number };
-    trend: { opens: number; uniqueOpens: number; activeUsers: number };
+    current_period: { opens: number; unique_opens: number; active_person_count: number };
+    previous_period: { opens: number; unique_opens: number; active_person_count: number };
+    trend: { opens: number; unique_opens: number; active_person_count: number };
   }> {
     const currentResult = await db.query(
       `SELECT
@@ -262,14 +262,14 @@ class AdminAnalyticsService {
 
     const current = {
       opens: parseInt(currentResult.rows[0].opens, 10),
-      uniqueOpens: parseInt(currentResult.rows[0].unique_opens, 10),
-      activeUsers: parseInt(currentResult.rows[0].active_users, 10),
+      unique_opens: parseInt(currentResult.rows[0].unique_opens, 10),
+      active_person_count: parseInt(currentResult.rows[0].active_users, 10),
     };
 
     const previous = {
       opens: parseInt(previousResult.rows[0].opens, 10),
-      uniqueOpens: parseInt(previousResult.rows[0].unique_opens, 10),
-      activeUsers: parseInt(previousResult.rows[0].active_users, 10),
+      unique_opens: parseInt(previousResult.rows[0].unique_opens, 10),
+      active_person_count: parseInt(previousResult.rows[0].active_users, 10),
     };
 
     const calculateTrend = (curr: number, prev: number): number => {
@@ -278,12 +278,12 @@ class AdminAnalyticsService {
     };
 
     return {
-      currentPeriod: current,
-      previousPeriod: previous,
+      current_period: current,
+      previous_period: previous,
       trend: {
         opens: calculateTrend(current.opens, previous.opens),
-        uniqueOpens: calculateTrend(current.uniqueOpens, previous.uniqueOpens),
-        activeUsers: calculateTrend(current.activeUsers, previous.activeUsers),
+        unique_opens: calculateTrend(current.unique_opens, previous.unique_opens),
+        active_person_count: calculateTrend(current.active_person_count, previous.active_person_count),
       },
     };
   }
@@ -294,7 +294,7 @@ class AdminAnalyticsService {
   async getOrgPeakHours(
     organizationId: string,
     days: number = 30
-  ): Promise<Array<{ hour: number; day: string; avgOpens: number }>> {
+  ): Promise<Array<{ hour: number; day: string; avg_opens: number }>> {
     const result = await db.query(
       `SELECT
          EXTRACT(DOW FROM ste.timestamp) as day_of_week,
@@ -316,7 +316,7 @@ class AdminAnalyticsService {
     return result.rows.map((row: any) => ({
       hour: parseInt(row.hour, 10),
       day: dayNames[parseInt(row.day_of_week, 10)],
-      avgOpens: parseInt(row.open_count, 10),
+      avg_opens: parseInt(row.open_count, 10),
     }));
   }
 
@@ -356,7 +356,7 @@ class AdminAnalyticsService {
     organizationId: string,
     days: number = 30,
     page: { limit: number; offset: number } = { limit: 50, offset: 0 }
-  ): Promise<Array<{ userId: string; name: string; email: string; lastActivity: Date | null }>> {
+  ): Promise<Array<{ person_id: string; name: string; email: string; last_activity: Date | null }>> {
     const result = await db.query(
       `SELECT
          ou.id as user_id,
@@ -383,10 +383,10 @@ class AdminAnalyticsService {
     );
 
     return result.rows.map((row: any) => ({
-      userId: row.user_id,
+      person_id: row.user_id,
       name: row.name,
       email: row.email,
-      lastActivity: row.last_activity,
+      last_activity: row.last_activity,
     }));
   }
 }

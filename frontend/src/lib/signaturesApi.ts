@@ -64,7 +64,7 @@ export const deleteSignatureTemplate = (id: string): Promise<{ deleted: boolean;
 
 /** Render template HTML with a person's data (or sample data). */
 export const previewSignatureTemplate = <T = unknown>(htmlContent: string, userId?: string): Promise<T> =>
-  api<T>(SIGNATURE_TEMPLATE_PREVIEW_PATH, { method: 'POST', json: { html_content: htmlContent, user_id: userId } });
+  api<T>(SIGNATURE_TEMPLATE_PREVIEW_PATH, { method: 'POST', json: { html_content: htmlContent, person_id: userId } });
 
 /** Every merge field, as one list. */
 export const listMergeFields = <T = unknown>(): Promise<T[]> => apiAll<T>(listPath(SIGNATURE_MERGE_FIELDS_LIST_PATH));
@@ -83,7 +83,7 @@ export const listAssignmentTargets = <T = unknown>(type: string): Promise<T[]> =
   apiAll<T>(listPath(signatureTargetsPath(type)));
 
 /** Who an assignment would reach, before it is made. */
-export const previewAssignment = <T = unknown>(body: { assignment_type: string; target_id?: string; target_value?: string }): Promise<{ users: T[]; count: number }> =>
+export const previewAssignment = <T = unknown>(body: { assignment_type: string; target_id?: string; target_value?: string }): Promise<{ people: T[]; count: number }> =>
   api(SIGNATURE_ASSIGNMENT_PREVIEW_PATH, { method: 'POST', json: body });
 
 export const createAssignment = <T = unknown>(body: Record<string, unknown>): Promise<T> =>
@@ -102,10 +102,10 @@ export const effectiveSignature = <T = unknown>(userId: string): Promise<T | nul
 // ---- Deployment ----
 
 export interface DeployResult {
-  totalUsers: number;
-  successCount: number;
-  failureCount: number;
-  skippedCount: number;
+  person_count: number;
+  success_count: number;
+  failure_count: number;
+  skipped_count: number;
 }
 
 export const signatureSyncSummary = <T = unknown>(): Promise<T> => api<T>(SIGNATURE_SYNC_STATUS_PATH);
@@ -117,7 +117,7 @@ export const deployPendingSignatures = (): Promise<DeployResult> => api<DeployRe
 export const deployAllSignatures = (): Promise<DeployResult> => api<DeployResult>(SIGNATURE_DEPLOY_ALL_PATH, { method: 'POST' });
 
 /** Queue the failed people again and deploy. */
-export const retryFailedSignatures = (): Promise<{ retried: number; successCount: number; failureCount: number }> =>
+export const retryFailedSignatures = (): Promise<{ retried: number; success_count: number; failure_count: number }> =>
   api(SIGNATURE_RETRY_PATH, { method: 'POST' });
 
 /** Deploy one person's signature now. Refused with `sync_failed` and the reason. */
@@ -144,11 +144,11 @@ export const saveCampaign = <T extends { id: string } = { id: string }>(fields: 
 export const deleteCampaign = (id: string): Promise<{ deleted: boolean; id: string }> =>
   api(signatureCampaignPath(id), { method: 'DELETE' });
 
-/** Launch answers `{ campaign, queuedUsers }`; pause, resume and cancel answer the campaign. */
+/** Launch answers `{ campaign, queued_person_count }`; pause, resume and cancel answer the campaign. */
 export async function runCampaignAction(id: string, action: CampaignAction): Promise<{ status?: string; queuedUsers?: number }> {
   if (action === 'launch') {
-    const result = await api<{ campaign: { status?: string } | null; queuedUsers: number }>(`${signatureCampaignPath(id)}/launch`, { method: 'POST' });
-    return { status: result.campaign?.status, queuedUsers: result.queuedUsers };
+    const result = await api<{ campaign: { status?: string } | null; queued_person_count: number }>(`${signatureCampaignPath(id)}/launch`, { method: 'POST' });
+    return { status: result.campaign?.status, queuedUsers: result.queued_person_count };
   }
   const campaign = await api<{ status?: string } | null>(`${signatureCampaignPath(id)}/${action}`, { method: 'POST' });
   return { status: campaign?.status };

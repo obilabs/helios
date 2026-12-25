@@ -258,7 +258,7 @@ run('media library and tracking SQL (real database)', () => {
   it('inactive tracked people: last activity first, then the never-active by id, in pages; inside the organization', async () => {
     const pages = await walk('/api/v1/admin/tracking/inactive-users?days=30', 2);
     expect(pages.map((p) => p.length)).toEqual([2, 2]);
-    const people = pages.flat().map((r: any) => r.userId);
+    const people = pages.flat().map((r: any) => r.person_id);
     expect(people).toEqual([lapsed, ...[...ids.quiet].sort()]);
     const b = await get('/api/v1/admin/tracking/inactive-users', 'B');
     expect(b.body.data.map((r: any) => r.name)).toEqual(['Other Tracked']);
@@ -266,7 +266,7 @@ run('media library and tracking SQL (real database)', () => {
 
   it('peak hours: most opens first, ties by day of the week and hour', async () => {
     const res = await get('/api/v1/admin/tracking/peak-hours?days=30');
-    const slots = res.body.data.map((r: any) => [DAYS.indexOf(r.day), r.hour, r.avgOpens]);
+    const slots = res.body.data.map((r: any) => [DAYS.indexOf(r.day), r.hour, r.avg_opens]);
     expect(slots[0][2]).toBe(2);
     expect(slots).toHaveLength(3);
     const tied = slots.slice(1);
@@ -276,11 +276,11 @@ run('media library and tracking SQL (real database)', () => {
   });
 
   it('tracking settings: defaults, then what was saved; inside the organization', async () => {
-    const defaults = { userTrackingEnabled: true, campaignTrackingEnabled: true, retentionDays: 90, showUserDashboard: true, excludeBots: true };
+    const defaults = { user_tracking_enabled: true, campaign_tracking_enabled: true, retention_days: 90, show_user_dashboard: true, exclude_bots: true };
     expect((await get('/api/v1/settings/tracking')).body).toEqual({ data: defaults });
-    const saved = await call('put', '/api/v1/settings/tracking').send({ retentionDays: 30, excludeBots: false });
-    expect(saved.body).toEqual({ data: { ...defaults, retentionDays: 30, excludeBots: false } });
-    expect((await get('/api/v1/settings/tracking')).body.data).toMatchObject({ retentionDays: 30, excludeBots: false });
+    const saved = await call('put', '/api/v1/settings/tracking').send({ retention_days: 30, exclude_bots: false });
+    expect(saved.body).toEqual({ data: { ...defaults, retention_days: 30, exclude_bots: false } });
+    expect((await get('/api/v1/settings/tracking')).body.data).toMatchObject({ retention_days: 30, exclude_bots: false });
     expect((await get('/api/v1/settings/tracking', 'B')).body).toEqual({ data: defaults });
   });
 });

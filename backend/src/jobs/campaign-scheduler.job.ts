@@ -54,13 +54,13 @@ async function processCampaignSchedules(): Promise<{
         logger.info('Activated scheduled campaign', {
           campaignId: campaign.id,
           name: campaign.name,
-          organizationId: campaign.organizationId,
+          organizationId: campaign.organization_id,
         });
 
         // Mark affected users for signature sync
         const affectedUsers = await signatureCampaignService.getCampaignAffectedUsers(campaign.id);
         if (affectedUsers.length > 0) {
-          const userIds = affectedUsers.map(u => u.userId);
+          const userIds = affectedUsers.map(u => u.person_id);
           await signatureSyncService.markUsersPending(userIds);
 
           logger.info('Marked users for signature sync after campaign activation', {
@@ -88,15 +88,15 @@ async function processCampaignSchedules(): Promise<{
         logger.info('Completed campaign', {
           campaignId: campaign.id,
           name: campaign.name,
-          organizationId: campaign.organizationId,
+          organizationId: campaign.organization_id,
         });
 
         // If auto_revert is enabled, mark affected users for signature sync
         // so their signatures revert to the non-campaign version
-        if (campaign.autoRevert) {
+        if (campaign.auto_revert) {
           const affectedUsers = await signatureCampaignService.getCampaignAffectedUsers(campaign.id);
           if (affectedUsers.length > 0) {
-            const userIds = affectedUsers.map(u => u.userId);
+            const userIds = affectedUsers.map(u => u.person_id);
             await signatureSyncService.markUsersPending(userIds);
 
             logger.info('Marked users for signature revert after campaign completion', {

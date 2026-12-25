@@ -23,7 +23,7 @@ export interface TrendInfo {
 export interface PeakHour {
   hour: number;
   day: string;
-  avgOpens: number;
+  avg_opens: number;
 }
 
 export interface DeviceBreakdown {
@@ -34,11 +34,11 @@ export interface DeviceBreakdown {
 
 export interface UserAnalytics {
   today: PeriodStats;
-  thisWeek: PeriodStats;
-  thisMonth: PeriodStats;
+  this_week: PeriodStats;
+  this_month: PeriodStats;
   trend: TrendInfo;
-  peakHours: PeakHour[];
-  byDevice: DeviceBreakdown;
+  peak_hours: PeakHour[];
+  by_device: DeviceBreakdown;
 }
 
 export interface DailyStats {
@@ -69,11 +69,11 @@ class UserAnalyticsService {
 
     return {
       today,
-      thisWeek,
-      thisMonth,
+      this_week: thisWeek,
+      this_month: thisMonth,
       trend,
-      peakHours,
-      byDevice,
+      peak_hours: peakHours,
+      by_device: byDevice,
     };
   }
 
@@ -177,7 +177,7 @@ class UserAnalyticsService {
     return result.rows.map((row: any) => ({
       hour: parseInt(row.hour, 10),
       day: dayNames[parseInt(row.day_of_week, 10)],
-      avgOpens: parseInt(row.open_count, 10),
+      avg_opens: parseInt(row.open_count, 10),
     }));
   }
 
