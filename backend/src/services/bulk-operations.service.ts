@@ -4,31 +4,34 @@ import { securityAudit } from './security-audit.service.js';
 import { addGroupMember, removeGroupMember } from '../lib/group-members.js';
 import { logger } from '../utils/logger.js';
 import { queueService, BulkOperationJobData } from './queue.service.js';
-import { bulkOperationEvents } from '../websocket/bulk-operations.gateway.js';
+import { bulkOperationEvents, type BulkOperationProgressEvent } from '../websocket/bulk-operations.gateway.js';
 import { googleWorkspaceBatchService, BulkUserUpdate } from './google-workspace-batch.service.js';
 import { googleWorkspaceService } from './google-workspace.service.js';
 import { endSessions } from '../lib/session-gate.js';
 import { createPerson, updatePerson, setPlatformState, type PersonFields } from '../lib/person-store.js';
 import { suspendAccount } from '../lib/accounts.js';
 import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
+import { RETIRED_ITEM_FIELDS } from '../lib/bulk-fields.js';
+import { retiredName, retiredNameMessage } from '../lib/retired-names.js';
 
+/** One operation, as stored and as the routes answer it. */
 export interface BulkOperation {
   id: string;
-  organizationId: string;
-  operationType: string;
-  operationName?: string;
+  organization_id: string;
+  operation_type: string;
+  operation_name?: string;
   status: string;
-  totalItems: number;
-  processedItems: number;
-  successCount: number;
-  failureCount: number;
-  inputData?: any;
+  total_items: number;
+  processed_items: number;
+  success_count: number;
+  failure_count: number;
+  input_data?: any;
   results?: any;
-  errorMessage?: string;
-  createdBy?: string;
-  createdAt: Date;
-  startedAt?: Date;
-  completedAt?: Date;
+  error_message?: string;
+  created_by?: string;
+  created_at: Date;
+  started_at?: Date;
+  completed_at?: Date;
 }
 
 export interface CreateBulkOperationParams {
@@ -117,10 +120,10 @@ export class BulkOperationsService {
 
       // Add to queue
       const jobData: BulkOperationJobData = {
-        bulkOperationId: operation.id,
-        organizationId: operation.organizationId,
-        operationType: operation.operationType,
-        items: operation.inputData?.items || [],
+        bulk_operation_id: operation.id,
+        organization_id: operation.organization_id,
+        operation_type: operation.operation_type,
+        items: operation.input_data?.items || [],
         options: {},
       };
 
@@ -159,9 +162,9 @@ export class BulkOperationsService {
         startedAt: new Date(),
       });
 
-      await this.addAuditLog(operation.organizationId, bulkOperationId, 'start', { operation_type: operation.operationType }, operation.createdBy || null);
+      await this.addAuditLog(operation.organization_id, bulkOperationId, 'start', { operation_type: operation.operation_type }, operation.created_by || null);
 
-      const items = operation.inputData?.items || [];
+      const items = operation.input_data?.items || [];
       const results: any[] = [];
       let successCount = 0;
       let failureCount = 0;
@@ -174,10 +177,10 @@ export class BulkOperationsService {
         for (const item of batch) {
           try {
             const result = await this.processItem(
-              operation.operationType,
+              operation.operation_type,
               item,
-              operation.organizationId,
-              operation.createdBy || null
+              operation.organization_id,
+              operation.created_by || null
             );
 
             results.push({
@@ -210,13 +213,13 @@ export class BulkOperationsService {
 
           // Emit WebSocket progress event
           this.emitProgressEvent({
-            bulkOperationId,
-            organizationId: operation.organizationId,
+            bulk_operation_id: bulkOperationId,
+            organization_id: operation.organization_id,
             status: 'processing',
-            totalItems: items.length,
-            processedItems: processed,
-            successCount,
-            failureCount,
+            total_items: items.length,
+            processed_items: processed,
+            success_count: successCount,
+            failure_count: failureCount,
             progress,
           });
 
@@ -234,23 +237,23 @@ export class BulkOperationsService {
 
       // The closing row says how it went: every item, some, or none.
       await this.addAuditLog(
-        operation.organizationId,
+        operation.organization_id,
         bulkOperationId,
         'complete',
-        { operation_type: operation.operationType, item_count: items.length, success_count: successCount, failure_count: failureCount },
-        operation.createdBy || null,
+        { operation_type: operation.operation_type, item_count: items.length, success_count: successCount, failure_count: failureCount },
+        operation.created_by || null,
         failureCount === 0 ? 'success' : successCount === 0 ? 'failure' : 'partial'
       );
 
       // Emit WebSocket completion event
       this.emitCompletionEvent({
-        bulkOperationId,
-        organizationId: operation.organizationId,
+        bulk_operation_id: bulkOperationId,
+        organization_id: operation.organization_id,
         status: 'completed',
-        totalItems: items.length,
-        processedItems: items.length,
-        successCount,
-        failureCount,
+        total_items: items.length,
+        processed_items: items.length,
+        success_count: successCount,
+        failure_count: failureCount,
         progress: 100,
       });
 
@@ -260,7 +263,7 @@ export class BulkOperationsService {
         failureCount,
       });
 
-      return { successCount, failureCount, results };
+      return { success_count: successCount, failure_count: failureCount, results };
     } catch (error: any) {
       logger.error('Bulk operation failed', {
         bulkOperationId,
@@ -277,28 +280,28 @@ export class BulkOperationsService {
       if (operation) {
         // A bulk operation that stopped still gets its closing row.
         await this.addAuditLog(
-          operation.organizationId,
+          operation.organization_id,
           bulkOperationId,
           'fail',
           {
-            operation_type: operation.operationType,
-            processed_count: operation.processedItems,
-            success_count: operation.successCount,
-            failure_count: operation.failureCount,
+            operation_type: operation.operation_type,
+            processed_count: operation.processed_items,
+            success_count: operation.success_count,
+            failure_count: operation.failure_count,
           },
-          operation.createdBy || null,
+          operation.created_by || null,
           'failure',
           error.message
         );
         this.emitFailureEvent({
-          bulkOperationId,
-          organizationId: operation.organizationId,
+          bulk_operation_id: bulkOperationId,
+          organization_id: operation.organization_id,
           status: 'failed',
-          totalItems: operation.totalItems,
-          processedItems: operation.processedItems,
-          successCount: operation.successCount,
-          failureCount: operation.failureCount,
-          progress: Math.floor((operation.processedItems / operation.totalItems) * 100) || 0,
+          total_items: operation.total_items,
+          processed_items: operation.processed_items,
+          success_count: operation.success_count,
+          failure_count: operation.failure_count,
+          progress: Math.floor((operation.processed_items / operation.total_items) * 100) || 0,
           error: error.message,
         });
       }
@@ -310,16 +313,7 @@ export class BulkOperationsService {
   /**
    * Emit WebSocket progress event
    */
-  private emitProgressEvent(data: {
-    bulkOperationId: string;
-    organizationId: string;
-    status: string;
-    totalItems: number;
-    processedItems: number;
-    successCount: number;
-    failureCount: number;
-    progress: number;
-  }): void {
+  private emitProgressEvent(data: BulkOperationProgressEvent): void {
     try {
       bulkOperationEvents.emit('progress', data);
     } catch (error) {
@@ -331,16 +325,7 @@ export class BulkOperationsService {
   /**
    * Emit WebSocket completion event
    */
-  private emitCompletionEvent(data: {
-    bulkOperationId: string;
-    organizationId: string;
-    status: string;
-    totalItems: number;
-    processedItems: number;
-    successCount: number;
-    failureCount: number;
-    progress: number;
-  }): void {
+  private emitCompletionEvent(data: BulkOperationProgressEvent): void {
     try {
       bulkOperationEvents.emit('completed', data);
     } catch (error) {
@@ -351,17 +336,7 @@ export class BulkOperationsService {
   /**
    * Emit WebSocket failure event
    */
-  private emitFailureEvent(data: {
-    bulkOperationId: string;
-    organizationId: string;
-    status: string;
-    totalItems: number;
-    processedItems: number;
-    successCount: number;
-    failureCount: number;
-    progress: number;
-    error: string;
-  }): void {
+  private emitFailureEvent(data: BulkOperationProgressEvent & { error: string }): void {
     try {
       bulkOperationEvents.emit('failed', data);
     } catch (error) {
@@ -378,6 +353,9 @@ export class BulkOperationsService {
     organizationId: string,
     actor: string | null
   ): Promise<any> {
+    // An operation or a template saved with an old field name: the row fails, the field is not dropped.
+    const oldField = retiredName(item, RETIRED_ITEM_FIELDS);
+    if (oldField) throw new Error(retiredNameMessage(oldField, RETIRED_ITEM_FIELDS));
     switch (operationType) {
       case 'user_update':
         return await this.updateUser(item, organizationId, true, actor);
@@ -411,11 +389,11 @@ export class BulkOperationsService {
     const retiredTitle = retiredJobTitleName(item);
     if (retiredTitle) throw new Error(`'${item.email}': ${retiredJobTitleMessage(retiredTitle)}`);
     const fields: PersonFields = {};
-    if (item.firstName) fields.first_name = item.firstName;
-    if (item.lastName) fields.last_name = item.lastName;
+    if (item.first_name) fields.first_name = item.first_name;
+    if (item.last_name) fields.last_name = item.last_name;
     if (item.department) fields.department = item.department;
     if (item.job_title_name) fields.job_title_name = item.job_title_name;
-    if (item.organizationalUnit) fields.organizational_unit = item.organizationalUnit;
+    if (item.organizational_unit) fields.organizational_unit = item.organizational_unit;
 
     if (Object.keys(fields).length === 0) {
       throw new Error('No fields to update');
@@ -429,11 +407,11 @@ export class BulkOperationsService {
     const googleWorkspaceId = pushToGoogle ? person.google_workspace_id || null : null;
     if (googleWorkspaceId) {
       const pushed = await googleWorkspaceService.updateUser(organizationId, googleWorkspaceId, {
-        firstName: item.firstName || undefined,
-        lastName: item.lastName || undefined,
+        firstName: item.first_name || undefined,
+        lastName: item.last_name || undefined,
         job_title_name: item.job_title_name || undefined,
         department: item.department || undefined,
-        organizationalUnit: item.organizationalUnit || undefined,
+        organizationalUnit: item.organizational_unit || undefined,
       });
       if (!pushed.success) {
         throw new Error(
@@ -447,7 +425,7 @@ export class BulkOperationsService {
     const row = { id: person.id, email: person.email };
 
     return pushToGoogle
-      ? { ...row, googleWorkspace: googleWorkspaceId ? 'updated' : 'not linked' }
+      ? { ...row, google_workspace: googleWorkspaceId ? 'updated' : 'not linked' }
       : row;
   }
 
@@ -486,7 +464,7 @@ export class BulkOperationsService {
     if ((email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email))) {
       throw new Error(`Invalid email address: '${item.email ?? ''}'`);
     }
-    if (!String(item.firstName ?? '').trim() || !String(item.lastName ?? '').trim()) {
+    if (!String(item.first_name ?? '').trim() || !String(item.last_name ?? '').trim()) {
       throw new Error(`First name and last name are required for '${email}'`);
     }
     const requestedRole = item.role || 'user';
@@ -516,11 +494,11 @@ export class BulkOperationsService {
       organization_id: organizationId,
       person_type: personType,
       email: item.email,
-      first_name: item.firstName,
-      last_name: item.lastName,
+      first_name: item.first_name,
+      last_name: item.last_name,
       department: item.department || undefined,
       job_title_name: item.job_title_name || undefined,
-      organizational_unit: item.organizationalUnit || undefined,
+      organizational_unit: item.organizational_unit || undefined,
     });
 
     return { id, email: item.email };
@@ -555,35 +533,35 @@ export class BulkOperationsService {
 
     const row = { id: target.id, email: target.email };
     return pushToGoogle
-      ? { ...row, googleWorkspace: googleWorkspaceId ? 'suspended' : 'not linked' }
+      ? { ...row, google_workspace: googleWorkspaceId ? 'suspended' : 'not linked' }
       : row;
   }
 
   /**
    * Resolve the person and the group for a membership row. Groups are the
    * groups on the Groups page (core groups); the CSV names a group by its
-   * address (groupEmail), and groupId or groupName also work.
+   * address (group_email), and group_id or group_name also work.
    */
   private async resolveMembership(item: any, organizationId: string): Promise<{
     user: { id: string; email: string };
     group: { id: string; name: string; external_id: string | null; external_source: string | null; is_system?: boolean };
   }> {
-    const { userEmail, userId, groupId, groupEmail, groupName } = item;
+    const { person_email: personEmail, person_id: personId, group_id: groupId, group_email: groupEmail, group_name: groupName } = item;
 
-    if (!userId && !userEmail) {
-      throw new Error('Either userId or userEmail is required');
+    if (!personId && !personEmail) {
+      throw new Error('Either person_id or person_email is required');
     }
-    const userResult = userId
+    const userResult = personId
       ? await db.query(
           'SELECT id, email FROM person_directory WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
-          [userId, organizationId]
+          [personId, organizationId]
         )
       : await db.query(
           'SELECT id, email FROM person_directory WHERE LOWER(email) = LOWER($1) AND organization_id = $2 AND deleted_at IS NULL',
-          [userEmail, organizationId]
+          [personEmail, organizationId]
         );
     if (userResult.rows.length === 0) {
-      throw new Error(`User not found: ${userEmail || userId}`);
+      throw new Error(`User not found: ${personEmail || personId}`);
     }
 
     let groupResult;
@@ -603,7 +581,7 @@ export class BulkOperationsService {
         [groupName, organizationId]
       );
     } else {
-      throw new Error('Either groupEmail, groupId or groupName is required');
+      throw new Error('Either group_email, group_id or group_name is required');
     }
     if (groupResult.rows.length === 0) {
       throw new Error(`Group not found: ${groupEmail || groupName || groupId}`);
@@ -625,7 +603,7 @@ export class BulkOperationsService {
     if (group.is_system) {
       throw new Error('This is a system group (mail forwarding); its members are managed by Helios. Nothing was changed.');
     }
-    const requestedRole = String(item.role || item.memberType || 'member').toLowerCase();
+    const requestedRole = String(item.role || item.member_type || 'member').toLowerCase();
     const role = (['owner', 'manager', 'member'] as const).find((r) => r === requestedRole) ?? 'member';
 
     const googleGroup = group.external_source === 'google_workspace' && !!group.external_id;
@@ -649,7 +627,7 @@ export class BulkOperationsService {
     });
 
     logger.info('Group membership added', { userId: user.id, groupId: group.id });
-    return { userId: user.id, groupId: group.id, action: 'added', googleWorkspace };
+    return { person_id: user.id, group_id: group.id, action: 'added', google_workspace: googleWorkspace };
   }
 
   /**
@@ -691,7 +669,7 @@ export class BulkOperationsService {
     });
 
     logger.info('Group membership removed', { userId: user.id, groupId: group.id });
-    return { userId: user.id, groupId: group.id, action: 'removed', googleWorkspace };
+    return { person_id: user.id, group_id: group.id, action: 'removed', google_workspace: googleWorkspace };
   }
 
   /**
@@ -814,15 +792,15 @@ export class BulkOperationsService {
     errorMessage?: string
   ): Promise<void> {
     const subject = typeof item?.email === 'string' ? item.email
-      : typeof item?.groupEmail === 'string' ? item.groupEmail : undefined;
+      : typeof item?.group_email === 'string' ? item.group_email : undefined;
     await securityAudit.log({
-      action: `bulk_operation.${operation.operationType}`,
+      action: `bulk_operation.${operation.operation_type}`,
       actionCategory: 'data',
-      actorType: operation.createdBy ? 'account' : 'system',
-      actorId: operation.createdBy || undefined,
-      targetType: operation.operationType.startsWith('group_') ? 'group' : 'person',
+      actorType: operation.created_by ? 'account' : 'system',
+      actorId: operation.created_by || undefined,
+      targetType: operation.operation_type.startsWith('group_') ? 'group' : 'person',
       targetIdentifier: subject,
-      organizationId: operation.organizationId,
+      organizationId: operation.organization_id,
       requestId: operation.id,
       outcome,
       ...(errorMessage ? { errorMessage } : {}),
@@ -839,21 +817,21 @@ export class BulkOperationsService {
   private mapDatabaseRow(row: any): BulkOperation {
     return {
       id: row.id,
-      organizationId: row.organization_id,
-      operationType: row.operation_type,
-      operationName: row.operation_name,
+      organization_id: row.organization_id,
+      operation_type: row.operation_type,
+      operation_name: row.operation_name,
       status: row.status,
-      totalItems: row.total_items,
-      processedItems: row.processed_items,
-      successCount: row.success_count,
-      failureCount: row.failure_count,
-      inputData: row.input_data,
+      total_items: row.total_items,
+      processed_items: row.processed_items,
+      success_count: row.success_count,
+      failure_count: row.failure_count,
+      input_data: row.input_data,
       results: row.results,
-      errorMessage: row.error_message,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      startedAt: row.started_at,
-      completedAt: row.completed_at,
+      error_message: row.error_message,
+      created_by: row.created_by,
+      created_at: row.created_at,
+      started_at: row.started_at,
+      completed_at: row.completed_at,
     };
   }
 
@@ -987,14 +965,14 @@ export class BulkOperationsService {
   private mapTemplateRow(row: any): any {
     return {
       id: row.id,
-      organizationId: row.organization_id,
+      organization_id: row.organization_id,
       name: row.name,
       description: row.description,
-      operationType: row.operation_type,
-      templateData: row.template_data,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+      operation_type: row.operation_type,
+      template_data: row.template_data,
+      created_by: row.created_by,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
     };
   }
 
@@ -1061,14 +1039,14 @@ export class BulkOperationsService {
       // Build bulk update list for Google Workspace
       const gwUpdates: BulkUserUpdate[] = items.map(item => ({
         email: item.email,
-        googleWorkspaceId: item.googleWorkspaceId,
+        googleWorkspaceId: item.google_workspace_id,
         updates: {
-          firstName: item.firstName,
-          lastName: item.lastName,
+          firstName: item.first_name,
+          lastName: item.last_name,
           job_title_name: item.job_title_name,
           department: item.department,
-          managerEmail: item.managerEmail,
-          organizationalUnit: item.organizationalUnit,
+          managerEmail: item.manager_email,
+          organizationalUnit: item.organizational_unit,
         }
       }));
 
@@ -1240,9 +1218,8 @@ export class BulkOperationsService {
   public async processBulkGroupMembershipWithSync(
     organizationId: string,
     operations: Array<{
-      userEmail: string;
-      groupId: string;
-      groupExternalId?: string;
+      person_email: string;
+      group_id: string;
       operation: 'add' | 'remove';
     }>,
     createdBy: string,
@@ -1267,11 +1244,11 @@ export class BulkOperationsService {
       const op = operations[i];
       try {
         const result = op.operation === 'add'
-          ? await this.addGroupMember({ userEmail: op.userEmail, groupId: op.groupId }, organizationId)
-          : await this.removeGroupMember({ userEmail: op.userEmail, groupId: op.groupId }, organizationId);
+          ? await this.addGroupMember({ person_email: op.person_email, group_id: op.group_id }, organizationId)
+          : await this.removeGroupMember({ person_email: op.person_email, group_id: op.group_id }, organizationId);
         localResults.push({ ...op, success: true, result });
-        if (result.googleWorkspace !== 'not linked') {
-          gwResults.push({ groupId: op.groupId, userEmail: op.userEmail, operation: op.operation, success: true });
+        if (result.google_workspace !== 'not linked') {
+          gwResults.push({ group_id: op.group_id, person_email: op.person_email, operation: op.operation, success: true });
         }
         successCount++;
       } catch (error: any) {
@@ -1296,10 +1273,10 @@ export class BulkOperationsService {
     itemCount: number,
     includeGoogleWorkspaceSync: boolean = false
   ): {
-    localEstimateSeconds: number;
-    gwEstimateSeconds: number;
-    totalEstimateSeconds: number;
-    totalEstimateMinutes: number;
+    local_estimate_seconds: number;
+    gw_estimate_seconds: number;
+    total_estimate_seconds: number;
+    total_estimate_minutes: number;
   } {
     // Local operations: ~20ms per item
     const localEstimateSeconds = Math.ceil((itemCount * 20) / 1000);
@@ -1312,10 +1289,10 @@ export class BulkOperationsService {
     const totalEstimateSeconds = localEstimateSeconds + gwEstimate.estimatedSeconds;
 
     return {
-      localEstimateSeconds,
-      gwEstimateSeconds: gwEstimate.estimatedSeconds,
-      totalEstimateSeconds,
-      totalEstimateMinutes: Math.ceil(totalEstimateSeconds / 60),
+      local_estimate_seconds: localEstimateSeconds,
+      gw_estimate_seconds: gwEstimate.estimatedSeconds,
+      total_estimate_seconds: totalEstimateSeconds,
+      total_estimate_minutes: Math.ceil(totalEstimateSeconds / 60),
     };
   }
 }

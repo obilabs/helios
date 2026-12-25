@@ -2,13 +2,14 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import { bulkOperationsService } from '../services/bulk-operations.service.js';
-import { csvParserService, ValidationRule } from '../services/csv-parser.service.js';
+import { csvParserService } from '../services/csv-parser.service.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 import { fail, isUuid, listReply, notFound, ok, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 import { invalid, orgOf } from '../lib/signature-replies.js';
-import { retiredJobTitleHeader, retiredJobTitleMessage } from '../lib/job-title.js';
+import { bulkValidationRules, retiredBulkHeaders, RETIRED_ITEM_FIELDS } from '../lib/bulk-fields.js';
+import { refuseRetiredNames, retiredNameMessage, retiredNamesCheck } from '../lib/retired-names.js';
 
 const router = Router();
 
@@ -22,6 +23,19 @@ const router = Router();
  */
 const signedOut = (res: Response) => refuseSignedOut(res, 'Authentication required');
 const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', `Invalid ${what} ID`);
+
+/** The names these routes' fields had before; a request that uses one is refused (lib/retired-names.ts). */
+const refuseOldNames = refuseRetiredNames({
+  operationType: 'operation_type',
+  operationName: 'operation_name',
+  templateData: 'template_data',
+  syncToGoogleWorkspace: 'sync_to_google_workspace',
+  userEmails: 'person_emails',
+  targetOU: 'target_organizational_unit',
+  itemCount: 'item_count',
+});
+/** The same for the rows inside a request: items, operations and a template's data. */
+const refusedOldRow = retiredNamesCheck(RETIRED_ITEM_FIELDS);
 
 /**
  * @openapi
@@ -37,20 +51,20 @@ const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', 
  *         id:
  *           type: string
  *           format: uuid
- *         operationType:
+ *         operation_type:
  *           type: string
  *         status:
  *           type: string
  *           enum: [pending, processing, completed, failed]
- *         totalItems:
+ *         total_items:
  *           type: integer
- *         processedItems:
+ *         processed_items:
  *           type: integer
- *         successCount:
+ *         success_count:
  *           type: integer
- *         failureCount:
+ *         failure_count:
  *           type: integer
- *         createdAt:
+ *         created_at:
  *           type: string
  *           format: date-time
  *     BulkTemplate:
@@ -63,9 +77,9 @@ const invalidId = (res: Response, what: string) => fail(res, 400, 'invalid_id', 
  *           type: string
  *         description:
  *           type: string
- *         operationType:
+ *         operation_type:
  *           type: string
- *         templateData:
+ *         template_data:
  *           type: object
  */
 
@@ -115,12 +129,12 @@ function unknownOperationType(operationType: unknown): string | null {
  *             type: object
  *             required:
  *               - file
- *               - operationType
+ *               - operation_type
  *             properties:
  *               file:
  *                 type: string
  *                 format: binary
- *               operationType:
+ *               operation_type:
  *                 type: string
  *                 enum: [user_update, user_create, group_membership_add, group_membership_remove, user_suspend, user_delete]
  *     responses:
@@ -151,19 +165,19 @@ function unknownOperationType(operationType: unknown): string | null {
  *                       items:
  *                         type: string
  *       400:
- *         description: Missing file or type, or an old job title column name (`validation_failed`), or the CSV could not be read (`csv_invalid`, `details.errors`)
+ *         description: Missing file or type, or a column under its old name (`validation_failed`), or the CSV could not be read (`csv_invalid`, `details.errors`)
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/upload', requirePermission('admin:full'), upload.single('file'), async (req: Request, res: Response) => {
+router.post('/upload', requirePermission('admin:full'), upload.single('file'), refuseOldNames, async (req: Request, res: Response) => {
   try {
     if (!req.file) {
       return invalid(res, 'file', 'No file uploaded');
     }
 
-    const { operationType } = req.body;
+    const { operation_type: operationType } = req.body;
     if (!operationType) {
-      return invalid(res, 'operationType', 'Operation type is required');
+      return invalid(res, 'operation_type', 'Operation type is required');
     }
 
     // Parse CSV
@@ -173,13 +187,15 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), a
     if (!parseResult.success) {
       return fail(res, 400, 'csv_invalid', 'Failed to parse CSV', { errors: parseResult.errors });
     }
-    // Person rows name the job title job_title_name; an old column would be dropped.
-    const personRows = operationType === 'user_update' || operationType === 'user_create';
-    const retiredTitle = personRows ? retiredJobTitleHeader(parseResult.headers) : null;
-    if (retiredTitle) return invalid(res, retiredTitle, retiredJobTitleMessage(retiredTitle));
+    // An old column would be dropped and its values lost, so the file is refused, naming each one.
+    const oldHeaders = retiredBulkHeaders(operationType, parseResult.headers).map(({ header, use }) => (
+      { field: header, message: retiredNameMessage(header, { [header]: use }) }));
+    if (oldHeaders.length > 0) {
+      return fail(res, 400, 'validation_failed', oldHeaders.map((h) => h.message).join(' '), { fields: oldHeaders });
+    }
 
     // Define validation rules based on operation type
-    const validationRules = getValidationRules(operationType);
+    const validationRules = bulkValidationRules(operationType);
 
     // Validate data
     const validationResult = csvParserService.validateData(
@@ -223,10 +239,10 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), a
  *           schema:
  *             type: object
  *             required:
- *               - operationType
+ *               - operation_type
  *               - items
  *             properties:
- *               operationType:
+ *               operation_type:
  *                 type: string
  *               items:
  *                 type: array
@@ -243,38 +259,39 @@ router.post('/upload', requirePermission('admin:full'), upload.single('file'), a
  *                 data:
  *                   type: object
  *                   properties:
- *                     operationType:
+ *                     operation_type:
  *                       type: string
- *                     totalItems:
+ *                     total_items:
  *                       type: integer
- *                     sampleItems:
+ *                     sample_items:
  *                       type: array
- *                     estimatedTime:
+ *                     estimated_time:
  *                       type: integer
  *       400:
  *         description: Invalid request body
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/preview', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/preview', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const { operationType, items } = req.body;
+    if (refusedOldRow(res, req.body?.items)) return;
+    const { operation_type: operationType, items } = req.body;
 
     if (!operationType || !items || !Array.isArray(items)) {
-      return invalid(res, operationType ? 'items' : 'operationType', 'Invalid request body');
+      return invalid(res, operationType ? 'items' : 'operation_type', 'Invalid request body');
     }
 
     const previewTypeError = unknownOperationType(operationType);
     if (previewTypeError) {
-      return invalid(res, 'operationType', previewTypeError);
+      return invalid(res, 'operation_type', previewTypeError);
     }
 
     // Generate preview summary
     const preview = {
-      operationType,
-      totalItems: items.length,
-      sampleItems: items.slice(0, 5), // Show first 5 items
-      estimatedTime: Math.ceil(items.length / 10) * 2, // Rough estimate: 10 items per 2 seconds
+      operation_type: operationType,
+      total_items: items.length,
+      sample_items: items.slice(0, 5), // Show first 5 items
+      estimated_time: Math.ceil(items.length / 10) * 2, // Rough estimate: 10 items per 2 seconds
     };
 
     return ok(res, preview);
@@ -300,12 +317,12 @@ router.post('/preview', requirePermission('admin:full'), async (req: Request, re
  *           schema:
  *             type: object
  *             required:
- *               - operationType
+ *               - operation_type
  *               - items
  *             properties:
- *               operationType:
+ *               operation_type:
  *                 type: string
- *               operationName:
+ *               operation_name:
  *                 type: string
  *               items:
  *                 type: array
@@ -322,21 +339,22 @@ router.post('/preview', requirePermission('admin:full'), async (req: Request, re
  *                 data:
  *                   type: object
  *                   properties:
- *                     bulkOperationId:
+ *                     bulk_operation_id:
  *                       type: string
  *                       format: uuid
  *                     status:
  *                       type: string
- *                     totalItems:
+ *                     total_items:
  *                       type: integer
  *       400:
  *         description: Invalid request body
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/execute', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/execute', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const { operationType, operationName, items } = req.body;
+    if (refusedOldRow(res, req.body?.items)) return;
+    const { operation_type: operationType, operation_name: operationName, items } = req.body;
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
@@ -345,12 +363,12 @@ router.post('/execute', requirePermission('admin:full'), async (req: Request, re
     }
 
     if (!operationType || !items || !Array.isArray(items) || items.length === 0) {
-      return invalid(res, operationType ? 'items' : 'operationType', 'Invalid request body');
+      return invalid(res, operationType ? 'items' : 'operation_type', 'Invalid request body');
     }
 
     const typeError = unknownOperationType(operationType);
     if (typeError) {
-      return invalid(res, 'operationType', typeError);
+      return invalid(res, 'operation_type', typeError);
     }
 
     // Create bulk operation
@@ -366,9 +384,9 @@ router.post('/execute', requirePermission('admin:full'), async (req: Request, re
     await bulkOperationsService.queueBulkOperation(operation.id);
 
     return ok(res, {
-      bulkOperationId: operation.id,
+      bulk_operation_id: operation.id,
       status: operation.status,
-      totalItems: operation.totalItems,
+      total_items: operation.total_items,
     });
   } catch {
     logger.error('Execute error', orgOf(req));
@@ -425,8 +443,8 @@ router.get('/status/:id', requirePermission('admin:full'), async (req: Request, 
     }
 
     // Calculate progress percentage
-    const progress = operation.totalItems > 0
-      ? Math.floor((operation.processedItems / operation.totalItems) * 100)
+    const progress = operation.total_items > 0
+      ? Math.floor((operation.processed_items / operation.total_items) * 100)
       : 0;
 
     return ok(res, { ...operation, progress });
@@ -498,7 +516,7 @@ router.get('/history', requirePermission('admin:full'), async (req: Request, res
 
 /**
  * @openapi
- * /api/v1/bulk/template/{operationType}:
+ * /api/v1/bulk/template/{operation_type}:
  *   get:
  *     summary: Download CSV template
  *     description: Download a CSV template for a specific operation type.
@@ -507,7 +525,7 @@ router.get('/history', requirePermission('admin:full'), async (req: Request, res
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: operationType
+ *         name: operation_type
  *         required: true
  *         schema:
  *           type: string
@@ -525,9 +543,9 @@ router.get('/history', requirePermission('admin:full'), async (req: Request, res
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/template/:operationType', requirePermission('admin:full'), (req: Request, res: Response) => {
+router.get('/template/:operation_type', requirePermission('admin:full'), (req: Request, res: Response) => {
   try {
-    const { operationType } = req.params;
+    const { operation_type: operationType } = req.params;
     const template = csvParserService.generateTemplate(operationType);
 
     if (!template) {
@@ -622,16 +640,16 @@ router.post('/export', requirePermission('admin:full'), async (req: Request, res
  *             type: object
  *             required:
  *               - name
- *               - operationType
- *               - templateData
+ *               - operation_type
+ *               - template_data
  *             properties:
  *               name:
  *                 type: string
  *               description:
  *                 type: string
- *               operationType:
+ *               operation_type:
  *                 type: string
- *               templateData:
+ *               template_data:
  *                 type: object
  *     responses:
  *       200:
@@ -648,9 +666,10 @@ router.post('/export', requirePermission('admin:full'), async (req: Request, res
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/templates', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/templates', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const { name, description, operationType, templateData } = req.body;
+    if (refusedOldRow(res, req.body?.template_data)) return;
+    const { name, description, operation_type: operationType, template_data: templateData } = req.body;
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
@@ -659,8 +678,8 @@ router.post('/templates', requirePermission('admin:full'), async (req: Request, 
     }
 
     if (!name || !operationType || !templateData) {
-      const missing = (['name', 'operationType', 'templateData'] as const).find((f) => !req.body?.[f]) ?? 'name';
-      return invalid(res, missing, 'Name, operationType, and templateData are required');
+      const missing = (['name', 'operation_type', 'template_data'] as const).find((f) => !req.body?.[f]) ?? 'name';
+      return invalid(res, missing, 'name, operation_type and template_data are required');
     }
 
     const template = await bulkOperationsService.createTemplate({
@@ -799,7 +818,7 @@ router.get('/templates/:id', requirePermission('admin:full'), async (req: Reques
  *                 type: string
  *               description:
  *                 type: string
- *               templateData:
+ *               template_data:
  *                 type: object
  *     responses:
  *       200:
@@ -814,11 +833,12 @@ router.get('/templates/:id', requirePermission('admin:full'), async (req: Reques
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.put('/templates/:id', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.put('/templates/:id', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     if (!isUuid(id)) return invalidId(res, 'template');
-    const { name, description, templateData } = req.body;
+    if (refusedOldRow(res, req.body?.template_data)) return;
+    const { name, description, template_data: templateData } = req.body;
 
     const template = await bulkOperationsService.updateTemplate(id, {
       name,
@@ -900,7 +920,7 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *                 type: array
  *                 items:
  *                   type: object
- *               syncToGoogleWorkspace:
+ *               sync_to_google_workspace:
  *                 type: boolean
  *                 default: true
  *     responses:
@@ -914,20 +934,21 @@ router.delete('/templates/:id', requirePermission('admin:full'), async (req: Req
  *                 data:
  *                   type: object
  *                   properties:
- *                     totalItems:
+ *                     total_items:
  *                       type: integer
- *                     localResults:
+ *                     local_results:
  *                       type: object
- *                     googleWorkspaceResults:
+ *                     google_workspace_results:
  *                       type: object
  *       400:
  *         description: Invalid items
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/sync/users', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/sync/users', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const { items, syncToGoogleWorkspace = true } = req.body;
+    if (refusedOldRow(res, req.body?.items)) return;
+    const { items, sync_to_google_workspace: syncToGoogleWorkspace = true } = req.body;
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
@@ -952,20 +973,20 @@ router.post('/sync/users', requirePermission('admin:full'), async (req: Request,
       userId
     );
 
-    // 200 either way: `failureCount` above zero means some items did not go through.
+    // 200 either way: `failure_count` above zero means some items did not go through.
     return ok(res, {
       totalItems: items.length,
-      failureCount: result.failureCount,
-      localResults: {
-        successCount: result.localResults.filter(r => r.success).length,
-        failureCount: result.localResults.filter(r => !r.success).length,
+      failure_count: result.failureCount,
+      local_results: {
+        success_count: result.localResults.filter(r => r.success).length,
+        failure_count: result.localResults.filter(r => !r.success).length,
       },
-      googleWorkspaceResults: {
-        successCount: result.gwResults.filter(r => r.success).length,
-        failureCount: result.gwResults.filter(r => !r.success).length,
+      google_workspace_results: {
+        success_count: result.gwResults.filter(r => r.success).length,
+        failure_count: result.gwResults.filter(r => !r.success).length,
         synced: result.gwResults.length > 0,
       },
-      estimatedTime: estimate,
+      estimated_time: estimate,
     });
   } catch {
     logger.error('Bulk sync users error', orgOf(req));
@@ -989,9 +1010,9 @@ router.post('/sync/users', requirePermission('admin:full'), async (req: Request,
  *           schema:
  *             type: object
  *             required:
- *               - userEmails
+ *               - person_emails
  *             properties:
- *               userEmails:
+ *               person_emails:
  *                 type: array
  *                 items:
  *                   type: string
@@ -1004,9 +1025,9 @@ router.post('/sync/users', requirePermission('admin:full'), async (req: Request,
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/sync/suspend', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/sync/suspend', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const { userEmails } = req.body;
+    const { person_emails: personEmails } = req.body;
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
@@ -1014,27 +1035,27 @@ router.post('/sync/suspend', requirePermission('admin:full'), async (req: Reques
       return signedOut(res);
     }
 
-    if (!userEmails || !Array.isArray(userEmails) || userEmails.length === 0) {
-      return invalid(res, 'userEmails', 'userEmails array is required and must not be empty');
+    if (!personEmails || !Array.isArray(personEmails) || personEmails.length === 0) {
+      return invalid(res, 'person_emails', 'person_emails array is required and must not be empty');
     }
 
     const result = await bulkOperationsService.processBulkSuspendWithSync(
       organizationId,
-      userEmails,
+      personEmails,
       userId
     );
 
-    // 200 either way: `failureCount` above zero means some items did not go through.
+    // 200 either way: `failure_count` above zero means some items did not go through.
     return ok(res, {
-      totalItems: userEmails.length,
-      failureCount: result.failureCount,
-      localResults: {
-        successCount: result.localResults.filter(r => r.success).length,
-        failureCount: result.localResults.filter(r => !r.success).length,
+      total_items: personEmails.length,
+      failure_count: result.failureCount,
+      local_results: {
+        success_count: result.localResults.filter(r => r.success).length,
+        failure_count: result.localResults.filter(r => !r.success).length,
       },
-      googleWorkspaceResults: {
-        successCount: result.gwResults.filter(r => r.success).length,
-        failureCount: result.gwResults.filter(r => !r.success).length,
+      google_workspace_results: {
+        success_count: result.gwResults.filter(r => r.success).length,
+        failure_count: result.gwResults.filter(r => !r.success).length,
         synced: result.gwResults.length > 0,
       },
     });
@@ -1060,15 +1081,15 @@ router.post('/sync/suspend', requirePermission('admin:full'), async (req: Reques
  *           schema:
  *             type: object
  *             required:
- *               - userEmails
- *               - targetOU
+ *               - person_emails
+ *               - target_organizational_unit
  *             properties:
- *               userEmails:
+ *               person_emails:
  *                 type: array
  *                 items:
  *                   type: string
  *                   format: email
- *               targetOU:
+ *               target_organizational_unit:
  *                 type: string
  *                 description: Target organizational unit path
  *     responses:
@@ -1079,9 +1100,9 @@ router.post('/sync/suspend', requirePermission('admin:full'), async (req: Reques
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/sync/move-ou', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/sync/move-ou', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const { userEmails, targetOU } = req.body;
+    const { person_emails: personEmails, target_organizational_unit: targetOrganizationalUnit } = req.body;
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
 
@@ -1089,33 +1110,33 @@ router.post('/sync/move-ou', requirePermission('admin:full'), async (req: Reques
       return signedOut(res);
     }
 
-    if (!userEmails || !Array.isArray(userEmails) || userEmails.length === 0) {
-      return invalid(res, 'userEmails', 'userEmails array is required and must not be empty');
+    if (!personEmails || !Array.isArray(personEmails) || personEmails.length === 0) {
+      return invalid(res, 'person_emails', 'person_emails array is required and must not be empty');
     }
 
-    if (!targetOU) {
-      return invalid(res, 'targetOU', 'targetOU is required');
+    if (!targetOrganizationalUnit) {
+      return invalid(res, 'target_organizational_unit', 'target_organizational_unit is required');
     }
 
     const result = await bulkOperationsService.processBulkMoveOUWithSync(
       organizationId,
-      userEmails,
-      targetOU,
+      personEmails,
+      targetOrganizationalUnit,
       userId
     );
 
-    // 200 either way: `failureCount` above zero means some items did not go through.
+    // 200 either way: `failure_count` above zero means some items did not go through.
     return ok(res, {
-      totalItems: userEmails.length,
-      targetOU,
-      failureCount: result.failureCount,
-      localResults: {
-        successCount: result.localResults.filter(r => r.success).length,
-        failureCount: result.localResults.filter(r => !r.success).length,
+      total_items: personEmails.length,
+      target_organizational_unit: targetOrganizationalUnit,
+      failure_count: result.failureCount,
+      local_results: {
+        success_count: result.localResults.filter(r => r.success).length,
+        failure_count: result.localResults.filter(r => !r.success).length,
       },
-      googleWorkspaceResults: {
-        successCount: result.gwResults.filter(r => r.success).length,
-        failureCount: result.gwResults.filter(r => !r.success).length,
+      google_workspace_results: {
+        success_count: result.gwResults.filter(r => r.success).length,
+        failure_count: result.gwResults.filter(r => !r.success).length,
         synced: result.gwResults.length > 0,
       },
     });
@@ -1148,14 +1169,14 @@ router.post('/sync/move-ou', requirePermission('admin:full'), async (req: Reques
  *                 items:
  *                   type: object
  *                   required:
- *                     - userEmail
- *                     - groupId
+ *                     - person_email
+ *                     - group_id
  *                     - operation
  *                   properties:
- *                     userEmail:
+ *                     person_email:
  *                       type: string
  *                       format: email
- *                     groupId:
+ *                     group_id:
  *                       type: string
  *                       format: uuid
  *                     operation:
@@ -1169,8 +1190,9 @@ router.post('/sync/move-ou', requirePermission('admin:full'), async (req: Reques
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/sync/group-members', requirePermission('admin:full'), async (req: Request, res: Response) => {
+router.post('/sync/group-members', requirePermission('admin:full'), refuseOldNames, async (req: Request, res: Response) => {
   try {
+    if (refusedOldRow(res, req.body?.operations)) return;
     const { operations } = req.body;
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -1185,8 +1207,8 @@ router.post('/sync/group-members', requirePermission('admin:full'), async (req: 
 
     // Validate each operation
     for (const op of operations) {
-      if (!op.userEmail || !op.groupId || !['add', 'remove'].includes(op.operation)) {
-        return invalid(res, 'operations', 'Each operation must have userEmail, groupId, and operation (add/remove)');
+      if (!op.person_email || !op.group_id || !['add', 'remove'].includes(op.operation)) {
+        return invalid(res, 'operations', 'Each operation must have person_email, group_id, and operation (add/remove)');
       }
     }
 
@@ -1196,17 +1218,17 @@ router.post('/sync/group-members', requirePermission('admin:full'), async (req: 
       userId
     );
 
-    // 200 either way: `failureCount` above zero means some items did not go through.
+    // 200 either way: `failure_count` above zero means some items did not go through.
     return ok(res, {
-      totalOperations: operations.length,
-      failureCount: result.failureCount,
-      localResults: {
-        successCount: result.localResults.filter(r => r.success).length,
-        failureCount: result.localResults.filter(r => !r.success).length,
+      total_operations: operations.length,
+      failure_count: result.failureCount,
+      local_results: {
+        success_count: result.localResults.filter(r => r.success).length,
+        failure_count: result.localResults.filter(r => !r.success).length,
       },
-      googleWorkspaceResults: {
-        successCount: result.gwResults.filter(r => r.success).length,
-        failureCount: result.gwResults.filter(r => !r.success).length,
+      google_workspace_results: {
+        success_count: result.gwResults.filter(r => r.success).length,
+        failure_count: result.gwResults.filter(r => !r.success).length,
         synced: result.gwResults.length > 0,
       },
     });
@@ -1227,13 +1249,13 @@ router.post('/sync/group-members', requirePermission('admin:full'), async (req: 
  *       - SessionCookie: []
  *     parameters:
  *       - in: query
- *         name: itemCount
+ *         name: item_count
  *         required: true
  *         schema:
  *           type: integer
  *         description: Number of items to process
  *       - in: query
- *         name: syncToGoogleWorkspace
+ *         name: sync_to_google_workspace
  *         schema:
  *           type: boolean
  *           default: false
@@ -1249,22 +1271,26 @@ router.post('/sync/group-members', requirePermission('admin:full'), async (req: 
  *                 data:
  *                   type: object
  *                   properties:
- *                     estimatedSeconds:
+ *                     local_estimate_seconds:
  *                       type: number
- *                     estimatedMinutes:
+ *                     gw_estimate_seconds:
+ *                       type: number
+ *                     total_estimate_seconds:
+ *                       type: number
+ *                     total_estimate_minutes:
  *                       type: number
  *       400:
  *         description: Invalid item count
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.get('/sync/estimate', requirePermission('admin:full'), (req: Request, res: Response) => {
+router.get('/sync/estimate', requirePermission('admin:full'), refuseOldNames, (req: Request, res: Response) => {
   try {
-    const itemCount = parseInt(req.query.itemCount as string) || 0;
-    const includeGoogleWorkspace = req.query.syncToGoogleWorkspace === 'true';
+    const itemCount = parseInt(req.query.item_count as string) || 0;
+    const includeGoogleWorkspace = req.query.sync_to_google_workspace === 'true';
 
     if (itemCount <= 0) {
-      return invalid(res, 'itemCount', 'itemCount must be a positive number');
+      return invalid(res, 'item_count', 'item_count must be a positive number');
     }
 
     const estimate = bulkOperationsService.estimateBulkOperationTime(
@@ -1278,39 +1304,5 @@ router.get('/sync/estimate', requirePermission('admin:full'), (req: Request, res
     return serverError(res, 'Failed to calculate estimate');
   }
 });
-
-/**
- * Helper function to get validation rules based on operation type
- */
-function getValidationRules(operationType: string): ValidationRule[] {
-  switch (operationType) {
-    case 'user_update':
-    case 'user_create':
-      return [
-        { field: 'email', required: true, type: 'email' },
-        { field: 'firstName', required: operationType === 'user_create' },
-        { field: 'lastName', required: operationType === 'user_create' },
-        { field: 'department', required: false },
-        { field: 'job_title_name', required: false },
-        { field: 'organizationalUnit', required: false },
-      ];
-
-    case 'group_membership_add':
-    case 'group_membership_remove':
-      return [
-        { field: 'groupEmail', required: true, type: 'email' },
-        { field: 'userEmail', required: true, type: 'email' },
-      ];
-
-    case 'user_suspend':
-    case 'user_delete':
-      return [
-        { field: 'email', required: true, type: 'email' },
-      ];
-
-    default:
-      return [];
-  }
-}
 
 export default router;

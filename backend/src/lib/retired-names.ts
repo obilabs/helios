@@ -20,7 +20,8 @@ export function retiredName(source: unknown, retired: Readonly<Record<string, st
   return Object.keys(retired).find((name) => obj[name] !== undefined) ?? null;
 }
 
-const message = (name: string, retired: Readonly<Record<string, string>>) => `${name} is no longer accepted; use ${retired[name]}.`;
+/** What a refusal of an old name says. */
+export const retiredNameMessage = (name: string, retired: Readonly<Record<string, string>>) => `${name} is no longer accepted; use ${retired[name]}.`;
 
 /** Middleware: 400 when the body or the query uses an old name (old name -> new name). */
 export function refuseRetiredNames(retired: Readonly<Record<string, string>>) {
@@ -30,7 +31,7 @@ export function refuseRetiredNames(retired: Readonly<Record<string, string>>) {
       next();
       return;
     }
-    badRequest(res, message(name, retired));
+    badRequest(res, retiredNameMessage(name, retired));
   };
 }
 
@@ -46,7 +47,7 @@ export function retiredNamesCheck(retired: Readonly<Record<string, string>>) {
     for (const item of Array.isArray(source) ? source : [source]) {
       const name = retiredName(item, retired);
       if (name !== null) {
-        badRequest(res, message(name, retired));
+        badRequest(res, retiredNameMessage(name, retired));
         return true;
       }
     }

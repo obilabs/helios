@@ -331,7 +331,7 @@ describe('creation: bulk import (BulkOperationsService.createUser)', () => {
     primeDb({});
     const service = new BulkOperationsService() as any;
     await expect(
-      service.createUser({ email: 'evil@corp.test', firstName: 'E', lastName: 'V', role: 'admin' }, ORG_ID)
+      service.createUser({ email: 'evil@corp.test', first_name: 'E', last_name: 'V', role: 'admin' }, ORG_ID)
     ).rejects.toThrow(/privileged role/i);
     expect(queriesMatching('INSERT INTO people')).toHaveLength(0);
   });
@@ -340,7 +340,7 @@ describe('creation: bulk import (BulkOperationsService.createUser)', () => {
     primeDb({});
     const service = new BulkOperationsService() as any;
     const row = await service.createUser(
-      { email: 'ok@corp.test', firstName: 'O', lastName: 'K', role: 'user' },
+      { email: 'ok@corp.test', first_name: 'O', last_name: 'K', role: 'user' },
       ORG_ID
     );
     expect(row).toBeTruthy();

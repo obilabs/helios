@@ -41,7 +41,7 @@ Content-Type: multipart/form-data
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | file | File | Yes | CSV file to upload |
-| operationType | string | Yes | Type of operation |
+| operation_type | string | Yes | Type of operation |
 
 **Operation Types:**
 - `user_update` - Update existing users
@@ -58,14 +58,14 @@ Content-Type: multipart/form-data
   "data": [
     {
       "email": "user@company.com",
-      "firstName": "John",
-      "lastName": "Doe"
+      "first_name": "John",
+      "last_name": "Doe"
     }
   ],
   "meta": {
-    "totalRows": 100,
-    "validRows": 98,
-    "invalidRows": 2
+    "total_rows": 100,
+    "valid_rows": 98,
+    "error_rows": 2
   },
   "errors": [
     {
@@ -102,8 +102,8 @@ Content-Type: application/json
 
 ```json
 {
-  "operationType": "user_update",
-  "data": [
+  "operation_type": "user_update",
+  "items": [
     {
       "email": "user@company.com",
       "department": "Engineering"
@@ -117,12 +117,12 @@ Content-Type: application/json
 ```json
 {
   "success": true,
-  "totalItems": 100,
-  "sampleItems": [
+  "total_items": 100,
+  "sample_items": [
     {
       "email": "user@company.com",
-      "currentDepartment": "Sales",
-      "newDepartment": "Engineering",
+      "current_department": "Sales",
+      "new_department": "Engineering",
       "changes": ["department"]
     }
   ],
@@ -150,9 +150,9 @@ Content-Type: application/json
 
 ```json
 {
-  "operationType": "user_update",
-  "operationName": "Q4 Department Updates",
-  "data": [
+  "operation_type": "user_update",
+  "operation_name": "Q4 Department Updates",
+  "items": [
     {
       "email": "user@company.com",
       "department": "Engineering"
@@ -166,9 +166,9 @@ Content-Type: application/json
 ```json
 {
   "success": true,
-  "bulkOperationId": "123e4567-e89b-12d3-a456-426614174000",
+  "bulk_operation_id": "123e4567-e89b-12d3-a456-426614174000",
   "status": "pending",
-  "totalItems": 100,
+  "total_items": 100,
   "message": "Operation queued for processing"
 }
 ```
@@ -180,7 +180,7 @@ Content-Type: application/json
 Check the status of a running or completed operation.
 
 ```http
-GET /api/v1/bulk/status/:operationId
+GET /api/v1/bulk/status/{id}
 ```
 
 **Response (200 OK):**
@@ -188,17 +188,17 @@ GET /api/v1/bulk/status/:operationId
 ```json
 {
   "id": "123e4567-e89b-12d3-a456-426614174000",
-  "organizationId": "org-123",
-  "operationType": "user_update",
-  "operationName": "Q4 Department Updates",
+  "organization_id": "org-123",
+  "operation_type": "user_update",
+  "operation_name": "Q4 Department Updates",
   "status": "processing",
-  "totalItems": 100,
-  "processedItems": 45,
-  "successCount": 44,
-  "failureCount": 1,
+  "total_items": 100,
+  "processed_items": 45,
+  "success_count": 44,
+  "failure_count": 1,
   "progress": 45,
-  "createdAt": "2025-12-08T10:30:00Z",
-  "updatedAt": "2025-12-08T10:31:00Z",
+  "created_at": "2025-12-08T10:30:00Z",
+  "updated_at": "2025-12-08T10:31:00Z",
   "results": null
 }
 ```
@@ -233,14 +233,14 @@ GET /api/v1/bulk/history?limit=10
   "operations": [
     {
       "id": "123e4567-e89b-12d3-a456-426614174000",
-      "operationType": "user_update",
-      "operationName": "Q4 Department Updates",
+      "operation_type": "user_update",
+      "operation_name": "Q4 Department Updates",
       "status": "completed",
-      "totalItems": 100,
-      "successCount": 98,
-      "failureCount": 2,
-      "createdAt": "2025-12-08T10:30:00Z",
-      "completedAt": "2025-12-08T10:35:00Z"
+      "total_items": 100,
+      "success_count": 98,
+      "failure_count": 2,
+      "created_at": "2025-12-08T10:30:00Z",
+      "completed_at": "2025-12-08T10:35:00Z"
     }
   ]
 }
@@ -253,7 +253,7 @@ GET /api/v1/bulk/history?limit=10
 Download a CSV template for a specific operation type.
 
 ```http
-GET /api/v1/bulk/template/:operationType
+GET /api/v1/bulk/template/{operation_type}
 ```
 
 **Response (200 OK):**
@@ -287,9 +287,9 @@ GET /api/v1/bulk/templates
       "id": "tmpl-123",
       "name": "New Hire Onboarding",
       "description": "Standard new hire creation template",
-      "operationType": "user_create",
-      "createdAt": "2025-12-01T09:00:00Z",
-      "updatedAt": "2025-12-05T14:30:00Z"
+      "operation_type": "user_create",
+      "created_at": "2025-12-01T09:00:00Z",
+      "updated_at": "2025-12-05T14:30:00Z"
     }
   ]
 }
@@ -312,12 +312,12 @@ Content-Type: application/json
 {
   "name": "New Hire Onboarding",
   "description": "Standard new hire creation template",
-  "operationType": "user_create",
-  "templateData": [
+  "operation_type": "user_create",
+  "template_data": [
     {
       "email": "",
-      "firstName": "",
-      "lastName": "",
+      "first_name": "",
+      "last_name": "",
       "department": "Engineering",
       "password": ""
     }
@@ -334,8 +334,8 @@ Content-Type: application/json
     "id": "tmpl-123",
     "name": "New Hire Onboarding",
     "description": "Standard new hire creation template",
-    "operationType": "user_create",
-    "createdAt": "2025-12-08T10:00:00Z"
+    "operation_type": "user_create",
+    "created_at": "2025-12-08T10:00:00Z"
   }
 }
 ```
@@ -347,7 +347,7 @@ Content-Type: application/json
 Get a single template by ID.
 
 ```http
-GET /api/v1/bulk/templates/:templateId
+GET /api/v1/bulk/templates/{id}
 ```
 
 **Response (200 OK):**
@@ -359,17 +359,17 @@ GET /api/v1/bulk/templates/:templateId
     "id": "tmpl-123",
     "name": "New Hire Onboarding",
     "description": "Standard new hire creation template",
-    "operationType": "user_create",
-    "templateData": [
+    "operation_type": "user_create",
+    "template_data": [
       {
         "email": "",
-        "firstName": "",
-        "lastName": "",
+        "first_name": "",
+        "last_name": "",
         "department": "Engineering",
         "password": ""
       }
     ],
-    "createdAt": "2025-12-01T09:00:00Z"
+    "created_at": "2025-12-01T09:00:00Z"
   }
 }
 ```
@@ -381,7 +381,7 @@ GET /api/v1/bulk/templates/:templateId
 Delete a saved template.
 
 ```http
-DELETE /api/v1/bulk/templates/:templateId
+DELETE /api/v1/bulk/templates/{id}
 ```
 
 **Response (200 OK):**
@@ -462,7 +462,7 @@ Send auth token after connecting:
 ```json
 {
   "event": "subscribe",
-  "operationId": "123e4567-e89b-12d3-a456-426614174000"
+  "operation_id": "123e4567-e89b-12d3-a456-426614174000"
 }
 ```
 
@@ -474,12 +474,12 @@ The server sends progress updates:
 {
   "event": "progress",
   "data": {
-    "bulkOperationId": "123e4567-e89b-12d3-a456-426614174000",
+    "bulk_operation_id": "123e4567-e89b-12d3-a456-426614174000",
     "status": "processing",
-    "totalItems": 100,
-    "processedItems": 45,
-    "successCount": 44,
-    "failureCount": 1,
+    "total_items": 100,
+    "processed_items": 45,
+    "success_count": 44,
+    "failure_count": 1,
     "progress": 45
   }
 }
@@ -491,12 +491,12 @@ The server sends progress updates:
 {
   "event": "completed",
   "data": {
-    "bulkOperationId": "123e4567-e89b-12d3-a456-426614174000",
+    "bulk_operation_id": "123e4567-e89b-12d3-a456-426614174000",
     "status": "completed",
-    "totalItems": 100,
-    "processedItems": 100,
-    "successCount": 98,
-    "failureCount": 2,
+    "total_items": 100,
+    "processed_items": 100,
+    "success_count": 98,
+    "failure_count": 2,
     "progress": 100
   }
 }
@@ -508,13 +508,13 @@ The server sends progress updates:
 {
   "event": "failed",
   "data": {
-    "bulkOperationId": "123e4567-e89b-12d3-a456-426614174000",
+    "bulk_operation_id": "123e4567-e89b-12d3-a456-426614174000",
     "status": "failed",
     "error": "Database connection lost",
-    "totalItems": 100,
-    "processedItems": 45,
-    "successCount": 44,
-    "failureCount": 1,
+    "total_items": 100,
+    "processed_items": 45,
+    "success_count": 44,
+    "failure_count": 1,
     "progress": 45
   }
 }
@@ -534,7 +534,7 @@ All endpoints may return error responses:
   "error": "ValidationError",
   "message": "Invalid operation type",
   "details": {
-    "field": "operationType",
+    "field": "operation_type",
     "value": "invalid_type"
   }
 }

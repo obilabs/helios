@@ -42,7 +42,7 @@ Watch real-time progress updates. Download the results report when complete.
 ### User Update CSV
 
 ```csv
-email,firstName,lastName,department,title,organizationalUnit
+email,first_name,last_name,department,job_title_name,organizational_unit
 john.doe@company.com,John,Doe,Engineering,Senior Developer,/Engineering
 jane.smith@company.com,Jane,Smith,Marketing,Marketing Manager,/Marketing
 ```
@@ -51,30 +51,30 @@ jane.smith@company.com,Jane,Smith,Marketing,Marketing Manager,/Marketing
 - `email` - User's email address (must exist)
 
 **Optional Fields:**
-- `firstName` - Given name
-- `lastName` - Surname
+- `first_name` - Given name
+- `last_name` - Surname
 - `department` - Department name
-- `title` - Job title
-- `organizationalUnit` - Org unit path (e.g., /Engineering/Backend)
+- `job_title_name` - Job title
+- `organizational_unit` - Org unit path (e.g., /Engineering/Backend)
 - `manager` - Manager's email address
 
 ### User Creation CSV
 
 ```csv
-email,firstName,lastName,password,department,title,organizationalUnit
+email,first_name,last_name,password,department,job_title_name,organizational_unit
 newuser@company.com,New,User,CHANGE_ME,Engineering,Developer,/Engineering
 ```
 
 **Required Fields:**
 - `email` - User's email address (must be unique)
-- `firstName` - Given name
-- `lastName` - Surname
+- `first_name` - Given name
+- `last_name` - Surname
 - `password` - Temporary password (8+ characters)
 
 **Optional Fields:**
 - `department` - Department name
-- `title` - Job title
-- `organizationalUnit` - Org unit path
+- `job_title_name` - Job title
+- `organizational_unit` - Org unit path
 - `manager` - Manager's email address
 
 ### User Suspension CSV
@@ -91,25 +91,25 @@ terminated@company.com
 ### Group Membership Add CSV
 
 ```csv
-groupEmail,userEmail
+group_email,person_email
 engineering-team@company.com,john.doe@company.com
 marketing-team@company.com,jane.smith@company.com
 ```
 
 **Required Fields:**
-- `groupEmail` - Email of the group
-- `userEmail` - Email of user to add
+- `group_email` - Email of the group
+- `person_email` - Email of user to add
 
 ### Group Membership Remove CSV
 
 ```csv
-groupEmail,userEmail
+group_email,person_email
 old-team@company.com,transferred.user@company.com
 ```
 
 **Required Fields:**
-- `groupEmail` - Email of the group
-- `userEmail` - Email of user to remove
+- `group_email` - Email of the group
+- `person_email` - Email of user to remove
 
 ## Validation Rules
 
@@ -140,7 +140,7 @@ old-team@company.com,transferred.user@company.com
 
 **CSV Format:**
 ```csv
-email,firstName,lastName,password,department,title,organizationalUnit,manager
+email,first_name,last_name,password,department,job_title_name,organizational_unit,manager
 newhire1@company.com,Alice,Johnson,Welcome123!,Engineering,Software Engineer,/Engineering,manager@company.com
 newhire2@company.com,Bob,Williams,Welcome123!,Marketing,Marketing Coordinator,/Marketing,director@company.com
 ```
@@ -157,7 +157,7 @@ newhire2@company.com,Bob,Williams,Welcome123!,Marketing,Marketing Coordinator,/M
 
 **CSV Format:**
 ```csv
-email,department,organizationalUnit,manager
+email,department,organizational_unit,manager
 transfer1@company.com,Sales,/Sales,sales-manager@company.com
 transfer2@company.com,Support,/Support,support-lead@company.com
 ```
@@ -172,7 +172,7 @@ transfer2@company.com,Support,/Support,support-lead@company.com
 
 **CSV Format:**
 ```csv
-email,title
+email,job_title_name
 promoted1@company.com,Senior Software Engineer
 promoted2@company.com,Engineering Manager
 ```
@@ -194,7 +194,7 @@ If validation fails, you'll see a detailed error report:
 Row 5, Column: email
 Error: Email format is invalid
 
-Row 12, Column: organizationalUnit
+Row 12, Column: organizational_unit
 Error: Organizational unit '/Enginering' does not exist. Did you mean '/Engineering'?
 ```
 
@@ -289,7 +289,7 @@ Content-Type: multipart/form-data
 
 {
   file: <CSV file>,
-  operationType: "user_update" | "user_create" | "user_suspend" | "group_membership_add" | "group_membership_remove"
+  operation_type: "user_update" | "user_create" | "user_suspend" | "group_membership_add" | "group_membership_remove"
 }
 ```
 
@@ -299,15 +299,15 @@ POST /api/v1/bulk/execute
 Content-Type: application/json
 
 {
-  operationType: "user_update",
+  operation_type: "user_update",
   items: [...validated data...],
-  operationName: "Quarterly Title Updates"
+  operation_name: "Quarterly Title Updates"
 }
 ```
 
 ### Check Status
 ```
-GET /api/v1/bulk/status/:bulkOperationId
+GET /api/v1/bulk/status/{id}
 ```
 
 ### Get History
@@ -317,7 +317,7 @@ GET /api/v1/bulk/history?limit=50
 
 ### Download Template
 ```
-GET /api/v1/bulk/template/:operationType
+GET /api/v1/bulk/template/{operation_type}
 ```
 
 ## Security & Compliance

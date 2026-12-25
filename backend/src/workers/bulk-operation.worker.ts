@@ -24,15 +24,15 @@ export class BulkOperationWorker {
     queue.process(async (job: Job<BulkOperationJobData>) => {
       logger.info('Processing bulk operation job', {
         jobId: job.id,
-        bulkOperationId: job.data.bulkOperationId,
-        operationType: job.data.operationType,
+        bulkOperationId: job.data.bulk_operation_id,
+        operationType: job.data.operation_type,
         itemCount: job.data.items.length,
       });
 
       try {
         // Process the bulk operation with progress callback
         const result = await bulkOperationsService.processBulkOperation(
-          job.data.bulkOperationId,
+          job.data.bulk_operation_id,
           (progress) => {
             // Update job progress
             job.progress(progress);
@@ -41,16 +41,16 @@ export class BulkOperationWorker {
 
         logger.info('Bulk operation job completed', {
           jobId: job.id,
-          bulkOperationId: job.data.bulkOperationId,
-          successCount: result.successCount,
-          failureCount: result.failureCount,
+          bulkOperationId: job.data.bulk_operation_id,
+          successCount: result.success_count,
+          failureCount: result.failure_count,
         });
 
         return result;
       } catch (error: any) {
         logger.error('Bulk operation job failed', {
           jobId: job.id,
-          bulkOperationId: job.data.bulkOperationId,
+          bulkOperationId: job.data.bulk_operation_id,
           error: error.message,
           stack: error.stack,
         });

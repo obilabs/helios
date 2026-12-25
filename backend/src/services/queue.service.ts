@@ -4,10 +4,11 @@ import { logger } from '../utils/logger.js';
 const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379');
 
+/** A job as it is stored in Redis. */
 export interface BulkOperationJobData {
-  bulkOperationId: string;
-  organizationId: string;
-  operationType: string;
+  bulk_operation_id: string;
+  organization_id: string;
+  operation_type: string;
   items: any[];
   options?: any;
 }
@@ -41,7 +42,7 @@ export class QueueService {
     this.bulkOperationQueue.on('failed', (job, error) => {
       logger.error('Job failed', {
         jobId: job.id,
-        bulkOperationId: job.data.bulkOperationId,
+        bulkOperationId: job.data.bulk_operation_id,
         error: error.message,
       });
     });
@@ -49,7 +50,7 @@ export class QueueService {
     this.bulkOperationQueue.on('completed', (job) => {
       logger.info('Job completed', {
         jobId: job.id,
-        bulkOperationId: job.data.bulkOperationId,
+        bulkOperationId: job.data.bulk_operation_id,
       });
     });
 
@@ -74,13 +75,13 @@ export class QueueService {
   ): Promise<Job<BulkOperationJobData>> {
     const job = await this.bulkOperationQueue.add(data, {
       priority: priority || 10,
-      jobId: data.bulkOperationId, // Use bulk operation ID as job ID for idempotency
+      jobId: data.bulk_operation_id, // Use bulk operation ID as job ID for idempotency
     });
 
     logger.info('Bulk operation job added to queue', {
       jobId: job.id,
-      bulkOperationId: data.bulkOperationId,
-      operationType: data.operationType,
+      bulkOperationId: data.bulk_operation_id,
+      operationType: data.operation_type,
       itemCount: data.items.length,
     });
 

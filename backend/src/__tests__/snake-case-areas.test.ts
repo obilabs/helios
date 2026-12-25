@@ -24,6 +24,8 @@ const CONVERTED = [
   'job-titles.routes.ts',
   'labels.routes.ts',
   'locations.routes.ts',
+  // Bulk operations
+  'bulk-operations.routes.ts',
   // Settings, media, audit and training
   'api-keys.routes.ts',
   'asset-proxy.routes.ts',
@@ -51,7 +53,6 @@ const NOT_YET = [
   'access-groups.routes.ts',
   'auth.routes.ts',
   'automation.routes.ts',
-  'bulk-operations.routes.ts',
   'email-security.routes.ts',
   'external-sharing.routes.ts',
   'feature-flags.routes.ts',

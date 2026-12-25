@@ -161,7 +161,7 @@ beforeEach(() => {
     bulk[m].mockResolvedValue(SYNC);
   }
   csv.parseCSV.mockReturnValue({ success: true, data: [{ email: 'a@example.com' }], headers: ['email'], errors: [] });
-  csv.validateData.mockReturnValue({ success: true, data: [{ email: 'a@example.com' }], errors: [], meta: { totalRows: 1, validRows: 1, errorRows: 0 } });
+  csv.validateData.mockReturnValue({ success: true, data: [{ email: 'a@example.com' }], errors: [], meta: { total_rows: 1, valid_rows: 1, error_rows: 0 } });
   csv.transformToSystemFormat.mockReturnValue([{ email: 'a@example.com' }]);
   csv.generateTemplate.mockReturnValue('email\n');
   csv.exportToCSV.mockReturnValue('email\na@example.com\n');
@@ -229,23 +229,23 @@ const ROUTES: Route[] = [
   ['get', `${A}/facts`, 'admin:full'],
   ['post', `${A}/user-facts/${ID}`, 'admin:full'],
   // bulk operations (17)
-  ['post', `${B}/upload`, 'admin:full', { operationType: 'user_update' }, CSV_FILE],
-  ['post', `${B}/preview`, 'admin:full', { operationType: 'user_update', items: [{ email: 'a@example.com' }] }],
-  ['post', `${B}/execute`, 'admin:full', { operationType: 'user_update', items: [{ email: 'a@example.com' }] }],
+  ['post', `${B}/upload`, 'admin:full', { operation_type: 'user_update' }, CSV_FILE],
+  ['post', `${B}/preview`, 'admin:full', { operation_type: 'user_update', items: [{ email: 'a@example.com' }] }],
+  ['post', `${B}/execute`, 'admin:full', { operation_type: 'user_update', items: [{ email: 'a@example.com' }] }],
   ['get', `${B}/status/${ID}`, 'admin:full'],
   ['get', `${B}/history`, 'admin:full'],
   ['get', `${B}/template/user_update`, 'admin:full'],
   ['post', `${B}/export`, 'admin:full', { data: [{ email: 'a@example.com' }] }],
-  ['post', `${B}/templates`, 'admin:full', { name: 'T', operationType: 'user_update', templateData: [{}] }],
+  ['post', `${B}/templates`, 'admin:full', { name: 'T', operation_type: 'user_update', template_data: [{}] }],
   ['get', `${B}/templates`, 'admin:full'],
   ['get', `${B}/templates/${ID}`, 'admin:full'],
   ['put', `${B}/templates/${ID}`, 'admin:full', { name: 'Renamed' }],
   ['delete', `${B}/templates/${ID}`, 'admin:full'],
   ['post', `${B}/sync/users`, 'admin:full', { items: [{ email: 'a@example.com' }] }],
-  ['post', `${B}/sync/suspend`, 'admin:full', { userEmails: ['a@example.com'] }],
-  ['post', `${B}/sync/move-ou`, 'admin:full', { userEmails: ['a@example.com'], targetOU: '/Sales' }],
-  ['post', `${B}/sync/group-members`, 'admin:full', { operations: [{ userEmail: 'a@example.com', groupId: 'g1', operation: 'add' }] }],
-  ['get', `${B}/sync/estimate?itemCount=10`, 'admin:full'],
+  ['post', `${B}/sync/suspend`, 'admin:full', { person_emails: ['a@example.com'] }],
+  ['post', `${B}/sync/move-ou`, 'admin:full', { person_emails: ['a@example.com'], target_organizational_unit: '/Sales' }],
+  ['post', `${B}/sync/group-members`, 'admin:full', { operations: [{ person_email: 'a@example.com', group_id: 'g1', operation: 'add' }] }],
+  ['get', `${B}/sync/estimate?item_count=10`, 'admin:full'],
   // group scenarios (8)
   ['get', G, 'groups:read'],
   ['get', `${G}/status`, 'groups:read'],
@@ -343,20 +343,20 @@ const OUTCOMES: Case[] = [
   withCase('user facts: not found', 404, 'not_found', throws(rules.buildUserFacts, `User not found: ${ID}`), 'post', `${A}/user-facts/${ID}`),
   withCase('user facts: throws', 500, 'internal_error', throws(rules.buildUserFacts), 'post', `${A}/user-facts/${ID}`),
   // Bulk operations
-  withCase('upload: no file', 400, 'validation_failed', none, 'post', `${B}/upload`, { operationType: 'user_update' }),
+  withCase('upload: no file', 400, 'validation_failed', none, 'post', `${B}/upload`, { operation_type: 'user_update' }),
   withCase('upload: no type', 400, 'validation_failed', none, 'post', `${B}/upload`, {}, CSV_FILE),
   withCase('upload: unreadable', 400, 'csv_invalid', returns(csv.parseCSV, { success: false, errors: [{ row: 1, message: 'Bad quote' }] }),
-    'post', `${B}/upload`, { operationType: 'user_update' }, CSV_FILE),
-  withCase('upload: rows fail validation (still 200)', 200, '', returns(csv.validateData, { success: false, data: [], errors: [{ row: 2, message: 'email is required' }], meta: { totalRows: 1, validRows: 0, errorRows: 1 } }),
-    'post', `${B}/upload`, { operationType: 'user_update' }, CSV_FILE),
-  withCase('upload: throws', 500, 'internal_error', throwsSync(csv.parseCSV), 'post', `${B}/upload`, { operationType: 'user_update' }, CSV_FILE),
+    'post', `${B}/upload`, { operation_type: 'user_update' }, CSV_FILE),
+  withCase('upload: rows fail validation (still 200)', 200, '', returns(csv.validateData, { success: false, data: [], errors: [{ row: 2, message: 'email is required' }], meta: { total_rows: 1, valid_rows: 0, error_rows: 1 } }),
+    'post', `${B}/upload`, { operation_type: 'user_update' }, CSV_FILE),
+  withCase('upload: throws', 500, 'internal_error', throwsSync(csv.parseCSV), 'post', `${B}/upload`, { operation_type: 'user_update' }, CSV_FILE),
   withCase('upload: an old job title column', 400, 'validation_failed', returns(csv.parseCSV, { success: true, data: [], headers: ['email', 'jobTitle'] }), // vocabulary-allow: the old column, refused
-    'post', `${B}/upload`, { operationType: 'user_create' }, CSV_FILE),
-  withCase('preview: bad body', 400, 'validation_failed', none, 'post', `${B}/preview`, { operationType: 'user_update' }),
-  withCase('preview: unknown type', 400, 'validation_failed', none, 'post', `${B}/preview`, { operationType: 'nope', items: [] }),
-  withCase('execute: bad body', 400, 'validation_failed', none, 'post', `${B}/execute`, { operationType: 'user_update', items: [] }),
-  withCase('execute: unknown type', 400, 'validation_failed', none, 'post', `${B}/execute`, { operationType: 'nope', items: [{}] }),
-  withCase('execute: throws', 500, 'internal_error', throws(bulk.createBulkOperation), 'post', `${B}/execute`, { operationType: 'user_update', items: [{}] }),
+    'post', `${B}/upload`, { operation_type: 'user_create' }, CSV_FILE),
+  withCase('preview: bad body', 400, 'validation_failed', none, 'post', `${B}/preview`, { operation_type: 'user_update' }),
+  withCase('preview: unknown type', 400, 'validation_failed', none, 'post', `${B}/preview`, { operation_type: 'nope', items: [] }),
+  withCase('execute: bad body', 400, 'validation_failed', none, 'post', `${B}/execute`, { operation_type: 'user_update', items: [] }),
+  withCase('execute: unknown type', 400, 'validation_failed', none, 'post', `${B}/execute`, { operation_type: 'nope', items: [{}] }),
+  withCase('execute: throws', 500, 'internal_error', throws(bulk.createBulkOperation), 'post', `${B}/execute`, { operation_type: 'user_update', items: [{}] }),
   withCase('status: not found', 404, 'not_found', resolves(bulk.getBulkOperation, null), 'get', `${B}/status/${ID}`),
   withCase('status: throws', 500, 'internal_error', throws(bulk.getBulkOperation), 'get', `${B}/status/${ID}`),
   withCase('history: throws', 500, 'internal_error', throws(bulk.getBulkOperations), 'get', `${B}/history`),
@@ -365,7 +365,7 @@ const OUTCOMES: Case[] = [
   withCase('export: bad data', 400, 'validation_failed', none, 'post', `${B}/export`, { data: 'x' }),
   withCase('export: throws', 500, 'internal_error', throwsSync(csv.exportToCSV), 'post', `${B}/export`, { data: [] }),
   withCase('new template: missing', 400, 'validation_failed', none, 'post', `${B}/templates`, { name: 'T' }),
-  withCase('new template: throws', 500, 'internal_error', throws(bulk.createTemplate), 'post', `${B}/templates`, { name: 'T', operationType: 'user_update', templateData: [{}] }),
+  withCase('new template: throws', 500, 'internal_error', throws(bulk.createTemplate), 'post', `${B}/templates`, { name: 'T', operation_type: 'user_update', template_data: [{}] }),
   withCase('templates: throws', 500, 'internal_error', throws(bulk.getTemplates), 'get', `${B}/templates`),
   withCase('template: not found', 404, 'not_found', resolves(bulk.getTemplate, null), 'get', `${B}/templates/${ID}`),
   withCase('template: throws', 500, 'internal_error', throws(bulk.getTemplate), 'get', `${B}/templates/${ID}`),
@@ -377,16 +377,16 @@ const OUTCOMES: Case[] = [
     'post', `${B}/sync/users`, { items: [{}] }),
   withCase('sync users: throws', 500, 'internal_error', throws(bulk.processBulkUserUpdatesWithSync, GOOGLE_TEXT), 'post', `${B}/sync/users`, { items: [{}] }),
   withCase('sync suspend: no emails', 400, 'validation_failed', none, 'post', `${B}/sync/suspend`, {}),
-  withCase('sync suspend: throws', 500, 'internal_error', throws(bulk.processBulkSuspendWithSync, GOOGLE_TEXT), 'post', `${B}/sync/suspend`, { userEmails: ['a@example.com'] }),
-  withCase('sync move: no emails', 400, 'validation_failed', none, 'post', `${B}/sync/move-ou`, { targetOU: '/x' }),
-  withCase('sync move: no OU', 400, 'validation_failed', none, 'post', `${B}/sync/move-ou`, { userEmails: ['a@example.com'] }),
-  withCase('sync move: throws', 500, 'internal_error', throws(bulk.processBulkMoveOUWithSync, GOOGLE_TEXT), 'post', `${B}/sync/move-ou`, { userEmails: ['a@example.com'], targetOU: '/x' }),
+  withCase('sync suspend: throws', 500, 'internal_error', throws(bulk.processBulkSuspendWithSync, GOOGLE_TEXT), 'post', `${B}/sync/suspend`, { person_emails: ['a@example.com'] }),
+  withCase('sync move: no emails', 400, 'validation_failed', none, 'post', `${B}/sync/move-ou`, { target_organizational_unit: '/x' }),
+  withCase('sync move: no OU', 400, 'validation_failed', none, 'post', `${B}/sync/move-ou`, { person_emails: ['a@example.com'] }),
+  withCase('sync move: throws', 500, 'internal_error', throws(bulk.processBulkMoveOUWithSync, GOOGLE_TEXT), 'post', `${B}/sync/move-ou`, { person_emails: ['a@example.com'], target_organizational_unit: '/x' }),
   withCase('sync members: none', 400, 'validation_failed', none, 'post', `${B}/sync/group-members`, { operations: [] }),
-  withCase('sync members: bad one', 400, 'validation_failed', none, 'post', `${B}/sync/group-members`, { operations: [{ userEmail: 'a@example.com' }] }),
+  withCase('sync members: bad one', 400, 'validation_failed', none, 'post', `${B}/sync/group-members`, { operations: [{ person_email: 'a@example.com' }] }),
   withCase('sync members: throws', 500, 'internal_error', throws(bulk.processBulkGroupMembershipWithSync, GOOGLE_TEXT), 'post', `${B}/sync/group-members`,
-    { operations: [{ userEmail: 'a@example.com', groupId: 'g', operation: 'remove' }] }),
+    { operations: [{ person_email: 'a@example.com', group_id: 'g', operation: 'remove' }] }),
   withCase('estimate: no count', 400, 'validation_failed', none, 'get', `${B}/sync/estimate`),
-  withCase('estimate: throws', 500, 'internal_error', throwsSync(bulk.estimateBulkOperationTime), 'get', `${B}/sync/estimate?itemCount=3`),
+  withCase('estimate: throws', 500, 'internal_error', throwsSync(bulk.estimateBulkOperationTime), 'get', `${B}/sync/estimate?item_count=3`),
   // Group scenarios
   withCase('scenarios: flag off', 404, 'not_found', resolves(flags.isEnabled, false), 'get', G),
   withCase('scenarios: throws', 500, 'internal_error', throws(scenarios.list), 'get', G),
@@ -556,13 +556,13 @@ describe('automation, bulk, group scenario and data quality routes: core reply s
   });
 
   it('bulk: upload answers what it read; a failed row is reported in `data`, an unreadable file as `csv_invalid`', async () => {
-    const res = await send('post', `${B}/upload`, 'admin', { operationType: 'user_update' }, CSV_FILE);
-    expect(res.body).toEqual({ data: { valid: true, rows: [{ email: 'a@example.com' }], errors: [], meta: { totalRows: 1, validRows: 1, errorRows: 0 }, headers: ['email'] } });
-    csv.validateData.mockReturnValue({ success: false, data: [], errors: [{ row: 2, message: 'email is required' }], meta: { totalRows: 1, validRows: 0, errorRows: 1 } });
-    const failed = await send('post', `${B}/upload`, 'admin', { operationType: 'user_update' }, CSV_FILE);
+    const res = await send('post', `${B}/upload`, 'admin', { operation_type: 'user_update' }, CSV_FILE);
+    expect(res.body).toEqual({ data: { valid: true, rows: [{ email: 'a@example.com' }], errors: [], meta: { total_rows: 1, valid_rows: 1, error_rows: 0 }, headers: ['email'] } });
+    csv.validateData.mockReturnValue({ success: false, data: [], errors: [{ row: 2, message: 'email is required' }], meta: { total_rows: 1, valid_rows: 0, error_rows: 1 } });
+    const failed = await send('post', `${B}/upload`, 'admin', { operation_type: 'user_update' }, CSV_FILE);
     expect([failed.status, failed.body.data.valid, failed.body.data.errors]).toEqual([200, false, [{ row: 2, message: 'email is required' }]]);
     csv.parseCSV.mockReturnValue({ success: false, errors: [{ row: 1, message: 'Bad quote' }] });
-    const unreadable = await send('post', `${B}/upload`, 'admin', { operationType: 'user_update' }, CSV_FILE);
+    const unreadable = await send('post', `${B}/upload`, 'admin', { operation_type: 'user_update' }, CSV_FILE);
     expect(unreadable.body).toEqual({ error: { code: 'csv_invalid', message: 'Failed to parse CSV', details: { errors: [{ row: 1, message: 'Bad quote' }] } } });
   });
 
@@ -576,16 +576,16 @@ describe('automation, bulk, group scenario and data quality routes: core reply s
     expect(bulk.getTemplates).toHaveBeenCalledWith('org-1', { limit: 2, offset: 0 });
     expect((await send('get', `${B}/status/${ID}`, 'admin')).body).toEqual({ data: { ...OPERATION, progress: 25 } });
     expect((await send('delete', `${B}/templates/${ID}`, 'admin')).body).toEqual({ data: { deleted: true, id: ID } });
-    expect((await send('post', `${B}/execute`, 'admin', { operationType: 'user_update', items: [{}] })).body)
-      .toEqual({ data: { bulkOperationId: ID, status: 'pending', totalItems: 4 } });
+    expect((await send('post', `${B}/execute`, 'admin', { operation_type: 'user_update', items: [{}] })).body)
+      .toEqual({ data: { bulk_operation_id: ID, status: 'pending', total_items: 4 } });
   });
 
-  it('bulk: a sync with failures still answers 200, with failureCount in `data`', async () => {
+  it('bulk: a sync with failures still answers 200, with failure_count in `data`', async () => {
     bulk.processBulkSuspendWithSync.mockResolvedValue({ failureCount: 1, localResults: [{ success: false }], gwResults: [{ success: true }] });
-    const res = await send('post', `${B}/sync/suspend`, 'admin', { userEmails: ['a@example.com'] });
+    const res = await send('post', `${B}/sync/suspend`, 'admin', { person_emails: ['a@example.com'] });
     expect([res.status, res.body]).toEqual([200, { data: {
-      totalItems: 1, failureCount: 1, localResults: { successCount: 0, failureCount: 1 },
-      googleWorkspaceResults: { successCount: 1, failureCount: 0, synced: true },
+      total_items: 1, failure_count: 1, local_results: { success_count: 0, failure_count: 1 },
+      google_workspace_results: { success_count: 1, failure_count: 0, synced: true },
     } }]);
   });
 

@@ -4,17 +4,17 @@ const templatePath = (id: string): string => `/api/v1/bulk/templates/${encodeURI
 
 export interface BulkOperation {
   id: string;
-  organizationId: string;
-  operationType: string;
-  operationName?: string;
+  organization_id: string;
+  operation_type: string;
+  operation_name?: string;
   status: string;
-  totalItems: number;
-  processedItems: number;
-  successCount: number;
-  failureCount: number;
-  createdAt: string;
-  startedAt?: string;
-  completedAt?: string;
+  total_items: number;
+  processed_items: number;
+  success_count: number;
+  failure_count: number;
+  created_at: string;
+  started_at?: string;
+  completed_at?: string;
   progress?: number;
   results?: any[];
 }
@@ -31,9 +31,9 @@ export interface UploadResult {
   rows: any[];
   errors: ValidationError[];
   meta: {
-    totalRows: number;
-    validRows: number;
-    errorRows: number;
+    total_rows: number;
+    valid_rows: number;
+    error_rows: number;
   };
   headers: string[];
 }
@@ -46,7 +46,7 @@ export class BulkOperationsService {
   async uploadCSV(file: File, operationType: string): Promise<UploadResult> {
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('operationType', operationType);
+    formData.append('operation_type', operationType);
     // Don't set Content-Type for FormData - browser sets it with boundary
     return api<UploadResult>('/api/v1/bulk/upload', { method: 'POST', body: formData });
   }
@@ -55,7 +55,7 @@ export class BulkOperationsService {
    * Preview bulk operation changes
    */
   previewOperation(operationType: string, items: any[]): Promise<any> {
-    return api('/api/v1/bulk/preview', { method: 'POST', json: { operationType, items } });
+    return api('/api/v1/bulk/preview', { method: 'POST', json: { operation_type: operationType, items } });
   }
 
   /**
@@ -65,8 +65,8 @@ export class BulkOperationsService {
     operationType: string,
     items: any[],
     operationName?: string
-  ): Promise<{ bulkOperationId: string; status: string; totalItems: number }> {
-    return api('/api/v1/bulk/execute', { method: 'POST', json: { operationType, items, operationName } });
+  ): Promise<{ bulk_operation_id: string; status: string; total_items: number }> {
+    return api('/api/v1/bulk/execute', { method: 'POST', json: { operation_type: operationType, items, operation_name: operationName } });
   }
 
   /**
@@ -177,8 +177,8 @@ export class BulkOperationsService {
   createTemplate(params: {
     name: string;
     description?: string;
-    operationType: string;
-    templateData: any;
+    operation_type: string;
+    template_data: any;
   }): Promise<any> {
     return api('/api/v1/bulk/templates', { method: 'POST', json: params });
   }
@@ -189,7 +189,7 @@ export class BulkOperationsService {
   updateTemplate(templateId: string, updates: {
     name?: string;
     description?: string;
-    templateData?: any;
+    template_data?: any;
   }): Promise<any> {
     return api(templatePath(templateId), { method: 'PUT', json: updates });
   }

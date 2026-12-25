@@ -69,7 +69,7 @@ beforeEach(() => {
   getSession.mockReset();
   getSession.mockResolvedValue(SESSION);
   getBulkOperation.mockReset();
-  getBulkOperation.mockResolvedValue({ id: 'op-1', organizationId: ORG, status: 'running', totalItems: 2, processedItems: 1, successCount: 1, failureCount: 0 });
+  getBulkOperation.mockResolvedValue({ id: 'op-1', organization_id: ORG, status: 'running', total_items: 2, processed_items: 1, success_count: 1, failure_count: 0 });
   person = { is_active: true, status: 'active', deleted_at: null, must_change_password: false, role: 'admin' };
   clearRequestAccessCacheForTests();
   clearPasswordChangeCacheForTests();
@@ -135,7 +135,7 @@ describe('an open socket closes when access ends', () => {
   it('before answering an event, if the session is gone', async () => {
     const socket = await connect();
     getSession.mockResolvedValue(null);
-    await socket.handlers['bulk:status']({ operationId: 'op-1' });
+    await socket.handlers['bulk:status']({ operation_id: 'op-1' });
     expect(socket.disconnect).toHaveBeenCalled();
     expect(socket.emit).not.toHaveBeenCalledWith('bulk:status:response', expect.anything());
   });
@@ -154,8 +154,8 @@ describe('a socket whose access is unchanged stays open', () => {
     forgetRequestAccess('u-admin');
     await settle();
     expect(socket.disconnect).not.toHaveBeenCalled();
-    await socket.handlers['bulk:status']({ operationId: 'op-1' });
-    expect(socket.emit).toHaveBeenCalledWith('bulk:status:response', expect.objectContaining({ bulkOperationId: 'op-1' }));
+    await socket.handlers['bulk:status']({ operation_id: 'op-1' });
+    expect(socket.emit).toHaveBeenCalledWith('bulk:status:response', expect.objectContaining({ bulk_operation_id: 'op-1' }));
   });
 
   it("another person's change does not touch it", async () => {
