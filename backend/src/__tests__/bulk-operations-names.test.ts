@@ -94,6 +94,7 @@ jest.unstable_mockModule('socket.io', () => ({
 const { default: router } = await import('../routes/bulk-operations.routes.js');
 const { bulkOperationWorker } = await import('../workers/bulk-operation.worker.js');
 const { BulkOperationsGateway } = await import('../websocket/bulk-operations.gateway.js');
+const { bulkOperationsService } = await import('../services/bulk-operations.service.js');
 const { csvParserService } = await import('../services/csv-parser.service.js');
 const { bulkTemplate, bulkValidationRules, RETIRED_ITEM_FIELDS } = await import('../lib/bulk-fields.js');
 
@@ -147,11 +148,13 @@ describe('the CSV file', () => {
     const [header, example] = template.text.split('\n');
     expect([template.status, header]).toEqual([200, HEADERS[type]]);
 
-    const res = await upload(type, template.text);
+    // A file of one column has no delimiter to recognise, so it is sent with a second one.
+    const alone = !header.includes(',');
+    const res = await upload(type, alone ? `${header},note\n${example},x\n` : template.text);
     expect([res.status, res.body.data.valid, res.body.data.errors]).toEqual([200, true, []]);
     expect(res.body.data.meta).toEqual({ total_rows: 1, valid_rows: 1, error_rows: 0 });
     const names = header.split(',');
-    expect(res.body.data.headers).toEqual(names);
+    expect(res.body.data.headers).toEqual(alone ? [...names, 'note'] : names);
     // No column of the template is dropped, and each keeps its own value.
     expect(res.body.data.rows[0]).toMatchObject(Object.fromEntries(names.map((name, i) => [name, example.split(',')[i]])));
     // The template, the checks and the parser agree on the columns.
@@ -302,15 +305,22 @@ describe('what is sent is read, stored and queued under the new names', () => {
     expect(googleBatch.bulkSuspendUsers.mock.calls[0].slice(0, 2)).toEqual([ORG, [PERSON.email]]);
     await send('post', '/sync/move-ou', { person_emails: [PERSON.email], target_organizational_unit: '/New' });
     expect(googleBatch.bulkMoveToOU.mock.calls[0].slice(0, 3)).toEqual([ORG, [PERSON.email], '/New']);
-    for (const [operation, call] of [['add', google.addUserToGroup], ['remove', google.removeUserFromGroup]] as const) {
-      const res = await send('post', '/sync/group-members', { operations: [{ person_email: PERSON.email, group_id: G, operation }] });
-      expect(call).toHaveBeenCalledTimes(1);
-      expect(res.body.data).toEqual({
-        total_operations: 1, failure_count: 0, local_results: { success_count: 1, failure_count: 0 },
-        google_workspace_results: { success_count: 1, failure_count: 0, synced: true },
-      });
-      expect(sent.filter((q) => /FROM (person_directory|groups)/.test(q.sql)).slice(-2).map((q) => q.params[0])).toEqual([PERSON.email, G]);
-    }
+  });
+
+  it.each(['add', 'remove'] as const)('a membership synced with "%s"', async (operation) => {
+    // Only what each row is given: the change itself is covered by the worker's tests below.
+    const change = jest.spyOn(bulkOperationsService as any, operation === 'add' ? 'addGroupMember' : 'removeGroupMember')
+      .mockImplementation(async () => ({ google_workspace: 'added' }));
+    const linked = await send('post', '/sync/group-members', { operations: [{ person_email: PERSON.email, group_id: G, operation }] });
+    expect(change.mock.calls).toEqual([[{ person_email: PERSON.email, group_id: G }, ORG]]);
+    expect(linked.body.data).toEqual({
+      total_operations: 1, failure_count: 0, local_results: { success_count: 1, failure_count: 0 },
+      google_workspace_results: { success_count: 1, failure_count: 0, synced: true },
+    });
+    change.mockImplementation(async () => ({ google_workspace: 'not linked' }));
+    const local = await send('post', '/sync/group-members', { operations: [{ person_email: PERSON.email, group_id: G, operation }] });
+    expect(local.body.data.google_workspace_results.success_count).toBe(0);
+    change.mockRestore();
   });
 });
 

@@ -975,7 +975,7 @@ router.post('/sync/users', requirePermission('admin:full'), refuseOldNames, asyn
 
     // 200 either way: `failure_count` above zero means some items did not go through.
     return ok(res, {
-      totalItems: items.length,
+      total_items: items.length,
       failure_count: result.failureCount,
       local_results: {
         success_count: result.localResults.filter(r => r.success).length,
