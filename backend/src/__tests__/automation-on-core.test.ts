@@ -117,8 +117,8 @@ const uuidColumn = (id: unknown) => { if (!isUuid(id)) throw new Error(UUID_TEXT
 const CONDITION: Record<string, any> = { id: ID, name: 'engineers', displayName: 'Engineers', conditions: { all: [] }, usageCount: 0 };
 const RULE: Record<string, any> = { id: ID, name: 'Rule', ruleType: 'dynamic_group', conditions: { all: [] }, priority: 1, isEnabled: true, config: {} };
 const VALIDATION: Record<string, any> = { valid: true, errors: [], warnings: [] };
-const OPERATION: Record<string, any> = { id: ID, organizationId: 'org-1', operationType: 'user_update', status: 'pending', totalItems: 4, processedItems: 1, successCount: 1, failureCount: 0 };
-const TEMPLATE: Record<string, any> = { id: ID, organizationId: 'org-1', name: 'Template', operationType: 'user_update', templateData: [] };
+const OPERATION: Record<string, any> = { id: ID, organization_id: 'org-1', operation_type: 'user_update', status: 'pending', total_items: 4, processed_items: 1, success_count: 1, failure_count: 0 };
+const TEMPLATE: Record<string, any> = { id: ID, organization_id: 'org-1', name: 'Template', operation_type: 'user_update', template_data: [] };
 const SYNC: Record<string, any> = { failureCount: 0, localResults: [{ success: true }], gwResults: [{ success: true }] };
 const SCENARIO: Record<string, any> = { key: 'custom-one', name: 'Custom', source: 'custom', disabled: false, baseKey: null, settings: {} };
 const CREATED: Record<string, any> = { outcome: 'verified', scenarioKey: 'custom-one', group: { id: 'gid-1', email: 'team@example.com' }, steps: [], mismatches: [], warnings: [], manualSteps: [], emailChecklist: [] };
