@@ -674,8 +674,8 @@ describe('security, security events, modules, MCP, Mail Search and help routes: 
   });
 
   it('help: articles, search (at most 20), one article and tips answer `{ data }`', async () => {
-    expect((await send('get', `${H}/context/users`)).body.data).toMatchObject({ page: 'users', totalFound: 1, articles: [expect.objectContaining({ id: 'guide-x' })] });
-    expect((await send('get', `${H}/search?q=users&limit=900`)).body.data).toMatchObject({ query: 'users', totalFound: 1 });
+    expect((await send('get', `${H}/context/users`)).body.data).toMatchObject({ page: 'users', total_found: 1, articles: [expect.objectContaining({ id: 'guide-x' })] });
+    expect((await send('get', `${H}/search?q=users&limit=900`)).body.data).toMatchObject({ query: 'users', total_found: 1 });
     expect(knowledge.searchKnowledge).toHaveBeenLastCalledWith('users', expect.objectContaining({ limit: 20 }));
     await send('get', `${H}/search?q=users&limit=abc`);
     expect(knowledge.searchKnowledge).toHaveBeenLastCalledWith('users', expect.objectContaining({ limit: 5 }));

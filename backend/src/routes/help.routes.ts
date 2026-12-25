@@ -10,6 +10,7 @@ import { searchKnowledge, getKnowledgeById } from '../knowledge/search.js';
 import { loadKnowledgeBase } from '../knowledge/index.js';
 import { KnowledgeEntry } from '../knowledge/types.js';
 import { badRequest, notFound, ok, serverError } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { logger } from '../utils/logger.js';
 
 /*
@@ -27,89 +28,89 @@ const MAX_SEARCH_RESULTS = 20;
 const router = Router();
 
 // Map pages to relevant knowledge categories and search terms
-const PAGE_HELP_MAPPING: Record<string, { searchTerms: string[]; category?: string; type?: string }> = {
+const PAGE_HELP_MAPPING: Record<string, { terms: string[]; category?: string; type?: string }> = {
   dashboard: {
-    searchTerms: ['dashboard', 'getting started', 'overview'],
+    terms: ['dashboard', 'getting started', 'overview'],
     category: 'setup'
   },
   users: {
-    searchTerms: ['users', 'directory', 'user management'],
+    terms: ['users', 'directory', 'user management'],
     category: 'users'
   },
   'users-active': {
-    searchTerms: ['active users', 'user status'],
+    terms: ['active users', 'user status'],
     category: 'users'
   },
   'users-staged': {
-    searchTerms: ['staged users', 'onboarding', 'new users'],
+    terms: ['staged users', 'onboarding', 'new users'],
     category: 'users'
   },
   'users-suspended': {
-    searchTerms: ['suspended users', 'suspend', 'deactivate'],
+    terms: ['suspended users', 'suspend', 'deactivate'],
     category: 'users'
   },
   'users-deleted': {
-    searchTerms: ['deleted users', 'recovery', 'delete'],
+    terms: ['deleted users', 'recovery', 'delete'],
     category: 'users'
   },
   groups: {
-    searchTerms: ['groups', 'group management', 'teams'],
+    terms: ['groups', 'group management', 'teams'],
     category: 'groups'
   },
   settings: {
-    searchTerms: ['settings', 'configuration', 'setup'],
+    terms: ['settings', 'configuration', 'setup'],
     category: 'setup'
   },
   'settings-google-workspace': {
-    searchTerms: ['google workspace', 'domain-wide delegation', 'service account', 'scopes', 'oauth'],
+    terms: ['google workspace', 'domain-wide delegation', 'service account', 'scopes', 'oauth'],
     category: 'setup'
   },
   signatures: {
-    searchTerms: ['signatures', 'email signatures', 'templates'],
+    terms: ['signatures', 'email signatures', 'templates'],
     category: 'signatures'
   },
   'audit-logs': {
-    searchTerms: ['audit', 'logs', 'security', 'tracking'],
+    terms: ['audit', 'logs', 'security', 'tracking'],
     category: 'security'
   },
   'security-events': {
-    searchTerms: ['security', 'events', 'alerts', 'monitoring'],
+    terms: ['security', 'events', 'alerts', 'monitoring'],
     category: 'security'
   },
   'onboarding-templates': {
-    searchTerms: ['onboarding', 'new hire', 'templates'],
+    terms: ['onboarding', 'new hire', 'templates'],
     category: 'users'
   },
   'offboarding-templates': {
-    searchTerms: ['offboarding', 'departure', 'templates'],
+    terms: ['offboarding', 'departure', 'templates'],
     category: 'users'
   },
   console: {
-    searchTerms: ['developer', 'console', 'commands', 'api'],
+    terms: ['developer', 'console', 'commands', 'api'],
     category: 'administration'
   },
   people: {
-    searchTerms: ['directory', 'people', 'search'],
+    terms: ['directory', 'people', 'search'],
     category: 'directory'
   },
-  orgChart: {
-    searchTerms: ['org chart', 'hierarchy', 'organization'],
+  orgChart: { // snake-case-allow orgChart: a page's own name in the app, a value sent in the path
+    terms: ['org chart', 'hierarchy', 'organization'],
     category: 'directory'
   },
   workspaces: {
-    searchTerms: ['workspaces', 'teams', 'microsoft'],
+    terms: ['workspaces', 'teams', 'microsoft'],
     category: 'integrations'
   },
   'media-files': {
-    searchTerms: ['files', 'media', 'images', 'upload'],
+    terms: ['files', 'media', 'images', 'upload'],
     category: 'administration'
   },
   'email-security': {
-    searchTerms: ['email', 'security', 'mail'],
+    terms: ['email', 'security', 'mail'],
     category: 'security'
   },
   administrators: {
-    searchTerms: ['administrators', 'admin', 'roles'],
+    terms: ['administrators', 'admin', 'roles'],
     category: 'administration'
   }
 };
@@ -118,23 +119,23 @@ const PAGE_HELP_MAPPING: Record<string, { searchTerms: string[]; category?: stri
  * GET /api/v1/help/context/:page
  * Get context-sensitive help for a specific page
  */
-router.get('/context/:page', async (req: Request, res: Response) => {
+router.get('/context/:page', refuseRetiredNames({ subContext: 'sub_context' }), async (req: Request, res: Response) => {
   try {
     const { page } = req.params;
-    const { subContext } = req.query;
+    const { sub_context: subContext } = req.query;
 
     // Build the context key (e.g., 'users-staged')
     const contextKey = subContext ? `${page}-${subContext}` : page;
 
     // Get page mapping or use defaults
     const mapping = PAGE_HELP_MAPPING[contextKey] || PAGE_HELP_MAPPING[page] || {
-      searchTerms: [page.replace(/-/g, ' ')],
+      terms: [page.replace(/-/g, ' ')],
     };
 
     // Search for relevant content
     const results: KnowledgeEntry[] = [];
 
-    for (const term of mapping.searchTerms) {
+    for (const term of mapping.terms) {
       const searchResult = searchKnowledge(term, {
         type: mapping.type as any,
         category: mapping.category,
@@ -166,7 +167,7 @@ router.get('/context/:page', async (req: Request, res: Response) => {
     return ok(res, {
       page: contextKey,
       articles: helpContent,
-      totalFound: results.length
+      total_found: results.length
     });
   } catch {
     logger.error('Error fetching help content');
@@ -202,13 +203,13 @@ router.get('/search', async (req: Request, res: Response) => {
       summary: r.entry.summary,
       content: r.entry.content,
       score: r.score,
-      matchedOn: r.matchedOn
+      matched_on: r.matchedOn
     }));
 
     return ok(res, {
       query: q,
       articles,
-      totalFound: searchResult.totalFound
+      total_found: searchResult.totalFound
     });
   } catch {
     logger.error('Error searching help');
@@ -239,7 +240,7 @@ router.get('/article/:id', async (req: Request, res: Response) => {
         content: entry.content,
         keywords: entry.keywords,
         examples: entry.examples,
-        relatedIds: entry.relatedIds
+        related_ids: entry.relatedIds
     });
   } catch {
     logger.error('Error fetching article');
@@ -256,14 +257,14 @@ router.get('/quick-tips/:page', async (req: Request, res: Response) => {
     const { page } = req.params;
 
     // Get all entries for this page's category
-    const mapping = PAGE_HELP_MAPPING[page] || { searchTerms: [page] };
+    const mapping = PAGE_HELP_MAPPING[page] || { terms: [page] };
     const allEntries = loadKnowledgeBase();
 
     // Filter by category and type=guide
     const tips = allEntries
       .filter(e =>
         e.type === 'guide' &&
-        (e.category === mapping.category || mapping.searchTerms.some(t =>
+        (e.category === mapping.category || mapping.terms.some(t =>
           e.keywords.some(k => k.includes(t)) ||
           e.title.toLowerCase().includes(t)
         ))

@@ -15,6 +15,7 @@ import { logger } from '../utils/logger.js';
 import { fail, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { refuseSignedOut } from '../lib/refusals.js';
 import { orgOf } from '../lib/signature-replies.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { v4 as uuidv4 } from 'uuid';
 import {
   searchKnowledgeToolDefinition,
@@ -39,6 +40,18 @@ const noOrganization = (res: Response, message = 'Organization ID not found') =>
 const invalid = (res: Response, fields: Array<{ field: string; message: string }>) =>
   fail(res, 400, 'validation_failed', 'Validation failed', { fields });
 
+/** A request that still uses an old field name is refused with the new one. */
+const refuseOldConfigNames = refuseRetiredNames({
+  primaryEndpointUrl: 'primary_endpoint_url', primaryApiKey: 'primary_api_key', primaryModel: 'primary_model',
+  fallbackEndpointUrl: 'fallback_endpoint_url', fallbackApiKey: 'fallback_api_key', fallbackModel: 'fallback_model',
+  toolCallModel: 'tool_call_model', isEnabled: 'is_enabled', maxTokensPerRequest: 'max_tokens_per_request',
+  contextWindowTokens: 'context_window_tokens', requestsPerMinuteLimit: 'requests_per_minute_limit',
+  tokensPerDayLimit: 'tokens_per_day_limit', mcpEnabled: 'mcp_enabled', mcpTools: 'mcp_tools',
+  useCustomPrompt: 'use_custom_prompt', customSystemPrompt: 'custom_system_prompt', aiRole: 'ai_role',
+});
+const refuseOldTestNames = refuseRetiredNames({ apiKey: 'api_key' });
+const refuseOldChatNames = refuseRetiredNames({ sessionId: 'session_id', pageContext: 'page_context', includeHistory: 'include_history' });
+
 // All AI routes require authentication
 router.use(authenticateToken);
 
@@ -62,31 +75,31 @@ router.use(authenticateToken);
  *                 data:
  *                   type: object
  *                   properties:
- *                     isConfigured:
+ *                     is_configured:
  *                       type: boolean
- *                     isEnabled:
+ *                     is_enabled:
  *                       type: boolean
- *                     primaryEndpointUrl:
+ *                     primary_endpoint_url:
  *                       type: string
- *                     primaryModel:
+ *                     primary_model:
  *                       type: string
- *                     hasPrimaryApiKey:
+ *                     has_primary_api_key:
  *                       type: boolean
- *                     fallbackEndpointUrl:
+ *                     fallback_endpoint_url:
  *                       type: string
- *                     fallbackModel:
+ *                     fallback_model:
  *                       type: string
- *                     hasFallbackApiKey:
+ *                     has_fallback_api_key:
  *                       type: boolean
- *                     toolCallModel:
+ *                     tool_call_model:
  *                       type: string
- *                     maxTokensPerRequest:
+ *                     max_tokens_per_request:
  *                       type: integer
  *                     temperature:
  *                       type: number
- *                     requestsPerMinuteLimit:
+ *                     requests_per_minute_limit:
  *                       type: integer
- *                     tokensPerDayLimit:
+ *                     tokens_per_day_limit:
  *                       type: integer
  */
 router.get('/config', requirePermission('settings:read'), async (req: Request, res: Response): Promise<void> => {
@@ -102,36 +115,36 @@ router.get('/config', requirePermission('settings:read'), async (req: Request, r
 
     if (!config) {
       ok(res, {
-        isConfigured: false,
-        isEnabled: false
+        is_configured: false,
+        is_enabled: false
       });
       return;
     }
 
     // Return config with masked API keys
     ok(res, {
-      isConfigured: true,
-      isEnabled: config.isEnabled,
-      primaryEndpointUrl: config.primaryEndpointUrl,
-      primaryModel: config.primaryModel,
-      hasPrimaryApiKey: !!config.primaryApiKey,
-      fallbackEndpointUrl: config.fallbackEndpointUrl || null,
-      fallbackModel: config.fallbackModel || null,
-      hasFallbackApiKey: !!config.fallbackApiKey,
-      toolCallModel: config.toolCallModel || null,
-      maxTokensPerRequest: config.maxTokensPerRequest,
+      is_configured: true,
+      is_enabled: config.isEnabled,
+      primary_endpoint_url: config.primaryEndpointUrl,
+      primary_model: config.primaryModel,
+      has_primary_api_key: !!config.primaryApiKey,
+      fallback_endpoint_url: config.fallbackEndpointUrl || null,
+      fallback_model: config.fallbackModel || null,
+      has_fallback_api_key: !!config.fallbackApiKey,
+      tool_call_model: config.toolCallModel || null,
+      max_tokens_per_request: config.maxTokensPerRequest,
       temperature: config.temperature,
-      contextWindowTokens: config.contextWindowTokens,
-      requestsPerMinuteLimit: config.requestsPerMinuteLimit,
-      tokensPerDayLimit: config.tokensPerDayLimit,
+      context_window_tokens: config.contextWindowTokens,
+      requests_per_minute_limit: config.requestsPerMinuteLimit,
+      tokens_per_day_limit: config.tokensPerDayLimit,
       // MCP configuration
-      mcpEnabled: config.mcpEnabled,
-      mcpTools: config.mcpTools,
+      mcp_enabled: config.mcpEnabled,
+      mcp_tools: config.mcpTools,
       // Custom prompt configuration
-      useCustomPrompt: config.useCustomPrompt,
-      customSystemPrompt: config.customSystemPrompt || '',
+      use_custom_prompt: config.useCustomPrompt,
+      custom_system_prompt: config.customSystemPrompt || '',
       // AI Role
-      aiRole: config.aiRole || 'viewer'
+      ai_role: config.aiRole || 'viewer'
     });
   } catch {
     logger.error('Failed to get AI config', orgOf(req));
@@ -155,39 +168,39 @@ router.get('/config', requirePermission('settings:read'), async (req: Request, r
  *           schema:
  *             type: object
  *             properties:
- *               primaryEndpointUrl:
+ *               primary_endpoint_url:
  *                 type: string
  *                 description: Primary LLM endpoint URL (e.g., https://api.openai.com/v1)
- *               primaryApiKey:
+ *               primary_api_key:
  *                 type: string
  *                 description: API key for primary endpoint (optional for local models)
- *               primaryModel:
+ *               primary_model:
  *                 type: string
  *                 description: Model name (e.g., gpt-4o, claude-3-opus)
- *               fallbackEndpointUrl:
+ *               fallback_endpoint_url:
  *                 type: string
- *               fallbackApiKey:
+ *               fallback_api_key:
  *                 type: string
- *               fallbackModel:
+ *               fallback_model:
  *                 type: string
- *               toolCallModel:
+ *               tool_call_model:
  *                 type: string
  *                 description: Optional separate model for tool/function calls
- *               isEnabled:
+ *               is_enabled:
  *                 type: boolean
- *               maxTokensPerRequest:
+ *               max_tokens_per_request:
  *                 type: integer
  *               temperature:
  *                 type: number
- *               requestsPerMinuteLimit:
+ *               requests_per_minute_limit:
  *                 type: integer
- *               tokensPerDayLimit:
+ *               tokens_per_day_limit:
  *                 type: integer
  *     responses:
  *       200:
  *         description: Configuration saved successfully
  */
-router.put('/config', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
+router.put('/config', requirePermission('admin:full'), refuseOldConfigNames, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
 
@@ -197,35 +210,35 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
     }
 
     const {
-      primaryEndpointUrl,
-      primaryApiKey,
-      primaryModel,
-      fallbackEndpointUrl,
-      fallbackApiKey,
-      fallbackModel,
-      toolCallModel,
-      isEnabled,
-      maxTokensPerRequest,
+      primary_endpoint_url: primaryEndpointUrl,
+      primary_api_key: primaryApiKey,
+      primary_model: primaryModel,
+      fallback_endpoint_url: fallbackEndpointUrl,
+      fallback_api_key: fallbackApiKey,
+      fallback_model: fallbackModel,
+      tool_call_model: toolCallModel,
+      is_enabled: isEnabled,
+      max_tokens_per_request: maxTokensPerRequest,
       temperature,
-      contextWindowTokens,
-      requestsPerMinuteLimit,
-      tokensPerDayLimit,
+      context_window_tokens: contextWindowTokens,
+      requests_per_minute_limit: requestsPerMinuteLimit,
+      tokens_per_day_limit: tokensPerDayLimit,
       // MCP configuration
-      mcpEnabled,
-      mcpTools,
+      mcp_enabled: mcpEnabled,
+      mcp_tools: mcpTools,
       // Custom prompt configuration
-      useCustomPrompt,
-      customSystemPrompt,
+      use_custom_prompt: useCustomPrompt,
+      custom_system_prompt: customSystemPrompt,
       // AI Role
-      aiRole
+      ai_role: aiRole
     } = req.body;
 
     // Validate required fields for new config
     const existingConfig = await llmGatewayService.getConfig(organizationId);
     if (!existingConfig && (!primaryEndpointUrl || !primaryModel)) {
       invalid(res, [
-        { field: 'primaryEndpointUrl', message: 'Primary endpoint URL is required' },
-        { field: 'primaryModel', message: 'Primary model is required' }
+        { field: 'primary_endpoint_url', message: 'Primary endpoint URL is required' },
+        { field: 'primary_model', message: 'Primary model is required' }
       ]);
       return;
     }
@@ -237,7 +250,7 @@ router.put('/config', requirePermission('admin:full'), async (req: Request, res:
       checkedFallbackUrl = fallbackEndpointUrl ? chatBaseUrl(validateLlmEndpoint(fallbackEndpointUrl)) : undefined;
     } catch (error) {
       if (error instanceof LlmEndpointError) {
-        invalid(res, [{ field: 'endpointUrl', message: error.message }]);
+        invalid(res, [{ field: 'endpoint_url', message: error.message }]);
         return;
       }
       throw error;
@@ -319,7 +332,7 @@ router.get('/default-prompt', requirePermission('settings:read'), async (req: Re
  *               endpoint:
  *                 type: string
  *                 description: LLM endpoint URL
- *               apiKey:
+ *               api_key:
  *                 type: string
  *                 description: API key (optional for local models)
  *               model:
@@ -338,19 +351,19 @@ router.get('/default-prompt', requirePermission('settings:read'), async (req: Re
  *                   properties:
  *                     message:
  *                       type: string
- *                     modelInfo:
+ *                     model_info:
  *                       type: object
  *                       properties:
  *                         model:
  *                           type: string
- *                         responseTime:
+ *                         response_time:
  *                           type: integer
  *                     error:
  *                       type: string
  */
-router.post('/test-connection', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
+router.post('/test-connection', requirePermission('admin:full'), refuseOldTestNames, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { endpoint, apiKey, model } = req.body;
+    const { endpoint, api_key: apiKey, model } = req.body;
 
     if (!endpoint || !model) {
       invalid(res, [
@@ -409,9 +422,9 @@ router.post('/test-connection', requirePermission('admin:full'), async (req: Req
  *                             type: string
  *                           size:
  *                             type: number
- *                           sizeFormatted:
+ *                           size_formatted:
  *                             type: string
- *                           estimatedToolSupport:
+ *                           estimated_tool_support:
  *                             type: string
  *                             enum: [likely, unlikely, unknown]
  *                     endpoint:
@@ -490,7 +503,7 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
  *               endpoint:
  *                 type: string
  *                 description: LLM endpoint URL
- *               apiKey:
+ *               api_key:
  *                 type: string
  *                 description: API key (optional for local models)
  *               model:
@@ -507,17 +520,17 @@ router.get('/models', requirePermission('settings:read'), async (req: Request, r
  *                 data:
  *                   type: object
  *                   properties:
- *                     supportsTools:
+ *                     supports_tools:
  *                       type: boolean
- *                     testResult:
+ *                     test_result:
  *                       type: string
  *                       enum: [success, no_tool_call, parse_error, error]
  *                     details:
  *                       type: string
  */
-router.post('/test-tools', requirePermission('admin:full'), async (req: Request, res: Response): Promise<void> => {
+router.post('/test-tools', requirePermission('admin:full'), refuseOldTestNames, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { endpoint, apiKey, model } = req.body;
+    const { endpoint, api_key: apiKey, model } = req.body;
 
     if (!endpoint || !model) {
       invalid(res, [
@@ -550,7 +563,7 @@ router.post('/test-tools', requirePermission('admin:full'), async (req: Request,
  * /ai/chat:
  *   post:
  *     summary: Send a chat message to the AI Assistant
- *     description: Send a message and receive an AI response. Supports multi-turn conversations via sessionId.
+ *     description: Send a message and receive an AI response. Supports multi-turn conversations via session_id.
  *     tags: [AI Assistant]
  *     security:
  *       - SessionCookie: []
@@ -566,14 +579,14 @@ router.post('/test-tools', requirePermission('admin:full'), async (req: Request,
  *               message:
  *                 type: string
  *                 description: User message
- *               sessionId:
+ *               session_id:
  *                 type: string
  *                 format: uuid
  *                 description: Session ID for multi-turn conversations
- *               pageContext:
+ *               page_context:
  *                 type: string
  *                 description: Current page/route the user is on
- *               includeHistory:
+ *               include_history:
  *                 type: boolean
  *                 default: true
  *                 description: Include conversation history from session
@@ -588,7 +601,7 @@ router.post('/test-tools', requirePermission('admin:full'), async (req: Request,
  *                 data:
  *                   type: object
  *                   properties:
- *                     sessionId:
+ *                     session_id:
  *                       type: string
  *                       format: uuid
  *                     message:
@@ -598,14 +611,14 @@ router.post('/test-tools', requirePermission('admin:full'), async (req: Request,
  *                     usage:
  *                       type: object
  *                       properties:
- *                         promptTokens:
+ *                         prompt_tokens:
  *                           type: integer
- *                         completionTokens:
+ *                         completion_tokens:
  *                           type: integer
- *                         totalTokens:
+ *                         total_tokens:
  *                           type: integer
  */
-router.post('/chat', requirePermission('ai:write'), async (req: Request, res: Response): Promise<void> => {
+router.post('/chat', requirePermission('ai:write'), refuseOldChatNames, async (req: Request, res: Response): Promise<void> => {
   try {
     const organizationId = req.user?.organizationId;
     const userId = req.user?.userId;
@@ -615,7 +628,7 @@ router.post('/chat', requirePermission('ai:write'), async (req: Request, res: Re
       return;
     }
 
-    const { message, sessionId: providedSessionId, pageContext, includeHistory = true } = req.body;
+    const { message, session_id: providedSessionId, page_context: pageContext, include_history: includeHistory = true } = req.body;
 
     if (!message) {
       invalid(res, [{ field: 'message', message: 'Message is required' }]);
@@ -715,11 +728,11 @@ The user is currently on the ${pageContext} page.` : '');
     await llmGatewayService.saveChatMessage(organizationId, userId, sessionId, response.message, pageContext);
 
     ok(res, {
-      sessionId,
+      session_id: sessionId,
       message: response.message.content,
       model: response.model,
       usage: response.usage,
-      endpointUsed: response.endpointUsed
+      endpoint_used: response.endpointUsed
     });
   } catch (error: any) {
     logger.error('AI chat failed', orgOf(req));
@@ -881,15 +894,15 @@ export async function executeToolCall(
  *                 data:
  *                   type: object
  *                   properties:
- *                     totalRequests:
+ *                     total_requests:
  *                       type: integer
- *                     totalTokens:
+ *                     total_tokens:
  *                       type: integer
- *                     avgLatencyMs:
+ *                     avg_latency_ms:
  *                       type: number
- *                     errorRate:
+ *                     error_rate:
  *                       type: number
- *                     byDay:
+ *                     by_day:
  *                       type: array
  *                       items:
  *                         type: object
@@ -900,7 +913,7 @@ export async function executeToolCall(
  *                             type: integer
  *                           tokens:
  *                             type: integer
- *                     byModel:
+ *                     by_model:
  *                       type: array
  *                       items:
  *                         type: object
@@ -1020,8 +1033,6 @@ function getRoleBasedSystemPrompt(role: AIRole): string {
   const roleConfig = {
     viewer: {
       name: 'Viewer',
-      canQuery: false,
-      canExecuteCommands: false,
       capabilities: [
         'Answer questions about the Helios platform features and how to use them',
         'Search documentation and help content',
@@ -1038,8 +1049,6 @@ function getRoleBasedSystemPrompt(role: AIRole): string {
     },
     operator: {
       name: 'Operator',
-      canQuery: true,
-      canExecuteCommands: false,
       capabilities: [
         '**Query actual organization data** using your data query tools',
         'Answer questions like "how many users?" or "who is in the Sales group?" with REAL data',
@@ -1057,8 +1066,6 @@ function getRoleBasedSystemPrompt(role: AIRole): string {
     },
     admin: {
       name: 'Administrator',
-      canQuery: true,
-      canExecuteCommands: true,
       capabilities: [
         '**Full access** to query and execute operations',
         'Query actual data from Google Workspace and Microsoft 365',

@@ -165,13 +165,13 @@ beforeEach(() => {
 
   llm.getConfig.mockResolvedValue(CONFIG);
   llm.saveConfig.mockResolvedValue(undefined);
-  llm.testConnection.mockResolvedValue({ success: true, message: 'Connection successful', modelInfo: { model: 'm', responseTime: 3 } });
+  llm.testConnection.mockResolvedValue({ success: true, message: 'Connection successful', model_info: { model: 'm', response_time: 3 } });
   llm.listModels.mockResolvedValue([MODEL, { ...MODEL, name: 'n' }, { ...MODEL, name: 'o' }]);
-  llm.testToolSupport.mockResolvedValue({ supportsTools: true, testResult: 'success', details: 'ok' });
+  llm.testToolSupport.mockResolvedValue({ supports_tools: true, test_result: 'success', details: 'ok' });
   llm.getChatHistory.mockResolvedValue([]);
   llm.saveChatMessage.mockResolvedValue(undefined);
-  llm.complete.mockResolvedValue({ message: { role: 'assistant', content: 'Hello' }, model: 'm', usage: { totalTokens: 3 }, endpointUsed: 'primary' });
-  llm.getUsageStats.mockResolvedValue({ totalRequests: 1, totalTokens: 3, avgLatencyMs: 10, errorRate: 0, byDay: [], byModel: [] });
+  llm.complete.mockResolvedValue({ message: { role: 'assistant', content: 'Hello' }, model: 'm', usage: { total_tokens: 3 }, endpointUsed: 'primary' });
+  llm.getUsageStats.mockResolvedValue({ total_requests: 1, total_tokens: 3, avg_latency_ms: 10, error_rate: 0, by_day: [], by_model: [] });
 
   cache.remember.mockImplementation(async (_k: string, f: () => Promise<unknown>) => f());
   cache.del.mockResolvedValue(undefined);
@@ -226,7 +226,7 @@ const ROUTES: Route[] = [
   ['get', `${D}/activity`, 'audit:read'],
   ['get', `${D}/alerts`, 'security:read'],
   ['get', `${D}/widgets`, ''],
-  ['put', `${D}/widgets`, '', { widgets: [{ widgetId: 'users' }] }],
+  ['put', `${D}/widgets`, '', { widgets: [{ widget_id: 'users' }] }],
   // training (18)
   ['get', `${T}/content`, ''],
   ['get', `${T}/content/${ID}`, ''],
@@ -248,7 +248,7 @@ const ROUTES: Route[] = [
   ['get', `${T}/users/${ID}/summary`, 'training:read'],
   // assistant (9)
   ['get', `${A}/config`, 'settings:read'],
-  ['put', `${A}/config`, 'admin:full', { primaryEndpointUrl: ENDPOINT, primaryModel: 'm' }],
+  ['put', `${A}/config`, 'admin:full', { primary_endpoint_url: ENDPOINT, primary_model: 'm' }],
   ['get', `${A}/default-prompt`, 'settings:read'],
   ['post', `${A}/test-connection`, 'admin:full', { endpoint: ENDPOINT, model: 'm' }],
   ['get', `${A}/models`, 'settings:read'],
@@ -351,8 +351,8 @@ const OUTCOMES: Case[] = [
   withCase('config: none yet', 200, '', resolves(llm.getConfig, null), 'get', `${A}/config`),
   withCase('config: throws', 500, 'internal_error', throws(llm.getConfig), 'get', `${A}/config`),
   withCase('save config: first, missing fields', 400, 'validation_failed', resolves(llm.getConfig, null), 'put', `${A}/config`, {}),
-  withCase('save config: address refused', 400, 'validation_failed', none, 'put', `${A}/config`, { primaryEndpointUrl: 'ftp://models.example.com' }),
-  withCase('save config: throws', 500, 'internal_error', throws(llm.saveConfig), 'put', `${A}/config`, { primaryModel: 'm' }),
+  withCase('save config: address refused', 400, 'validation_failed', none, 'put', `${A}/config`, { primary_endpoint_url: 'ftp://models.example.com' }),
+  withCase('save config: throws', 500, 'internal_error', throws(llm.saveConfig), 'put', `${A}/config`, { primary_model: 'm' }),
   withCase('default prompt: throws', 500, 'internal_error', throws(llm.getConfig), 'get', `${A}/default-prompt`),
   withCase('test connection: missing', 400, 'validation_failed', none, 'post', `${A}/test-connection`, { endpoint: ENDPOINT }),
   withCase('test connection: address refused', 400, 'validation_failed', none, 'post', `${A}/test-connection`, { endpoint: 'ftp://x', model: 'm' }),
@@ -511,12 +511,12 @@ describe('labels, custom fields, dashboard, training and assistant routes: core 
   it('dashboard: stats and the widget layout are one reply; activity and alerts are lists', async () => {
     const stats = await send('get', `${D}/stats`, 'reader');
     expect(Object.keys(stats.body)).toEqual(['data']);
-    expect(stats.body.data.helios).toEqual({ totalUsers: 2, guestUsers: 2, orphanedUsers: 2 });
+    expect(stats.body.data.helios).toEqual({ person_count: 2, guest_count: 2, orphaned_count: 2 });
     expect((await send('get', `${D}/activity`, 'reader')).body).toEqual({ data: [{ id: ID, title: 'Signed in' }], next_cursor: null });
     expect(activity.getRecentActivity).toHaveBeenCalledWith('org-1', 11, 0);
     expect((await send('get', `${D}/alerts`, 'reader')).body.next_cursor).toBeNull();
     query.mockResolvedValue({ rows: [{ widget_id: 'users', position: 0, is_visible: true, config: {} }], rowCount: 1 });
-    expect((await send('get', `${D}/widgets`, 'member')).body).toEqual({ data: [{ widgetId: 'users', position: 0, isVisible: true, config: {} }] });
+    expect((await send('get', `${D}/widgets`, 'member')).body).toEqual({ data: [{ widget_id: 'users', position: 0, is_visible: true, config: {} }] });
     expect((await send('put', `${D}/widgets`, 'member', { widgets: [] })).body).toEqual({ data: { updated: true } });
   });
 
@@ -543,9 +543,9 @@ describe('labels, custom fields, dashboard, training and assistant routes: core 
 
   it('assistant: config, chat and status answer `{ data }`; the model list is paged', async () => {
     const config = await send('get', `${A}/config`, 'reader');
-    expect(config.body.data).toEqual(expect.objectContaining({ isConfigured: true, hasPrimaryApiKey: true }));
+    expect(config.body.data).toEqual(expect.objectContaining({ is_configured: true, has_primary_api_key: true }));
     expect(JSON.stringify(config.body)).not.toContain('"k"');
-    expect((await send('put', `${A}/config`, 'admin', { primaryModel: 'm' })).body).toEqual({ data: { updated: true } });
+    expect((await send('put', `${A}/config`, 'admin', { primary_model: 'm' })).body).toEqual({ data: { updated: true } });
     expect((await send('post', `${A}/chat`, 'reader', { message: 'hi' })).body.data).toEqual(expect.objectContaining({ message: 'Hello', model: 'm' }));
     expect((await send('get', `${A}/status`, 'reader')).body).toEqual({ data: { available: true } });
     llm.getConfig.mockResolvedValue(null);

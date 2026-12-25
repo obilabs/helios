@@ -21,59 +21,59 @@ export interface WidgetData {
 export interface OrganizationStats {
   google?: {
     connected: boolean;
-    totalUsers: number;
-    suspendedUsers: number;
-    adminUsers: number;
-    lastSync: string | null;
+    person_count: number;
+    suspended_count: number;
+    admin_count: number;
+    last_synced_at: string | null;
     licenses?: GoogleLicenseCard | null;
     /** null when the count could not be read. */
-    recentlyDeleted?: number | null;
-    inactive30d?: number | null;
+    recently_deleted?: number | null;
+    inactive_30d?: number | null;
   };
   sync?: {
     /** Platforms whose last sync failed; null when the status could not be read. */
     errors: Array<{ platform: 'google' | 'microsoft'; error: string | null; at: string | null }> | null;
   };
   lifecycle?: {
-    scheduledActions: number | null;
-    pendingOffboarding: number | null;
+    scheduled_actions: number | null;
+    pending_offboarding: number | null;
   };
   microsoft?: {
     connected: boolean;
-    totalUsers: number;
-    disabledUsers: number;
-    adminUsers: number;
-    lastSync: string | null;
+    person_count: number;
+    suspended_count: number;
+    admin_count: number;
+    last_synced_at: string | null;
     licenses?: {
       used: number;
       total: number | null;
-      reportDate?: string;
-      skuName?: string | null;
+      last_synced_at?: string;
+      sku_name?: string | null;
       skus?: Array<{ name: string; used: number; total: number; available: number }>;
     } | null;
   };
   helios?: {
-    totalUsers: number;
-    guestUsers: number;
+    person_count: number;
+    guest_count: number;
   };
   security?: {
-    twoFactor: {
+    two_factor: {
       total: number;
       enrolled: number;
-      notEnrolled: number;
+      not_enrolled: number;
       percentage: number;
-      bySource?: {
+      by_source?: {
         helios: { total: number; enrolled: number };
         google: { total: number; enrolled: number };
         m365: { total: number; enrolled: number };
       };
     };
-    oauthApps: {
-      totalApps: number;
-      totalGrants: number;
-      topApps: Array<{
-        displayName: string;
-        userCount: number;
+    connected_apps: {
+      total_apps: number;
+      total_grants: number;
+      top_apps: Array<{
+        display_name: string;
+        person_count: number;
       }>;
     };
   };
@@ -157,15 +157,15 @@ export const getWidgetData = (
   if (widgetId === 'google-total-users') {
     return {
       ...baseData,
-      value: stats?.google?.totalUsers || 0,
+      value: stats?.google?.person_count || 0,
       label: 'users',
-      footer: formatLastSync(stats?.google?.lastSync || null),
+      footer: formatLastSync(stats?.google?.last_synced_at || null),
       state: 'default',
     };
   }
 
   if (widgetId === 'google-suspended') {
-    const suspended = stats?.google?.suspendedUsers || 0;
+    const suspended = stats?.google?.suspended_count || 0;
     return {
       ...baseData,
       value: suspended,
@@ -178,7 +178,7 @@ export const getWidgetData = (
   if (widgetId === 'google-admins') {
     return {
       ...baseData,
-      value: stats?.google?.adminUsers || 0,
+      value: stats?.google?.admin_count || 0,
       label: 'admins',
       state: 'default',
     };
@@ -190,7 +190,7 @@ export const getWidgetData = (
   }
 
   if (widgetId === 'google-last-sync') {
-    const lastSync = stats?.google?.lastSync;
+    const lastSync = stats?.google?.last_synced_at;
     const needsSync = !lastSync;
     return {
       ...baseData,
@@ -201,7 +201,7 @@ export const getWidgetData = (
   }
 
   if (widgetId === 'google-recently-deleted') {
-    const n = stats?.google?.recentlyDeleted;
+    const n = stats?.google?.recently_deleted;
     if (n == null) return unavailable(baseData, 'deleted users');
     return {
       ...baseData,
@@ -213,7 +213,7 @@ export const getWidgetData = (
   }
 
   if (widgetId === 'google-inactive-users') {
-    const n = stats?.google?.inactive30d;
+    const n = stats?.google?.inactive_30d;
     if (n == null) return unavailable(baseData, 'inactive users');
     return {
       ...baseData,
@@ -233,15 +233,15 @@ export const getWidgetData = (
   if (widgetId === 'microsoft-total-users') {
     return {
       ...baseData,
-      value: stats?.microsoft?.totalUsers || 0,
+      value: stats?.microsoft?.person_count || 0,
       label: 'users',
-      footer: formatLastSync(stats?.microsoft?.lastSync || null),
+      footer: formatLastSync(stats?.microsoft?.last_synced_at || null),
       state: 'default',
     };
   }
 
   if (widgetId === 'microsoft-disabled') {
-    const disabled = stats?.microsoft?.disabledUsers || 0;
+    const disabled = stats?.microsoft?.suspended_count || 0;
     return {
       ...baseData,
       value: disabled,
@@ -254,7 +254,7 @@ export const getWidgetData = (
   if (widgetId === 'microsoft-admins') {
     return {
       ...baseData,
-      value: stats?.microsoft?.adminUsers || 0,
+      value: stats?.microsoft?.admin_count || 0,
       label: 'admins',
       state: 'default',
     };
@@ -275,8 +275,8 @@ export const getWidgetData = (
     return {
       ...baseData,
       value: `${percentUsed}%`,
-      label: licenses.skuName ? `${licenses.used} / ${licenses.total} · ${licenses.skuName}` : `${licenses.used} / ${licenses.total} licenses`,
-      footer: licenses.reportDate ? `As of ${new Date(licenses.reportDate).toLocaleDateString()}` : undefined,
+      label: licenses.sku_name ? `${licenses.used} / ${licenses.total} · ${licenses.sku_name}` : `${licenses.used} / ${licenses.total} licenses`,
+      footer: licenses.last_synced_at ? `As of ${new Date(licenses.last_synced_at).toLocaleDateString()}` : undefined,
       state: percentUsed > 100 ? 'error' : percentUsed >= 90 ? 'warning' : 'default',
     };
   }
@@ -285,7 +285,7 @@ export const getWidgetData = (
   if (widgetId === 'helios-total-users') {
     return {
       ...baseData,
-      value: stats?.helios?.totalUsers || 0,
+      value: stats?.helios?.person_count || 0,
       label: 'local users',
       state: 'default',
     };
@@ -294,7 +294,7 @@ export const getWidgetData = (
   if (widgetId === 'helios-guests') {
     return {
       ...baseData,
-      value: stats?.helios?.guestUsers || 0,
+      value: stats?.helios?.guest_count || 0,
       label: 'guest users',
       state: 'default',
     };
@@ -304,10 +304,10 @@ export const getWidgetData = (
   // System Widgets
   if (widgetId === 'system-alerts') {
     // Calculate total alerts
-    const googleSuspended = stats?.google?.suspendedUsers || 0;
-    const microsoftDisabled = stats?.microsoft?.disabledUsers || 0;
-    const googleNeedsSync = stats?.google?.connected && !stats?.google?.lastSync ? 1 : 0;
-    const microsoftNeedsSync = stats?.microsoft?.connected && !stats?.microsoft?.lastSync ? 1 : 0;
+    const googleSuspended = stats?.google?.suspended_count || 0;
+    const microsoftDisabled = stats?.microsoft?.suspended_count || 0;
+    const googleNeedsSync = stats?.google?.connected && !stats?.google?.last_synced_at ? 1 : 0;
+    const microsoftNeedsSync = stats?.microsoft?.connected && !stats?.microsoft?.last_synced_at ? 1 : 0;
 
     const totalAlerts = googleSuspended + microsoftDisabled + googleNeedsSync + microsoftNeedsSync;
 
@@ -321,8 +321,8 @@ export const getWidgetData = (
   }
 
   if (widgetId === 'system-sync-status') {
-    const googleSynced = stats?.google?.connected && stats?.google?.lastSync;
-    const microsoftSynced = stats?.microsoft?.connected && stats?.microsoft?.lastSync;
+    const googleSynced = stats?.google?.connected && stats?.google?.last_synced_at;
+    const microsoftSynced = stats?.microsoft?.connected && stats?.microsoft?.last_synced_at;
     const allSynced = (!stats?.google?.connected || googleSynced) && (!stats?.microsoft?.connected || microsoftSynced);
 
     return {
@@ -349,7 +349,7 @@ export const getWidgetData = (
   }
 
   if (widgetId === 'system-pending-offboarding') {
-    const n = stats?.lifecycle?.pendingOffboarding;
+    const n = stats?.lifecycle?.pending_offboarding;
     if (n == null) return unavailable(baseData, 'offboarding');
     return {
       ...baseData,
@@ -361,7 +361,7 @@ export const getWidgetData = (
   }
 
   if (widgetId === 'system-scheduled-actions') {
-    const n = stats?.lifecycle?.scheduledActions;
+    const n = stats?.lifecycle?.scheduled_actions;
     if (n == null) return unavailable(baseData, 'scheduled actions');
     return {
       ...baseData,
@@ -374,7 +374,7 @@ export const getWidgetData = (
 
   // Security Widgets
   if (widgetId === 'security-2fa-adoption') {
-    const twoFactor = stats?.security?.twoFactor;
+    const twoFactor = stats?.security?.two_factor;
     if (!twoFactor) {
       return {
         ...baseData,
@@ -388,16 +388,16 @@ export const getWidgetData = (
     // Build footer with per-source breakdown if available
     let footer = twoFactor.percentage >= 90 ? 'Excellent adoption' : twoFactor.percentage >= 70 ? 'Good progress' : 'Needs improvement';
 
-    if (twoFactor.bySource) {
+    if (twoFactor.by_source) {
       const parts: string[] = [];
-      if (twoFactor.bySource.helios.total > 0) {
-        parts.push(`H: ${twoFactor.bySource.helios.enrolled}/${twoFactor.bySource.helios.total}`);
+      if (twoFactor.by_source.helios.total > 0) {
+        parts.push(`H: ${twoFactor.by_source.helios.enrolled}/${twoFactor.by_source.helios.total}`);
       }
-      if (twoFactor.bySource.google.total > 0) {
-        parts.push(`G: ${twoFactor.bySource.google.enrolled}/${twoFactor.bySource.google.total}`);
+      if (twoFactor.by_source.google.total > 0) {
+        parts.push(`G: ${twoFactor.by_source.google.enrolled}/${twoFactor.by_source.google.total}`);
       }
-      if (twoFactor.bySource.m365.total > 0) {
-        parts.push(`M: ${twoFactor.bySource.m365.enrolled}/${twoFactor.bySource.m365.total}`);
+      if (twoFactor.by_source.m365.total > 0) {
+        parts.push(`M: ${twoFactor.by_source.m365.enrolled}/${twoFactor.by_source.m365.total}`);
       }
       if (parts.length > 0) {
         footer = parts.join(' | ');
@@ -408,17 +408,17 @@ export const getWidgetData = (
     return {
       ...baseData,
       value: `${twoFactor.percentage}%`,
-      label: twoFactor.notEnrolled > 0
-        ? `${twoFactor.notEnrolled} of ${twoFactor.total} without 2FA`
+      label: twoFactor.not_enrolled > 0
+        ? `${twoFactor.not_enrolled} of ${twoFactor.total} without 2FA`
         : `all ${twoFactor.total} users enrolled`,
       footer,
-      state: twoFactor.notEnrolled > 0 ? 'warning' : 'success',
+      state: twoFactor.not_enrolled > 0 ? 'warning' : 'success',
     };
   }
 
   if (widgetId === 'security-connected-apps') {
-    const oauthApps = stats?.security?.oauthApps;
-    if (!oauthApps) {
+    const connectedApps = stats?.security?.connected_apps;
+    if (!connectedApps) {
       return {
         ...baseData,
         value: 'N/A',
@@ -430,15 +430,15 @@ export const getWidgetData = (
 
     return {
       ...baseData,
-      value: oauthApps.totalApps,
+      value: connectedApps.total_apps,
       label: 'apps',
-      footer: `${oauthApps.totalGrants} total grants`,
+      footer: `${connectedApps.total_grants} total grants`,
       state: 'default',
     };
   }
 
   if (widgetId === 'security-users-without-2fa') {
-    const twoFactor = stats?.security?.twoFactor;
+    const twoFactor = stats?.security?.two_factor;
     if (!twoFactor) {
       return {
         ...baseData,
@@ -450,10 +450,10 @@ export const getWidgetData = (
 
     return {
       ...baseData,
-      value: twoFactor.notEnrolled,
+      value: twoFactor.not_enrolled,
       label: 'users without 2FA',
-      footer: twoFactor.notEnrolled > 0 ? 'Requires attention' : 'All users protected',
-      state: twoFactor.notEnrolled > 0 ? 'warning' : 'success',
+      footer: twoFactor.not_enrolled > 0 ? 'Requires attention' : 'All users protected',
+      state: twoFactor.not_enrolled > 0 ? 'warning' : 'success',
     };
   }
 

@@ -90,6 +90,25 @@ export interface ActivityEvent {
   result?: 'success' | 'failure' | 'denied';
 }
 
+/** One entry of the recent activity list, as the dashboard route answers it. */
+export interface RecentActivity {
+  id: string;
+  organization_id: string;
+  /** The person the event is about. */
+  person_id: string | null;
+  actor_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  type: ActivityType;
+  severity: ActivityEvent['severity'];
+  title: string;
+  description: string | null;
+  metadata: Record<string, unknown> | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+}
+
 class ActivityTrackerService {
   /**
    * Track an activity event
@@ -421,7 +440,7 @@ class ActivityTrackerService {
     organizationId: string,
     limit: number = 50,
     offset: number = 0
-  ): Promise<ActivityEvent[]> {
+  ): Promise<RecentActivity[]> {
     // One cache entry per page: a page asked for with another limit or offset
     // must not be answered from this one.
     const cacheKey = `${cacheService.keys.recentActivity(organizationId)}:${limit}:${offset}`;
@@ -430,19 +449,19 @@ class ActivityTrackerService {
       const result = await db.query(`
         SELECT
           id,
-          organization_id as "organizationId",
-          user_id as "userId",
-          actor_id as "actorId",
-          actor_email as "actorEmail",
-          actor_name as "actorName",
-          event_type as "type",
+          organization_id,
+          user_id AS person_id,
+          actor_id,
+          actor_email,
+          actor_name,
+          event_type AS type,
           severity,
           title,
           description,
           metadata,
-          ip_address as "ipAddress",
-          user_agent as "userAgent",
-          created_at as "timestamp"
+          ip_address,
+          user_agent,
+          created_at
         FROM security_events
         WHERE organization_id = $1
         ORDER BY created_at DESC, id

@@ -48,11 +48,11 @@ export type ScenarioSource = 'builtin' | 'custom';
 export interface ScenarioView extends GroupScenario {
   source: ScenarioSource;
   disabled: boolean;
-  baseKey: string | null;
-  settingsDetail: ReturnType<typeof describeSettings>;
-  memberDeliveryDetail: Array<{ role: MemberRole; value: MemberDelivery; valueLabel: string }>;
+  base_key: string | null;
+  settings_detail: ReturnType<typeof describeSettings>;
+  member_delivery_detail: Array<{ role: MemberRole; value: MemberDelivery; value_label: string }>;
   /** True when applying this scenario needs the optional Groups Settings scope. */
-  needsSettingsScope: boolean;
+  needs_settings_scope: boolean;
 }
 
 export class ScenarioError extends Error {
@@ -87,13 +87,13 @@ export type CreateOutcome = 'verified' | 'mismatch' | 'partial';
 
 export interface CreateFromScenarioResult {
   outcome: CreateOutcome;
-  scenarioKey: string;
+  scenario_key: string;
   group: { id: string; email: string };
   steps: StepResult[];
   mismatches: Mismatch[];
   warnings: string[];
-  manualSteps: string[];
-  emailChecklist: string[];
+  manual_steps: string[];
+  email_checklist: string[];
 }
 
 export interface CreateFromScenarioInput {
@@ -106,26 +106,26 @@ export interface CreateFromScenarioInput {
 
 export interface CustomScenarioInput {
   key?: string;
-  baseKey?: string | null;
+  base_key?: string | null;
   name?: string;
   summary?: string;
-  userStory?: string;
-  whatHappens?: string[];
-  outsideSendersSee?: string;
-  membersSee?: string;
+  user_story?: string;
+  what_happens?: string[];
+  outside_senders_see?: string;
+  members_see?: string;
   settings?: Record<string, unknown>;
-  memberDelivery?: Record<string, unknown>;
-  suggestedAliases?: string[];
-  manualSteps?: string[];
-  emailChecklist?: string[];
-  acceptsExternalMail?: boolean;
+  member_delivery?: Record<string, unknown>;
+  suggested_aliases?: string[];
+  manual_steps?: string[];
+  email_checklist?: string[];
+  accepts_external_mail?: boolean;
   disabled?: boolean;
 }
 
 export interface ServiceDeps {
   db: Queryable;
   /** Resolves the Google gateway for an organization; null = Google not configured. */
-  gatewayFor: (organizationId: string) => Promise<GroupsGateway | null>;
+  gateway: (organizationId: string) => Promise<GroupsGateway | null>;
   /**
    * Delays between Groups Settings retries (ms). A group created a moment ago can
    * briefly 404 on the Settings API while Google propagates it.
@@ -251,24 +251,24 @@ export async function applyGroupSettings(
   });
 }
 
-function rowToScenario(row: any): GroupScenario & { disabled: boolean; baseKey: string | null } {
+function rowToScenario(row: any): GroupScenario & { disabled: boolean; base_key: string | null } {
   return {
     key: row.scenario_key,
     name: row.name,
     summary: row.summary || '',
-    userStory: row.user_story || '',
-    whatHappens: row.what_happens || [],
-    outsideSendersSee: row.outside_senders_see || '',
-    membersSee: row.members_see || '',
+    user_story: row.user_story || '',
+    what_happens: row.what_happens || [],
+    outside_senders_see: row.outside_senders_see || '',
+    members_see: row.members_see || '',
     settings: row.settings || {},
-    memberDelivery: row.member_delivery || {},
-    suggestedAliases: row.suggested_aliases || [],
-    manualSteps: row.manual_steps || [],
-    kbApiNotes: [],
-    emailChecklist: row.email_checklist || [],
-    acceptsExternalMail: row.accepts_external_mail === true,
+    member_delivery: row.member_delivery || {},
+    suggested_aliases: row.suggested_aliases || [],
+    manual_steps: row.manual_steps || [],
+    kb_api_notes: [],
+    email_checklist: row.email_checklist || [],
+    accepts_external_mail: row.accepts_external_mail === true,
     disabled: row.is_disabled === true,
-    baseKey: row.base_builtin_key || null,
+    base_key: row.base_builtin_key || null,
   };
 }
 
@@ -277,14 +277,14 @@ function toView(s: GroupScenario, source: ScenarioSource, disabled: boolean, bas
     ...s,
     source,
     disabled,
-    baseKey,
-    settingsDetail: describeSettings(s.settings),
-    memberDeliveryDetail: (Object.entries(s.memberDelivery) as Array<[MemberRole, MemberDelivery]>).map(([role, value]) => ({
+    base_key: baseKey,
+    settings_detail: describeSettings(s.settings),
+    member_delivery_detail: (Object.entries(s.member_delivery) as Array<[MemberRole, MemberDelivery]>).map(([role, value]) => ({
       role,
       value,
-      valueLabel: MEMBER_DELIVERY_VALUES[value] ?? value,
+      value_label: MEMBER_DELIVERY_VALUES[value] ?? value,
     })),
-    needsSettingsScope: Object.keys(s.settings).length > 0,
+    needs_settings_scope: Object.keys(s.settings).length > 0,
   };
 }
 
@@ -331,7 +331,7 @@ export class GroupScenarioService {
     const builtins = BUILTIN_GROUP_SCENARIOS.map((s) => toView(s, 'builtin', disabled.get(s.key) === true, null));
     const customs = custom.rows.map((row: any) => {
       const s = rowToScenario(row);
-      return toView(s, 'custom', s.disabled, s.baseKey);
+      return toView(s, 'custom', s.disabled, s.base_key);
     });
     return [...builtins, ...customs];
   }
@@ -348,13 +348,13 @@ export class GroupScenarioService {
     const r = await this.deps.db.query('SELECT * FROM group_scenarios WHERE organization_id = $1 AND scenario_key = $2', [organizationId, key]);
     if (r.rows.length === 0) throw new ScenarioError(404, 'NOT_FOUND', `Scenario ${key} not found`);
     const s = rowToScenario(r.rows[0]);
-    return toView(s, 'custom', s.disabled, s.baseKey);
+    return toView(s, 'custom', s.disabled, s.base_key);
   }
 
-  async settingsScopeStatus(organizationId: string): Promise<{ googleConfigured: boolean; settingsScope: ScopeProbe | null }> {
-    const gateway = await this.deps.gatewayFor(organizationId);
-    if (!gateway) return { googleConfigured: false, settingsScope: null };
-    return { googleConfigured: true, settingsScope: await gateway.probeSettingsScope() };
+  async settingsScopeStatus(organizationId: string): Promise<{ google_configured: boolean; settings_scope: ScopeProbe | null }> {
+    const gateway = await this.deps.gateway(organizationId);
+    if (!gateway) return { google_configured: false, settings_scope: null };
+    return { google_configured: true, settings_scope: await gateway.probeSettingsScope() };
   }
 
   // ── Custom scenarios ─────────────────────────────────────────────────────
@@ -363,9 +363,9 @@ export class GroupScenarioService {
   private buildCustom(input: CustomScenarioInput, existing?: GroupScenario): GroupScenario {
     const problems: Array<{ field: string; message: string }> = [];
     let base: GroupScenario | undefined = existing;
-    if (!existing && input.baseKey) {
-      base = getBuiltinScenario(input.baseKey);
-      if (!base) problems.push({ field: 'baseKey', message: `baseKey ${input.baseKey} is not a built-in scenario` });
+    if (!existing && input.base_key) {
+      base = getBuiltinScenario(input.base_key);
+      if (!base) problems.push({ field: 'base_key', message: `base_key ${input.base_key} is not a built-in scenario` });
     }
 
     const key = existing ? existing.key : String(input.key || '').trim();
@@ -386,28 +386,28 @@ export class GroupScenarioService {
     } else {
       for (const m of validateGroupSettings(settingsIn as Record<string, unknown>)) problems.push({ field: 'settings', message: m });
     }
-    const deliveryIn = input.memberDelivery === undefined ? base?.memberDelivery ?? {} : input.memberDelivery;
+    const deliveryIn = input.member_delivery === undefined ? base?.member_delivery ?? {} : input.member_delivery;
     if (typeof deliveryIn !== 'object' || deliveryIn === null || Array.isArray(deliveryIn)) {
-      problems.push({ field: 'memberDelivery', message: 'memberDelivery must be an object' });
+      problems.push({ field: 'member_delivery', message: 'member_delivery must be an object' });
     } else {
-      for (const m of validateMemberDelivery(deliveryIn as Record<string, unknown>)) problems.push({ field: 'memberDelivery', message: m });
+      for (const m of validateMemberDelivery(deliveryIn as Record<string, unknown>)) problems.push({ field: 'member_delivery', message: m });
     }
 
     const scenario: GroupScenario = {
       key,
       name: (name || '').trim(),
       summary: textField(input.summary, 'summary', 500, problems) ?? base?.summary ?? '',
-      userStory: textField(input.userStory, 'userStory', 2000, problems) ?? base?.userStory ?? '',
-      whatHappens: stringList(input.whatHappens, 'whatHappens', problems) ?? base?.whatHappens ?? [],
-      outsideSendersSee: textField(input.outsideSendersSee, 'outsideSendersSee', 2000, problems) ?? base?.outsideSendersSee ?? '',
-      membersSee: textField(input.membersSee, 'membersSee', 2000, problems) ?? base?.membersSee ?? '',
+      user_story: textField(input.user_story, 'user_story', 2000, problems) ?? base?.user_story ?? '',
+      what_happens: stringList(input.what_happens, 'what_happens', problems) ?? base?.what_happens ?? [],
+      outside_senders_see: textField(input.outside_senders_see, 'outside_senders_see', 2000, problems) ?? base?.outside_senders_see ?? '',
+      members_see: textField(input.members_see, 'members_see', 2000, problems) ?? base?.members_see ?? '',
       settings: settingsIn as GroupSettings,
-      memberDelivery: deliveryIn as GroupScenario['memberDelivery'],
-      suggestedAliases: stringList(input.suggestedAliases, 'suggestedAliases', problems) ?? base?.suggestedAliases ?? [],
-      manualSteps: stringList(input.manualSteps, 'manualSteps', problems) ?? base?.manualSteps ?? [],
-      kbApiNotes: [],
-      emailChecklist: stringList(input.emailChecklist, 'emailChecklist', problems) ?? base?.emailChecklist ?? [],
-      acceptsExternalMail: typeof input.acceptsExternalMail === 'boolean' ? input.acceptsExternalMail : base?.acceptsExternalMail ?? false,
+      member_delivery: deliveryIn as GroupScenario['member_delivery'],
+      suggested_aliases: stringList(input.suggested_aliases, 'suggested_aliases', problems) ?? base?.suggested_aliases ?? [],
+      manual_steps: stringList(input.manual_steps, 'manual_steps', problems) ?? base?.manual_steps ?? [],
+      kb_api_notes: [],
+      email_checklist: stringList(input.email_checklist, 'email_checklist', problems) ?? base?.email_checklist ?? [],
+      accepts_external_mail: typeof input.accepts_external_mail === 'boolean' ? input.accepts_external_mail : base?.accepts_external_mail ?? false,
     };
     if (problems.length) throw new ScenarioError(400, 'VALIDATION_ERROR', 'Validation failed', problems);
     return scenario;
@@ -415,7 +415,7 @@ export class GroupScenarioService {
 
   async createCustom(organizationId: string, actorId: string | null, input: CustomScenarioInput): Promise<ScenarioView> {
     const s = this.buildCustom(input);
-    const baseKey = input.baseKey && getBuiltinScenario(input.baseKey) ? input.baseKey : null;
+    const baseKey = input.base_key && getBuiltinScenario(input.base_key) ? input.base_key : null;
     try {
       await this.deps.db.query(
         `INSERT INTO group_scenarios (
@@ -424,10 +424,10 @@ export class GroupScenarioService {
            email_checklist, accepts_external_mail, is_disabled, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [
-          organizationId, s.key, s.name, s.summary, baseKey, s.userStory, JSON.stringify(s.whatHappens),
-          s.outsideSendersSee, s.membersSee, JSON.stringify(s.settings), JSON.stringify(s.memberDelivery),
-          JSON.stringify(s.suggestedAliases), JSON.stringify(s.manualSteps), JSON.stringify(s.emailChecklist),
-          s.acceptsExternalMail, input.disabled === true, actorId,
+          organizationId, s.key, s.name, s.summary, baseKey, s.user_story, JSON.stringify(s.what_happens),
+          s.outside_senders_see, s.members_see, JSON.stringify(s.settings), JSON.stringify(s.member_delivery),
+          JSON.stringify(s.suggested_aliases), JSON.stringify(s.manual_steps), JSON.stringify(s.email_checklist),
+          s.accepts_external_mail, input.disabled === true, actorId,
         ],
       );
     } catch (error: any) {
@@ -439,7 +439,7 @@ export class GroupScenarioService {
 
   /**
    * Built-ins accept only `disabled`. Custom scenarios accept every field except
-   * `key` and `baseKey`.
+   * `key` and `base_key`.
    */
   async update(organizationId: string, actorId: string | null, key: string, input: CustomScenarioInput): Promise<ScenarioView> {
     if (isBuiltinScenarioKey(key)) {
@@ -472,7 +472,7 @@ export class GroupScenarioService {
     if (input.disabled !== undefined && typeof input.disabled !== 'boolean') {
       throw new ScenarioError(400, 'VALIDATION_ERROR', 'Validation failed', [{ field: 'disabled', message: 'disabled must be true or false' }]);
     }
-    const { baseKey: _ignored, ...rest } = input;
+    const { base_key: _ignored, ...rest } = input;
     const s = this.buildCustom(rest, current);
     const disabled = typeof input.disabled === 'boolean' ? input.disabled : current.disabled;
     await this.deps.db.query(
@@ -482,12 +482,12 @@ export class GroupScenarioService {
          accepts_external_mail = $14, is_disabled = $15, updated_at = NOW()
        WHERE organization_id = $1 AND scenario_key = $2`,
       [
-        organizationId, key, s.name, s.summary, s.userStory, JSON.stringify(s.whatHappens), s.outsideSendersSee,
-        s.membersSee, JSON.stringify(s.settings), JSON.stringify(s.memberDelivery), JSON.stringify(s.suggestedAliases),
-        JSON.stringify(s.manualSteps), JSON.stringify(s.emailChecklist), s.acceptsExternalMail, disabled,
+        organizationId, key, s.name, s.summary, s.user_story, JSON.stringify(s.what_happens), s.outside_senders_see,
+        s.members_see, JSON.stringify(s.settings), JSON.stringify(s.member_delivery), JSON.stringify(s.suggested_aliases),
+        JSON.stringify(s.manual_steps), JSON.stringify(s.email_checklist), s.accepts_external_mail, disabled,
       ],
     );
-    return toView(s, 'custom', disabled, current.baseKey);
+    return toView(s, 'custom', disabled, current.base_key);
   }
 
   async deleteCustom(organizationId: string, key: string): Promise<void> {
@@ -558,13 +558,13 @@ export class GroupScenarioService {
     if (scenario.disabled) throw new ScenarioError(409, 'SCENARIO_DISABLED', `Scenario ${key} is disabled`);
     const warnings = this.validateCreateInput(input);
 
-    const gateway = await this.deps.gatewayFor(organizationId);
+    const gateway = await this.deps.gateway(organizationId);
     if (!gateway) throw new ScenarioError(409, 'GOOGLE_NOT_CONFIGURED', 'Google Workspace is not connected');
 
     // Refuse before creating anything when the settings cannot be applied: a
     // group with Google's defaults under a scenario's name is the exact failure
     // this feature exists to prevent. The admin can still create a plain group.
-    if (scenario.needsSettingsScope) {
+    if (scenario.needs_settings_scope) {
       const probe = await gateway.probeSettingsScope();
       if (probe.state === 'not_authorised') {
         throw new ScenarioError(409, 'SETTINGS_SCOPE_NOT_AUTHORISED', probe.message || `The ${probe.scope} scope is not authorised`);
@@ -594,7 +594,7 @@ export class GroupScenarioService {
 
     // 2. Apply settings.
     let settingsApplied = false;
-    if (!scenario.needsSettingsScope) {
+    if (!scenario.needs_settings_scope) {
       steps.push({ step: 'apply_settings', status: 'skipped', detail: 'This scenario sets no group settings.' });
     } else {
       try {
@@ -631,7 +631,7 @@ export class GroupScenarioService {
           // A new group can answer "not found" for a minute; settings already
           // retried for that, members did not, so the first member often failed.
           await this.withSettingsRetry(() =>
-            gateway.insertMember(group.id, { email: m.email, role: m.role, delivery: scenario.memberDelivery[m.role] })
+            gateway.insertMember(group.id, { email: m.email, role: m.role, delivery: scenario.member_delivery[m.role] })
           );
         } catch (error) {
           failed.push(`${m.email}: ${googleErrorInfo(error).message}`);
@@ -642,7 +642,7 @@ export class GroupScenarioService {
 
     // 5. Read back everything that was asked for, whether or not its step reported ok.
     const readFailures: string[] = [];
-    if (scenario.needsSettingsScope) {
+    if (scenario.needs_settings_scope) {
       try {
         const actual = await this.withSettingsRetry(() => gateway.getSettings(group.email));
         mismatches.push(...diffSettings(scenario.settings, actual));
@@ -661,7 +661,7 @@ export class GroupScenarioService {
       try {
         const got = await gateway.getMember(group.id, m.email);
         if ((got.role ?? null) !== m.role) mismatches.push({ area: 'member', field: `${m.email} role`, expected: m.role, actual: got.role });
-        const wantDelivery = scenario.memberDelivery[m.role];
+        const wantDelivery = scenario.member_delivery[m.role];
         if (wantDelivery && (got.delivery ?? null) !== wantDelivery) {
           mismatches.push({ area: 'member', field: `${m.email} delivery`, expected: wantDelivery, actual: got.delivery });
         }
@@ -675,19 +675,19 @@ export class GroupScenarioService {
 
     const anyFailed = steps.some((s) => s.status === 'failed');
     const outcome: CreateOutcome = anyFailed ? 'partial' : mismatches.length ? 'mismatch' : 'verified';
-    if (!settingsApplied && scenario.needsSettingsScope) {
+    if (!settingsApplied && scenario.needs_settings_scope) {
       warnings.push('The group exists but its settings were not applied. It has Google\'s defaults until the settings are fixed.');
     }
 
     return {
       outcome,
-      scenarioKey: scenario.key,
+      scenario_key: scenario.key,
       group,
       steps,
       mismatches,
       warnings,
-      manualSteps: scenario.manualSteps,
-      emailChecklist: scenario.emailChecklist,
+      manual_steps: scenario.manual_steps,
+      email_checklist: scenario.email_checklist,
     };
   }
 

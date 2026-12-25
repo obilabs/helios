@@ -56,9 +56,9 @@ export interface CompletionResponse {
   model: string;
   message: ChatMessage;
   usage: {
-    promptTokens: number;
-    completionTokens: number;
-    totalTokens: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
   };
   finishReason: string;
   endpointUsed: 'primary' | 'fallback';
@@ -118,9 +118,9 @@ export interface AIConfig {
 export interface ConnectionTestResult {
   success: boolean;
   message: string;
-  modelInfo?: {
+  model_info?: {
     model: string;
-    responseTime: number;
+    response_time: number;
   };
   error?: string;
 }
@@ -356,9 +356,9 @@ class LLMGatewayService {
       return {
         success: true,
         message: 'Connection successful',
-        modelInfo: {
+        model_info: {
           model: data.model || model,
-          responseTime
+          response_time: responseTime
         }
       };
     } catch (error: any) {
@@ -434,7 +434,7 @@ class LLMGatewayService {
     userId: string,
     endpointUsed: 'primary' | 'fallback',
     model: string,
-    usage: { promptTokens: number; completionTokens: number; totalTokens: number },
+    usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number },
     latencyMs: number,
     wasToolCall: boolean,
     toolsInvoked: string[],
@@ -464,9 +464,9 @@ class LLMGatewayService {
           endpointUsed,
           model,
           wasToolCall ? 'tool_call' : 'chat',
-          usage.promptTokens,
-          usage.completionTokens,
-          usage.totalTokens,
+          usage.prompt_tokens,
+          usage.completion_tokens,
+          usage.total_tokens,
           latencyMs,
           wasToolCall,
           toolsInvoked.length > 0 ? toolsInvoked : null,
@@ -570,7 +570,7 @@ class LLMGatewayService {
         );
 
         // Update rate limiter
-        this.updateRateLimits(organizationId, result.usage.totalTokens);
+        this.updateRateLimits(organizationId, result.usage.total_tokens);
 
         return {
           ...result,
@@ -588,7 +588,7 @@ class LLMGatewayService {
           userId,
           endpoint.type,
           endpoint.model,
-          { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+          { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
           latencyMs,
           hasTools,
           [],
@@ -722,9 +722,9 @@ class LLMGatewayService {
         tool_calls: choice.message.tool_calls
       },
       usage: {
-        promptTokens: data.usage?.prompt_tokens || 0,
-        completionTokens: data.usage?.completion_tokens || 0,
-        totalTokens: data.usage?.total_tokens || 0
+        prompt_tokens: data.usage?.prompt_tokens || 0,
+        completion_tokens: data.usage?.completion_tokens || 0,
+        total_tokens: data.usage?.total_tokens || 0
       },
       finishReason: choice.finish_reason
     };
@@ -737,12 +737,12 @@ class LLMGatewayService {
     organizationId: string,
     days: number = 30
   ): Promise<{
-    totalRequests: number;
-    totalTokens: number;
-    avgLatencyMs: number;
-    errorRate: number;
-    byDay: Array<{ date: string; requests: number; tokens: number }>;
-    byModel: Array<{ model: string; requests: number; tokens: number }>;
+    total_requests: number;
+    total_tokens: number;
+    avg_latency_ms: number;
+    error_rate: number;
+    by_day: Array<{ date: string; requests: number; tokens: number }>;
+    by_model: Array<{ model: string; requests: number; tokens: number }>;
   }> {
     try {
       const cutoff = new Date();
@@ -788,16 +788,16 @@ class LLMGatewayService {
 
       const stats = statsResult.rows[0];
       return {
-        totalRequests: parseInt(stats.total_requests),
-        totalTokens: parseInt(stats.total_tokens),
-        avgLatencyMs: Math.round(parseFloat(stats.avg_latency)),
-        errorRate: parseFloat(stats.error_rate),
-        byDay: byDayResult.rows.map((row: { date: Date; requests: string; tokens: string }) => ({
+        total_requests: parseInt(stats.total_requests),
+        total_tokens: parseInt(stats.total_tokens),
+        avg_latency_ms: Math.round(parseFloat(stats.avg_latency)),
+        error_rate: parseFloat(stats.error_rate),
+        by_day: byDayResult.rows.map((row: { date: Date; requests: string; tokens: string }) => ({
           date: row.date.toISOString().split('T')[0],
           requests: parseInt(row.requests),
           tokens: parseInt(row.tokens)
         })),
-        byModel: byModelResult.rows.map((row: { model: string; requests: string; tokens: string }) => ({
+        by_model: byModelResult.rows.map((row: { model: string; requests: string; tokens: string }) => ({
           model: row.model,
           requests: parseInt(row.requests),
           tokens: parseInt(row.tokens)
@@ -973,13 +973,13 @@ class LLMGatewayService {
       return data.models.map((m) => ({
         name: m.name,
         size: m.size,
-        sizeFormatted: this.formatBytes(m.size),
-        modifiedAt: m.modified_at,
+        size_formatted: this.formatBytes(m.size),
+        modified_at: m.modified_at,
         digest: m.digest,
         family: m.details?.family,
-        parameterSize: m.details?.parameter_size,
+        parameter_size: m.details?.parameter_size,
         quantization: m.details?.quantization_level,
-        estimatedToolSupport: this.estimateToolSupport(m.name)
+        estimated_tool_support: this.estimateToolSupport(m.name)
       }));
     } catch (error: any) {
       logger.error('Failed to list Ollama models');
@@ -1052,8 +1052,8 @@ class LLMGatewayService {
       if (!response.ok) {
         const errorText = await response.text();
         return {
-          supportsTools: false,
-          testResult: 'error',
+          supports_tools: false,
+          test_result: 'error',
           details: `HTTP ${response.status}: ${errorText.substring(0, 200)}`
         };
       }
@@ -1063,8 +1063,8 @@ class LLMGatewayService {
         data = await response.json();
       } catch (parseError: any) {
         return {
-          supportsTools: false,
-          testResult: 'parse_error',
+          supports_tools: false,
+          test_result: 'parse_error',
           details: 'Failed to parse model response. Model likely does not support tool calling format.'
         };
       }
@@ -1074,10 +1074,10 @@ class LLMGatewayService {
       if (choice?.message?.tool_calls?.length > 0) {
         const toolCall = choice.message.tool_calls[0];
         return {
-          supportsTools: true,
-          testResult: 'success',
+          supports_tools: true,
+          test_result: 'success',
           details: `Model successfully called tool: ${toolCall.function.name}`,
-          rawResponse: data
+          raw_response: data
         };
       }
 
@@ -1087,40 +1087,40 @@ class LLMGatewayService {
           content.toLowerCase().includes('tool') ||
           content.toLowerCase().includes('function')) {
         return {
-          supportsTools: false,
-          testResult: 'no_tool_call',
+          supports_tools: false,
+          test_result: 'no_tool_call',
           details: 'Model mentioned the tool but did not make a structured call. Model may not support function calling.',
-          rawResponse: data
+          raw_response: data
         };
       }
 
       // Cut off before it answered: that says nothing about tool support.
       if (choice?.finish_reason === 'length' && !content) {
         return {
-          supportsTools: false,
-          testResult: 'inconclusive',
+          supports_tools: false,
+          test_result: 'inconclusive',
           details: 'The model ran out of room before it answered, so the test could not tell whether it supports tools. Reasoning models can need more than this test allows; try it in a conversation.',
-          rawResponse: data
+          raw_response: data
         };
       }
 
       return {
-        supportsTools: false,
-        testResult: 'no_tool_call',
+        supports_tools: false,
+        test_result: 'no_tool_call',
         details: 'Model responded without using tools. May not support function calling.',
-        rawResponse: data
+        raw_response: data
       };
     } catch (error: any) {
       if (error.message.includes('Unexpected token') || error.message.includes('JSON')) {
         return {
-          supportsTools: false,
-          testResult: 'parse_error',
+          supports_tools: false,
+          test_result: 'parse_error',
           details: 'Failed to parse model response. Model likely does not support tool calling format.'
         };
       }
       return {
-        supportsTools: false,
-        testResult: 'error',
+        supports_tools: false,
+        test_result: 'error',
         details: error.message
       };
     }
@@ -1133,23 +1133,23 @@ class LLMGatewayService {
 export interface OllamaModel {
   name: string;
   size: number;
-  sizeFormatted: string;
-  modifiedAt: string;
+  size_formatted: string;
+  modified_at: string;
   digest: string;
   family?: string;
-  parameterSize?: string;
+  parameter_size?: string;
   quantization?: string;
-  estimatedToolSupport: 'likely' | 'unlikely' | 'unknown';
+  estimated_tool_support: 'likely' | 'unlikely' | 'unknown';
 }
 
 /**
  * Tool support test result
  */
 export interface ToolTestResult {
-  supportsTools: boolean;
-  testResult: 'success' | 'no_tool_call' | 'parse_error' | 'error' | 'inconclusive';
+  supports_tools: boolean;
+  test_result: 'success' | 'no_tool_call' | 'parse_error' | 'error' | 'inconclusive';
   details: string;
-  rawResponse?: any;
+  raw_response?: any;
 }
 
 // Export singleton instance

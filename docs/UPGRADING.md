@@ -177,6 +177,47 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - Not changed: the addresses in mail already sent (`/api/t/...` and
     `/a/...`), and the merge fields in signature templates (`{{first_name}}`
     and the others).
+- **The dashboard, the AI assistant, help and group scenarios use snake_case
+  field names.** Permissions and stored data do not change. A request that still
+  uses an old name is refused with 400 and the new name in the message. All
+  paths below are under `/api/v1`.
+  - `GET /dashboard/stats`: each platform answers `person_count` (it was
+    `totalUsers`), `suspended_count` (`suspendedUsers`, and `disabledUsers` for
+    Microsoft 365), `admin_count` (`adminUsers`) and `last_synced_at`
+    (`lastSync`). Google adds `recently_deleted` and `inactive_30d`, and the
+    `helios` part answers `guest_count` and `orphaned_count` (`guestUsers`,
+    `orphanedUsers`). The Microsoft 365 licenses answer `provider_total`,
+    `sku_name` and `last_synced_at` (it was `reportDate`). `security.twoFactor`
+    and `security.oauthApps` are now `two_factor` (`not_enrolled`, `by_source`)
+    and `connected_apps` (`total_apps`, `total_grants`, and `top_apps` with
+    `display_name` and `person_count`). `lifecycle` answers `scheduled_actions`
+    and `pending_offboarding`.
+  - `GET /dashboard/activity` answers `person_id` (it was `userId`), `actor_id`,
+    `actor_email`, `actor_name`, `organization_id`, `ip_address`, `user_agent`
+    and `created_at` (it was `timestamp`). What an event holds in `metadata` is
+    as it was recorded.
+  - `/dashboard/widgets`: `widgetId` and `isVisible` are now `widget_id` and
+    `is_visible`, in the reply and in each item of `widgets`.
+  - `/ai/config`: every field is snake_case (`primary_endpoint_url`,
+    `primary_api_key`, `primary_model`, `is_enabled`, `mcp_enabled`, `ai_role`
+    and the others), in the reply and in the request. `/ai/test-connection` and
+    `/ai/test-tools` take `api_key`; they answer `model_info` (with
+    `response_time`), `supports_tools`, `test_result` and `raw_response`.
+  - `POST /ai/chat` takes `session_id`, `page_context` and `include_history`,
+    and answers `session_id`, `endpoint_used` and a `usage` with
+    `prompt_tokens`, `completion_tokens` and `total_tokens`. `/ai/models`
+    answers `size_formatted`, `modified_at`, `parameter_size` and
+    `estimated_tool_support`; `/ai/usage` answers `total_requests`,
+    `total_tokens`, `avg_latency_ms`, `error_rate`, `by_day` and `by_model`.
+  - `/help`: the `subContext` a page's help may be asked with is now
+    `sub_context`. Replies answer `total_found`, `matched_on` and `related_ids`.
+  - `/group-scenarios`: a scenario is sent and answered with snake_case fields
+    (`base_key`, `user_story`, `what_happens`, `outside_senders_see`,
+    `members_see`, `member_delivery`, `suggested_aliases`, `manual_steps`,
+    `email_checklist`, `accepts_external_mail` and the others). The status
+    answers `google_configured` and `settings_scope`, and creating a group
+    answers `scenario_key`, `manual_steps` and `email_checklist`. Google's own
+    setting names inside `settings` (`whoCanPostMessage` and the others) stay.
 - **Media files, custom fields, API keys, the audit log, email settings and
   training use snake_case field names**, and so does `GET /health`. Permissions
   do not change. A request that still uses an old name is refused with 400 and
@@ -292,7 +333,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `used` counts licence assignments (was: people with a Google account),
     `total` is Google's own total or `null`, and the limit entered in Settings
     is `admin_limit`, no longer answered as the total. `providerTotal` and
-    `reportDate` are gone from it. The Microsoft 365 part is unchanged.
+    `reportDate` are gone from it.
   - `GET /api/v1/organization/stats` and
     `/google-workspace/organization-stats/{organizationId}` no longer answer
     `google.licenses`.
@@ -521,8 +562,8 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
   - **Replies.** `GET /users/details` and `/users/{id}/details`: `user_type`,
     `is_guest`, `guest_expires_at`, `guest_invited_by` and `guest_invited_at`
     are removed; `has_guest_account`, `google_workspace_is_guest_account` and
-    `microsoft_365_is_guest_account` are added. The dashboard's `guestUsers`
-    keeps its name and now counts contacts with a guest account (it counted
+    `microsoft_365_is_guest_account` are added. The dashboard's count of
+    guests (`guest_count`) now counts contacts with a guest account (it counted
     people marked as guests by hand); its local user count counts staff only.
   - **Group rules.** The rule field `user_type` is now `person_type` and
     `has_guest_account` (compared as `true`/`false`). A saved rule that uses
@@ -688,8 +729,7 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
     `displayName`, `scopes`, `riskLevel`, `userCount`, `firstSeen`, `lastSeen`
     and sorts by `sortBy=userCount`; the screen stays at
     `/admin/security/oauth-apps`, and the sync is still recorded as
-    `organization.security.oauth_apps.sync.create`. The dashboard reply keeps
-    `security.oauthApps`.
+    `organization.security.oauth_apps.sync.create`.
 - **"Last sign-in" has one name, `last_sign_in_at`** (the shared vocabulary).
   The value and its meaning do not change; only the field and column names do.
   A script that reads one of these replies needs the new name:

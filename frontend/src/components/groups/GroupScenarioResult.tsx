@@ -65,20 +65,20 @@ export function GroupScenarioResult({ result }: { result: CreateFromScenarioResu
         </div>
       )}
 
-      {result.manualSteps.length > 0 && (
+      {result.manual_steps.length > 0 && (
         <>
           <h4 className="gs-subhead">Finish in Google</h4>
           <ol className="gs-list">
-            {result.manualSteps.map((s) => <li key={s}>{s}</li>)}
+            {result.manual_steps.map((s) => <li key={s}>{s}</li>)}
           </ol>
         </>
       )}
 
-      {result.emailChecklist.length > 0 && (
+      {result.email_checklist.length > 0 && (
         <>
           <h4 className="gs-subhead">Email test checklist</h4>
           <ul className="gs-checklist">
-            {result.emailChecklist.map((s) => (
+            {result.email_checklist.map((s) => (
               <li key={s}>
                 <label>
                   <input type="checkbox" /> <span>{s}</span>

@@ -142,7 +142,7 @@ async function main(): Promise<number> {
   }
   for (const alias of args.aliases) assertTestGroupAddress(alias);
 
-  const service = new GroupScenarioService({ db, gatewayFor: async () => gateway });
+  const service = new GroupScenarioService({ db, gateway: async () => gateway });
   const scenario = await service.get(organizationId, args.scenario);
   const email = testGroupAddress(scenario.key, domain);
 
@@ -190,15 +190,15 @@ async function main(): Promise<number> {
     console.log(`\nOutcome: ${result.outcome.toUpperCase()}`);
     exitCode = result.outcome === 'verified' ? 0 : 1;
 
-    if (scenario.kbApiNotes.length) {
+    if (scenario.kb_api_notes.length) {
       console.log('\nKB vs API notes:');
-      scenario.kbApiNotes.forEach((n) => console.log(`  - ${n}`));
+      scenario.kb_api_notes.forEach((n) => console.log(`  - ${n}`));
     }
     console.log('\nManual steps in Google (not applied by Helios):');
-    scenario.manualSteps.forEach((s, i) => console.log(`  ${i + 1}. ${s}`));
+    scenario.manual_steps.forEach((s, i) => console.log(`  ${i + 1}. ${s}`));
     console.log('\nAlso check: the Google Admin console and groups.google.com show these values.');
     console.log('\nEmail test checklist:');
-    scenario.emailChecklist.forEach((s, i) => console.log(`  [ ] ${i + 1}. ${s}`));
+    scenario.email_checklist.forEach((s, i) => console.log(`  [ ] ${i + 1}. ${s}`));
   } catch (e: any) {
     console.error(`\nFAILED: ${e?.code ? `${e.code}: ` : ''}${e?.message || e}`);
     if (Array.isArray(e?.details)) e.details.forEach((d: any) => console.error(`  - ${d.field ?? ''} ${d.message}`));

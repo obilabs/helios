@@ -23,7 +23,7 @@ export interface ScenarioSettingRow {
   field: string;
   value: string;
   label: string;
-  valueLabel: string;
+  value_label: string;
   location: string;
 }
 
@@ -31,29 +31,29 @@ export interface GroupScenario {
   key: string;
   name: string;
   summary: string;
-  kbRecipe?: string;
-  userStory: string;
-  whatHappens: string[];
-  outsideSendersSee: string;
-  membersSee: string;
+  kb_recipe?: string;
+  user_story: string;
+  what_happens: string[];
+  outside_senders_see: string;
+  members_see: string;
   settings: Record<string, string>;
-  memberDelivery: Partial<Record<MemberRole, string>>;
-  suggestedAliases: string[];
-  manualSteps: string[];
-  kbApiNotes: string[];
-  emailChecklist: string[];
-  acceptsExternalMail: boolean;
+  member_delivery: Partial<Record<MemberRole, string>>;
+  suggested_aliases: string[];
+  manual_steps: string[];
+  kb_api_notes: string[];
+  email_checklist: string[];
+  accepts_external_mail: boolean;
   source: 'builtin' | 'custom';
   disabled: boolean;
-  baseKey: string | null;
-  settingsDetail: ScenarioSettingRow[];
-  memberDeliveryDetail: Array<{ role: MemberRole; value: string; valueLabel: string }>;
-  needsSettingsScope: boolean;
+  base_key: string | null;
+  settings_detail: ScenarioSettingRow[];
+  member_delivery_detail: Array<{ role: MemberRole; value: string; value_label: string }>;
+  needs_settings_scope: boolean;
 }
 
 export interface ScenarioStatus {
-  googleConfigured: boolean;
-  settingsScope: { state: 'authorised' | 'not_authorised' | 'unknown'; scope: string; message?: string } | null;
+  google_configured: boolean;
+  settings_scope: { state: 'authorised' | 'not_authorised' | 'unknown'; scope: string; message?: string } | null;
 }
 
 export interface ScenarioStep {
@@ -71,13 +71,13 @@ export interface ScenarioMismatch {
 
 export interface CreateFromScenarioResult {
   outcome: 'verified' | 'mismatch' | 'partial';
-  scenarioKey: string;
+  scenario_key: string;
   group: { id: string; email: string };
   steps: ScenarioStep[];
   mismatches: ScenarioMismatch[];
   warnings: string[];
-  manualSteps: string[];
-  emailChecklist: string[];
+  manual_steps: string[];
+  email_checklist: string[];
 }
 
 export interface CreateFromScenarioInput {

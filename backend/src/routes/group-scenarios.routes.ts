@@ -38,8 +38,9 @@ import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { created, fail, noContent, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { orgOf } from '../lib/signature-replies.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { featureFlagsService } from '../services/feature-flags.service.js';
-import { securityAudit, AuditActions } from '../services/security-audit.service.js';
+import { securityAudit, AuditActions, type AuditLogEntry } from '../services/security-audit.service.js';
 import { activityTracker } from '../services/activity-tracker.service.js';
 import { GROUP_SETTING_FIELDS, MEMBER_DELIVERY_VALUES, MAX_GROUP_ALIASES } from '../config/group-scenarios.js';
 import { GroupScenarioService, ScenarioError } from '../services/group-scenarios/group-scenario.service.js';
@@ -49,7 +50,7 @@ export const GROUP_SCENARIOS_FLAG = 'directory.group_scenarios';
 
 const router = Router();
 
-const service = new GroupScenarioService({ db, gatewayFor: gatewayForOrganization });
+const service = new GroupScenarioService({ db, gateway: gatewayForOrganization });
 
 
 router.use(async (_req: Request, res: Response, next: NextFunction) => {
@@ -67,15 +68,34 @@ function orgId(req: Request): string {
   return (req as any).user?.organizationId;
 }
 
-function actor(req: Request) {
+function actorId(req: Request): string | undefined {
   const user = (req as any).user || {};
-  return {
-    actorId: user.userId || user.id || undefined,
-    actorEmail: user.email || undefined,
+  return user.userId || user.id || undefined;
+}
+
+function actorEmail(req: Request): string | undefined {
+  return (req as any).user?.email || undefined;
+}
+
+/** One audit entry of these routes: the caller and the organization, and what was done. */
+async function audit(req: Request, entry: Omit<AuditLogEntry, 'organizationId'>): Promise<void> {
+  await securityAudit.log({
+    actionCategory: 'admin',
+    actorId: actorId(req),
+    actorEmail: actorEmail(req),
     actorIp: req.ip || undefined,
     actorUserAgent: req.get('User-Agent') || undefined,
-  };
+    organizationId: orgId(req),
+    ...entry,
+  });
 }
+
+/** A scenario sent with an old field name is refused with the new one. */
+const refuseOldNames = refuseRetiredNames({
+  baseKey: 'base_key', userStory: 'user_story', whatHappens: 'what_happens', outsideSendersSee: 'outside_senders_see',
+  membersSee: 'members_see', memberDelivery: 'member_delivery', suggestedAliases: 'suggested_aliases',
+  manualSteps: 'manual_steps', emailChecklist: 'email_checklist', acceptsExternalMail: 'accepts_external_mail',
+});
 
 /** The snake_case code for a ScenarioError's code (`VALIDATION_ERROR` is core's `validation_failed`). */
 export function scenarioCode(code: string): string {
@@ -114,8 +134,8 @@ router.get('/status', requirePermission('groups:read'), async (req: Request, res
 router.get('/setting-fields', requirePermission('groups:read'), async (_req: Request, res: Response) => {
   return ok(res, {
     settings: GROUP_SETTING_FIELDS,
-    memberDelivery: MEMBER_DELIVERY_VALUES,
-    maxAliases: MAX_GROUP_ALIASES,
+    member_delivery: MEMBER_DELIVERY_VALUES,
+    max_aliases: MAX_GROUP_ALIASES,
   });
 });
 
@@ -127,19 +147,15 @@ router.get('/:key', requirePermission('groups:read'), async (req: Request, res: 
   }
 });
 
-router.post('/', requirePermission('groups:write'), async (req: Request, res: Response) => {
+router.post('/', requirePermission('groups:write'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const a = actor(req);
-    const scenario = await service.createCustom(orgId(req), a.actorId ?? null, req.body || {});
-    await securityAudit.log({
+    const scenario = await service.createCustom(orgId(req), actorId(req) ?? null, req.body || {});
+    await audit(req, {
       action: 'group_scenario.create',
-      actionCategory: 'admin',
-      ...a,
       targetType: 'group_scenario',
       targetIdentifier: scenario.key,
-      organizationId: orgId(req),
       outcome: 'success',
-      changesAfter: { key: scenario.key, baseKey: scenario.baseKey, settings: scenario.settings },
+      changesAfter: { key: scenario.key, base_key: scenario.base_key, settings: scenario.settings },
     });
     return created(res, scenario);
   } catch (error) {
@@ -147,17 +163,13 @@ router.post('/', requirePermission('groups:write'), async (req: Request, res: Re
   }
 });
 
-router.patch('/:key', requirePermission('groups:write'), async (req: Request, res: Response) => {
+router.patch('/:key', requirePermission('groups:write'), refuseOldNames, async (req: Request, res: Response) => {
   try {
-    const a = actor(req);
-    const scenario = await service.update(orgId(req), a.actorId ?? null, req.params.key, req.body || {});
-    await securityAudit.log({
+    const scenario = await service.update(orgId(req), actorId(req) ?? null, req.params.key, req.body || {});
+    await audit(req, {
       action: 'group_scenario.update',
-      actionCategory: 'admin',
-      ...a,
       targetType: 'group_scenario',
       targetIdentifier: scenario.key,
-      organizationId: orgId(req),
       outcome: 'success',
       changesAfter: req.body || {},
     });
@@ -170,13 +182,10 @@ router.patch('/:key', requirePermission('groups:write'), async (req: Request, re
 router.delete('/:key', requirePermission('groups:write'), async (req: Request, res: Response) => {
   try {
     await service.deleteCustom(orgId(req), req.params.key);
-    await securityAudit.log({
+    await audit(req, {
       action: 'group_scenario.delete',
-      actionCategory: 'admin',
-      ...actor(req),
       targetType: 'group_scenario',
       targetIdentifier: req.params.key,
-      organizationId: orgId(req),
       outcome: 'success',
     });
     return noContent(res);
@@ -216,24 +225,21 @@ router.post('/:key/groups', requirePermission('groups:write'), async (req: Reque
       logger.warn('Group created from scenario but local sync failed', orgOf(req));
     }
 
-    await securityAudit.log({
+    await audit(req, {
       action: AuditActions.GROUP_CREATE,
-      actionCategory: 'admin',
-      ...actor(req),
       targetType: 'group',
       targetId: result.group.id,
       targetIdentifier: result.group.email,
-      organizationId,
       outcome: result.outcome === 'verified' ? 'success' : 'partial',
       changesAfter: {
-        scenario: result.scenarioKey,
+        scenario: result.scenario_key,
         outcome: result.outcome,
         steps: result.steps,
         mismatches: result.mismatches,
       },
     });
     // Also shown on the Security Events page.
-    await activityTracker.trackGroupChange(organizationId, result.group.id, actor(req).actorId || '', actor(req).actorEmail || '', 'created', { groupName: body.name, email: result.group.email, scenario: result.scenarioKey });
+    await activityTracker.trackGroupChange(organizationId, result.group.id, actorId(req) || '', actorEmail(req) || '', 'created', { groupName: body.name, email: result.group.email, scenario: result.scenario_key });
 
     if (result.outcome === 'verified') return created(res, result);
     // 207: the group exists but is not what the scenario asked for. The

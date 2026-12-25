@@ -27,6 +27,12 @@ interface ChatMessage {
   };
 }
 
+interface ChatReply {
+  session_id: string;
+  message: string;
+  usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+}
+
 interface ChatPanelProps {
   isOpen: boolean;
   onClose: () => void;
@@ -139,13 +145,13 @@ export function ChatPanel({
     setAvatarState('thinking');
 
     try {
-      const reply = await api<{ sessionId: string; message: string; usage?: ChatMessage['usage'] }>('/api/v1/ai/chat', {
+      const reply = await api<ChatReply>('/api/v1/ai/chat', {
         method: 'POST',
         json: {
           message: messageText,
-          sessionId: sessionId,
-          pageContext: window.location.pathname,
-          includeHistory: true
+          session_id: sessionId,
+          page_context: window.location.pathname,
+          include_history: true
         }
       });
 
@@ -154,11 +160,15 @@ export function ChatPanel({
         role: 'assistant',
         content: reply.message,
         timestamp: new Date(),
-        usage: reply.usage
+        usage: reply.usage && {
+          promptTokens: reply.usage.prompt_tokens,
+          completionTokens: reply.usage.completion_tokens,
+          totalTokens: reply.usage.total_tokens
+        }
       };
 
       setMessages(prev => [...prev, assistantMessage]);
-      setSessionId(reply.sessionId);
+      setSessionId(reply.session_id);
       setAvatarState('happy');
       // Return to idle after showing happy state
       setTimeout(() => setAvatarState('idle'), 2000);

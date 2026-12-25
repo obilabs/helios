@@ -27,7 +27,7 @@ function serviceWithReplayGateway() {
   const gateway = createGoogleGroupsGateway(() => undefined);
   gateway.probeSettingsScope = async () => ({ state: 'authorised', scope: SCOPE });
   const db = { query: async () => ({ rows: [] as any[] }) };
-  return new GroupScenarioService({ db, gatewayFor: async () => gateway, settingsRetryDelaysMs: [], sleep: async () => undefined });
+  return new GroupScenarioService({ db, gateway: async () => gateway, settingsRetryDelaysMs: [], sleep: async () => undefined });
 }
 
 const input = { email: 'user1@example.com', name: 'E2E Team (seed for offboarding)' };

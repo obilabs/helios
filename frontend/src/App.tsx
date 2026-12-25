@@ -105,27 +105,35 @@ interface OrganizationConfig {
 
 interface GoogleWorkspaceStats {
   connected: boolean;
-  totalUsers: number;
-  suspendedUsers: number;
-  adminUsers: number;
-  lastSync: string | null;
+  person_count: number;
+  suspended_count: number;
+  admin_count: number;
+  last_synced_at: string | null;
   licenses: GoogleLicenseCard | null;
 }
 
 interface Microsoft365Stats {
   connected: boolean;
-  totalUsers: number;
-  disabledUsers: number;
-  adminUsers: number;
-  lastSync: string | null;
+  person_count: number;
+  suspended_count: number;
+  admin_count: number;
+  last_synced_at: string | null;
   licenses: any | null;
 }
 
 interface HeliosStats {
-  totalUsers: number;
-  guestUsers: number;
+  person_count: number;
+  guest_count: number;
   activeUsers: number;
-  orphanedUsers?: number;
+  orphaned_count?: number;
+}
+
+/** One card of a person's dashboard layout, as the API answers and takes it. */
+interface SavedWidget {
+  widget_id: WidgetId;
+  position: number;
+  is_visible: boolean;
+  config: Record<string, unknown>;
 }
 
 interface OrganizationStats {
@@ -562,7 +570,7 @@ function AppContent() {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
 
-      let saved: Array<{ widgetId: WidgetId; position: number; isVisible?: boolean }>;
+      let saved: SavedWidget[];
       try {
         saved = await api('/api/v1/dashboard/widgets', { signal: controller.signal });
       } finally {
@@ -572,9 +580,9 @@ function AppContent() {
       if (Array.isArray(saved) && saved.length > 0) {
         // Map widget data to widget IDs, filtering visible ones
         const widgetIds = saved
-          .filter((w: any) => w.isVisible !== false)
-          .sort((a: any, b: any) => a.position - b.position)
-          .map((w: any) => w.widgetId);
+          .filter((w) => w.is_visible !== false)
+          .sort((a, b) => a.position - b.position)
+          .map((w) => w.widget_id);
         setVisibleWidgets(widgetIds);
       } else {
         // No saved preferences, use defaults
@@ -600,10 +608,10 @@ function AppContent() {
   const saveWidgetPreferences = async (widgets: WidgetId[]) => {
     try {
       // Map widgets to the format expected by the backend
-      const widgetData = widgets.map((widgetId, index) => ({
-        widgetId,
+      const widgetData = widgets.map((widgetId, index): SavedWidget => ({
+        widget_id: widgetId,
         position: index,
-        isVisible: true,
+        is_visible: true,
         config: {}
       }));
 
@@ -789,7 +797,7 @@ function AppContent() {
       : !canOpenPage(currentPage, currentUser?.permissions)
         ? 'forbidden'
         : 'ok';
-  const setupComplete = isSetupComplete(!!stats?.google?.connected, !!stats?.google?.lastSync);
+  const setupComplete = isSetupComplete(!!stats?.google?.connected, !!stats?.google?.last_synced_at);
 
   // Popup mode: Render only the console without header/sidebar
   if (isPopupMode && currentPage === 'console' && isEnabled('developer.tools')) {
@@ -1076,7 +1084,7 @@ function AppContent() {
               {!statsLoading && stats && !setupComplete && (
                 <SetupChecklist
                   googleConnected={!!stats.google?.connected}
-                  googleSynced={!!stats.google?.lastSync}
+                  googleSynced={!!stats.google?.last_synced_at}
                   syncing={syncLoading}
                   onConnectGoogle={() => setCurrentPage('settings')}
                   onRunFirstSync={handleManualSync}
@@ -1220,9 +1228,9 @@ function AppContent() {
                 <div className="dashboard-card activity-card">
                   <h2 className="section-title">Recent Activity</h2>
                   <div className="activity-list">
-                    {stats?.google?.lastSync || stats?.microsoft?.lastSync ? (
+                    {stats?.google?.last_synced_at || stats?.microsoft?.last_synced_at ? (
                       <>
-                        {stats.google?.lastSync && (
+                        {stats.google?.last_synced_at && (
                           <>
                             <div className="activity-item">
                               <div className="activity-icon success">
@@ -1230,17 +1238,17 @@ function AppContent() {
                               </div>
                               <div className="activity-content">
                                 <div className="activity-text">Google Workspace sync completed</div>
-                                <div className="activity-time">{new Date(stats.google.lastSync).toLocaleString()}</div>
+                                <div className="activity-time">{new Date(stats.google.last_synced_at).toLocaleString()}</div>
                               </div>
                             </div>
-                            {stats.google.totalUsers > 0 && (
+                            {stats.google.person_count > 0 && (
                               <div className="activity-item">
                                 <div className="activity-icon info">
                                   <UsersIcon size={14} />
                                 </div>
                                 <div className="activity-content">
-                                  <div className="activity-text">Synced {stats.google.totalUsers} users from Google Workspace</div>
-                                  <div className="activity-time">{new Date(stats.google.lastSync).toLocaleString()}</div>
+                                  <div className="activity-text">Synced {stats.google.person_count} users from Google Workspace</div>
+                                  <div className="activity-time">{new Date(stats.google.last_synced_at).toLocaleString()}</div>
                                 </div>
                               </div>
                             )}
@@ -1256,7 +1264,7 @@ function AppContent() {
                             ? 'Run your first sync to see activity here.'
                             : 'Connect Google Workspace to sync users.'}
                         </p>
-                        {stats?.google?.connected && !stats.google.lastSync && (
+                        {stats?.google?.connected && !stats.google.last_synced_at && (
                           <div className="empty-actions">
                             <button className="quick-action-btn primary" onClick={handleManualSync}>
                               <RefreshCw size={16} />
@@ -1273,24 +1281,24 @@ function AppContent() {
                 <div className="dashboard-card alerts-card">
                   <h2 className="section-title">Alerts</h2>
                   <div className="alerts-list">
-                    {stats?.google?.suspendedUsers && stats.google.suspendedUsers > 0 && (
+                    {stats?.google?.suspended_count && stats.google.suspended_count > 0 && (
                       <div className="alert-item warning">
                         <AlertCircle size={16} className="alert-icon" />
                         <div className="alert-content">
                           <div className="alert-text">
-                            <strong>{stats.google.suspendedUsers} suspended {stats.google.suspendedUsers === 1 ? 'user' : 'users'}</strong> in Google Workspace - Review and restore or remove
+                            <strong>{stats.google.suspended_count} suspended {stats.google.suspended_count === 1 ? 'user' : 'users'}</strong> in Google Workspace - Review and restore or remove
                           </div>
                           <button className="alert-action" onClick={() => setCurrentPage('users')}>Review Users</button>
                         </div>
                       </div>
                     )}
 
-                    {stats?.helios?.orphanedUsers && stats.helios.orphanedUsers > 0 && (
+                    {stats?.helios?.orphaned_count && stats.helios.orphaned_count > 0 && (
                       <div className="alert-item warning">
                         <AlertCircle size={16} className="alert-icon" />
                         <div className="alert-content">
                           <div className="alert-text">
-                            <strong>{stats.helios.orphanedUsers} {stats.helios.orphanedUsers === 1 ? 'user has' : 'users have'} no manager assigned</strong> - Assign managers for org chart accuracy
+                            <strong>{stats.helios.orphaned_count} {stats.helios.orphaned_count === 1 ? 'user has' : 'users have'} no manager assigned</strong> - Assign managers for org chart accuracy
                           </div>
                           {isEnabled('directory.org_chart') ? (
                             <button className="alert-action" onClick={() => setCurrentPage('orgChart')}>View Org Chart</button>
@@ -1301,7 +1309,7 @@ function AppContent() {
                       </div>
                     )}
 
-                    {stats?.google?.connected && !stats.google.lastSync && (
+                    {stats?.google?.connected && !stats.google.last_synced_at && (
                       <div className="alert-item info">
                         <Info size={16} className="alert-icon" />
                         <div className="alert-content">
@@ -1311,7 +1319,7 @@ function AppContent() {
                       </div>
                     )}
 
-                    {!stats?.google?.connected && stats?.helios && stats.helios.totalUsers === 0 && (
+                    {!stats?.google?.connected && stats?.helios && stats.helios.person_count === 0 && (
                       <div className="alert-item info">
                         <Info size={16} className="alert-icon" />
                         <div className="alert-content">
@@ -1321,9 +1329,9 @@ function AppContent() {
                       </div>
                     )}
 
-                    {(!stats?.google?.suspendedUsers || stats.google.suspendedUsers === 0) &&
-                      (!stats?.helios?.orphanedUsers || stats.helios.orphanedUsers === 0) &&
-                      stats?.google?.lastSync && (
+                    {(!stats?.google?.suspended_count || stats.google.suspended_count === 0) &&
+                      (!stats?.helios?.orphaned_count || stats.helios.orphaned_count === 0) &&
+                      stats?.google?.last_synced_at && (
                         <div className="empty-state">
                           <Info size={24} className="empty-icon" />
                           <p>No alerts at this time</p>
