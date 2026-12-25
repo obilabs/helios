@@ -125,15 +125,15 @@ describe('group scenarios routes', () => {
   it('lists built-ins with explainer and drill-in', async () => {
     const res = await request(app).get('/api/v1/group-scenarios').expect(200);
     const contact = res.body.data.find((s: any) => s.key === 'public-contact-inbox');
-    expect(contact.userStory).toMatch(/^As a/);
-    expect(contact.settingsDetail).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'spamModerationLevel', value: 'ALLOW' })]));
+    expect(contact.user_story).toMatch(/^As a/);
+    expect(contact.settings_detail).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'spamModerationLevel', value: 'ALLOW' })]));
     expect(contact.source).toBe('builtin');
   });
 
   it('reports the settings scope state', async () => {
     probeState = 'not_authorised';
     const res = await request(app).get('/api/v1/group-scenarios/status').expect(200);
-    expect(res.body.data).toEqual(expect.objectContaining({ googleConfigured: true, settingsScope: expect.objectContaining({ state: 'not_authorised' }) }));
+    expect(res.body.data).toEqual(expect.objectContaining({ google_configured: true, settings_scope: expect.objectContaining({ state: 'not_authorised' }) }));
   });
 
   it('201 for a verified create, with the audit row marked success', async () => {

@@ -66,21 +66,21 @@ export function GroupScenarioPanel({ scenarios, loading, loadError, scope, selec
 
       {selected && (
         <div className="gs-explainer">
-          <p className="gs-story">{selected.userStory}</p>
+          <p className="gs-story">{selected.user_story}</p>
 
           <h4 className="gs-subhead">What will happen</h4>
           <ul className="gs-list">
-            {selected.whatHappens.map((line) => <li key={line}>{line}</li>)}
+            {selected.what_happens.map((line) => <li key={line}>{line}</li>)}
           </ul>
 
           <div className="gs-audiences">
             <div>
               <h4 className="gs-subhead">Outside senders see</h4>
-              <p>{selected.outsideSendersSee}</p>
+              <p>{selected.outside_senders_see}</p>
             </div>
             <div>
               <h4 className="gs-subhead">Members see</h4>
-              <p>{selected.membersSee}</p>
+              <p>{selected.members_see}</p>
             </div>
           </div>
 
@@ -91,7 +91,7 @@ export function GroupScenarioPanel({ scenarios, loading, loadError, scope, selec
 
           {showTechnical && (
             <div className="gs-technical">
-              {selected.settingsDetail.length === 0 ? (
+              {selected.settings_detail.length === 0 ? (
                 <p className="gs-hint">This scenario changes no Groups Settings API values.</p>
               ) : (
                 <div className="gs-table-wrap">
@@ -104,13 +104,13 @@ export function GroupScenarioPanel({ scenarios, loading, loadError, scope, selec
                       </tr>
                     </thead>
                     <tbody>
-                      {selected.settingsDetail.map((row) => (
+                      {selected.settings_detail.map((row) => (
                         <tr key={row.field}>
                           <td>
                             {row.label}
                             <div className="gs-muted">{row.location}</div>
                           </td>
-                          <td>{row.valueLabel}</td>
+                          <td>{row.value_label}</td>
                           <td><code>{row.field} = {row.value}</code></td>
                         </tr>
                       ))}
@@ -119,37 +119,37 @@ export function GroupScenarioPanel({ scenarios, loading, loadError, scope, selec
                 </div>
               )}
 
-              {selected.memberDeliveryDetail.length > 0 && (
+              {selected.member_delivery_detail.length > 0 && (
                 <>
                   <h4 className="gs-subhead">Delivery for members added here (Directory API members.delivery_settings)</h4>
                   <ul className="gs-list">
-                    {selected.memberDeliveryDetail.map((d) => (
-                      <li key={d.role}>{d.role}: {d.valueLabel} (<code>{d.value}</code>)</li>
+                    {selected.member_delivery_detail.map((d) => (
+                      <li key={d.role}>{d.role}: {d.value_label} (<code>{d.value}</code>)</li>
                     ))}
                   </ul>
                 </>
               )}
 
-              {selected.suggestedAliases.length > 0 && (
+              {selected.suggested_aliases.length > 0 && (
                 <p className="gs-hint">
-                  Suggested aliases: {selected.suggestedAliases.map((a) => `${a}@`).join(', ')} (Google allows up to 30 per group).
+                  Suggested aliases: {selected.suggested_aliases.map((a) => `${a}@`).join(', ')} (Google allows up to 30 per group).
                 </p>
               )}
 
-              {selected.manualSteps.length > 0 && (
+              {selected.manual_steps.length > 0 && (
                 <>
                   <h4 className="gs-subhead">Not settable through the API: finish these in Google</h4>
                   <ol className="gs-list">
-                    {selected.manualSteps.map((s) => <li key={s}>{s}</li>)}
+                    {selected.manual_steps.map((s) => <li key={s}>{s}</li>)}
                   </ol>
                 </>
               )}
 
-              {selected.kbApiNotes.length > 0 && (
+              {selected.kb_api_notes.length > 0 && (
                 <div className="gs-banner gs-tone-info">
                   <Info size={16} aria-hidden />
                   <div>
-                    {selected.kbApiNotes.map((n) => <p key={n}>{n}</p>)}
+                    {selected.kb_api_notes.map((n) => <p key={n}>{n}</p>)}
                   </div>
                 </div>
               )}

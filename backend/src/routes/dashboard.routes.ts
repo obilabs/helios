@@ -9,6 +9,7 @@ import { activityTracker } from '../services/activity-tracker.service.js';
 import { oauthTokenSyncService } from '../services/oauth-token-sync.service.js';
 import { fail, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { orgOf } from '../lib/signature-replies.js';
+import { retiredNamesCheck } from '../lib/retired-names.js';
 
 const router = Router();
 router.use(authenticateToken);
@@ -22,6 +23,7 @@ router.use(authenticateToken);
  */
 const noOrganization = (res: Response) => fail(res, 400, 'no_organization', 'Organization ID not found');
 const noUser = (res: Response) => fail(res, 400, 'no_user', 'User ID not found');
+const refusedOldWidgetName = retiredNamesCheck({ widgetId: 'widget_id', isVisible: 'is_visible' });
 
 /**
  * @openapi
@@ -51,31 +53,31 @@ const noUser = (res: Response) => fail(res, 400, 'no_user', 'User ID not found')
  *                       properties:
  *                         connected:
  *                           type: boolean
- *                         totalUsers:
+ *                         person_count:
  *                           type: integer
- *                         suspendedUsers:
+ *                         suspended_count:
  *                           type: integer
- *                         adminUsers:
+ *                         admin_count:
  *                           type: integer
- *                         lastSync:
+ *                         last_synced_at:
  *                           type: string
  *                           format: date-time
  *                           nullable: true
  *                     helios:
  *                       type: object
  *                       properties:
- *                         totalUsers:
+ *                         person_count:
  *                           type: integer
- *                         guestUsers:
+ *                         guest_count:
  *                           type: integer
- *                         orphanedUsers:
+ *                         orphaned_count:
  *                           type: integer
  *                     microsoft:
  *                       type: object
  *                       properties:
  *                         connected:
  *                           type: boolean
- *                         totalUsers:
+ *                         person_count:
  *                           type: integer
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
@@ -154,7 +156,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
       // keyed by microsoft_365_id (written by the M365 reconcile). The creds live
       // in ms_credentials (NOT microsoft365_credentials — that helper is stale).
       let isMicrosoftConfigured = false;
-      let microsoftStats = { total: 0, suspended: 0, admins: 0, lastSync: null as string | null };
+      let microsoftStats = { total: 0, suspended: 0, admins: 0, last_synced_at: null as string | null };
       try {
         const msConfig = await db.query(
           'SELECT COUNT(*) as count FROM ms_credentials WHERE organization_id = $1',
@@ -176,7 +178,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
             total: parseInt(r.total) || 0,
             suspended: parseInt(r.suspended) || 0,
             admins: parseInt(r.admins) || 0,
-            lastSync: r.last_sync || null,
+            last_synced_at: r.last_sync || null,
           };
         }
       } catch {
@@ -228,7 +230,7 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
       // utilization, so free pools (near-0% used) can never win over a full paid
       // pool. If the admin sets an explicit aggregate limit, honor that instead.
       let microsoftLicenses:
-        | { used: number; total: number | null; providerTotal: number | null; reportDate: string | null; skuName?: string | null; skus?: Array<{ name: string; used: number; total: number; available: number }> }
+        | { used: number; total: number | null; provider_total: number | null; last_synced_at: string | null; sku_name?: string | null; skus?: Array<{ name: string; used: number; total: number; available: number }> }
         | null = null;
       if (isMicrosoftConfigured) {
         try {
@@ -242,23 +244,23 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
             const used = parseInt(r.seats_assigned) || 0;
             return { name: r.name, total, used, available: Math.max(0, total - used) };
           });
-          let reportDate: string | null = null;
+          let lastSyncedAt: string | null = null;
           for (const r of msl.rows) {
-            if (r.last_synced_at && (!reportDate || r.last_synced_at > reportDate)) reportDate = r.last_synced_at;
+            if (r.last_synced_at && (!lastSyncedAt || r.last_synced_at > lastSyncedAt)) lastSyncedAt = r.last_synced_at;
           }
           if (licenseLimits.microsoft != null) {
             // Admin chose to track an explicit aggregate seat total.
             const used = skus.reduce((n, s) => n + s.used, 0);
             const providerTotal = skus.reduce((n, s) => n + s.total, 0);
-            microsoftLicenses = { used, total: licenseLimits.microsoft, providerTotal: providerTotal > 0 ? providerTotal : null, reportDate, skus };
+            microsoftLicenses = { used, total: licenseLimits.microsoft, provider_total: providerTotal > 0 ? providerTotal : null, last_synced_at: lastSyncedAt, skus };
           } else {
             const withTotals = skus.filter(s => s.total > 0);
             const tightest = withTotals.length
               ? withTotals.reduce((a, b) => (b.used / b.total > a.used / a.total ? b : a))
               : null;
             microsoftLicenses = tightest
-              ? { used: tightest.used, total: tightest.total, providerTotal: tightest.total, reportDate, skuName: tightest.name, skus }
-              : { used: 0, total: null, providerTotal: null, reportDate, skus };
+              ? { used: tightest.used, total: tightest.total, provider_total: tightest.total, last_synced_at: lastSyncedAt, sku_name: tightest.name, skus }
+              : { used: 0, total: null, provider_total: null, last_synced_at: lastSyncedAt, skus };
           }
         } catch {
           logger.debug('Failed to aggregate platform_licenses for dashboard', { organizationId });
@@ -276,29 +278,29 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
         twoFactorStats = {
           total: unified2FAData.summary.total,
           enrolled: unified2FAData.summary.enrolled,
-          notEnrolled: unified2FAData.summary.notEnrolled,
+          not_enrolled: unified2FAData.summary.notEnrolled,
           percentage: unified2FAData.summary.percentage,
-          bySource: unified2FAData.summary.bySource
+          by_source: unified2FAData.summary.bySource
         };
       } catch {
         logger.warn('Failed to get 2FA stats for dashboard', { organizationId });
       }
 
-      let oauthAppsStats = null;
+      let connectedAppsStats = null;
       if (isGoogleConfigured) {
         try {
-          const oauthAppsData = await oauthTokenSyncService.getConnectedApps(organizationId, {
+          const connectedApps = await oauthTokenSyncService.getConnectedApps(organizationId, {
             sortBy: 'userCount',
             sortOrder: 'desc',
             limit: 5
           });
-          if (oauthAppsData) {
-            oauthAppsStats = {
-              totalApps: oauthAppsData.total,
-              totalGrants: oauthAppsData.totalGrants,
-              topApps: oauthAppsData.apps.map(app => ({
-                displayName: app.displayName || 'Unknown App',
-                userCount: app.userCount
+          if (connectedApps) {
+            connectedAppsStats = {
+              total_apps: connectedApps.total,
+              total_grants: connectedApps.totalGrants,
+              top_apps: connectedApps.apps.map(app => ({
+                display_name: app.displayName || 'Unknown App',
+                person_count: app.userCount
               }))
             };
           }
@@ -307,8 +309,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
         }
       }
 
-      const securityStats = (twoFactorStats || oauthAppsStats)
-        ? { twoFactor: twoFactorStats, oauthApps: oauthAppsStats }
+      const securityStats = (twoFactorStats || connectedAppsStats)
+        ? { two_factor: twoFactorStats, connected_apps: connectedAppsStats }
         : null;
 
       // Cards that need action: recently deleted, inactive, failed syncs and
@@ -374,34 +376,34 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
       return {
         google: isGoogleConfigured ? {
           connected: true,
-          totalUsers: parseInt(googleUsers.rows[0].count),
-          suspendedUsers: parseInt(googleSuspendedUsers.rows[0].count),
-          adminUsers: parseInt(admins.rows[0].count),
-          lastSync: lastSync,
+          person_count: parseInt(googleUsers.rows[0].count),
+          suspended_count: parseInt(googleSuspendedUsers.rows[0].count),
+          admin_count: parseInt(admins.rows[0].count),
+          last_synced_at: lastSync,
           licenses: googleLicenses,
-          recentlyDeleted: googleRecentlyDeleted,
-          inactive30d: googleInactive30d
+          recently_deleted: googleRecentlyDeleted,
+          inactive_30d: googleInactive30d
         } : {
           connected: false,
-          totalUsers: 0,
-          suspendedUsers: 0,
-          adminUsers: 0,
-          lastSync: null as string | null,
+          person_count: 0,
+          suspended_count: 0,
+          admin_count: 0,
+          last_synced_at: null as string | null,
           licenses: null as typeof googleLicenses,
-          recentlyDeleted: null as number | null,
-          inactive30d: null as number | null
+          recently_deleted: null as number | null,
+          inactive_30d: null as number | null
         },
         helios: {
-          totalUsers: parseInt(localUsers.rows[0].count),
-          guestUsers: parseInt(guestUsers.rows[0].count),
-          orphanedUsers: parseInt(orphanedUsers.rows[0].count)
+          person_count: parseInt(localUsers.rows[0].count),
+          guest_count: parseInt(guestUsers.rows[0].count),
+          orphaned_count: parseInt(orphanedUsers.rows[0].count)
         },
         microsoft: {
           connected: isMicrosoftConfigured,
-          totalUsers: microsoftStats.total,
-          disabledUsers: microsoftStats.suspended,
-          adminUsers: microsoftStats.admins,
-          lastSync: microsoftStats.lastSync,
+          person_count: microsoftStats.total,
+          suspended_count: microsoftStats.suspended,
+          admin_count: microsoftStats.admins,
+          last_synced_at: microsoftStats.last_synced_at,
           licenses: microsoftLicenses
         },
         security: securityStats,
@@ -410,8 +412,8 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
           errors: syncErrorsKnown ? syncErrors : null
         },
         lifecycle: {
-          scheduledActions: scheduledActionsPending,
-          pendingOffboarding: offboardingPending
+          scheduled_actions: scheduledActionsPending,
+          pending_offboarding: offboardingPending
         }
       };
     }, 60); // Cache for 1 minute
@@ -447,13 +449,17 @@ router.get('/stats', requirePermission('people:read'), async (req: Request, res:
  *                     properties:
  *                       id:
  *                         type: string
- *                       action:
+ *                       type:
  *                         type: string
- *                       actor:
+ *                       severity:
  *                         type: string
- *                       target:
+ *                       title:
  *                         type: string
- *                       timestamp:
+ *                       actor_email:
+ *                         type: string
+ *                       person_id:
+ *                         type: string
+ *                       created_at:
  *                         type: string
  *                         format: date-time
  *       401:
@@ -624,11 +630,11 @@ router.get('/alerts', requirePermission('security:read'), async (req: Request, r
  *                   items:
  *                     type: object
  *                     properties:
- *                       widgetId:
+ *                       widget_id:
  *                         type: string
  *                       position:
  *                         type: integer
- *                       isVisible:
+ *                       is_visible:
  *                         type: boolean
  *                       config:
  *                         type: object
@@ -658,9 +664,9 @@ router.get('/widgets', async (req: Request, res: Response): Promise<void> => {
       // from its widget registry (frontend/src/config/widgets.tsx), the one
       // place defaults are defined. A second list here used to override it.
       return result.rows.map((row: any) => ({
-        widgetId: row.widget_id,
+        widget_id: row.widget_id,
         position: row.position,
-        isVisible: row.is_visible,
+        is_visible: row.is_visible,
         config: row.config
       }));
     }, 300); // Cache for 5 minutes
@@ -693,9 +699,9 @@ router.get('/widgets', async (req: Request, res: Response): Promise<void> => {
  *                 items:
  *                   type: object
  *                   properties:
- *                     widgetId:
+ *                     widget_id:
  *                       type: string
- *                     isVisible:
+ *                     is_visible:
  *                       type: boolean
  *                     config:
  *                       type: object
@@ -730,6 +736,7 @@ router.put('/widgets', async (req: Request, res: Response): Promise<void> => {
       });
       return;
     }
+    if (refusedOldWidgetName(res, widgets)) return;
 
     // Begin transaction
     await db.inTransaction(async () => {
@@ -742,7 +749,7 @@ router.put('/widgets', async (req: Request, res: Response): Promise<void> => {
         await db.query(`
           INSERT INTO user_dashboard_widgets (user_id, widget_id, position, is_visible, config)
           VALUES ($1, $2, $3, $4, $5)
-        `, [userId, widget.widgetId, i, widget.isVisible !== false, JSON.stringify(widget.config || {})]);
+        `, [userId, widget.widget_id, i, widget.is_visible !== false, JSON.stringify(widget.config || {})]);
       }
     });
 

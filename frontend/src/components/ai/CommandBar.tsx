@@ -127,16 +127,16 @@ export function CommandBar({ isOpen, onClose, onNavigate, aiEnabled = false }: C
     setResponse(null);
 
     try {
-      const reply = await api<{ sessionId: string; message: string }>('/api/v1/ai/chat', {
+      const reply = await api<{ session_id: string; message: string }>('/api/v1/ai/chat', {
         method: 'POST',
         json: {
           message: query,
-          sessionId: sessionId,
-          pageContext: window.location.pathname
+          session_id: sessionId,
+          page_context: window.location.pathname
         }
       });
       setResponse(reply.message);
-      setSessionId(reply.sessionId);
+      setSessionId(reply.session_id);
       saveRecentQuery(query);
     } catch (err) {
       setError(messageOf(err, 'Failed to connect to AI assistant'));

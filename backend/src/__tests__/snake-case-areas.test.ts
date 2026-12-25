@@ -40,22 +40,23 @@ const CONVERTED = [
   'signatures.routes.ts',
   'tracking-analytics.routes.ts',
   'tracking.routes.ts',
+  // Dashboard, assistant, help and group scenarios
+  'ai.routes.ts',
+  'dashboard.routes.ts',
+  'group-scenarios.routes.ts',
+  'help.routes.ts',
 ];
 
 const NOT_YET = [
   'access-groups.routes.ts',
-  'ai.routes.ts',
   'auth.routes.ts',
   'automation.routes.ts',
   'bulk-operations.routes.ts',
-  'dashboard.routes.ts',
   'email-security.routes.ts',
   'external-sharing.routes.ts',
   'feature-flags.routes.ts',
   'google-sign-in-settings.routes.ts',
   'google-workspace.routes.ts',
-  'group-scenarios.routes.ts',
-  'help.routes.ts',
   'initial-passwords.routes.ts',
   'licenses.routes.ts',
   'lifecycle.routes.ts',
@@ -82,6 +83,31 @@ const NOT_YET = [
 const ALLOWED = {
   // Waits for the decision whether a state or province is a field or a region in the location tree.
   'locations.routes.ts stateProvince': 5,
+  // The page name the app sends in the path, not a field.
+  'help.routes.ts orgChart': 1,
+  // Google's names for a group's settings, sent to and read from its Groups Settings API as they are.
+  'group-scenarios.ts whoCanJoin': 1,
+  'group-scenarios.ts whoCanViewMembership': 1,
+  'group-scenarios.ts whoCanViewGroup': 1,
+  'group-scenarios.ts whoCanDiscoverGroup': 1,
+  'group-scenarios.ts allowExternalMembers': 1,
+  'group-scenarios.ts whoCanPostMessage': 1,
+  'group-scenarios.ts whoCanContactOwner': 1,
+  'group-scenarios.ts whoCanModerateMembers': 1,
+  'group-scenarios.ts whoCanModerateContent': 1,
+  'group-scenarios.ts whoCanAssistContent': 1,
+  'group-scenarios.ts allowWebPosting': 1,
+  'group-scenarios.ts isArchived': 1,
+  'group-scenarios.ts enableCollaborativeInbox': 1,
+  'group-scenarios.ts messageModerationLevel': 1,
+  'group-scenarios.ts spamModerationLevel': 1,
+  'group-scenarios.ts membersCanPostAsTheGroup': 1,
+  'group-scenarios.ts defaultSender': 1,
+  'group-scenarios.ts replyTo': 1,
+  'group-scenarios.ts includeCustomFooter': 1,
+  'group-scenarios.ts customFooterText': 1,
+  'group-scenarios.ts sendMessageDenyNotification': 1,
+  'group-scenarios.ts includeInGlobalAddressList': 1,
 };
 
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..', '..');

@@ -80,25 +80,25 @@ describe('built-in group scenarios', () => {
   it('every built-in passes the same validation custom scenarios get', () => {
     for (const s of BUILTIN_GROUP_SCENARIOS) {
       expect({ key: s.key, problems: validateGroupSettings(s.settings) }).toEqual({ key: s.key, problems: [] });
-      expect({ key: s.key, problems: validateMemberDelivery(s.memberDelivery) }).toEqual({ key: s.key, problems: [] });
+      expect({ key: s.key, problems: validateMemberDelivery(s.member_delivery) }).toEqual({ key: s.key, problems: [] });
     }
   });
 
   it('every explainer is complete: user story, what happens, both audiences, a checklist', () => {
     for (const s of BUILTIN_GROUP_SCENARIOS) {
-      expect(s.userStory).toMatch(/^As (a|an|the) .+, I want .+, so that .+/);
-      expect(s.whatHappens.length).toBeGreaterThan(0);
-      expect(s.outsideSendersSee.length).toBeGreaterThan(0);
-      expect(s.membersSee.length).toBeGreaterThan(0);
-      expect(s.emailChecklist.length).toBeGreaterThan(0);
+      expect(s.user_story).toMatch(/^As (a|an|the) .+, I want .+, so that .+/);
+      expect(s.what_happens.length).toBeGreaterThan(0);
+      expect(s.outside_senders_see.length).toBeGreaterThan(0);
+      expect(s.members_see.length).toBeGreaterThan(0);
+      expect(s.email_checklist.length).toBeGreaterThan(0);
       expect(s.summary.length).toBeGreaterThan(0);
     }
   });
 
   it('every recipe letter a scenario cites exists in the KB recipes article', () => {
     for (const s of BUILTIN_GROUP_SCENARIOS) {
-      expect(s.kbRecipe).toBeTruthy();
-      for (const letter of String(s.kbRecipe).split(',').map((l) => l.trim())) {
+      expect(s.kb_recipe).toBeTruthy();
+      for (const letter of String(s.kb_recipe).split(',').map((l) => l.trim())) {
         expect(recipes).toContain(`## ${letter}) `);
       }
     }
@@ -123,8 +123,8 @@ describe('built-in group scenarios', () => {
     expect([...sdk.whoCanViewMembership].sort()).toEqual(['ALL_IN_DOMAIN_CAN_VIEW', 'ALL_MANAGERS_CAN_VIEW', 'ALL_MEMBERS_CAN_VIEW']);
     const security = getBuiltinScenario('security-reports-inbox')!;
     expect(security.settings.whoCanViewMembership).toBeUndefined();
-    expect(security.kbApiNotes.join(' ')).toMatch(/whoCanViewMembership/);
-    expect(security.manualSteps.join(' ')).toMatch(/View members: Group owners/);
+    expect(security.kb_api_notes.join(' ')).toMatch(/whoCanViewMembership/);
+    expect(security.manual_steps.join(' ')).toMatch(/View members: Group owners/);
   });
 
   it('inboxes outsiders write to post suspicious mail instead of holding it (KB: not the default MODERATE)', () => {
@@ -133,7 +133,7 @@ describe('built-in group scenarios', () => {
       expect({ key, post: s.settings.whoCanPostMessage }).toEqual({ key, post: 'ANYONE_CAN_POST' });
       expect({ key, spam: s.settings.spamModerationLevel }).toEqual({ key, spam: 'ALLOW' });
       expect({ key, moderation: s.settings.messageModerationLevel }).toEqual({ key, moderation: 'MODERATE_NONE' });
-      expect(s.acceptsExternalMail).toBe(true);
+      expect(s.accepts_external_mail).toBe(true);
     }
   });
 
@@ -164,10 +164,10 @@ describe('built-in group scenarios', () => {
 
   it('access-only group: members get no email, and the unsupported "allow email posting" switch is a manual step, not a guess', () => {
     const s = getBuiltinScenario('access-only-group')!;
-    expect(Object.values(s.memberDelivery)).toEqual(['NONE', 'NONE', 'NONE']);
+    expect(Object.values(s.member_delivery)).toEqual(['NONE', 'NONE', 'NONE']);
     expect(s.settings.whoCanPostMessage).toBe('ALL_MEMBERS_CAN_POST');
-    expect(s.kbApiNotes.join(' ')).toMatch(/NONE_CAN_POST/);
-    expect(s.manualSteps.join(' ')).toMatch(/Allow email posting/);
+    expect(s.kb_api_notes.join(' ')).toMatch(/NONE_CAN_POST/);
+    expect(s.manual_steps.join(' ')).toMatch(/Allow email posting/);
   });
 
   it('client inquiries allow external members; nothing else does', () => {
@@ -181,8 +181,8 @@ describe('built-in group scenarios', () => {
     const rows = describeSettings(getBuiltinScenario('public-contact-inbox')!.settings);
     expect(rows).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ field: 'spamModerationLevel', value: 'ALLOW', valueLabel: 'Post suspicious messages to the group' }),
-        expect.objectContaining({ field: 'replyTo', value: 'REPLY_TO_IGNORE', valueLabel: "Sender's choice" }),
+        expect.objectContaining({ field: 'spamModerationLevel', value: 'ALLOW', value_label: 'Post suspicious messages to the group' }),
+        expect.objectContaining({ field: 'replyTo', value: 'REPLY_TO_IGNORE', value_label: "Sender's choice" }),
       ]),
     );
   });

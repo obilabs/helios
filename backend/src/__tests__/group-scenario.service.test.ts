@@ -135,7 +135,7 @@ beforeEach(() => {
   gw = new FakeGateway();
   service = new GroupScenarioService({
     db,
-    gatewayFor: async () => gw,
+    gateway: async () => gw,
     settingsRetryDelaysMs: [0, 0],
     sleep: async () => undefined,
   });
@@ -164,8 +164,8 @@ describe('createFromScenario', () => {
     ]);
     expect(gw.settings).toEqual(getBuiltinScenario('public-contact-inbox')!.settings);
     expect(gw.settings.spamModerationLevel).toBe('ALLOW');
-    expect(result.emailChecklist.length).toBeGreaterThan(0);
-    expect(result.manualSteps.length).toBeGreaterThan(0);
+    expect(result.email_checklist.length).toBeGreaterThan(0);
+    expect(result.manual_steps.length).toBeGreaterThan(0);
   });
 
   it('mismatch: a setting Google accepted but did not keep is reported, not hidden', async () => {
@@ -269,7 +269,7 @@ describe('createFromScenario', () => {
     await service.update(ORG, 'admin-1', 'announcement-list', { disabled: true });
     await expectScenarioError(service.createFromScenario(ORG, 'announcement-list', input), 409, 'SCENARIO_DISABLED');
     await expectScenarioError(service.createFromScenario(ORG, 'no-such-scenario', input), 404, 'NOT_FOUND');
-    const unconfigured = new GroupScenarioService({ db, gatewayFor: async () => null });
+    const unconfigured = new GroupScenarioService({ db, gateway: async () => null });
     await expectScenarioError(unconfigured.createFromScenario(ORG, 'public-contact-inbox', input), 409, 'GOOGLE_NOT_CONFIGURED');
     expect(gw.created).toEqual([]);
   });
@@ -311,13 +311,13 @@ describe('diff helpers', () => {
 describe('scenario management', () => {
   it('lists built-ins with their drill-in and disabled state, then custom scenarios', async () => {
     await service.update(ORG, 'admin-1', 'client-inquiries', { disabled: true });
-    await service.createCustom(ORG, 'admin-1', { key: 'hr-inbox', baseKey: 'public-contact-inbox', name: 'HR inbox' });
+    await service.createCustom(ORG, 'admin-1', { key: 'hr-inbox', base_key: 'public-contact-inbox', name: 'HR inbox' });
     const list = await service.list(ORG);
     expect(list.find((s) => s.key === 'client-inquiries')).toEqual(expect.objectContaining({ source: 'builtin', disabled: true }));
     const hr = list.find((s) => s.key === 'hr-inbox')!;
-    expect(hr).toEqual(expect.objectContaining({ source: 'custom', baseKey: 'public-contact-inbox', needsSettingsScope: true }));
+    expect(hr).toEqual(expect.objectContaining({ source: 'custom', base_key: 'public-contact-inbox', needs_settings_scope: true }));
     expect(hr.settings).toEqual(getBuiltinScenario('public-contact-inbox')!.settings);
-    expect(hr.settingsDetail.length).toBe(Object.keys(hr.settings).length);
+    expect(hr.settings_detail.length).toBe(Object.keys(hr.settings).length);
   });
 
   it('built-ins can be disabled and re-enabled, but not deleted or edited', async () => {
@@ -336,7 +336,7 @@ describe('scenario management', () => {
       service.createCustom(ORG, null, { key: 'inbox', name: 'x', settings: { enableCollaborativeInbox: 'true' } }),
       400, 'VALIDATION_ERROR',
     );
-    await expectScenarioError(service.createCustom(ORG, null, { key: 'inbox', name: 'x', baseKey: 'nope' }), 400, 'VALIDATION_ERROR');
+    await expectScenarioError(service.createCustom(ORG, null, { key: 'inbox', name: 'x', base_key: 'nope' }), 400, 'VALIDATION_ERROR');
     await service.createCustom(ORG, null, { key: 'inbox', name: 'Inbox', settings: { whoCanPostMessage: 'ALL_MEMBERS_CAN_POST' } });
     await expectScenarioError(service.createCustom(ORG, null, { key: 'inbox', name: 'Inbox' }), 409, 'ALREADY_EXISTS');
   });
@@ -352,8 +352,8 @@ describe('scenario management', () => {
   });
 
   it('scope status reports not configured, and passes the probe through', async () => {
-    expect(await service.settingsScopeStatus(ORG)).toEqual({ googleConfigured: true, settingsScope: { state: 'authorised', scope: SCOPE } });
-    const unconfigured = new GroupScenarioService({ db, gatewayFor: async () => null });
-    expect(await unconfigured.settingsScopeStatus(ORG)).toEqual({ googleConfigured: false, settingsScope: null });
+    expect(await service.settingsScopeStatus(ORG)).toEqual({ google_configured: true, settings_scope: { state: 'authorised', scope: SCOPE } });
+    const unconfigured = new GroupScenarioService({ db, gateway: async () => null });
+    expect(await unconfigured.settingsScopeStatus(ORG)).toEqual({ google_configured: false, settings_scope: null });
   });
 });

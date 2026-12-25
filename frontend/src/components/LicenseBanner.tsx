@@ -17,7 +17,7 @@ import './LicenseBanner.css';
  * remembered per platform+state+total in localStorage, so a dismissed banner
  * reappears when the state escalates or the limit changes.
  */
-interface LicenseInfo { used: number; total: number | null; providerTotal?: number | null; reportDate?: string | null; skuName?: string | null; }
+interface LicenseInfo { used: number; total: number | null; provider_total?: number | null; last_synced_at?: string | null; sku_name?: string | null; }
 interface PlatformStats { connected?: boolean; licenses?: LicenseInfo | null; }
 interface Props { google?: { licenses?: GoogleLicenseCard | null } | null; microsoft?: PlatformStats | null; }
 
@@ -35,7 +35,7 @@ function computeBanner(platform: string, label: string, lic?: LicenseInfo | null
   const { used, total } = lic;
   // Name the specific SKU pool when we have one (M365 reports per-SKU), so an
   // "at limit" message is actionable rather than a vague platform-wide number.
-  const effLabel = lic.skuName ? `${label} — ${lic.skuName}` : label;
+  const effLabel = lic.sku_name ? `${label} — ${lic.sku_name}` : label;
   if (used > total) return { platform, label: effLabel, state: 'over', used, total };
   if (used === total) return { platform, label: effLabel, state: 'at', used, total };
   if (used / total >= NEAR_THRESHOLD) return { platform, label: effLabel, state: 'near', used, total };
@@ -48,7 +48,7 @@ function googleBanner(lic?: GoogleLicenseCard | null): Banner | null {
     const b = computeBanner('google', 'Google Workspace', { used: lic.seats_assigned ?? 0, total: lic.admin_limit });
     return b && { ...b, totalIs: 'the limit entered in Settings' };
   }
-  const b = computeBanner('google', 'Google Workspace', { used: lic.used ?? 0, total: lic.total, skuName: lic.sku_name });
+  const b = computeBanner('google', 'Google Workspace', { used: lic.used ?? 0, total: lic.total, sku_name: lic.sku_name });
   return b && { ...b, totalIs: `the seats Google reported${asOf(lic.seat_count_reported_on)}` };
 }
 

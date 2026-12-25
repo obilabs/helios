@@ -11,17 +11,17 @@ const LICENSES: GoogleLicenseCard = {
 
 const stats = (microsoftConnected: boolean): OrganizationStats => ({
   google: {
-    connected: true, totalUsers: 6, suspendedUsers: 2, adminUsers: 1, lastSync: new Date().toISOString(),
-    licenses: LICENSES, recentlyDeleted: 5, inactive30d: 3,
+    connected: true, person_count: 6, suspended_count: 2, admin_count: 1, last_synced_at: new Date().toISOString(),
+    licenses: LICENSES, recently_deleted: 5, inactive_30d: 3,
   },
-  microsoft: { connected: microsoftConnected, totalUsers: 2, disabledUsers: 0, adminUsers: 1, lastSync: null, licenses: null },
-  helios: { totalUsers: 2, guestUsers: 0 },
+  microsoft: { connected: microsoftConnected, person_count: 2, suspended_count: 0, admin_count: 1, last_synced_at: null, licenses: null },
+  helios: { person_count: 2, guest_count: 0 },
   security: {
-    twoFactor: { total: 6, enrolled: 4, notEnrolled: 2, percentage: 67 },
-    oauthApps: { totalApps: 1, totalGrants: 1, topApps: [] },
+    two_factor: { total: 6, enrolled: 4, not_enrolled: 2, percentage: 67 },
+    connected_apps: { total_apps: 1, total_grants: 1, top_apps: [] },
   },
   sync: { errors: [] },
-  lifecycle: { scheduledActions: 1, pendingOffboarding: 0 },
+  lifecycle: { scheduled_actions: 1, pending_offboarding: 0 },
 });
 
 describe('dashboard cards', () => {
@@ -49,13 +49,24 @@ describe('dashboard cards', () => {
     expect(getWidgetData('microsoft-total-users', stats(true))).not.toBeNull();
   });
 
+  it('counts a platform as synced once it has a last sync', () => {
+    const s = stats(true);
+    s.microsoft!.last_synced_at = '2026-12-22T09:30:00.000Z';
+    expect(getWidgetData('system-sync-status', s)?.value).toBe('Synced');
+    // Only the two people suspended in Google are left to look at.
+    expect(getWidgetData('system-alerts', s)?.value).toBe(2);
+    s.microsoft!.last_synced_at = null;
+    expect(getWidgetData('system-sync-status', s)?.value).toBe('Needs Sync');
+    expect(getWidgetData('system-alerts', s)?.value).toBe(3);
+  });
+
   it('leads the 2FA card with the number of people without 2FA', () => {
     expect(getWidgetData('security-2fa-adoption', stats(false))?.label).toBe('2 of 6 without 2FA');
   });
 
   it('says a count is unavailable instead of showing zero', () => {
     const s = stats(false);
-    s.google!.inactive30d = null;
+    s.google!.inactive_30d = null;
     s.sync = { errors: null };
     expect(getWidgetData('google-inactive-users', s)?.value).toBe('N/A');
     expect(getWidgetData('system-sync-errors', s)?.value).toBe('N/A');
@@ -68,6 +79,44 @@ describe('dashboard cards', () => {
     expect(card?.value).toBe(1);
     expect(card?.state).toBe('error');
     expect(card?.footer).toBe('Google Workspace: Not authorized');
+  });
+});
+
+it('each card shows its own figure from the reply', () => {
+  const s: OrganizationStats = {
+    google: { connected: true, person_count: 11, suspended_count: 12, admin_count: 13, last_synced_at: null, recently_deleted: 14, inactive_30d: 15 },
+    microsoft: { connected: true, person_count: 21, suspended_count: 22, admin_count: 23, last_synced_at: null, licenses: null },
+    helios: { person_count: 31, guest_count: 32 },
+    lifecycle: { scheduled_actions: 41, pending_offboarding: 42 },
+    security: {
+      two_factor: {
+        total: 51, enrolled: 52, not_enrolled: 53, percentage: 54,
+        by_source: { helios: { total: 2, enrolled: 1 }, google: { total: 4, enrolled: 3 }, m365: { total: 6, enrolled: 5 } },
+      },
+      connected_apps: { total_apps: 61, total_grants: 62, top_apps: [] },
+    },
+  };
+  const shown = Object.fromEntries(([
+    'google-total-users', 'google-suspended', 'google-admins', 'google-recently-deleted', 'google-inactive-users',
+    'microsoft-total-users', 'microsoft-disabled', 'microsoft-admins', 'helios-total-users', 'helios-guests',
+    'system-scheduled-actions', 'system-pending-offboarding', 'security-users-without-2fa', 'security-connected-apps',
+  ] as const).map((id) => [id, getWidgetData(id, s)?.value]));
+  expect(shown).toEqual({
+    'google-total-users': 11, 'google-suspended': 12, 'google-admins': 13, 'google-recently-deleted': 14, 'google-inactive-users': 15,
+    'microsoft-total-users': 21, 'microsoft-disabled': 22, 'microsoft-admins': 23, 'helios-total-users': 31, 'helios-guests': 32,
+    'system-scheduled-actions': 41, 'system-pending-offboarding': 42, 'security-users-without-2fa': 53, 'security-connected-apps': 61,
+  });
+  expect(getWidgetData('security-connected-apps', s)?.footer).toBe('62 total grants');
+  expect(getWidgetData('security-2fa-adoption', s)?.footer).toBe('H: 1/2 | G: 3/4 | M: 5/6');
+  // Suspended people on both platforms, and two platforms not synced yet.
+  expect(getWidgetData('system-alerts', s)?.value).toBe(12 + 22 + 2);
+});
+
+it('the Microsoft 365 licence card names the licence and when it was read', () => {
+  const s = stats(true);
+  s.microsoft!.licenses = { used: 9, total: 10, sku_name: 'Business Standard', last_synced_at: '2026-12-22T09:30:00.000Z' };
+  expect(getWidgetData('microsoft-licenses', s)).toMatchObject({
+    value: '90%', label: '9 / 10 · Business Standard', footer: `As of ${new Date('2026-12-22T09:30:00.000Z').toLocaleDateString()}`,
   });
 });
 

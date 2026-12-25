@@ -18,8 +18,8 @@ export interface ScopeView {
 export function scopeView(status: ScenarioStatus | undefined, loading: boolean): ScopeView {
   if (loading) return { canApplySettings: false, tone: 'info', message: 'Checking whether Helios can apply group settings...' };
   if (!status) return { canApplySettings: false, tone: 'error', message: 'Could not check whether Helios can apply group settings. You can still create a plain group.' };
-  if (!status.googleConfigured) return { canApplySettings: false, tone: 'error', message: 'Google Workspace is not connected.' };
-  const scope = status.settingsScope;
+  if (!status.google_configured) return { canApplySettings: false, tone: 'error', message: 'Google Workspace is not connected.' };
+  const scope = status.settings_scope;
   if (scope?.state === 'authorised') return { canApplySettings: true, tone: 'success', message: null };
   if (scope?.state === 'not_authorised') {
     return {
@@ -40,7 +40,7 @@ export function scenarioOptions(scenarios: GroupScenario[], scope: ScopeView): A
   return scenarios
     .filter((s) => !s.disabled)
     .map((scenario) =>
-      scenario.needsSettingsScope && !scope.canApplySettings
+      scenario.needs_settings_scope && !scope.canApplySettings
         ? { scenario, usable: false, reason: 'needs the Groups Settings scope' }
         : { scenario, usable: true },
     );

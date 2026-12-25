@@ -18,12 +18,12 @@ import { api, messageOf } from '../../config/api';
 import './AIUsage.css';
 
 interface UsageStats {
-  totalRequests: number;
-  totalTokens: number;
-  avgLatencyMs: number;
-  errorRate: number;
-  byDay: Array<{ date: string; requests: number; tokens: number }>;
-  byModel: Array<{ model: string; requests: number; tokens: number }>;
+  total_requests: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+  error_rate: number;
+  by_day: Array<{ date: string; requests: number; tokens: number }>;
+  by_model: Array<{ model: string; requests: number; tokens: number }>;
   byTool?: Array<{ tool: string; count: number }>;
   topQueries?: Array<{ query: string; count: number }>;
   limits?: {
@@ -74,7 +74,7 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
 
     // Create CSV content
     let csv = 'Date,Requests,Tokens\n';
-    stats.byDay.forEach(day => {
+    stats.by_day.forEach(day => {
       csv += `${day.date},${day.requests},${day.tokens}\n`;
     });
 
@@ -106,8 +106,8 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
 
   // Get max value for chart scaling
   const getMaxRequests = () => {
-    if (!stats?.byDay.length) return 100;
-    return Math.max(...stats.byDay.map(d => d.requests)) || 100;
+    if (!stats?.by_day.length) return 100;
+    return Math.max(...stats.by_day.map(d => d.requests)) || 100;
   };
 
   if (isLoading) {
@@ -144,12 +144,12 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
   }
 
   // Calculate this week vs last week for trends
-  const thisWeekRequests = stats.byDay.slice(0, 7).reduce((sum, d) => sum + d.requests, 0);
-  const lastWeekRequests = stats.byDay.slice(7, 14).reduce((sum, d) => sum + d.requests, 0);
+  const thisWeekRequests = stats.by_day.slice(0, 7).reduce((sum, d) => sum + d.requests, 0);
+  const lastWeekRequests = stats.by_day.slice(7, 14).reduce((sum, d) => sum + d.requests, 0);
   const requestsTrend = getTrend(thisWeekRequests, lastWeekRequests);
 
-  const thisWeekTokens = stats.byDay.slice(0, 7).reduce((sum, d) => sum + d.tokens, 0);
-  const lastWeekTokens = stats.byDay.slice(7, 14).reduce((sum, d) => sum + d.tokens, 0);
+  const thisWeekTokens = stats.by_day.slice(0, 7).reduce((sum, d) => sum + d.tokens, 0);
+  const lastWeekTokens = stats.by_day.slice(7, 14).reduce((sum, d) => sum + d.tokens, 0);
   const tokensTrend = getTrend(thisWeekTokens, lastWeekTokens);
 
   return (
@@ -194,7 +194,7 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
           </div>
           <div className="card-content">
             <span className="card-label">Total Requests</span>
-            <span className="card-value">{stats.totalRequests.toLocaleString()}</span>
+            <span className="card-value">{stats.total_requests.toLocaleString()}</span>
             {requestsTrend && (
               <span className={`trend ${requestsTrend.direction}`}>
                 {requestsTrend.direction === 'up' ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
@@ -210,7 +210,7 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
           </div>
           <div className="card-content">
             <span className="card-label">Total Tokens</span>
-            <span className="card-value">{stats.totalTokens.toLocaleString()}</span>
+            <span className="card-value">{stats.total_tokens.toLocaleString()}</span>
             {tokensTrend && (
               <span className={`trend ${tokensTrend.direction}`}>
                 {tokensTrend.direction === 'up' ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
@@ -226,7 +226,7 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
           </div>
           <div className="card-content">
             <span className="card-label">Avg Latency</span>
-            <span className="card-value">{Math.round(stats.avgLatencyMs)}ms</span>
+            <span className="card-value">{Math.round(stats.avg_latency_ms)}ms</span>
           </div>
         </div>
 
@@ -236,7 +236,7 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
           </div>
           <div className="card-content">
             <span className="card-label">Error Rate</span>
-            <span className="card-value">{(stats.errorRate * 100).toFixed(1)}%</span>
+            <span className="card-value">{(stats.error_rate * 100).toFixed(1)}%</span>
           </div>
         </div>
       </div>
@@ -283,7 +283,7 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
             Daily Usage
           </h3>
           <div className="bar-chart">
-            {stats.byDay.slice(0, 14).reverse().map((day, index) => {
+            {stats.by_day.slice(0, 14).reverse().map((day, index) => {
               const height = (day.requests / getMaxRequests()) * 100;
               const date = new Date(day.date);
               const dayLabel = date.toLocaleDateString('en-US', { weekday: 'short' });
@@ -311,12 +311,12 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
             By Model
           </h3>
           <div className="breakdown-list">
-            {stats.byModel.length === 0 ? (
+            {stats.by_model.length === 0 ? (
               <p className="empty-text">No model data available</p>
             ) : (
-              stats.byModel.map((model, index) => {
-                const percentage = stats.totalRequests > 0
-                  ? (model.requests / stats.totalRequests) * 100
+              stats.by_model.map((model, index) => {
+                const percentage = stats.total_requests > 0
+                  ? (model.requests / stats.total_requests) * 100
                   : 0;
 
                 return (
@@ -376,7 +376,7 @@ export function AIUsage({ organizationId: _organizationId }: AIUsageProps) {
               </tr>
             </thead>
             <tbody>
-              {stats.byDay.slice(0, 14).map((day, index) => (
+              {stats.by_day.slice(0, 14).map((day, index) => (
                 <tr key={index}>
                   <td>{new Date(day.date).toLocaleDateString('en-US', {
                     weekday: 'short',

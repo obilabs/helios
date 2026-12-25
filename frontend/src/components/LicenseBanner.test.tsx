@@ -30,6 +30,15 @@ describe('the Google licence banner', () => {
   });
 });
 
+describe('the Microsoft 365 licence banner', () => {
+  it('names the licence that is running out', () => {
+    localStorage.clear();
+    const licenses = { used: 10, total: 10, provider_total: 10, last_synced_at: '2026-12-22T09:30:00.000Z', sku_name: 'Business Standard' };
+    const { container } = render(<LicenseBanner google={null} microsoft={{ connected: true, licenses }} />);
+    expect(container.textContent).toContain('Microsoft 365 — Business Standard: all 10 licenses are in use.');
+  });
+});
+
 describe('a licence in a picker', () => {
   const row = { name: 'An edition', source: 'google_workspace' as const, seats_available: 5, seat_count_reported_on: '2026-12-19' };
   it('dates the seats left, and leaves them out when not known', () => {

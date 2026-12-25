@@ -42,64 +42,64 @@ interface MCPToolsConfig {
 }
 
 interface AIConfig {
-  isConfigured: boolean;
-  isEnabled: boolean;
-  primaryEndpointUrl: string;
-  primaryModel: string;
-  hasPrimaryApiKey: boolean;
-  fallbackEndpointUrl: string | null;
-  fallbackModel: string | null;
-  hasFallbackApiKey: boolean;
-  toolCallModel: string | null;
-  maxTokensPerRequest: number;
+  is_configured: boolean;
+  is_enabled: boolean;
+  primary_endpoint_url: string;
+  primary_model: string;
+  has_primary_api_key: boolean;
+  fallback_endpoint_url: string | null;
+  fallback_model: string | null;
+  has_fallback_api_key: boolean;
+  tool_call_model: string | null;
+  max_tokens_per_request: number;
   temperature: number;
-  contextWindowTokens: number;
-  requestsPerMinuteLimit: number;
-  tokensPerDayLimit: number;
+  context_window_tokens: number;
+  requests_per_minute_limit: number;
+  tokens_per_day_limit: number;
   // MCP configuration
-  mcpEnabled: boolean;
-  mcpTools: MCPToolsConfig;
+  mcp_enabled: boolean;
+  mcp_tools: MCPToolsConfig;
   // Custom prompt configuration
-  useCustomPrompt: boolean;
-  customSystemPrompt: string;
+  use_custom_prompt: boolean;
+  custom_system_prompt: string;
   // AI Role
-  aiRole: AIRole;
+  ai_role: AIRole;
 }
 
 interface TestResult {
   success: boolean;
   message: string;
-  modelInfo?: {
+  model_info?: {
     model: string;
-    responseTime: number;
+    response_time: number;
   };
   error?: string;
 }
 
 interface UsageStats {
-  totalRequests: number;
-  totalTokens: number;
-  avgLatencyMs: number;
-  errorRate: number;
-  byDay: Array<{ date: string; requests: number; tokens: number }>;
-  byModel: Array<{ model: string; requests: number; tokens: number }>;
+  total_requests: number;
+  total_tokens: number;
+  avg_latency_ms: number;
+  error_rate: number;
+  by_day: Array<{ date: string; requests: number; tokens: number }>;
+  by_model: Array<{ model: string; requests: number; tokens: number }>;
 }
 
 interface OllamaModel {
   name: string;
   size: number;
-  sizeFormatted: string;
-  modifiedAt: string;
+  size_formatted: string;
+  modified_at: string;
   digest: string;
   family?: string;
-  parameterSize?: string;
+  parameter_size?: string;
   quantization?: string;
-  estimatedToolSupport: 'likely' | 'unlikely' | 'unknown';
+  estimated_tool_support: 'likely' | 'unlikely' | 'unknown';
 }
 
 interface ToolTestResult {
-  supportsTools: boolean;
-  testResult: 'success' | 'no_tool_call' | 'parse_error' | 'error' | 'inconclusive';
+  supports_tools: boolean;
+  test_result: 'success' | 'no_tool_call' | 'parse_error' | 'error' | 'inconclusive';
   details: string;
 }
 
@@ -231,42 +231,42 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
     try {
       setIsLoading(true);
       setConfigError(null);
-      const config = await api<AIConfig & { isConfigured?: boolean }>('/api/v1/ai/config');
-      if (config?.isConfigured) {
-        setIsEnabled(config.isEnabled);
-        setPrimaryEndpointUrl(config.primaryEndpointUrl);
-        setPrimaryModel(config.primaryModel);
-        setHasPrimaryApiKey(config.hasPrimaryApiKey);
+      const config = await api<AIConfig & { is_configured?: boolean }>('/api/v1/ai/config');
+      if (config?.is_configured) {
+        setIsEnabled(config.is_enabled);
+        setPrimaryEndpointUrl(config.primary_endpoint_url);
+        setPrimaryModel(config.primary_model);
+        setHasPrimaryApiKey(config.has_primary_api_key);
 
-        if (config.fallbackEndpointUrl) {
+        if (config.fallback_endpoint_url) {
           setEnableFallback(true);
-          setFallbackEndpointUrl(config.fallbackEndpointUrl);
-          setFallbackModel(config.fallbackModel || '');
-          setHasFallbackApiKey(config.hasFallbackApiKey);
+          setFallbackEndpointUrl(config.fallback_endpoint_url);
+          setFallbackModel(config.fallback_model || '');
+          setHasFallbackApiKey(config.has_fallback_api_key);
         }
 
-        if (config.toolCallModel) {
+        if (config.tool_call_model) {
           setEnableToolCallModel(true);
-          setToolCallModel(config.toolCallModel);
+          setToolCallModel(config.tool_call_model);
         }
 
-        setMaxTokensPerRequest(config.maxTokensPerRequest);
+        setMaxTokensPerRequest(config.max_tokens_per_request);
         setTemperature(config.temperature);
-        setRequestsPerMinuteLimit(config.requestsPerMinuteLimit);
-        setTokensPerDayLimit(config.tokensPerDayLimit);
+        setRequestsPerMinuteLimit(config.requests_per_minute_limit);
+        setTokensPerDayLimit(config.tokens_per_day_limit);
 
         // Load MCP configuration
-        setEnableMcp(config.mcpEnabled ?? false);
-        if (config.mcpTools) {
-          setMcpTools(config.mcpTools);
+        setEnableMcp(config.mcp_enabled ?? false);
+        if (config.mcp_tools) {
+          setMcpTools(config.mcp_tools);
         }
 
         // Load custom prompt configuration
-        setUseCustomPrompt(config.useCustomPrompt ?? false);
-        setCustomSystemPrompt(config.customSystemPrompt || '');
+        setUseCustomPrompt(config.use_custom_prompt ?? false);
+        setCustomSystemPrompt(config.custom_system_prompt || '');
 
         // Load AI role
-        setAiRole(config.aiRole || 'viewer');
+        setAiRole(config.ai_role || 'viewer');
       }
     } catch (err) {
       setConfigError(messageOf(err, 'The server did not answer.'));
@@ -296,7 +296,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
 
       const result = await api<TestResult>('/api/v1/ai/test-connection', {
         method: 'POST',
-        json: { endpoint, apiKey: apiKey || undefined, model }
+        json: { endpoint, api_key: apiKey || undefined, model }
       });
       setTestResult({ type, result });
     } catch (err) {
@@ -316,44 +316,44 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
 
     try {
       const config: Record<string, any> = {
-        isEnabled,
-        primaryEndpointUrl,
-        primaryModel,
-        maxTokensPerRequest,
+        is_enabled: isEnabled,
+        primary_endpoint_url: primaryEndpointUrl,
+        primary_model: primaryModel,
+        max_tokens_per_request: maxTokensPerRequest,
         temperature,
-        requestsPerMinuteLimit,
-        tokensPerDayLimit,
+        requests_per_minute_limit: requestsPerMinuteLimit,
+        tokens_per_day_limit: tokensPerDayLimit,
         // MCP configuration
-        mcpEnabled: enableMcp,
-        mcpTools: enableMcp ? mcpTools : { help: true, users: true, groups: true, reports: true, commands: true },
+        mcp_enabled: enableMcp,
+        mcp_tools: enableMcp ? mcpTools : { help: true, users: true, groups: true, reports: true, commands: true },
         // Custom prompt configuration
-        useCustomPrompt,
-        customSystemPrompt: useCustomPrompt ? customSystemPrompt : null,
+        use_custom_prompt: useCustomPrompt,
+        custom_system_prompt: useCustomPrompt ? customSystemPrompt : null,
         // AI Role
-        aiRole
+        ai_role: aiRole
       };
 
       // Only include API key if it's been changed
       if (primaryApiKey) {
-        config.primaryApiKey = primaryApiKey;
+        config.primary_api_key = primaryApiKey;
       }
 
       if (enableFallback && fallbackEndpointUrl && fallbackModel) {
-        config.fallbackEndpointUrl = fallbackEndpointUrl;
-        config.fallbackModel = fallbackModel;
+        config.fallback_endpoint_url = fallbackEndpointUrl;
+        config.fallback_model = fallbackModel;
         if (fallbackApiKey) {
-          config.fallbackApiKey = fallbackApiKey;
+          config.fallback_api_key = fallbackApiKey;
         }
       } else {
-        config.fallbackEndpointUrl = null;
-        config.fallbackModel = null;
-        config.fallbackApiKey = null;
+        config.fallback_endpoint_url = null;
+        config.fallback_model = null;
+        config.fallback_api_key = null;
       }
 
       if (enableToolCallModel && toolCallModel) {
-        config.toolCallModel = toolCallModel;
+        config.tool_call_model = toolCallModel;
       } else {
-        config.toolCallModel = null;
+        config.tool_call_model = null;
       }
 
       await api('/api/v1/ai/config', { method: 'PUT', json: config });
@@ -407,14 +407,14 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
         method: 'POST',
         json: {
           endpoint: primaryEndpointUrl,
-          apiKey: primaryApiKey || undefined,
+          api_key: primaryApiKey || undefined,
           model: primaryModel
         }
       }));
     } catch (err) {
       setToolTestResult({
-        supportsTools: false,
-        testResult: 'error',
+        supports_tools: false,
+        test_result: 'error',
         details: messageOf(err, 'Test failed')
       });
     } finally {
@@ -557,7 +557,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
                 <option value="">Select a model...</option>
                 {availableModels.map(m => (
                   <option key={m.name} value={m.name}>
-                    {m.name} ({m.sizeFormatted}) {m.estimatedToolSupport === 'likely' ? '✓ Tools' : m.estimatedToolSupport === 'unlikely' ? '✗ No Tools' : ''}
+                    {m.name} ({m.size_formatted}) {m.estimated_tool_support === 'likely' ? '✓ Tools' : m.estimated_tool_support === 'unlikely' ? '✗ No Tools' : ''}
                   </option>
                 ))}
               </select>
@@ -610,8 +610,8 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
                 if (!selected) return null;
                 return (
                   <>
-                    <span className="model-detail"><strong>Size:</strong> {selected.sizeFormatted}</span>
-                    <span className="model-detail">{getToolSupportBadge(selected.estimatedToolSupport)}</span>
+                    <span className="model-detail"><strong>Size:</strong> {selected.size_formatted}</span>
+                    <span className="model-detail">{getToolSupportBadge(selected.estimated_tool_support)}</span>
                   </>
                 );
               })()}
@@ -657,7 +657,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
               {testResult.result.success ? (
                 <>
                   <CheckCircle size={16} />
-                  <span>Connected to {testResult.result.modelInfo?.model} ({testResult.result.modelInfo?.responseTime}ms)</span>
+                  <span>Connected to {testResult.result.model_info?.model} ({testResult.result.model_info?.response_time}ms)</span>
                 </>
               ) : (
                 <>
@@ -671,8 +671,8 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
 
         {/* Tool test result */}
         {toolTestResult && (
-          <div className={`tool-test-result ${toolTestResult.supportsTools ? 'success' : 'warning'}`}>
-            {toolTestResult.supportsTools ? (
+          <div className={`tool-test-result ${toolTestResult.supports_tools ? 'success' : 'warning'}`}>
+            {toolTestResult.supports_tools ? (
               <>
                 <CheckCircle size={16} />
                 <span>Model supports tool/function calling</span>
@@ -682,7 +682,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
                 <AlertTriangle size={16} />
                 <div className="tool-test-details">
                   <span>{toolTestResult.details}</span>
-                  {toolTestResult.testResult === 'no_tool_call' && (
+                  {toolTestResult.test_result === 'no_tool_call' && (
                     <span className="tool-test-hint">Try using qwen2.5-coder:latest or llama3.1 for tool support.</span>
                   )}
                 </div>
@@ -771,7 +771,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
                   {testResult.result.success ? (
                     <>
                       <CheckCircle size={16} />
-                      <span>Connected ({testResult.result.modelInfo?.responseTime}ms)</span>
+                      <span>Connected ({testResult.result.model_info?.response_time}ms)</span>
                     </>
                   ) : (
                     <>
@@ -1115,7 +1115,7 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
         </div>
       )}
 
-      {usageStats && usageStats.totalRequests > 0 && (
+      {usageStats && usageStats.total_requests > 0 && (
         <div className="ai-settings-section">
           <div className="section-title">
             <Activity size={16} />
@@ -1131,19 +1131,19 @@ export function AISettings({ organizationId, onViewUsage, onConfigSaved }: AISet
 
           <div className="usage-stats-grid">
             <div className="usage-stat">
-              <div className="usage-stat-value">{usageStats.totalRequests.toLocaleString()}</div>
+              <div className="usage-stat-value">{usageStats.total_requests.toLocaleString()}</div>
               <div className="usage-stat-label">Total Requests</div>
             </div>
             <div className="usage-stat">
-              <div className="usage-stat-value">{usageStats.totalTokens.toLocaleString()}</div>
+              <div className="usage-stat-value">{usageStats.total_tokens.toLocaleString()}</div>
               <div className="usage-stat-label">Total Tokens</div>
             </div>
             <div className="usage-stat">
-              <div className="usage-stat-value">{usageStats.avgLatencyMs}ms</div>
+              <div className="usage-stat-value">{usageStats.avg_latency_ms}ms</div>
               <div className="usage-stat-label">Avg Latency</div>
             </div>
             <div className="usage-stat">
-              <div className="usage-stat-value">{(usageStats.errorRate * 100).toFixed(1)}%</div>
+              <div className="usage-stat-value">{(usageStats.error_rate * 100).toFixed(1)}%</div>
               <div className="usage-stat-label">Error Rate</div>
             </div>
           </div>
