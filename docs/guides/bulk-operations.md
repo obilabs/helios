@@ -43,7 +43,7 @@ The dashboard shows a connection status indicator:
 ### User Update CSV Format
 
 ```csv
-email,firstName,lastName,department,job_title_name,organizationalUnit
+email,first_name,last_name,department,job_title_name,organizational_unit
 john.doe@company.com,John,Doe,Engineering,Senior Developer,/Engineering/Backend
 jane.smith@company.com,Jane,Smith,Marketing,Marketing Manager,/Marketing
 ```
@@ -52,30 +52,30 @@ jane.smith@company.com,Jane,Smith,Marketing,Marketing Manager,/Marketing
 - `email` - User's email address (must exist in system)
 
 **Optional columns:**
-- `firstName` - First name
-- `lastName` - Last name
+- `first_name` - First name
+- `last_name` - Last name
 - `department` - Department name
 - `job_title_name` - Job title
-- `organizationalUnit` - OU path (Google Workspace format)
+- `organizational_unit` - OU path (Google Workspace format)
 
 ### User Create CSV Format
 
 ```csv
-email,firstName,lastName,password,department,job_title_name
+email,first_name,last_name,password,department,job_title_name
 newuser1@company.com,New,User1,CHANGE_ME,Engineering,Developer
 newuser2@company.com,New,User2,TempPass456!,Sales,Sales Rep
 ```
 
 **Required columns:**
 - `email` - New user's email address
-- `firstName` - First name
-- `lastName` - Last name
+- `first_name` - First name
+- `last_name` - Last name
 - `password` - Initial password (minimum 8 characters)
 
 **Optional columns:**
 - `department` - Department name
 - `job_title_name` - Job title
-- `organizationalUnit` - OU path
+- `organizational_unit` - OU path
 
 ### User Suspend CSV Format
 
@@ -92,21 +92,21 @@ user3@company.com
 ### Group Membership Add/Remove CSV Format
 
 ```csv
-userEmail,groupName
-john.doe@company.com,Engineering Team
-jane.smith@company.com,Marketing Team
-john.doe@company.com,Project Alpha
-```
-
-Alternative format using IDs:
-```csv
-userId,groupId
-123e4567-e89b-12d3-a456-426614174000,789e4567-e89b-12d3-a456-426614174001
+group_email,person_email
+engineering-team@company.com,john.doe@company.com
+marketing-team@company.com,jane.smith@company.com
 ```
 
 **Required columns:**
-- `userEmail` or `userId` - User identifier
-- `groupName` or `groupId` - Group identifier
+- `group_email` - The group's email address
+- `person_email` - The person's email address
+
+### Column names
+
+Column names are written exactly as shown above. A file that uses a former name
+(`firstName`, `lastName`, `organizationalUnit`, `groupEmail`, `userEmail`), or
+another spelling of a current one (`First Name`), is refused, and the message
+says which name to use. Nothing in it is imported.
 
 ## Step-by-Step Guide
 

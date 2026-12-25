@@ -3,13 +3,13 @@ import { SOCKET_PATH, socketOrigin } from '../config/api';
 import { CSRF_COOKIE, readCookie } from '../lib/csrf';
 
 export interface BulkOperationProgressEvent {
-  bulkOperationId: string;
-  organizationId: string;
+  bulk_operation_id: string;
+  organization_id: string;
   status: string;
-  totalItems: number;
-  processedItems: number;
-  successCount: number;
-  failureCount: number;
+  total_items: number;
+  processed_items: number;
+  success_count: number;
+  failure_count: number;
   progress: number;
 }
 
@@ -113,16 +113,16 @@ class BulkOperationsSocketService {
       });
 
       // Organization-wide events (for list updates)
-      this.socket.on('bulk:operation:progress', (data: { operationId: string; progress: number; status: string }) => {
+      this.socket.on('bulk:operation:progress', (data: { operation_id: string; progress: number; status: string }) => {
         // Can be used for list view updates
         console.log('[BulkOps WebSocket] Operation progress:', data);
       });
 
-      this.socket.on('bulk:operation:completed', (data: { operationId: string; successCount: number; failureCount: number }) => {
+      this.socket.on('bulk:operation:completed', (data: { operation_id: string; success_count: number; failure_count: number }) => {
         console.log('[BulkOps WebSocket] Operation completed:', data);
       });
 
-      this.socket.on('bulk:operation:failed', (data: { operationId: string; error: string }) => {
+      this.socket.on('bulk:operation:failed', (data: { operation_id: string; error: string }) => {
         console.log('[BulkOps WebSocket] Operation failed:', data);
       });
     });
@@ -185,7 +185,7 @@ class BulkOperationsSocketService {
     }
 
     // Subscribe on server
-    this.socket.emit('bulk:subscribe', { operationId });
+    this.socket.emit('bulk:subscribe', { operation_id: operationId });
     console.log('[BulkOps WebSocket] Subscribed to operation:', operationId);
   }
 
@@ -194,7 +194,7 @@ class BulkOperationsSocketService {
    */
   unsubscribe(operationId: string): void {
     if (this.socket?.connected) {
-      this.socket.emit('bulk:unsubscribe', { operationId });
+      this.socket.emit('bulk:unsubscribe', { operation_id: operationId });
     }
 
     this.progressCallbacks.delete(operationId);
@@ -212,7 +212,7 @@ class BulkOperationsSocketService {
       return;
     }
 
-    this.socket.emit('bulk:status', { operationId });
+    this.socket.emit('bulk:status', { operation_id: operationId });
   }
 
   /**
@@ -233,28 +233,28 @@ class BulkOperationsSocketService {
   }
 
   private handleProgress(data: BulkOperationProgressEvent): void {
-    const callbacks = this.progressCallbacks.get(data.bulkOperationId);
+    const callbacks = this.progressCallbacks.get(data.bulk_operation_id);
     if (callbacks) {
       callbacks.forEach(cb => cb(data));
     }
   }
 
   private handleCompletion(data: BulkOperationProgressEvent): void {
-    const callbacks = this.completionCallbacks.get(data.bulkOperationId);
+    const callbacks = this.completionCallbacks.get(data.bulk_operation_id);
     if (callbacks) {
       callbacks.forEach(cb => cb(data));
     }
     // Automatically unsubscribe after completion
-    this.unsubscribe(data.bulkOperationId);
+    this.unsubscribe(data.bulk_operation_id);
   }
 
   private handleFailure(data: BulkOperationFailureEvent): void {
-    const callbacks = this.failureCallbacks.get(data.bulkOperationId);
+    const callbacks = this.failureCallbacks.get(data.bulk_operation_id);
     if (callbacks) {
       callbacks.forEach(cb => cb(data));
     }
     // Automatically unsubscribe after failure
-    this.unsubscribe(data.bulkOperationId);
+    this.unsubscribe(data.bulk_operation_id);
   }
 }
 

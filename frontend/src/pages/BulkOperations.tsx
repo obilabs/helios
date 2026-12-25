@@ -302,8 +302,8 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
       await bulkOperationsService.createTemplate({
         name: templateName,
         description: templateDescription,
-        operationType: selectedOperation,
-        templateData: validatedData,
+        operation_type: selectedOperation,
+        template_data: validatedData,
       });
 
       showSuccess('Template saved successfully!');
@@ -319,8 +319,8 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
   const handleLoadTemplate = async (templateId: string) => {
     try {
       const template = await bulkOperationsService.getTemplate(templateId);
-      setSelectedOperation(template.operationType);
-      setValidatedData(template.templateData);
+      setSelectedOperation(template.operation_type);
+      setValidatedData(template.template_data);
       setShowTemplates(false);
       showSuccess('Template loaded successfully!');
     } catch (error: any) {
@@ -397,7 +397,7 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
 
       if (result.valid) {
         setValidatedData(result.rows);
-        showSuccess(`CSV validated. ${result.meta.validRows} rows are valid and ready to import.`);
+        showSuccess(`CSV validated. ${result.meta.valid_rows} rows are valid and ready to import.`);
       } else {
         setValidationErrors(result.errors);
         showError(`CSV validation failed with ${result.errors.length} errors. Fix them and validate again.`);
@@ -416,15 +416,15 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
   const handleWebSocketProgress = useCallback((data: BulkOperationProgressEvent) => {
     setCurrentOperation((prev) => ({
       ...prev,
-      id: data.bulkOperationId,
-      organizationId: data.organizationId,
-      operationType: prev?.operationType || selectedOperation,
+      id: data.bulk_operation_id,
+      organization_id: data.organization_id,
+      operation_type: prev?.operation_type || selectedOperation,
       status: data.status,
-      totalItems: data.totalItems,
-      processedItems: data.processedItems,
-      successCount: data.successCount,
-      failureCount: data.failureCount,
-      createdAt: prev?.createdAt || new Date().toISOString(),
+      total_items: data.total_items,
+      processed_items: data.processed_items,
+      success_count: data.success_count,
+      failure_count: data.failure_count,
+      created_at: prev?.created_at || new Date().toISOString(),
       progress: data.progress,
     } as BulkOperation));
   }, [selectedOperation]);
@@ -433,15 +433,15 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
   const handleWebSocketCompletion = useCallback(async (data: BulkOperationProgressEvent) => {
     setCurrentOperation((prev) => ({
       ...prev,
-      id: data.bulkOperationId,
-      organizationId: data.organizationId,
-      operationType: prev?.operationType || selectedOperation,
+      id: data.bulk_operation_id,
+      organization_id: data.organization_id,
+      operation_type: prev?.operation_type || selectedOperation,
       status: 'completed',
-      totalItems: data.totalItems,
-      processedItems: data.processedItems,
-      successCount: data.successCount,
-      failureCount: data.failureCount,
-      createdAt: prev?.createdAt || new Date().toISOString(),
+      total_items: data.total_items,
+      processed_items: data.processed_items,
+      success_count: data.success_count,
+      failure_count: data.failure_count,
+      created_at: prev?.created_at || new Date().toISOString(),
       progress: 100,
     } as BulkOperation));
 
@@ -460,17 +460,17 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
   const handleWebSocketFailure = useCallback(async (data: BulkOperationFailureEvent) => {
     setCurrentOperation((prev) => ({
       ...prev,
-      id: data.bulkOperationId,
-      organizationId: data.organizationId,
-      operationType: prev?.operationType || selectedOperation,
+      id: data.bulk_operation_id,
+      organization_id: data.organization_id,
+      operation_type: prev?.operation_type || selectedOperation,
       status: 'failed',
-      totalItems: data.totalItems,
-      processedItems: data.processedItems,
-      successCount: data.successCount,
-      failureCount: data.failureCount,
-      createdAt: prev?.createdAt || new Date().toISOString(),
+      total_items: data.total_items,
+      processed_items: data.processed_items,
+      success_count: data.success_count,
+      failure_count: data.failure_count,
+      created_at: prev?.created_at || new Date().toISOString(),
       progress: data.progress,
-      errorMessage: data.error,
+      error_message: data.error,
     } as BulkOperation));
 
     activeSubscriptionRef.current = null;
@@ -500,24 +500,24 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
       );
 
       setCurrentOperation({
-        id: result.bulkOperationId,
-        organizationId,
-        operationType: selectedOperation,
+        id: result.bulk_operation_id,
+        organization_id: organizationId,
+        operation_type: selectedOperation,
         status: result.status,
-        totalItems: result.totalItems,
-        processedItems: 0,
-        successCount: 0,
-        failureCount: 0,
-        createdAt: new Date().toISOString(),
+        total_items: result.total_items,
+        processed_items: 0,
+        success_count: 0,
+        failure_count: 0,
+        created_at: new Date().toISOString(),
         progress: 0,
       });
 
       // Use WebSocket for real-time updates if connected, otherwise fall back to polling
       if (useWebSocket && socketConnected && bulkOperationsSocket.getIsConnected()) {
         console.log('[BulkOperations] Using WebSocket for progress updates');
-        activeSubscriptionRef.current = result.bulkOperationId;
+        activeSubscriptionRef.current = result.bulk_operation_id;
         bulkOperationsSocket.subscribe(
-          result.bulkOperationId,
+          result.bulk_operation_id,
           handleWebSocketProgress,
           handleWebSocketCompletion,
           handleWebSocketFailure
@@ -526,7 +526,7 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
         console.log('[BulkOperations] Using polling for progress updates');
         // Fall back to polling
         await bulkOperationsService.pollOperationStatus(
-          result.bulkOperationId,
+          result.bulk_operation_id,
           (operation) => {
             setCurrentOperation(operation);
           }
@@ -658,9 +658,9 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
                         <p className="template-description">{template.description}</p>
                       )}
                       <div className="template-meta">
-                        <span className="template-type">{template.operationType}</span>
+                        <span className="template-type">{template.operation_type}</span>
                         <span className="template-date">
-                          {new Date(template.createdAt).toLocaleDateString()}
+                          {new Date(template.created_at).toLocaleDateString()}
                         </span>
                       </div>
                       <button
@@ -1066,15 +1066,15 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
                 </div>
                 <div className="stat">
                   <span className="stat-label">Processed</span>
-                  <span className="stat-value">{currentOperation.processedItems} / {currentOperation.totalItems}</span>
+                  <span className="stat-value">{currentOperation.processed_items} / {currentOperation.total_items}</span>
                 </div>
                 <div className="stat success">
                   <span className="stat-label">Success</span>
-                  <span className="stat-value">{currentOperation.successCount}</span>
+                  <span className="stat-value">{currentOperation.success_count}</span>
                 </div>
                 <div className="stat error">
                   <span className="stat-label">Failed</span>
-                  <span className="stat-value">{currentOperation.failureCount}</span>
+                  <span className="stat-value">{currentOperation.failure_count}</span>
                 </div>
               </div>
 
@@ -1117,13 +1117,13 @@ export function BulkOperations({ organizationId }: BulkOperationsProps) {
                     <div className="history-icon">{getStatusIcon(op.status)}</div>
                     <div className="history-details">
                       <div className="history-header">
-                        <span className="operation-type">{op.operationName || op.operationType}</span>
-                        <span className="operation-date">{new Date(op.createdAt).toLocaleString()}</span>
+                        <span className="operation-type">{op.operation_name || op.operation_type}</span>
+                        <span className="operation-date">{new Date(op.created_at).toLocaleString()}</span>
                       </div>
                       <div className="history-stats">
-                        <span>{op.totalItems} items</span>
-                        <span className="success">{op.successCount} success</span>
-                        <span className="error">{op.failureCount} failed</span>
+                        <span>{op.total_items} items</span>
+                        <span className="success">{op.success_count} success</span>
+                        <span className="error">{op.failure_count} failed</span>
                       </div>
                     </div>
                   </div>

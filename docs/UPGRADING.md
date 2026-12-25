@@ -143,6 +143,45 @@ Newest first. Before 1.0.0 these are for people testing `edge` builds.
 
 ### Unreleased (will be part of 1.0.0)
 
+- **Bulk operations use snake_case names**: the CSV columns, the requests and
+  replies, and the live progress messages. Permissions do not change. A request
+  that still uses an old name is refused with 400 and the new name in the
+  message. Paths are under `/api/v1/bulk`.
+  - CSV columns: `firstName` (also read as `given_name`), `lastName`
+    (`family_name`) and `organizationalUnit` (`orgUnitPath`, `org_unit_path`)
+    are now `first_name`, `last_name` and `organizational_unit`. The files for
+    group membership have `group_email` and `person_email` (they were
+    `groupEmail` and `userEmail`). Write the names exactly so. A file with an
+    old column, or another spelling of a new one (`First Name`), is refused as
+    a whole: the message names each such column and the name to use. Download
+    the template again from the Bulk Operations page, or rename the columns in
+    the files you keep.
+  - Requests: `operation_type`, `operation_name`, `template_data`,
+    `person_emails` (it was `userEmails`), `target_organizational_unit` (it was
+    `targetOU`), `sync_to_google_workspace` and `item_count`.
+  - Rows sent as JSON (`items`, `operations` and `template_data`): `first_name`,
+    `last_name`, `organizational_unit`, `manager_email`, `google_workspace_id`,
+    `person_id`, `person_email`, `group_id`, `group_email`, `group_name` and
+    `member_type`.
+  - Replies: an operation has `operation_type`, `total_items`,
+    `processed_items`, `success_count`, `failure_count`, `created_at` and the
+    others; starting one answers `bulk_operation_id`. An upload's `meta` has
+    `total_rows`, `valid_rows` and `error_rows`. The `/sync/*` routes answer
+    `local_results` and `google_workspace_results`, and `/sync/estimate`
+    answers `local_estimate_seconds`, `gw_estimate_seconds`,
+    `total_estimate_seconds` and `total_estimate_minutes`. The stored result of
+    a row has `person_id`, `group_id` and `google_workspace`.
+  - Socket.IO: `bulk:subscribe`, `bulk:unsubscribe` and `bulk:status` take
+    `operation_id`. Progress, completed and failed messages have
+    `bulk_operation_id`, `organization_id`, `total_items`, `processed_items`,
+    `success_count` and `failure_count`; the organization-wide ones have
+    `operation_id`. Event names do not change.
+  - Assistant tools: the names do not change, but the arguments of the bulk
+    ones do, as above (for example `person_emails` and `item_count`).
+  - Let running bulk operations finish before updating. One still waiting in
+    the queue from an earlier build does not run. A template saved by an
+    earlier build with old column names loads, but running it is refused with
+    the new name in the message: delete it and save it again.
 - **Email signatures and open tracking use snake_case field names.**
   Permissions, stored data and the values do not change. A request that still
   uses an old name is refused with 400 and the new name in the message. Paths

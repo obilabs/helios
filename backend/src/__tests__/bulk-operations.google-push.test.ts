@@ -53,7 +53,7 @@ describe('bulk operations and Google Workspace', () => {
 
     expect(updateUser).toHaveBeenCalledWith('org-1', 'g-123', expect.objectContaining({ job_title_name: 'Lead', department: 'Ops' }));
     expect(wrote('UPDATE people SET')).toBe(true);
-    expect(out.googleWorkspace).toBe('updated');
+    expect(out.google_workspace).toBe('updated');
   });
 
   it('update: when Google refuses, the row fails and Helios is not changed', async () => {
@@ -68,13 +68,13 @@ describe('bulk operations and Google Workspace', () => {
     linked(null);
     const out = await run('user_update', { email: 'a@corp.test', job_title_name: 'Lead' });
     expect(updateUser).not.toHaveBeenCalled();
-    expect(out.googleWorkspace).toBe('not linked');
+    expect(out.google_workspace).toBe('not linked');
   });
 
   it('update and create: the retired job title field is refused, not ignored', async () => {
     linked('g-123');
     await expect(run('user_update', { email: 'a@corp.test', jobTitle: 'Lead' })).rejects.toThrow(/jobTitle is no longer accepted; use job_title_name/); // vocabulary-allow: the retired name, sent to be refused
-    await expect(run('user_create', { email: 'b@corp.test', firstName: 'B', lastName: 'C', job_title: 'Lead' })).rejects.toThrow(/job_title is no longer accepted/); // vocabulary-allow: the retired name, sent to be refused
+    await expect(run('user_create', { email: 'b@corp.test', first_name: 'B', last_name: 'C', job_title: 'Lead' })).rejects.toThrow(/job_title is no longer accepted/); // vocabulary-allow: the retired name, sent to be refused
     expect(updateUser).not.toHaveBeenCalled();
     expect(wrote('UPDATE people SET')).toBe(false);
     expect(wrote('INSERT INTO people')).toBe(false);
@@ -91,7 +91,7 @@ describe('bulk operations and Google Workspace', () => {
     suspendUser.mockResolvedValue({ success: true });
     const out = await run('user_suspend', { email: 'a@corp.test' });
     expect(suspendUser).toHaveBeenCalledWith('org-1', 'g-123');
-    expect(out.googleWorkspace).toBe('suspended');
+    expect(out.google_workspace).toBe('suspended');
   });
 
   it('suspend: removes the sessions of the person it suspends', async () => {

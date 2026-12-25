@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
 import { logger } from '../utils/logger.js';
+import { bulkTemplate } from '../lib/bulk-fields.js';
 import { isEmailFormat } from '../utils/email-format.js';
 
 export interface ParsedCSVResult {
@@ -12,9 +13,9 @@ export interface ParsedCSVResult {
     message: string;
   }>;
   meta?: {
-    totalRows: number;
-    validRows: number;
-    errorRows: number;
+    total_rows: number;
+    valid_rows: number;
+    error_rows: number;
   };
 }
 
@@ -58,9 +59,9 @@ export class CSVParserService {
         data: result.data,
         headers: result.meta.fields || [],
         meta: {
-          totalRows: result.data.length,
-          validRows: result.data.length,
-          errorRows: 0,
+          total_rows: result.data.length,
+          valid_rows: result.data.length,
+          error_rows: 0,
         },
       };
     } catch (error: any) {
@@ -113,9 +114,9 @@ export class CSVParserService {
       data: validRows,
       errors: errors.length > 0 ? errors : undefined,
       meta: {
-        totalRows: data.length,
-        validRows: validRows.length,
-        errorRows: errors.length,
+        total_rows: data.length,
+        valid_rows: validRows.length,
+        error_rows: errors.length,
       },
     };
   }
@@ -225,12 +226,12 @@ export class CSVParserService {
       case 'user_create':
         return data.map(row => ({
           email: row.email?.toLowerCase(),
-          firstName: row.firstName || row.given_name || row.first_name,
-          lastName: row.lastName || row.family_name || row.last_name,
+          first_name: row.first_name || undefined,
+          last_name: row.last_name || undefined,
           password: row.password || undefined, // Include password for user_create
           department: row.department,
           job_title_name: row.job_title_name,
-          organizationalUnit: row.organizationalUnit || row.orgUnitPath || row.org_unit_path,
+          organizational_unit: row.organizational_unit || undefined,
           location: row.location,
           mobile_phone: row.mobile_phone,
           work_phone: row.work_phone,
@@ -240,8 +241,8 @@ export class CSVParserService {
       case 'group_membership_add':
       case 'group_membership_remove':
         return data.map(row => ({
-          groupEmail: row.groupEmail || row.group_email || row.group,
-          userEmail: row.userEmail || row.user_email || row.email,
+          group_email: row.group_email,
+          person_email: row.person_email,
           action: row.action || operationType.includes('add') ? 'add' : 'remove',
         }));
 
@@ -261,16 +262,7 @@ export class CSVParserService {
    * Generate sample CSV template for an operation type
    */
   public generateTemplate(operationType: string): string {
-    const templates: Record<string, string> = {
-      user_update: 'email,firstName,lastName,department,job_title_name,organizationalUnit,action\njohn.doe@example.com,John,Doe,Engineering,Senior Developer,/Engineering,update',
-      user_create: 'email,firstName,lastName,password,department,job_title_name,organizationalUnit\njane.smith@example.com,Jane,Smith,Welcome123!,Marketing,Marketing Manager,/Marketing',
-      group_membership_add: 'groupEmail,userEmail\nengineering-team@example.com,john.doe@example.com',
-      group_membership_remove: 'groupEmail,userEmail\nold-team@example.com,jane.smith@example.com',
-      user_suspend: 'email\ninactive.user@example.com',
-      user_delete: 'email,action\nold.user@example.com,delete',
-    };
-
-    return templates[operationType] || '';
+    return bulkTemplate(operationType);
   }
 
   /**

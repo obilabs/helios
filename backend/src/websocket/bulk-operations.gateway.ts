@@ -10,14 +10,15 @@ import { accessEvents } from '../lib/session-gate.js';
 // Global event emitter for bulk operation progress
 export const bulkOperationEvents = new EventEmitter();
 
+/** What a progress, completed or failed message carries. */
 export interface BulkOperationProgressEvent {
-  bulkOperationId: string;
-  organizationId: string;
+  bulk_operation_id: string;
+  organization_id: string;
   status: string;
-  totalItems: number;
-  processedItems: number;
-  successCount: number;
-  failureCount: number;
+  total_items: number;
+  processed_items: number;
+  success_count: number;
+  failure_count: number;
   progress: number; // 0-100
 }
 
@@ -131,10 +132,10 @@ export class BulkOperationsGateway {
       socket.join(`org:${organizationId}`);
 
       // Subscribe to a specific bulk operation's progress
-      socket.on('bulk:subscribe', async (data: { operationId: string }) => {
+      socket.on('bulk:subscribe', async (data: { operation_id: string }) => {
         try {
           if (!(await this.recheck(socket))) return;
-          await this.handleSubscribe(socket, data.operationId);
+          await this.handleSubscribe(socket, data.operation_id);
         } catch (error) {
           logger.error('Error subscribing to bulk operation:', error);
           socket.emit('error', { message: 'Failed to subscribe to operation' });
@@ -142,21 +143,21 @@ export class BulkOperationsGateway {
       });
 
       // Unsubscribe from a bulk operation
-      socket.on('bulk:unsubscribe', async (data: { operationId: string }) => {
+      socket.on('bulk:unsubscribe', async (data: { operation_id: string }) => {
         try {
           if (!(await this.recheck(socket))) return;
-          await this.handleUnsubscribe(socket, data.operationId);
+          await this.handleUnsubscribe(socket, data.operation_id);
         } catch (error) {
           logger.error('Error unsubscribing from bulk operation:', error);
         }
       });
 
       // Get current status of an operation
-      socket.on('bulk:status', async (data: { operationId: string }) => {
+      socket.on('bulk:status', async (data: { operation_id: string }) => {
         try {
           if (!(await this.recheck(socket))) return;
-          const operation = await bulkOperationsService.getBulkOperation(data.operationId);
-          if (operation && operation.organizationId === organizationId) {
+          const operation = await bulkOperationsService.getBulkOperation(data.operation_id);
+          if (operation && operation.organization_id === organizationId) {
             socket.emit('bulk:status:response', this.mapOperationToProgress(operation));
           } else {
             socket.emit('error', { message: 'Operation not found or access denied' });
@@ -223,7 +224,7 @@ export class BulkOperationsGateway {
 
     // Verify the operation belongs to user's organization
     const operation = await bulkOperationsService.getBulkOperation(operationId);
-    if (!operation || operation.organizationId !== organizationId) {
+    if (!operation || operation.organization_id !== organizationId) {
       socket.emit('error', { message: 'Operation not found or access denied' });
       return;
     }
@@ -258,46 +259,46 @@ export class BulkOperationsGateway {
 
   private broadcastProgress(data: BulkOperationProgressEvent) {
     // Broadcast to all subscribed sockets
-    this.io.to(`bulk:${data.bulkOperationId}`).emit('bulk:progress', data);
+    this.io.to(`bulk:${data.bulk_operation_id}`).emit('bulk:progress', data);
 
     // Also broadcast to organization room
-    this.io.to(`org:${data.organizationId}`).emit('bulk:operation:progress', {
-      operationId: data.bulkOperationId,
+    this.io.to(`org:${data.organization_id}`).emit('bulk:operation:progress', {
+      operation_id: data.bulk_operation_id,
       progress: data.progress,
       status: data.status,
     });
   }
 
   private broadcastCompletion(data: BulkOperationProgressEvent) {
-    this.io.to(`bulk:${data.bulkOperationId}`).emit('bulk:completed', data);
-    this.io.to(`org:${data.organizationId}`).emit('bulk:operation:completed', {
-      operationId: data.bulkOperationId,
-      successCount: data.successCount,
-      failureCount: data.failureCount,
+    this.io.to(`bulk:${data.bulk_operation_id}`).emit('bulk:completed', data);
+    this.io.to(`org:${data.organization_id}`).emit('bulk:operation:completed', {
+      operation_id: data.bulk_operation_id,
+      success_count: data.success_count,
+      failure_count: data.failure_count,
     });
   }
 
   private broadcastFailure(data: BulkOperationProgressEvent & { error: string }) {
-    this.io.to(`bulk:${data.bulkOperationId}`).emit('bulk:failed', data);
-    this.io.to(`org:${data.organizationId}`).emit('bulk:operation:failed', {
-      operationId: data.bulkOperationId,
+    this.io.to(`bulk:${data.bulk_operation_id}`).emit('bulk:failed', data);
+    this.io.to(`org:${data.organization_id}`).emit('bulk:operation:failed', {
+      operation_id: data.bulk_operation_id,
       error: data.error,
     });
   }
 
   private mapOperationToProgress(operation: BulkOperation): BulkOperationProgressEvent {
-    const progress = operation.totalItems > 0
-      ? Math.floor((operation.processedItems / operation.totalItems) * 100)
+    const progress = operation.total_items > 0
+      ? Math.floor((operation.processed_items / operation.total_items) * 100)
       : 0;
 
     return {
-      bulkOperationId: operation.id,
-      organizationId: operation.organizationId,
+      bulk_operation_id: operation.id,
+      organization_id: operation.organization_id,
       status: operation.status,
-      totalItems: operation.totalItems,
-      processedItems: operation.processedItems,
-      successCount: operation.successCount,
-      failureCount: operation.failureCount,
+      total_items: operation.total_items,
+      processed_items: operation.processed_items,
+      success_count: operation.success_count,
+      failure_count: operation.failure_count,
       progress,
     };
   }
