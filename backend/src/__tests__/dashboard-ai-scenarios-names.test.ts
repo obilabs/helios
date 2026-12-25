@@ -12,6 +12,7 @@
 import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
+import { REDACTED, redactSensitiveData } from '../lib/audit-redaction.js';
 
 type Row = Record<string, any>;
 
@@ -291,6 +292,16 @@ describe('assistant', () => {
       max_tokens_per_request: 111, temperature: 0.5, context_window_tokens: 222, requests_per_minute_limit: 333, tokens_per_day_limit: 444,
       mcp_enabled: true, mcp_tools: AI_ROW.mcp_tools, use_custom_prompt: true, custom_system_prompt: 'Be brief.', ai_role: 'operator',
     });
+  });
+
+  it('the configuration before the assistant is set up', async () => {
+    aiConfigured = false;
+    expect((await send('get', '/ai/config')).body.data).toEqual({ is_configured: false, is_enabled: false });
+  });
+
+  it('a key sent with the configuration is hidden from the audit log', () => {
+    expect(redactSensitiveData({ primary_api_key: 'one', fallback_api_key: 'two', api_key: 'three', primary_model: 'm' }))
+      .toEqual({ primary_api_key: REDACTED, fallback_api_key: REDACTED, api_key: REDACTED, primary_model: 'm' });
   });
 
   it('is saved as the screen sends it', async () => {
