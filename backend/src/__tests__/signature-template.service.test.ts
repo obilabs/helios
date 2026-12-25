@@ -432,8 +432,8 @@ describe('SignatureTemplateService', () => {
       const result = await signatureTemplateService.previewTemplate(html);
 
       expect(result.html).not.toContain('{{');
-      expect(result.mergeFieldsUsed).toContain('full_name');
-      expect(result.mergeFieldsUsed).toContain('email');
+      expect(result.merge_fields_used).toContain('full_name');
+      expect(result.merge_fields_used).toContain('email');
     });
 
     it('should render template with real user data when user ID provided', async () => {
@@ -481,7 +481,7 @@ describe('SignatureTemplateService', () => {
 
       const result = await signatureTemplateService.previewTemplate(html);
 
-      expect(result.missingFields).toContain('nonexistent_field');
+      expect(result.missing_fields).toContain('nonexistent_field');
     });
 
     it('should throw error when user not found', async () => {

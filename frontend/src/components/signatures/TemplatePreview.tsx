@@ -77,14 +77,14 @@ const TemplatePreview: React.FC<TemplatePreviewProps> = ({
     setError(null);
 
     try {
-      const rendered = await previewSignatureTemplate<{ html?: string; plainText?: string; trackingEnabled?: boolean; trackingInfo?: TrackingInfo | null }>(
+      const rendered = await previewSignatureTemplate<{ html?: string; plain_text?: string; tracking_enabled?: boolean; tracking_info?: TrackingInfo | null }>(
         htmlContent,
         selectedUserId === 'sample' ? undefined : selectedUserId,
       );
       setRenderedHtml(rendered.html || htmlContent);
-      setRenderedText(rendered.plainText || plainTextContent || '');
-      setTrackingEnabled(rendered.trackingEnabled || false);
-      setTrackingInfo(rendered.trackingInfo || null);
+      setRenderedText(rendered.plain_text || plainTextContent || '');
+      setTrackingEnabled(rendered.tracking_enabled || false);
+      setTrackingInfo(rendered.tracking_info || null);
     } catch {
       // Show original content on error
       setRenderedHtml(htmlContent);

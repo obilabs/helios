@@ -32,14 +32,14 @@ import { campaignGeoDistribution, campaignOpensByDay, campaignStats, getCampaign
 import './CampaignAnalytics.css';
 
 interface CampaignStats {
-  campaignId: string;
-  campaignName: string;
-  totalOpens: number;
-  uniqueOpens: number;
-  targetUserCount: number;
-  openRate: number;
-  lastOpenAt: string | null;
-  deviceBreakdown: {
+  campaign_id: string;
+  campaign_name: string;
+  total_opens: number;
+  unique_opens: number;
+  target_person_count: number;
+  open_rate: number;
+  last_open_at: string | null;
+  device_breakdown: {
     desktop: number;
     mobile: number;
     tablet: number;
@@ -49,24 +49,24 @@ interface CampaignStats {
 
 interface DailyOpens {
   date: string;
-  totalOpens: number;
-  uniqueOpens: number;
+  total_opens: number;
+  unique_opens: number;
 }
 
 interface GeoDistribution {
-  countryCode: string | null;
+  country_code: string | null;
   country: string;
   opens: number;
-  uniqueOpens: number;
+  unique_opens: number;
   percentage: number;
 }
 
 interface TopPerformer {
-  userId: string;
-  userEmail: string;
-  userName: string;
+  person_id: string;
+  person_email: string;
+  person_name: string;
   opens: number;
-  lastOpenAt: string;
+  last_open_at: string;
 }
 
 interface Campaign {
@@ -168,13 +168,13 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
         // Create CSV content
         const csvContent = [
           ['Metric', 'Value'],
-          ['Total Opens', stats?.totalOpens || 0],
-          ['Unique Opens', stats?.uniqueOpens || 0],
-          ['Target Users', stats?.targetUserCount || 0],
-          ['Open Rate', `${(stats?.openRate || 0).toFixed(1)}%`],
-          ['Desktop Opens', stats?.deviceBreakdown?.desktop || 0],
-          ['Mobile Opens', stats?.deviceBreakdown?.mobile || 0],
-          ['Tablet Opens', stats?.deviceBreakdown?.tablet || 0],
+          ['Total Opens', stats?.total_opens || 0],
+          ['Unique Opens', stats?.unique_opens || 0],
+          ['Target Users', stats?.target_person_count || 0],
+          ['Open Rate', `${(stats?.open_rate || 0).toFixed(1)}%`],
+          ['Desktop Opens', stats?.device_breakdown?.desktop || 0],
+          ['Mobile Opens', stats?.device_breakdown?.mobile || 0],
+          ['Tablet Opens', stats?.device_breakdown?.tablet || 0],
         ].map(row => row.join(',')).join('\n');
 
         const blob = new Blob([csvContent], { type: 'text/csv' });
@@ -220,7 +220,7 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
   };
 
   // Calculate chart dimensions
-  const maxOpens = Math.max(...dailyOpens.map(d => d.totalOpens), 1);
+  const maxOpens = Math.max(...dailyOpens.map(d => d.total_opens), 1);
 
   if (loading) {
     return (
@@ -306,7 +306,7 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
             <MousePointer size={20} style={{ color: '#3b82f6' }} />
           </div>
           <div className="stat-content">
-            <div className="stat-value">{stats?.totalOpens?.toLocaleString() || 0}</div>
+            <div className="stat-value">{stats?.total_opens?.toLocaleString() || 0}</div>
             <div className="stat-label">Total Opens</div>
           </div>
         </div>
@@ -316,7 +316,7 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
             <Users size={20} style={{ color: '#22c55e' }} />
           </div>
           <div className="stat-content">
-            <div className="stat-value">{stats?.uniqueOpens?.toLocaleString() || 0}</div>
+            <div className="stat-value">{stats?.unique_opens?.toLocaleString() || 0}</div>
             <div className="stat-label">Unique Opens</div>
           </div>
         </div>
@@ -326,7 +326,7 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
             <TrendingUp size={20} style={{ color: '#8b5cf6' }} />
           </div>
           <div className="stat-content">
-            <div className="stat-value">{(stats?.openRate || 0).toFixed(1)}%</div>
+            <div className="stat-value">{(stats?.open_rate || 0).toFixed(1)}%</div>
             <div className="stat-label">Open Rate</div>
           </div>
         </div>
@@ -336,7 +336,7 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
             <Mail size={20} style={{ color: '#f59e0b' }} />
           </div>
           <div className="stat-content">
-            <div className="stat-value">{stats?.targetUserCount?.toLocaleString() || 0}</div>
+            <div className="stat-value">{stats?.target_person_count?.toLocaleString() || 0}</div>
             <div className="stat-label">Target Users</div>
           </div>
         </div>
@@ -361,16 +361,16 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
                       <div
                         className="bar total-bar"
                         style={{
-                          height: `${(day.totalOpens / maxOpens) * 100}%`,
+                          height: `${(day.total_opens / maxOpens) * 100}%`,
                         }}
-                        title={`${day.date}: ${day.totalOpens} opens`}
+                        title={`${day.date}: ${day.total_opens} opens`}
                       />
                       <div
                         className="bar unique-bar"
                         style={{
-                          height: `${(day.uniqueOpens / maxOpens) * 100}%`,
+                          height: `${(day.unique_opens / maxOpens) * 100}%`,
                         }}
-                        title={`${day.date}: ${day.uniqueOpens} unique opens`}
+                        title={`${day.date}: ${day.unique_opens} unique opens`}
                       />
                       {index % Math.ceil(dailyOpens.length / 7) === 0 && (
                         <span className="bar-label">
@@ -409,34 +409,34 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
             </h3>
           </div>
           <div className="chart-content">
-            {stats?.deviceBreakdown && (stats.deviceBreakdown.desktop + stats.deviceBreakdown.mobile + stats.deviceBreakdown.tablet + stats.deviceBreakdown.unknown) > 0 ? (
+            {stats?.device_breakdown && (stats.device_breakdown.desktop + stats.device_breakdown.mobile + stats.device_breakdown.tablet + stats.device_breakdown.unknown) > 0 ? (
               <div className="device-breakdown">
                 <DeviceBar
                   icon={<Monitor size={16} />}
                   label="Desktop"
-                  value={stats.deviceBreakdown.desktop}
-                  total={stats.totalOpens}
+                  value={stats.device_breakdown.desktop}
+                  total={stats.total_opens}
                   color="#3b82f6"
                 />
                 <DeviceBar
                   icon={<Smartphone size={16} />}
                   label="Mobile"
-                  value={stats.deviceBreakdown.mobile}
-                  total={stats.totalOpens}
+                  value={stats.device_breakdown.mobile}
+                  total={stats.total_opens}
                   color="#22c55e"
                 />
                 <DeviceBar
                   icon={<Tablet size={16} />}
                   label="Tablet"
-                  value={stats.deviceBreakdown.tablet}
-                  total={stats.totalOpens}
+                  value={stats.device_breakdown.tablet}
+                  total={stats.total_opens}
                   color="#f59e0b"
                 />
                 <DeviceBar
                   icon={<HelpCircle size={16} />}
                   label="Unknown"
-                  value={stats.deviceBreakdown.unknown}
-                  total={stats.totalOpens}
+                  value={stats.device_breakdown.unknown}
+                  total={stats.total_opens}
                   color="#9ca3af"
                 />
               </div>
@@ -473,15 +473,15 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
                 </thead>
                 <tbody>
                   {geoDistribution.slice(0, 10).map((geo) => (
-                    <tr key={geo.countryCode || 'unknown'}>
+                    <tr key={geo.country_code || 'unknown'}>
                       <td className="country-cell">
                         <span className="country-flag">
-                          {geo.countryCode ? getFlagEmoji(geo.countryCode) : '?'}
+                          {geo.country_code ? getFlagEmoji(geo.country_code) : '?'}
                         </span>
                         <span>{geo.country}</span>
                       </td>
                       <td>{geo.opens.toLocaleString()}</td>
-                      <td>{geo.uniqueOpens.toLocaleString()}</td>
+                      <td>{geo.unique_opens.toLocaleString()}</td>
                       <td>{geo.percentage.toFixed(1)}%</td>
                       <td>
                         <div className="geo-bar">
@@ -506,9 +506,9 @@ const CampaignAnalytics: React.FC<CampaignAnalyticsProps> = ({
       </div>
 
       {/* Last Open */}
-      {stats?.lastOpenAt && (
+      {stats?.last_open_at && (
         <div className="last-open-info">
-          <span>Last open: {formatDateTime(stats.lastOpenAt)}</span>
+          <span>Last open: {formatDateTime(stats.last_open_at)}</span>
         </div>
       )}
     </div>

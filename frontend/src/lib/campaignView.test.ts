@@ -4,18 +4,21 @@ import { toCampaignView, campaignDates, campaignAudience, campaignActions, campa
 // What GET /signatures/campaigns?include_details=true sends for one campaign.
 const FROM_SERVER = {
   id: 'c-1',
-  organizationId: 'org-1',
+  organization_id: 'org-1',
   name: 'Winter event',
-  templateId: 't-1',
-  templateName: 'Standard',
-  startDate: '2026-12-07T00:00:00.000Z',
-  endDate: '2026-12-14T00:00:00.000Z',
+  template_id: 't-1',
+  template_name: 'Standard',
+  start_date: '2026-12-07T00:00:00.000Z',
+  end_date: '2026-12-14T00:00:00.000Z',
   timezone: 'UTC',
-  trackingEnabled: true,
+  tracking_enabled: true,
   status: 'scheduled',
-  autoRevert: true,
-  assignmentCount: 2,
-  enrolledUserCount: 0,
+  auto_revert: true,
+  assignment_count: 2,
+  enrolled_person_count: 4,
+  banner_url: 'https://img.example.test/b.png',
+  banner_link: 'https://example.test',
+  banner_alt_text: 'Winter',
 };
 
 describe('campaign view', () => {
@@ -30,14 +33,17 @@ describe('campaign view', () => {
       startDate: '2026-12-07T00:00:00.000Z',
       endDate: '2026-12-14T00:00:00.000Z',
       assignmentCount: 2,
-      enrolledCount: 0,
+      enrolledCount: 4,
+      bannerUrl: 'https://img.example.test/b.png',
+      bannerLink: 'https://example.test',
+      bannerAltText: 'Winter',
       trackingEnabled: true,
       autoRevert: true,
     });
   });
 
   it('never yields an invalid date or a missing count', () => {
-    const view = toCampaignView({ id: 'c-2', name: 'Bare', status: 'draft', templateId: 't-1', startDate: 'not a date' });
+    const view = toCampaignView({ id: 'c-2', name: 'Bare', status: 'draft', template_id: 't-1', start_date: 'not a date' });
     expect(view.startDate).toBeNull();
     expect(view.endDate).toBeNull();
     expect(view.assignmentCount).toBe(0);

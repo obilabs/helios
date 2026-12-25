@@ -5,11 +5,11 @@ import './MergeFieldPicker.css';
 
 export interface MergeField {
   key: string;
-  displayName: string;
+  display_name: string;
   description: string;
   category: string;
   example: string;
-  databaseColumn?: string;
+  database_column?: string;
 }
 
 interface MergeFieldPickerProps {
@@ -41,17 +41,17 @@ const MergeFieldPicker: React.FC<MergeFieldPickerProps> = ({ onSelect, className
     } catch {
       // Use fallback data
       setMergeFields([
-        { key: 'full_name', displayName: 'Full Name', description: 'The user\'s full name', category: 'Personal', example: 'John Smith' },
-        { key: 'first_name', displayName: 'First Name', description: 'The user\'s first name', category: 'Personal', example: 'John' },
-        { key: 'last_name', displayName: 'Last Name', description: 'The user\'s last name', category: 'Personal', example: 'Smith' },
-        { key: 'job_title', displayName: 'Job Title', description: 'The user\'s job title', category: 'Professional', example: 'Software Engineer' },
-        { key: 'department', displayName: 'Department', description: 'The user\'s department', category: 'Professional', example: 'Engineering' },
-        { key: 'email', displayName: 'Email', description: 'The user\'s work email', category: 'Contact', example: 'john@company.com' },
-        { key: 'work_phone', displayName: 'Work Phone', description: 'The user\'s work phone', category: 'Contact', example: '+1 555-123-4567' },
-        { key: 'mobile_phone', displayName: 'Mobile Phone', description: 'The user\'s mobile phone', category: 'Contact', example: '+1 555-987-6543' },
-        { key: 'company_name', displayName: 'Company Name', description: 'The organization name', category: 'Organization', example: 'Acme Inc.' },
-        { key: 'company_website', displayName: 'Company Website', description: 'The company website URL', category: 'Organization', example: 'https://acme.com' },
-        { key: 'linkedin_url', displayName: 'LinkedIn URL', description: 'The user\'s LinkedIn profile', category: 'Social', example: 'https://linkedin.com/in/johnsmith' },
+        { key: 'full_name', display_name: 'Full Name', description: 'The user\'s full name', category: 'Personal', example: 'John Smith' },
+        { key: 'first_name', display_name: 'First Name', description: 'The user\'s first name', category: 'Personal', example: 'John' },
+        { key: 'last_name', display_name: 'Last Name', description: 'The user\'s last name', category: 'Personal', example: 'Smith' },
+        { key: 'job_title', display_name: 'Job Title', description: 'The user\'s job title', category: 'Professional', example: 'Software Engineer' },
+        { key: 'department', display_name: 'Department', description: 'The user\'s department', category: 'Professional', example: 'Engineering' },
+        { key: 'email', display_name: 'Email', description: 'The user\'s work email', category: 'Contact', example: 'john@company.com' },
+        { key: 'work_phone', display_name: 'Work Phone', description: 'The user\'s work phone', category: 'Contact', example: '+1 555-123-4567' },
+        { key: 'mobile_phone', display_name: 'Mobile Phone', description: 'The user\'s mobile phone', category: 'Contact', example: '+1 555-987-6543' },
+        { key: 'company_name', display_name: 'Company Name', description: 'The organization name', category: 'Organization', example: 'Acme Inc.' },
+        { key: 'company_website', display_name: 'Company Website', description: 'The company website URL', category: 'Organization', example: 'https://acme.com' },
+        { key: 'linkedin_url', display_name: 'LinkedIn URL', description: 'The user\'s LinkedIn profile', category: 'Social', example: 'https://linkedin.com/in/johnsmith' },
       ]);
     } finally {
       setLoading(false);
@@ -71,7 +71,7 @@ const MergeFieldPicker: React.FC<MergeFieldPickerProps> = ({ onSelect, className
   };
 
   const filteredFields = mergeFields.filter(field =>
-    field.displayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    field.display_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     field.key.toLowerCase().includes(searchQuery.toLowerCase()) ||
     field.description.toLowerCase().includes(searchQuery.toLowerCase())
   );
@@ -145,7 +145,7 @@ const MergeFieldPicker: React.FC<MergeFieldPickerProps> = ({ onSelect, className
                     title={field.description}
                   >
                     <div className="field-main">
-                      <span className="field-name">{field.displayName}</span>
+                      <span className="field-name">{field.display_name}</span>
                       <code className="field-key">{'{{' + field.key + '}}'}</code>
                     </div>
                     <span className="field-example">{field.example}</span>

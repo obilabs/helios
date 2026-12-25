@@ -33,6 +33,13 @@ const CONVERTED = [
   'health.routes.ts',
   'media-files.routes.ts',
   'training.routes.ts',
+  // Signatures and email tracking
+  'signature-assignments.routes.ts',
+  'signature-campaigns.routes.ts',
+  'signature-sync.routes.ts',
+  'signatures.routes.ts',
+  'tracking-analytics.routes.ts',
+  'tracking.routes.ts',
 ];
 
 const NOT_YET = [
@@ -64,12 +71,6 @@ const NOT_YET = [
   'relay.routes.ts',
   'security-events.routes.ts',
   'security.routes.ts',
-  'signature-assignments.routes.ts',
-  'signature-campaigns.routes.ts',
-  'signature-sync.routes.ts',
-  'signatures.routes.ts',
-  'tracking-analytics.routes.ts',
-  'tracking.routes.ts',
   'training-contract.routes.ts',
   'two-factor-status.ts',
   'user-preferences.routes.ts',

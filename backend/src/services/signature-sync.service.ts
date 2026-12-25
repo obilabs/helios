@@ -21,24 +21,24 @@ type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'error' | 'skipp
 
 interface UserSyncStatus {
   id: string;
-  userId: string;
-  organizationId: string;
-  currentTemplateId: string | null;
-  assignmentSource: string | null;
-  assignmentId: string | null;
-  renderedHtml: string | null;
-  lastSyncedAt: Date | null;
-  syncStatus: SyncStatus;
-  syncError: string | null;
-  syncAttempts: number;
-  lastSyncAttemptAt: Date | null;
-  googleSignatureHash: string | null;
+  person_id: string;
+  organization_id: string;
+  current_template_id: string | null;
+  assignment_source: string | null;
+  assignment_id: string | null;
+  rendered_html: string | null;
+  last_synced_at: Date | null;
+  sync_status: SyncStatus;
+  sync_error: string | null;
+  sync_attempts: number;
+  last_sync_attempt_at: Date | null;
+  google_signature_hash: string | null;
 }
 
 interface SyncResult {
   success: boolean;
-  userId: string;
-  userEmail: string;
+  person_id: string;
+  person_email: string;
   status: SyncStatus;
   error?: string;
 }
@@ -75,8 +75,8 @@ class SignatureSyncService {
       if (userResult.rows.length === 0) {
         return {
           success: false,
-          userId,
-          userEmail: '',
+          person_id: userId,
+          person_email: '',
           status: 'skipped',
           error: SYNC_ERROR.notFound,
         };
@@ -103,10 +103,10 @@ class SignatureSyncService {
         // cleared once the removal succeeds, so this runs once per unassign
         // and never touches a signature Helios did not deploy.
         const deployed = await this.getUserSyncStatus(userId);
-        if (deployed?.currentTemplateId && deployed.googleSignatureHash) {
+        if (deployed?.current_template_id && deployed.google_signature_hash) {
           const removal = await googleWorkspaceService.setUserSignature(organizationId, userEmail, '');
           if (!removal.success) {
-            const attempts = (deployed.syncAttempts || 0) + 1;
+            const attempts = (deployed.sync_attempts || 0) + 1;
             const newStatus: SyncStatus = attempts >= this.MAX_RETRIES ? 'failed' : 'pending';
             await this.updateUserSyncStatus(userId, organizationId, {
               syncStatus: newStatus,
@@ -115,8 +115,8 @@ class SignatureSyncService {
             });
             return {
               success: false,
-              userId,
-              userEmail,
+              person_id: userId,
+              person_email: userEmail,
               status: newStatus,
               error: SYNC_ERROR.removeFailed,
             };
@@ -135,8 +135,8 @@ class SignatureSyncService {
           });
           return {
             success: true,
-            userId,
-            userEmail,
+            person_id: userId,
+            person_email: userEmail,
             status: 'skipped',
           };
         }
@@ -153,14 +153,14 @@ class SignatureSyncService {
 
         return {
           success: true,
-          userId,
-          userEmail,
+          person_id: userId,
+          person_email: userEmail,
           status: 'skipped',
         };
       }
 
       // Get template
-      const template = await signatureTemplateService.getTemplate(effectiveSignature.templateId);
+      const template = await signatureTemplateService.getTemplate(effectiveSignature.template_id);
       if (!template) {
         await this.updateUserSyncStatus(userId, organizationId, {
           syncStatus: 'error',
@@ -169,8 +169,8 @@ class SignatureSyncService {
 
         return {
           success: false,
-          userId,
-          userEmail,
+          person_id: userId,
+          person_email: userEmail,
           status: 'error',
           error: SYNC_ERROR.noTemplate,
         };
@@ -181,20 +181,20 @@ class SignatureSyncService {
       let hasUserTracking = false;
       try {
         // Check if this is from a campaign with a banner
-        const hasCampaignBanner = effectiveSignature.source === 'campaign' && effectiveSignature.bannerUrl;
+        const hasCampaignBanner = effectiveSignature.source === 'campaign' && effectiveSignature.banner_url;
 
         // Use the new renderTemplateWithTracking method which:
         // 1. Renders the template with user data
         // 2. Adds campaign banner if applicable
         // 3. Adds user tracking pixel if enabled for the organization
         const renderResult = await signatureTemplateService.renderTemplateWithTracking(
-          effectiveSignature.templateId,
+          effectiveSignature.template_id,
           userId,
           {
             includeCampaignBanner: hasCampaignBanner ? {
-              url: effectiveSignature.bannerUrl,
-              link: effectiveSignature.bannerLink,
-              altText: effectiveSignature.bannerAltText,
+              url: effectiveSignature.banner_url,
+              link: effectiveSignature.banner_link,
+              altText: effectiveSignature.banner_alt_text,
             } : undefined,
             // Don't skip user tracking - let the service determine based on org settings
             skipUserTracking: false,
@@ -209,8 +209,8 @@ class SignatureSyncService {
         });
         return {
           success: false,
-          userId,
-          userEmail,
+          person_id: userId,
+          person_email: userEmail,
           status: 'error',
           error: SYNC_ERROR.renderFailed,
         };
@@ -221,12 +221,12 @@ class SignatureSyncService {
 
       // Check if signature has changed
       const currentStatus = await this.getUserSyncStatus(userId);
-      if (currentStatus?.googleSignatureHash === signatureHash && currentStatus?.syncStatus === 'synced') {
+      if (currentStatus?.google_signature_hash === signatureHash && currentStatus?.sync_status === 'synced') {
         // Signature unchanged, skip sync
         return {
           success: true,
-          userId,
-          userEmail,
+          person_id: userId,
+          person_email: userEmail,
           status: 'synced',
         };
       }
@@ -239,7 +239,7 @@ class SignatureSyncService {
       );
 
       if (!deployResult.success) {
-        const attempts = (currentStatus?.syncAttempts || 0) + 1;
+        const attempts = (currentStatus?.sync_attempts || 0) + 1;
         const newStatus: SyncStatus = attempts >= this.MAX_RETRIES ? 'failed' : 'pending';
 
         await this.updateUserSyncStatus(userId, organizationId, {
@@ -250,8 +250,8 @@ class SignatureSyncService {
 
         return {
           success: false,
-          userId,
-          userEmail,
+          person_id: userId,
+          person_email: userEmail,
           status: newStatus,
           error: SYNC_ERROR.deployFailed,
         };
@@ -259,11 +259,11 @@ class SignatureSyncService {
 
       // Success - update status
       await this.updateUserSyncStatus(userId, organizationId, {
-        currentTemplateId: effectiveSignature.templateId,
+        currentTemplateId: effectiveSignature.template_id,
         // assignment_id references signature_assignments. A campaign's
         // assignment lives in campaign_assignments, so its id cannot be stored
         // here; the source column says it came from a campaign.
-        assignmentId: effectiveSignature.source === 'campaign' ? null : effectiveSignature.assignmentId,
+        assignmentId: effectiveSignature.source === 'campaign' ? null : effectiveSignature.assignment_id,
         assignmentSource: effectiveSignature.source,
         renderedHtml,
         lastSyncedAt: new Date(),
@@ -277,8 +277,8 @@ class SignatureSyncService {
 
       return {
         success: true,
-        userId,
-        userEmail,
+        person_id: userId,
+        person_email: userEmail,
         status: 'synced',
       };
     } catch {
@@ -303,8 +303,8 @@ class SignatureSyncService {
 
       return {
         success: false,
-        userId,
-        userEmail,
+        person_id: userId,
+        person_email: userEmail,
         status: 'error',
         error: SYNC_ERROR.failed,
       };
@@ -356,8 +356,8 @@ class SignatureSyncService {
             const idx = batchResults.indexOf(result);
             results.push({
               success: false,
-              userId: batch[idx].id,
-              userEmail: batch[idx].email,
+              person_id: batch[idx].id,
+              person_email: batch[idx].email,
               status: 'error',
               error: SYNC_ERROR.failed,
             });
@@ -443,8 +443,8 @@ class SignatureSyncService {
             const idx = batchResults.indexOf(result);
             results.push({
               success: false,
-              userId: batch[idx].id,
-              userEmail: batch[idx].email,
+              person_id: batch[idx].id,
+              person_email: batch[idx].email,
               status: 'error',
               error: SYNC_ERROR.failed,
             });
@@ -479,25 +479,25 @@ class SignatureSyncService {
    * Get sync status summary for an organization
    */
   async getOrganizationSyncSummary(organizationId: string): Promise<{
-    totalUsers: number;
+    person_count: number;
     synced: number;
     pending: number;
     failed: number;
     error: number;
     skipped: number;
-    noAssignment: number;
-    lastSyncAt: Date | null;
+    no_assignment: number;
+    last_synced_at: Date | null;
   }> {
     const result = await db.query(
       `SELECT
-        COUNT(*)::integer AS total_users,
+        COUNT(*)::integer AS person_count,
         COUNT(CASE WHEN uss.sync_status = 'synced' THEN 1 END)::integer AS synced,
         COUNT(CASE WHEN uss.sync_status = 'pending' THEN 1 END)::integer AS pending,
         COUNT(CASE WHEN uss.sync_status = 'failed' THEN 1 END)::integer AS failed,
         COUNT(CASE WHEN uss.sync_status = 'error' THEN 1 END)::integer AS error,
         COUNT(CASE WHEN uss.sync_status = 'skipped' THEN 1 END)::integer AS skipped,
         COUNT(CASE WHEN uss.id IS NULL THEN 1 END)::integer AS no_assignment,
-        MAX(uss.last_synced_at) AS last_sync_at
+        MAX(uss.last_synced_at) AS last_synced_at
        FROM person_directory ou
        LEFT JOIN user_signature_status uss ON uss.user_id = ou.id
        WHERE ou.organization_id = $1 AND ou.is_active = true`,
@@ -506,14 +506,14 @@ class SignatureSyncService {
 
     const row = result.rows[0];
     return {
-      totalUsers: row.total_users || 0,
+      person_count: row.person_count || 0,
       synced: row.synced || 0,
       pending: row.pending || 0,
       failed: row.failed || 0,
       error: row.error || 0,
       skipped: row.skipped || 0,
-      noAssignment: row.no_assignment || 0,
-      lastSyncAt: row.last_sync_at,
+      no_assignment: row.no_assignment || 0,
+      last_synced_at: row.last_synced_at,
     };
   }
 
@@ -590,16 +590,16 @@ class SignatureSyncService {
       users: result.rows.map((row: UserRow) => ({
         id: row.id,
         email: row.email,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        templateId: row.current_template_id,
-        templateName: row.template_name,
-        assignmentSource: row.assignment_source,
-        syncStatus: row.sync_status || 'pending',
-        syncError: servedSyncError(row.sync_error),
-        syncAttempts: row.sync_attempts || 0,
-        lastSyncedAt: row.last_synced_at,
-        lastSyncAttemptAt: row.last_sync_attempt_at,
+        first_name: row.first_name,
+        last_name: row.last_name,
+        template_id: row.current_template_id,
+        template_name: row.template_name,
+        assignment_source: row.assignment_source,
+        sync_status: row.sync_status || 'pending',
+        sync_error: servedSyncError(row.sync_error),
+        sync_attempts: row.sync_attempts || 0,
+        last_synced_at: row.last_synced_at,
+        last_sync_attempt_at: row.last_sync_attempt_at,
       })),
     };
   }
@@ -618,18 +618,18 @@ class SignatureSyncService {
     const row = result.rows[0];
     return {
       id: row.id,
-      userId: row.user_id,
-      organizationId: row.organization_id,
-      currentTemplateId: row.current_template_id,
-      assignmentSource: row.assignment_source,
-      assignmentId: row.assignment_id,
-      renderedHtml: row.rendered_html,
-      lastSyncedAt: row.last_synced_at,
-      syncStatus: row.sync_status,
-      syncError: servedSyncError(row.sync_error),
-      syncAttempts: row.sync_attempts,
-      lastSyncAttemptAt: row.last_sync_attempt_at,
-      googleSignatureHash: row.google_signature_hash,
+      person_id: row.user_id,
+      organization_id: row.organization_id,
+      current_template_id: row.current_template_id,
+      assignment_source: row.assignment_source,
+      assignment_id: row.assignment_id,
+      rendered_html: row.rendered_html,
+      last_synced_at: row.last_synced_at,
+      sync_status: row.sync_status,
+      sync_error: servedSyncError(row.sync_error),
+      sync_attempts: row.sync_attempts,
+      last_sync_attempt_at: row.last_sync_attempt_at,
+      google_signature_hash: row.google_signature_hash,
     };
   }
 

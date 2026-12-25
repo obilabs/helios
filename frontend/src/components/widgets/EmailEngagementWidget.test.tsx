@@ -14,11 +14,11 @@ const DAILY = 'GET /api/v1/tracking/my-stats/daily';
 
 const NO_OPENS = {
   today: { opens: 0, unique: 0 },
-  thisWeek: { opens: 0, unique: 0 },
-  thisMonth: { opens: 0, unique: 0 },
+  this_week: { opens: 0, unique: 0 },
+  this_month: { opens: 0, unique: 0 },
   trend: { direction: 'stable', percentage: 0 },
-  peakHours: [],
-  byDevice: { desktop: 0, mobile: 0, tablet: 0 },
+  peak_hours: [],
+  by_device: { desktop: 0, mobile: 0, tablet: 0 },
 };
 
 describe('EmailEngagementWidget', () => {

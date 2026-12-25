@@ -144,11 +144,11 @@ beforeEach(() => {
   drive.testConnection.mockResolvedValue({ success: true });
   mine.getMyStats.mockResolvedValue({ today: { opens: 1, unique: 1 } });
   mine.getDailyStats.mockResolvedValue([{ date: '2026-12-03', opens: 1 }, { date: '2026-12-02', opens: 2 }, { date: '2026-12-01', opens: 3 }]);
-  admin.getOrganizationStats.mockResolvedValue({ summary: { totalOpens: 4 } });
+  admin.getOrganizationStats.mockResolvedValue({ summary: { total_opens: 4 } });
   admin.getEngagementTrend.mockResolvedValue({ trend: { opens: 10 } });
-  admin.getOrgPeakHours.mockResolvedValue([{ hour: 9, day: 'Monday', avgOpens: 5 }, { hour: 10, day: 'Monday', avgOpens: 4 }]);
+  admin.getOrgPeakHours.mockResolvedValue([{ hour: 9, day: 'Monday', avg_opens: 5 }, { hour: 10, day: 'Monday', avg_opens: 4 }]);
   admin.getOrgDeviceStats.mockResolvedValue({ desktop: 1, mobile: 2, tablet: 0, total: 3 });
-  admin.getInactiveTrackedUsers.mockResolvedValue([{ userId: 'p1', name: 'Pat', email: 'pat@example.com', lastActivity: null }]);
+  admin.getInactiveTrackedUsers.mockResolvedValue([{ person_id: 'p1', name: 'Pat', email: 'pat@example.com', last_activity: null }]);
   pixels.recordEvent.mockResolvedValue(undefined);
   pixels.recordUserEvent.mockResolvedValue(undefined);
 });
@@ -190,7 +190,7 @@ const ROUTES: Array<[string, string, string, object?, typeof PNG_FILE?]> = [
   ['get', `${AT}/devices`, 'signatures:read'],
   ['get', `${AT}/inactive-users`, 'signatures:read'],
   ['get', ST, 'settings:read'],
-  ['put', ST, 'settings:write', { retentionDays: 30 }],
+  ['put', ST, 'settings:write', { retention_days: 30 }],
 ];
 
 /** The caller's own figures: any signed-in person. */
@@ -260,9 +260,9 @@ const OUTCOMES: Case[] = [
   withCase('inactive people: throws', 500, 'internal_error', throws(admin.getInactiveTrackedUsers), 'get', `${AT}/inactive-users`),
   // Tracking settings
   withCase('tracking settings: throws', 500, 'internal_error', dbThrows, 'get', ST),
-  withCase('save tracking settings: retention too short', 400, 'validation_failed', none, 'put', ST, { retentionDays: 3 }),
-  withCase('save tracking settings: nothing valid', 400, 'validation_failed', none, 'put', ST, { userTrackingEnabled: 'yes' }),
-  withCase('save tracking settings: throws', 500, 'internal_error', dbThrows, 'put', ST, { excludeBots: false }),
+  withCase('save tracking settings: retention too short', 400, 'validation_failed', none, 'put', ST, { retention_days: 3 }),
+  withCase('save tracking settings: nothing valid', 400, 'validation_failed', none, 'put', ST, { user_tracking_enabled: 'yes' }),
+  withCase('save tracking settings: throws', 500, 'internal_error', dbThrows, 'put', ST, { exclude_bots: false }),
 ];
 
 /** Every list, for the paging cases: a `limit` outside 1 to 500 or a cursor this server did not issue is 400. */
@@ -353,9 +353,9 @@ describe('media and tracking routes: core reply shapes', () => {
   });
 
   it('a validation refusal names the field and the rule, never the value', async () => {
-    const retention = await send('put', ST, 'admin', { retentionDays: 3 });
+    const retention = await send('put', ST, 'admin', { retention_days: 3 });
     expect(retention.body).toEqual({ error: { code: 'validation_failed', message: 'Retention days must be between 7 and 365',
-      details: { fields: [{ field: 'retentionDays', message: 'Retention days must be between 7 and 365' }] } } });
+      details: { fields: [{ field: 'retention_days', message: 'Retention days must be between 7 and 365' }] } } });
   });
 
   it('assets: the list is paged in the query (one more row than the page, newest first, ties broken by id)', async () => {
@@ -439,26 +439,26 @@ describe('media and tracking routes: core reply shapes', () => {
     expect((await send('get', `${T}/my-stats/daily?days=7&limit=2&cursor=${daily.body.next_cursor}`, 'member')).body)
       .toEqual({ data: [{ date: '2026-12-01', opens: 3 }], next_cursor: null });
 
-    expect((await send('get', `${AT}/organization-stats?days=400`, 'admin')).body).toEqual({ data: { summary: { totalOpens: 4 } } });
+    expect((await send('get', `${AT}/organization-stats?days=400`, 'admin')).body).toEqual({ data: { summary: { total_opens: 4 } } });
     expect(admin.getOrganizationStats).toHaveBeenCalledWith('org-1', 365);
     expect((await send('get', `${AT}/trend`, 'admin')).body).toEqual({ data: { trend: { opens: 10 } } });
     expect(admin.getEngagementTrend).toHaveBeenCalledWith('org-1', 7);
     expect((await send('get', `${AT}/peak-hours?days=3`, 'admin')).body).toEqual({ data: [
-      { hour: 9, day: 'Monday', avgOpens: 5 }, { hour: 10, day: 'Monday', avgOpens: 4 }], next_cursor: null });
+      { hour: 9, day: 'Monday', avg_opens: 5 }, { hour: 10, day: 'Monday', avg_opens: 4 }], next_cursor: null });
     expect(admin.getOrgPeakHours).toHaveBeenCalledWith('org-1', 7);
     expect((await send('get', `${AT}/devices`, 'admin')).body).toEqual({ data: { desktop: 1, mobile: 2, tablet: 0, total: 3 } });
   });
 
   it('tracking: inactive people are paged in the query', async () => {
     const res = await send('get', `${AT}/inactive-users?days=14&limit=1`, 'admin');
-    expect(res.body).toEqual({ data: [{ userId: 'p1', name: 'Pat', email: 'pat@example.com', lastActivity: null }], next_cursor: null });
+    expect(res.body).toEqual({ data: [{ person_id: 'p1', name: 'Pat', email: 'pat@example.com', last_activity: null }], next_cursor: null });
     expect(admin.getInactiveTrackedUsers).toHaveBeenCalledWith('org-1', 14, { limit: 2, offset: 0 });
   });
 
   it('tracking settings: read and saved as one object', async () => {
-    const stored = { userTrackingEnabled: true, campaignTrackingEnabled: true, retentionDays: 30, showUserDashboard: true, excludeBots: true };
+    const stored = { user_tracking_enabled: true, campaign_tracking_enabled: true, retention_days: 30, show_user_dashboard: true, exclude_bots: true };
     expect((await send('get', ST, 'admin')).body).toEqual({ data: stored });
-    const saved = await send('put', ST, 'admin', { retentionDays: 30, excludeBots: true });
+    const saved = await send('put', ST, 'admin', { retention_days: 30, exclude_bots: true });
     expect(saved.body).toEqual({ data: stored });
     const writes = query.mock.calls.filter((c) => String(c[0]).includes('INSERT INTO organization_settings'));
     expect(writes.map((c) => c[1])).toEqual([['org-1', 'tracking_retention_days', '30'], ['org-1', 'tracking_exclude_bots', 'true']]);

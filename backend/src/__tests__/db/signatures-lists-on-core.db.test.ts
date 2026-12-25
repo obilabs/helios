@@ -195,31 +195,31 @@ run('signature lists (real database)', () => {
     pagedWithTieById(await walk('/api/v1/signatures/v2/assignments', 2), ids.rules);
     const detailed = await walk(`/api/v1/signatures/v2/assignments?include_details=true&template_id=${ids.templates[0]}`, 2);
     pagedWithTieById(detailed, ids.rules);
-    expect(detailed.flat().map((r: any) => r.targetName).sort()).toEqual(['/unit-a', '/unit-b', 'All Users']);
+    expect(detailed.flat().map((r: any) => r.target_name).sort()).toEqual(['/unit-a', '/unit-b', 'All Users']);
     const b = await get('/api/v1/signatures/v2/assignments', 'B');
     expect(b.body.data).toHaveLength(1);
   });
 
   it('every effective signature: one per person, by person id; inside the organization', async () => {
     const pages = await walk('/api/v1/signatures/v2/assignments/effective/all', 2);
-    const people = pages.flat().map((r: any) => r.userId);
+    const people = pages.flat().map((r: any) => r.person_id);
     expect(people).toEqual([...ids.people].sort());
     const b = await get('/api/v1/signatures/v2/assignments/effective/all', 'B');
     expect(b.body.data).toHaveLength(1);
-    expect(ids.people).not.toContain(b.body.data[0].userId);
+    expect(ids.people).not.toContain(b.body.data[0].person_id);
   });
 
   it('people and their sync status: by last name, first name, ties by id; filters still apply', async () => {
     const pages = await walk('/api/v1/signatures/sync/users', 2);
-    expect(pages.map((p) => p.map((r: any) => r.lastName))).toEqual([['Lee', 'Lee'], ['Moss']]);
+    expect(pages.map((p) => p.map((r: any) => r.last_name))).toEqual([['Lee', 'Lee'], ['Moss']]);
     expect(pages[0].map((r: any) => r.id)).toEqual(ids.people.slice(0, 2).sort());
-    expect(pages.flat().every((r: any) => r.syncStatus === 'pending')).toBe(true);
+    expect(pages.flat().every((r: any) => r.sync_status === 'pending')).toBe(true);
     const search = await get('/api/v1/signatures/sync/users?search=avery');
-    expect(search.body.data.map((r: any) => r.firstName)).toEqual(['Avery']);
+    expect(search.body.data.map((r: any) => r.first_name)).toEqual(['Avery']);
     const failed = await get('/api/v1/signatures/sync/users?status=failed');
     expect(failed.body).toEqual({ data: [], next_cursor: null });
     const b = await get('/api/v1/signatures/sync/users', 'B');
-    expect(b.body.data.map((r: any) => r.lastName)).toEqual(['Other']);
+    expect(b.body.data.map((r: any) => r.last_name)).toEqual(['Other']);
   });
 
   it('campaigns: newest start, ties by id, with details; inside the organization', async () => {
@@ -227,7 +227,7 @@ run('signature lists (real database)', () => {
     const detailed = await walk('/api/v1/signatures/campaigns?include_details=true', 2);
     pagedWithTieById(detailed, ids.campaigns);
     const withAssignments = detailed.flat().find((r: any) => r.id === campaignA);
-    expect(withAssignments).toMatchObject({ assignmentCount: 3 });
+    expect(withAssignments).toMatchObject({ assignment_count: 3 });
     const b = await get('/api/v1/signatures/campaigns', 'B');
     expect(b.body.data).toHaveLength(1);
   });

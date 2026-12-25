@@ -6,6 +6,7 @@ import { MERGE_FIELDS } from '../types/signatures.js';
 import { logger } from '../utils/logger.js';
 import { created, fail, listReply, notFound, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
 import { invalid, orgOf, refuseBadId } from '../lib/signature-replies.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { servedSyncError } from '../lib/signature-sync-errors.js';
 
 /**
@@ -23,6 +24,8 @@ import { servedSyncError } from '../lib/signature-sync-errors.js';
  */
 const router = Router();
 
+const refusePreviewNames = refuseRetiredNames({ user_id: 'person_id', userId: 'person_id' });
+
 // =====================================================
 // MERGE FIELDS
 // =====================================================
@@ -38,7 +41,7 @@ const router = Router();
  *       - SessionCookie: []
  *     responses:
  *       200:
- *         description: "`{ data: { <category>: [{ key, label, example }] } }`"
+ *         description: "`{ data: { <category>: [{ key, display_name, description, category, example, database_column? }] } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
@@ -101,7 +104,7 @@ router.get('/merge-fields/list', requirePermission('signatures:read'), async (re
  *                 type: string
  *     responses:
  *       200:
- *         description: "`{ data: { mergeFields, invalidFields, isValid } }`"
+ *         description: "`{ data: { merge_fields, invalid_fields, is_valid } }`"
  *       400:
  *         description: "No html_content (`validation_failed`)"
  *       401:
@@ -118,7 +121,7 @@ router.post('/templates/validate', requirePermission('signatures:write'), async 
     const mergeFields = signatureTemplateService.extractMergeFields(html_content);
     const invalidFields = signatureTemplateService.validateMergeFields(mergeFields);
 
-    return ok(res, { mergeFields, invalidFields, isValid: invalidFields.length === 0 });
+    return ok(res, { merge_fields: mergeFields, invalid_fields: invalidFields, is_valid: invalidFields.length === 0 });
   } catch {
     logger.error('Failed to validate a signature template', orgOf(req));
     return serverError(res, 'Failed to validate template');
@@ -145,37 +148,37 @@ router.post('/templates/validate', requirePermission('signatures:write'), async 
  *             properties:
  *               html_content:
  *                 type: string
- *               user_id:
+ *               person_id:
  *                 type: string
  *                 format: uuid
  *     responses:
  *       200:
- *         description: "`{ data: { html, plainText?, userData?, trackingEnabled, trackingInfo } }`"
+ *         description: "`{ data: { html, plain_text, merge_fields_used, missing_fields, tracking_enabled, tracking_info } }`"
  *       400:
  *         description: "No html_content (`validation_failed`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  */
-router.post('/templates/preview', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.post('/templates/preview', requirePermission('signatures:read'), refusePreviewNames, async (req: Request, res: Response) => {
   try {
-    const { html_content, user_id } = req.body;
+    const { html_content, person_id: personId } = req.body;
 
     if (!html_content) {
       return invalid(res, 'html_content', 'html_content is required');
     }
 
-    const rendered = await signatureTemplateService.previewTemplate(html_content, user_id);
+    const rendered = await signatureTemplateService.previewTemplate(html_content, personId);
 
     // Check if user tracking is enabled for the organization (if a user was selected)
     let trackingEnabled = false;
-    if (user_id) {
-      trackingEnabled = await signatureTemplateService.isUserTrackingEnabled(user_id);
+    if (personId) {
+      trackingEnabled = await signatureTemplateService.isUserTrackingEnabled(personId);
     }
 
     return ok(res, {
       ...rendered,
-      trackingEnabled,
-      trackingInfo: trackingEnabled ? {
+      tracking_enabled: trackingEnabled,
+      tracking_info: trackingEnabled ? {
         message: 'User tracking pixel will be included when signature is deployed',
         note: 'The tracking pixel is invisible and does not affect signature appearance',
       } : null,
@@ -441,7 +444,7 @@ router.get('/templates', requirePermission('signatures:read'), async (req: Reque
 
 /**
  * @openapi
- * /api/v1/signatures/templates/{templateId}:
+ * /api/v1/signatures/templates/{template_id}:
  *   get:
  *     summary: Get template details
  *     tags: [Signatures]
@@ -449,7 +452,7 @@ router.get('/templates', requirePermission('signatures:read'), async (req: Reque
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: templateId
+ *         name: template_id
  *         required: true
  *         schema:
  *           type: string
@@ -462,10 +465,10 @@ router.get('/templates', requirePermission('signatures:read'), async (req: Reque
  *       404:
  *         description: "Template not found (`not_found`)"
  */
-router.get('/templates/:templateId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/templates/:template_id', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { templateId } = req.params;
+    const { template_id: templateId } = req.params;
     if (refuseBadId(res, templateId, 'template')) return;
 
     const result = await db.query(
@@ -496,7 +499,7 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
 
 /**
  * @openapi
- * /api/v1/signatures/templates/{templateId}:
+ * /api/v1/signatures/templates/{template_id}:
  *   put:
  *     summary: Update signature template
  *     tags: [Signatures]
@@ -504,7 +507,7 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: templateId
+ *         name: template_id
  *         required: true
  *         schema:
  *           type: string
@@ -551,10 +554,10 @@ router.get('/templates/:templateId', requirePermission('signatures:read'), async
  *       404:
  *         description: "Template not found (`not_found`)"
  */
-router.put('/templates/:templateId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.put('/templates/:template_id', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { templateId } = req.params;
+    const { template_id: templateId } = req.params;
     if (refuseBadId(res, templateId, 'template')) return;
 
     const {
@@ -675,7 +678,7 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
 
 /**
  * @openapi
- * /api/v1/signatures/templates/{templateId}:
+ * /api/v1/signatures/templates/{template_id}:
  *   delete:
  *     summary: Delete signature template
  *     description: |
@@ -686,7 +689,7 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: templateId
+ *         name: template_id
  *         required: true
  *         schema:
  *           type: string
@@ -703,10 +706,10 @@ router.put('/templates/:templateId', requirePermission('signatures:write'), asyn
  *       404:
  *         description: "Template not found (`not_found`)"
  */
-router.delete('/templates/:templateId', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
+router.delete('/templates/:template_id', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { templateId } = req.params;
+    const { template_id: templateId } = req.params;
     if (refuseBadId(res, templateId, 'template')) return;
 
     // Check if template exists
@@ -1017,7 +1020,7 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
 
 /**
  * @openapi
- * /api/v1/signatures/assignments/{assignmentId}:
+ * /api/v1/signatures/assignments/{assignment_id}:
  *   delete:
  *     summary: Delete signature assignment
  *     tags: [Signatures]
@@ -1025,7 +1028,7 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: assignmentId
+ *         name: assignment_id
  *         required: true
  *         schema:
  *           type: string
@@ -1040,10 +1043,10 @@ router.get('/assignments', requirePermission('signatures:read'), async (req: Req
  *       404:
  *         description: "Assignment not found (`not_found`)"
  */
-router.delete('/assignments/:assignmentId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.delete('/assignments/:assignment_id', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { assignmentId } = req.params;
+    const { assignment_id: assignmentId } = req.params;
     if (refuseBadId(res, assignmentId, 'assignment')) return;
 
     const result = await db.query(
@@ -1068,7 +1071,7 @@ router.delete('/assignments/:assignmentId', requirePermission('signatures:write'
 
 /**
  * @openapi
- * /api/v1/signatures/users/{userId}:
+ * /api/v1/signatures/users/{user_id}:
  *   get:
  *     summary: Get a person's deployed signature
  *     description: What the last signature sync deployed for this person, with the template.
@@ -1077,23 +1080,23 @@ router.delete('/assignments/:assignmentId', requirePermission('signatures:write'
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: user_id
  *         required: true
  *         schema:
  *           type: string
  *           format: uuid
  *     responses:
  *       200:
- *         description: "`{ data: { user_id, current_template_id, template_name, template_html, user_email, user_name, sync_status, last_synced_at, ... } }`"
+ *         description: "`{ data: { person_id, current_template_id, template_name, template_html, person_email, person_name, sync_status, last_synced_at, ... } }`"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       404:
  *         description: "Nothing deployed for this person yet (`not_found`)"
  */
-router.get('/users/:userId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/users/:user_id', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     if (refuseBadId(res, userId, 'person')) return;
 
     // user_signature_status is the table the sync writes. This route read
@@ -1104,8 +1107,8 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
         us.*,
         st.name as template_name,
         st.html_content as template_html,
-        ou.email as user_email,
-        ou.first_name || ' ' || ou.last_name as user_name
+        ou.email as person_email,
+        ou.first_name || ' ' || ou.last_name as person_name
       FROM user_signature_status us
       LEFT JOIN signature_templates st ON st.id = us.current_template_id
       LEFT JOIN person_directory ou ON ou.id = us.user_id
@@ -1118,8 +1121,8 @@ router.get('/users/:userId', requirePermission('signatures:read'), async (req: R
     }
 
     // The stored reason is served as fixed text only.
-    const row = result.rows[0];
-    return ok(res, 'sync_error' in row ? { ...row, sync_error: servedSyncError(row.sync_error) } : row);
+    const { user_id: personId, ...row } = result.rows[0];
+    return ok(res, { person_id: personId, ...row, ...('sync_error' in row ? { sync_error: servedSyncError(row.sync_error) } : {}) });
   } catch {
     logger.error('Failed to read a person\'s signature', orgOf(req));
     return serverError(res, 'Failed to get user signature');

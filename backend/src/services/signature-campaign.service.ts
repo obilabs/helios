@@ -17,38 +17,38 @@ export type CampaignStatus = 'draft' | 'scheduled' | 'active' | 'paused' | 'comp
 
 export interface SignatureCampaign {
   id: string;
-  organizationId: string;
+  organization_id: string;
   name: string;
   description?: string;
-  templateId: string;
-  bannerUrl?: string;
-  bannerLink?: string;
-  bannerAltText?: string;
-  startDate: Date;
-  endDate: Date;
+  template_id: string;
+  banner_url?: string;
+  banner_link?: string;
+  banner_alt_text?: string;
+  start_date: Date;
+  end_date: Date;
   timezone: string;
-  trackingEnabled: boolean;
-  trackingOptions: {
+  tracking_enabled: boolean;
+  tracking_options: {
     opens: boolean;
     unique: boolean;
     geo: boolean;
   };
   status: CampaignStatus;
-  autoRevert: boolean;
-  createdBy?: string;
-  createdAt: Date;
-  updatedAt: Date;
-  launchedAt?: Date;
-  completedAt?: Date;
+  auto_revert: boolean;
+  created_by?: string;
+  created_at: Date;
+  updated_at: Date;
+  launched_at?: Date;
+  completed_at?: Date;
 }
 
 export interface CampaignWithDetails extends SignatureCampaign {
-  templateName: string;
-  templateStatus: string;
-  createdByName?: string;
-  createdByEmail?: string;
-  assignmentCount: number;
-  enrolledUserCount: number;
+  template_name: string;
+  template_status: string;
+  created_by_name?: string;
+  created_by_email?: string;
+  assignment_count: number;
+  enrolled_person_count: number;
 }
 
 export interface CreateCampaignDTO {
@@ -92,19 +92,19 @@ export interface UpdateCampaignDTO {
 
 export interface CampaignAssignment {
   id: string;
-  campaignId: string;
-  assignmentType: 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization';
-  targetId?: string;
-  targetValue?: string;
-  createdAt: Date;
+  campaign_id: string;
+  assignment_type: 'user' | 'group' | 'dynamic_group' | 'department' | 'ou' | 'organization';
+  target_id?: string;
+  target_value?: string;
+  created_at: Date;
 }
 
 export interface CampaignStats {
-  totalOpens: number;
-  uniqueOpens: number;
-  uniqueRecipients: number;
-  topPerformerUserId?: string;
-  topPerformerOpens?: number;
+  total_opens: number;
+  unique_opens: number;
+  unique_recipients: number;
+  top_performer_person_id?: string;
+  top_performer_opens?: number;
 }
 
 interface CampaignRow {
@@ -368,8 +368,8 @@ class SignatureCampaignService {
 
     // Validate dates if provided
     if (data.startDate || data.endDate) {
-      const startDate = new Date(data.startDate || existing.startDate);
-      const endDate = new Date(data.endDate || existing.endDate);
+      const startDate = new Date(data.startDate || existing.start_date);
+      const endDate = new Date(data.endDate || existing.end_date);
 
       if (endDate <= startDate) {
         throw endBeforeStart();
@@ -380,7 +380,7 @@ class SignatureCampaignService {
     if (data.templateId) {
       const templateCheck = await db.query(
         'SELECT id FROM signature_templates WHERE id = $1 AND organization_id = $2',
-        [data.templateId, existing.organizationId]
+        [data.templateId, existing.organization_id]
       );
 
       if (templateCheck.rows.length === 0) {
@@ -436,9 +436,9 @@ class SignatureCampaignService {
     if (data.trackingOptions !== undefined) {
       updates.push(`tracking_options = $${paramIndex++}`);
       values.push(JSON.stringify({
-        opens: data.trackingOptions.opens ?? existing.trackingOptions.opens,
-        unique: data.trackingOptions.unique ?? existing.trackingOptions.unique,
-        geo: data.trackingOptions.geo ?? existing.trackingOptions.geo,
+        opens: data.trackingOptions.opens ?? existing.tracking_options.opens,
+        unique: data.trackingOptions.unique ?? existing.tracking_options.unique,
+        geo: data.trackingOptions.geo ?? existing.tracking_options.geo,
       }));
     }
     if (data.status !== undefined) {
@@ -569,7 +569,7 @@ class SignatureCampaignService {
 
     // Check if still within date range
     const now = new Date();
-    if (campaign.endDate <= now) {
+    if (campaign.end_date <= now) {
       throw new CampaignRefusal(409, 'campaign_ended', 'The campaign has already ended, so it cannot be resumed.');
     }
 
@@ -654,17 +654,17 @@ class SignatureCampaignService {
     return result.rows.map((row: {
       id: string;
       campaign_id: string;
-      assignment_type: CampaignAssignment['assignmentType'];
+      assignment_type: CampaignAssignment['assignment_type'];
       target_id: string | null;
       target_value: string | null;
       created_at: Date;
     }) => ({
       id: row.id,
-      campaignId: row.campaign_id,
-      assignmentType: row.assignment_type,
-      targetId: row.target_id || undefined,
-      targetValue: row.target_value || undefined,
-      createdAt: row.created_at,
+      campaign_id: row.campaign_id,
+      assignment_type: row.assignment_type,
+      target_id: row.target_id || undefined,
+      target_value: row.target_value || undefined,
+      created_at: row.created_at,
     }));
   }
 
@@ -673,7 +673,7 @@ class SignatureCampaignService {
    */
   async addCampaignAssignment(
     campaignId: string,
-    assignmentType: CampaignAssignment['assignmentType'],
+    assignmentType: CampaignAssignment['assignment_type'],
     targetId?: string,
     targetValue?: string
   ): Promise<CampaignAssignment> {
@@ -702,11 +702,11 @@ class SignatureCampaignService {
     const row = result.rows[0];
     return {
       id: row.id,
-      campaignId: row.campaign_id,
-      assignmentType: row.assignment_type,
-      targetId: row.target_id || undefined,
-      targetValue: row.target_value || undefined,
-      createdAt: row.created_at,
+      campaign_id: row.campaign_id,
+      assignment_type: row.assignment_type,
+      target_id: row.target_id || undefined,
+      target_value: row.target_value || undefined,
+      created_at: row.created_at,
     };
   }
 
@@ -732,7 +732,7 @@ class SignatureCampaignService {
    */
   async getCampaignAffectedUsers(
     campaignId: string
-  ): Promise<{ userId: string; email: string; firstName: string; lastName: string }[]> {
+  ): Promise<{ person_id: string; email: string; first_name: string; last_name: string }[]> {
     const campaign = await this.getCampaign(campaignId) as SignatureCampaign;
     if (!campaign) return [];
 
@@ -740,19 +740,19 @@ class SignatureCampaignService {
     if (assignments.length === 0) return [];
 
     const userIds = new Set<string>();
-    const users: { userId: string; email: string; firstName: string; lastName: string }[] = [];
+    const users: { person_id: string; email: string; first_name: string; last_name: string }[] = [];
 
     for (const assignment of assignments) {
       const affectedUsers = await this.getAffectedUsersForAssignment(
-        campaign.organizationId,
-        assignment.assignmentType,
-        assignment.targetId,
-        assignment.targetValue
+        campaign.organization_id,
+        assignment.assignment_type,
+        assignment.target_id,
+        assignment.target_value
       );
 
       for (const user of affectedUsers) {
-        if (!userIds.has(user.userId)) {
-          userIds.add(user.userId);
+        if (!userIds.has(user.person_id)) {
+          userIds.add(user.person_id);
           users.push(user);
         }
       }
@@ -763,10 +763,10 @@ class SignatureCampaignService {
 
   private async getAffectedUsersForAssignment(
     organizationId: string,
-    assignmentType: CampaignAssignment['assignmentType'],
+    assignmentType: CampaignAssignment['assignment_type'],
     targetId?: string,
     targetValue?: string
-  ): Promise<{ userId: string; email: string; firstName: string; lastName: string }[]> {
+  ): Promise<{ person_id: string; email: string; first_name: string; last_name: string }[]> {
     let query: string;
     const values: unknown[] = [organizationId];
 
@@ -833,10 +833,10 @@ class SignatureCampaignService {
       first_name: string;
       last_name: string;
     }) => ({
-      userId: row.user_id,
+      person_id: row.user_id,
       email: row.email,
-      firstName: row.first_name,
-      lastName: row.last_name,
+      first_name: row.first_name,
+      last_name: row.last_name,
     }));
   }
 
@@ -855,11 +855,11 @@ class SignatureCampaignService {
 
     const row = result.rows[0] || {};
     return {
-      totalOpens: row.total_opens || 0,
-      uniqueOpens: row.unique_opens || 0,
-      uniqueRecipients: row.unique_recipients || 0,
-      topPerformerUserId: row.top_performer_user_id,
-      topPerformerOpens: row.top_performer_opens,
+      total_opens: row.total_opens || 0,
+      unique_opens: row.unique_opens || 0,
+      unique_recipients: row.unique_recipients || 0,
+      top_performer_person_id: row.top_performer_user_id,
+      top_performer_opens: row.top_performer_opens,
     };
   }
 
@@ -870,7 +870,7 @@ class SignatureCampaignService {
     campaignId: string,
     startDate?: Date,
     endDate?: Date
-  ): Promise<{ day: Date; totalOpens: number; uniqueOpens: number }[]> {
+  ): Promise<{ day: Date; total_opens: number; unique_opens: number }[]> {
     const result = await db.query(
       'SELECT * FROM get_campaign_opens_by_day($1, $2, $3)',
       [campaignId, startDate || null, endDate || null]
@@ -882,8 +882,8 @@ class SignatureCampaignService {
       unique_opens: number;
     }) => ({
       day: row.day,
-      totalOpens: row.total_opens,
-      uniqueOpens: row.unique_opens,
+      total_opens: row.total_opens,
+      unique_opens: row.unique_opens,
     }));
   }
 
@@ -892,7 +892,7 @@ class SignatureCampaignService {
    */
   async getCampaignGeoDistribution(
     campaignId: string
-  ): Promise<{ countryCode: string; opens: number; percentage: number }[]> {
+  ): Promise<{ country_code: string; opens: number; percentage: number }[]> {
     const result = await db.query(
       'SELECT * FROM get_campaign_geo_distribution($1)',
       [campaignId]
@@ -903,7 +903,7 @@ class SignatureCampaignService {
       opens: number;
       percentage: number;
     }) => ({
-      countryCode: row.country_code,
+      country_code: row.country_code,
       opens: row.opens,
       percentage: row.percentage,
     }));
@@ -974,36 +974,36 @@ class SignatureCampaignService {
     _organizationId: string,
     assignment: CampaignAssignment
   ): Promise<boolean> {
-    switch (assignment.assignmentType) {
+    switch (assignment.assignment_type) {
       case 'user':
-        return assignment.targetId === userId;
+        return assignment.target_id === userId;
 
       case 'group':
       case 'dynamic_group':
-        if (!assignment.targetId) return false;
+        if (!assignment.target_id) return false;
         const groupResult = await db.query(
           `SELECT 1 FROM group_members
            WHERE group_id = $1 AND person_id = $2`,
-          [assignment.targetId, userId]
+          [assignment.target_id, userId]
         );
         return groupResult.rows.length > 0;
 
       case 'department':
-        if (!assignment.targetId) return false;
+        if (!assignment.target_id) return false;
         const deptResult = await db.query(
           `SELECT 1 FROM person_directory
            WHERE id = $1 AND department_id = $2`,
-          [userId, assignment.targetId]
+          [userId, assignment.target_id]
         );
         return deptResult.rows.length > 0;
 
       case 'ou':
-        if (!assignment.targetValue) return false;
+        if (!assignment.target_value) return false;
         const ouResult = await db.query(
           `SELECT 1 FROM person_directory ou
            JOIN gw_synced_users gsu ON gsu.email = ou.email AND gsu.organization_id = ou.organization_id
            WHERE ou.id = $1 AND gsu.org_unit_path = $2`,
-          [userId, assignment.targetValue]
+          [userId, assignment.target_value]
         );
         return ouResult.rows.length > 0;
 
@@ -1023,41 +1023,41 @@ class SignatureCampaignService {
   private mapRowToCampaign(row: CampaignRow): SignatureCampaign {
     return {
       id: row.id,
-      organizationId: row.organization_id,
+      organization_id: row.organization_id,
       name: row.name,
       description: row.description || undefined,
-      templateId: row.template_id,
-      bannerUrl: row.banner_url || undefined,
-      bannerLink: row.banner_link || undefined,
-      bannerAltText: row.banner_alt_text || undefined,
-      startDate: row.start_date,
-      endDate: row.end_date,
+      template_id: row.template_id,
+      banner_url: row.banner_url || undefined,
+      banner_link: row.banner_link || undefined,
+      banner_alt_text: row.banner_alt_text || undefined,
+      start_date: row.start_date,
+      end_date: row.end_date,
       timezone: row.timezone,
-      trackingEnabled: row.tracking_enabled,
-      trackingOptions: {
+      tracking_enabled: row.tracking_enabled,
+      tracking_options: {
         opens: row.tracking_options?.opens ?? true,
         unique: row.tracking_options?.unique ?? true,
         geo: row.tracking_options?.geo ?? true,
       },
       status: row.status,
-      autoRevert: row.auto_revert,
-      createdBy: row.created_by || undefined,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      launchedAt: row.launched_at || undefined,
-      completedAt: row.completed_at || undefined,
+      auto_revert: row.auto_revert,
+      created_by: row.created_by || undefined,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      launched_at: row.launched_at || undefined,
+      completed_at: row.completed_at || undefined,
     };
   }
 
   private mapRowToCampaignWithDetails(row: CampaignRowWithDetails): CampaignWithDetails {
     return {
       ...this.mapRowToCampaign(row),
-      templateName: row.template_name,
-      templateStatus: row.template_status,
-      createdByName: row.created_by_name || undefined,
-      createdByEmail: row.created_by_email || undefined,
-      assignmentCount: row.assignment_count,
-      enrolledUserCount: row.enrolled_user_count,
+      template_name: row.template_name,
+      template_status: row.template_status,
+      created_by_name: row.created_by_name || undefined,
+      created_by_email: row.created_by_email || undefined,
+      assignment_count: row.assignment_count,
+      enrolled_person_count: row.enrolled_user_count,
     };
   }
 }

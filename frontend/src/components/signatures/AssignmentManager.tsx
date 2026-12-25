@@ -43,15 +43,15 @@ interface AssignmentTarget {
 
 interface Assignment {
   id: string;
-  templateId: string;
-  assignmentType: AssignmentType;
-  targetId: string | null;
-  targetValue: string | null;
+  template_id: string;
+  assignment_type: AssignmentType;
+  target_id: string | null;
+  target_value: string | null;
   priority: number;
-  isActive: boolean;
-  templateName?: string;
-  targetName?: string;
-  affectedUsers?: number;
+  is_active: boolean;
+  template_name?: string;
+  target_name?: string;
+  affected_person_count?: number;
 }
 
 interface CreateAssignmentData {
@@ -141,7 +141,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
   const [targetSearch, setTargetSearch] = useState('');
 
   // Preview state
-  const [previewUsers, setPreviewUsers] = useState<{userId: string; email: string; firstName: string; lastName: string; department?: string}[]>([]);
+  const [previewUsers, setPreviewUsers] = useState<{person_id: string; email: string; first_name: string; last_name: string; department?: string}[]>([]);
   const [showPreview, setShowPreview] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [assignmentToDelete, setAssignmentToDelete] = useState<string | null>(null);
@@ -193,12 +193,12 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
     setLoadingPreview(true);
     setShowPreview(true);
     try {
-      const preview = await previewAssignment<{userId: string; email: string; firstName: string; lastName: string; department?: string}>({
+      const preview = await previewAssignment<{person_id: string; email: string; first_name: string; last_name: string; department?: string}>({
         assignment_type: selectedType,
         target_id: selectedTarget?.id,
         target_value: selectedType === 'ou' ? selectedTarget?.id : undefined,
       });
-      setPreviewUsers(preview.users || []);
+      setPreviewUsers(preview.people || []);
     } catch (err) {
       setError(messageOf(err, 'Failed to preview the assignment'));
     } finally {
@@ -266,7 +266,7 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
 
   const handleToggleActive = async (assignment: Assignment) => {
     try {
-      await updateAssignment(assignment.id, { is_active: !assignment.isActive });
+      await updateAssignment(assignment.id, { is_active: !assignment.is_active });
       fetchAssignments();
       onAssignmentChange?.();
     } catch (err) {
@@ -436,8 +436,8 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
                   ) : (
                     <div className="preview-list">
                       {previewUsers.slice(0, 10).map(user => (
-                        <div key={user.userId} className="preview-user">
-                          <span className="user-name">{user.firstName} {user.lastName}</span>
+                        <div key={user.person_id} className="preview-user">
+                          <span className="user-name">{user.first_name} {user.last_name}</span>
                           <span className="user-email">{user.email}</span>
                           {user.department && <span className="user-dept">{user.department}</span>}
                         </div>
@@ -503,22 +503,22 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
             {assignments.map(assignment => (
               <div
                 key={assignment.id}
-                className={`assignment-item ${!assignment.isActive ? 'inactive' : ''}`}
+                className={`assignment-item ${!assignment.is_active ? 'inactive' : ''}`}
               >
                 <div className="assignment-icon">
-                  {getTypeIcon(assignment.assignmentType)}
+                  {getTypeIcon(assignment.assignment_type)}
                 </div>
                 <div className="assignment-info">
                   <div className="assignment-type">
-                    {getTypeLabel(assignment.assignmentType)}
+                    {getTypeLabel(assignment.assignment_type)}
                   </div>
                   <div className="assignment-target">
-                    {assignment.targetName || assignment.targetValue || 'All Users'}
+                    {assignment.target_name || assignment.target_value || 'All Users'}
                   </div>
-                  {assignment.affectedUsers !== undefined && (
+                  {assignment.affected_person_count !== undefined && (
                     <div className="assignment-stats">
                       <Users size={12} />
-                      <span>{assignment.affectedUsers} users affected</span>
+                      <span>{assignment.affected_person_count} users affected</span>
                     </div>
                   )}
                 </div>
@@ -527,11 +527,11 @@ const AssignmentManager: React.FC<AssignmentManagerProps> = ({
                 </div>
                 <div className="assignment-actions">
                   <button
-                    className={`btn-toggle ${assignment.isActive ? 'active' : ''}`}
+                    className={`btn-toggle ${assignment.is_active ? 'active' : ''}`}
                     onClick={() => handleToggleActive(assignment)}
-                    title={assignment.isActive ? 'Deactivate' : 'Activate'}
+                    title={assignment.is_active ? 'Deactivate' : 'Activate'}
                   >
-                    {assignment.isActive ? 'Active' : 'Inactive'}
+                    {assignment.is_active ? 'Active' : 'Inactive'}
                   </button>
                   <button
                     className="btn-icon danger"

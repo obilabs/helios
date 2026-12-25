@@ -38,10 +38,10 @@ interface AssignmentWithDetails extends AssignmentRow {
 }
 
 interface AffectedUser {
-  userId: string;
+  person_id: string;
   email: string;
-  firstName: string;
-  lastName: string;
+  first_name: string;
+  last_name: string;
   department?: string;
 }
 
@@ -288,7 +288,7 @@ class SignatureAssignmentService {
 
     // If assignment was activated/deactivated, mark affected users as pending
     if (data.isActive !== undefined) {
-      await this.markAffectedUsersPending(existing.organizationId, assignment);
+      await this.markAffectedUsersPending(existing.organization_id, assignment);
     }
 
     return assignment;
@@ -310,7 +310,7 @@ class SignatureAssignmentService {
       logger.info('Deleted signature assignment', { assignmentId: id });
 
       // Mark affected users as pending (they may now get a different template)
-      await this.markAffectedUsersPending(existing.organizationId, existing);
+      await this.markAffectedUsersPending(existing.organization_id, existing);
 
       return true;
     }
@@ -338,14 +338,14 @@ class SignatureAssignmentService {
 
     const row = result.rows[0] as EffectiveSignatureRow;
     return {
-      userId: row.user_id,
-      organizationId: row.organization_id,
-      assignmentId: row.assignment_id,
-      templateId: row.template_id,
+      person_id: row.user_id,
+      organization_id: row.organization_id,
+      assignment_id: row.assignment_id,
+      template_id: row.template_id,
       source: row.source as UserEffectiveSignature['source'],
-      bannerUrl: row.banner_url,
-      bannerLink: row.banner_link,
-      bannerAltText: row.banner_alt_text,
+      banner_url: row.banner_url,
+      banner_link: row.banner_link,
+      banner_alt_text: row.banner_alt_text,
     };
   }
 
@@ -371,14 +371,14 @@ class SignatureAssignmentService {
       );
 
     return result.rows.map((row: EffectiveSignatureRow) => ({
-      userId: row.user_id,
-      organizationId: row.organization_id,
-      assignmentId: row.assignment_id,
-      templateId: row.template_id,
+      person_id: row.user_id,
+      organization_id: row.organization_id,
+      assignment_id: row.assignment_id,
+      template_id: row.template_id,
       source: row.source as UserEffectiveSignature['source'],
-      bannerUrl: row.banner_url,
-      bannerLink: row.banner_link,
-      bannerAltText: row.banner_alt_text,
+      banner_url: row.banner_url,
+      banner_link: row.banner_link,
+      banner_alt_text: row.banner_alt_text,
     }));
   }
 
@@ -464,10 +464,10 @@ class SignatureAssignmentService {
     const result = await db.query(query, values);
 
     return result.rows.map((row: { user_id: string; email: string; first_name: string; last_name: string; department?: string }) => ({
-      userId: row.user_id,
+      person_id: row.user_id,
       email: row.email,
-      firstName: row.first_name,
-      lastName: row.last_name,
+      first_name: row.first_name,
+      last_name: row.last_name,
       department: row.department,
     }));
   }
@@ -566,31 +566,31 @@ class SignatureAssignmentService {
   private mapRowToAssignment(row: AssignmentRow): SignatureAssignment {
     return {
       id: row.id,
-      organizationId: row.organization_id,
-      templateId: row.template_id,
-      assignmentType: row.assignment_type,
-      targetId: row.target_id,
-      targetValue: row.target_value,
+      organization_id: row.organization_id,
+      template_id: row.template_id,
+      assignment_type: row.assignment_type,
+      target_id: row.target_id,
+      target_value: row.target_value,
       priority: row.priority,
-      isActive: row.is_active,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+      is_active: row.is_active,
+      created_by: row.created_by,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
     };
   }
 
   private mapRowToAssignmentWithDetails(row: AssignmentWithDetails): SignatureAssignment & {
-    templateName: string;
-    templateStatus: string;
-    targetName: string | null;
-    affectedUsers: number;
+    template_name: string;
+    template_status: string;
+    target_name: string | null;
+    affected_person_count: number;
   } {
     return {
       ...this.mapRowToAssignment(row),
-      templateName: row.template_name,
-      templateStatus: row.template_status,
-      targetName: row.target_name,
-      affectedUsers: row.affected_users,
+      template_name: row.template_name,
+      template_status: row.template_status,
+      target_name: row.target_name,
+      affected_person_count: row.affected_users,
     };
   }
 
@@ -711,14 +711,14 @@ class SignatureAssignmentService {
     // Get affected users
     const affectedUsers = await this.previewAffectedUsers(
       organizationId,
-      assignment.assignmentType,
-      assignment.targetId || undefined,
-      assignment.targetValue || undefined
+      assignment.assignment_type,
+      assignment.target_id || undefined,
+      assignment.target_value || undefined
     );
 
     if (affectedUsers.length === 0) return;
 
-    const userIds = affectedUsers.map(u => u.userId);
+    const userIds = affectedUsers.map(u => u.person_id);
 
     // Update or insert user_signature_status records
     for (const userId of userIds) {

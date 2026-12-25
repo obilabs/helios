@@ -282,7 +282,7 @@ const Signatures: React.FC = () => {
       // The sync router has no POST '/'; the header button 404'd until
       // 2026-09-08. Same endpoint as the Overview "Deploy Pending" action.
       const r = await deployPendingSignatures();
-      showSuccess(`Signature sync finished: ${r.successCount ?? 0} deployed, ${r.failureCount ?? 0} failed, ${r.skippedCount ?? 0} skipped`);
+      showSuccess(`Signature sync finished: ${r.success_count ?? 0} deployed, ${r.failure_count ?? 0} failed, ${r.skipped_count ?? 0} skipped`);
       fetchTemplates();
     } catch (err) {
       showError(messageOf(err, 'Failed to initiate sync'));

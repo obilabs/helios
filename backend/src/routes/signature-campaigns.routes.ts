@@ -23,7 +23,6 @@ import { requirePermission } from '../middleware/require-permission.js';
 import { Router, Request, Response } from 'express';
 import {
   signatureCampaignService,
-  CreateCampaignDTO,
   UpdateCampaignDTO,
   CampaignStatus,
 } from '../services/signature-campaign.service.js';
@@ -105,7 +104,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}:
+ * /api/v1/signatures/campaigns/{campaign_id}:
  *   get:
  *     summary: Get campaign by ID
  *     tags: [Signature Campaigns]
@@ -113,7 +112,7 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -127,9 +126,9 @@ router.get('/', requirePermission('signatures:read'), async (req: Request, res: 
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.get('/:campaignId', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/:campaign_id', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
     const { include_details } = req.query;
 
@@ -143,7 +142,7 @@ router.get('/:campaignId', requirePermission('signatures:read'), async (req: Req
     }
 
     // Verify organization access
-    if (campaign.organizationId !== req.user?.organizationId) {
+    if (campaign.organization_id !== req.user?.organizationId) {
       return otherOrganization(res);
     }
 
@@ -230,24 +229,22 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
       return invalid(res, missing, 'name, template_id, start_date, and end_date are required');
     }
 
-    const campaignData: CreateCampaignDTO = {
-      name,
-      description,
-      templateId: template_id,
-      bannerUrl: banner_url,
-      bannerLink: banner_link,
-      bannerAltText: banner_alt_text,
-      startDate: start_date,
-      endDate: end_date,
-      timezone,
-      trackingEnabled: tracking_enabled,
-      trackingOptions: tracking_options,
-      autoRevert: auto_revert,
-    };
-
     const campaign = await signatureCampaignService.createCampaign(
       organizationId,
-      campaignData,
+      {
+        name,
+        description,
+        templateId: template_id,
+        bannerUrl: banner_url,
+        bannerLink: banner_link,
+        bannerAltText: banner_alt_text,
+        startDate: start_date,
+        endDate: end_date,
+        timezone,
+        trackingEnabled: tracking_enabled,
+        trackingOptions: tracking_options,
+        autoRevert: auto_revert,
+      },
       userId
     );
 
@@ -261,7 +258,7 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}:
+ * /api/v1/signatures/campaigns/{campaign_id}:
  *   put:
  *     summary: Update campaign
  *     tags: [Signature Campaigns]
@@ -269,7 +266,7 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -297,10 +294,10 @@ router.post('/', requirePermission('signatures:write'), async (req: Request, res
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.put('/:campaignId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.put('/:campaign_id', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
@@ -309,7 +306,7 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
       return noCampaign(res);
     }
 
-    if (existing.organizationId !== organizationId) {
+    if (existing.organization_id !== organizationId) {
       return otherOrganization(res);
     }
 
@@ -357,7 +354,7 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}:
+ * /api/v1/signatures/campaigns/{campaign_id}:
  *   delete:
  *     summary: Delete campaign
  *     tags: [Signature Campaigns]
@@ -365,7 +362,7 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -377,10 +374,10 @@ router.put('/:campaignId', requirePermission('signatures:write'), async (req: Re
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.delete('/:campaignId', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
+router.delete('/:campaign_id', requirePermission('signatures:delete'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
@@ -389,7 +386,7 @@ router.delete('/:campaignId', requirePermission('signatures:delete'), async (req
       return noCampaign(res);
     }
 
-    if (existing.organizationId !== organizationId) {
+    if (existing.organization_id !== organizationId) {
       return otherOrganization(res);
     }
 
@@ -413,7 +410,7 @@ router.delete('/:campaignId', requirePermission('signatures:delete'), async (req
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/launch:
+ * /api/v1/signatures/campaigns/{campaign_id}/launch:
  *   post:
  *     summary: Launch campaign
  *     tags: [Signature Campaigns]
@@ -421,25 +418,25 @@ router.delete('/:campaignId', requirePermission('signatures:delete'), async (req
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
  *     responses:
  *       200:
- *         description: "`{ data: { campaign, queuedUsers } }`; `campaign.status` is `active` (started now) or `scheduled` (starts on its start date)"
+ *         description: "`{ data: { campaign, queued_person_count } }`; `campaign.status` is `active` (started now) or `scheduled` (starts on its start date)"
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.post('/:campaignId/launch', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.post('/:campaign_id/launch', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
 
@@ -452,12 +449,12 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
       const affected = await signatureCampaignService.getCampaignAffectedUsers(campaignId);
       queuedUsers = affected.length;
       if (queuedUsers > 0) {
-        await signatureSyncService.markUsersPending(affected.map((u) => u.userId));
+        await signatureSyncService.markUsersPending(affected.map((u) => u.person_id));
       }
     }
 
     // `campaign.status` says whether it started now (`active`) or waits for its start date (`scheduled`).
-    return ok(res, { campaign, queuedUsers });
+    return ok(res, { campaign, queued_person_count: queuedUsers });
   } catch (error) {
     if (isCampaignRefusal(error)) return campaignRefused(res, error);
     logger.error('Failed to launch a signature campaign', orgOf(req));
@@ -467,7 +464,7 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/pause:
+ * /api/v1/signatures/campaigns/{campaign_id}/pause:
  *   post:
  *     summary: Pause campaign
  *     tags: [Signature Campaigns]
@@ -475,7 +472,7 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -485,15 +482,15 @@ router.post('/:campaignId/launch', requirePermission('signatures:write'), async 
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.post('/:campaignId/pause', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.post('/:campaign_id/pause', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
 
@@ -509,7 +506,7 @@ router.post('/:campaignId/pause', requirePermission('signatures:write'), async (
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/resume:
+ * /api/v1/signatures/campaigns/{campaign_id}/resume:
  *   post:
  *     summary: Resume campaign
  *     tags: [Signature Campaigns]
@@ -517,7 +514,7 @@ router.post('/:campaignId/pause', requirePermission('signatures:write'), async (
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -527,15 +524,15 @@ router.post('/:campaignId/pause', requirePermission('signatures:write'), async (
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.post('/:campaignId/resume', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.post('/:campaign_id/resume', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
 
@@ -551,7 +548,7 @@ router.post('/:campaignId/resume', requirePermission('signatures:write'), async 
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/cancel:
+ * /api/v1/signatures/campaigns/{campaign_id}/cancel:
  *   post:
  *     summary: Cancel campaign
  *     tags: [Signature Campaigns]
@@ -559,7 +556,7 @@ router.post('/:campaignId/resume', requirePermission('signatures:write'), async 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -569,15 +566,15 @@ router.post('/:campaignId/resume', requirePermission('signatures:write'), async 
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.post('/:campaignId/cancel', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.post('/:campaign_id/cancel', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
 
@@ -597,7 +594,7 @@ router.post('/:campaignId/cancel', requirePermission('signatures:write'), async 
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/assignments:
+ * /api/v1/signatures/campaigns/{campaign_id}/assignments:
  *   get:
  *     summary: Get campaign assignments
  *     tags: [Signature Campaigns]
@@ -605,7 +602,7 @@ router.post('/:campaignId/cancel', requirePermission('signatures:write'), async 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -617,15 +614,15 @@ router.post('/:campaignId/cancel', requirePermission('signatures:write'), async 
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.get('/:campaignId/assignments', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/:campaign_id/assignments', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
     const q = readListQuery(req, res);
@@ -645,7 +642,7 @@ router.get('/:campaignId/assignments', requirePermission('signatures:read'), asy
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/assignments:
+ * /api/v1/signatures/campaigns/{campaign_id}/assignments:
  *   post:
  *     summary: Add campaign assignment
  *     tags: [Signature Campaigns]
@@ -653,7 +650,7 @@ router.get('/:campaignId/assignments', requirePermission('signatures:read'), asy
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -680,15 +677,15 @@ router.get('/:campaignId/assignments', requirePermission('signatures:read'), asy
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.post('/:campaignId/assignments', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.post('/:campaign_id/assignments', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
 
@@ -720,7 +717,7 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/assignments/{assignmentId}:
+ * /api/v1/signatures/campaigns/{campaign_id}/assignments/{assignment_id}:
  *   delete:
  *     summary: Remove campaign assignment
  *     tags: [Signature Campaigns]
@@ -728,12 +725,12 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
  *       - in: path
- *         name: assignmentId
+ *         name: assignment_id
  *         required: true
  *         schema:
  *           type: string
@@ -743,15 +740,15 @@ router.post('/:campaignId/assignments', requirePermission('signatures:write'), a
  *       404:
  *         description: "Campaign or assignment not found (`not_found`)"
  */
-router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signatures:write'), async (req: Request, res: Response) => {
+router.delete('/:campaign_id/assignments/:assignment_id', requirePermission('signatures:write'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId, assignmentId } = req.params;
+    const { campaign_id: campaignId, assignment_id: assignmentId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign') || refuseBadId(res, assignmentId, 'assignment')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
 
@@ -770,7 +767,7 @@ router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signa
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/affected-users:
+ * /api/v1/signatures/campaigns/{campaign_id}/affected-users:
  *   get:
  *     summary: Get affected users
  *     description: Get users who would be affected by this campaign.
@@ -779,7 +776,7 @@ router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signa
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -791,15 +788,15 @@ router.delete('/:campaignId/assignments/:assignmentId', requirePermission('signa
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.get('/:campaignId/affected-users', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/:campaign_id/affected-users', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
     const q = readListQuery(req, res);
@@ -821,7 +818,7 @@ router.get('/:campaignId/affected-users', requirePermission('signatures:read'), 
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/stats:
+ * /api/v1/signatures/campaigns/{campaign_id}/stats:
  *   get:
  *     summary: Get campaign statistics
  *     tags: [Signature Campaigns]
@@ -829,7 +826,7 @@ router.get('/:campaignId/affected-users', requirePermission('signatures:read'), 
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -839,15 +836,15 @@ router.get('/:campaignId/affected-users', requirePermission('signatures:read'), 
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.get('/:campaignId/stats', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/:campaign_id/stats', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
 
@@ -862,7 +859,7 @@ router.get('/:campaignId/stats', requirePermission('signatures:read'), async (re
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/opens-by-day:
+ * /api/v1/signatures/campaigns/{campaign_id}/opens-by-day:
  *   get:
  *     summary: Get opens by day
  *     tags: [Signature Campaigns]
@@ -870,7 +867,7 @@ router.get('/:campaignId/stats', requirePermission('signatures:read'), async (re
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -892,16 +889,16 @@ router.get('/:campaignId/stats', requirePermission('signatures:read'), async (re
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/:campaign_id/opens-by-day', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
     const { start_date, end_date } = req.query;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
     const q = readListQuery(req, res);
@@ -922,7 +919,7 @@ router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), as
 
 /**
  * @openapi
- * /api/v1/signatures/campaigns/{campaignId}/geo-distribution:
+ * /api/v1/signatures/campaigns/{campaign_id}/geo-distribution:
  *   get:
  *     summary: Get geographic distribution
  *     tags: [Signature Campaigns]
@@ -930,7 +927,7 @@ router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), as
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: campaignId
+ *         name: campaign_id
  *         required: true
  *         schema:
  *           type: string
@@ -942,15 +939,15 @@ router.get('/:campaignId/opens-by-day', requirePermission('signatures:read'), as
  *       404:
  *         description: "Campaign not found (`not_found`)"
  */
-router.get('/:campaignId/geo-distribution', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/:campaign_id/geo-distribution', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { campaignId } = req.params;
+    const { campaign_id: campaignId } = req.params;
     if (refuseBadId(res, campaignId, 'campaign')) return;
 
     // Verify campaign belongs to organization
     const existing = await signatureCampaignService.getCampaign(campaignId);
-    if (!existing || existing.organizationId !== organizationId) {
+    if (!existing || existing.organization_id !== organizationId) {
       return noCampaign(res);
     }
     const q = readListQuery(req, res);

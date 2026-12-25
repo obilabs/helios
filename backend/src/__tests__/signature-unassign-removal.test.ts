@@ -75,7 +75,7 @@ describe('sync of a person with no signature assigned', () => {
 
     expect(setUserSignature).toHaveBeenCalledTimes(1);
     expect(setUserSignature).toHaveBeenCalledWith(ORG, EMAIL, '');
-    expect(result).toMatchObject({ success: true, status: 'skipped', userEmail: EMAIL });
+    expect(result).toMatchObject({ success: true, status: 'skipped', person_email: EMAIL });
     expect(lastUpsert()).toMatchObject({
       sync_status: 'skipped',
       sync_error: 'No signature template assigned',

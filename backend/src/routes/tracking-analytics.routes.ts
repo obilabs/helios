@@ -13,6 +13,7 @@ import { adminAnalyticsService } from '../services/admin-analytics.service.js';
 import { db } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { fail, listReply, ok, pageOf, readListQuery, serverError } from '../lib/api-reply.js';
+import { refuseRetiredNames } from '../lib/retired-names.js';
 import { orgOf } from '../lib/signature-replies.js';
 
 /*
@@ -58,14 +59,14 @@ const router = Router();
  *                           type: integer
  *                         unique:
  *                           type: integer
- *                     thisWeek:
+ *                     this_week:
  *                       type: object
  *                       properties:
  *                         opens:
  *                           type: integer
  *                         unique:
  *                           type: integer
- *                     thisMonth:
+ *                     this_month:
  *                       type: object
  *                       properties:
  *                         opens:
@@ -80,7 +81,7 @@ const router = Router();
  *                           enum: [up, down, stable]
  *                         percentage:
  *                           type: integer
- *                     peakHours:
+ *                     peak_hours:
  *                       type: array
  *                       items:
  *                         type: object
@@ -89,9 +90,9 @@ const router = Router();
  *                             type: integer
  *                           day:
  *                             type: string
- *                           avgOpens:
+ *                           avg_opens:
  *                             type: integer
- *                     byDevice:
+ *                     by_device:
  *                       type: object
  *                       properties:
  *                         desktop:
@@ -227,20 +228,20 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
  *                 data:
  *                   type: object
  *                   properties:
- *                     totalOpens:
+ *                     total_opens:
  *                       type: integer
- *                     uniqueOpens:
+ *                     unique_opens:
  *                       type: integer
- *                     activeUsers:
+ *                     active_person_count:
  *                       type: integer
- *                     trackedUsers:
+ *                     tracked_person_count:
  *                       type: integer
- *                     topPerformers:
+ *                     top_performers:
  *                       type: array
  *                       items:
  *                         type: object
  *                         properties:
- *                           userId:
+ *                           person_id:
  *                             type: string
  *                           name:
  *                             type: string
@@ -251,9 +252,9 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
  *                             nullable: true
  *                           opens:
  *                             type: integer
- *                           uniqueOpens:
+ *                           unique_opens:
  *                             type: integer
- *                     byDepartment:
+ *                     by_department:
  *                       type: array
  *                       items:
  *                         type: object
@@ -262,13 +263,13 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
  *                             type: string
  *                           opens:
  *                             type: integer
- *                           uniqueOpens:
+ *                           unique_opens:
  *                             type: integer
- *                           users:
+ *                           person_count:
  *                             type: integer
- *                           avgOpensPerUser:
+ *                           avg_opens_per_person:
  *                             type: number
- *                     dailyStats:
+ *                     daily_stats:
  *                       type: array
  *                       items:
  *                         type: object
@@ -276,11 +277,11 @@ router.get('/tracking/my-stats/daily', authenticateToken, async (req, res) => {
  *                           date:
  *                             type: string
  *                             format: date
- *                           totalOpens:
+ *                           total_opens:
  *                             type: integer
- *                           uniqueOpens:
+ *                           unique_opens:
  *                             type: integer
- *                           activeUsers:
+ *                           active_person_count:
  *                             type: integer
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
@@ -329,23 +330,23 @@ router.get('/admin/tracking/organization-stats', requirePermission('signatures:r
  *                 data:
  *                   type: object
  *                   properties:
- *                     currentPeriod:
+ *                     current_period:
  *                       type: object
  *                       properties:
  *                         opens:
  *                           type: integer
- *                         uniqueOpens:
+ *                         unique_opens:
  *                           type: integer
- *                         activeUsers:
+ *                         active_person_count:
  *                           type: integer
- *                     previousPeriod:
+ *                     previous_period:
  *                       type: object
  *                       properties:
  *                         opens:
  *                           type: integer
- *                         uniqueOpens:
+ *                         unique_opens:
  *                           type: integer
- *                         activeUsers:
+ *                         active_person_count:
  *                           type: integer
  *                     trend:
  *                       type: object
@@ -353,9 +354,9 @@ router.get('/admin/tracking/organization-stats', requirePermission('signatures:r
  *                         opens:
  *                           type: integer
  *                           description: Percentage change
- *                         uniqueOpens:
+ *                         unique_opens:
  *                           type: integer
- *                         activeUsers:
+ *                         active_person_count:
  *                           type: integer
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
@@ -421,7 +422,7 @@ router.get('/admin/tracking/trend', requirePermission('signatures:read'), async 
  *                         type: integer
  *                       day:
  *                         type: string
- *                       avgOpens:
+ *                       avg_opens:
  *                         type: integer
  *                 next_cursor:
  *                   type: string
@@ -541,13 +542,13 @@ router.get('/admin/tracking/devices', requirePermission('signatures:read'), asyn
  *                   items:
  *                     type: object
  *                     properties:
- *                       userId:
+ *                       person_id:
  *                         type: string
  *                       name:
  *                         type: string
  *                       email:
  *                         type: string
- *                       lastActivity:
+ *                       last_activity:
  *                         type: string
  *                         format: date-time
  *                         nullable: true
@@ -581,11 +582,11 @@ router.get('/admin/tracking/inactive-users', requirePermission('signatures:read'
 // ============================================================================
 
 interface TrackingSettings {
-  userTrackingEnabled: boolean;
-  campaignTrackingEnabled: boolean;
-  retentionDays: number;
-  showUserDashboard: boolean;
-  excludeBots: boolean;
+  user_tracking_enabled: boolean;
+  campaign_tracking_enabled: boolean;
+  retention_days: number;
+  show_user_dashboard: boolean;
+  exclude_bots: boolean;
 }
 
 const TRACKING_SETTINGS_KEYS = [
@@ -597,12 +598,20 @@ const TRACKING_SETTINGS_KEYS = [
 ] as const;
 
 const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
-  userTrackingEnabled: true,
-  campaignTrackingEnabled: true,
-  retentionDays: 90,
-  showUserDashboard: true,
-  excludeBots: true,
+  user_tracking_enabled: true,
+  campaign_tracking_enabled: true,
+  retention_days: 90,
+  show_user_dashboard: true,
+  exclude_bots: true,
 };
+
+const refuseOldNames = refuseRetiredNames({
+  userTrackingEnabled: 'user_tracking_enabled',
+  campaignTrackingEnabled: 'campaign_tracking_enabled',
+  retentionDays: 'retention_days',
+  showUserDashboard: 'show_user_dashboard',
+  excludeBots: 'exclude_bots',
+});
 
 /** The organization's tracking settings: what is stored, the defaults for the rest. */
 async function readTrackingSettings(organizationId: string): Promise<TrackingSettings> {
@@ -618,19 +627,19 @@ async function readTrackingSettings(organizationId: string): Promise<TrackingSet
   result.rows.forEach((row: { key: string; value: string }) => {
     switch (row.key) {
       case 'tracking_user_enabled':
-        settings.userTrackingEnabled = row.value === 'true';
+        settings.user_tracking_enabled = row.value === 'true';
         break;
       case 'tracking_campaign_enabled':
-        settings.campaignTrackingEnabled = row.value === 'true';
+        settings.campaign_tracking_enabled = row.value === 'true';
         break;
       case 'tracking_retention_days':
-        settings.retentionDays = parseInt(row.value, 10) || DEFAULT_TRACKING_SETTINGS.retentionDays;
+        settings.retention_days = parseInt(row.value, 10) || DEFAULT_TRACKING_SETTINGS.retention_days;
         break;
       case 'tracking_show_user_dashboard':
-        settings.showUserDashboard = row.value === 'true';
+        settings.show_user_dashboard = row.value === 'true';
         break;
       case 'tracking_exclude_bots':
-        settings.excludeBots = row.value === 'true';
+        settings.exclude_bots = row.value === 'true';
         break;
     }
   });
@@ -660,19 +669,19 @@ async function readTrackingSettings(organizationId: string): Promise<TrackingSet
  *                 data:
  *                   type: object
  *                   properties:
- *                     userTrackingEnabled:
+ *                     user_tracking_enabled:
  *                       type: boolean
  *                       description: Enable user-level engagement tracking
- *                     campaignTrackingEnabled:
+ *                     campaign_tracking_enabled:
  *                       type: boolean
  *                       description: Enable campaign-level tracking
- *                     retentionDays:
+ *                     retention_days:
  *                       type: integer
  *                       description: Days to retain tracking data
- *                     showUserDashboard:
+ *                     show_user_dashboard:
  *                       type: boolean
  *                       description: Show engagement widget to users
- *                     excludeBots:
+ *                     exclude_bots:
  *                       type: boolean
  *                       description: Filter out bot/crawler traffic
  *       401:
@@ -707,21 +716,21 @@ router.get('/settings/tracking', requirePermission('settings:read'), async (req,
  *           schema:
  *             type: object
  *             properties:
- *               userTrackingEnabled:
+ *               user_tracking_enabled:
  *                 type: boolean
  *                 description: Enable user-level engagement tracking
- *               campaignTrackingEnabled:
+ *               campaign_tracking_enabled:
  *                 type: boolean
  *                 description: Enable campaign-level tracking
- *               retentionDays:
+ *               retention_days:
  *                 type: integer
  *                 minimum: 7
  *                 maximum: 365
  *                 description: Days to retain tracking data (7-365)
- *               showUserDashboard:
+ *               show_user_dashboard:
  *                 type: boolean
  *                 description: Show engagement widget to users
- *               excludeBots:
+ *               exclude_bots:
  *                 type: boolean
  *                 description: Filter out bot/crawler traffic
  *     responses:
@@ -735,32 +744,32 @@ router.get('/settings/tracking', requirePermission('settings:read'), async (req,
  *                 data:
  *                   type: object
  *                   properties:
- *                     userTrackingEnabled:
+ *                     user_tracking_enabled:
  *                       type: boolean
- *                     campaignTrackingEnabled:
+ *                     campaign_tracking_enabled:
  *                       type: boolean
- *                     retentionDays:
+ *                     retention_days:
  *                       type: integer
- *                     showUserDashboard:
+ *                     show_user_dashboard:
  *                       type: boolean
- *                     excludeBots:
+ *                     exclude_bots:
  *                       type: boolean
  *       400:
- *         description: "Invalid settings (`validation_failed`; a bad retention period names `retentionDays` in `details.fields`)"
+ *         description: "Invalid settings (`validation_failed`; a bad retention period names `retention_days` in `details.fields`)"
  *       401:
  *         $ref: '#/components/responses/Unauthorized'
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.put('/settings/tracking', requirePermission('settings:write'), async (req, res) => {
+router.put('/settings/tracking', requirePermission('settings:write'), refuseOldNames, async (req, res) => {
   try {
     const organizationId = req.user!.organizationId;
     const {
-      userTrackingEnabled,
-      campaignTrackingEnabled,
-      retentionDays,
-      showUserDashboard,
-      excludeBots,
+      user_tracking_enabled: userTrackingEnabled,
+      campaign_tracking_enabled: campaignTrackingEnabled,
+      retention_days: retentionDays,
+      show_user_dashboard: showUserDashboard,
+      exclude_bots: excludeBots,
     } = req.body ?? {};
 
     // Validate retention days if provided
@@ -768,7 +777,7 @@ router.put('/settings/tracking', requirePermission('settings:write'), async (req
       const days = parseInt(retentionDays, 10);
       if (isNaN(days) || days < 7 || days > 365) {
         const message = 'Retention days must be between 7 and 365';
-        return fail(res, 400, 'validation_failed', message, { fields: [{ field: 'retentionDays', message }] });
+        return fail(res, 400, 'validation_failed', message, { fields: [{ field: 'retention_days', message }] });
       }
     }
 

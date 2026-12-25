@@ -69,24 +69,24 @@ export type AssignmentType = 'user' | 'group' | 'dynamic_group' | 'department' |
 
 export interface SignatureAssignment {
   id: string;
-  organizationId: string;
-  templateId: string;
+  organization_id: string;
+  template_id: string;
 
   // Assignment details
-  assignmentType: AssignmentType;
-  targetId?: string | null;  // user_id, group_id, department_id (null for 'organization')
-  targetValue?: string | null;  // For OU path strings
+  assignment_type: AssignmentType;
+  target_id?: string | null;  // user_id, group_id, department_id (null for 'organization')
+  target_value?: string | null;  // For OU path strings
 
   // Priority (lower = higher priority)
   priority: number;
 
   // Status
-  isActive: boolean;
+  is_active: boolean;
 
   // Audit
-  createdBy?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  created_by?: string | null;
+  created_at: Date;
+  updated_at: Date;
 }
 
 export interface CreateSignatureAssignmentDTO {
@@ -146,11 +146,11 @@ export interface UserSignatureStatus {
 
 export interface MergeField {
   key: string;            // e.g., 'full_name', 'job_title'
-  displayName: string;    // e.g., 'Full Name', 'Job Title'
+  display_name: string;    // e.g., 'Full Name', 'Job Title'
   description: string;    // e.g., 'The user\'s full name'
   category: string;       // e.g., 'Personal', 'Contact', 'Organization'
   example: string;        // e.g., 'John Smith'
-  databaseColumn?: string; // Column in the person_directory view
+  database_column?: string; // Column in the person_directory view
   transform?: string;     // Optional transformation (e.g., 'uppercase', 'lowercase')
 }
 
@@ -159,78 +159,78 @@ export const MERGE_FIELDS: MergeField[] = [
   // Personal Information
   {
     key: 'professional_designation',
-    displayName: 'Professional Designation',
+    display_name: 'Professional Designation',
     description: 'Post-nominal letters (CPA, P.Eng, PMP)',
     category: 'Personal',
     example: 'CPA',
-    databaseColumn: 'professional_designation',
+    database_column: 'professional_designation',
   },
   {
     key: 'full_name_with_designation',
-    displayName: 'Full Name with Designation',
+    display_name: 'Full Name with Designation',
     description: 'Full name followed by the designation when the person has one',
     category: 'Personal',
     example: 'John Smith, CPA',
   },
   {
     key: 'full_name',
-    displayName: 'Full Name',
+    display_name: 'Full Name',
     description: 'The user\'s full name (first + last)',
     category: 'Personal',
     example: 'John Smith',
   },
   {
     key: 'first_name',
-    displayName: 'First Name',
+    display_name: 'First Name',
     description: 'The user\'s first name',
     category: 'Personal',
     example: 'John',
-    databaseColumn: 'first_name',
+    database_column: 'first_name',
   },
   {
     key: 'last_name',
-    displayName: 'Last Name',
+    display_name: 'Last Name',
     description: 'The user\'s last name',
     category: 'Personal',
     example: 'Smith',
-    databaseColumn: 'last_name',
+    database_column: 'last_name',
   },
   {
     key: 'preferred_name',
-    displayName: 'Preferred Name',
+    display_name: 'Preferred Name',
     description: 'The user\'s preferred or display name',
     category: 'Personal',
     example: 'Johnny',
-    databaseColumn: 'preferred_name',
+    database_column: 'preferred_name',
   },
   {
     key: 'pronouns',
-    displayName: 'Pronouns',
+    display_name: 'Pronouns',
     description: 'The user\'s pronouns',
     category: 'Personal',
     example: 'he/him',
-    databaseColumn: 'pronouns',
+    database_column: 'pronouns',
   },
 
   // Professional Information
   {
     key: 'job_title',
-    displayName: 'Job Title',
+    display_name: 'Job Title',
     description: 'The user\'s job title',
     category: 'Professional',
     example: 'Software Engineer',
-    databaseColumn: 'job_title_name',
+    database_column: 'job_title_name',
   },
   {
     key: 'department',
-    displayName: 'Department',
+    display_name: 'Department',
     description: 'The user\'s department name',
     category: 'Professional',
     example: 'Engineering',
   },
   {
     key: 'manager_name',
-    displayName: 'Manager Name',
+    display_name: 'Manager Name',
     description: 'The name of the user\'s manager',
     category: 'Professional',
     example: 'Jane Doe',
@@ -239,62 +239,62 @@ export const MERGE_FIELDS: MergeField[] = [
   // Contact Information
   {
     key: 'email',
-    displayName: 'Email',
+    display_name: 'Email',
     description: 'The user\'s work email address',
     category: 'Contact',
     example: 'john.smith@company.com',
-    databaseColumn: 'email',
+    database_column: 'email',
   },
   {
     key: 'work_phone',
-    displayName: 'Work Phone',
+    display_name: 'Work Phone',
     description: 'The user\'s work phone number',
     category: 'Contact',
     example: '+1 (555) 123-4567',
-    databaseColumn: 'work_phone',
+    database_column: 'work_phone',
   },
   {
     key: 'mobile_phone',
-    displayName: 'Mobile Phone',
+    display_name: 'Mobile Phone',
     description: 'The user\'s mobile phone number',
     category: 'Contact',
     example: '+1 (555) 987-6543',
-    databaseColumn: 'mobile_phone',
+    database_column: 'mobile_phone',
   },
   {
     key: 'location',
-    displayName: 'Location',
+    display_name: 'Location',
     description: 'The user\'s office location',
     category: 'Contact',
     example: 'San Francisco, CA',
-    databaseColumn: 'location',
+    database_column: 'location',
   },
 
   // Organization Information
   {
     key: 'company_name',
-    displayName: 'Company Name',
+    display_name: 'Company Name',
     description: 'The organization name',
     category: 'Organization',
     example: 'Acme Inc.',
   },
   {
     key: 'company_website',
-    displayName: 'Company Website',
+    display_name: 'Company Website',
     description: 'The organization website URL',
     category: 'Organization',
     example: 'https://www.acme.com',
   },
   {
     key: 'company_address',
-    displayName: 'Company Address',
+    display_name: 'Company Address',
     description: 'The organization physical address',
     category: 'Organization',
     example: '123 Main St, San Francisco, CA 94102',
   },
   {
     key: 'company_phone',
-    displayName: 'Company Phone',
+    display_name: 'Company Phone',
     description: 'The organization main phone number',
     category: 'Organization',
     example: '+1 (555) 000-0000',
@@ -303,19 +303,19 @@ export const MERGE_FIELDS: MergeField[] = [
   // Social Media
   {
     key: 'linkedin_url',
-    displayName: 'LinkedIn URL',
+    display_name: 'LinkedIn URL',
     description: 'The user\'s LinkedIn profile URL',
     category: 'Social',
     example: 'https://linkedin.com/in/johnsmith',
-    databaseColumn: 'linkedin_url',
+    database_column: 'linkedin_url',
   },
   {
     key: 'twitter_url',
-    displayName: 'Twitter/X URL',
+    display_name: 'Twitter/X URL',
     description: 'The user\'s Twitter/X profile URL',
     category: 'Social',
     example: 'https://twitter.com/johnsmith',
-    databaseColumn: 'twitter_url',
+    database_column: 'twitter_url',
   },
 ];
 
@@ -474,15 +474,15 @@ export interface CampaignAnalytics {
 export type EffectiveSignatureSource = AssignmentType | 'campaign';
 
 export interface UserEffectiveSignature {
-  userId: string;
-  organizationId: string;
-  assignmentId: string;
-  templateId: string;
+  person_id: string;
+  organization_id: string;
+  assignment_id: string;
+  template_id: string;
   source: EffectiveSignatureSource;
   // Campaign banner overlay (only present when source is 'campaign')
-  bannerUrl?: string | null;
-  bannerLink?: string | null;
-  bannerAltText?: string | null;
+  banner_url?: string | null;
+  banner_link?: string | null;
+  banner_alt_text?: string | null;
 }
 
 // ==========================================
@@ -507,7 +507,7 @@ export interface DeploymentStatus {
 
 export interface RenderedSignature {
   html: string;
-  plainText: string;
-  mergeFieldsUsed: string[];
-  missingFields: string[];
+  plain_text: string;
+  merge_fields_used: string[];
+  missing_fields: string[];
 }

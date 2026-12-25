@@ -135,7 +135,7 @@ router.get('/:id', requirePermission('signatures:read'), async (req: Request, re
     }
 
     // Verify organization ownership
-    if (assignment.organizationId !== req.user?.organizationId) {
+    if (assignment.organization_id !== req.user?.organizationId) {
       return otherOrganization(res);
     }
 
@@ -274,7 +274,7 @@ router.put('/:id', requirePermission('signatures:write'), async (req: Request, r
       return notFound(res, 'Assignment not found');
     }
 
-    if (existing.organizationId !== req.user?.organizationId) {
+    if (existing.organization_id !== req.user?.organizationId) {
       return otherOrganization(res);
     }
 
@@ -321,7 +321,7 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
       return notFound(res, 'Assignment not found');
     }
 
-    if (existing.organizationId !== req.user?.organizationId) {
+    if (existing.organization_id !== req.user?.organizationId) {
       return otherOrganization(res);
     }
 
@@ -345,7 +345,7 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
 
 /**
  * @openapi
- * /api/v1/signatures/v2/assignments/user/{userId}/effective:
+ * /api/v1/signatures/v2/assignments/user/{user_id}/effective:
  *   get:
  *     summary: Get effective signature for user
  *     description: Get the resolved signature assignment for a specific user.
@@ -354,18 +354,18 @@ router.delete('/:id', requirePermission('signatures:delete'), async (req: Reques
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: user_id
  *         required: true
  *         schema:
  *           type: string
  *     responses:
  *       200:
- *         description: "`{ data: effectiveSignature }`, or `{ data: null }` when no assignment reaches the person"
+ *         description: "`{ data: { person_id, organization_id, assignment_id, template_id, source, banner_url, banner_link, banner_alt_text } }`, or `{ data: null }` when no assignment reaches the person"
  */
-router.get('/user/:userId/effective', requirePermission('signatures:read'), async (req: Request, res: Response) => {
+router.get('/user/:user_id/effective', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
-    const { userId } = req.params;
+    const { user_id: userId } = req.params;
     if (refuseBadId(res, userId, 'person')) return;
 
     if (!organizationId) {
@@ -380,7 +380,7 @@ router.get('/user/:userId/effective', requirePermission('signatures:read'), asyn
     }
 
     // Verify user is in the same organization
-    if (effective.organizationId !== organizationId) {
+    if (effective.organization_id !== organizationId) {
       return otherOrganization(res);
     }
 
@@ -456,7 +456,7 @@ router.get('/effective/all', requirePermission('signatures:read'), async (req: R
  *                 type: string
  *     responses:
  *       200:
- *         description: "`{ data: { users, count } }`"
+ *         description: "`{ data: { people, count } }`"
  */
 router.post('/preview', requirePermission('signatures:read'), async (req: Request, res: Response) => {
   try {
@@ -479,7 +479,7 @@ router.post('/preview', requirePermission('signatures:read'), async (req: Reques
       target_value
     );
 
-    return ok(res, { users: affectedUsers, count: affectedUsers.length });
+    return ok(res, { people: affectedUsers, count: affectedUsers.length });
   } catch {
     logger.error('Failed to preview a signature assignment', orgOf(req));
     return serverError(res, 'Failed to preview assignment');

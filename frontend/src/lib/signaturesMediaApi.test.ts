@@ -115,18 +115,18 @@ describe('open tracking', () => {
   });
 
   it('settings are read and saved as one object; a refusal throws its message', async () => {
-    const stored = { userTrackingEnabled: true, retentionDays: 30 };
+    const stored = { user_tracking_enabled: true, retention_days: 30 };
     const calls = stub({
       ['GET /api/v1/settings/tracking']: { body: { data: stored } },
       ['PUT /api/v1/settings/tracking']: [
-        { body: { data: { ...stored, retentionDays: 60 } } },
+        { body: { data: { ...stored, retention_days: 60 } } },
         { status: 400, body: { error: { code: 'validation_failed', message: 'Retention days must be between 7 and 365' } } },
       ],
     });
     await expect(trackingSettings()).resolves.toEqual(stored);
-    await expect(saveTrackingSettings({ retentionDays: 60 })).resolves.toEqual({ ...stored, retentionDays: 60 });
-    expect(calls[1].body).toEqual({ retentionDays: 60 });
-    await expect(saveTrackingSettings({ retentionDays: 3 })).rejects.toThrow('Retention days must be between 7 and 365');
+    await expect(saveTrackingSettings({ retention_days: 60 })).resolves.toEqual({ ...stored, retention_days: 60 });
+    expect(calls[1].body).toEqual({ retention_days: 60 });
+    await expect(saveTrackingSettings({ retention_days: 3 })).rejects.toThrow('Retention days must be between 7 and 365');
   });
 });
 

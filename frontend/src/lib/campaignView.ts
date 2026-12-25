@@ -1,8 +1,7 @@
 /**
  * What the Signatures page shows for a campaign, from what the server sends.
  *
- * The page read fields the server never sent (`template_name`, `target_type`,
- * `start_date`, `applied_count`), so a campaign listed with a blank template
+ * The page once read fields the server did not send, so a campaign listed with a blank template
  * and target, "Invalid Date", and 0/0 progress; its buttons asked for statuses
  * the server does not have ("pending_approval", "approved"), and no button
  * could cancel or delete one. This reads the server's own shape and names the
@@ -47,7 +46,7 @@ const date = (v: unknown): string | null => {
 const optional = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 const flag = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
 
-/** Reads either spelling of a field: the API's camelCase, or snake_case. */
+/** A campaign as the API sends it (snake_case), as the page reads it. */
 export function toCampaignView(raw: unknown): CampaignView {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const status = text(r.status) as CampaignStatus;
@@ -56,18 +55,18 @@ export function toCampaignView(raw: unknown): CampaignView {
     name: text(r.name),
     description: text(r.description),
     status: STATUSES.includes(status) ? status : 'draft',
-    templateId: text(r.templateId ?? r.template_id),
-    templateName: text(r.templateName ?? r.template_name),
-    startDate: date(r.startDate ?? r.start_date),
-    endDate: date(r.endDate ?? r.end_date),
-    assignmentCount: count(r.assignmentCount ?? r.assignment_count),
-    enrolledCount: count(r.enrolledUserCount ?? r.enrolled_user_count),
-    bannerUrl: optional(r.bannerUrl ?? r.banner_url),
-    bannerLink: optional(r.bannerLink ?? r.banner_link),
-    bannerAltText: optional(r.bannerAltText ?? r.banner_alt_text),
+    templateId: text(r.template_id),
+    templateName: text(r.template_name),
+    startDate: date(r.start_date),
+    endDate: date(r.end_date),
+    assignmentCount: count(r.assignment_count),
+    enrolledCount: count(r.enrolled_person_count),
+    bannerUrl: optional(r.banner_url),
+    bannerLink: optional(r.banner_link),
+    bannerAltText: optional(r.banner_alt_text),
     timezone: optional(r.timezone),
-    trackingEnabled: flag(r.trackingEnabled ?? r.tracking_enabled),
-    autoRevert: flag(r.autoRevert ?? r.auto_revert),
+    trackingEnabled: flag(r.tracking_enabled),
+    autoRevert: flag(r.auto_revert),
   };
 }
 
