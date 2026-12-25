@@ -16,6 +16,9 @@ const FROM_SERVER = {
   auto_revert: true,
   assignment_count: 2,
   enrolled_person_count: 4,
+  banner_url: 'https://img.example.test/b.png',
+  banner_link: 'https://example.test',
+  banner_alt_text: 'Winter',
 };
 
 describe('campaign view', () => {
@@ -31,6 +34,9 @@ describe('campaign view', () => {
       endDate: '2026-12-14T00:00:00.000Z',
       assignmentCount: 2,
       enrolledCount: 4,
+      bannerUrl: 'https://img.example.test/b.png',
+      bannerLink: 'https://example.test',
+      bannerAltText: 'Winter',
       trackingEnabled: true,
       autoRevert: true,
     });

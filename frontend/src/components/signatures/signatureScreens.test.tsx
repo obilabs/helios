@@ -13,6 +13,7 @@ import MergeFieldPicker from './MergeFieldPicker';
 import TemplatePreview from './TemplatePreview';
 import UserSignatureStatus from './UserSignatureStatus';
 import { TrackingSettings } from '../settings/TrackingSettings';
+import Signatures from '../../pages/Signatures';
 import { EmailEngagementWidget } from '../widgets/EmailEngagementWidget';
 
 const S = '/api/v1/signatures';
@@ -158,5 +159,23 @@ describe('campaign analytics', () => {
     expect(container).toHaveTextContent('Dec 7, 2026');
     expect(container.querySelector('[title$=": 30 opens"]')).toHaveStyle({ height: '100%' });
     expect(container.querySelector('[title$=": 15 unique opens"]')).toHaveStyle({ height: '50%' });
+  });
+});
+
+describe('the Signatures page', () => {
+  it('lists a campaign as the API sends it, and a manual sync says what it did', async () => {
+    fakeApi({
+      [`GET ${S}/templates`]: page([]),
+      [`GET ${S}/campaigns`]: page([{
+        id: 'c1', name: 'Winter', status: 'active', template_id: 't1', template_name: 'Standard', assignment_count: 2, enrolled_person_count: 4,
+        start_date: '2026-12-07T00:00:00.000Z', end_date: '2026-12-14T00:00:00.000Z',
+      }]),
+      [`GET ${S}/sync/status`]: ok({ person_count: 0, synced: 0, pending: 0, failed: 0, error: 0, skipped: 0, no_assignment: 0, last_synced_at: null }),
+      [`POST ${S}/sync/deploy`]: ok({ person_count: 9, success_count: 6, failure_count: 2, skipped_count: 1 }),
+    });
+    const { user } = renderPage(<Signatures />, { permissions });
+    expect(await screen.findByText(/Standard . 2 assignments/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: /Manual Sync/ })[0]);
+    expect(await screen.findByText('Signature sync finished: 6 deployed, 2 failed, 1 skipped')).toBeInTheDocument();
   });
 });
