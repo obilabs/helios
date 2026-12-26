@@ -588,6 +588,7 @@ describe('releaseAddress: a second run decides from its own record', () => {
     expect(r.success).toBe(false);
     expect(r.error).toContain('Helios changed nothing');
     expect(r.error).toContain('rename the account back to deprovisioned.pat@example.net in Google and run this step again');
+    expect(r.error).toContain('and pat@example.net may still have no group');
     nothingTouched();
     expect(gws.readGroup).not.toHaveBeenCalled();
   });
@@ -599,7 +600,7 @@ describe('releaseAddress: a second run decides from its own record', () => {
         records = [{ status, details: { google_workspace_id: 'g-1', old_email: OLD, new_email: NEW, group_email: OLD, group_member_added: true } }];
         gws.readGroup.mockResolvedValue(there);
         const r = await userOffboardingService.releaseAddress(ORG, rerun, renamedUser);
-        expect(r).toMatchObject({ success: true, already_released: true, renamed: false, old_email: OLD, new_email: NEW });
+        expect(r).toMatchObject({ success: true, already_released: true, renamed: false, old_email: OLD, new_email: NEW, group_email: OLD });
         nothingTouched();
         expect(gws.readGroup).not.toHaveBeenCalled();
       }
