@@ -9,6 +9,7 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
+import { readFileSync } from 'node:fs';
 import { targetRuleAllowsAll } from './helpers/target-rule.js';
 
 type Row = Record<string, any>;
@@ -70,8 +71,9 @@ jest.unstable_mockModule('../services/google-workspace.service.js', () => ({
 const graph = { initialize: jest.fn(), createUser: jest.fn<any>(async () => ({ id: 'ms-new' })), updateUser: jest.fn<any>(), upsertUserOpenExtension: jest.fn<any>(), setUserManager: jest.fn<any>() };
 jest.unstable_mockModule('../services/microsoft-graph.service.js', () => ({ microsoftGraphService: graph, chooseUpnDomain: jest.fn(() => 'example.test') }));
 jest.unstable_mockModule('../services/activity-tracker.service.js', () => ({ activityTracker: { trackUserChange: jest.fn(async () => undefined) } }));
+const securityAudit = { log: jest.fn<any>(async () => 'audit'), logRequired: jest.fn<any>(async () => 'audit') };
 jest.unstable_mockModule('../services/security-audit.service.js', () => ({
-  securityAudit: { log: jest.fn(async () => 'audit'), logRequired: jest.fn(async () => 'audit') },
+  securityAudit,
   AuditActions: new Proxy({}, { get: (_t, k) => String(k).toLowerCase() }),
 }));
 jest.unstable_mockModule('../services/sync-scheduler.service.js', () => ({
@@ -190,6 +192,31 @@ describe('what the screens send is read', () => {
     expect([wrong.status, wrong.body.error.message]).toEqual([400, expect.stringMatching(/^account_purpose must be/)]);
   });
 
+  it.each(([
+    ['get', ON], ['get', `${ON}/details`], ['get', `${ON}/snapshots`], ['get', `${ON}/activity`], ['get', `${ON}/groups`], ['get', `${ON}/email-settings`], ['get', `${ON}/google-license`],
+    ['put', ON, { first_name: 'Pat' }], ['delete', ON], ['patch', `${ON}/status`, { status: 'suspended' }], ['patch', `${ON}/restore`], ['post', `${ON}/reset-password`],
+    ['put', `${ON}/role`, { role: 'reader' }], ['post', `/admins/promote/${PAT}`], ['post', `/admins/demote/${PAT}`], ['post', `${ON}/block`, {}],
+    ['post', `${ON}/transfer`, { to_person_id: BOSS, applications: ['drive'] }], ['post', `${ON}/reassign-reports`, { mode: 'all_to_one', target_manager_id: BOSS }],
+    ['post', `${ON}/email-settings`, {}], ['put', `${ON}/google-license`, { sku_id: 'S' }], ['delete', `${ON}/google-license`, { sku_id: 'S' }],
+  ] as Array<[Verb, string, object?]>).map(([verb, path, body = {}]): [Verb, string, object] => [verb, path, body]))('%s %s looks up the person in the address', async (verb, path, body) => {
+    await send(verb, path, body);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent[0].params).toContain(PAT);
+  });
+
+  it('a person others report to: the refusal names the field to send', async () => {
+    answers = [[/WHERE .*reports_to_id = /, [{ id: BOSS, email: 'max@example.test', first_name: 'Max', last_name: 'B' }]]];
+    for (const [verb, path, body] of [['delete', ON, {}], ['patch', `${ON}/status`, { status: 'suspended' }]] as const) {
+      const res = await send(verb, path, body);
+      expect([res.status, res.body.error.message, res.body.error.details?.hint]).toEqual([409, expect.stringContaining('reassign_reports'), expect.stringContaining('reassign_reports')]);
+      const wrong = await send(verb, path, { ...body, reassign_reports: { mode: 'x' } });
+      expect([wrong.status, wrong.body.error.message]).toEqual([400, 'reassign_reports must be { mode: "all_to_one", target_manager_id } or { mode: "individual", assignments: [{ report_id, new_manager_id }] }']);
+    }
+    expect((await send('post', `${ON}/reassign-reports`, { mode: 'all_to_one' })).body.error.message).toContain('target_manager_id');
+    answers = [];
+    expect((await send('delete', ON, { google_action: 'x' })).body.error.message).toMatch(/^google_action must be one of/);
+  });
+
   it('email settings', async () => {
     expect(await data('get', `${ON}/email-settings`)).toEqual({
       person_id: PAT, email: PERSON.email, forwarding: { enabled: true, email_address: 'f@example.test', disposition: 'archive' }, vacation: { enabled: false },
@@ -203,6 +230,7 @@ describe('what the screens send is read', () => {
       person_id: PAT, email: PERSON.email,
       results: { forwarding: { success: true }, vacation: { success: true }, delegates_added: [{ email: 'a@example.test', success: true }], delegates_removed: [{ email: 'b@example.test', success: true }] },
     });
+    expect(JSON.stringify([...securityAudit.log.mock.calls, ...securityAudit.logRequired.mock.calls])).toContain('"forward_to":"f@example.test"');
     expect(gws.setupEmailForwarding).toHaveBeenCalledWith(ORG, PERSON.email, 'f@example.test', 'leaveInInbox');
     expect(gws.setVacationResponder).toHaveBeenCalledWith(ORG, PERSON.email, { subject: 's', body: 'm', restrictToContacts: true, restrictToDomain: true });
   });
@@ -222,6 +250,23 @@ describe('what the screens send is read', () => {
       const no = await send(verb, `${ON}/google-license`, ids);
       expect(no.body.error.details).toEqual({ google_status: 412 });
     }
+  });
+
+  it('a block that Google refuses names each step and what it was sent', async () => {
+    google.mockResolvedValue({ status: 500, body: {} });
+    const res = await send('post', `${ON}/block`, {
+      delegate_to: 'dee@example.test', email_forwarding: { enabled: true, forward_to: ['f@example.test'], auto_reply: { enabled: false } },
+      data_transfer: { enabled: true, transfer_to: 'max@example.test', items: ['drive'] },
+    });
+    google.mockResolvedValue({ status: 200, body: { id: 'T-1' } });
+    expect(res.body.error.details.failed_steps).toEqual([
+      'password_reset', 'sessions_signed_out', 'asps_revoked', 'tokens_revoked', 'delegation_enabled', 'email_forwarding_enabled', 'data_transfer_initiated', 'groups_removed',
+    ]);
+  });
+
+  it('the GAM parity script creates its person under the names the route takes', () => {
+    const script = readFileSync(new URL('../scripts/test-gam-parity.ts', import.meta.url), 'utf8');
+    for (const name of ['first_name', 'last_name', 'password_setup_method']) expect(script).toMatch(new RegExp(`^ +${name}: `, 'm'));
   });
 
   it('mail delegations', async () => {
@@ -292,10 +337,12 @@ describe('every reply has the snake_case names', () => {
     expect(await data('patch', `${ON}/status`, { status: 'active' })).toMatchObject({ person_id: PAT, status: 'active', is_active: true });
   });
 
-  it('activity and groups are read under these names', async () => {
+  it('activity, groups and snapshots are read under these names', async () => {
     await data('get', `${ON}/activity`);
     await data('get', `${ON}/groups`);
+    await data('get', `${ON}/snapshots`);
     const sql = sent.map((q) => q.sql).join(' ');
+    expect(sql).toContain("'org_unit_path', snapshot");
     for (const name of ['ip_address', 'actor_email', 'actor_name', 'actor_first_name', 'actor_last_name', 'external_id', 'member_count', 'membership_source', 'group_type']) {
       expect(sql).toMatch(new RegExp(` as "?${name}"?[ ,]`));
     }
