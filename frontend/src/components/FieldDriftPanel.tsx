@@ -3,25 +3,26 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { authFetch } from '../config/api';
 import { driftSides } from '../lib/fieldDrift';
+import type { FieldOwnership } from '../lib/organizationSettings';
 import './FieldDriftPanel.css';
 
 interface Drift {
   id: string;
   email: string;
-  firstName: string | null;
-  lastName: string | null;
-  field: string;
-  heliosValue: string | null;
-  platformValue: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  field: keyof FieldOwnership;
+  helios_value: string | null;
+  platform_value: string | null;
   owner: 'google' | 'helios';
 }
 
-const LABELS: Record<string, string> = {
-  jobTitle: 'Job title',
+const LABELS: Record<keyof FieldOwnership, string> = {
+  job_title: 'Job title', // vocabulary-allow: the ownership field's own name, not a person's field
   department: 'Department',
   manager: 'Manager',
-  mobilePhone: 'Mobile phone',
-  workPhone: 'Work phone',
+  mobile_phone: 'Mobile phone',
+  work_phone: 'Work phone',
   location: 'Location',
 };
 
@@ -99,14 +100,14 @@ export function FieldDriftPanel({ isAdmin }: { isAdmin: boolean }) {
                 {items.map((d) => (
                   <tr key={d.id}>
                     <td>
-                      <div>{[d.firstName, d.lastName].filter(Boolean).join(' ') || d.email}</div>
+                      <div>{[d.first_name, d.last_name].filter(Boolean).join(' ') || d.email}</div>
                       <div className="field-drift-sub">{d.email}</div>
                     </td>
                     <td>
                       {LABELS[d.field] ?? d.field}
                       <div className="field-drift-sub">owned by {d.owner === 'google' ? 'Google' : 'Helios'}</div>
                     </td>
-                    {driftSides(d.heliosValue, d.platformValue).map((side) => (
+                    {driftSides(d.helios_value, d.platform_value).map((side) => (
                       <td key={side.system}>
                         <span className="field-drift-label">{side.label}</span>
                         {side.isSet ? side.text : <span className="field-drift-empty">{side.text}</span>}

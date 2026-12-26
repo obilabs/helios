@@ -279,7 +279,7 @@ const offboardingConfig = {
 const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
   'user.created': () =>
     api().post('/api/v1/organization/users')
-      .send({ email: 'new@corp.test', firstName: 'New', lastName: 'Person', password: 'password123', role: 'user' })
+      .send({ email: 'new@corp.test', first_name: 'New', last_name: 'Person', password: 'password123', role: 'user' })
       .expect(201),
   'user.suspended': () =>
     api().patch(`/api/v1/organization/users/${PERSON_ID}/status`).send({ status: 'suspended' }).expect(200),
@@ -289,7 +289,7 @@ const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
   },
   'user.deleted': () => {
     person = { ...person, google_workspace_id: 'g-1' };
-    return api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ googleAction: 'delete' }).expect(200);
+    return api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ google_action: 'delete' }).expect(200);
   },
   'user.onboarded': () =>
     userOnboardingService.executeOnboarding(
@@ -327,11 +327,11 @@ const actions: Record<RequiredSecurityEvent, () => Promise<unknown>> = {
   },
   'delegation.added': () =>
     api().post('/api/v1/organization/delegations')
-      .send({ mailbox: 'shared@corp.test', delegateEmail: 'pat@corp.test' })
+      .send({ mailbox: 'shared@corp.test', delegate_email: 'pat@corp.test' })
       .expect(200),
   'delegation.removed': () =>
     api().delete('/api/v1/organization/delegations')
-      .send({ mailbox: 'shared@corp.test', delegateEmail: 'pat@corp.test' })
+      .send({ mailbox: 'shared@corp.test', delegate_email: 'pat@corp.test' })
       .expect(200),
 };
 
@@ -368,7 +368,7 @@ describe('what each new event says', () => {
 
   it('a person deleted but kept in Google says so', async () => {
     person = { ...person, google_workspace_id: 'g-1' };
-    await api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ googleAction: 'keep' }).expect(200);
+    await api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ google_action: 'keep' }).expect(200);
     expect(events.map((e) => e.description)).toEqual([`User was deleted by ${ADMIN_EMAIL}. Their Google account was kept`]);
   });
 
@@ -442,7 +442,7 @@ describe('no event for a change that did not happen', () => {
   it('a mail delegation Google refuses', async () => {
     google.addGmailDelegate.mockImplementationOnce(async () => ({ success: false, error: 'Delegation denied' }));
     await api().post('/api/v1/organization/delegations')
-      .send({ mailbox: 'shared@corp.test', delegateEmail: 'pat@corp.test' })
+      .send({ mailbox: 'shared@corp.test', delegate_email: 'pat@corp.test' })
       .expect(400);
     expect(events).toEqual([]);
   });
@@ -459,7 +459,7 @@ describe('no event for a change that did not happen', () => {
   it('a delete Google refuses', async () => {
     person = { ...person, google_workspace_id: 'g-1' };
     google.deleteUser.mockImplementationOnce(async () => ({ success: false, error: 'Not Authorized' }));
-    await api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ googleAction: 'delete' }).expect(502);
+    await api().delete(`/api/v1/organization/users/${PERSON_ID}`).send({ google_action: 'delete' }).expect(502);
     expect(events).toEqual([]);
   });
 });

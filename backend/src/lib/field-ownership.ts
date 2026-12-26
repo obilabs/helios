@@ -28,37 +28,44 @@
 
 import { googleOwnedValues } from './google-user.js';
 
-export const OWNED_FIELDS = ['jobTitle', 'department', 'manager', 'mobilePhone', 'workPhone', 'location'] as const;
+export const OWNED_FIELDS = ['job_title', 'department', 'manager', 'mobile_phone', 'work_phone', 'location'] as const; // vocabulary-allow: this list's own name
 export type OwnedField = (typeof OWNED_FIELDS)[number];
+
+/** The names three of them had before, refused in a request. */
+export const RETIRED_OWNED_FIELDS = {
+  jobTitle: 'job_title', // vocabulary-allow: an old name, quoted to refuse it
+  mobilePhone: 'mobile_phone', // vocabulary-allow: an old name, quoted to refuse it
+  workPhone: 'work_phone', // vocabulary-allow: an old name, quoted to refuse it
+} as const;
 
 export const FIELD_OWNERS = ['google', 'helios'] as const;
 export type FieldOwner = (typeof FIELD_OWNERS)[number];
 
 /** Google-first: a Google shop manages people in the Google Admin console. */
 export const DEFAULT_FIELD_OWNERSHIP: Record<OwnedField, FieldOwner> = {
-  jobTitle: 'google',
+  job_title: 'google', // vocabulary-allow: this list's own name
   department: 'google',
   manager: 'google',
-  mobilePhone: 'google',
-  workPhone: 'google',
+  mobile_phone: 'google',
+  work_phone: 'google',
   location: 'google',
 };
 
 export const FIELD_LABELS: Record<OwnedField, string> = {
-  jobTitle: 'Job title',
+  job_title: 'Job title', // vocabulary-allow: this list's own name
   department: 'Department',
   manager: 'Manager',
-  mobilePhone: 'Mobile phone',
-  workPhone: 'Work phone',
+  mobile_phone: 'Mobile phone',
+  work_phone: 'Work phone',
   location: 'Location',
 };
 
 /** The Helios column for each field. Manager is special: stored as an id, compared as an email. */
 export const HELIOS_COLUMN: Record<Exclude<OwnedField, 'manager'>, string> = {
-  jobTitle: 'job_title_name',
+  job_title: 'job_title_name', // vocabulary-allow: this list's own name
   department: 'department',
-  mobilePhone: 'mobile_phone',
-  workPhone: 'work_phone',
+  mobile_phone: 'mobile_phone',
+  work_phone: 'work_phone',
   location: 'location',
 };
 
@@ -73,11 +80,11 @@ const norm = (v: unknown, field: OwnedField): string => {
 export function googleFieldValues(u: any): FieldValues {
   const google = googleOwnedValues(u);
   return {
-    jobTitle: norm(google.job_title_name, 'jobTitle'),
+    job_title: norm(google.job_title_name, 'job_title'), // vocabulary-allow: this list's own name
     department: norm(google.department, 'department'),
     manager: norm(google.manager_email, 'manager'),
-    mobilePhone: norm(google.mobile_phone, 'mobilePhone'),
-    workPhone: norm(google.work_phone, 'workPhone'),
+    mobile_phone: norm(google.mobile_phone, 'mobile_phone'),
+    work_phone: norm(google.work_phone, 'work_phone'),
     location: norm(google.location, 'location'),
   };
 }
@@ -85,11 +92,11 @@ export function googleFieldValues(u: any): FieldValues {
 /** Helios's value for each owned field. `managerEmail` is the manager row's email. */
 export function heliosFieldValues(row: any, managerEmail: string | null): FieldValues {
   return {
-    jobTitle: norm(row?.job_title_name, 'jobTitle'),
+    job_title: norm(row?.job_title_name, 'job_title'), // vocabulary-allow: this list's own name
     department: norm(row?.department, 'department'),
     manager: norm(managerEmail, 'manager'),
-    mobilePhone: norm(row?.mobile_phone, 'mobilePhone'),
-    workPhone: norm(row?.work_phone, 'workPhone'),
+    mobile_phone: norm(row?.mobile_phone, 'mobile_phone'),
+    work_phone: norm(row?.work_phone, 'work_phone'),
     location: norm(row?.location, 'location'),
   };
 }
@@ -126,7 +133,7 @@ export class FieldOwnershipError extends Error {}
 
 /** Validate a submitted ownership map: known fields, known owners, nothing else. */
 export function validateFieldOwnership(input: unknown): Record<OwnedField, FieldOwner> {
-  if (!input || typeof input !== 'object') throw new FieldOwnershipError('fieldOwnership must be an object');
+  if (!input || typeof input !== 'object') throw new FieldOwnershipError('field_ownership must be an object');
   const out = { ...DEFAULT_FIELD_OWNERSHIP };
   for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
     // Resolve the key against the known list so only a constant is ever written.

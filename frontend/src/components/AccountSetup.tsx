@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Palette, AlertTriangle } from 'lucide-react';
 import { themeService, coreThemes, type ThemeName } from '../services/theme.service';
 import { signInWithEmail } from '../lib/auth-client';
+import type { SetupBody, SetupReply } from '../lib/setupReplies';
 import './AccountSetup.css';
 
 interface AccountSetupProps {
@@ -60,25 +61,25 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          setupToken: formData.setupToken.trim(),
-          organizationName: formData.organizationName,
-          organizationDomain: formData.domain,
-          adminEmail: formData.adminEmail,
-          adminPassword: formData.adminPassword,
-          adminFirstName: formData.adminFirstName,
-          adminLastName: formData.adminLastName
-        })
+          setup_token: formData.setupToken.trim(),
+          organization_name: formData.organizationName,
+          organization_domain: formData.domain,
+          admin_email: formData.adminEmail,
+          admin_password: formData.adminPassword,
+          admin_first_name: formData.adminFirstName,
+          admin_last_name: formData.adminLastName
+        } satisfies SetupBody)
       });
 
       console.log('[Setup] Response status:', response.status);
 
-      const data = await response.json();
+      const data: SetupReply = await response.json();
       console.log('[Setup] Response data:', data);
 
       if (!response.ok) {
         // A missing or wrong setup token is entered on the first step.
         if (response.status === 403) setStep(1);
-        throw new Error(data.error?.message || data.error || data.message || 'Setup failed');
+        throw new Error(data.error?.message || 'Setup failed');
       }
 
       if (data.error) {
@@ -103,7 +104,7 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
 
       // Setup ends signed in: the reply set the session cookie. If the server
       // could not start the session, sign in the way the sign-in form does.
-      let signedIn = data.data.signedIn === true;
+      let signedIn = data.data.signed_in === true;
       if (!signedIn) {
         try {
           signedIn = (await signInWithEmail(formData.adminEmail, formData.adminPassword)).success;
@@ -116,7 +117,14 @@ export function AccountSetup({ onComplete }: AccountSetupProps) {
 
       // Signed in: go to the dashboard. Otherwise the sign-in page.
       onComplete(signedIn ? {
-        user: data.data.admin,
+        // The app keeps the signed-in person in the session's own shape.
+        user: {
+          id: data.data.admin.id,
+          email: data.data.admin.email,
+          firstName: data.data.admin.first_name,
+          lastName: data.data.admin.last_name,
+          role: data.data.admin.role
+        },
         organization: data.data.organization
       } : undefined);
     } catch (err: any) {

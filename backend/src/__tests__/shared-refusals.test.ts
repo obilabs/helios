@@ -256,8 +256,8 @@ const CASES: Case[] = [
   { name: 'role: grant without admin:full', status: 403, code: 'forbidden', call: () => http().put(`/api/v1/organization/users/${id(150)}/role`).set('Cookie', as(TECH)).set('X-CSRF-Token', CSRF).send({ role: 'reader' }) },
   { name: 'role: change your own role', status: 400, code: 'own_role', call: () => http().put(`/api/v1/organization/users/${ADMIN}/role`).set('Cookie', as(ADMIN)).set('X-CSRF-Token', CSRF).send({ role: 'reader' }) },
   { name: 'role: delete yourself', status: 400, code: 'self_delete', call: () => http().delete(`/api/v1/organization/users/${ADMIN}`).set('Cookie', as(ADMIN)).set('X-CSRF-Token', CSRF) },
-  { name: 'role: create an administrator', status: 400, code: 'role_not_allowed', call: () => http().post('/api/v1/organization/users').set('Cookie', as(ADMIN)).set('X-CSRF-Token', CSRF).send({ email: 'new@corp.test', firstName: 'N', lastName: 'P', password: 'long-enough-1', role: 'admin' }) },
-  { name: 'role: create with another role', status: 400, code: 'role_not_allowed', call: () => http().post('/api/v1/organization/users').set('Cookie', as(ADMIN)).set('X-CSRF-Token', CSRF).send({ email: 'new@corp.test', firstName: 'N', lastName: 'P', password: 'long-enough-1', role: 'reader' }) },
+  { name: 'role: create an administrator', status: 400, code: 'role_not_allowed', call: () => http().post('/api/v1/organization/users').set('Cookie', as(ADMIN)).set('X-CSRF-Token', CSRF).send({ email: 'new@corp.test', first_name: 'N', last_name: 'P', password: 'long-enough-1', role: 'admin' }) },
+  { name: 'role: create with another role', status: 400, code: 'role_not_allowed', call: () => http().post('/api/v1/organization/users').set('Cookie', as(ADMIN)).set('X-CSRF-Token', CSRF).send({ email: 'new@corp.test', first_name: 'N', last_name: 'P', password: 'long-enough-1', role: 'reader' }) },
   // CSRF
   { name: 'csrf: no token', status: 403, code: 'csrf_failed', call: () => http().post('/api/v1/t/permission').set('Cookie', as(ADMIN)) },
   { name: 'csrf: wrong token', status: 403, code: 'csrf_failed', call: () => http().post('/api/v1/t/permission').set('Cookie', as(ADMIN)).set('X-CSRF-Token', 'd'.repeat(64)) },

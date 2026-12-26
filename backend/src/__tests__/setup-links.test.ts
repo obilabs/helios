@@ -314,7 +314,7 @@ describe('POST /auth/verify-setup-token', () => {
     const token = await sendLink();
     const res = await request(app()).post('/api/v1/auth/verify-setup-token').send({ token });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ email: 'ava@example.com', firstName: 'Ava', lastName: 'Lee' });
+    expect(res.body.data).toEqual({ email: 'ava@example.com', first_name: 'Ava', last_name: 'Lee' });
   });
 
   it('is not served with the token in the address any more', async () => {
@@ -344,7 +344,7 @@ describe('POST /auth/setup-password', () => {
     expect(links[0].used).toBe(true);
 
     // No bearer token, no session cookie: the person signs in on the sign-in page.
-    expect(res.body.data).toEqual({ googlePasswordSet: false, message: 'Password set successfully' });
+    expect(res.body.data).toEqual({ google_password_set: false, message: 'Password set successfully' });
     expect(JSON.stringify(res.body)).not.toMatch(/accessToken|refreshToken|eyJ/);
     expect(res.headers['set-cookie']).toBeUndefined();
   });

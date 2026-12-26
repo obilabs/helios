@@ -31,8 +31,8 @@ describe('createPersonFromConsole', () => {
     const { result, lines } = run(api, { ou: '/Staff', changePasswordAtNextLogin: false });
     expect(await result).toEqual({ created: true, platforms: ['Helios', 'Google Workspace'] });
     expect(api.mock.calls[0][2]).toMatchObject({
-      email: PERSON.email, password: PW, passwordSetupMethod: 'admin_set', createInGoogle: true,
-      organizationalUnit: '/Staff', changePasswordAtNextLogin: false,
+      email: PERSON.email, password: PW, password_setup_method: 'admin_set', create_in_google: true,
+      organizational_unit: '/Staff', change_password_at_next_login: false,
     });
     expect(lines.filter((l) => l.type === 'success').map((l) => l.text)).toEqual(['  ✓ Created in Google Workspace', '  ✓ Created in Helios']);
   });
@@ -41,7 +41,7 @@ describe('createPersonFromConsole', () => {
     const api = vi.fn<ConsoleApi>(async () => ({ data: { id: 'p-1' } }));
     const { result } = run(api, { inGoogle: false });
     expect(await result).toEqual({ created: true, platforms: ['Helios'] });
-    expect(api.mock.calls[0][2]).toMatchObject({ createInGoogle: false });
+    expect(api.mock.calls[0][2]).toMatchObject({ create_in_google: false });
   });
 
   it('gw users create for someone already in Helios creates the Google account only', async () => {

@@ -172,7 +172,7 @@ describe('writes', () => {
         { reply: { status: 400, body: { success: false, error: 'An administrator cannot be created directly.' } } },
       ],
     });
-    expect(await createPersonWithOutcome({ email: 'c@example.test', firstName: 'C', lastName: 'D' })).toEqual({
+    expect(await createPersonWithOutcome({ email: 'c@example.test', first_name: 'C', last_name: 'D' })).toEqual({
       kind: 'partial', message: partial.error.message, personId: ID(6),
     });
     await expect(createPersonWithOutcome({ email: 'c@example.test' })).rejects.toMatchObject({ status: 409, code: 'conflict' });
@@ -181,7 +181,7 @@ describe('writes', () => {
 
   it('create: says when the setup email is still in the queue', async () => {
     stubRoutes({ [`POST ${USERS}`]: { endpoint: 'people.create', reply: { status: 202, body: { data: person(7) } } } });
-    const outcome = await createPersonWithOutcome({ email: 'e@example.test', firstName: 'E', lastName: 'F', passwordSetupMethod: 'email_link' });
+    const outcome = await createPersonWithOutcome({ email: 'e@example.test', first_name: 'E', last_name: 'F', password_setup_method: 'email_link' });
     expect(outcome.kind).toBe('queued');
     expect(outcome.message).toMatch(/NOT been sent yet/);
   });
@@ -195,17 +195,17 @@ describe('writes', () => {
       [`DELETE ${USERS}/${ID(1)}`]: { endpoint: 'people.delete', reply: { body: { data: person(1, { deleted_at: T }) } } },
       [`PATCH ${USERS}/${ID(1)}/restore`]: { endpoint: 'people.restore', reply: { body: { data: person(1, { restored_at: T }) } } },
     });
-    expect((await updatePerson(ID(1), { firstName: 'Ann1' })).id).toBe(ID(1));
-    const err = await updatePerson(ID(1), { firstName: 'Ann1' }).catch((e) => e);
+    expect((await updatePerson(ID(1), { first_name: 'Ann1' })).id).toBe(ID(1));
+    const err = await updatePerson(ID(1), { first_name: 'Ann1' }).catch((e) => e);
     expect(isPartiallyApplied(err)).toEqual({ personId: ID(1), message: 'Saved in Helios, but Google Workspace refused the change.' });
-    expect((await deletePerson(ID(1), { googleAction: 'suspend' })).deleted_at).toBe(T);
+    expect((await deletePerson(ID(1), { google_action: 'suspend' })).deleted_at).toBe(T);
     expect((await restorePerson(ID(1))).restored_at).toBe(T);
-    expect(calls.find((c) => c.call.startsWith('DELETE'))?.body).toEqual({ googleAction: 'suspend' });
+    expect(calls.find((c) => c.call.startsWith('DELETE'))?.body).toEqual({ google_action: 'suspend' });
     expect(isPartiallyApplied(new Error('x'))).toBeNull();
   });
 
   it('create: the first-password hint is shown only when the server says one was kept', async () => {
-    const body = { email: 'g@example.test', firstName: 'G', lastName: 'H', passwordSetupMethod: 'email_link', createInGoogle: true };
+    const body = { email: 'g@example.test', first_name: 'G', last_name: 'H', password_setup_method: 'email_link', create_in_google: true };
     const hint = { action: 'create', code: 'initial_password_available', message: 'Their first Google password can be revealed once under Show initial password in their panel.', created_at: T };
     stubRoutes({
       [`POST ${USERS}`]: [

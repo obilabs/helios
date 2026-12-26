@@ -89,7 +89,7 @@ describe('Seed Data Verification', () => {
       expect(response.body.data.total).toBe(28);
       // One count per built-in role (an account holds member and may hold
       // one higher role).
-      expect(response.body.data.byRole).toEqual({
+      expect(response.body.data.by_role).toEqual({
         member: 28,
         reader: 0,
         technician: 7,

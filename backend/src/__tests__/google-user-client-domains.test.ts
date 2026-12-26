@@ -153,7 +153,7 @@ const personSubjects = () => minted.filter((s) => s !== STORED_ADMIN);
 describe('email settings for a person whose stored address is outside the workspace', () => {
   it('POST: forwarding is refused with 403, no token for the address, Gmail not called', async () => {
     personEmail = OUTSIDE;
-    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: true, forwardTo: PAT } });
+    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: true, forward_to: PAT } });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('impersonation_refused');
     expect(minted).not.toContain(OUTSIDE);
@@ -164,8 +164,8 @@ describe('email settings for a person whose stored address is outside the worksp
     personEmail = OUTSIDE;
     const res = await request(app()).post(SETTINGS).send({
       vacation: { enabled: true, subject: 'Away', message: 'Back soon' },
-      addDelegates: [PAT],
-      removeDelegates: [PAT],
+      add_delegates: [PAT],
+      remove_delegates: [PAT],
     });
     expect(res.status).toBe(403);
     expect(minted).not.toContain(OUTSIDE);
@@ -174,7 +174,7 @@ describe('email settings for a person whose stored address is outside the worksp
 
   it('POST: an address with two @ is refused, even though it ends in the primary domain', async () => {
     personEmail = TWO_AT;
-    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: true, forwardTo: PAT } });
+    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: true, forward_to: PAT } });
     expect(res.status).toBe(403);
     expect(personSubjects()).toEqual([]);
     expect(userCalls).toEqual([]);
@@ -197,7 +197,7 @@ describe('email settings for a person whose stored address is outside the worksp
   });
 
   it('POST for a person in the workspace still acts as that person (control)', async () => {
-    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: true, forwardTo: at('lee', ORG_DOMAIN) } });
+    const res = await request(app()).post(SETTINGS).send({ forwarding: { enabled: true, forward_to: at('lee', ORG_DOMAIN) } });
     expect(res.status).toBe(200);
     expect(res.body.data.results.forwarding.success).toBe(true);
     expect(personSubjects()).toEqual([PAT]);

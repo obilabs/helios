@@ -4,7 +4,7 @@ import { api, authFetch } from '../config/api';
 import { PEOPLE_PICKER_QUERY } from '../config/apiPaths';
 import { licenseOverview, type LicenseRow } from '../lib/microsoftApi';
 import { licenseOptionText } from '../lib/licenseText';
-import { createPersonWithOutcome, loadPeople } from '../lib/people';
+import { createPersonWithOutcome, loadPeople, type PersonCreateBody } from '../lib/people';
 import { CREATABLE_ROLES, ADMIN_ROLE_HINT } from '../lib/userRoles';
 import './QuickAddUserSlideOut.css';
 import { loadDepartments, loadJobTitles } from '../lib/directoryLists';
@@ -186,37 +186,36 @@ export function QuickAddUserSlideOut({ organizationId: _organizationId, onClose,
         setSubmitResult(null);
 
         try {
-            const payload: any = {
+            const payload: PersonCreateBody = {
                 email: formData.email,
-                firstName: formData.firstName,
-                lastName: formData.lastName,
+                first_name: formData.firstName,
+                last_name: formData.lastName,
                 role: formData.role,
-                status: 'pending',
             };
 
             // Add optional fields
             if (formData.job_title_name) payload.job_title_name = formData.job_title_name;
             if (formData.department) payload.department = formData.department;
             if (formData.reportsTo) payload.reports_to_id = formData.reportsTo;
-            if (formData.alternateEmail) payload.alternateEmail = formData.alternateEmail;
+            if (formData.alternateEmail) payload.alternate_email = formData.alternateEmail;
             if (formData.mobile_phone) payload.mobile_phone = formData.mobile_phone;
             if (formData.work_phone) payload.work_phone = formData.work_phone;
 
             // Password handling
             if (formData.passwordMethod === 'manual') {
                 payload.password = formData.password;
-                payload.passwordSetupMethod = 'admin_set';
+                payload.password_setup_method = 'admin_set';
             } else {
-                payload.passwordSetupMethod = 'email_link';
-                payload.expiryHours = parseInt(formData.expiresIn) * 24;
+                payload.password_setup_method = 'email_link';
+                payload.expiry_hours = parseInt(formData.expiresIn) * 24;
             }
 
             // Provider options
-            payload.createInGoogle = formData.createInGoogle && googleEnabled;
-            payload.createInMicrosoft = formData.createInMicrosoft && microsoftEnabled;
+            payload.create_in_google = formData.createInGoogle && googleEnabled;
+            payload.create_in_microsoft = formData.createInMicrosoft && microsoftEnabled;
 
             // License assignment
-            if (formData.licenseId) payload.licenseId = formData.licenseId;
+            if (formData.licenseId) payload.license_id = formData.licenseId;
 
             const outcome = await createPersonWithOutcome(payload);
             // Show as a warning (not a full success) when something asked for was not done.

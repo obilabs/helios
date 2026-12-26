@@ -128,7 +128,7 @@ describe('signing a person out when they lose access', () => {
   });
 
   it('delete removes their sessions, after the person is marked deleted', async () => {
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'keep' });
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'keep' });
     expect(res.status).toBe(200);
     expect(sessionsEndedFor()).toEqual(['u-1']);
     expect(position(ENDED)).toBeGreaterThan(position('helios_delete_person'));
@@ -136,7 +136,7 @@ describe('signing a person out when they lose access', () => {
 
   it('a delete that Google refuses changes nothing and removes nothing', async () => {
     gws.deleteUser.mockImplementationOnce(async () => ({ success: false, error: 'Not Authorized' }));
-    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ googleAction: 'delete' });
+    const res = await request(app()).delete('/api/v1/organization/users/u-1').send({ google_action: 'delete' });
     expect(res.status).toBe(502);
     expect(sessionsEndedFor()).toEqual([]);
   });

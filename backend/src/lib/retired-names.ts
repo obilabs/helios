@@ -64,3 +64,21 @@ export function retiredValueCheck(retired: Readonly<Record<string, string>>) {
     return true;
   };
 }
+
+/** The old names of the fields that creating and changing a person both take. */
+export const RETIRED_PERSON_FIELDS = {
+  firstName: 'first_name',
+  lastName: 'last_name',
+  organizationalUnit: 'organizational_unit',
+  employeeId: 'employee_id',
+  startDate: 'start_date',
+  endDate: 'end_date',
+  workPhoneExtension: 'work_phone_extension',
+  preferredLanguage: 'preferred_language',
+  googleWorkspaceId: 'google_workspace_id',
+  microsoft365Id: 'microsoft_365_id',
+  githubUsername: 'github_username',
+  slackUserId: 'slack_user_id',
+  jumpcloudUserId: 'jumpcloud_user_id',
+  associateId: 'associate_id',
+} as const;

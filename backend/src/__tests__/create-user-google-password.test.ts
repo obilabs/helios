@@ -94,7 +94,7 @@ function app(): Express {
 // Made up at run time: the credential check refuses a password literal in a tracked file.
 const CHOSEN = `t-${randomUUID()}`;
 
-const BASE = { email: 'new.hire@example.com', firstName: 'New', lastName: 'Hire', role: 'user', createInGoogle: true };
+const BASE = { email: 'new.hire@example.com', first_name: 'New', last_name: 'Hire', role: 'user', create_in_google: true };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -109,7 +109,7 @@ beforeEach(() => {
 describe('POST /users with Google', () => {
   it('"I will set the password": Google gets that password, to change at first sign-in', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+      .send({ ...BASE, password_setup_method: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
     expect(createUser).toHaveBeenCalledWith(ORG_ID, expect.objectContaining({ password: CHOSEN, changePasswordAtNextLogin: true }));
     expect(storeInitialPassword).not.toHaveBeenCalled();
@@ -120,7 +120,7 @@ describe('POST /users with Google', () => {
 
   it('setup link: Google gets a random password that is stored for one reveal', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+      .send({ ...BASE, password_setup_method: 'email_link', alternate_email: 'personal@example.net' });
     expect(res.status).toBe(201);
     const sent = (createUser.mock.calls[0] as any[])[1].password as string;
     expect(sent.length).toBeGreaterThanOrEqual(16);
@@ -133,7 +133,7 @@ describe('POST /users with Google', () => {
 
   it('setup link: the admin who created the person is recorded as its sender', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+      .send({ ...BASE, password_setup_method: 'email_link', alternate_email: 'personal@example.net' });
     expect(res.status).toBe(201);
     expect(sendPasswordSetupEmail).toHaveBeenCalledWith('u-new', ORG_ID, 'personal@example.net', 48, 'admin-1');
   });
@@ -160,7 +160,7 @@ describe('POST /users when Google refuses the account', () => {
   it('creates nothing in Helios, sends no email, and says nothing was created', async () => {
     createUser.mockResolvedValueOnce({ success: false, error: 'Domain not found.' });
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, email: 'nobody@example.invalid', passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+      .send({ ...BASE, email: 'nobody@example.invalid', password_setup_method: 'email_link', alternate_email: 'personal@example.net' });
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('upstream_error');
     expect(res.body.error.message).toMatch(/Domain not found/);
@@ -175,14 +175,14 @@ describe('POST /users when Google refuses the account', () => {
   it('when Google accepts but Helios cannot save the person, says the account is in Google', async () => {
     createPerson.mockRejectedValueOnce(new Error('database unavailable'));
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+      .send({ ...BASE, password_setup_method: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(500);
     expect(res.body.error.message).toMatch(/Created in Google Workspace, but Helios could not save/);
   });
 
   it('when Google accepts, the new person is linked to the Google account', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+      .send({ ...BASE, password_setup_method: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
     expect(upsertPlatformAccount).toHaveBeenCalledWith(expect.objectContaining({
       source: 'google_workspace', external_id: 'g-new', person_id: 'u-new',
@@ -194,7 +194,7 @@ describe('POST /users when Google refuses the account', () => {
   it('an account pinned to Google gets no Helios password', async () => {
     pinnedProviderKey.mockResolvedValueOnce('google');
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+      .send({ ...BASE, password_setup_method: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
     expect(settleNewAccount).toHaveBeenCalledWith('u-new');
     expect(setPassword).not.toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe('POST /users when Google refuses the account', () => {
   it('an account pinned to Google gets no setup link: it signs in with Google', async () => {
     pinnedProviderKey.mockResolvedValueOnce('google');
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+      .send({ ...BASE, password_setup_method: 'email_link', alternate_email: 'personal@example.net' });
     expect(res.status).toBe(201);
     expect(settleNewAccount).toHaveBeenCalledWith('u-new');
     // No setup email is owed, so a 201 (not 202) and no partially_applied.
@@ -217,7 +217,7 @@ describe('a new person is never listed without their Google link (2026-12-05)', 
   // gap found no Google id and skipped Google with no error.
   it('the Google link is written right after the person, before the account', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'admin_set', password: CHOSEN });
+      .send({ ...BASE, password_setup_method: 'admin_set', password: CHOSEN });
     expect(res.status).toBe(201);
     expect(upsertPlatformAccount.mock.invocationCallOrder[0]).toBeGreaterThan(createPerson.mock.invocationCallOrder[0]);
     expect(upsertPlatformAccount.mock.invocationCallOrder[0]).toBeLessThan(createAccount.mock.invocationCallOrder[0]);
@@ -225,7 +225,7 @@ describe('a new person is never listed without their Google link (2026-12-05)', 
 
   it('the link is finished before the audit rows and any email', async () => {
     const res = await request(app()).post('/api/v1/organization/users')
-      .send({ ...BASE, passwordSetupMethod: 'email_link', alternateEmail: 'personal@example.net' });
+      .send({ ...BASE, password_setup_method: 'email_link', alternate_email: 'personal@example.net' });
     expect(res.status).toBe(201);
     const linked = upsertPlatformAccount.mock.invocationCallOrder[0];
     expect(linked).toBeLessThan(auditLog.mock.invocationCallOrder[0]);
@@ -299,14 +299,14 @@ describe('a new Google account is still being set up (2026-12-05)', () => {
 
   it('the licence chosen at create waits for Google instead of failing', async () => {
     assignGoogleLicense.mockResolvedValueOnce(SETUP).mockResolvedValueOnce(SETUP).mockResolvedValueOnce({ success: true });
-    const res = await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: LICENCE_ID });
+    const res = await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, license_id: LICENCE_ID });
     expect(res.status).toBe(201);
     expect(assignGoogleLicense).toHaveBeenCalledTimes(3);
   });
 
   it('any other licence refusal is not tried again', async () => {
     assignGoogleLicense.mockResolvedValueOnce({ success: false, error: 'No licences left' });
-    await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, licenseId: LICENCE_ID });
+    await request(app()).post('/api/v1/organization/users').send({ ...BASE, password: CHOSEN, license_id: LICENCE_ID });
     expect(assignGoogleLicense).toHaveBeenCalledTimes(1);
   });
 

@@ -60,9 +60,9 @@ function app(): Express {
   return a;
 }
 
-describe('GET /users?includeDeleted=true', () => {
+describe('GET /users?include_deleted=true', () => {
   it('keeps a deleted person deleted although Google has them suspended', async () => {
-    const res = await request(app()).get('/api/v1/organization/users/details?person_type=staff&includeDeleted=true');
+    const res = await request(app()).get('/api/v1/organization/users/details?person_type=staff&include_deleted=true');
     expect(res.status).toBe(200);
     const byId = Object.fromEntries(res.body.data.map((u: any) => [u.id, u]));
     // Helios's status is on the details list (core's item has deleted_at).
@@ -71,7 +71,7 @@ describe('GET /users?includeDeleted=true', () => {
   });
 
   it('still shows a live person suspended in Google as suspended', async () => {
-    const res = await request(app()).get('/api/v1/organization/users/details?person_type=staff&includeDeleted=true');
+    const res = await request(app()).get('/api/v1/organization/users/details?person_type=staff&include_deleted=true');
     const byId = Object.fromEntries(res.body.data.map((u: any) => [u.id, u]));
     expect(byId['u-susp'].status).toBe('suspended');
   });

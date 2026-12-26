@@ -26,7 +26,7 @@ describe('initiateDataTransfer', () => {
   it('refuses an application it has no id for, and sends nothing to Google', async () => {
     const result = await initiateDataTransfer(
       user,
-      { enabled: true, transferTo: 'successor@example.invalid', items: ['drive', 'sites'] },
+      { enabled: true, transfer_to: 'successor@example.invalid', items: ['drive', 'sites'] },
       google,
     );
     expect(result.success).toBe(false);
@@ -37,7 +37,7 @@ describe('initiateDataTransfer', () => {
   it('sends Drive and Calendar by their ids', async () => {
     const result = await initiateDataTransfer(
       user,
-      { enabled: true, transferTo: 'successor@example.invalid', items: ['drive', 'calendar'] },
+      { enabled: true, transfer_to: 'successor@example.invalid', items: ['drive', 'calendar'] },
       google,
     );
     expect(result).toEqual({ success: true, transferId: 'T-1' });

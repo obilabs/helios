@@ -180,7 +180,7 @@ describe('restore when the Google account truly does not exist', () => {
     expect(res.body.error).toMatchObject({
       code: 'past_restore_window',
       message: 'Google no longer has this account, deleted or active (Helios marked this person deleted 3 day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.',
-      details: { pastWindow: true, snapshot: false },
+      details: { past_window: true, snapshot: false },
     });
     expect(restoredAs()).toBeNull();
   });

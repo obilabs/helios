@@ -386,7 +386,9 @@ describe('group changes are written to the audit log by name', () => {
 });
 
 describe('mail delegation changes are written to the audit log by name', () => {
-  const body = { mailbox: 'shared@corp.test', delegateEmail: 'pat@corp.test' };
+  const body = { mailbox: 'shared@corp.test', delegate_email: 'pat@corp.test' };
+  // What the audit log stores keeps its names: entries are never rewritten.
+  const recorded = { mailbox: 'shared@corp.test', delegateEmail: 'pat@corp.test' };
 
   it('add: names the mailbox and the delegate, request first', async () => {
     const res = await request(buildApp()).post('/api/v1/organization/delegations').send(body);
@@ -403,7 +405,7 @@ describe('mail delegation changes are written to the audit log by name', () => {
       targetType: 'mail_delegation',
       targetIdentifier: 'shared@corp.test, delegate pat@corp.test',
     });
-    expect(requested.changesBefore).toEqual(body);
+    expect(requested.changesBefore).toEqual(recorded);
     expect(outcome.outcome).toBe('success');
   });
 

@@ -126,7 +126,7 @@ run('A person\'s job title is job_title_name (real database)', () => {
   describe('a person: POST and PUT /organization/users', () => {
     it('create stores job_title_name (made in the job title list); an old name is refused and nobody is made', async () => {
       const made = await request(app).post('/api/v1/organization/users').set(as(ids.owner)).send({
-        email: `dee@${domain}`, firstName: 'Dee', lastName: 'Test', passwordSetupMethod: 'admin_set', password: `Pw-${tag}-secret!`,
+        email: `dee@${domain}`, first_name: 'Dee', last_name: 'Test', password_setup_method: 'admin_set', password: `Pw-${tag}-secret!`,
         job_title_name: 'Site Lead',
       });
       expect(made.status).toBe(201);
@@ -138,7 +138,7 @@ run('A person\'s job title is job_title_name (real database)', () => {
 
       for (const name of OLD_NAMES) {
         const old = await request(app).post('/api/v1/organization/users').set(as(ids.owner)).send({
-          email: `eve@${domain}`, firstName: 'Eve', lastName: 'Test', passwordSetupMethod: 'admin_set', password: `Pw-${tag}-secret!`,
+          email: `eve@${domain}`, first_name: 'Eve', last_name: 'Test', password_setup_method: 'admin_set', password: `Pw-${tag}-secret!`,
           [name]: 'Site Lead',
         });
         refusedOldName(old, name);
@@ -228,11 +228,11 @@ run('A person\'s job title is job_title_name (real database)', () => {
       expect(svc.buildMergeData(user, null).job_title).toBe('Engineer');
     });
 
-    it('a Google value pulled into Helios for the field jobTitle sets the job title', async () => {
+    it('a Google value pulled into Helios for the field job_title sets the job title', async () => {
       const { fieldDriftService } = await import('../../services/field-drift.service.js');
       const pulled = await (fieldDriftService as unknown as {
         writeHeliosValue(o: string, u: string, f: string, v: string): Promise<boolean>;
-      }).writeHeliosValue(org, ids.ben, 'jobTitle', 'Staff Engineer');
+      }).writeHeliosValue(org, ids.ben, 'job_title', 'Staff Engineer');
       expect(pulled).toBe(true);
       expect(await titleOf(ids.ben)).toBe('Staff Engineer');
     });

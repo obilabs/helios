@@ -7,6 +7,8 @@
  * overview and a save all use the one name.
  */
 
+import type { PersonUpdateBody } from './people';
+
 /** A person as the manager list and the single-person read return them. */
 export interface ManagerRecord {
   id: string;
@@ -43,20 +45,22 @@ export function managerDisplay(
   return 'Loading...';
 }
 
-const TEXT_FIELDS = [
-  'firstName',
-  'lastName',
-  'job_title_name',
-  'department',
-  'location',
-  'organizationalUnit',
-  'mobile_phone',
-  'work_phone',
-  'role',
-  'accountPurpose',
-] as const;
+/** The text fields of the form, each with the name the API takes it under. */
+const TEXT_FIELDS = {
+  firstName: 'first_name',
+  lastName: 'last_name',
+  job_title_name: 'job_title_name',
+  department: 'department',
+  location: 'location',
+  organizationalUnit: 'organizational_unit',
+  mobile_phone: 'mobile_phone',
+  work_phone: 'work_phone',
+  role: 'role',
+  accountPurpose: 'account_purpose',
+} as const satisfies Record<string, keyof PersonUpdateBody>;
 
-type ProfileValues = Partial<Record<(typeof TEXT_FIELDS)[number], string | null>> & {
+type TextField = keyof typeof TEXT_FIELDS;
+type ProfileValues = Partial<Record<TextField, string | null>> & {
   reports_to_id?: string | null;
 };
 
@@ -65,10 +69,10 @@ type ProfileValues = Partial<Record<(typeof TEXT_FIELDS)[number], string | null>
  * body of a save. Only what the admin changed is sent, so a save never pushes
  * Helios's copy of an untouched field back over a newer value in Google.
  */
-export function changedProfileFields(original: ProfileValues, edited: ProfileValues): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of TEXT_FIELDS) {
-    if ((edited?.[k] ?? '') !== (original?.[k] ?? '')) out[k] = edited?.[k] ?? '';
+export function changedProfileFields(original: ProfileValues, edited: ProfileValues): PersonUpdateBody {
+  const out: PersonUpdateBody = {};
+  for (const k of Object.keys(TEXT_FIELDS) as TextField[]) {
+    if ((edited?.[k] ?? '') !== (original?.[k] ?? '')) out[TEXT_FIELDS[k]] = edited?.[k] ?? '';
   }
   if ((edited?.reports_to_id || null) !== (original?.reports_to_id || null)) {
     out.reports_to_id = edited?.reports_to_id || null;

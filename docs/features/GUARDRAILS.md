@@ -134,7 +134,7 @@ curl http://localhost:3001/health
 # Test setup status
 curl http://localhost:3001/api/v1/organization/setup/status
 
-# Expected: {"success":true,"data":{"isSetupComplete":true,...}}
+# Expected: {"success":true,"data":{"is_setup_complete":true,...}}
 
 # Open browser
 start http://localhost:3000
@@ -213,7 +213,7 @@ test.beforeAll(async () => {
 # 1. Check setup status API
 curl http://localhost:3001/api/v1/organization/setup/status
 
-# Should return: "isSetupComplete": true
+# Should return: "is_setup_complete": true
 
 # 2. Check database has organization
 docker exec helios_postgres psql -U postgres -d helios -c "SELECT id, name FROM organizations;"

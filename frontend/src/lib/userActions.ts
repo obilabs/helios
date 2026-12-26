@@ -24,8 +24,14 @@ export async function loadUserCount(tab: PeopleTab): Promise<number> {
   }
 }
 
-export function loadUserStats<T = { total: number; byRole: Record<string, number> }>(): Promise<T> {
-  return api<T>(`${USERS_BASE}/stats`);
+export interface UserStats {
+  total: number;
+  /** People holding each built-in role (lib/userRoles.ts BUILT_IN_ROLES). */
+  by_role: Record<string, number>;
+}
+
+export function loadUserStats(): Promise<UserStats> {
+  return api<UserStats>(`${USERS_BASE}/stats`);
 }
 
 export function changeUserRole<T = Record<string, unknown>>(userId: string, role: string): Promise<T> {
@@ -33,9 +39,9 @@ export function changeUserRole<T = Record<string, unknown>>(userId: string, role
 }
 
 export interface StatusChange {
-  userId: string;
+  person_id: string;
   status: string;
-  isActive: boolean;
+  is_active: boolean;
   reassigned: unknown;
   platforms: unknown[];
 }
@@ -51,7 +57,7 @@ export function changeUserStatus(userId: string, status: string, options: { unbl
 
 export interface ResetLinkOutcome {
   /** `queued`: not sent yet; the outgoing queue keeps trying (Settings > Email). */
-  emailState: 'sent' | 'queued';
+  email_state: 'sent' | 'queued';
   message: string;
 }
 
@@ -64,19 +70,35 @@ export function loadUserGroups<T = Record<string, unknown>>(userId: string): Pro
   return apiAll<T>(`${one(userId)}/groups`);
 }
 
+/** One row of GET /organization/users/:id/activity. */
+export interface PersonActivity {
+  id: string;
+  action: string | null;
+  title: string | null;
+  description: string | null;
+  severity: string | null;
+  metadata: unknown;
+  ip_address: string | null;
+  timestamp: string;
+  actor_email: string | null;
+  actor_name: string | null;
+  actor_first_name: string | null;
+  actor_last_name: string | null;
+}
+
 /** The person's most recent activity: one page, newest first. */
-export async function loadUserActivity<T = Record<string, unknown>>(userId: string, limit = 50): Promise<T[]> {
-  return (await apiPage<T>(`${one(userId)}/activity?limit=${limit}`)).data;
+export async function loadUserActivity(userId: string, limit = 50): Promise<PersonActivity[]> {
+  return (await apiPage<PersonActivity>(`${one(userId)}/activity?limit=${limit}`)).data;
 }
 
 export interface EmailSettings {
-  userId: string;
+  person_id: string;
   email: string;
   forwarding?: unknown;
   vacation?: unknown;
-  delegates?: Array<{ email?: string; delegateEmail?: string; verificationStatus?: string }>;
-  delegateCount?: number;
-  maxDelegates?: number;
+  delegates?: Array<{ email: string; verification_status?: string }>;
+  delegate_count?: number;
+  max_delegates?: number;
 }
 
 export function loadEmailSettings(userId: string): Promise<EmailSettings> {
@@ -87,20 +109,28 @@ type PartResult = { success: boolean; error?: string };
 export interface EmailSettingsResults {
   forwarding?: PartResult;
   vacation?: PartResult;
-  delegatesAdded?: Array<{ email: string } & PartResult>;
-  delegatesRemoved?: Array<{ email: string } & PartResult>;
+  delegates_added?: Array<{ email: string } & PartResult>;
+  delegates_removed?: Array<{ email: string } & PartResult>;
+}
+
+/** The parts of a person's Gmail settings a save changes; only what is sent is changed. */
+export interface EmailSettingsChange {
+  forwarding?: { enabled: boolean; forward_to?: string; disposition?: string };
+  vacation?: { enabled: boolean; subject?: string; message?: string };
+  add_delegates?: string[];
+  remove_delegates?: string[];
 }
 
 /** Each part's outcome: a part Google refused is in the results, not thrown. */
-export async function saveEmailSettings(userId: string, payload: Record<string, unknown>): Promise<EmailSettingsResults> {
+export async function saveEmailSettings(userId: string, payload: EmailSettingsChange): Promise<EmailSettingsResults> {
   const data = await api<{ results?: EmailSettingsResults }>(`${one(userId)}/email-settings`, { method: 'POST', json: payload });
   return data?.results ?? {};
 }
 
 export interface GoogleLicence {
-  productId: string;
-  skuId: string;
-  skuName: string;
+  product_id: string;
+  sku_id: string;
+  sku_name: string;
 }
 
 export async function loadGoogleLicenses(userId: string): Promise<GoogleLicence[]> {
@@ -108,22 +138,28 @@ export async function loadGoogleLicenses(userId: string): Promise<GoogleLicence[
   return data?.licenses ?? [];
 }
 
-export function assignGoogleLicense(userId: string, skuId: string): Promise<{ action?: string }> {
-  return api<{ action?: string }>(`${one(userId)}/google-license`, { method: 'PUT', json: { skuId } });
+/** What PUT /organization/users/:id/google-license takes. */
+export interface LicenceChoice {
+  sku_id: string;
+  product_id?: string;
 }
 
-export function removeGoogleLicense(userId: string, licence: { productId: string; skuId: string }): Promise<unknown> {
-  const query = `skuId=${encodeURIComponent(licence.skuId)}&productId=${encodeURIComponent(licence.productId)}`;
+export function assignGoogleLicense(userId: string, skuId: string): Promise<{ action?: string }> {
+  return api<{ action?: string }>(`${one(userId)}/google-license`, { method: 'PUT', json: { sku_id: skuId } satisfies LicenceChoice });
+}
+
+export function removeGoogleLicense(userId: string, licence: { product_id: string; sku_id: string }): Promise<unknown> {
+  const query = `sku_id=${encodeURIComponent(licence.sku_id)}&product_id=${encodeURIComponent(licence.product_id)}`;
   return api(`${one(userId)}/google-license?${query}`, { method: 'DELETE' });
 }
 
 export type ReassignPayload =
-  | { mode: 'all_to_one'; targetManagerId?: string }
-  | { mode: 'individual'; assignments: Array<{ reportId: string; newManagerId: string }> };
+  | { mode: 'all_to_one'; target_manager_id: string }
+  | { mode: 'individual'; assignments: Array<{ report_id: string; new_manager_id: string }> };
 
 export interface ReassignOutcome {
-  totalReports: number;
-  reassignedCount: number;
+  total_reports: number;
+  reassigned_count: number;
   results: unknown[];
   message: string;
 }

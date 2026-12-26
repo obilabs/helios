@@ -31,6 +31,8 @@ import { auditActorOf } from '../lib/audit-actor.js';
 import {
   badRequest, conflict, fail, listReply, notFound, ok, pageOf, readListQuery, serverError, unauthorized,
 } from '../lib/api-reply.js';
+import { RETIRED_PERSON_FIELDS, refuseRetiredNames, retiredNamesCheck } from '../lib/retired-names.js';
+import { RETIRED_OWNED_FIELDS } from '../lib/field-ownership.js';
 import { retiredReportsToName, retiredReportsToMessage } from '../lib/reports-to.js';
 import type { MicrosoftUserChanges } from '../lib/microsoft-graph-user.js';
 import { retiredJobTitleName, retiredJobTitleMessage } from '../lib/job-title.js';
@@ -70,6 +72,60 @@ import { GOOGLE_WORKSPACE_PRODUCT, productOfSku } from '../config/google-license
 
 const router = Router();
 
+// The names these fields had before 1.0.0, refused with 400 (lib/retired-names.ts).
+const refusedOldSetupToken = retiredNamesCheck({ setupToken: 'setup_token' });
+const refusedOldSetupField = retiredNamesCheck({
+  organizationName: 'organization_name',
+  organizationDomain: 'organization_domain',
+  adminEmail: 'admin_email',
+  adminPassword: 'admin_password',
+  adminFirstName: 'admin_first_name',
+  adminLastName: 'admin_last_name',
+});
+const refuseOldSyncSettings = refuseRetiredNames({
+  intervalSeconds: 'interval_seconds',
+  autoSyncEnabled: 'auto_sync_enabled',
+  deletionDefault: 'deletion_default',
+  fieldOwnership: 'field_ownership',
+});
+const refusedOldOwnedField = retiredNamesCheck(RETIRED_OWNED_FIELDS);
+const refuseOldPeopleQuery = refuseRetiredNames({ includeDeleted: 'include_deleted' });
+const refuseOldCreateNames = refuseRetiredNames({
+  ...RETIRED_PERSON_FIELDS,
+  alternateEmail: 'alternate_email',
+  passwordSetupMethod: 'password_setup_method',
+  expiryHours: 'expiry_hours',
+  createInGoogle: 'create_in_google',
+  createInMicrosoft: 'create_in_microsoft',
+  changePasswordAtNextLogin: 'change_password_at_next_login',
+  licenseId: 'license_id',
+  secondaryEmails: 'secondary_emails',
+});
+const refuseOldUpdateNames = refuseRetiredNames({
+  ...RETIRED_PERSON_FIELDS,
+  isActive: 'is_active',
+  accountPurpose: 'account_purpose',
+});
+const refuseOldDeleteNames = refuseRetiredNames({ googleAction: 'google_action', reassignReports: 'reassign_reports' });
+const refuseOldStatusNames = refuseRetiredNames({ reassignReports: 'reassign_reports' });
+const refusedOldManager = retiredNamesCheck({ targetManagerId: 'target_manager_id' });
+const refusedOldAssignment = retiredNamesCheck({ reportId: 'report_id', newManagerId: 'new_manager_id' });
+/** Inside the reassignment sent with a delete, a status change or on its own. */
+const refusedOldReassignment = (res: Response, reassignment: any): boolean =>
+  refusedOldManager(res, reassignment) || refusedOldAssignment(res, reassignment?.assignments);
+const refuseOldBlockNames = refuseRetiredNames({
+  delegateTo: 'delegate_to',
+  emailForwarding: 'email_forwarding',
+  dataTransfer: 'data_transfer',
+});
+const refusedOldForwarding = retiredNamesCheck({ forwardTo: 'forward_to', autoReply: 'auto_reply' });
+const refusedOldTransfer = retiredNamesCheck({ transferTo: 'transfer_to' });
+const refuseOldTransferNames = refuseRetiredNames({ toUserId: 'to_person_id' });
+const refuseOldEmailSettingNames = refuseRetiredNames({ addDelegates: 'add_delegates', removeDelegates: 'remove_delegates' });
+const refusedOldVacation = retiredNamesCheck({ restrictToContacts: 'restrict_to_contacts', restrictToDomain: 'restrict_to_domain' });
+const refuseOldLicenceNames = refuseRetiredNames({ skuId: 'sku_id', productId: 'product_id' });
+const refuseOldDelegationNames = refuseRetiredNames({ delegateEmail: 'delegate_email' });
+
 /** "Set active" on a blocked account: the block is lifted only on purpose. */
 const BLOCKED_MESSAGE = 'This account is blocked. Unblock it to make it active (send unblock: true).';
 
@@ -98,7 +154,7 @@ router.use('/users', (req, res, next) => {
  * - Account creation NEVER sets one of these roles from client input.
  * - The ONLY paths to a privileged role are the one-time bootstrap
  *   (POST /organization/setup) and the admin-gated, audited elevation route
- *   (POST /organization/admins/promote/:userId).
+ *   (POST /organization/admins/promote/:person_id).
  */
 const PRIVILEGED_ROLES = ADMIN_ROLES;
 
@@ -134,12 +190,12 @@ async function removeAdministrator(accountId: string): Promise<void> {
  *                 data:
  *                   type: object
  *                   properties:
- *                     isSetupComplete:
+ *                     is_setup_complete:
  *                       type: boolean
  *                       description: True if organization and admin exist
- *                     hasOrganization:
+ *                     has_organization:
  *                       type: boolean
- *                     hasAdmin:
+ *                     has_admin:
  *                       type: boolean
  *       500:
  *         $ref: '#/components/responses/InternalError'
@@ -155,9 +211,9 @@ router.get('/setup/status', async (req: Request, res: Response) => {
     const adminCount = parseInt(adminResult.rows[0].count);
 
     ok(res, {
-      isSetupComplete: orgCount > 0 && adminCount > 0,
-      hasOrganization: orgCount > 0,
-      hasAdmin: adminCount > 0
+      is_setup_complete: orgCount > 0 && adminCount > 0,
+      has_organization: orgCount > 0,
+      has_admin: adminCount > 0
     });
   } catch (error) {
     logger.error('Failed to check setup status', error);
@@ -180,25 +236,25 @@ router.get('/setup/status', async (req: Request, res: Response) => {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [organizationName, organizationDomain, adminEmail, adminPassword, adminFirstName, adminLastName]
+ *             required: [organization_name, organization_domain, admin_email, admin_password, admin_first_name, admin_last_name]
  *             properties:
- *               organizationName:
+ *               organization_name:
  *                 type: string
  *                 example: Acme Corp
- *               organizationDomain:
+ *               organization_domain:
  *                 type: string
  *                 example: acme.com
- *               adminEmail:
+ *               admin_email:
  *                 type: string
  *                 format: email
  *                 example: admin@acme.com
- *               adminPassword:
+ *               admin_password:
  *                 type: string
  *                 format: password
  *                 minLength: 8
- *               adminFirstName:
+ *               admin_first_name:
  *                 type: string
- *               adminLastName:
+ *               admin_last_name:
  *                 type: string
  *     responses:
  *       200:
@@ -217,7 +273,7 @@ router.get('/setup/status', async (req: Request, res: Response) => {
  *                       type: object
  *                     admin:
  *                       type: object
- *                     signedIn:
+ *                     signed_in:
  *                       type: boolean
  *                       description: True when the response also set the new administrator's session cookie
  *       400:
@@ -230,12 +286,12 @@ router.get('/setup/status', async (req: Request, res: Response) => {
 router.post('/setup', async (req: Request, res: Response) => {
   try {
     const {
-      organizationName,
-      organizationDomain,
-      adminEmail,
-      adminPassword,
-      adminFirstName,
-      adminLastName
+      organization_name: organizationName,
+      organization_domain: organizationDomain,
+      admin_email: adminEmail,
+      admin_password: adminPassword,
+      admin_first_name: adminFirstName,
+      admin_last_name: adminLastName
     } = req.body;
 
     // Closed for good once an organization exists (checked before the token so
@@ -246,7 +302,9 @@ router.post('/setup', async (req: Request, res: Response) => {
     }
 
     // One-time setup token (services/setup-token.service.ts): printed to the
-    // backend log at boot. Header X-Helios-Setup-Token or body `setupToken`.
+    // backend log at boot. Header X-Helios-Setup-Token or body `setup_token`
+    // (its old name is refused here: it would read as no token at all).
+    if (refusedOldSetupToken(res, req.body)) return;
     if (!setupTokenStore.verify(presentedSetupToken(req.headers, req.body))) {
       return fail(
         res,
@@ -256,6 +314,8 @@ router.post('/setup', async (req: Request, res: Response) => {
           "docker compose logs backend | grep 'setup token'"
       );
     }
+
+    if (refusedOldSetupField(res, req.body)) return;
 
     // Validate input
     if (!organizationName || !organizationDomain || !adminEmail || !adminPassword || !adminFirstName || !adminLastName) {
@@ -440,11 +500,11 @@ router.post('/setup', async (req: Request, res: Response) => {
       admin: {
         id: admin.id,
         email: admin.email,
-        firstName: admin.first_name,
-        lastName: admin.last_name,
+        first_name: admin.first_name,
+        last_name: admin.last_name,
         role: admin.role
       },
-      signedIn
+      signed_in: signedIn
     });
   } catch (error) {
     logger.error('Failed to setup organization', error);
@@ -690,8 +750,9 @@ router.get('/sync-settings', requirePermission('sync:read'), async (req: Request
  * key/value table's `sync_settings` key, and reschedules immediately so the change
  * takes effect now rather than at the next server restart.
  */
-router.put('/sync-settings', requirePermission('settings:write'), async (req: Request, res: Response) => {
+router.put('/sync-settings', requirePermission('settings:write'), refuseOldSyncSettings, async (req: Request, res: Response) => {
   try {
+    if (refusedOldOwnedField(res, req.body?.field_ownership)) return;
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Organization ID not found');
     let patch;
@@ -719,7 +780,7 @@ router.put('/sync-settings', requirePermission('settings:write'), async (req: Re
  */
 export function personTypeFilter(
   query: Request['query'], params: unknown[],
-): { sql: string; personType: 'staff' | 'contact' | null; hasGuestAccount: boolean | null } | { error: string } {
+): { sql: string; person_type: 'staff' | 'contact' | null; has_guest_account: boolean | null } | { error: string } {
   // The names these replaced are refused, not ignored: an ignored filter would
   // answer with everyone.
   for (const retired of ['userType', 'guestOnly']) { // vocabulary-allow: the retired parameter names
@@ -741,7 +802,7 @@ export function personTypeFilter(
     hasGuestAccount = rawGuest === 'true';
     sql += hasGuestAccount ? ' AND ou.has_guest_account' : ' AND NOT ou.has_guest_account';
   }
-  return { sql, personType, hasGuestAccount };
+  return { sql, person_type: personType, has_guest_account: hasGuestAccount };
 }
 
 /**
@@ -749,11 +810,11 @@ export function personTypeFilter(
  * person_directory `ou`. `status` (active, pending/staged, suspended, deleted,
  * all), `person_type` and `has_guest_account` (personTypeFilter), `platform`
  * (local, google_workspace, microsoft_365, all), `purpose`, `search`,
- * `includeDeleted`.
+ * `include_deleted`.
  */
 function peopleFilter(req: Request, organizationId: string): { where: string; params: unknown[] } | { error: string } {
   const statusFilter = (req.query.status as string)?.toLowerCase() || 'all';
-  const includeDeleted = req.query.includeDeleted === 'true';
+  const includeDeleted = req.query.include_deleted === 'true';
   const platformFilter = (req.query.platform as string)?.toLowerCase() || 'all';
   const params: unknown[] = [organizationId];
   let where = 'ou.organization_id = $1';
@@ -814,7 +875,7 @@ const PEOPLE_ORDER = 'ORDER BY ou.first_name, ou.last_name, ou.email, ou.id';
  * What Helios knows beyond the person item is at GET /users/details (same
  * filters and order, so its pages line up with these).
  */
-router.get('/users', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users', requirePermission('people:read'), refuseOldPeopleQuery, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -840,7 +901,7 @@ router.get('/users', requirePermission('people:read'), async (req: Request, res:
  * Helios's own fields for the people GET /users lists (same filters, order and
  * paging): status, roles, linked Google and Microsoft 365 accounts, profile extras.
  */
-router.get('/users/details', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users/details', requirePermission('people:read'), refuseOldPeopleQuery, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
@@ -983,8 +1044,8 @@ router.get('/users/export', requirePermission('people:read'), async (req: Reques
     const type = personTypeFilter({ person_type: 'staff', ...req.query }, params);
     if ('error' in type) return badRequest(res, type.error);
     let whereClause = `WHERE ou.organization_id = $1${type.sql}`;
-    const fileLabel = type.personType === 'contact'
-      ? (type.hasGuestAccount === true ? 'guests' : 'contacts')
+    const fileLabel = type.person_type === 'contact'
+      ? (type.has_guest_account === true ? 'guests' : 'contacts')
       : 'staff';
 
     // The same people the Users list shows for this tab. With no status (the
@@ -1171,10 +1232,10 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
 
     return ok(res, {
       total: parseInt(totalResult.rows[0].count),
-      byRole: Object.fromEntries(
+      by_role: Object.fromEntries(
         GRANTABLE_BUILT_IN_ROLES.map((name) => [name, roleCounts[name] || 0]),
       ),
-      byEmployeeType: employeeTypeCounts,
+      by_employee_type: employeeTypeCounts,
       managers: parseInt(managersResult.rows[0].count),
       orphans: parseInt(orphansResult.rows[0].count)
     });
@@ -1185,7 +1246,7 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
   }
 });
 
-// Registered before GET /users/:userId, which would otherwise take this path.
+// Registered before GET /users/:person_id, which would otherwise take this path.
 /**
  * @openapi
  * /organization/users/validate-delegate:
@@ -1237,7 +1298,7 @@ router.get('/users/stats', requirePermission('people:read'), async (req: Request
  *                           type: boolean
  *                         archived:
  *                           type: boolean
- *                         existsInHelios:
+ *                         exists_in_helios:
  *                           type: boolean
  *       400:
  *         description: Email parameter required
@@ -1267,7 +1328,7 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
         name: string;
         suspended: boolean;
         archived: boolean;
-        existsInHelios: boolean;
+        exists_in_helios: boolean;
       };
     } = {
       valid: true,
@@ -1334,7 +1395,7 @@ router.get('/users/validate-delegate', requirePermission('mail_delegates:write')
         name: `${gwUser.name?.givenName || ''} ${gwUser.name?.familyName || ''}`.trim(),
         suspended: gwUser.suspended || false,
         archived: gwUser.archived || false,
-        existsInHelios
+        exists_in_helios: existsInHelios
       };
 
     } catch (error: any) {
@@ -1361,14 +1422,14 @@ async function readPersonItem(personId: string, organizationId: string) {
 }
 
 /**
- * GET /api/v1/organization/users/:userId
+ * GET /api/v1/organization/users/:person_id
  * core people.get: one person of the organization.
  */
-router.get('/users/:userId', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
-    const person = await readPersonItem(req.params.userId, organizationId);
+    const person = await readPersonItem(req.params.person_id, organizationId);
     if (!person) return notFound(res, 'User not found');
     return ok(res, person);
   } catch (error: any) {
@@ -1378,18 +1439,18 @@ router.get('/users/:userId', requirePermission('people:read'), async (req: Reque
 });
 
 /**
- * GET /api/v1/organization/users/:userId/details
+ * GET /api/v1/organization/users/:person_id/details
  * Helios's own fields for one person (as in GET /users/details), with their
  * alternate (personal) email address.
  */
-router.get('/users/:userId/details', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/details', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Not authenticated');
     const r = await db.query(
       `SELECT ${PERSON_DETAILS_COLUMNS}, ou.alternate_email FROM person_directory ou
         WHERE ou.id = $1 AND ou.organization_id = $2`,
-      [req.params.userId, organizationId],
+      [req.params.person_id, organizationId],
     );
     const row = r.rows[0];
     if (!row) return notFound(res, 'User not found');
@@ -1416,48 +1477,46 @@ router.get('/users/:userId/details', requirePermission('people:read'), async (re
  *
  * SECURITY: admin-gated, and account creation NEVER sets a privileged role
  * from client input. To make someone an admin: create them as a regular user
- * here, then elevate via POST /organization/admins/promote/:userId
+ * here, then elevate via POST /organization/admins/promote/:person_id
  * (separate, admin-gated, audited).
  */
-router.post('/users', requirePermission(['people:write', 'passwords:write']), async (req: Request, res: Response) => {
+router.post('/users', requirePermission(['people:write', 'passwords:write']), refuseOldCreateNames, async (req: Request, res: Response) => {
   try {
     const {
       email,
       password,
-      firstName,
-      lastName,
+      first_name: firstName,
+      last_name: lastName,
       role,
-      alternateEmail,
-      passwordSetupMethod, // 'admin_set' or 'email_link'
-      expiryHours,
+      alternate_email: alternateEmail,
+      password_setup_method: passwordSetupMethod, // 'admin_set' or 'email_link'
+      expiry_hours: expiryHours,
       // Extended profile fields
       department,
-      organizationalUnit,
+      organizational_unit: organizationalUnit,
       location,
-      employeeId,
-      startDate,
-      endDate,
+      employee_id: employeeId,
+      start_date: startDate,
+      end_date: endDate,
       bio,
       // Contact information
-      workPhoneExtension,
+      work_phone_extension: workPhoneExtension,
       timezone,
-      preferredLanguage,
+      preferred_language: preferredLanguage,
       // Platform integration
-      googleWorkspaceId,
-      microsoft365Id,
-      githubUsername,
-      slackUserId,
-      jumpcloudUserId,
-      associateId,
-      // Admin type - for creating external admins (MSPs, consultants)
-      isExternalAdmin,
+      google_workspace_id: googleWorkspaceId,
+      microsoft_365_id: microsoft365Id,
+      github_username: githubUsername,
+      slack_user_id: slackUserId,
+      jumpcloud_user_id: jumpcloudUserId,
+      associate_id: associateId,
       // Provider creation options
-      createInGoogle,
-      createInMicrosoft,
+      create_in_google: createInGoogle,
+      create_in_microsoft: createInMicrosoft,
       // Google only: false lets the person keep the first password (default true)
-      changePasswordAtNextLogin,
+      change_password_at_next_login: changePasswordAtNextLogin,
       // License assignment
-      licenseId
+      license_id: licenseId
     } = req.body;
     // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
@@ -1502,7 +1561,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
     // Validate role.
     // SECURITY: privileged roles can never be assigned at creation — not even
     // by an admin. Admin is conferred only by the separate, audited elevation
-    // route (POST /organization/admins/promote/:userId).
+    // route (POST /organization/admins/promote/:person_id).
     const userRole = role || 'user';
     if (PRIVILEGED_ROLES.includes(userRole)) {
       return fail(res, 400, 'role_not_allowed', 'An administrator cannot be created directly. Create the account as a user, then grant administrator access in Settings > Roles & Admins.');
@@ -1516,7 +1575,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
       if (!d.ok) return refuseTarget(res, d);
     }
     // A new account is a member; another role is granted afterwards
-    // (PUT /users/:userId/role), so a grant always has its own audit row.
+    // (PUT /users/:person_id/role), so a grant always has its own audit row.
     const validRoles = ['user', 'member'];
     if (!validRoles.includes(userRole)) {
       return fail(res, 400, 'role_not_allowed', 'A new account starts as a member. Grant another role after it is created.');
@@ -1580,7 +1639,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
         changePasswordAtNextLogin: changePasswordAtNextLogin !== false,
         phones: phones.length ? phones : undefined,
         location: location || undefined,
-        secondaryEmails: Array.isArray(req.body.secondaryEmails) ? req.body.secondaryEmails : undefined,
+        secondaryEmails: Array.isArray(req.body.secondary_emails) ? req.body.secondary_emails : undefined,
         externalIds: [
           { customType: 'github', value: githubUsername || '' },
           { customType: 'slack', value: slackUserId || '' },
@@ -1680,7 +1739,7 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
         }
 
         const created = await db.query(
-          `SELECT id, email, first_name, last_name, role, is_active, alternate_email, status AS "userStatus",
+          `SELECT id, email, first_name, last_name, role, is_active, alternate_email, status AS user_status,
                   job_title_name, department, department_id, location, is_external_admin, created_at
              FROM person_directory WHERE id = $1`,
           [personId]
@@ -2058,43 +2117,41 @@ router.post('/users', requirePermission(['people:write', 'passwords:write']), as
 });
 
 /**
- * PUT /api/v1/organization/users/:userId
+ * PUT /api/v1/organization/users/:person_id
  * Update an existing organization user
  *
  * SECURITY: admin-gated. This generic update route can never GRANT a
- * privileged role (use POST /organization/admins/promote/:userId), and it
+ * privileged role (use POST /organization/admins/promote/:person_id), and it
  * refuses to demote or deactivate the last remaining admin.
  */
-router.put('/users/:userId', requirePermission('people:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.put('/users/:person_id', requirePermission('people:write'), guardTarget('person_id'), refuseOldUpdateNames, async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
     const {
       email,
-      firstName,
-      lastName,
+      first_name: firstName,
+      last_name: lastName,
       role,
-      isActive,
+      is_active: isActive,
       // Extended profile fields
       department,
-      organizationalUnit,
+      organizational_unit: organizationalUnit,
       location,
-      employeeId,
-      startDate,
-      endDate,
+      employee_id: employeeId,
+      start_date: startDate,
+      end_date: endDate,
       bio,
       // Contact information
-      workPhoneExtension,
+      work_phone_extension: workPhoneExtension,
       timezone,
-      preferredLanguage,
+      preferred_language: preferredLanguage,
       // Platform integration
-      googleWorkspaceId,
-      microsoft365Id,
-      githubUsername,
-      slackUserId,
-      jumpcloudUserId,
-      associateId,
-      // Admin type
-      isExternalAdmin
+      google_workspace_id: googleWorkspaceId,
+      microsoft_365_id: microsoft365Id,
+      github_username: githubUsername,
+      slack_user_id: slackUserId,
+      jumpcloud_user_id: jumpcloudUserId,
+      associate_id: associateId
     } = req.body;
     // Phones, photo and the directory fields use the shared vocabulary names (VOCABULARY.md).
     const { mobile_phone, work_phone, photo_url }: PersonContactBody = req.body;
@@ -2128,7 +2185,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
       [req.body?.unblock !== undefined, 'admin:full'],
       [googleWorkspaceId !== undefined, 'admin:full'],
       [microsoft365Id !== undefined, 'admin:full'],
-      [req.body?.accountPurpose !== undefined, 'admin:full'],
+      [req.body?.account_purpose !== undefined, 'admin:full'],
     ];
     const missing = moreAsked.find(([sent, perm]) => sent && !sessionHolds(req.user, perm));
     if (missing) {
@@ -2136,9 +2193,9 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     }
 
     // Account purpose (person, shared mailbox, service, resource).
-    const accountPurpose = req.body.accountPurpose;
+    const accountPurpose = req.body.account_purpose;
     if (accountPurpose !== undefined && !isAccountPurpose(accountPurpose)) {
-      return badRequest(res, `accountPurpose must be one of: ${Object.keys(ACCOUNT_PURPOSE_LABELS).join(', ')}`);
+      return badRequest(res, `account_purpose must be one of: ${Object.keys(ACCOUNT_PURPOSE_LABELS).join(', ')}`);
     }
     if (accountPurpose !== undefined && accountPurpose !== 'person') {
       // The purpose is kept on the person's Google Workspace / Microsoft 365 account.
@@ -2160,7 +2217,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
 
     // SECURITY: elevation to a privileged role is NOT allowed through this
     // generic update route. It happens only via the separate, admin-gated,
-    // audited route POST /organization/admins/promote/:userId.
+    // audited route POST /organization/admins/promote/:person_id.
     // (Echoing back the target's current role is allowed so profile edits of
     // existing admins don't break.)
     if (role && PRIVILEGED_ROLES.includes(role) && role !== currentRole) {
@@ -2174,16 +2231,6 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     if (isDemotion || isDeactivation) {
       const d = await checkTarget(req.user!.userId, userId, { removesAccess: true });
       if (!d.ok) return refuseTarget(res, d);
-    }
-
-    // Determine external admin status
-    // Can only be set to true if the user is an admin
-    const newRole = role || currentRole;
-    // If changing to non-admin role, force isExternalAdmin to false
-    // If staying admin or becoming admin, allow isExternalAdmin to be set
-    let externalAdminValue = undefined;
-    if (isExternalAdmin !== undefined) {
-      externalAdminValue = newRole === 'admin' ? isExternalAdmin : false;
     }
 
     // The person this person reports to: `reports_to_id`. Everything below
@@ -2220,8 +2267,8 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
     // Written only when the caller sent them. They were assigned unconditionally,
     // so every save from the edit form (which never sends them) blanked a user's
     // start date, end date and bio.
-    if (req.body.startDate !== undefined) personFields.start_date = startDate || null;
-    if (req.body.endDate !== undefined) personFields.end_date = endDate || null;
+    if (req.body.start_date !== undefined) personFields.start_date = startDate || null;
+    if (req.body.end_date !== undefined) personFields.end_date = endDate || null;
     if (req.body.bio !== undefined) personFields.bio = bio;
     if (given(mobile_phone)) personFields.mobile_phone = mobile_phone;
     if (given(work_phone)) personFields.work_phone = work_phone;
@@ -2416,7 +2463,7 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
           if (row.pronouns) extProps['pronouns'] = row.pronouns;
           if (custom.certifications) extProps['certifications'] = custom.certifications;
           const designation = custom.professional_designation ?? custom.professionalDesignations ?? custom.professional_designations;
-          if (designation) extProps['professionalDesignations'] = designation;
+          if (designation) extProps['professionalDesignations'] = designation; // snake-case-allow professionalDesignations: a property of the Microsoft 365 open extension
           // Spread any remaining custom_fields keys (excluding the ones already mapped).
           for (const [k, v] of Object.entries(custom)) {
             if (v == null || v === '') continue;
@@ -2507,21 +2554,21 @@ router.put('/users/:userId', requirePermission('people:write'), guardTarget('use
 });
 
 /**
- * DELETE /api/v1/organization/users/:userId
+ * DELETE /api/v1/organization/users/:person_id
  * Soft delete an organization user (can be restored within 30 days)
  */
 /**
  * Snapshots taken of this user's Google account before a suspend, offboard or
  * delete. Summary only (counts, OU, what was partial); the full record stays server-side.
  */
-router.get('/users/:userId/snapshots', requirePermission('people:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/snapshots', requirePermission('people:read'), async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.organizationId;
     if (!organizationId) return unauthorized(res, 'Organization ID not found');
     const q = readListQuery(req, res);
     if (!q) return;
     // One person's snapshots (a handful), read for this organization only.
-    const rows = await userSnapshotService.list(organizationId, req.params.userId);
+    const rows = await userSnapshotService.list(organizationId, req.params.person_id);
     return pageOf(res, rows, q);
   } catch (error: any) {
     logger.error('Failed to list user snapshots', { error: error.message });
@@ -2576,8 +2623,8 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
     const shape = (row: SyncRow | undefined) =>
       row
         ? {
-            lastSync: row.last_sync_at || null,
-            userCount: Number(row.platform_account_count) || 0,
+            last_sync: row.last_sync_at || null,
+            platform_account_count: Number(row.platform_account_count) || 0,
             state: row.sync_status || null,
             error: row.sync_error || null,
           }
@@ -2589,7 +2636,7 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
       // The schedule as it actually runs, so the stamp can say "every 15 minutes,
       // next in 7" truthfully, or that automatic sync is off.
       schedule: { ...(await loadSyncSettings(organizationId)), ...syncScheduler.getSchedule(organizationId) },
-      serverTime: new Date().toISOString(),
+      server_time: new Date().toISOString(),
     });
   } catch (error: any) {
     logger.error('Failed to read sync status', { error: error.message });
@@ -2597,9 +2644,10 @@ router.get('/sync-status', requirePermission('sync:read'), async (req: Request, 
   }
 });
 
-router.delete('/users/:userId', requirePermission('people:delete'), guardTarget('userId', { removesAccess: true }), async (req: Request, res: Response) => {
+router.delete('/users/:person_id', requirePermission('people:delete'), guardTarget('person_id', { removesAccess: true }), refuseOldDeleteNames, async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    if (refusedOldReassignment(res, req.body?.reassign_reports)) return;
+    const { person_id: userId } = req.params;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -2638,13 +2686,13 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
 
     // No-orphans policy: nobody is deleted while people still report to
     // them, unless the reports are reassigned in this same request
-    // (body.reassignReports = { mode: 'all_to_one', targetManagerId } or
+    // (body.reassign_reports = { mode: 'all_to_one', target_manager_id } or
     // { mode: 'individual', assignments }). Enforced here, not only in the wizard.
-    let reassigned: { totalReports: number; reassignedCount: number; results: any[] } | null = null;
+    let reassigned: { total_reports: number; reassigned_count: number; results: any[] } | null = null;
     {
       let reassignInput;
       try {
-        reassignInput = orgPolicyService.parseReassignInput(req.body?.reassignReports);
+        reassignInput = orgPolicyService.parseReassignInput(req.body?.reassign_reports);
       } catch (e: any) {
         if (e instanceof ReassignInputError) return badRequest(res, e.message);
         throw e;
@@ -2663,7 +2711,7 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
         return fail(res, 409, 'has_direct_reports', orgPolicyService.describeOrphans('delete', orphans.reports), {
           orphans: orphans.reports.map((r) => ({ id: r.id, email: r.email, name: [r.first_name, r.last_name].filter(Boolean).join(' ') })),
           reassigned,
-          hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassignReports with this request.'
+          hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassign_reports with this request.'
         });
       }
     }
@@ -2680,8 +2728,8 @@ router.delete('/users/:userId', requirePermission('people:delete'), guardTarget(
     if (googleWorkspaceId) {
       try {
         googleAction = resolveDeletionAction(
-          req.body?.googleAction,
-          (await loadSyncSettings(organizationId)).deletionDefault
+          req.body?.google_action,
+          (await loadSyncSettings(organizationId)).deletion_default
         );
       } catch (e: any) {
         if (e instanceof SyncSettingsError) return badRequest(res, e.message);
@@ -2824,12 +2872,13 @@ export async function applyStatusToPlatforms(
 }
 
 /**
- * PATCH /api/v1/organization/users/:userId/status
+ * PATCH /api/v1/organization/users/:person_id/status
  * Change user status (active, staged, suspended)
  */
-router.patch('/users/:userId/status', requirePermission('accounts:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.patch('/users/:person_id/status', requirePermission('accounts:write'), guardTarget('person_id'), refuseOldStatusNames, async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    if (refusedOldReassignment(res, req.body?.reassign_reports)) return;
+    const { person_id: userId } = req.params;
     const { status } = req.body;
 
     // Validate status
@@ -2884,13 +2933,13 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
 
     // No-orphans policy: nobody is suspended while people still report to
     // them, unless the reports are reassigned in this same request
-    // (body.reassignReports = { mode: 'all_to_one', targetManagerId } or
+    // (body.reassign_reports = { mode: 'all_to_one', target_manager_id } or
     // { mode: 'individual', assignments }). Enforced here, not only in the wizard.
-    let reassigned: { totalReports: number; reassignedCount: number; results: any[] } | null = null;
+    let reassigned: { total_reports: number; reassigned_count: number; results: any[] } | null = null;
     if (status === 'suspended') {
       let reassignInput;
       try {
-        reassignInput = orgPolicyService.parseReassignInput(req.body?.reassignReports);
+        reassignInput = orgPolicyService.parseReassignInput(req.body?.reassign_reports);
       } catch (e: any) {
         if (e instanceof ReassignInputError) return badRequest(res, e.message);
         throw e;
@@ -2909,7 +2958,7 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
         return fail(res, 409, 'has_direct_reports', orgPolicyService.describeOrphans('suspend', orphans.reports), {
           orphans: orphans.reports.map((r) => ({ id: r.id, email: r.email, name: [r.first_name, r.last_name].filter(Boolean).join(' ') })),
           reassigned,
-          hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassignReports with this request.'
+          hint: 'Reassign their manager (Edit user, or the offboarding wizard) or send reassign_reports with this request.'
         });
       }
     }
@@ -2992,9 +3041,9 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
     });
 
     return ok(res, {
-      userId,
+      person_id: userId,
       status,
-      isActive,
+      is_active: isActive,
       reassigned,
       platforms: res.locals.platforms ?? []
     });
@@ -3005,12 +3054,12 @@ router.patch('/users/:userId/status', requirePermission('accounts:write'), guard
 });
 
 /**
- * PATCH /api/v1/organization/users/:userId/restore
+ * PATCH /api/v1/organization/users/:person_id/restore
  * Restore a soft-deleted user
  */
-router.patch('/users/:userId/restore', requirePermission('people:delete'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.patch('/users/:person_id/restore', requirePermission('people:delete'), guardTarget('person_id'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -3058,7 +3107,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
     // for 20 days after deletion). Until 2026-09-08 this route only flipped
     // the local row and the Google account stayed deleted.
     let googleRestored = false;
-    let recreated: { snapshotId: string; takenAt: string; googleWorkspaceId: string; restored?: { groups: number; licenses: number }; failures: string[] } | null = null;
+    let recreated: { snapshot_id: string; taken_at: string; google_workspace_id: string; restored?: { groups: number; licenses: number }; failures: string[] } | null = null;
     // Set when the Google account turned out not to be deleted at all, so only
     // the Helios record is restored.
     let heliosOnly: { suspended: boolean; relinked: boolean } | null = null;
@@ -3098,7 +3147,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
           if (holder.rows.length > 0) {
             return fail(res, 409, 'google_account_linked_elsewhere',
               'The Google account that now uses this address is linked to another person in Helios. Nothing was changed.',
-              { daysSinceDeleted, pastWindow: false });
+              { days_since_deleted: daysSinceDeleted, past_window: false });
           }
           await unlinkPlatformAccount(userId, 'google_workspace');
           await upsertPlatformAccount({
@@ -3114,7 +3163,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
         // reviving a person whose account is gone, are both wrong.
         return fail(res, 409, 'google_state_unknown',
           'Google has no deleted account to restore for this person, and Helios could not check whether the account still exists in Google. Nothing was changed. Try again in a few minutes.',
-          { daysSinceDeleted, pastWindow: false });
+          { days_since_deleted: daysSinceDeleted, past_window: false });
       } else if (!gw.success && gw.pastWindow) {
         // Google has neither a deleted nor a live account: re-create from the
         // snapshot taken before the account was suspended, offboarded or deleted.
@@ -3122,19 +3171,19 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
         if (!snapshot) {
           return fail(res, 409, 'past_restore_window',
             `Google no longer has this account, deleted or active (Helios marked this person deleted ${daysSinceDeleted} day(s) ago; Google keeps deleted users for 20 days), and Helios has no snapshot to re-create it from.`,
-            { daysSinceDeleted, pastWindow: true, snapshot: false });
+            { days_since_deleted: daysSinceDeleted, past_window: true, snapshot: false });
         }
         const rc = await userSnapshotService.recreate(organizationId, snapshot.id, { actorId: req.user?.userId });
         if (!rc.success) {
           logger.warn('Re-creating a Google account from its snapshot failed', { userId, snapshotId: snapshot.id, error: rc.error });
           return fail(res, 409, 'recreate_failed',
             `Google can no longer restore this account and re-creating it from the ${new Date(snapshot.taken_at).toISOString().slice(0, 10)} snapshot failed.`,
-            { daysSinceDeleted, pastWindow: true, snapshot: true });
+            { days_since_deleted: daysSinceDeleted, past_window: true, snapshot: true });
         }
         recreated = {
-          snapshotId: snapshot.id,
-          takenAt: snapshot.taken_at,
-          googleWorkspaceId: rc.googleWorkspaceId!,
+          snapshot_id: snapshot.id,
+          taken_at: snapshot.taken_at,
+          google_workspace_id: rc.googleWorkspaceId!,
           restored: rc.restored,
           failures: rc.failures || []
         };
@@ -3146,7 +3195,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
         user.google_workspace_id = rc.googleWorkspaceId;
       } else if (!gw.success) {
         logger.warn('Google Workspace rejected the restore', { userId, error: gw.error });
-        return fail(res, 409, 'google_refused', 'Google Workspace rejected the restore.', { daysSinceDeleted, pastWindow: false });
+        return fail(res, 409, 'google_refused', 'Google Workspace rejected the restore.', { days_since_deleted: daysSinceDeleted, past_window: false });
       }
       googleRestored = !heliosOnly;
     }
@@ -3188,7 +3237,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
     });
 
     if (heliosOnly) logger.info('Restored in Helios only; the Google account was not deleted', { userId, relinked: heliosOnly.relinked });
-    if (recreated) logger.info('Google account re-created from a snapshot at restore', { userId, snapshotId: recreated.snapshotId, failures: recreated.failures });
+    if (recreated) logger.info('Google account re-created from a snapshot at restore', { userId, snapshotId: recreated.snapshot_id, failures: recreated.failures });
 
     // Notes for the admin, served on GET /users/:id/details (the reply is core's item).
     const restoreNotices: Array<{ code: PersonNoticeCode; message: string }> = [];
@@ -3205,7 +3254,7 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
         });
     }
     if (recreated) {
-      const parts = [`${user.email} was re-created in Google from the snapshot taken ${new Date(recreated.takenAt).toISOString().slice(0, 10)}`];
+      const parts = [`${user.email} was re-created in Google from the snapshot taken ${new Date(recreated.taken_at).toISOString().slice(0, 10)}`];
       if (recreated.restored) parts.push(`${recreated.restored.groups} group(s) and ${recreated.restored.licenses} licence(s) restored`);
       // Only what was not restored, never Google's own words (they are in the log).
       if (recreated.failures.length) parts.push(`not restored: ${recreated.failures.map((f) => String(f).split(':')[0]).join(', ')}`);
@@ -3225,12 +3274,12 @@ router.patch('/users/:userId/restore', requirePermission('people:delete'), guard
 });
 
 /**
- * POST /api/v1/organization/users/:userId/reset-password
+ * POST /api/v1/organization/users/:person_id/reset-password
  * Send password reset email to user
  */
-router.post('/users/:userId/reset-password', requirePermission('passwords:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.post('/users/:person_id/reset-password', requirePermission('passwords:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -3292,12 +3341,12 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
       // changed for the person until then.
       const why = email.state === 'queued' ? queuedReasonText(email) : 'an earlier reset link to them is already waiting';
       return ok(res, {
-        emailState: 'queued',
+        email_state: 'queued',
         message: `The reset link to ${user.alternate_email} has not been sent yet: ${why}. Settings > Email shows its progress.`,
       }, 202);
     }
     return ok(res, {
-      emailState: 'sent',
+      email_state: 'sent',
       message: `A reset link was sent to ${user.alternate_email}. It works for ${hours} hours.${user.google_workspace_id ? ' The password they choose becomes their Google password too.' : ''}`,
     });
 
@@ -3308,12 +3357,12 @@ router.post('/users/:userId/reset-password', requirePermission('passwords:write'
 });
 
 /**
- * GET /api/v1/organization/users/:userId/activity
+ * GET /api/v1/organization/users/:person_id/activity
  * Get activity log for a specific user
  */
-router.get('/users/:userId/activity', requirePermission('audit:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/activity', requirePermission('audit:read'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -3333,12 +3382,12 @@ router.get('/users/:userId/activity', requirePermission('audit:read'), async (re
         se.description,
         se.severity,
         se.metadata,
-        se.ip_address as "ipAddress",
+        se.ip_address as ip_address,
         se.created_at as timestamp,
-        se.actor_email as "actorEmail",
-        se.actor_name as "actorName",
-        actor.first_name as "actorFirstName",
-        actor.last_name as "actorLastName"
+        se.actor_email as actor_email,
+        se.actor_name as actor_name,
+        actor.first_name as actor_first_name,
+        actor.last_name as actor_last_name
       FROM security_events se
       LEFT JOIN person_directory actor ON se.actor_id = actor.id
       WHERE se.organization_id = $1 AND (se.user_id = $2 OR se.actor_id = $2)
@@ -3356,12 +3405,12 @@ router.get('/users/:userId/activity', requirePermission('audit:read'), async (re
 });
 
 /**
- * GET /api/v1/organization/users/:userId/groups
+ * GET /api/v1/organization/users/:person_id/groups
  * Get groups for a specific user (both access groups and GW groups)
  */
-router.get('/users/:userId/groups', requirePermission('groups:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/groups', requirePermission('groups:read'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -3375,15 +3424,15 @@ router.get('/users/:userId/groups', requirePermission('groups:read'), async (req
     const accessGroupsResult = await db.query(`
       SELECT
         g.id,
-        g.external_id as "externalId",
+        g.external_id as external_id,
         g.name,
         g.email,
         g.description,
-        (SELECT count(*)::int FROM group_members c WHERE c.group_id = g.id) as "memberCount",
+        (SELECT count(*)::int FROM group_members c WHERE c.group_id = g.id) as member_count,
         COALESCE(g.external_source, 'helios') as source,
-        gm.membership_source as "membershipSource",
+        gm.membership_source as membership_source,
         COALESCE(mr.role, 'member') as "role",
-        COALESCE(d.group_type, 'helios') as "groupType"
+        COALESCE(d.group_type, 'helios') as group_type
       FROM groups g
       JOIN group_members gm ON gm.group_id = g.id
       LEFT JOIN helios_group_member_roles mr ON mr.group_id = gm.group_id AND mr.person_id = gm.person_id
@@ -3454,9 +3503,9 @@ router.get('/admins', requirePermission('roles:read'), async (req: Request, res:
 // SECURITY: this is the ONLY way to become admin after the one-time bootstrap
 // (POST /organization/setup). It is a separate, existing-admin-performed,
 // AUDITED elevation — account creation routes never set a privileged role.
-router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.post('/admins/promote/:person_id', requirePermission('roles:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -3543,15 +3592,15 @@ router.post('/admins/promote/:userId', requirePermission('roles:write'), guardTa
 });
 
 /**
- * PUT /organization/users/:userId/role  { role: member | reader | technician | admin | owner }
+ * PUT /organization/users/:person_id/role  { role: member | reader | technician | admin | owner }
  *
  * Gives the person's account one built-in role (every account also keeps
  * member). Only an owner or admin grants (core); only an owner grants or
  * removes owner; nobody changes their own role; the last owner and the last
  * administrator keep their access.
  */
-router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget('userId'), async (req: Request, res: Response) => {
-  const { userId } = req.params;
+router.put('/users/:person_id/role', requirePermission('roles:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
+  const { person_id: userId } = req.params;
   const role = String(req.body?.role ?? '');
   if (!GRANTABLE_BUILT_IN_ROLES.includes(role as BuiltInRoleName)) {
     return badRequest(res, `role must be one of: ${GRANTABLE_BUILT_IN_ROLES.join(', ')}`);
@@ -3614,9 +3663,9 @@ router.put('/users/:userId/role', requirePermission('roles:write'), guardTarget(
 });
 
 // Demote an admin to regular user
-router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTarget('userId', { removesAccess: true }), async (req: Request, res: Response) => {
+router.post('/admins/demote/:person_id', requirePermission('roles:write'), guardTarget('person_id', { removesAccess: true }), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
 
     // Get organizationId from authenticated user
     const organizationId = req.user?.organizationId;
@@ -3689,13 +3738,14 @@ router.post('/admins/demote/:userId', requirePermission('roles:write'), guardTar
 });
 
 /**
- * POST /api/v1/organization/users/:userId/block
+ * POST /api/v1/organization/users/:person_id/block
  * Block user account (security lockout while maintaining delegation capability)
  */
-router.post('/users/:userId/block', requirePermission('accounts:write'), guardTarget('userId', { removesAccess: true }), async (req: Request, res: Response) => {
+router.post('/users/:person_id/block', requirePermission('accounts:write'), guardTarget('person_id', { removesAccess: true }), refuseOldBlockNames, async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
-    const { reason, delegateTo, emailForwarding, dataTransfer } = req.body;
+    if (refusedOldForwarding(res, req.body?.email_forwarding) || refusedOldTransfer(res, req.body?.data_transfer)) return;
+    const { person_id: userId } = req.params;
+    const { reason, delegate_to: delegateTo, email_forwarding: emailForwarding, data_transfer: dataTransfer } = req.body;
 
     const organizationId = req.user?.organizationId;
     if (!organizationId) {
@@ -3730,15 +3780,15 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
 
     // Execute block operations
     const blockResult = {
-      passwordReset: false,
-      sessionsSignedOut: false,
-      aspsRevoked: 0,
-      tokensRevoked: 0,
-      delegationEnabled: false,
-      emailForwardingEnabled: false,
-      dataTransferInitiated: false,
-      groupsRemoved: 0,
-      groupsNotRemoved: [] as string[]
+      password_reset: false,
+      sessions_signed_out: false,
+      asps_revoked: 0,
+      tokens_revoked: 0,
+      delegation_enabled: false,
+      email_forwarding_enabled: false,
+      data_transfer_initiated: false,
+      groups_removed: 0,
+      groups_not_removed: [] as string[]
     };
 
     const step = async (name: string, run: () => Promise<boolean>): Promise<boolean> => {
@@ -3756,21 +3806,21 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
 
     // 1. Generate random password
     const randomPassword = crypto.randomBytes(32).toString('base64').substring(0, 64);
-    blockResult.passwordReset = await step('passwordReset', async () =>
+    blockResult.password_reset = await step('password_reset', async () =>
       succeeded(await google('PATCH', userPath, { password: randomPassword, changePasswordAtNextLogin: false })));
 
     // 2. Sign out all sessions
-    blockResult.sessionsSignedOut = await step('sessionsSignedOut', async () =>
+    blockResult.sessions_signed_out = await step('sessions_signed_out', async () =>
       succeeded(await google('POST', `${userPath}/signOut`)));
 
     // 3. Revoke all ASPs
-    await step('aspsRevoked', async () => {
+    await step('asps_revoked', async () => {
       const list = await google('GET', `${userPath}/asps`);
       if (!succeeded(list)) return false;
       let allRevoked = true;
       for (const asp of ((list.body as any)?.items || [])) {
         if (succeeded(await google('DELETE', `${userPath}/asps/${encodeURIComponent(asp.codeId)}`))) {
-          blockResult.aspsRevoked++;
+          blockResult.asps_revoked++;
         } else {
           allRevoked = false;
         }
@@ -3779,13 +3829,13 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
     });
 
     // 4. Revoke all OAuth tokens
-    await step('tokensRevoked', async () => {
+    await step('tokens_revoked', async () => {
       const list = await google('GET', `${userPath}/tokens`);
       if (!succeeded(list)) return false;
       let allRevoked = true;
       for (const token of ((list.body as any)?.items || [])) {
         if (succeeded(await google('DELETE', `${userPath}/tokens/${encodeURIComponent(token.clientId)}`))) {
-          blockResult.tokensRevoked++;
+          blockResult.tokens_revoked++;
         } else {
           allRevoked = false;
         }
@@ -3795,28 +3845,28 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
 
     // 5. Set up delegation if requested
     if (delegateTo) {
-      blockResult.delegationEnabled = await step('delegationEnabled', async () =>
+      blockResult.delegation_enabled = await step('delegation_enabled', async () =>
         succeeded(await google('POST', `gmail/v1/users/${encodeURIComponent(user.email)}/settings/delegates`, { delegateEmail: delegateTo })));
     }
 
     // 6. Set up email forwarding if requested
-    if (emailForwarding?.enabled && emailForwarding?.forwardTo) {
+    if (emailForwarding?.enabled && emailForwarding?.forward_to) {
       const { createHiddenForwardingGroup } = await import('../services/email-forwarding.service.js');
-      blockResult.emailForwardingEnabled = await step('emailForwardingEnabled', async () =>
+      blockResult.email_forwarding_enabled = await step('email_forwarding_enabled', async () =>
         (await createHiddenForwardingGroup(user, emailForwarding, google, organizationId)).success);
     }
 
     // 7. Transfer data if requested
-    if (dataTransfer?.enabled && dataTransfer?.transferTo && dataTransfer?.items) {
+    if (dataTransfer?.enabled && dataTransfer?.transfer_to && dataTransfer?.items) {
       const { initiateDataTransfer } = await import('../services/data-transfer.service.js');
-      blockResult.dataTransferInitiated = await step('dataTransferInitiated', async () =>
+      blockResult.data_transfer_initiated = await step('data_transfer_initiated', async () =>
         (await initiateDataTransfer(user, dataTransfer, google)).success);
     }
 
     // 7.5. Remove the user from every Google group. A list that could not be
     // read, or a group the user could not be removed from, fails the step and
     // is named: neither may pass as "no groups".
-    await step('groupsRemoved', async () => {
+    await step('groups_removed', async () => {
       const { googleWorkspaceService } = await import('../services/google-workspace.service.js');
       const userGroupsResult = await googleWorkspaceService.getUserGroups(organizationId, user.google_workspace_id);
       if (!userGroupsResult.success) {
@@ -3826,17 +3876,17 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
       for (const group of userGroupsResult.data as Array<{ id: string; email?: string }>) {
         const removeResult = await googleWorkspaceService.removeUserFromGroup(organizationId, user.email, group.id);
         if (removeResult.success) {
-          blockResult.groupsRemoved++;
+          blockResult.groups_removed++;
         } else {
-          blockResult.groupsNotRemoved.push(group.email || group.id);
+          blockResult.groups_not_removed.push(group.email || group.id);
         }
       }
       logger.info('Completed group removal during block', {
         userEmail: user.email,
-        groupsRemoved: blockResult.groupsRemoved,
-        groupsNotRemoved: blockResult.groupsNotRemoved,
+        groupsRemoved: blockResult.groups_removed,
+        groupsNotRemoved: blockResult.groups_not_removed,
       });
-      return blockResult.groupsNotRemoved.length === 0;
+      return blockResult.groups_not_removed.length === 0;
     });
 
     // 8. Block in Helios: a block is a suspension of the Helios account, with
@@ -3867,10 +3917,10 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
         blockedBy: req.user?.email,
         reason,
         delegateTo,
-        emailForwardingEnabled: blockResult.emailForwardingEnabled,
-        dataTransferInitiated: blockResult.dataTransferInitiated,
-        groupsRemoved: blockResult.groupsRemoved,
-        groupsNotRemoved: blockResult.groupsNotRemoved,
+        emailForwardingEnabled: blockResult.email_forwarding_enabled,
+        dataTransferInitiated: blockResult.data_transfer_initiated,
+        groupsRemoved: blockResult.groups_removed,
+        groupsNotRemoved: blockResult.groups_not_removed,
         failedSteps
       })
     ]);
@@ -3879,8 +3929,8 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
       userId,
       userEmail: user.email,
       blockedBy: req.user?.email,
-      delegationEnabled: blockResult.delegationEnabled,
-      groupsRemoved: blockResult.groupsRemoved
+      delegationEnabled: blockResult.delegation_enabled,
+      groupsRemoved: blockResult.groups_removed
     });
 
     // Helios has blocked the account and ended its sessions either way; say
@@ -3889,7 +3939,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
     if (failedSteps.length > 0) {
       logger.warn('User blocked in Helios; Google Workspace steps failed', { userId, userEmail: user.email, failedSteps });
       return fail(res, 502, 'upstream_error', 'Blocked in Helios, but some Google Workspace steps failed', {
-        failedSteps,
+        failed_steps: failedSteps,
         result: blockResult
       });
     }
@@ -3909,7 +3959,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
 
 /**
  * @openapi
- * /organization/users/{userId}/transfer:
+ * /organization/users/{person_id}/transfer:
  *   post:
  *     summary: Initiate data transfer from one user to another
  *     description: Transfer Drive and/or Calendar data to another user
@@ -3918,7 +3968,7 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: person_id
  *         required: true
  *         schema:
  *           type: string
@@ -3930,10 +3980,10 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
  *           schema:
  *             type: object
  *             required:
- *               - toUserId
+ *               - to_person_id
  *               - applications
  *             properties:
- *               toUserId:
+ *               to_person_id:
  *                 type: string
  *                 description: UUID or email of the target user
  *               applications:
@@ -3954,19 +4004,18 @@ router.post('/users/:userId/block', requirePermission('accounts:write'), guardTa
  *       404:
  *         description: User not found
  */
-router.post('/users/:userId/transfer', requirePermission('data_transfers:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.post('/users/:person_id/transfer', requirePermission('data_transfers:write'), guardTarget('person_id'), refuseOldTransferNames, async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
-    const { toUserId, applications } = req.body;
+    const { person_id: userId } = req.params;
+    const { to_person_id: toPersonId, applications } = req.body;
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
       return unauthorized(res, 'Organization ID not found');
     }
 
-
-    if (!toUserId || !applications || !Array.isArray(applications) || applications.length === 0) {
-      return badRequest(res, 'toUserId and applications array are required');
+    if (!toPersonId || !applications || !Array.isArray(applications) || applications.length === 0) {
+      return badRequest(res, 'to_person_id and applications array are required');
     }
 
     // Get source user
@@ -3986,7 +4035,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
     let targetPersonId: string | null = null;
     const targetResult = await db.query(
       'SELECT id, email FROM person_directory WHERE (id::text = $1 OR LOWER(email) = LOWER($1)) AND organization_id = $2',
-      [toUserId, organizationId]
+      [toPersonId, organizationId]
     );
 
     if (targetResult.rows.length > 0) {
@@ -3994,7 +4043,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
       targetPersonId = targetResult.rows[0].id;
     } else {
       // Assume it's an email if not found by UUID
-      targetEmail = toUserId;
+      targetEmail = toPersonId;
     }
 
     // Recorded before the transfer starts; refused when it cannot be. The
@@ -4019,7 +4068,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
       sourceUser,
       {
         enabled: true,
-        transferTo: targetEmail,
+        transfer_to: targetEmail,
         items: applications
       },
       googleAsCaller(req)
@@ -4032,9 +4081,9 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
     await audit.done('success', { changesAfter: { transfer_id: transferResult.transferId } });
 
     return ok(res, {
-      transferId: transferResult.transferId,
-      sourceEmail: sourceUser.email,
-      targetEmail,
+      transfer_id: transferResult.transferId,
+      source_email: sourceUser.email,
+      target_email: targetEmail,
       applications,
       status: 'initiated',
       message: `Data transfer initiated from ${sourceUser.email} to ${targetEmail}`
@@ -4047,7 +4096,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
 
 /**
  * @openapi
- * /organization/users/{userId}/reassign-reports:
+ * /organization/users/{person_id}/reassign-reports:
  *   post:
  *     summary: Reassign direct reports to new managers
  *     description: Reassign direct reports when a manager is being offboarded
@@ -4056,7 +4105,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: person_id
  *         required: true
  *         schema:
  *           type: string
@@ -4072,7 +4121,7 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
  *                 type: string
  *                 enum: [all_to_one, individual]
  *                 description: Reassignment mode
- *               targetManagerId:
+ *               target_manager_id:
  *                 type: string
  *                 description: UUID of new manager (for all_to_one mode)
  *               assignments:
@@ -4080,9 +4129,9 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
  *                 items:
  *                   type: object
  *                   properties:
- *                     reportId:
+ *                     report_id:
  *                       type: string
- *                     newManagerId:
+ *                     new_manager_id:
  *                       type: string
  *                 description: Individual assignments (for individual mode)
  *     responses:
@@ -4095,10 +4144,11 @@ router.post('/users/:userId/transfer', requirePermission('data_transfers:write')
  *       403:
  *         $ref: '#/components/responses/Forbidden'
  */
-router.post('/users/:userId/reassign-reports', requirePermission('people:write'), async (req: Request, res: Response) => {
+router.post('/users/:person_id/reassign-reports', requirePermission('people:write'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
-    const { mode, targetManagerId, assignments } = req.body;
+    if (refusedOldReassignment(res, req.body)) return;
+    const { person_id: userId } = req.params;
+    const { mode, target_manager_id: targetManagerId, assignments } = req.body;
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
@@ -4112,7 +4162,7 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
     }
 
     if (mode === 'all_to_one' && !targetManagerId) {
-      return badRequest(res, 'targetManagerId is required for all_to_one mode');
+      return badRequest(res, 'target_manager_id is required for all_to_one mode');
     }
 
     if (mode === 'individual' && (!assignments || !Array.isArray(assignments) || assignments.length === 0)) {
@@ -4126,7 +4176,7 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
     );
     const moving: string[] = mode === 'all_to_one'
       ? reports.rows.map((r: { id: string }) => r.id)
-      : (assignments as Array<{ reportId?: string }>).map((a) => String(a?.reportId ?? '')).filter(Boolean);
+      : (assignments as Array<{ report_id?: string }>).map((a) => String(a?.report_id ?? '')).filter(Boolean);
     for (const reportId of moving) {
       const d = await checkTarget(req.user!.userId, reportId);
       if (!d.ok && d.status !== 404) return refuseTarget(res, d);
@@ -4140,11 +4190,11 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
       const r = await orgPolicyService.reassignDirectReports(
         organizationId,
         userId,
-        mode === 'all_to_one' ? { mode: 'all_to_one', targetManagerId } : { mode: 'individual', assignments }
+        mode === 'all_to_one' ? { mode: 'all_to_one', target_manager_id: targetManagerId } : { mode: 'individual', assignments }
       );
-      reassignedCount = r.reassignedCount;
+      reassignedCount = r.reassigned_count;
       results = r.results;
-      totalReports = r.totalReports;
+      totalReports = r.total_reports;
     } catch (e: any) {
       if (e instanceof ReassignInputError) return badRequest(res, e.message);
       throw e;
@@ -4172,8 +4222,8 @@ router.post('/users/:userId/reassign-reports', requirePermission('people:write')
     });
 
     return ok(res, {
-      totalReports: directReports.length,
-      reassignedCount,
+      total_reports: directReports.length,
+      reassigned_count: reassignedCount,
       results,
       message: `Successfully reassigned ${reassignedCount} of ${directReports.length} direct reports`
     });
@@ -4221,7 +4271,7 @@ async function recordRefusedEmailSettings(
 
 /**
  * @openapi
- * /organization/users/{userId}/email-settings:
+ * /organization/users/{person_id}/email-settings:
  *   get:
  *     summary: Get email settings for a user
  *     description: Returns current email forwarding, vacation responder, and delegate settings
@@ -4230,7 +4280,7 @@ async function recordRefusedEmailSettings(
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: person_id
  *         required: true
  *         schema:
  *           type: string
@@ -4248,9 +4298,9 @@ async function recordRefusedEmailSettings(
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/email-settings', requirePermission('mail_forwarding:write'), guardTarget('person_id'), async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    const { person_id: userId } = req.params;
     const organizationId = req.user?.organizationId;
 
     if (!organizationId) {
@@ -4291,13 +4341,13 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
     const delegatesResult = await gwService.listGmailDelegates(organizationId, user.email);
 
     return ok(res, {
-      userId,
+      person_id: userId,
       email: user.email,
       forwarding: settingsResult.settings?.forwarding,
       vacation: settingsResult.settings?.vacation,
       delegates: delegatesResult.success ? delegatesResult.delegates : [],
-      delegateCount: settingsResult.settings?.delegateCount || 0,
-      maxDelegates: 25 // Google's limit
+      delegate_count: settingsResult.settings?.delegate_count || 0,
+      max_delegates: 25 // Google's limit
     });
   } catch (error: any) {
     logger.error('Error getting email settings', { error: error.message });
@@ -4307,7 +4357,7 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
 
 /**
  * @openapi
- * /organization/users/{userId}/email-settings:
+ * /organization/users/{person_id}/email-settings:
  *   post:
  *     summary: Update email settings for a user
  *     description: Configure email forwarding, vacation responder, and delegates for a user
@@ -4316,7 +4366,7 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
  *       - SessionCookie: []
  *     parameters:
  *       - in: path
- *         name: userId
+ *         name: person_id
  *         required: true
  *         schema:
  *           type: string
@@ -4334,7 +4384,7 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
  *                 properties:
  *                   enabled:
  *                     type: boolean
- *                   forwardTo:
+ *                   forward_to:
  *                     type: string
  *                     format: email
  *               vacation:
@@ -4346,12 +4396,12 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
  *                     type: string
  *                   message:
  *                     type: string
- *               addDelegates:
+ *               add_delegates:
  *                 type: array
  *                 items:
  *                   type: string
  *                   format: email
- *               removeDelegates:
+ *               remove_delegates:
  *                 type: array
  *                 items:
  *                   type: string
@@ -4370,11 +4420,12 @@ router.get('/users/:userId/email-settings', requirePermission('mail_forwarding:w
  *       500:
  *         $ref: '#/components/responses/InternalError'
  */
-router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.post('/users/:person_id/email-settings', requirePermission('mail_forwarding:write'), guardTarget('person_id'), refuseOldEmailSettingNames, async (req: Request, res: Response) => {
   try {
-    const { userId } = req.params;
+    if (refusedOldForwarding(res, req.body?.forwarding) || refusedOldVacation(res, req.body?.vacation)) return;
+    const { person_id: userId } = req.params;
     const organizationId = req.user?.organizationId;
-    const { forwarding, vacation, addDelegates, removeDelegates } = req.body;
+    const { forwarding, vacation, add_delegates: addDelegates, remove_delegates: removeDelegates } = req.body;
 
     if (!organizationId) {
       return unauthorized(res, 'Organization ID not found');
@@ -4410,7 +4461,7 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
       targetId: userId,
       targetIdentifier: user.email,
       changesBefore: {
-        forwarding: forwarding ? { enabled: forwarding.enabled, forward_to: forwarding.forwardTo } : undefined,
+        forwarding: forwarding ? { enabled: forwarding.enabled, forward_to: forwarding.forward_to } : undefined,
         vacation: vacation ? { enabled: vacation.enabled } : undefined,
         delegates_add: Array.isArray(addDelegates) ? addDelegates : undefined,
         delegates_remove: Array.isArray(removeDelegates) ? removeDelegates : undefined,
@@ -4425,18 +4476,18 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
     const results: {
       forwarding?: { success: boolean; error?: string };
       vacation?: { success: boolean; error?: string };
-      delegatesAdded?: Array<{ email: string; success: boolean; error?: string }>;
-      delegatesRemoved?: Array<{ email: string; success: boolean; error?: string }>;
+      delegates_added?: Array<{ email: string; success: boolean; error?: string }>;
+      delegates_removed?: Array<{ email: string; success: boolean; error?: string }>;
     } = {};
 
     // Handle forwarding
     if (forwarding !== undefined) {
-      if (forwarding.enabled && forwarding.forwardTo) {
+      if (forwarding.enabled && forwarding.forward_to) {
         const allowed = ['leaveInInbox', 'archive', 'trash', 'markRead'];
         results.forwarding = await gwService.setupEmailForwarding(
           organizationId,
           user.email,
-          forwarding.forwardTo,
+          forwarding.forward_to,
           allowed.includes(forwarding.disposition) ? forwarding.disposition : 'leaveInInbox'
         );
       } else if (forwarding.enabled === false) {
@@ -4456,8 +4507,8 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
           {
             subject: vacation.subject,
             body: vacation.message,
-            restrictToContacts: vacation.restrictToContacts || false,
-            restrictToDomain: vacation.restrictToDomain || false
+            restrictToContacts: vacation.restrict_to_contacts || false,
+            restrictToDomain: vacation.restrict_to_domain || false
           }
         );
       } else if (vacation.enabled === false) {
@@ -4478,14 +4529,14 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
         return badRequest(res, `Cannot add ${addDelegates.length} delegates. Current count: ${currentCount}, maximum: 25`);
       }
 
-      results.delegatesAdded = [];
+      results.delegates_added = [];
       // Gmail only accepts a delegate from the same organization: one outside
       // this workspace's verified domains is refused without asking Google.
       for (const delegateEmail of addDelegates) {
         const inside = typeof delegateEmail === 'string'
           && await inWorkspaceDomains(organizationId, who.domain, delegateEmail);
         if (!inside) {
-          results.delegatesAdded.push({
+          results.delegates_added.push({
             email: delegateEmail,
             success: false,
             error: 'The delegate must belong to one of this organization\'s verified Workspace domains.',
@@ -4493,7 +4544,7 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
           continue;
         }
         const result = await gwService.addGmailDelegate(organizationId, user.email, delegateEmail);
-        results.delegatesAdded.push({
+        results.delegates_added.push({
           email: delegateEmail,
           success: result.success,
           error: result.error
@@ -4503,10 +4554,10 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
 
     // Handle removing delegates
     if (removeDelegates && Array.isArray(removeDelegates) && removeDelegates.length > 0) {
-      results.delegatesRemoved = [];
+      results.delegates_removed = [];
       for (const delegateEmail of removeDelegates) {
         const result = await gwService.removeGmailDelegate(organizationId, user.email, delegateEmail);
-        results.delegatesRemoved.push({
+        results.delegates_removed.push({
           email: delegateEmail,
           success: result.success,
           error: result.error
@@ -4517,21 +4568,21 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
     // The outcome: every part done, some, or none.
     const parts = [
       results.forwarding, results.vacation,
-      ...(results.delegatesAdded ?? []), ...(results.delegatesRemoved ?? []),
+      ...(results.delegates_added ?? []), ...(results.delegates_removed ?? []),
     ].filter((p): p is { success: boolean; error?: string } => Boolean(p));
     const failed = parts.filter((p) => !p.success).length;
     await audit.done(failed === 0 ? 'success' : failed === parts.length ? 'failure' : 'partial', {
       changesAfter: {
         forwarding: results.forwarding ? { success: results.forwarding.success } : undefined,
         vacation: results.vacation ? { success: results.vacation.success } : undefined,
-        delegates_added: results.delegatesAdded?.map((d) => ({ email: d.email, success: d.success })),
-        delegates_removed: results.delegatesRemoved?.map((d) => ({ email: d.email, success: d.success })),
+        delegates_added: results.delegates_added?.map((d) => ({ email: d.email, success: d.success })),
+        delegates_removed: results.delegates_removed?.map((d) => ({ email: d.email, success: d.success })),
       },
       ...(failed > 0 ? { errorMessage: `${failed} of ${parts.length} changes failed` } : {}),
     });
 
     return ok(res, {
-      userId,
+      person_id: userId,
       email: user.email,
       results
     });
@@ -4555,23 +4606,23 @@ router.post('/users/:userId/email-settings', requirePermission('mail_forwarding:
 async function loadGoogleBoundUser(req: Request, res: Response): Promise<{ organizationId: string; email: string } | null> {
   const organizationId = req.user?.organizationId;
   if (!organizationId) { unauthorized(res, 'Organization ID not found'); return null; }
-  const { userId } = req.params;
+  const { person_id: userId } = req.params;
   const r = await db.query(
     `SELECT email, google_workspace_id FROM person_directory WHERE id = $1 AND organization_id = $2`,
     [userId, organizationId]
   );
   if (r.rows.length === 0) { notFound(res, 'User not found'); return null; }
   if (!r.rows[0].google_workspace_id) { badRequest(res, 'User is not bound to Google Workspace'); return null; }
-  return { organizationId, email: r.rows[0].email };
+  return { organizationId, email: r.rows[0].email }; // snake-case-allow organizationId: read by the three licence routes, not sent
 }
 
-router.get('/users/:userId/google-license', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
+router.get('/users/:person_id/google-license', requirePermission('platform_licenses:read'), async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
     const result = await googleWorkspaceService.getUserGoogleLicenses(u.organizationId, u.email);
     if (!result.success) {
-      logger.warn('Google licence not read', { userId: req.params.userId, error: result.error });
+      logger.warn('Google licence not read', { userId: req.params.person_id, error: result.error });
       return fail(res, 502, 'upstream_error', 'Could not read the licence from Google Workspace');
     }
     return ok(res, { email: u.email, licenses: result.licenses });
@@ -4581,44 +4632,44 @@ router.get('/users/:userId/google-license', requirePermission('platform_licenses
   }
 });
 
-router.put('/users/:userId/google-license', requirePermission('platform_licenses:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.put('/users/:person_id/google-license', requirePermission('platform_licenses:write'), guardTarget('person_id'), refuseOldLicenceNames, async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
-    const skuId = String(req.body?.skuId || '').trim();
-    const productId = String(req.body?.productId || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
-    if (!skuId) return badRequest(res, 'skuId is required');
+    const skuId = String(req.body?.sku_id || '').trim();
+    const productId = String(req.body?.product_id || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
+    if (!skuId) return badRequest(res, 'sku_id is required');
     const result = await googleWorkspaceService.assignGoogleLicense(u.organizationId, u.email, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('assign', result.error, result.googleStatus);
-      return fail(res, refusal.status, refusal.reason, refusal.message, { googleStatus: refusal.googleStatus ?? null });
+      return fail(res, refusal.status, refusal.reason, refusal.message, { google_status: refusal.googleStatus ?? null });
     }
-    await activityTracker.trackUserChange(u.organizationId, req.params.userId, req.user?.userId || '', req.user?.email || '', 'updated', {
+    await activityTracker.trackUserChange(u.organizationId, req.params.person_id, req.user?.userId || '', req.user?.email || '', 'updated', {
       googleLicense: { productId, skuId, action: result.action }
     });
-    return ok(res, { email: u.email, productId, skuId, action: result.action });
+    return ok(res, { email: u.email, product_id: productId, sku_id: skuId, action: result.action });
   } catch (error: any) {
     logger.error('Failed to assign Google licence', { error: error.message });
     return serverError(res, 'Failed to assign Google licence');
   }
 });
 
-router.delete('/users/:userId/google-license', requirePermission('platform_licenses:write'), guardTarget('userId'), async (req: Request, res: Response) => {
+router.delete('/users/:person_id/google-license', requirePermission('platform_licenses:write'), guardTarget('person_id'), refuseOldLicenceNames, async (req: Request, res: Response) => {
   try {
     const u = await loadGoogleBoundUser(req, res);
     if (!u) return;
-    const skuId = String(req.query.skuId || req.body?.skuId || '').trim();
-    const productId = String(req.query.productId || req.body?.productId || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
-    if (!skuId) return badRequest(res, 'skuId is required');
+    const skuId = String(req.query.sku_id || req.body?.sku_id || '').trim();
+    const productId = String(req.query.product_id || req.body?.product_id || productOfSku(skuId) || GOOGLE_WORKSPACE_PRODUCT).trim();
+    if (!skuId) return badRequest(res, 'sku_id is required');
     const result = await googleWorkspaceService.removeGoogleLicense(u.organizationId, u.email, skuId, productId);
     if (!result.success) {
       const refusal = explainLicenceRefusal('remove', result.error, result.googleStatus);
-      return fail(res, refusal.status, refusal.reason, refusal.message, { googleStatus: refusal.googleStatus ?? null });
+      return fail(res, refusal.status, refusal.reason, refusal.message, { google_status: refusal.googleStatus ?? null });
     }
-    await activityTracker.trackUserChange(u.organizationId, req.params.userId, req.user?.userId || '', req.user?.email || '', 'updated', {
+    await activityTracker.trackUserChange(u.organizationId, req.params.person_id, req.user?.userId || '', req.user?.email || '', 'updated', {
       googleLicense: { productId, skuId, action: 'removed' }
     });
-    return ok(res, { email: u.email, productId, skuId, action: 'removed' });
+    return ok(res, { email: u.email, product_id: productId, sku_id: skuId, action: 'removed' });
   } catch (error: any) {
     logger.error('Failed to remove Google licence', { error: error.message });
     return serverError(res, 'Failed to remove Google licence');
@@ -4635,7 +4686,7 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
         ORDER BY email`,
       [organizationId]
     );
-    const delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verificationStatus: string }> }> = [];
+    const delegations: Array<{ mailbox: string; delegates: Array<{ email: string; verification_status: string }> }> = [];
     const errors: Array<{ mailbox: string; error: string }> = [];
     for (const u of users.rows) {
       const r = await googleWorkspaceService.listGmailDelegates(organizationId, u.email);
@@ -4645,7 +4696,7 @@ router.get('/delegations', requirePermission('mail_delegates:write'), async (req
         errors.push({ mailbox: u.email, error: r.error });
       }
     }
-    return ok(res, { delegations, mailboxesChecked: users.rows.length, errors });
+    return ok(res, { delegations, mailboxes_checked: users.rows.length, errors });
   } catch (error: any) {
     logger.error('Failed to list org delegations', { error: error.message });
     return serverError(res, 'Failed to list delegations');
@@ -4664,12 +4715,12 @@ async function delegationTarget(
   req: Request,
   res: Response,
   change: 'add' | 'remove'
-): Promise<{ mailbox: string; delegateEmail: string } | null> {
+): Promise<{ mailbox: string; delegate_email: string } | null> {
   const organizationId = req.user?.organizationId;
   const mailbox = typeof req.body?.mailbox === 'string' ? req.body.mailbox.trim() : '';
-  const delegateEmail = typeof req.body?.delegateEmail === 'string' ? req.body.delegateEmail.trim() : '';
+  const delegateEmail = typeof req.body?.delegate_email === 'string' ? req.body.delegate_email.trim() : '';
   if (!organizationId || !mailbox || !delegateEmail) {
-    badRequest(res, 'mailbox and delegateEmail are required');
+    badRequest(res, 'mailbox and delegate_email are required');
     return null;
   }
   // The target rule applies to the mailbox's person (a mailbox with no
@@ -4688,15 +4739,15 @@ async function delegationTarget(
     fail(res, 400, 'delegate_outside_workspace', 'The delegate must belong to one of this organization\'s verified Workspace domains.');
     return null;
   }
-  return { mailbox: who.subject, delegateEmail };
+  return { mailbox: who.subject, delegate_email: delegateEmail };
 }
 
-/** POST /organization/delegations { mailbox, delegateEmail } — add a Gmail delegate. */
-router.post('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
+/** POST /organization/delegations { mailbox, delegate_email } — add a Gmail delegate. */
+router.post('/delegations', requirePermission('mail_delegates:write'), refuseOldDelegationNames, async (req: Request, res: Response) => {
   try {
     const target = await delegationTarget(req, res, 'add');
     if (!target) return;
-    const result = await changeMailDelegation(req, 'add', target.mailbox, target.delegateEmail);
+    const result = await changeMailDelegation(req, 'add', target.mailbox, target.delegate_email);
     if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));
     return ok(res, target);
   } catch {
@@ -4705,12 +4756,12 @@ router.post('/delegations', requirePermission('mail_delegates:write'), async (re
   }
 });
 
-/** DELETE /organization/delegations { mailbox, delegateEmail } — remove a Gmail delegate. */
-router.delete('/delegations', requirePermission('mail_delegates:write'), async (req: Request, res: Response) => {
+/** DELETE /organization/delegations { mailbox, delegate_email } — remove a Gmail delegate. */
+router.delete('/delegations', requirePermission('mail_delegates:write'), refuseOldDelegationNames, async (req: Request, res: Response) => {
   try {
     const target = await delegationTarget(req, res, 'remove');
     if (!target) return;
-    const result = await changeMailDelegation(req, 'remove', target.mailbox, target.delegateEmail);
+    const result = await changeMailDelegation(req, 'remove', target.mailbox, target.delegate_email);
     if (!result.success) return badRequest(res, String(result.error ?? 'The delegation was not changed'));
     return ok(res, target);
   } catch {

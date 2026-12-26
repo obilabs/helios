@@ -406,12 +406,12 @@ const UserOffboarding: React.FC<UserOffboardingProps> = ({
           const reassignPayload = reassignment.type === 'all_to_one'
             ? {
                 mode: 'all_to_one' as const,
-                targetManagerId: reassignment.targetManagerId,
+                target_manager_id: reassignment.targetManagerId ?? '',
               }
             : {
                 mode: 'individual' as const,
                 assignments: Array.from(reassignment.individualAssignments.entries())
-                  .map(([reportId, newManagerId]) => ({ reportId, newManagerId })),
+                  .map(([reportId, newManagerId]) => ({ report_id: reportId, new_manager_id: newManagerId })),
               };
 
           try {

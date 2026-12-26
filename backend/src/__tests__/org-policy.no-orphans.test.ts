@@ -104,33 +104,33 @@ describe('service', () => {
 
   it('reassigning all to one pushes the manager relation to Google for every report', async () => {
     primeDb(REPORTS);
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', targetManagerId: 'mgr-2' });
-    expect(r.reassignedCount).toBe(2);
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'mgr-2' });
+    expect(r.reassigned_count).toBe(2);
     expect(gws.updateUser).toHaveBeenCalledTimes(2);
     expect(gws.updateUser).toHaveBeenCalledWith(ORG_ID, 'g-rep-1', { managerEmail: 'newboss@example.com' });
   });
 
   it('all-to-one leaves out the new manager when they are one of the reports and says so', async () => {
     primeDb(REPORTS);
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', targetManagerId: 'rep-1' });
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'rep-1' });
     const moves = mockQuery.mock.calls.filter((c) => String(c[0]).startsWith('UPDATE people SET reports_to_id'));
     expect(moves.map((c) => (c[1] as any[])[0])).toEqual(['rep-2']);
-    const self = r.results.find((x) => x.reportId === 'rep-1');
+    const self = r.results.find((x) => x.report_id === 'rep-1');
     expect(self?.success).toBe(false);
     expect(self?.error).toMatch(/cannot report to themselves/);
   });
 
   it('refuses to reassign reports to the departing manager', async () => {
     primeDb(REPORTS);
-    await expect(orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', targetManagerId: 'mgr-1' })).rejects.toThrow(/own manager/);
+    await expect(orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'mgr-1' })).rejects.toThrow(/own manager/);
   });
 
   it('a Google rejection marks that report failed instead of hiding it', async () => {
     primeDb(REPORTS);
     gws.updateUser.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'Invalid manager' });
-    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', targetManagerId: 'mgr-2' });
-    expect(r.reassignedCount).toBe(1);
-    expect(r.results.find((x) => x.reportId === 'rep-2')?.error).toMatch(/Google Workspace rejected/);
+    const r = await orgPolicyService.reassignDirectReports(ORG_ID, 'mgr-1', { mode: 'all_to_one', target_manager_id: 'mgr-2' });
+    expect(r.reassigned_count).toBe(1);
+    expect(r.results.find((x) => x.report_id === 'rep-2')?.error).toMatch(/Google Workspace rejected/);
     // The Helios row is put back so Helios and Google never disagree.
     const revert = mockQuery.mock.calls.find((c) => String(c[0]).startsWith('UPDATE people SET reports_to_id') && (c[1] as any[])[1] === 'mgr-1');
     expect(revert).toBeDefined();
@@ -148,15 +148,15 @@ describe('PATCH /users/:id/status suspend', () => {
     expect(gws.suspendUser).not.toHaveBeenCalled();
   });
 
-  it('proceeds when reassignReports is supplied in the same request', async () => {
+  it('proceeds when reassign_reports is supplied in the same request', async () => {
     primeDb(REPORTS);
     const res = await request(app())
       .patch('/api/v1/organization/users/mgr-1/status')
-      .send({ status: 'suspended', reassignReports: { mode: 'all_to_one', targetManagerId: 'mgr-2' } });
+      .send({ status: 'suspended', reassign_reports: { mode: 'all_to_one', target_manager_id: 'mgr-2' } });
     expect(res.status).toBe(200);
     expect(gws.updateUser).toHaveBeenCalledTimes(2);
     expect(gws.suspendUser).toHaveBeenCalledTimes(1);
-    expect(res.body.data.reassigned.reassignedCount).toBe(2);
+    expect(res.body.data.reassigned.reassigned_count).toBe(2);
   });
 
   it('activating is never blocked by reports', async () => {
